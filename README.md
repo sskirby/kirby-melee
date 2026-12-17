@@ -32,7 +32,7 @@ so the first load needs an internet connection.
 | Player 1 | A / D | W | F | G |
 | Player 2 | ← / → | ↑ | . | / |
 
-Esc pauses, Enter starts or rematches. Some keyboards can't register many keys at
+Esc pauses, Enter starts or rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
 ## Modding
@@ -41,7 +41,8 @@ Everything about combat lives in JSON under `config/`. Reload the page after edi
 
 - `config/game.json`: arena size, physics timestep, gravity, planet, asteroids,
   collision damage, start positions, AI skill, camera zoom and colors.
-- `config/controls.json`: key bindings (`KeyboardEvent.code` names).
+- `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause` and `mute`.
+- `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
 
@@ -99,6 +100,49 @@ node tools/import-roster.mjs config/roster-source.json
 Visual choices (hull model, colors) live in the importer's `STYLE` table; each
 ship file's `model` block survives a re-import.
 
+### Sound
+
+Sounds are synthesized live with the Web Audio API, so there are no audio files:
+each sound in `config/sound.json` is a small recipe. Browsers only allow audio after
+a key press or click, so the game is silent until then. The AI demo behind the menu
+plays at `menuVolume` times the `masterVolume`.
+
+- `events` says which sound plays when something happens:
+  - `ability.<type>` when a ship uses an ability, or `ability.projectile.<look>` for a
+    particular kind of shot (`ability.projectile.missile`). A ship's ability can override
+    this with `"sound": "<name>"`, or `"sound": false` for silence. Abilities whose noise
+    comes later than the button press (beams that charge up, jump drives that spool)
+    are covered by the world events below instead.
+  - World events: `hit`, `deflect`, `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
+    `explosion` (or by what blew up: `explosion.ship`, `explosion.drone`,
+    `explosion.mine`, `explosion.asteroid`), `bump` for collisions (louder the faster
+    things hit, full volume at `bumpMaxVolumeSpeed`), `unlock` for the blip when sound
+    turns on, and so on.
+  - Held states, played as loops for as long as they last: `thrust` while a ship's
+    engine burns (silent while cloaked) and `tractor` while a tractor beam is held.
+- `master` shapes everything: `lowpass` (Hz) tames harsh highs, `bassBoost` (dB below
+  200 Hz) adds body, `compressor` keeps stacked explosions from clipping.
+
+The speaker button in the bottom-right corner shows whether sound is on, muted, or
+waiting for a key press, and toggles mute when clicked.
+
+- `sounds` holds the recipes. Fields:
+
+| Field | Meaning |
+|---|---|
+| `wave` | `sine`, `square`, `sawtooth`, `triangle` or `noise` |
+| `freq` | Pitch in Hz, or `[start, end]` for a sweep |
+| `duration` | Seconds, or `"time"` to last as long as a charge-up or jump spool |
+| `attack`, `volume` | Fade-in seconds and peak volume (0 to 1) |
+| `filter` | `{ "type": "lowpass"/"highpass"/"bandpass", "freq": Hz or [start, end], "q": 1 }` |
+| `vibrato` | `{ "rate": Hz, "depth": Hz }` pitch wobble |
+| `layers` | List of recipes played together (e.g. a boom plus a crackle) |
+| `sequence`, `step` | List of recipes played one after another, `step` seconds apart |
+| `detune` | Random pitch variation in cents, so repeats don't sound identical |
+| `minInterval` | Minimum seconds between plays of this sound |
+| `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out |
+| `positional` | `false` to keep it centred instead of panned toward its source |
+
 ## Balancing
 
 `npm run simulate` (or `node tools/simulate.mjs 100 lancer bastion`) runs headless
@@ -115,6 +159,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
 | `src/render.js`, `src/models.js` | three.js view and procedural ship meshes |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
+| `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `tools/simulate.mjs` | Balance simulator |
 | `tools/import-roster.mjs` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |

@@ -5,6 +5,7 @@ import { World } from './sim.js';
 import { AIPilot } from './ai.js';
 import { Renderer } from './render.js';
 import { Keyboard, keyLabel } from './input.js';
+import { Sound } from './audio.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -39,6 +40,7 @@ class Game {
     PLAYER_COLORS = config.game.render?.playerColors ?? PLAYER_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
+    this.sound = new Sound(config.sound);
     this.state = 'menu'; // menu | playing | paused | over
     this.world = null;
     this.controllers = [];
@@ -49,6 +51,7 @@ class Game {
     ];
     this.buildMenu();
     this.buildHud();
+    this.setupSoundToggle();
     $('#btn-fight').addEventListener('click', () => this.startMatch());
     $('#btn-rematch').addEventListener('click', () => this.startMatch());
     // Enter on a focused button would also fire its click; let the key handler own Enter.
@@ -125,6 +128,11 @@ class Game {
   newWorld(shipCfgs, humans, seed) {
     this.renderer.reset();
     this.world = new World(this.config.game, shipCfgs, { seed });
+    this.sound.reset();
+    this.world.onEvent = (ev, world) => {
+      if (ev.type === 'over' && this.state !== 'playing') return; // no fanfare for the menu demo
+      this.sound.onEvent(ev, world);
+    };
     this.controllers = this.world.ships.map((s, i) => (humans[i] ? { human: i } : { ai: new AIPilot(this.world, s) }));
     this.acc = 0;
     this.renderer.updateCamera(this.world, 0, true);
@@ -149,7 +157,7 @@ class Game {
   }
 
   togglePause() {
-    if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); $('#hud').hidden = false; }
+    if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); $('#hud').hidden = false; this.sound.reset(); }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
   }
 
@@ -167,6 +175,30 @@ class Game {
     $('#over .sub').textContent = w < 0 ? 'Nobody made it home.' : `${this.world.ships[w].cfg.name} with ${this.world.ships[w].crew} crew left`;
     this.setOverlay('over');
     $('#hud').hidden = false;
+  }
+
+  /** Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. */
+  setupSoundToggle() {
+    const btn = $('#sound-toggle');
+    if (this.sound.status === 'off') return;
+    const muteKey = this.config.controls.mute;
+    const key = muteKey ? keyLabel(muteKey) : null;
+    if (key) $('#menu .hint').insertAdjacentHTML('beforeend', ` <b>${key}</b> toggles sound.`);
+    btn.hidden = false;
+    btn.addEventListener('keydown', (e) => e.preventDefault()); // keys belong to the game
+    btn.addEventListener('click', () => { this.sound.unlock(); if (this.sound.ready || this.sound.muted) this.sound.toggleMute(); btn.blur(); });
+    const refresh = () => {
+      const st = this.sound.status;
+      btn.className = st;
+      btn.querySelector('.label').textContent = {
+        muted: `Muted${key ? ` (${key})` : ''}`,
+        locked: 'Press any key for sound',
+        on: '',
+      }[st] ?? '';
+      btn.title = st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute';
+    };
+    this.sound.onChange = refresh;
+    refresh();
   }
 
   // ---------------------------------------------------------------- HUD
@@ -224,6 +256,8 @@ class Game {
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
     }
+    const muteKey = this.config.controls.mute;
+    if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
     this.keys.clearPressed();
 
     const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over';
@@ -241,6 +275,11 @@ class Game {
     }
 
     this.renderer.render(this.world, running ? dt : 0);
+    this.sound.setAmbient(this.state === 'menu');
+    if (running) {
+      const v = this.renderer.view;
+      this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
+    }
     this.updateHud();
   }
 }

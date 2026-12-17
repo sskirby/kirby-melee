@@ -114,6 +114,7 @@ export class World {
 
   emit(ev) {
     this.events.push(ev);
+    this.onEvent?.(ev, this); // e.g. the sound system
     if (this.events.length > 4000) this.events.splice(0, this.events.length - 4000);
   }
 
@@ -301,7 +302,7 @@ export class World {
       for (const t of this.hostileTargets(p.owner)) {
         if (this.dist(p, t) < p.triggerRadius + t.r) {
           p.alive = false;
-          this.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true });
+          this.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
           for (const u of this.hostileTargets(p.owner)) {
             if (this.dist(p, u) < p.triggerRadius + u.r) this.damage(u, p.damage, p.x, p.y, p.owner);
           }
@@ -659,7 +660,7 @@ export class World {
 
   killDrone(d, violent) {
     d.alive = false;
-    this.emit({ type: violent ? 'explosion' : 'fizzle', x: d.x, y: d.y, size: 20, color: d.color, debris: true });
+    this.emit({ type: violent ? 'explosion' : 'fizzle', x: d.x, y: d.y, size: 20, color: d.color, debris: true, what: 'drone' });
   }
 
   damageShip(s, amount, x = s.x, y = s.y) {
@@ -671,7 +672,7 @@ export class World {
     if (s.crew <= 0) {
       s.alive = false;
       s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.spool = null;
-      this.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id });
+      this.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
     }
   }
 
@@ -683,7 +684,7 @@ export class World {
 
   destroyAsteroid(a, canSplit) {
     a.alive = false;
-    this.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true });
+    this.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid' });
     const cfg = this.game.asteroids;
     if (canSplit && a.r >= cfg.splitMinRadius && cfg.fragments > 0) {
       const n = cfg.fragments;
@@ -771,6 +772,7 @@ export class World {
     for (let i = 0; i < ships.length; i++) {
       for (let j = i + 1; j < ships.length; j++) {
         const sp = this.bounce(ships[i], ships[j], rest);
+        if (sp > 0) this.emit({ type: 'bump', x: ships[i].x, y: ships[i].y, speed: sp });
         const dmg = this.collisionDamage(sp);
         if (dmg) { this.damageShip(ships[i], dmg); this.damageShip(ships[j], dmg); }
       }
@@ -783,13 +785,16 @@ export class World {
       for (const a of live) {
         if (!a.alive) continue;
         const sp = this.bounce(s, a, rest);
+        if (sp > 0) this.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
         const dmg = this.collisionDamage(sp);
         if (dmg) { this.damageShip(s, dmg); this.damageAsteroid(a, dmg); }
       }
     }
     for (let i = 0; i < live.length; i++) {
       for (let j = i + 1; j < live.length; j++) {
-        if (live[i].alive && live[j].alive) this.bounce(live[i], live[j], rest);
+        if (!live[i].alive || !live[j].alive) continue;
+        const sp = this.bounce(live[i], live[j], rest);
+        if (sp > 0) this.emit({ type: 'bump', x: live[i].x, y: live[i].y, speed: sp, rocks: true });
       }
     }
 

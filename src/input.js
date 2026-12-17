@@ -7,6 +7,7 @@ export class Keyboard {
     this.pressed = new Set(); // keys pressed since last poll (for menus/pause)
     const gameKeys = new Set(controls.players.flatMap((p) => Object.values(p)));
     gameKeys.add(controls.pause);
+    if (controls.mute) gameKeys.add(controls.mute);
     window.addEventListener('keydown', (e) => {
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);

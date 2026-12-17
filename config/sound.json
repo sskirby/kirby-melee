@@ -1,0 +1,182 @@
+{
+  "_doc": "Sound effects, synthesized live with Web Audio (no audio files). 'events' says which sound plays when something happens; 'sounds' holds the recipes. See README 'Sound' for every field. A ship ability can override its sound with \"sound\": \"<name>\" or silence itself with \"sound\": false.",
+  "enabled": true,
+  "masterVolume": 0.8,
+  "menuVolume": 0.35,
+  "stereoWidth": 0.8,
+  "master": {
+    "lowpass": 7000,
+    "bassBoost": 4,
+    "compressor": true
+  },
+  "bumpMaxVolumeSpeed": 300,
+  "events": {
+    "ability.projectile": "blaster",
+    "ability.projectile.bolt": "blaster",
+    "ability.projectile.slug": "railgun",
+    "ability.projectile.missile": "missile",
+    "ability.projectile.mine": "mine",
+    "ability.projectile.shard": "shard",
+    "ability.shield": "shield",
+    "ability.buff": "boost",
+    "ability.summon": "launch",
+    "ability.maneuver": "flip",
+    "beam": "laser",
+    "charge": "charge",
+    "blink": "blink",
+    "cloak": "cloak",
+    "decloak": "decloak",
+    "pulse": "pulse",
+    "spool": "spool",
+    "heal": "heal",
+    "hit": "hit",
+    "deflect": "deflect",
+    "impact": "impact",
+    "fizzle": "fizzle",
+    "explosion": "explosion",
+    "explosion.ship": "shipExplosion",
+    "explosion.drone": "explosion",
+    "explosion.mine": "explosion",
+    "explosion.asteroid": "rockBreak",
+    "over": "victory",
+    "unlock": "blip",
+    "bump": "bump",
+    "thrust": "engine",
+    "tractor": "tractorHum"
+  },
+  "sounds": {
+    "blaster": {
+      "layers": [
+        { "wave": "square", "freq": [700, 180], "duration": 0.13, "volume": 0.18, "filter": { "type": "lowpass", "freq": [2400, 500] } },
+        { "wave": "sine", "freq": [220, 80], "duration": 0.1, "volume": 0.24 }
+      ],
+      "detune": 120,
+      "minInterval": 0.03
+    },
+    "railgun": {
+      "layers": [
+        { "wave": "sawtooth", "freq": [320, 55], "duration": 0.28, "volume": 0.2, "filter": { "type": "lowpass", "freq": [2200, 250] } },
+        { "wave": "sine", "freq": [140, 40], "duration": 0.25, "volume": 0.3 },
+        { "wave": "noise", "duration": 0.06, "volume": 0.1, "filter": { "type": "bandpass", "freq": 1500, "q": 0.8} }
+      ],
+      "detune": 80,
+      "minInterval": 0.04
+    },
+    "missile": {
+      "layers": [
+        {
+          "wave": "noise",
+          "duration": 0.5,
+          "attack": 0.04,
+          "volume": 0.25,
+          "filter": { "type": "bandpass", "freq": [300, 1200], "q": 1.2 }
+        },
+        { "wave": "triangle", "freq": [140, 60], "duration": 0.25, "volume": 0.25 }
+      ],
+      "minInterval": 0.05
+    },
+    "mine": { "wave": "sine", "freq": [220, 520], "duration": 0.2, "volume": 0.22, "filter": { "type": "lowpass", "freq": 1500} },
+    "shard": { "wave": "triangle", "freq": [1500, 1000], "duration": 0.1, "volume": 0.13, "detune": 300, "minInterval": 0.02 },
+    "laser": {
+      "layers": [
+        { "wave": "sawtooth", "freq": [520, 380], "duration": 0.2, "volume": 0.12, "filter": { "type": "bandpass", "freq": 900, "q": 2} },
+        { "wave": "sine", "freq": [260, 190], "duration": 0.2, "volume": 0.12 }
+      ],
+      "minInterval": 0.09
+    },
+    "charge": { "wave": "sine", "freq": [150, 1200], "duration": "time", "volume": 0.16 },
+    "shield": { "wave": "sine", "freq": [220, 440], "duration": 0.35, "attack": 0.05, "volume": 0.22, "vibrato": { "rate": 18, "depth": 25} },
+    "boost": { "wave": "sawtooth", "freq": [120, 480], "duration": 0.3, "volume": 0.14, "filter": { "type": "lowpass", "freq": [400, 3000] } },
+    "launch": { "wave": "triangle", "freq": [160, 420], "duration": 0.18, "volume": 0.16, "filter": { "type": "lowpass", "freq": 1400} },
+    "flip": { "wave": "noise", "duration": 0.14, "volume": 0.16, "filter": { "type": "bandpass", "freq": [1400, 400], "q": 1.2} },
+    "blink": { "wave": "sine", "freq": [1400, 160], "duration": 0.22, "volume": 0.2 },
+    "cloak": { "wave": "sine", "freq": [800, 120], "duration": 0.5, "volume": 0.18, "vibrato": { "rate": 9, "depth": 40} },
+    "decloak": { "wave": "sine", "freq": [120, 700], "duration": 0.35, "volume": 0.18, "vibrato": { "rate": 9, "depth": 40} },
+    "pulse": {
+      "layers": [
+        { "wave": "sine", "freq": [160, 40], "duration": 0.5, "volume": 0.4 },
+        { "wave": "noise", "duration": 0.35, "volume": 0.2, "filter": { "type": "lowpass", "freq": [2500, 200] } }
+      ]
+    },
+    "spool": { "wave": "triangle", "freq": [100, 1600], "duration": "time", "volume": 0.18, "vibrato": { "rate": 14, "depth": 30} },
+    "heal": { "wave": "sine", "freq": [440, 880], "duration": 0.15, "volume": 0.12, "minInterval": 0.1 },
+    "hit": {
+      "layers": [
+        { "wave": "noise", "duration": 0.18, "volume": 0.22, "filter": { "type": "lowpass", "freq": [1400, 200] } },
+        { "wave": "sine", "freq": [150, 45], "duration": 0.18, "volume": 0.35 },
+        { "wave": "triangle", "freq": [420, 260], "duration": 0.12, "volume": 0.08 }
+      ],
+      "detune": 100,
+      "minInterval": 0.04
+    },
+    "deflect": { "wave": "triangle", "freq": [1100, 1500], "duration": 0.12, "volume": 0.12, "minInterval": 0.05 },
+    "impact": {
+      "layers": [
+        { "wave": "noise", "duration": 0.07, "volume": 0.1, "filter": { "type": "lowpass", "freq": [1200, 300] } },
+        { "wave": "sine", "freq": [180, 70], "duration": 0.08, "volume": 0.14 }
+      ],
+      "detune": 150,
+      "minInterval": 0.05
+    },
+    "fizzle": {
+      "wave": "noise",
+      "duration": 0.15,
+      "volume": 0.06,
+      "filter": { "type": "bandpass", "freq": [2200, 900], "q": 0.8 },
+      "minInterval": 0.06
+    },
+    "explosion": {
+      "layers": [
+        { "wave": "noise", "duration": 0.6, "volume": 0.32, "filter": { "type": "lowpass", "freq": [1300, 100] } },
+        { "wave": "sine", "freq": [90, 30], "duration": 0.5, "volume": 0.4 }
+      ],
+      "detune": 200,
+      "minInterval": 0.05
+    },
+    "shipExplosion": {
+      "layers": [
+        { "wave": "noise", "duration": 1.8, "volume": 0.5, "filter": { "type": "lowpass", "freq": [1200, 50] } },
+        { "wave": "sine", "freq": [65, 20], "duration": 1.5, "volume": 0.6 },
+        { "wave": "noise", "duration": 0.9, "attack": 0.08, "volume": 0.18, "filter": { "type": "bandpass", "freq": [400, 120], "q": 1.5} }
+      ]
+    },
+    "blip": { "wave": "sine", "freq": [660, 990], "duration": 0.12, "volume": 0.15, "positional": false },
+    "victory": {
+      "sequence": [
+        { "wave": "triangle", "freq": 523, "duration": 0.14, "volume": 0.16, "filter": { "type": "lowpass", "freq": 2000} },
+        { "wave": "triangle", "freq": 659, "duration": 0.14, "volume": 0.16, "filter": { "type": "lowpass", "freq": 2000} },
+        { "wave": "triangle", "freq": 784, "duration": 0.14, "volume": 0.16, "filter": { "type": "lowpass", "freq": 2000} },
+        { "wave": "triangle", "freq": 1047, "duration": 0.45, "volume": 0.16, "filter": { "type": "lowpass", "freq": 2000} }
+      ],
+      "step": 0.13,
+      "positional": false
+    },
+    "bump": {
+      "layers": [
+        { "wave": "sine", "freq": [95, 38], "duration": 0.3, "volume": 0.45 },
+        { "wave": "noise", "duration": 0.12, "volume": 0.15, "filter": { "type": "lowpass", "freq": [500, 120] } }
+      ],
+      "detune": 150,
+      "minInterval": 0.06
+    },
+    "rockBreak": {
+      "layers": [
+        { "wave": "noise", "duration": 0.6, "volume": 0.35, "filter": { "type": "lowpass", "freq": [900, 90] } },
+        { "wave": "sine", "freq": [70, 30], "duration": 0.45, "volume": 0.4 },
+        { "wave": "noise", "duration": 0.3, "attack": 0.05, "volume": 0.12, "filter": { "type": "bandpass", "freq": [500, 250], "q": 2} }
+      ],
+      "detune": 250,
+      "minInterval": 0.05
+    },
+    "engine": { "wave": "noise", "volume": 0.14, "filter": { "type": "lowpass", "freq": 260, "q": 0.7 }, "fade": 0.08, "loop": true },
+    "tractorHum": {
+      "wave": "sawtooth",
+      "freq": 70,
+      "volume": 0.07,
+      "vibrato": { "rate": 6, "depth": 15 },
+      "filter": { "type": "lowpass", "freq": 600, "q": 4 },
+      "fade": 0.1,
+      "loop": true
+    }
+  }
+}

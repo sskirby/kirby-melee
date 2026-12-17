@@ -4,5 +4,6 @@
     { "thrust": "KeyW", "left": "KeyA", "right": "KeyD", "primary": "KeyF", "secondary": "KeyG" },
     { "thrust": "ArrowUp", "left": "ArrowLeft", "right": "ArrowRight", "primary": "Period", "secondary": "Slash" }
   ],
-  "pause": "Escape"
+  "pause": "Escape",
+  "mute": "KeyM"
 }

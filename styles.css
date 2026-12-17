@@ -10,6 +10,17 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 
 .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(2, 4, 12, 0.55); backdrop-filter: blur(1px); }
 .overlay[hidden], #hud[hidden] { display: none; }
+#sound-toggle { position: absolute; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: rgba(5, 10, 20, 0.65); font-size: 12px; }
+#sound-toggle[hidden] { display: none; }
+#sound-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#sound-toggle .spk { fill: currentColor; }
+#sound-toggle .off { display: none; }
+#sound-toggle.muted { color: #ff6b6b; border-color: #803030; }
+#sound-toggle.muted .on { display: none; }
+#sound-toggle.muted .off { display: inline; }
+#sound-toggle.locked { color: #ffd27a; animation: sound-nudge 1.6s ease-in-out infinite; }
+#sound-toggle.locked .on { opacity: 0.35; }
+@keyframes sound-nudge { 50% { opacity: 0.55; } }
 .overlay.small { background: rgba(2, 4, 12, 0.45); }
 .overlay h1 { margin: 0; font-size: 42px; letter-spacing: 2px; }
 .overlay .sub { margin: 0; opacity: 0.8; }

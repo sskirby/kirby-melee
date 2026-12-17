@@ -61,13 +61,15 @@ export function normalizeShip(raw) {
  * @param {(path: string) => Promise<any>} readJson  reads a path relative to the project root
  */
 export async function loadConfig(readJson) {
-  const [game, controls, index] = await Promise.all([
+  const [game, controls, index, sound] = await Promise.all([
     readJson('config/game.json'),
     readJson('config/controls.json'),
     readJson('config/ships/index.json'),
+    // Optional: a mod without sound.json simply plays silently.
+    readJson('config/sound.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : { enabled: false })),
   ]);
   const ships = await Promise.all(index.ships.map(async (id) => normalizeShip(await readJson(`config/ships/${id}.json`))));
-  return { game, controls, ships };
+  return { game, controls, ships, sound };
 }
 
 export const browserReadJson = async (path) => {
