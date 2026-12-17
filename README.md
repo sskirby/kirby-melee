@@ -67,7 +67,7 @@ Any field you leave out of a ship falls back to a default (see `src/config.js`).
 | `maxSpeed` | Thrust can't take you past this, but gravity can |
 | `turnRate` | Degrees per second |
 | `crewMax` | Cap for crew healing (crew stealing); defaults to `crew` |
-| `model` | `type` (`fighter`, `dart`, `cruiser`, `carrier`, `crescent`, `crystal`, `alien`, `organic`, `raptor`, `raider`, `saucer`), `color`, `accent`, `engine`, `scale` |
+| `model` | `type` (`fighter`, `swarm`, `dart`, `cruiser`, `carrier`, `crescent`, `crystal`, `alien`, `organic`, `raptor`, `raider`, `saucer`), `color` (hull), `accent` (trim and glowing details), `engine` (flames and engine glow), optional `windows` (lit window color), `scale`. Preview every hull at `/tools/ship-gallery.html` (`?view=top` for the in-game angle) |
 | `primary`, `secondary` | Abilities, see below |
 | `ai.preferredRange` | Distance the computer pilot tries to fight at |
 
@@ -170,4 +170,5 @@ page into a video (needs Playwright and ffmpeg).
 | `tools/simulate.mjs` | Balance simulator |
 | `tools/import-roster.mjs` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |
+| `tools/ship-gallery.html` | Every ship model side by side, lit like the game |
 | `test/` | `npm test` |

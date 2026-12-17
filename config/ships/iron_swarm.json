@@ -17,7 +17,7 @@
   "maxSpeed": 420,
   "turnRate": 240,
   "model": {
-    "type": "fighter",
+    "type": "swarm",
     "color": "#8a8f99",
     "accent": "#ffcf3a",
     "engine": "#ffd27a",
