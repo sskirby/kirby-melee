@@ -27,9 +27,8 @@
     "name": "Burst Crystal",
     "type": "projectile",
     "energyCost": 6,
-    "cooldown": 0.8,
     "color": "#a0ffe0",
-    "speed": 400,
+    "speed": 600,
     "inheritVelocity": true,
     "damage": 4,
     "lifetime": 1.5,
@@ -49,7 +48,6 @@
     "name": "Leech Drone",
     "type": "summon",
     "energyCost": 16,
-    "cooldown": 6,
     "color": "#c8ff5a",
     "drone": "leech",
     "count": 1,
@@ -62,6 +60,6 @@
     "droneLifetime": 16
   },
   "ai": {
-    "preferredRange": 360
+    "preferredRange": 450
   }
 }

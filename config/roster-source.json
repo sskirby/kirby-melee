@@ -24,8 +24,8 @@
       "mass": 120,
       "radius": 60,
       "abilities": [
-        {"id": "broadside_battery", "name": "Broadside Battery", "type": "projectile", "energyCost": 8, "cooldown": 1.2, "damage": 2, "count": 5, "spreadDeg": 40, "speed": 500, "lifetime": 1.6, "affectedByGravity": false},
-        {"id": "tractor_beam", "name": "Tractor Beam", "type": "channel", "energyCost": 0, "cooldown": 0, "drainPerSecond": 6, "range": 400, "pullForce": 12000}
+        {"id": "broadside_battery", "name": "Broadside Battery", "type": "projectile", "energyCost": 8, "damage": 2, "count": 5, "spreadDeg": 40, "speed": 500, "lifetime": 1.6, "affectedByGravity": false},
+        {"id": "tractor_beam", "name": "Tractor Beam", "type": "channel", "energyCost": 0, "drainPerSecond": 6, "range": 400, "pullForce": 12000}
       ]
     },
     {
@@ -45,8 +45,8 @@
       "mass": 100,
       "radius": 55,
       "abilities": [
-        {"id": "flak_screen", "name": "Flak Screen", "type": "projectile", "energyCost": 4, "cooldown": 0.4, "damage": 1, "count": 6, "spreadDeg": 360, "speed": 500, "lifetime": 0.5, "affectedByGravity": true, "destroysProjectiles": true},
-        {"id": "launch_fighters", "name": "Launch Strike Fighters", "type": "summon", "energyCost": 14, "cooldown": 4, "count": 2, "droneCrew": 2, "droneDamage": 1, "droneLifetime": 15, "maxActive": 4}
+        {"id": "flak_screen", "name": "Flak Screen", "type": "projectile", "energyCost": 4, "damage": 1, "radius": 14, "count": 6, "spreadDeg": 360, "speed": 500, "lifetime": 0.5, "affectedByGravity": true, "destroysProjectiles": true},
+        {"id": "launch_fighters", "name": "Launch Strike Fighters", "type": "summon", "energyCost": 14, "count": 2, "droneCrew": 2, "droneDamage": 1, "droneLifetime": 15, "maxActive": 4}
       ]
     },
     {
@@ -66,8 +66,8 @@
       "mass": 35,
       "radius": 32,
       "abilities": [
-        {"id": "neutron_lance", "name": "Neutron Lance", "type": "beam", "energyCost": 12, "cooldown": 1.5, "damage": 6, "range": 600, "chargeTime": 0.8, "pierces": true},
-        {"id": "gravitic_halt", "name": "Gravitic Halt", "type": "buff", "energyCost": 5, "cooldown": 2, "duration": 2, "zeroVelocity": true, "ignoreGravity": true}
+        {"id": "neutron_lance", "name": "Neutron Lance", "type": "beam", "energyCost": 12, "damage": 6, "range": 600, "chargeTime": 0.8, "pierces": true},
+        {"id": "gravitic_halt", "name": "Gravitic Halt", "type": "buff", "energyCost": 5, "duration": 2, "zeroVelocity": true, "ignoreGravity": true}
       ]
     },
     {
@@ -87,8 +87,8 @@
       "mass": 70,
       "radius": 40,
       "abilities": [
-        {"id": "burst_crystal", "name": "Burst Crystal", "type": "projectile", "energyCost": 6, "cooldown": 0.8, "damage": 4, "speed": 400, "lifetime": 1.5, "burstOnRelease": true, "shardCount": 8, "shardDamage": 1, "affectedByGravity": true},
-        {"id": "leech_drone", "name": "Leech Drone", "type": "summon", "energyCost": 16, "cooldown": 6, "homingTurnRate": 60, "speed": 200, "drainPerSecond": 4, "drainTime": 6, "droneCrew": 2}
+        {"id": "burst_crystal", "name": "Burst Crystal", "type": "projectile", "energyCost": 6, "damage": 4, "speed": 600, "lifetime": 1.5, "burstOnRelease": true, "shardCount": 8, "shardDamage": 1, "affectedByGravity": true},
+        {"id": "leech_drone", "name": "Leech Drone", "type": "summon", "energyCost": 16, "homingTurnRate": 60, "speed": 200, "drainPerSecond": 4, "drainTime": 6, "droneCrew": 2}
       ]
     },
     {
@@ -108,8 +108,8 @@
       "mass": 20,
       "radius": 28,
       "abilities": [
-        {"id": "slicing_beam", "name": "Slicing Beam", "type": "beam", "energyCost": 7, "cooldown": 1, "damage": 4, "range": 350, "sweepArcDeg": 60, "sweepTime": 0.5},
-        {"id": "phase_shift", "name": "Phase Shift", "type": "blink", "energyCost": 9, "cooldown": 1.5, "distance": 300, "invulnerableTime": 0.3}
+        {"id": "slicing_beam", "name": "Slicing Beam", "type": "beam", "energyCost": 7, "damage": 4, "range": 350, "sweepArcDeg": 60, "sweepTime": 0.5},
+        {"id": "phase_shift", "name": "Phase Shift", "type": "blink", "energyCost": 9, "distance": 300, "invulnerableTime": 0.3}
       ]
     },
     {
@@ -129,8 +129,8 @@
       "mass": 40,
       "radius": 30,
       "abilities": [
-        {"id": "lance_beam", "name": "Lance Beam", "type": "beam", "energyCost": 4, "cooldown": 0.5, "damage": 2, "range": 450},
-        {"id": "deflector_pulse", "name": "Deflector Pulse", "type": "area", "energyCost": 10, "cooldown": 3, "radius": 180, "push": 400, "destroysEnergyProjectiles": true}
+        {"id": "lance_beam", "name": "Lance Beam", "type": "beam", "energyCost": 4, "damage": 2, "range": 450},
+        {"id": "deflector_pulse", "name": "Deflector Pulse", "type": "area", "energyCost": 10, "radius": 180, "push": 400, "destroysEnergyProjectiles": true}
       ]
     },
     {
@@ -150,8 +150,8 @@
       "mass": 30,
       "radius": 28,
       "abilities": [
-        {"id": "siphon_tendril", "name": "Siphon Tendril", "type": "beam", "energyCost": 5, "cooldown": 0.8, "damage": 2, "range": 200, "crewStolen": 1},
-        {"id": "spore_mine", "name": "Spore Mine", "type": "projectile", "energyCost": 8, "cooldown": 1.5, "damage": 6, "triggerRadius": 80, "lifetime": 12, "maxActive": 3, "affectedByGravity": true, "shootable": true}
+        {"id": "siphon_tendril", "name": "Siphon Tendril", "type": "beam", "energyCost": 5, "damage": 2, "range": 200, "crewStolen": 1},
+        {"id": "spore_mine", "name": "Spore Mine", "type": "projectile", "energyCost": 8, "damage": 6, "triggerRadius": 80, "lifetime": 12, "maxActive": 3, "affectedByGravity": true, "shootable": true}
       ]
     },
     {
@@ -171,8 +171,8 @@
       "mass": 25,
       "radius": 24,
       "abilities": [
-        {"id": "disruptor_bolts", "name": "Disruptor Bolts", "type": "projectile", "energyCost": 2, "cooldown": 0.3, "damage": 1, "speed": 600, "lifetime": 1.2, "count": 2, "affectedByGravity": false},
-        {"id": "cloak", "name": "Cloak", "type": "toggle", "energyCost": 6, "cooldown": 4, "duration": 6, "firstShotMultiplier": 2, "canFireWhileActive": false}
+        {"id": "disruptor_bolts", "name": "Disruptor Bolts", "type": "projectile", "energyCost": 2, "damage": 1, "speed": 600, "lifetime": 1.2, "count": 2, "affectedByGravity": false},
+        {"id": "cloak", "name": "Cloak", "type": "toggle", "energyCost": 6, "duration": 6, "firstShotMultiplier": 2, "canFireWhileActive": false}
       ]
     },
     {
@@ -192,8 +192,8 @@
       "mass": 14,
       "radius": 18,
       "abilities": [
-        {"id": "pulse_cannon", "name": "Pulse Cannon", "type": "projectile", "energyCost": 2, "cooldown": 0.25, "damage": 2, "speed": 700, "lifetime": 0.9, "affectedByGravity": false},
-        {"id": "vector_pivot", "name": "Vector Pivot", "type": "maneuver", "energyCost": 3, "cooldown": 0.6, "rotateDeg": 180, "keepMomentum": true}
+        {"id": "pulse_cannon", "name": "Pulse Cannon", "type": "projectile", "energyCost": 2, "damage": 2, "speed": 700, "lifetime": 0.9, "affectedByGravity": false},
+        {"id": "vector_pivot", "name": "Vector Pivot", "type": "maneuver", "energyCost": 3, "rotateDeg": 180, "keepMomentum": true}
       ]
     },
     {
@@ -213,8 +213,8 @@
       "mass": 12,
       "radius": 16,
       "abilities": [
-        {"id": "twin_blasters", "name": "Twin Blasters", "type": "projectile", "energyCost": 1, "cooldown": 0.2, "damage": 1, "speed": 800, "lifetime": 0.8, "affectedByGravity": false},
-        {"id": "seeker_torpedo", "name": "Seeker Torpedo", "type": "projectile", "energyCost": 8, "cooldown": 2, "damage": 5, "speed": 350, "lifetime": 4, "homingTurnRate": 90, "affectedByGravity": true, "shootable": true}
+        {"id": "twin_blasters", "name": "Twin Blasters", "type": "projectile", "energyCost": 1, "damage": 1, "speed": 800, "lifetime": 0.8, "affectedByGravity": false},
+        {"id": "seeker_torpedo", "name": "Seeker Torpedo", "type": "projectile", "energyCost": 8, "damage": 5, "speed": 350, "lifetime": 4, "homingTurnRate": 90, "affectedByGravity": true, "shootable": true}
       ]
     },
     {
@@ -234,8 +234,8 @@
       "mass": 15,
       "radius": 18,
       "abilities": [
-        {"id": "kinetic_autocannon", "name": "Kinetic Autocannon", "type": "projectile", "energyCost": 1, "cooldown": 0.15, "damage": 1, "speed": 650, "lifetime": 1.5, "affectedByGravity": true},
-        {"id": "jump_drive", "name": "Jump Drive", "type": "teleport", "energyCost": 12, "cooldown": 3, "spoolTime": 0.5, "minDistanceFromEnemy": 600, "destination": "random"}
+        {"id": "kinetic_autocannon", "name": "Kinetic Autocannon", "type": "projectile", "energyCost": 1, "damage": 1, "speed": 650, "lifetime": 1.5, "affectedByGravity": true},
+        {"id": "jump_drive", "name": "Jump Drive", "type": "teleport", "energyCost": 12, "spoolTime": 0.5, "minDistanceFromEnemy": 600, "destination": "random"}
       ]
     },
     {
@@ -255,8 +255,8 @@
       "mass": 8,
       "radius": 12,
       "abilities": [
-        {"id": "rapid_lasers", "name": "Rapid Lasers", "type": "projectile", "energyCost": 1, "cooldown": 0.12, "damage": 1, "speed": 900, "lifetime": 0.6, "affectedByGravity": false},
-        {"id": "afterburner", "name": "Afterburner", "type": "buff", "energyCost": 5, "cooldown": 2, "duration": 1.5, "thrustMultiplier": 3, "maxSpeedMultiplier": 1.6}
+        {"id": "rapid_lasers", "name": "Rapid Lasers", "type": "projectile", "energyCost": 1, "damage": 1, "speed": 900, "lifetime": 0.6, "affectedByGravity": false},
+        {"id": "afterburner", "name": "Afterburner", "type": "buff", "energyCost": 5, "duration": 1.5, "thrustMultiplier": 3, "maxSpeedMultiplier": 1.6}
       ]
     }
   ]

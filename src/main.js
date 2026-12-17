@@ -82,7 +82,9 @@ class Game {
         <div class="toggle">
           <button data-human="1">Human</button><button data-human="0">Computer</button>
         </div>
-        <p class="keys">${keyLabel(k.left)} ${keyLabel(k.thrust)} ${keyLabel(k.right)} to fly &middot; <b>${keyLabel(k.primary)}</b> primary &middot; <b>${keyLabel(k.secondary)}</b> special</p>
+        <p class="keys">Pick: <b>${keyLabel(k.thrust)}</b> up, <b>${keyLabel(k.down ?? k.right)}</b> down &middot; <b>${keyLabel(k.secondary)}</b> human/computer &middot; <b>${keyLabel(k.primary)}</b> ready</p>
+        <p class="keys fly">In battle: ${keyLabel(k.left)} ${keyLabel(k.thrust)} ${keyLabel(k.right)} fly &middot; <b>${keyLabel(k.primary)}</b> primary &middot; <b>${keyLabel(k.secondary)}</b> special</p>
+        <div class="ready">READY</div>
         <ul class="ships"></ul>`;
       const list = col.querySelector('.ships');
       for (const s of ships) {
@@ -107,11 +109,35 @@ class Game {
       const pick = this.picks[i];
       col.querySelectorAll('.ships li').forEach((li) => li.classList.toggle('sel', li.dataset.id === pick.ship));
       col.querySelectorAll('.toggle button').forEach((b) => b.classList.toggle('sel', (b.dataset.human === '1') === pick.human));
-      col.querySelector('.keys').style.visibility = pick.human ? 'visible' : 'hidden';
+      col.querySelector('.keys.fly').style.visibility = pick.human ? 'visible' : 'hidden';
+      col.classList.toggle('is-ready', !!pick.ready);
+      const sel = col.querySelector('.ships li.sel');
+      if (sel && this.state === 'menu') sel.scrollIntoView({ block: 'nearest' });
     });
   }
 
+  /** Each player drives their own column of the picker with their own flight keys. */
+  menuKeys() {
+    const { ships, controls } = this.config;
+    let changed = false;
+    this.picks.forEach((pick, i) => {
+      const k = controls.players[i];
+      const idx = ships.findIndex((s) => s.id === pick.ship);
+      const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
+      if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
+      if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+      if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
+      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
+    });
+    if (changed) this.refreshMenu();
+    // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
+    const humans = this.picks.filter((p) => p.human);
+    if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
+  }
+
   showMenu() {
+    for (const p of this.picks) p.ready = false;
+    this.refreshMenu();
     this.setOverlay('menu');
     this.startDemo();
   }
@@ -149,6 +175,7 @@ class Game {
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
   startMatch({ ships, humans, seed } = {}) {
     if (ships) this.picks = ships.map((id, i) => ({ ship: id, human: humans?.[i] ?? false }));
+    for (const p of this.picks) p.ready = false;
     this.newWorld(this.picks.map((p) => this.shipById(p.ship)), this.picks.map((p) => p.human), seed);
     this.state = 'playing';
     this.setOverlay(null);
@@ -258,6 +285,7 @@ class Game {
     }
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
+    if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 
     const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over';

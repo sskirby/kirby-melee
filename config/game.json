@@ -7,8 +7,8 @@
     "absoluteMaxSpeed": 900
   },
   "arena": {
-    "width": 2560,
-    "height": 1440
+    "width": 3840,
+    "height": 2160
   },
   "planet": {
     "name": "Kirby Prime",
@@ -26,14 +26,15 @@
       "#e8e8f0"
     ],
     "atmosphereColor": "#6ab8ff",
-    "rotationSpeed": 6
+    "rotationSpeed": 6,
+    "seed": 42
   },
   "asteroids": {
-    "count": 9,
+    "count": 18,
     "minRadius": 12,
     "maxRadius": 34,
     "density": 0.02,
-    "hpPerRadius": 0.25,
+    "hpPerRadius": 0.15,
     "splitMinRadius": 20,
     "fragments": 2,
     "respawnDelay": 4,
@@ -42,7 +43,8 @@
       1.1
     ],
     "spawnMinDistanceFromPlanet": 230,
-    "color": "#8a8178"
+    "color": "#8a8178",
+    "respawn": false
   },
   "collisions": {
     "restitution": 0.7,
@@ -52,18 +54,19 @@
   "combat": {
     "friendlyFire": true,
     "projectileArmTime": 0.25,
-    "respawnInvulnerability": 0
+    "respawnInvulnerability": 0,
+    "repeatsPerSecond": 8
   },
   "match": {
     "startPositions": [
       {
-        "x": -520,
-        "y": -300,
+        "x": -780,
+        "y": -450,
         "angle": 30
       },
       {
-        "x": 520,
-        "y": 300,
+        "x": 780,
+        "y": 450,
         "angle": 210
       }
     ],
@@ -89,6 +92,63 @@
       "minViewHeight": 700,
       "margin": 200,
       "followSpeed": 3
-    }
+    },
+    "bloom": {
+      "strength": 0.75,
+      "radius": 0.5,
+      "threshold": 0.82
+    },
+    "galaxyCount": 8,
+    "nebulaPalettes": [
+      [
+        "#1a0b3a",
+        "#5b2a86",
+        "#c04f9e",
+        "#ff9a8b"
+      ],
+      [
+        "#06213a",
+        "#11698e",
+        "#19a7a8",
+        "#b8f3e0"
+      ],
+      [
+        "#2a0a12",
+        "#8a1f3d",
+        "#e0633a",
+        "#ffd38a"
+      ],
+      [
+        "#3a0610",
+        "#a3142e",
+        "#ff3d4f",
+        "#ffb08a"
+      ],
+      [
+        "#1c0840",
+        "#6a22c0",
+        "#b46bff",
+        "#f0d0ff"
+      ],
+      [
+        "#3a0830",
+        "#b0186e",
+        "#ff4fa8",
+        "#ffd0e4"
+      ],
+      [
+        "#140c3a",
+        "#4a3aa8",
+        "#9a6cff",
+        "#e0c8ff"
+      ],
+      [
+        "#300818",
+        "#8a1a4a",
+        "#e03a5a",
+        "#ffb890"
+      ]
+    ],
+    "distantGalaxyCount": 14
   }
 }

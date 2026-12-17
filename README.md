@@ -8,7 +8,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity.
-- **Asteroids** orbit, collide, split when shot and respawn.
+- **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Set `asteroids.respawn` to `true` to have new rocks drift in.
 - The camera follows the fight, zooming out as the ships separate.
 - Two humans can share one keyboard; either side can be the computer.
 
@@ -32,7 +32,10 @@ so the first load needs an internet connection.
 | Player 1 | A / D | W | F | G |
 | Player 2 | ← / → | ↑ | . | / |
 
-Esc pauses, Enter starts or rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
+In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
+the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
+ready. The match starts when every human player is ready (Enter also starts it).
+Esc pauses, Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
 ## Modding
@@ -41,6 +44,8 @@ Everything about combat lives in JSON under `config/`. Reload the page after edi
 
 - `config/game.json`: arena size, physics timestep, gravity, planet, asteroids,
   collision damage, start positions, AI skill, camera zoom and colors.
+  `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
+  star count; `planet.colors` and `planet.seed` shape the procedurally generated planet.
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause` and `mute`.
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
@@ -68,8 +73,10 @@ Any field you leave out of a ship falls back to a default (see `src/config.js`).
 
 ### Ability types
 
-Every ability has `name`, `type`, `energyCost`, `cooldown` (seconds) and `color`.
-Defaults for every field are in `src/config.js`.
+Every ability has `name`, `type`, `energyCost` and `color`, plus an optional `cooldown`
+(seconds, default 0). Holding a key repeats an ability at one shared rate for every
+ship, `combat.repeatsPerSecond` in `config/game.json` (8), so energy capacity and regen
+are what limit how long a ship can keep firing. Defaults for every field are in `src/config.js`.
 
 | Type | What it does | Fields |
 |---|---|---|
@@ -157,7 +164,7 @@ page into a video (needs Playwright and ffmpeg).
 |---|---|
 | `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
-| `src/render.js`, `src/models.js` | three.js view and procedural ship meshes |
+| `src/render.js`, `src/models.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `tools/simulate.mjs` | Balance simulator |

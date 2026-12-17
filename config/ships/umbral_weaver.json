@@ -27,7 +27,6 @@
     "name": "Slicing Beam",
     "type": "beam",
     "energyCost": 7,
-    "cooldown": 1,
     "color": "#d38cff",
     "range": 350,
     "damage": 4,
@@ -40,7 +39,6 @@
     "name": "Phase Shift",
     "type": "blink",
     "energyCost": 9,
-    "cooldown": 1.5,
     "color": "#d38cff",
     "distance": 300,
     "invulnerableTime": 0.3

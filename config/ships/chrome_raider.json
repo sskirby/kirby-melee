@@ -27,7 +27,6 @@
     "name": "Kinetic Autocannon",
     "type": "projectile",
     "energyCost": 1,
-    "cooldown": 0.15,
     "color": "#ffd27a",
     "speed": 650,
     "inheritVelocity": true,
@@ -42,7 +41,6 @@
     "name": "Jump Drive",
     "type": "teleport",
     "energyCost": 12,
-    "cooldown": 3,
     "color": "#ff4040",
     "spoolTime": 0.5,
     "minDistanceFromEnemy": 600

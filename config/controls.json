@@ -1,8 +1,8 @@
 {
-  "_doc": "Key codes are KeyboardEvent.code values (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).",
+  "_doc": "\"down\" is only used to move down the ship picker. Key codes are KeyboardEvent.code values (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).",
   "players": [
-    { "thrust": "KeyW", "left": "KeyA", "right": "KeyD", "primary": "KeyF", "secondary": "KeyG" },
-    { "thrust": "ArrowUp", "left": "ArrowLeft", "right": "ArrowRight", "primary": "Period", "secondary": "Slash" }
+    { "thrust": "KeyW", "down": "KeyS", "left": "KeyA", "right": "KeyD", "primary": "KeyF", "secondary": "KeyG" },
+    { "thrust": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight", "primary": "Period", "secondary": "Slash" }
   ],
   "pause": "Escape",
   "mute": "KeyM"

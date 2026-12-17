@@ -18,25 +18,25 @@ const SHIP_DEFAULTS = {
 
 const ABILITY_DEFAULTS = {
   // Fire-and-forget shots. Optional: count/spread, homing, burst, triggerRadius (mine), shootable, destroysProjectiles.
-  projectile: { energyCost: 1, cooldown: 0.3, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
+  projectile: { energyCost: 1, cooldown: 0, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
   // Instant hit-scan. Optional: chargeTime, pierces, sweepArc + sweepTime, crewStolen.
-  beam: { energyCost: 2, cooldown: 0.5, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0 },
+  beam: { energyCost: 2, cooldown: 0, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0 },
   // Held: drains energy every second and pulls the enemy toward you.
   channel: { energyCost: 0, cooldown: 0, drainPerSecond: 5, range: 350, pullForce: 8000, color: '#9fe0ff' },
-  shield: { energyCost: 6, cooldown: 3, duration: 1.5, color: '#88bbff' },
-  blink: { energyCost: 6, cooldown: 1.5, distance: 300, invulnerableTime: 0, color: '#ffffff' },
+  shield: { energyCost: 6, cooldown: 0, duration: 1.5, color: '#88bbff' },
+  blink: { energyCost: 6, cooldown: 0, distance: 300, invulnerableTime: 0, color: '#ffffff' },
   // Random-destination jump after a spool-up delay.
-  teleport: { energyCost: 10, cooldown: 3, spoolTime: 0.5, minDistanceFromEnemy: 500, color: '#ffffff' },
+  teleport: { energyCost: 10, cooldown: 0, spoolTime: 0.5, minDistanceFromEnemy: 500, color: '#ffffff' },
   // Launch drones: "fighter" circles and shoots, "leech" latches on and drains energy.
-  summon: { energyCost: 10, cooldown: 4, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, color: '#ffd27a' },
+  summon: { energyCost: 10, cooldown: 0, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, color: '#ffd27a' },
   // Temporary modifiers: thrustMultiplier, maxSpeedMultiplier, zeroVelocity, ignoreGravity.
-  buff: { energyCost: 5, cooldown: 2, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, zeroVelocity: false, ignoreGravity: false, color: '#ffffff' },
+  buff: { energyCost: 5, cooldown: 0, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, zeroVelocity: false, ignoreGravity: false, color: '#ffffff' },
   // Radial push around the ship; can wipe out enemy energy shots.
-  area: { energyCost: 8, cooldown: 3, radius: 160, push: 300, destroysEnergyProjectiles: false, color: '#9fd0ff' },
+  area: { energyCost: 8, cooldown: 0, radius: 160, push: 300, destroysEnergyProjectiles: false, color: '#9fd0ff' },
   // Invisible until it attacks, gets hit, presses again, or runs out.
-  cloak: { energyCost: 6, cooldown: 4, duration: 6, firstShotMultiplier: 1, color: '#88ffcc' },
+  cloak: { energyCost: 6, cooldown: 0, duration: 6, firstShotMultiplier: 1, color: '#88ffcc' },
   // Instant rotation (e.g. flip 180 degrees keeping momentum).
-  maneuver: { energyCost: 2, cooldown: 0.6, rotate: 180, keepMomentum: true, color: '#ffffff' },
+  maneuver: { energyCost: 2, cooldown: 0, rotate: 180, keepMomentum: true, color: '#ffffff' },
 };
 
 export const ABILITY_TYPES = Object.keys(ABILITY_DEFAULTS);

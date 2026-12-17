@@ -27,7 +27,6 @@
     "name": "Pulse Cannon",
     "type": "projectile",
     "energyCost": 2,
-    "cooldown": 0.25,
     "color": "#ff5040",
     "speed": 700,
     "inheritVelocity": true,
@@ -42,7 +41,6 @@
     "name": "Vector Pivot",
     "type": "maneuver",
     "energyCost": 3,
-    "cooldown": 0.6,
     "color": "#ffffff",
     "rotate": 180,
     "keepMomentum": true

@@ -27,7 +27,6 @@
     "name": "Disruptor Bolts",
     "type": "projectile",
     "energyCost": 2,
-    "cooldown": 0.3,
     "color": "#66ff88",
     "speed": 600,
     "inheritVelocity": true,
@@ -43,7 +42,6 @@
     "name": "Cloak",
     "type": "cloak",
     "energyCost": 6,
-    "cooldown": 4,
     "color": "#88ffcc",
     "duration": 6,
     "firstShotMultiplier": 2

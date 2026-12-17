@@ -8,8 +8,13 @@ function mat(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.55, metalness: 0.35, ...opts });
 }
 
+// Brushed chrome. Smoother than this and the sun's highlight on the flat facets
+// blows past the bloom threshold, so the hull flashes as the ship turns and banks.
+const CHROME = { metalness: 0.85, roughness: 0.45 };
+
 function glow(color) {
-  return new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  // Pushed past 1.0 so engines and glowing parts bloom.
+  return new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
 }
 
 /** Triangle-ish wedge extruded to a given thickness. Points along +X. */
@@ -204,12 +209,12 @@ const builders = {
   // Chrome disc-and-blade raider with a scanning red eye.
   raider(m) {
     const g = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 0.25, 6), mat(m.color, { metalness: 0.9, roughness: 0.2 }));
+    const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.75, 0.25, 6), mat(m.color, CHROME));
     hull.rotation.x = Math.PI / 2;
     hull.scale.set(1.4, 1, 1);
     g.add(hull);
     for (const side of [1, -1]) {
-      const blade = new THREE.Mesh(wedge(1.1, 0.35, 0.08), mat(m.color, { metalness: 0.9, roughness: 0.2 }));
+      const blade = new THREE.Mesh(wedge(1.1, 0.35, 0.08), mat(m.color, CHROME));
       blade.position.set(-0.3, side * 0.75, 0);
       blade.rotation.z = side * 0.5;
       g.add(blade);

@@ -33,7 +33,8 @@ const STYLE = {
 };
 
 function ability(a, color) {
-  const base = { name: a.name, type: a.type, energyCost: a.energyCost, cooldown: a.cooldown, color };
+  const base = { name: a.name, type: a.type, energyCost: a.energyCost, color };
+  if (a.cooldown) base.cooldown = a.cooldown;
   switch (a.type) {
     case 'projectile': {
       const gravity = !!a.affectedByGravity;
@@ -44,7 +45,7 @@ function ability(a, color) {
         inheritVelocity: true,
         damage: a.damage,
         lifetime: a.lifetime,
-        radius: mine ? 7 : Math.round((2 + a.damage * 0.6) * 10) / 10,
+        radius: a.radius ?? (mine ? 7 : Math.round((2 + a.damage * 0.6) * 10) / 10),
         mass: gravity ? Math.round(a.damage * 0.4 * 10) / 10 : 0,
         gravity,
         look: mine ? 'mine' : a.homingTurnRate ? 'missile' : gravity ? 'slug' : 'bolt',

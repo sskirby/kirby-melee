@@ -5,10 +5,29 @@
 // width/height in each direction, so ships crossing an edge appear on both sides.
 
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildShipModel } from './models.js';
+import { planetTextures, atmosphereMaterial, nebulaTexture, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.js';
 import { makeRng, normAngle, wrapDelta } from './util.js';
 
-const MAX_PARTICLES = 3000;
+/** A color pushed above 1.0 so the bloom pass picks it up. */
+const hot = (c, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
+
+const MAX_PARTICLES = 4000;
+
+/** Composer pass that draws the background, then the world nine times for wraparound. */
+class WrapWorldPass extends Pass {
+  constructor(view) { super(); this.view = view; this.needsSwap = false; }
+  render(renderer, writeBuffer, readBuffer) {
+    renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+    renderer.clear();
+    this.view.drawScenes();
+  }
+}
 
 export class Renderer {
   constructor(canvas, game) {
@@ -20,7 +39,11 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.gl.autoClear = false;
-    this.gl.setClearColor('#03040a');
+    this.gl.setClearColor('#020309');
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping;
+    this.gl.toneMappingExposure = 0.9;
+    this.sprite = glowSprite();
+    this.time = 0;
 
     const fov = game.render?.cameraFov ?? 32;
     this.fov = fov;
@@ -36,12 +59,27 @@ export class Renderer {
     this.root = new THREE.Group();
     this.scene.add(this.root);
 
-    this.scene.add(new THREE.AmbientLight('#8090b0', 1.4));
-    const sun = new THREE.DirectionalLight('#fff4e0', 2.4);
+    // Lighting: a warm key "sun", a cool rim from the opposite side, soft fill,
+    // and a studio environment map so metal hulls catch highlights.
+    this.scene.add(new THREE.HemisphereLight('#9fb4ff', '#1a1020', 0.45));
+    const sun = new THREE.DirectionalLight('#fff1dc', 1.7);
     sun.position.set(-1, 1.2, 2);
     this.scene.add(sun);
+    const rim = new THREE.DirectionalLight('#6fa8ff', 0.7);
+    rim.position.set(1.2, -1, 0.6);
+    this.scene.add(rim);
+    const pmrem = new THREE.PMREMGenerator(this.gl);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.25;
 
-    this.buildStars();
+    const bloom = { strength: 0.75, radius: 0.5, threshold: 0.82, ...(game.render?.bloom ?? {}) };
+    this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    this.composer.addPass(new WrapWorldPass(this));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), bloom.strength, bloom.radius, bloom.threshold);
+    if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
+
+    this.buildBackground();
     this.buildPlanet();
     this.buildParticles();
 
@@ -70,6 +108,8 @@ export class Renderer {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.gl.setSize(w, h);
+    this.composer?.setPixelRatio(this.gl.getPixelRatio());
+    this.composer?.setSize(w, h);
     this.aspect = w / h;
     this.camera.aspect = this.bgCamera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
@@ -109,57 +149,135 @@ export class Renderer {
     this.view.y = wrapDelta(this.view.y, this.H);
   }
 
-  buildStars() {
-    const n = this.game.render?.starCount ?? 1500;
+  buildBackground() {
+    const r = this.game.render ?? {};
     const rng = makeRng(7);
-    const pos = new Float32Array(n * 3);
-    const col = new Float32Array(n * 3);
+
+    // Nebulas: big soft planes at different depths, so they drift at different rates.
+    const palettes = r.nebulaPalettes ?? [
+      ['#1a0b3a', '#5b2a86', '#c04f9e', '#ff9a8b'],
+      ['#06213a', '#11698e', '#19a7a8', '#b8f3e0'],
+      ['#2a0a12', '#8a1f3d', '#e0633a', '#ffd38a'],
+    ];
+    const placements = [
+      { x: -380, y: 160, z: -650, s: 1700, rot: 0.4, o: 0.75 },
+      { x: 480, y: -260, z: -500, s: 1400, rot: 2.1, o: 0.55 },
+      { x: 120, y: 380, z: -800, s: 1500, rot: 4.0, o: 0.4 },
+      { x: -620, y: -360, z: -900, s: 1500, rot: 5.2, o: 0.26, seed: 154 },
+      { x: 760, y: 330, z: -950, s: 1500, rot: 1.3, o: 0.24, seed: 52 },
+      { x: -820, y: 460, z: -750, s: 1300, rot: 3.1, o: 0.28, seed: 88 },
+      { x: 280, y: -520, z: -850, s: 1400, rot: 0.9, o: 0.24, seed: 103 },
+    ];
+    // One nebula per placement, cycling through the palettes. Seeds picked for
+    // dense, filamentary clouds; some seeds come out almost empty.
+    placements.forEach((pl, i) => {
+      const pal = palettes[i % palettes.length];
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(pl.s, pl.s),
+        new THREE.MeshBasicMaterial({ map: nebulaTexture(pal, pl.seed ?? 11 + i * 17), transparent: true, opacity: pl.o, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      m.position.set(pl.x, pl.y, pl.z);
+      m.rotation.z = pl.rot;
+      this.bgScene.add(m);
+    });
+
+    // Distant galaxies: every type at least once, then random picks, each with its
+    // own tint, size, tilt and spin. A sprinkle of tiny far-off smudges behind them.
+    const tints = ['#bcd4ff', '#ffd2b0', '#d8c4ff', '#b8fff0', '#ffe9c4', '#c4dcff'];
+    const count = r.galaxyCount ?? 8;
+    for (let i = 0; i < count + (r.distantGalaxyCount ?? 14); i++) {
+      const far = i >= count;
+      const type = far ? GALAXY_TYPES[Math.floor(rng() * GALAXY_TYPES.length)]
+        : i < GALAXY_TYPES.length ? GALAXY_TYPES[i] : GALAXY_TYPES[Math.floor(rng() * GALAXY_TYPES.length)];
+      const tilt = type === 'edgeOn' ? 1 : 0.3 + rng() * 0.7;
+      const m = new THREE.Mesh(
+        new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ map: galaxyTexture(31 + i * 7, tints[Math.floor(rng() * tints.length)], type, far ? 64 : 256), transparent: true, opacity: far ? 0.55 : 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      const size = far ? 10 + rng() * 18 : 45 + rng() * 120;
+      m.scale.set(size, size * tilt, 1);
+      m.rotation.z = rng() * Math.PI;
+      m.position.set((rng() - 0.5) * 1500, (rng() - 0.5) * 900, far ? -500 - rng() * 200 : -250 - rng() * 350);
+      this.bgScene.add(m);
+    }
+
+    // Stars: varied size and color, gently twinkling.
+    const n = r.starCount ?? 1500;
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n), phase = new Float32Array(n);
+    const temps = ['#9bb0ff', '#cad7ff', '#f8f7ff', '#fff4ea', '#ffd2a1', '#ffcc6f'];
     for (let i = 0; i < n; i++) {
-      pos[i * 3] = (rng() - 0.5) * 2000;
-      pos[i * 3 + 1] = (rng() - 0.5) * 1300;
-      pos[i * 3 + 2] = -rng() * 400;
-      const b = 0.4 + rng() * 0.6;
-      const tint = rng();
-      col[i * 3] = b * (tint > 0.8 ? 1 : 0.85);
-      col[i * 3 + 1] = b * 0.9;
-      col[i * 3 + 2] = b * (tint < 0.3 ? 1 : 0.85);
+      pos[i * 3] = (rng() - 0.5) * 2200;
+      pos[i * 3 + 1] = (rng() - 0.5) * 1400;
+      pos[i * 3 + 2] = -rng() * 450;
+      const c = new THREE.Color(temps[Math.floor(rng() * temps.length)]).multiplyScalar(0.5 + rng() * 0.6);
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      size[i] = rng() < 0.03 ? 5 + rng() * 4 : 1.2 + Math.pow(rng(), 3) * 3;
+      phase[i] = rng() * Math.PI * 2;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.bgScene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 2.2, vertexColors: true, sizeAttenuation: false })));
+    g.setAttribute('size', new THREE.BufferAttribute(size, 1));
+    g.setAttribute('phase', new THREE.BufferAttribute(phase, 1));
+    this.starMaterial = new THREE.ShaderMaterial({
+      uniforms: { time: { value: 0 }, map: { value: this.sprite }, pixelRatio: { value: this.gl.getPixelRatio() } },
+      vertexShader: `
+        attribute float size; attribute float phase; attribute vec3 color;
+        uniform float time; uniform float pixelRatio;
+        varying vec3 vColor;
+        void main() {
+          float tw = 0.75 + 0.25 * sin(time * (1.5 + fract(phase * 7.0) * 2.5) + phase);
+          vColor = color * tw;
+          gl_PointSize = size * pixelRatio * (0.8 + 0.4 * tw);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform sampler2D map; varying vec3 vColor;
+        void main() { gl_FragColor = vec4(vColor, 1.0) * texture2D(map, gl_PointCoord); }`,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    this.bgScene.add(new THREE.Points(g, this.starMaterial));
   }
 
   buildPlanet() {
     const p = this.game.planet;
-    const tex = planetTexture(p.colors ?? ['#3366aa', '#448855', '#ccbb88']);
+    const { surface, clouds } = planetTextures(p.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'], p.seed ?? 42);
+    const tilt = new THREE.Group();
+    tilt.rotation.x = 0.45;
+    tilt.rotation.y = 0.2;
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(p.radius, 48, 32),
-      new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0 }),
+      new THREE.SphereGeometry(p.radius, 96, 64),
+      new THREE.MeshStandardMaterial({ map: surface, roughness: 0.85, metalness: 0, envMapIntensity: 0.15 }),
     );
-    mesh.rotation.x = 0.5;
-    const spin = new THREE.Group();
-    spin.add(mesh);
-    spin.position.set(p.x, p.y, 0);
+    tilt.add(mesh);
+    const cloudMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
+      new THREE.MeshStandardMaterial({ map: clouds, transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
+    );
+    tilt.add(cloudMesh);
     this.planetMesh = mesh;
+    this.cloudMesh = cloudMesh;
 
-    const atmo = new THREE.Mesh(
-      new THREE.SphereGeometry(p.radius * 1.12, 48, 32),
-      new THREE.MeshBasicMaterial({ color: p.atmosphereColor ?? '#6ab8ff', transparent: true, opacity: 0.18, side: THREE.BackSide, blending: THREE.AdditiveBlending, depthWrite: false }),
-    );
-    spin.add(atmo);
+    const holder = new THREE.Group();
+    holder.position.set(p.x, p.y, 0);
+    holder.add(tilt);
+    const atmoColor = p.atmosphereColor ?? '#6ab8ff';
+    holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
+    holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.025, 64, 48), atmosphereMaterial(atmoColor, { strength: 0.8, power: 3.5 })));
 
     if (this.game.render?.showGravityRings) {
       for (const k of [2, 3.2, 4.6]) {
         const ring = new THREE.Mesh(
-          new THREE.RingGeometry(p.radius * k - 0.8, p.radius * k + 0.8, 96),
-          new THREE.MeshBasicMaterial({ color: p.atmosphereColor ?? '#6ab8ff', transparent: true, opacity: 0.12 / k * 2, depthWrite: false }),
+          new THREE.RingGeometry(p.radius * k - 0.6, p.radius * k + 0.6, 128),
+          new THREE.MeshBasicMaterial({ color: p.atmosphereColor ?? '#6ab8ff', transparent: true, opacity: 0.16 / k, depthWrite: false }),
         );
-        ring.position.z = -5;
-        spin.add(ring);
+        ring.position.z = -p.radius;
+        holder.add(ring);
       }
     }
-    this.root.add(spin);
+    this.root.add(holder);
   }
 
   buildParticles() {
@@ -169,7 +287,7 @@ export class Renderer {
     g.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3));
     this.particles = new THREE.Points(g, new THREE.PointsMaterial({
-      size: 4.5, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
+      size: 9, map: this.sprite, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
     }));
     this.particles.frustumCulled = false;
     this.root.add(this.particles);
@@ -191,15 +309,22 @@ export class Renderer {
       d.vy = baseVy + Math.sin(a) * s;
       d.max = d.life = life * (0.5 + this.rng() * 0.5);
       const v = 0.7 + this.rng() * 0.3;
-      d.r = c.r * v; d.g = c.g * v; d.b = c.b * v;
+      d.r = c.r * v * 1.8; d.g = c.g * v * 1.8; d.b = c.b * v * 1.8;
       this.pPos[idx * 3] = x;
       this.pPos[idx * 3 + 1] = y;
       this.pPos[idx * 3 + 2] = 5;
     }
   }
 
+  shockwave(x, y, radius, color, duration) {
+    const m = new THREE.Mesh(this.geo.ring, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(x, y, 3);
+    this.root.add(m);
+    this.effects.push({ obj: m, t: 0, duration, update: (k) => { const e = 1 - Math.pow(1 - k, 3); m.scale.setScalar(radius * (0.1 + 0.9 * e)); m.material.opacity = 1.4 * (1 - k); } });
+  }
+
   flash(x, y, radius, color, duration) {
-    const m = new THREE.Mesh(this.geo.flash, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const m = new THREE.Mesh(this.geo.flash, new THREE.MeshBasicMaterial({ color: hot(color, 2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.position.set(x, y, 8);
     m.scale.setScalar(radius * 0.3);
     this.root.add(m);
@@ -216,6 +341,7 @@ export class Renderer {
             this.spawnParticles(e.x, e.y, 120, '#ffffff', 140, 0.8);
             this.spawnParticles(e.x, e.y, 80, e.color, 200, 1.2);
             this.flash(e.x, e.y, e.size * 1.5, '#ffd090', 0.6);
+            this.shockwave(e.x, e.y, e.size * 3.5, '#ffc890', 0.9);
             this.shake = Math.max(this.shake, 14);
           } else {
             this.flash(e.x, e.y, e.size, '#c8b8a0', 0.3);
@@ -264,7 +390,7 @@ export class Renderer {
           break;
         }
         case 'beam': {
-          const m = new THREE.Mesh(this.geo.beam, new THREE.MeshBasicMaterial({ color: e.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+          const m = new THREE.Mesh(this.geo.beam, new THREE.MeshBasicMaterial({ color: hot(e.color, 3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
           m.position.set(e.x, e.y, 6);
           m.rotation.z = e.angle;
           m.scale.set(e.length, e.width, e.width);
@@ -283,7 +409,7 @@ export class Renderer {
     const key = `${kind}:${color}`;
     if (!this.matCache.has(key)) {
       this.matCache.set(key, kind === 'glow'
-        ? new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
+        ? new THREE.MeshBasicMaterial({ color: hot(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
         : new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, flatShading: true, roughness: 0.4, metalness: 0.6 }));
     }
     return this.matCache.get(key);
@@ -336,7 +462,7 @@ export class Renderer {
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 1 }));
       m.scale.setScalar(e.r);
       this.root.add(m);
-      return { obj: m, spin: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), spinRate: 0.3 + rng() * 1.2 };
+      return { obj: m, baseColor: color.clone(), spin: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), spinRate: 0.3 + rng() * 1.2 };
     }
     if (e.kind === 'drone') {
       const m = e.type === 'leech'
@@ -400,7 +526,7 @@ export class Renderer {
         m.charge.visible = !!e.charging;
         if (e.charging) {
           const k = 1 - e.charging.t / e.charging.ab.chargeTime;
-          m.charge.material.color.set(e.charging.ab.color);
+          m.charge.material.color.copy(hot(e.charging.ab.color, 3));
           m.charge.scale.setScalar(0.15 + k * 0.45);
         }
         // Jump spool or active buff: a pulsing halo.
@@ -433,6 +559,19 @@ export class Renderer {
         }
       } else if (e.kind === 'asteroid') {
         rec.obj.rotateOnAxis(rec.spin, rec.spinRate * frameDt);
+        // Damage feedback: flash hot when hit, darken and crumble as hp drops.
+        if (rec.lastHp !== undefined && e.hp < rec.lastHp) {
+          rec.flash = 0.15;
+          this.spawnParticles(e.x, e.y, 6 + 3 * (rec.lastHp - e.hp), '#b8a890', 70, 0.5);
+        }
+        rec.lastHp = e.hp;
+        rec.flash = Math.max(0, (rec.flash ?? 0) - frameDt);
+        const health = Math.max(0, e.hp / (e.maxHp ?? e.hp));
+        const mat = rec.obj.material;
+        mat.color.copy(rec.baseColor).multiplyScalar(0.55 + 0.45 * health);
+        mat.emissive.set(rec.flash > 0 ? '#ff8a40' : '#000000');
+        mat.emissiveIntensity = rec.flash > 0 ? rec.flash / 0.15 : 0;
+        rec.obj.scale.setScalar(e.r * (0.85 + 0.15 * health));
       } else if (e.look === 'mine') {
         rec.obj.rotation.z += frameDt * 2;
         rec.obj.scale.setScalar(e.r * (1 + 0.15 * Math.sin(world.time * 8 + e.id)));
@@ -494,7 +633,11 @@ export class Renderer {
     }
     this.updateParticles(frameDt);
     this.updateEffects(frameDt);
-    this.planetMesh.rotation.y += ((this.game.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
+    const spin = ((this.game.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
+    this.planetMesh.rotation.y += spin;
+    this.cloudMesh.rotation.y += spin * 1.35;
+    this.time += frameDt;
+    this.starMaterial.uniforms.time.value = this.time;
 
     this.updateCamera(world, frameDt);
     this.shake *= Math.pow(0.02, frameDt);
@@ -506,7 +649,11 @@ export class Renderer {
     this.bgCamera.position.set(this.view.x * 0.08, this.view.y * 0.08, 1000);
     this.bgCamera.lookAt(this.view.x * 0.08, this.view.y * 0.08, 0);
 
-    this.gl.clear();
+    this.composer.render(frameDt);
+  }
+
+  /** Called by the composer's first pass. */
+  drawScenes() {
     this.gl.render(this.bgScene, this.bgCamera);
     for (const ox of [-this.W, 0, this.W]) {
       for (const oy of [-this.H, 0, this.H]) {
@@ -516,37 +663,4 @@ export class Renderer {
     }
     this.root.position.set(0, 0, 0);
   }
-}
-
-function planetTexture(colors) {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 256;
-  const ctx = c.getContext('2d');
-  const rng = makeRng(42);
-  ctx.fillStyle = colors[0];
-  ctx.fillRect(0, 0, c.width, c.height);
-  // Continents: overlapping blobs in the land colors.
-  for (let i = 0; i < 140; i++) {
-    const col = colors[1 + Math.floor(rng() * Math.max(1, colors.length - 2))] ?? colors[0];
-    ctx.fillStyle = col;
-    ctx.globalAlpha = 0.5 + rng() * 0.5;
-    const x = rng() * c.width, y = 30 + rng() * (c.height - 60), r = 6 + rng() * 26;
-    ctx.beginPath();
-    ctx.ellipse(x, y, r * 1.6, r, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // Polar caps and cloud streaks in the last color.
-  ctx.fillStyle = colors[colors.length - 1];
-  ctx.globalAlpha = 0.9;
-  ctx.fillRect(0, 0, c.width, 14);
-  ctx.fillRect(0, c.height - 14, c.width, 14);
-  ctx.globalAlpha = 0.25;
-  for (let i = 0; i < 40; i++) {
-    ctx.beginPath();
-    ctx.ellipse(rng() * c.width, rng() * c.height, 30 + rng() * 60, 3 + rng() * 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }

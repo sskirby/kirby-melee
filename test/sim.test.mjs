@@ -114,6 +114,28 @@ test('summoned fighters appear and respect maxActive', () => {
   assert.equal(w.drones.length, s.cfg.secondary.maxActive);
 });
 
+test('holding fire repeats at the shared rate for every ship', () => {
+  const { w, s } = duel('iron_swarm', 'chrome_raider');
+  const { w: w2, s: s2 } = duel('chrome_raider', 'iron_swarm');
+  for (const [world, ship] of [[w, s], [w2, s2]]) {
+    ship.energy = 999; ship.cfg = { ...ship.cfg, energy: { ...ship.cfg.energy, max: 999 } };
+    let uses = 0;
+    world.onEvent = null;
+    for (let i = 0; i < 120; i++) { world.step([{ primary: true }]); uses += world.events.filter((e) => e.type === 'ability' && e.id === ship.id).length; world.events.length = 0; }
+    assert.equal(uses, 8, ship.cfg.id);
+  }
+});
+
+test('energy, not a cooldown, limits firing', () => {
+  const { w, s } = duel('chrome_raider', 'iron_swarm');
+  s.angle = Math.PI / 2;
+  s.energy = 3;
+  let fired = 0;
+  for (let i = 0; i < 120; i++) { w.step([{ primary: true }]); fired += w.events.filter((e) => e.type === 'ability' && e.id === s.id).length; w.events.length = 0; }
+  assert.ok(fired >= 3 && fired < 8, `fired ${fired}`);
+  assert.ok(s.energy < 1);
+});
+
 test('siphon beam steals crew', () => {
   const { w, s, t } = duel('mire_leech', 'dominion_wedge');
   s.crew = 10;
@@ -138,4 +160,15 @@ test('charged lance fires after its charge time and pierces', () => {
   for (let i = 0; i < s.cfg.primary.chargeTime / w.dt + 2; i++) w.step([{}]);
   assert.equal(s.charging, null);
   assert.ok(t.crew < t.cfg.crew);
+});
+
+test('asteroids can be shot to nothing and do not respawn', () => {
+  const w = new World({ ...game, asteroids: { ...game.asteroids, count: 1 } }, [ships[0], ships[1]], { seed: 4 });
+  for (let i = 0; i < 20 && w.asteroids.length; i++) {
+    for (const a of [...w.asteroids]) w.damageAsteroid(a, 99);
+    w.step([]);
+  }
+  assert.equal(w.asteroids.length, 0);
+  for (let i = 0; i < (game.asteroids.respawnDelay + 1) / w.dt; i++) w.step([]);
+  assert.equal(w.asteroids.length, 0);
 });

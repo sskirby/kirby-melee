@@ -30,9 +30,9 @@ const AFTER_END_SECONDS = 1.2;
 const MATCHES = [
   { ships: ['talon_interceptor', 'kharr_raptor'], seed: 3, caption: 'Seeker torpedoes vs. a cloaking raptor' },
   { ships: ['dominion_wedge', 'starwing_brawler'], seed: 2, caption: 'Tractor beam and broadsides vs. a nimble brawler' },
-  { ships: ['umbral_weaver', 'veiled_crescent'], seed: 4, caption: 'Sweeping beams and phase shifts vs. a charged neutron lance' },
-  { ships: ['bastion_carrier', 'mire_leech'], seed: 3, caption: 'Strike fighters and flak vs. crew-stealing tendrils and spore mines' },
-  { ships: ['shard_lattice', 'chrome_raider'], seed: 7, caption: 'Burst crystals and leech drones vs. a jump-drive raider' },
+  { ships: ['umbral_weaver', 'veiled_crescent'], seed: 6, caption: 'Sweeping beams and phase shifts vs. a charged neutron lance' },
+  { ships: ['bastion_carrier', 'mire_leech'], seed: 2, caption: 'Strike fighters and flak vs. crew-stealing tendrils and spore mines' },
+  { ships: ['shard_lattice', 'chrome_raider'], seed: 5, caption: 'Burst crystals and leech drones vs. a jump-drive raider' },
   { ships: ['concord_explorer', 'iron_swarm'], seed: 4, caption: 'Deflector pulse vs. afterburners' },
 ];
 
@@ -57,11 +57,11 @@ const ffmpegDone = new Promise((r) => ffmpeg.on('close', r));
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 });
-// Optional: serve three.js from a local folder instead of the CDN (offline machines).
-if (process.env.THREE_BUILD_DIR) {
-  await page.route('https://cdn.jsdelivr.net/npm/three@*/build/*', async (route) => {
-    const file = path.join(process.env.THREE_BUILD_DIR, path.basename(new URL(route.request().url()).pathname));
-    route.fulfill({ body: await readFile(file), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
+// Optional: serve three.js from a local copy of the npm package instead of the CDN (offline machines).
+if (process.env.THREE_PACKAGE_DIR) {
+  await page.route('https://cdn.jsdelivr.net/npm/three@*/**', async (route) => {
+    const rel = new URL(route.request().url()).pathname.replace(/^\/npm\/three@[^/]+\//, '');
+    route.fulfill({ body: await readFile(path.join(process.env.THREE_PACKAGE_DIR, rel)), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
   });
 }
 page.on('pageerror', (e) => console.error('page error:', e.message));

@@ -20,6 +20,9 @@ export class World {
     this.W = game.arena.width;
     this.H = game.arena.height;
     this.dt = game.physics.timestep;
+    // Holding a key repeats an ability at one shared rate for every ship;
+    // energy is the real limit. (Abilities may still set their own cooldown.)
+    this.repeatInterval = 1 / (game.combat?.repeatsPerSecond ?? 8);
     this.rng = makeRng(opts.seed ?? (Math.random() * 2 ** 32));
     this.time = 0;
     this.nextId = 1;
@@ -104,6 +107,7 @@ export class World {
       x, y, vx, vy, r,
       mass: a.density * r * r,
       hp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
+      maxHp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
       alive: true,
     };
     this.asteroids.push(ast);
@@ -368,7 +372,7 @@ export class World {
   spend(s, slot, ab) {
     if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
     s.energy -= ab.energyCost;
-    s.cd[slot] = ab.cooldown;
+    s.cd[slot] = Math.max(ab.cooldown ?? 0, this.repeatInterval);
     return true;
   }
 
@@ -706,6 +710,7 @@ export class World {
 
   updateAsteroidRespawn() {
     const cfg = this.game.asteroids;
+    if (cfg.respawn === false) return;
     const pending = this.asteroidRespawnTimers.length;
     for (let i = this.asteroids.length + pending; i < cfg.count; i++) this.asteroidRespawnTimers.push(cfg.respawnDelay);
     this.asteroidRespawnTimers = this.asteroidRespawnTimers.map((t) => t - this.dt);
