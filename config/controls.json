@@ -1,0 +1,8 @@
+{
+  "_doc": "Key codes are KeyboardEvent.code values (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).",
+  "players": [
+    { "thrust": "KeyW", "left": "KeyA", "right": "KeyD", "primary": "KeyF", "secondary": "KeyG" },
+    { "thrust": "ArrowUp", "left": "ArrowLeft", "right": "ArrowRight", "primary": "Period", "secondary": "Slash" }
+  ],
+  "pause": "Escape"
+}

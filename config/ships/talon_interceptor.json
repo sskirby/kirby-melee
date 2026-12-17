@@ -1,0 +1,65 @@
+{
+  "id": "talon_interceptor",
+  "name": "Talon Interceptor",
+  "inspiration": "Star Wars (rebel fighter)",
+  "role": "Fast skirmisher",
+  "description": "Agile fighter; its homing torpedoes bend around the planet's gravity.",
+  "score": 15,
+  "crew": 12,
+  "crewMax": 12,
+  "energy": {
+    "max": 16,
+    "regenPerSecond": 3
+  },
+  "mass": 12,
+  "radius": 16,
+  "thrust": 260,
+  "maxSpeed": 380,
+  "turnRate": 200,
+  "model": {
+    "type": "dart",
+    "color": "#c7ccd6",
+    "accent": "#2f6fd0",
+    "engine": "#7fb8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Twin Blasters",
+    "type": "projectile",
+    "energyCost": 1,
+    "cooldown": 0.2,
+    "color": "#ff4040",
+    "speed": 800,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.8,
+    "radius": 2.6,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt"
+  },
+  "secondary": {
+    "name": "Seeker Torpedo",
+    "type": "projectile",
+    "energyCost": 8,
+    "cooldown": 2,
+    "color": "#7fd0ff",
+    "speed": 350,
+    "inheritVelocity": true,
+    "damage": 5,
+    "lifetime": 4,
+    "radius": 5,
+    "mass": 2,
+    "gravity": true,
+    "look": "missile",
+    "homing": {
+      "turnRate": 90,
+      "acceleration": 150,
+      "maxSpeed": 490
+    },
+    "shootable": true
+  },
+  "ai": {
+    "preferredRange": 384
+  }
+}

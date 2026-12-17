@@ -1,0 +1,56 @@
+{
+  "id": "dominion_wedge",
+  "name": "Dominion Wedge",
+  "inspiration": "Star Wars (star destroyer)",
+  "role": "Heavy line ship",
+  "description": "A slow wall of crew that reels enemies into its broadside.",
+  "score": 28,
+  "crew": 42,
+  "crewMax": 42,
+  "energy": {
+    "max": 40,
+    "regenPerSecond": 2
+  },
+  "mass": 120,
+  "radius": 60,
+  "thrust": 60,
+  "maxSpeed": 180,
+  "turnRate": 50,
+  "model": {
+    "type": "cruiser",
+    "color": "#b8bec6",
+    "accent": "#5c6b7a",
+    "engine": "#7fb8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Broadside Battery",
+    "type": "projectile",
+    "energyCost": 8,
+    "cooldown": 1.2,
+    "color": "#7fff7f",
+    "speed": 500,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 1.6,
+    "radius": 3.2,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt",
+    "count": 5,
+    "spread": 40
+  },
+  "secondary": {
+    "name": "Tractor Beam",
+    "type": "channel",
+    "energyCost": 0,
+    "cooldown": 0,
+    "color": "#9fe0ff",
+    "drainPerSecond": 6,
+    "range": 400,
+    "pullForce": 12000
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

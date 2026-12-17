@@ -1,0 +1,54 @@
+{
+  "id": "iron_swarm",
+  "name": "Iron Swarm",
+  "inspiration": "Star Wars (imperial fighter)",
+  "role": "Glass cannon",
+  "description": "Tiny, fragile and hard to hit. Wins by never sitting still.",
+  "score": 10,
+  "crew": 8,
+  "crewMax": 8,
+  "energy": {
+    "max": 12,
+    "regenPerSecond": 4
+  },
+  "mass": 8,
+  "radius": 12,
+  "thrust": 320,
+  "maxSpeed": 420,
+  "turnRate": 240,
+  "model": {
+    "type": "fighter",
+    "color": "#8a8f99",
+    "accent": "#ffcf3a",
+    "engine": "#ffd27a",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Rapid Lasers",
+    "type": "projectile",
+    "energyCost": 1,
+    "cooldown": 0.12,
+    "color": "#ffe066",
+    "speed": 900,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.6,
+    "radius": 2.6,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt"
+  },
+  "secondary": {
+    "name": "Afterburner",
+    "type": "buff",
+    "energyCost": 5,
+    "cooldown": 2,
+    "color": "#ffcf3a",
+    "duration": 1.5,
+    "thrustMultiplier": 3,
+    "maxSpeedMultiplier": 1.6
+  },
+  "ai": {
+    "preferredRange": 324
+  }
+}

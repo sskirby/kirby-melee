@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kirby Melee</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="view"></canvas>
+    <div id="hud" hidden></div>
+
+    <div id="menu" class="overlay">
+      <h1 class="logo">KIRBY <span>MELEE</span></h1>
+      <div id="players"></div>
+      <button id="btn-fight" class="big">Fight! <small>(Enter)</small></button>
+      <p class="hint">Esc pauses. Everything about ships and combat lives in <code>config/*.json</code>.</p>
+    </div>
+
+    <div id="pause" class="overlay small" hidden>
+      <h1>Paused</h1>
+      <button id="btn-resume" class="big">Resume <small>(Esc)</small></button>
+      <button id="btn-quit">Quit to menu</button>
+    </div>
+
+    <div id="over" class="overlay small" hidden>
+      <h1></h1>
+      <p class="sub"></p>
+      <button id="btn-rematch" class="big">Rematch <small>(Enter)</small></button>
+      <button id="btn-menu">Change ships <small>(Esc)</small></button>
+    </div>
+
+    <div id="fatal" class="overlay small" hidden>
+      <h1>Could not start</h1>
+      <pre></pre>
+    </div>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

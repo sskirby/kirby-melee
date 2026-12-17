@@ -1,0 +1,50 @@
+{
+  "id": "concord_explorer",
+  "name": "Concord Explorer",
+  "inspiration": "Star Trek (Federation)",
+  "role": "Balanced all-rounder",
+  "description": "Steady hitscan beam and a panic button that swats away incoming fire.",
+  "score": 20,
+  "crew": 20,
+  "crewMax": 20,
+  "energy": {
+    "max": 24,
+    "regenPerSecond": 3
+  },
+  "mass": 40,
+  "radius": 30,
+  "thrust": 140,
+  "maxSpeed": 260,
+  "turnRate": 120,
+  "model": {
+    "type": "saucer",
+    "color": "#d8dde6",
+    "accent": "#5b7fb8",
+    "engine": "#6fb7ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Lance Beam",
+    "type": "beam",
+    "energyCost": 4,
+    "cooldown": 0.5,
+    "color": "#ffa040",
+    "range": 450,
+    "damage": 2,
+    "width": 3.4,
+    "duration": 0.12
+  },
+  "secondary": {
+    "name": "Deflector Pulse",
+    "type": "area",
+    "energyCost": 10,
+    "cooldown": 3,
+    "color": "#7fc8ff",
+    "radius": 180,
+    "push": 400,
+    "destroysEnergyProjectiles": true
+  },
+  "ai": {
+    "preferredRange": 270
+  }
+}

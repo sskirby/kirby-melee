@@ -1,0 +1,62 @@
+{
+  "id": "bastion_carrier",
+  "name": "Bastion Carrier",
+  "inspiration": "Battlestar Galactica (battlestar)",
+  "role": "Carrier / area denial",
+  "description": "Big, slow and surrounded by flak; its fighters do the chasing.",
+  "score": 26,
+  "crew": 36,
+  "crewMax": 36,
+  "energy": {
+    "max": 36,
+    "regenPerSecond": 2.5
+  },
+  "mass": 100,
+  "radius": 55,
+  "thrust": 80,
+  "maxSpeed": 200,
+  "turnRate": 60,
+  "model": {
+    "type": "carrier",
+    "color": "#8d939b",
+    "accent": "#c96f2d",
+    "engine": "#ffb060",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Flak Screen",
+    "type": "projectile",
+    "energyCost": 4,
+    "cooldown": 0.4,
+    "color": "#ffd27a",
+    "speed": 500,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.5,
+    "radius": 2.6,
+    "mass": 0.4,
+    "gravity": true,
+    "look": "slug",
+    "count": 6,
+    "spread": 360,
+    "destroysProjectiles": true
+  },
+  "secondary": {
+    "name": "Launch Strike Fighters",
+    "type": "summon",
+    "energyCost": 14,
+    "cooldown": 4,
+    "color": "#ffb060",
+    "drone": "fighter",
+    "count": 2,
+    "maxActive": 4,
+    "droneCrew": 2,
+    "damage": 1,
+    "droneLifetime": 15,
+    "speed": 260,
+    "turnRate": 200
+  },
+  "ai": {
+    "preferredRange": 160
+  }
+}

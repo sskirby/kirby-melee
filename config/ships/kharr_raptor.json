@@ -1,0 +1,54 @@
+{
+  "id": "kharr_raptor",
+  "name": "Kharr Raptor",
+  "inspiration": "Star Trek (Klingon / Romulan)",
+  "role": "Ambusher",
+  "description": "Vanishes, sets up the angle, and opens with a double-damage volley.",
+  "score": 18,
+  "crew": 16,
+  "crewMax": 16,
+  "energy": {
+    "max": 20,
+    "regenPerSecond": 2.5
+  },
+  "mass": 25,
+  "radius": 24,
+  "thrust": 180,
+  "maxSpeed": 300,
+  "turnRate": 150,
+  "model": {
+    "type": "raptor",
+    "color": "#5e7254",
+    "accent": "#8b2c2c",
+    "engine": "#66ff88",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Disruptor Bolts",
+    "type": "projectile",
+    "energyCost": 2,
+    "cooldown": 0.3,
+    "color": "#66ff88",
+    "speed": 600,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 1.2,
+    "radius": 2.6,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt",
+    "count": 2
+  },
+  "secondary": {
+    "name": "Cloak",
+    "type": "cloak",
+    "energyCost": 6,
+    "cooldown": 4,
+    "color": "#88ffcc",
+    "duration": 6,
+    "firstShotMultiplier": 2
+  },
+  "ai": {
+    "preferredRange": 432
+  }
+}

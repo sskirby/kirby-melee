@@ -1,0 +1,11 @@
+{
+  "name": "kirby-melee",
+  "private": true,
+  "type": "module",
+  "description": "Top-down 3D space duel game for the browser",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test test/*.test.mjs",
+    "simulate": "node tools/simulate.mjs"
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "id": "veiled_crescent",
+  "name": "Veiled Crescent",
+  "inspiration": "Babylon 5 (Minbari)",
+  "role": "Sniper",
+  "description": "Charges a long piercing lance; can stop dead mid-flight to line up the shot.",
+  "score": 22,
+  "crew": 22,
+  "crewMax": 22,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 3.5
+  },
+  "mass": 35,
+  "radius": 32,
+  "thrust": 150,
+  "maxSpeed": 280,
+  "turnRate": 100,
+  "model": {
+    "type": "crescent",
+    "color": "#3b5d7a",
+    "accent": "#9ff0ff",
+    "engine": "#7ff0ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Neutron Lance",
+    "type": "beam",
+    "energyCost": 12,
+    "cooldown": 1.5,
+    "color": "#9ff0ff",
+    "range": 600,
+    "damage": 6,
+    "width": 6.2,
+    "duration": 0.12,
+    "chargeTime": 0.8,
+    "pierces": true
+  },
+  "secondary": {
+    "name": "Gravitic Halt",
+    "type": "buff",
+    "energyCost": 5,
+    "cooldown": 2,
+    "color": "#c0a0ff",
+    "duration": 2,
+    "zeroVelocity": true,
+    "ignoreGravity": true
+  },
+  "ai": {
+    "preferredRange": 360
+  }
+}

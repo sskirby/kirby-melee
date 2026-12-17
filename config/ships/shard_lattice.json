@@ -1,0 +1,67 @@
+{
+  "id": "shard_lattice",
+  "name": "Shard Lattice",
+  "inspiration": "Star Control 2 (crystal ship)",
+  "role": "Zone control",
+  "description": "Lobs crystals that shatter into shards; its drone starves the enemy of energy.",
+  "score": 22,
+  "crew": 26,
+  "crewMax": 26,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 2
+  },
+  "mass": 70,
+  "radius": 40,
+  "thrust": 100,
+  "maxSpeed": 220,
+  "turnRate": 80,
+  "model": {
+    "type": "crystal",
+    "color": "#7fe0c0",
+    "accent": "#e0fff4",
+    "engine": "#a0ffe0",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Burst Crystal",
+    "type": "projectile",
+    "energyCost": 6,
+    "cooldown": 0.8,
+    "color": "#a0ffe0",
+    "speed": 400,
+    "inheritVelocity": true,
+    "damage": 4,
+    "lifetime": 1.5,
+    "radius": 4.4,
+    "mass": 1.6,
+    "gravity": true,
+    "look": "slug",
+    "burstOnRelease": true,
+    "burst": {
+      "count": 8,
+      "damage": 1,
+      "speed": 320,
+      "lifetime": 0.5
+    }
+  },
+  "secondary": {
+    "name": "Leech Drone",
+    "type": "summon",
+    "energyCost": 16,
+    "cooldown": 6,
+    "color": "#c8ff5a",
+    "drone": "leech",
+    "count": 1,
+    "maxActive": 2,
+    "droneCrew": 2,
+    "speed": 200,
+    "turnRate": 60,
+    "drainPerSecond": 4,
+    "drainTime": 6,
+    "droneLifetime": 16
+  },
+  "ai": {
+    "preferredRange": 360
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "id": "chrome_raider",
+  "name": "Chrome Raider",
+  "inspiration": "Battlestar Galactica (robot raider)",
+  "role": "Harasser",
+  "description": "Sprays gravity-bent slugs and jumps out when things go wrong.",
+  "score": 13,
+  "crew": 12,
+  "crewMax": 12,
+  "energy": {
+    "max": 20,
+    "regenPerSecond": 3
+  },
+  "mass": 15,
+  "radius": 18,
+  "thrust": 240,
+  "maxSpeed": 360,
+  "turnRate": 180,
+  "model": {
+    "type": "raider",
+    "color": "#c9ced6",
+    "accent": "#ff2a2a",
+    "engine": "#ff4040",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Kinetic Autocannon",
+    "type": "projectile",
+    "energyCost": 1,
+    "cooldown": 0.15,
+    "color": "#ffd27a",
+    "speed": 650,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 1.5,
+    "radius": 2.6,
+    "mass": 0.4,
+    "gravity": true,
+    "look": "slug"
+  },
+  "secondary": {
+    "name": "Jump Drive",
+    "type": "teleport",
+    "energyCost": 12,
+    "cooldown": 3,
+    "color": "#ff4040",
+    "spoolTime": 0.5,
+    "minDistanceFromEnemy": 600
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "id": "mire_leech",
+  "name": "Mire Leech",
+  "inspiration": "Star Control 2 (strange alien)",
+  "role": "Attrition",
+  "description": "Steals crew up close (up to 30) and seeds the orbit with drifting mines.",
+  "score": 19,
+  "crew": 20,
+  "crewMax": 30,
+  "energy": {
+    "max": 22,
+    "regenPerSecond": 2
+  },
+  "mass": 30,
+  "radius": 28,
+  "thrust": 130,
+  "maxSpeed": 250,
+  "turnRate": 110,
+  "model": {
+    "type": "organic",
+    "color": "#4f6b2e",
+    "accent": "#b6e04a",
+    "engine": "#c8ff5a",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Siphon Tendril",
+    "type": "beam",
+    "energyCost": 5,
+    "cooldown": 0.8,
+    "color": "#b6e04a",
+    "range": 200,
+    "damage": 2,
+    "width": 3.4,
+    "duration": 0.12,
+    "crewStolen": 1
+  },
+  "secondary": {
+    "name": "Spore Mine",
+    "type": "projectile",
+    "energyCost": 8,
+    "cooldown": 1.5,
+    "color": "#c8ff5a",
+    "speed": 0,
+    "inheritVelocity": true,
+    "damage": 6,
+    "lifetime": 12,
+    "radius": 7,
+    "mass": 2.4,
+    "gravity": true,
+    "look": "mine",
+    "shootable": true,
+    "triggerRadius": 80,
+    "maxActive": 3
+  },
+  "ai": {
+    "preferredRange": 160
+  }
+}

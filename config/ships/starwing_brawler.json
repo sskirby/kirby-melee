@@ -1,0 +1,53 @@
+{
+  "id": "starwing_brawler",
+  "name": "Starwing Brawler",
+  "inspiration": "Babylon 5 (Earth Force fighter)",
+  "role": "Dogfighter",
+  "description": "Flips end-for-end without losing momentum, so it can retreat while firing.",
+  "score": 16,
+  "crew": 14,
+  "crewMax": 14,
+  "energy": {
+    "max": 18,
+    "regenPerSecond": 3
+  },
+  "mass": 14,
+  "radius": 18,
+  "thrust": 220,
+  "maxSpeed": 340,
+  "turnRate": 280,
+  "model": {
+    "type": "fighter",
+    "color": "#e6e6e6",
+    "accent": "#d0302a",
+    "engine": "#ff8a3c",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Pulse Cannon",
+    "type": "projectile",
+    "energyCost": 2,
+    "cooldown": 0.25,
+    "color": "#ff5040",
+    "speed": 700,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 0.9,
+    "radius": 3.2,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt"
+  },
+  "secondary": {
+    "name": "Vector Pivot",
+    "type": "maneuver",
+    "energyCost": 3,
+    "cooldown": 0.6,
+    "color": "#ffffff",
+    "rotate": 180,
+    "keepMomentum": true
+  },
+  "ai": {
+    "preferredRange": 378
+  }
+}

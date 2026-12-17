@@ -1,3 +1,121 @@
 # Kirby Melee
 
-A browser-based, top-down 3D space duel game.
+A browser-based, top-down 3D space duel. Two ships, human or computer controlled,
+fight around a planet in a frictionless arena that wraps at the edges.
+
+- **Crew** is health. It never regenerates; at zero the ship explodes.
+- **Energy** regenerates at a different rate per ship and powers both abilities.
+- Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
+- The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
+  (inverse-square gravity). Energy weapons ignore gravity.
+- **Asteroids** orbit, collide, split when shot and respawn.
+- The camera follows the fight, zooming out as the ships separate.
+- Two humans can share one keyboard; either side can be the computer.
+
+## Running it
+
+No build step. Any static web server works (browsers won't load the JSON
+config from a `file://` page):
+
+```sh
+python3 -m http.server 8000      # or: npm start
+# open http://localhost:8000
+```
+
+three.js (0.187.0) loads from the jsDelivr CDN through the import map in `index.html`,
+so the first load needs an internet connection.
+
+### Controls (change them in `config/controls.json`)
+
+| | Turn | Thrust | Primary | Special |
+|---|---|---|---|---|
+| Player 1 | A / D | W | F | G |
+| Player 2 | ← / → | ↑ | . | / |
+
+Esc pauses, Enter starts or rematches. Some keyboards can't register many keys at
+once (ghosting); if one player's keys stop responding, try different bindings.
+
+## Modding
+
+Everything about combat lives in JSON under `config/`. Reload the page after editing.
+
+- `config/game.json`: arena size, physics timestep, gravity, planet, asteroids,
+  collision damage, start positions, AI skill, camera zoom and colors.
+- `config/controls.json`: key bindings (`KeyboardEvent.code` names).
+- `config/ships/index.json`: which ships appear in the picker.
+- `config/ships/<id>.json`: one file per ship.
+
+Any field you leave out of a ship falls back to a default (see `src/config.js`).
+
+### Ship fields
+
+| Field | Meaning |
+|---|---|
+| `id`, `name`, `inspiration` | Identity; `id` must match the file name in `index.json` |
+| `score` | Balance score for forming even teams |
+| `crew` | Hit points |
+| `energy.max`, `energy.regenPerSecond` | Battery size and recharge rate |
+| `mass` | Used for collisions and being pushed by kinetic shots |
+| `radius` | Collision size; the model is scaled to it |
+| `thrust` | Acceleration in units/s² |
+| `maxSpeed` | Thrust can't take you past this, but gravity can |
+| `turnRate` | Degrees per second |
+| `crewMax` | Cap for crew healing (crew stealing); defaults to `crew` |
+| `model` | `type` (`fighter`, `dart`, `cruiser`, `carrier`, `crescent`, `crystal`, `alien`, `organic`, `raptor`, `raider`, `saucer`), `color`, `accent`, `engine`, `scale` |
+| `primary`, `secondary` | Abilities, see below |
+| `ai.preferredRange` | Distance the computer pilot tries to fight at |
+
+### Ability types
+
+Every ability has `name`, `type`, `energyCost`, `cooldown` (seconds) and `color`.
+Defaults for every field are in `src/config.js`.
+
+| Type | What it does | Fields |
+|---|---|---|
+| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `look` (`bolt`, `slug`, `missile`, `mine`) |
+| `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen` |
+| `channel` | Held: drains energy and pulls the enemy in (tractor beam) | `drainPerSecond`, `range`, `pullForce` |
+| `summon` | Launches drones | `drone` (`fighter` or `leech`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime` |
+| `shield` | Blocks all damage | `duration` |
+| `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `zeroVelocity`, `ignoreGravity` |
+| `area` | Radial push around the ship | `radius`, `push`, `destroysEnergyProjectiles` |
+| `cloak` | Invisible until it attacks, is hit, presses again or runs out | `duration`, `firstShotMultiplier` |
+| `maneuver` | Instant turn | `rotate` (degrees), `keepMomentum` |
+| `blink` | Short forward teleport | `distance`, `invulnerableTime` |
+| `teleport` | Random jump after a delay | `spoolTime`, `minDistanceFromEnemy` |
+
+New ability types go in `useAbility()` in `src/sim.js`, defaults in `src/config.js`,
+and AI use in `want()` in `src/ai.js`.
+
+### The roster
+
+The 12 ships come from the roster design (`config/roster-source.json`). To re-import
+after the roster changes:
+
+```sh
+node tools/import-roster.mjs config/roster-source.json
+```
+
+Visual choices (hull model, colors) live in the importer's `STYLE` table; each
+ship file's `model` block survives a re-import.
+
+## Balancing
+
+`npm run simulate` (or `node tools/simulate.mjs 100 lancer bastion`) runs headless
+AI-vs-AI matches with the real simulation and prints win rates per pairing.
+
+`node tools/record-reel.mjs reel.mp4` records real AI-vs-AI matches from the game
+page into a video (needs Playwright and ffmpeg).
+
+## Code layout
+
+| File | Role |
+|---|---|
+| `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
+| `src/ai.js` | Computer pilot; produces the same input as a keyboard |
+| `src/render.js`, `src/models.js` | three.js view and procedural ship meshes |
+| `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
+| `tools/simulate.mjs` | Balance simulator |
+| `tools/import-roster.mjs` | Roster to ship config converter |
+| `tools/record-reel.mjs` | Demo reel recorder |
+| `test/` | `npm test` |

@@ -1,0 +1,51 @@
+{
+  "id": "umbral_weaver",
+  "name": "Umbral Weaver",
+  "inspiration": "Babylon 5 (ancient organic ships)",
+  "role": "Hit-and-run duelist",
+  "description": "Eerie and slippery: blinks past shots and sweeps a beam across its target.",
+  "score": 21,
+  "crew": 18,
+  "crewMax": 18,
+  "energy": {
+    "max": 28,
+    "regenPerSecond": 3
+  },
+  "mass": 20,
+  "radius": 28,
+  "thrust": 170,
+  "maxSpeed": 320,
+  "turnRate": 160,
+  "model": {
+    "type": "alien",
+    "color": "#5a4470",
+    "accent": "#b04cff",
+    "engine": "#d38cff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Slicing Beam",
+    "type": "beam",
+    "energyCost": 7,
+    "cooldown": 1,
+    "color": "#d38cff",
+    "range": 350,
+    "damage": 4,
+    "width": 4.8,
+    "duration": 0.12,
+    "sweepArc": 60,
+    "sweepTime": 0.5
+  },
+  "secondary": {
+    "name": "Phase Shift",
+    "type": "blink",
+    "energyCost": 9,
+    "cooldown": 1.5,
+    "color": "#d38cff",
+    "distance": 300,
+    "invulnerableTime": 0.3
+  },
+  "ai": {
+    "preferredRange": 210
+  }
+}

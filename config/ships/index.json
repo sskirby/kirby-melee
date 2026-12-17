@@ -1,0 +1,17 @@
+{
+  "_doc": "Ships listed here appear in the ship picker. Add a file to config/ships/ and its id here to add a ship.",
+  "ships": [
+    "iron_swarm",
+    "chrome_raider",
+    "talon_interceptor",
+    "starwing_brawler",
+    "kharr_raptor",
+    "mire_leech",
+    "concord_explorer",
+    "umbral_weaver",
+    "veiled_crescent",
+    "shard_lattice",
+    "bastion_carrier",
+    "dominion_wedge"
+  ]
+}

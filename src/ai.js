@@ -1,0 +1,231 @@
+// A simple computer pilot. Each tick it looks at the world and returns the same
+// input shape a keyboard player produces: { thrust, left, right, primary, secondary }.
+//
+// Priorities, in order: don't hit the planet, don't hit an asteroid, then fight.
+
+import { normAngle, DEG } from './util.js';
+
+export class AIPilot {
+  constructor(world, ship) {
+    this.world = world;
+    this.ship = ship;
+    this.cfg = world.game.ai;
+    this.rng = world.rng;
+    this.decision = { thrust: false, left: false, right: false, primary: false, secondary: false };
+    this.thinkTimer = 0;
+    this.aimError = 0;
+  }
+
+  /** Called once per simulation step. Re-plans every `reactionTime` seconds. */
+  update() {
+    this.thinkTimer -= this.world.dt;
+    if (this.thinkTimer <= 0) {
+      this.thinkTimer = this.cfg.reactionTime;
+      this.aimError = (this.rng() * 2 - 1) * this.cfg.aimErrorDegrees * DEG;
+      this.decision = this.think();
+    }
+    return this.decision;
+  }
+
+  think() {
+    const w = this.world, s = this.ship, c = s.cfg;
+    const out = { thrust: false, left: false, right: false, primary: false, secondary: false };
+    if (!s.alive) return out;
+
+    let enemy = w.enemyOf(s);
+    // A cloaked enemy is only noticed up close.
+    if (enemy && enemy.cloak > 0 && w.dist(s, enemy) > 160 + enemy.r) enemy = null;
+
+    let desired = null;  // heading we want, in radians
+    let wantThrust = false;
+    let danger = false;
+
+    // 1. Planet avoidance: project our path forward and see if it dips into the planet.
+    const px = w.dx(s, w.planet), py = w.dy(s, w.planet);
+    const pd = Math.hypot(px, py);
+    const safe = w.planet.r + s.r + this.cfg.planetSafetyMargin;
+    const approach = (s.vx * px + s.vy * py) / pd; // >0 when moving toward the planet
+    const timeToSurface = approach > 0 ? (pd - safe) / approach : Infinity;
+    if (pd < safe || timeToSurface < this.cfg.lookAheadTime) {
+      danger = true;
+      // Head out sideways (tangent), on whichever side we're already drifting toward.
+      const away = Math.atan2(-py, -px);
+      const cross = px * s.vy - py * s.vx;
+      desired = away + (cross > 0 ? -1 : 1) * 50 * DEG;
+      wantThrust = true;
+    }
+    const ctx = { enemy, danger, pd, safe, dist: Infinity, aimDiff: Math.PI };
+
+    // 2. Asteroid avoidance: anything we'd hit within ~half a second.
+    if (!danger) {
+      for (const a of w.asteroids) {
+        const ax = w.dx(s, a), ay = w.dy(s, a);
+        const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
+        const rv2 = rvx * rvx + rvy * rvy;
+        if (rv2 < 1) continue;
+        const t = -(ax * rvx + ay * rvy) / rv2;
+        if (t < 0 || t > 0.6) continue;
+        const cx = ax + rvx * t, cy = ay + rvy * t;
+        if (Math.hypot(cx, cy) < a.r + s.r + 8) {
+          danger = ctx.danger = true;
+          ctx.asteroid = true;
+          desired = Math.atan2(ay, ax) + Math.PI / 2;
+          wantThrust = true;
+          if (Math.abs(normAngle(Math.atan2(ay, ax) - s.angle)) < 15 * DEG && isWeapon(c.primary)) out.primary = true;
+          break;
+        }
+      }
+    }
+
+    // 3. Fight.
+    if (enemy) {
+      const ex = w.dx(s, enemy), ey = w.dy(s, enemy);
+      const dist = Math.hypot(ex, ey);
+      const weapon = isWeapon(c.primary) ? c.primary : c.secondary;
+      let aimX = ex, aimY = ey;
+      if (weapon?.type === 'projectile' && weapon.speed > 0) {
+        // Lead the target: where will it be when our shot gets there?
+        const relVx = enemy.vx - (weapon.inheritVelocity ? s.vx : 0);
+        const relVy = enemy.vy - (weapon.inheritVelocity ? s.vy : 0);
+        const t = Math.min(dist / weapon.speed, weapon.lifetime);
+        aimX += relVx * t;
+        aimY += relVy * t;
+      }
+      const aimAngle = Math.atan2(aimY, aimX) + this.aimError;
+      const aimDiff = normAngle(aimAngle - s.angle);
+      Object.assign(ctx, { dist, aimDiff });
+      const preferred = c.ai?.preferredRange ?? 250;
+
+      if (!danger) {
+        desired = aimAngle;
+        const speed = Math.hypot(s.vx, s.vy);
+        const closingSpeed = (s.vx * ex + s.vy * ey) / Math.max(dist, 1);
+        if (dist > preferred && Math.abs(aimDiff) < 40 * DEG && closingSpeed < c.maxSpeed * 0.7) wantThrust = true;
+        if (dist < preferred * 0.5 && speed < c.maxSpeed * 0.3 && Math.abs(aimDiff) > 120 * DEG) wantThrust = true;
+      }
+    } else if (!danger) {
+      // Nobody to fight (or they're cloaked): cruise in a loose orbit.
+      desired = Math.atan2(py, px) - Math.PI / 2;
+      wantThrust = Math.hypot(s.vx, s.vy) < Math.sqrt(w.GM / Math.max(pd, 1)) * 0.9;
+    }
+
+    out.primary = out.primary || this.want('primary', ctx);
+    out.secondary = this.want('secondary', ctx);
+    if (ctx.thrustOverride) wantThrust = true;
+
+    if (desired !== null) {
+      const diff = normAngle(desired - s.angle);
+      const dead = 3 * DEG;
+      if (diff > dead) out.left = true;
+      else if (diff < -dead) out.right = true;
+      out.thrust = wantThrust && Math.abs(diff) < 70 * DEG;
+    }
+    return out;
+  }
+
+  /** Should we press (or keep holding) this ability's key right now? */
+  want(slot, ctx) {
+    const w = this.world, s = this.ship;
+    const ab = s.cfg[slot];
+    if (!ab) return false;
+    const { enemy, dist, aimDiff, danger } = ctx;
+    const other = s.cfg[slot === 'primary' ? 'secondary' : 'primary'];
+    const reserve = slot === 'secondary' && isWeapon(other) ? other.energyCost * 1.5 : 0;
+    const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
+    const range = abilityRange(ab);
+
+    switch (ab.type) {
+      case 'projectile': {
+        if (ab.burstOnRelease) {
+          // Hold while our crystal flies; let go when it is next to the enemy.
+          const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
+          if (mine) return !!enemy && w.dist(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
+        }
+        if (!enemy || !affordable) return false;
+        if (ab.triggerRadius) return dist < 450;
+        if ((ab.spread ?? 0) >= 180) {
+          const threats = w.projectiles.some((p) => p.owner.player !== s.player && w.dist(s, p) < range + 40)
+            || w.drones.some((d) => d.owner.player !== s.player && w.dist(s, d) < range + 40);
+          return threats || dist < range + enemy.r;
+        }
+        const tol = ab.homing ? 50 * DEG : Math.max(6 * DEG, Math.atan2(enemy.r, dist)) + (ab.spread ?? 0) * DEG * 0.4;
+        return dist < range && Math.abs(aimDiff) < tol;
+      }
+      case 'beam': {
+        if (!enemy || !affordable) return false;
+        const tol = ab.sweepArc ? (ab.sweepArc / 2) * DEG : Math.max(5 * DEG, Math.atan2(enemy.r, dist));
+        return dist < range + enemy.r && Math.abs(aimDiff) < tol;
+      }
+      case 'channel':
+        return !!enemy && dist < ab.range && dist > s.r + enemy.r + 60 && s.energy > 4;
+      case 'shield': {
+        if (!affordable || !enemy) return false;
+        if (this.incoming(0.3)) return true;
+        if (isBeam(enemy.cfg.primary) && dist < abilityRange(enemy.cfg.primary) + s.r && enemy.cd.primary < 0.05) {
+          const toMe = Math.atan2(w.dy(enemy, s), w.dx(enemy, s));
+          return Math.abs(normAngle(toMe - enemy.angle)) < 10 * DEG;
+        }
+        return false;
+      }
+      case 'blink':
+        if (!affordable) return false;
+        if (danger && !ctx.asteroid) return Math.abs(normAngle(Math.atan2(-w.dy(s, w.planet), -w.dx(s, w.planet)) - s.angle)) < 60 * DEG;
+        if (!enemy) return false;
+        if (this.incoming(0.2)) return true;
+        return dist > ab.distance + 120 && Math.abs(aimDiff) < 10 * DEG && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
+      case 'teleport':
+        if (!affordable) return false;
+        if (ctx.pd < ctx.safe * 0.7) return true;
+        return !!enemy && s.crew < s.crewMax * 0.35 && dist < 320;
+      case 'summon':
+        return affordable && !!enemy && dist < 1000;
+      case 'buff':
+        if (!affordable) return false;
+        if (ab.zeroVelocity) return danger && !ctx.asteroid && ctx.pd < ctx.safe;
+        if (danger) { ctx.thrustOverride = true; return true; }
+        return !!enemy && dist > 600 && Math.abs(aimDiff) < 20 * DEG;
+      case 'area': {
+        if (!affordable) return false;
+        let threats = 0;
+        for (const p of w.projectiles) if (p.owner.player !== s.player && w.dist(s, p) < ab.radius) threats++;
+        for (const d of w.drones) if (d.owner.player !== s.player && w.dist(s, d) < ab.radius) threats += 2;
+        return threats >= 2 || (!!enemy && dist < ab.radius * 0.8 + enemy.r);
+      }
+      case 'cloak':
+        return s.cloak <= 0 && affordable && !!enemy && dist > 380;
+      case 'maneuver':
+        return affordable && !!enemy && Math.abs(aimDiff) > 140 * DEG && dist < 450;
+      default:
+        return false;
+    }
+  }
+
+  /** Is an enemy shot about to hit us within `t` seconds? */
+  incoming(t) {
+    const w = this.world, s = this.ship;
+    for (const p of w.projectiles) {
+      if (p.owner.player === s.player) continue;
+      const px = w.dx(s, p), py = w.dy(s, p);
+      const d = Math.hypot(px, py);
+      const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
+      const approach = -(px * rvx + py * rvy) / Math.max(d, 1);
+      if (approach > 0 && (d - s.r) / approach < t) return true;
+    }
+    return false;
+  }
+}
+
+function isWeapon(ab) {
+  return ab && (ab.type === 'projectile' || ab.type === 'beam') && !ab.triggerRadius;
+}
+
+function isBeam(ab) {
+  return ab?.type === 'beam';
+}
+
+function abilityRange(ab) {
+  if (!ab) return 0;
+  if (ab.type === 'beam') return ab.range;
+  if (ab.type === 'projectile') return ab.speed * ab.lifetime * (ab.homing ? 1.3 : 0.85);
+  return 0;
+}
