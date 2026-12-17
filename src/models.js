@@ -18,49 +18,176 @@ const V2 = (x, y) => new THREE.Vector2(x, y);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const PI = Math.PI;
 
-// ---------------------------------------------------------------- hull texture
+// ---------------------------------------------------------------- surface detail
+//
+// Each surface is drawn once as a seamless height field, which becomes a
+// normal map (so seams, rivets, hatches and wrinkles catch the light) and,
+// for plating, a matching color map. Generated lazily on first use.
 
-let panelTexture = null;
-/** Seamless grey hull plating: panels of slightly different shades split by
- *  recessed seams. Used as the color map (tinted by the hull color) and as the
- *  bump map, so seams catch the light when you zoom in. */
-function panels() {
-  if (panelTexture) return panelTexture;
-  const N = 512;
+/** Turn a seamless height field (0..1, N x N) into a tangent-space normal map. */
+function normalTexture(h, N, strength) {
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d');
-  const rng = makeRng(1701);
-  g.fillStyle = '#e6e6e6';
-  g.fillRect(0, 0, N, N);
-  const split = (x, y, w, h, depth) => {
-    if (depth > 5 || (depth > 2 && rng() < 0.3) || w < 24 || h < 24) {
-      const v = Math.round(205 + rng() * 45);
-      g.fillStyle = `rgb(${v},${v},${v})`;
-      g.fillRect(x, y, w, h);
-      if (rng() < 0.12 && w > 40 && h > 40) {  // vent grille
-        g.fillStyle = 'rgb(150,150,150)';
-        for (let i = 6; i < w - 6; i += 5) g.fillRect(x + i, y + 8, 2, h - 16);
-      }
-      g.strokeStyle = 'rgb(105,105,105)';
-      g.lineWidth = 2;
-      g.strokeRect(x, y, w, h);
-      return;
+  const img = g.createImageData(N, N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)];
+      const dy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
+      // Canvas rows run down while texture v runs up, hence +dy.
+      let nx = -dx * strength, ny = dy * strength, nz = 1;
+      const l = Math.hypot(nx, ny, nz);
+      const i = (y * N + x) * 4;
+      img.data[i] = (nx / l * 0.5 + 0.5) * 255;
+      img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255;
+      img.data[i + 2] = (nz / l * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
     }
-    if (w > h ? rng() < 0.75 : rng() < 0.25) {
+  }
+  g.putImageData(img, 0, 0);
+  return texture(c, THREE.NoColorSpace);
+}
+
+function texture(canvas, colorSpace) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = colorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/** Soften a height field with a wrapping 3x3 box blur. */
+function blur(h, N) {
+  const out = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let sum = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += h[((y + j + N) % N) * N + ((x + i + N) % N)];
+      out[y * N + x] = sum / 9;
+    }
+  }
+  return out;
+}
+
+/** Seamless fractal noise over the unit square (blends four offset copies). */
+function tileNoise(seed, freq, octaves, ridged = false) {
+  const n = makeNoise(seed);
+  const f = (x, y) => {
+    let sum = 0, amp = 0.5, k = freq;
+    for (let o = 0; o < octaves; o++) {
+      const v = n.noise(x * k, y * k, o * 17.3);
+      sum += amp * (ridged ? 1 - Math.abs(v) * 2 : v);
+      k *= 2; amp *= 0.5;
+    }
+    return sum;
+  };
+  return (u, v) => f(u, v) * (1 - u) * (1 - v) + f(u - 1, v) * u * (1 - v) + f(u, v - 1) * (1 - u) * v + f(u - 1, v - 1) * u * v;
+}
+
+let platingTextures = null;
+/** Hull plating: panels at slightly different heights split by recessed seams,
+ *  with raised hatches, rivet rows, vent grilles and access ports. */
+function plating() {
+  if (platingTextures) return platingTextures;
+  const N = 1024;
+  const h = new Float32Array(N * N).fill(0.5);
+  const tone = new Float32Array(N * N).fill(0.9);
+  const rng = makeRng(1701);
+  const rect = (x, y, w, hh, height, shade, add = false) => {
+    for (let j = Math.max(0, y); j < Math.min(N, y + hh); j++) {
+      for (let i = Math.max(0, x); i < Math.min(N, x + w); i++) {
+        const k = j * N + i;
+        h[k] = add ? h[k] + height : height;
+        if (shade !== null) tone[k] = add ? tone[k] * shade : shade;
+      }
+    }
+  };
+  const dot = (cx, cy, r, height) => {
+    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+      const d = Math.hypot(i, j);
+      if (d <= r) { const k = ((cy + j + N) % N) * N + ((cx + i + N) % N); h[k] += height * Math.sqrt(1 - (d / r) ** 2); }
+    }
+  };
+  const panel = (x, y, w, hh) => {
+    const base = 0.45 + rng() * 0.12;
+    rect(x, y, w, hh, base, 0.8 + rng() * 0.18);
+    const r = rng();
+    if (r < 0.3 && w > 60 && hh > 60) {
+      // Raised hatch with an inset border.
+      const m = 12 + Math.floor(rng() * 10);
+      rect(x + m, y + m, w - 2 * m, hh - 2 * m, 0.07, 1.03, true);
+      rect(x + m + 6, y + m + 6, w - 2 * m - 12, hh - 2 * m - 12, -0.03, null, true);
+    } else if (r < 0.4 && w > 40 && hh > 40 && w * hh < 160 * 160) {
+      // Vent grille.
+      const vertical = w < hh;
+      for (let t = 14; t < (vertical ? hh : w) - 14; t += 14) {
+        if (vertical) rect(x + 14, y + t, w - 28, 7, -0.12, 0.7, true);
+        else rect(x + t, y + 14, 7, hh - 28, -0.12, 0.7, true);
+      }
+    } else if (r < 0.5 && w > 50 && hh > 50) {
+      // Round access port.
+      const cx = x + (w >> 1), cy = y + (hh >> 1), rad = Math.min(w, hh) * 0.28;
+      for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) {
+        const d = Math.hypot(i, j);
+        if (d <= rad) { const k = Math.round(cy + j) * N + Math.round(cx + i); h[k] += d > rad - 4 ? 0.06 : -0.04; tone[k] *= d > rad - 4 ? 1 : 0.85; }
+      }
+    }
+    // Rivets along some edges.
+    if (rng() < 0.5) {
+      for (let t = 12; t < w - 8; t += 20) { dot(x + t, y + 9, 3, 0.07); dot(x + t, y + hh - 9, 3, 0.07); }
+    }
+    if (rng() < 0.3) {
+      for (let t = 12; t < hh - 8; t += 20) { dot(x + 9, y + t, 3, 0.07); dot(x + w - 9, y + t, 3, 0.07); }
+    }
+    // Recessed seam around the panel (wrapping, so the tile is seamless).
+    rect(x, y, w, 5, 0.2, 0.45);
+    rect(x, y, 5, hh, 0.2, 0.45);
+  };
+  const split = (x, y, w, hh, depth) => {
+    if (depth > 6 || (depth > 2 && rng() < 0.3) || w < 64 || hh < 64) { panel(x, y, w, hh); return; }
+    if (w > hh ? rng() < 0.75 : rng() < 0.25) {
       const s = Math.round(w * (0.3 + rng() * 0.4));
-      split(x, y, s, h, depth + 1); split(x + s, y, w - s, h, depth + 1);
+      split(x, y, s, hh, depth + 1); split(x + s, y, w - s, hh, depth + 1);
     } else {
-      const s = Math.round(h * (0.3 + rng() * 0.4));
-      split(x, y, w, s, depth + 1); split(x, y + s, w, h - s, depth + 1);
+      const s = Math.round(hh * (0.3 + rng() * 0.4));
+      split(x, y, w, s, depth + 1); split(x, y + s, w, hh - s, depth + 1);
     }
   };
   split(0, 0, N, N, 0);
-  panelTexture = new THREE.CanvasTexture(c);
-  panelTexture.wrapS = panelTexture.wrapT = THREE.RepeatWrapping;
-  panelTexture.colorSpace = THREE.SRGBColorSpace;
-  panelTexture.anisotropy = 4;
-  return panelTexture;
+  // Grime so big panels aren't one flat shade.
+  const grain = tileNoise(9, 24, 3);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const g = grain(i / N, j / N);
+    tone[j * N + i] *= 0.94 + g * 0.12;
+  }
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(N, N);
+  for (let k = 0; k < N * N; k++) {
+    const v = Math.max(0, Math.min(255, tone[k] * 255));
+    img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
+    img.data[k * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  platingTextures = { map: texture(c, THREE.SRGBColorSpace), normal: normalTexture(blur(h, N), N, 6) };
+  return platingTextures;
+}
+
+const skinTextures = {};
+/** Organic detail normal maps: `flesh` (wrinkled, pitted) and `chitin` (ridged shell). */
+function skin(kind) {
+  if (skinTextures[kind]) return skinTextures[kind];
+  const N = 512;
+  const h = new Float32Array(N * N);
+  const a = tileNoise(kind === 'flesh' ? 21 : 33, kind === 'flesh' ? 14 : 10, 3, true);
+  const b = tileNoise(kind === 'flesh' ? 22 : 34, 32, 2);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const u = i / N, v = j / N;
+    h[j * N + i] = kind === 'flesh' ? a(u, v) * 0.6 + b(u, v) * 0.4 : Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15;
+  }
+  skinTextures[kind] = normalTexture(h, N, kind === 'flesh' ? 3 : 4);
+  return skinTextures[kind];
 }
 
 /** Box-projected UVs so plating has the same density on every part. */
@@ -83,10 +210,16 @@ function boxUV(geo, sx, sy, sz, density) {
 
 /** Plated hull. Keep roughness up around 0.45+: glossier big panels throw the
  *  sun's highlight past the bloom threshold and the hull flashes as it banks. */
-function hull(color, opts = {}) {
-  const t = panels();
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.45, map: t, bumpMap: t, bumpScale: 1.2, ...opts });
-  m.userData.plated = true;
+function hull(color, { detail = 1, ...opts } = {}) {
+  const t = plating();
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.45, map: t.map, normalMap: t.normal, normalScale: V2(detail, detail), ...opts });
+  m.userData.boxUV = true;
+  return m;
+}
+/** Living surface with a wrinkled (`flesh`) or ridged (`chitin`) detail map. */
+function organic(kind, detail = 1, opts = {}, Material = THREE.MeshStandardMaterial) {
+  const m = new Material({ roughness: 0.4, metalness: 0.05, normalMap: skin(kind), normalScale: V2(detail, detail), ...opts });
+  m.userData.boxUV = true;
   return m;
 }
 /** Unplated surface (trim, organic skin, crystal). */
@@ -187,7 +320,7 @@ function toolkit(m, seed) {
   const rng = makeRng(seed);
   const blinkers = [];
   const k = {
-    rng, hull, plain, dark, glass, glow, lathe, disc, outline, mirrored, slab, taperTube, lumpy, mesh, V3,
+    rng, hull, organic, plain, dark, glass, glow, lathe, disc, outline, mirrored, slab, taperTube, lumpy, mesh, V3,
     /** A bell nozzle facing -X with a glowing throat. Returns the flame anchor. */
     nozzle(g, x, y, z, r, len = r * 1.4) {
       const bell = mesh(lathe([[-len, r], [-len * 0.35, r * 0.82], [0, r * 0.6]], 16), dark({ side: THREE.DoubleSide }), [x, y, z], g);
@@ -332,7 +465,7 @@ const builders = {
   // softly pulsing core.
   crescent(m, k) {
     const g = new THREE.Group();
-    const H = hull(m.color, { roughness: 0.45, metalness: 0.65, bumpScale: 0.4 });
+    const H = hull(m.color, { roughness: 0.45, metalness: 0.65, detail: 0.35 });
     const s = new THREE.Shape();
     s.moveTo(0.95, 0.78);
     s.bezierCurveTo(0.2, 1.08, -0.95, 0.75, -0.72, 0);
@@ -401,7 +534,7 @@ const builders = {
   // and long curved legs that flex slowly.
   alien(m, k) {
     const g = new THREE.Group();
-    const skin = new THREE.MeshPhysicalMaterial({ color: m.color, roughness: 0.4, metalness: 0.55, iridescence: 1, iridescenceIOR: 1.5, iridescenceThicknessMinimum: 200, iridescenceThicknessMaximum: 600 });
+    const skin = k.organic('chitin', 0.6, { color: m.color, roughness: 0.4, metalness: 0.55, iridescence: 1, iridescenceIOR: 1.5, iridescenceThicknessMinimum: 200, iridescenceThicknessMaximum: 600 }, THREE.MeshPhysicalMaterial);
     const body = k.mesh(k.lathe([[-0.72, 0], [-0.6, 0.18], [-0.2, 0.36], [0.3, 0.3], [0.58, 0.14], [0.7, 0]], 32), skin, [0, 0, 0], g);
     body.scale.z = 0.5;
     // Dorsal ridge of spines and glowing veins.
@@ -482,7 +615,7 @@ const builders = {
   // pustules and a fan of tendrils that writhe behind it.
   organic(m, k) {
     const g = new THREE.Group();
-    const skin = k.plain(m.color, { roughness: 0.35, metalness: 0.05, vertexColors: true });
+    const skin = k.organic('flesh', 1, { color: m.color, roughness: 0.35, vertexColors: true });
     const tint = (geo, seed) => {
       const noise = makeNoise(seed);
       const p = geo.attributes.position, col = new Float32Array(p.count * 3);
@@ -524,7 +657,7 @@ const builders = {
       const pivot = new THREE.Group();
       pivot.position.set(-0.6, y * 0.8, 0);
       const len = 0.45 + (1 - Math.abs(i - 3) / 3) * 0.2;
-      k.mesh(k.taperTube([V3(0.05, 0, 0), V3(-len * 0.4, y * 0.6, 0.03), V3(-len * 0.8, y * 1.1, -0.02), V3(-len, y * 1.4, 0)], 0.045, 0.005, 20, 6), k.plain(m.color, { roughness: 0.4, metalness: 0.05 }), [0, 0, 0], pivot);
+      k.mesh(k.taperTube([V3(0.05, 0, 0), V3(-len * 0.4, y * 0.6, 0.03), V3(-len * 0.8, y * 1.1, -0.02), V3(-len, y * 1.4, 0)], 0.045, 0.005, 20, 6), k.organic('flesh', 0.8, { color: m.color }), [0, 0, 0], pivot);
       g.add(pivot);
       tendrils.push({ pivot, phase: i * 0.8 });
     }
@@ -675,7 +808,7 @@ const builders = {
     const g = new THREE.Group();
     // Brushed chrome. Smoother than this and the sun's highlight on the hull
     // blows past the bloom threshold, so it flashes as the ship turns and banks.
-    const C = hull(new THREE.Color(m.color).multiplyScalar(0.72), { metalness: 0.85, roughness: 0.5, bumpScale: 0.6 });
+    const C = hull(new THREE.Color(m.color).multiplyScalar(0.72), { metalness: 0.85, roughness: 0.5, detail: 0.7 });
     k.mesh(k.slab(k.mirrored([[0.82, 0.22], [0.55, 0.4], [0.3, 0.42], [-0.3, 0.28], [-0.68, 0.18], [-0.72, 0]]), 0.18, 0.07, 3), C, [0, 0, 0], g);
     const head = k.mesh(new THREE.SphereGeometry(0.4, 32, 16), C, [0.4, 0, 0.1], g);
     head.scale.set(1.1, 0.75, 0.32);
@@ -701,6 +834,9 @@ const builders = {
 
 export const MODEL_TYPES = Object.keys(builders);
 
+/** World units covered by one repeat of the plating texture. */
+const PLATING_TILE = 150;
+
 const seedOf = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
 
 /** Build a ship mesh group sized so its body roughly fills the collision radius. */
@@ -709,22 +845,23 @@ export function buildShipModel(cfg) {
   const type = builders[m.type] ? m.type : 'fighter';
   const k = toolkit(m, seedOf(cfg.id ?? type));
   const { group, engines, update } = builders[type](m, k);
-  const inner = new THREE.Group();
-  inner.add(group);
   const size = cfg.radius * (m.scale ?? 1);
-  inner.scale.setScalar(size);
-
-  // Plating density in world units, so big ships show more, smaller panels.
-  const density = size / 40;
-  group.updateMatrixWorld(true);
+  // One plating tile spans PLATING_TILE world units, so big ships show more
+  // panels; small ships still get at least one tile across. UVs are computed in
+  // model units, before the ship is scaled up.
+  const density = Math.max(size / PLATING_TILE, 0.5);
   const s = new THREE.Vector3();
   group.traverse((o) => {
-    if (o.isMesh && o.material.userData?.plated && !o.geometry.userData.uvDone) {
+    if (o.isMesh && o.material.userData?.boxUV && !o.geometry.userData.uvDone) {
       o.getWorldScale(s);
       boxUV(o.geometry, s.x, s.y, s.z, density);
       o.geometry.userData.uvDone = true;
     }
   });
+
+  const inner = new THREE.Group();
+  inner.add(group);
+  inner.scale.setScalar(size);
 
   // Engine flames: cones that stretch while thrusting.
   const flames = engines.map(([x, y, z, r = 0.12]) => {
