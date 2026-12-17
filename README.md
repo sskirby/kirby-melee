@@ -18,9 +18,15 @@ No build step. Any static web server works (browsers won't load the JSON
 config from a `file://` page):
 
 ```sh
-python3 -m http.server 8000      # or: npm start
-# open http://localhost:8000
+python3 tools/serve.py      # or: npm start
+# prints: Kirby Melee (<branch>) at http://localhost:8000/
 ```
+
+`tools/serve.py` takes the first free port from 8000 up, so each git worktree
+can run its own copy at the same time (8000, 8001, 8002, ...). It prints the
+branch with the URL so you can tell them apart. Pass a port to pin one
+(`python3 tools/serve.py 8005`). Caching is off, so a plain reload picks up
+new commits after a `git pull`.
 
 three.js (0.187.0) loads from the jsDelivr CDN through the import map in `index.html`,
 so the first load needs an internet connection.
