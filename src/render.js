@@ -519,6 +519,7 @@ export class Renderer {
           f.scale.set(1, len, 1);
         }
         const m = rec.model;
+        m.update(world.time);
         const cloaked = e.cloak > 0;
         m.body.visible = !cloaked;
         if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * Math.sin(world.time * 12) : 0.55;

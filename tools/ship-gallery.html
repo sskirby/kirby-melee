@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kirby Melee ship gallery</title>
+  <!-- Every ship model side by side, lit like the game, for working on hulls.
+       Serve the repo root over HTTP and open /tools/ship-gallery.html.
+       ?view=top looks straight down like the game; ?spin=0 stops the turntable. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #020309; color: #cfd8ea; font: 13px system-ui, sans-serif; overflow: hidden; }
+    canvas { display: block; }
+    #labels div { position: absolute; transform: translateX(-50%); white-space: nowrap; opacity: 0.8; }
+  </style>
+</head>
+<body>
+  <div id="labels"></div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { buildShipModel } from '../src/models.js';
+
+    const params = new URLSearchParams(location.search);
+    const top = params.get('view') === 'top';
+    const spin = Number(params.get('spin') ?? 0.4);
+    const index = await (await fetch('../config/ships/index.json')).json();
+    const ships = await Promise.all(index.ships.map(async (id) => (await fetch(`../config/ships/${id}.json`)).json()));
+
+    const gl = new THREE.WebGLRenderer({ antialias: true });
+    gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+    gl.toneMapping = THREE.ACESFilmicToneMapping;
+    gl.toneMappingExposure = 0.9;
+    document.body.appendChild(gl.domElement);
+
+    // Same lights as the game (src/render.js).
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#020309');
+    scene.add(new THREE.HemisphereLight('#9fb4ff', '#1a1020', 0.45));
+    const sun = new THREE.DirectionalLight('#fff1dc', 1.7);
+    sun.position.set(-1, 1.2, 2);
+    scene.add(sun);
+    const rim = new THREE.DirectionalLight('#6fa8ff', 0.7);
+    rim.position.set(1.2, -1, 0.6);
+    scene.add(rim);
+    scene.environment = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.25;
+
+    const COLS = 4, CELL = 190, SIZE = 55;
+    const rows = Math.ceil(ships.length / COLS);
+    const models = ships.map((cfg, i) => {
+      // Same size for every ship so details are comparable; true sizes are in the game.
+      const model = buildShipModel({ ...cfg, radius: SIZE });
+      const x = ((i % COLS) - (COLS - 1) / 2) * CELL, y = ((rows - 1) / 2 - Math.floor(i / COLS)) * CELL;
+      const holder = new THREE.Group();
+      holder.position.set(x, y, 0);
+      holder.add(model.root);
+      scene.add(holder);
+      for (const f of model.flames) f.scale.set(1, 0.45, 1);
+      const label = document.createElement('div');
+      label.textContent = cfg.name;
+      document.querySelector('#labels').appendChild(label);
+      return { model, holder, label, cfg };
+    });
+
+    const camera = new THREE.PerspectiveCamera(32, 1, 10, 5000);
+    const composer = new EffectComposer(gl);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.75, 0.5, 0.82));
+    composer.addPass(new OutputPass());
+
+    function resize() {
+      const w = innerWidth, h = innerHeight;
+      gl.setSize(w, h);
+      composer.setSize(w, h);
+      camera.aspect = w / h;
+      const needH = Math.max(rows * CELL, (COLS * CELL) / camera.aspect) * 1.05;
+      const dist = needH / 2 / Math.tan((camera.fov * Math.PI) / 360);
+      if (top) camera.position.set(0, 0, dist); else camera.position.set(0, -dist * 0.55, dist * 0.85);
+      camera.lookAt(0, 0, 0);
+      camera.updateProjectionMatrix();
+    }
+    addEventListener('resize', resize);
+    resize();
+
+    const v = new THREE.Vector3();
+    function draw(t) {
+      for (const [i, m] of models.entries()) {
+        m.model.root.rotation.z = top ? Math.PI / 2 : t * spin + i * 0.5;
+        m.model.update(t);
+        v.set(m.holder.position.x, m.holder.position.y - CELL * 0.45, 0).project(camera);
+        m.label.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
+        m.label.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;
+      }
+      composer.render();
+    }
+    // Exposed so scripts can render a single frame at a chosen time.
+    window.gallery = { draw, manual: false };
+    gl.setAnimationLoop((ms) => { if (!window.gallery.manual) draw(ms / 1000); });
+  </script>
+</body>
+</html>

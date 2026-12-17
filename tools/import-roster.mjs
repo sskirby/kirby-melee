@@ -29,7 +29,7 @@ const STYLE = {
   starwing_brawler: { type: 'fighter', color: '#e6e6e6', accent: '#d0302a', engine: '#ff8a3c', weapon: ['#ff5040', '#ffffff'] },
   talon_interceptor: { type: 'dart', color: '#c7ccd6', accent: '#2f6fd0', engine: '#7fb8ff', weapon: ['#ff4040', '#7fd0ff'] },
   chrome_raider: { type: 'raider', color: '#c9ced6', accent: '#ff2a2a', engine: '#ff4040', weapon: ['#ffd27a', '#ff4040'] },
-  iron_swarm: { type: 'fighter', color: '#8a8f99', accent: '#ffcf3a', engine: '#ffd27a', weapon: ['#ffe066', '#ffcf3a'] },
+  iron_swarm: { type: 'swarm', color: '#8a8f99', accent: '#ffcf3a', engine: '#ffd27a', weapon: ['#ffe066', '#ffcf3a'] },
 };
 
 function ability(a, color) {
