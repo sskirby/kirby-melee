@@ -4,6 +4,7 @@ import { test, expect, openGame, routeThree } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 
 test.use({ viewport: { width: 480, height: 320 } }); // small canvases: these tests render every step
+test.setTimeout(180_000); // two browsers stepping in turn: slow on CPU-only machines
 
 const TALON = 'config/ships/talon_interceptor.json';
 
