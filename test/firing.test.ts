@@ -1,0 +1,103 @@
+// The firing rules: energy pays for everything, held keys repeat at one shared rate,
+// and an ability that lasts is never renewed early.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../src/sim.ts';
+import { ability } from './helpers.ts';
+import { ships, calm, duel } from './arena.ts';
+import type { Ship } from '../src/sim.ts';
+import type { Input, Slot } from '../src/types.ts';
+
+test('energy is spent by abilities and regenerates', () => {
+  const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
+  const s = w.ships[0];
+  const full = s.energy;
+  w.step([{ primary: true }]);
+  assert.ok(s.energy < full);
+  const after = s.energy;
+  for (let i = 0; i < 60; i++) w.step([]);
+  assert.ok(s.energy > after);
+});
+
+test('holding fire repeats at the shared rate for every ship', () => {
+  const { w, s } = duel('iron_swarm', 'chrome_raider');
+  const { w: w2, s: s2 } = duel('chrome_raider', 'iron_swarm');
+  for (const [world, ship] of [[w, s], [w2, s2]] as const) {
+    ship.energy = 999; ship.cfg = { ...ship.cfg, energy: { ...ship.cfg.energy, max: 999 } };
+    let uses = 0;
+    world.onEvent = undefined;
+    for (let i = 0; i < 120; i++) { world.step([{ primary: true }]); uses += world.events.filter((e) => e.type === 'ability' && e.id === ship.id).length; world.events.length = 0; }
+    assert.equal(uses, 8, ship.cfg.id);
+  }
+});
+
+test('energy, not a cooldown, limits firing', () => {
+  const { w, s } = duel('chrome_raider', 'iron_swarm');
+  s.angle = Math.PI / 2;
+  s.energy = 3;
+  let fired = 0;
+  for (let i = 0; i < 120; i++) { w.step([{ primary: true }]); fired += w.events.filter((e) => e.type === 'ability' && e.id === s.id).length; w.events.length = 0; }
+  assert.ok(fired >= 3 && fired < 8, `fired ${fired}`);
+  assert.ok(s.energy < 1);
+});
+
+test('burst crystal shatters into shards on release', () => {
+  const { w, s } = duel('shard_lattice', 'iron_swarm');
+  s.angle = Math.PI / 2;
+  w.step([{ primary: true }]);
+  for (let i = 0; i < 10; i++) w.step([{ primary: true }]);
+  w.step([{}]);
+  assert.equal(w.projectiles.filter((p) => p.look === 'shard').length, ability(s.cfg, 'primary', 'projectile').burst?.count);
+});
+
+test('holding the burst crystal key keeps one crystal until release', () => {
+  const { w, s } = duel('shard_lattice', 'iron_swarm');
+  s.angle = Math.PI / 2;
+  const crystals = () => w.projectiles.filter((p) => p.alive && p.owner === s && p.ability === s.cfg.primary);
+  for (let i = 0; i < 0.5 / w.dt; i++) w.step([{ primary: true }]);
+  assert.equal(crystals().length, 1);
+  // Still held after the crystal expires: no new crystal until the key is pressed again.
+  for (let i = 0; i < (ability(s.cfg, 'primary', 'projectile').lifetime + 0.5) / w.dt; i++) w.step([{ primary: true }]);
+  assert.equal(crystals().length, 0);
+  w.step([{}]);
+  w.step([{ primary: true }]);
+  assert.equal(crystals().length, 1);
+});
+
+test('holding a duration ability never renews it early, but fires again once it runs out', () => {
+  const cases: [string, Slot, (s: Ship) => number][] = [['tomb_scythe', 'secondary', (s) => s.shield], ['wraithsong_corsair', 'secondary', (s) => s.buff?.t ?? 0]];
+  for (const [id, slot, active] of cases) {
+    const { w, s, t } = duel(id, 'zealot_lantern');
+    t.x = 3000;
+    s.energy = s.cfg.energy.max;
+    const ab = s.cfg[slot];
+    const dur = ab && 'duration' in ab ? ab.duration : 0;
+    const held: Partial<Input> = { [slot]: true };
+    w.step([held]);
+    let last = active(s), uses = 1;
+    assert.ok(last > 0, id);
+    for (let i = 0; i < (dur * 1.5) / w.dt; i++) {
+      s.energy = s.cfg.energy.max;
+      w.step([held]);
+      const now = active(s);
+      if (now > last) uses++;
+      else assert.ok(last - now < w.dt * 1.01 || now === 0, `${id} renewed early`);
+      last = now;
+    }
+    assert.equal(uses, 2, `${id} should fire again right after it expires`);
+  }
+});
+
+test('a second klaw cannot renew a hold that is still on', () => {
+  const { w, s, t } = duel('scrap_krusha', 'zealot_lantern');
+  t.x = 300;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < 40 && !s.tether; i++) w.step([{}]);
+  assert.ok(s.tether);
+  for (let i = 0; i < 30; i++) w.step([{}]);
+  const left = s.tether!.t, e = (s.energy = s.cfg.energy.max);
+  w.step([{ secondary: true }]);
+  assert.equal(s.energy > e - s.cfg.secondary!.energyCost, true);
+  assert.ok(s.tether!.t < left);
+});
