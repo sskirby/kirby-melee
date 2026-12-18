@@ -1,0 +1,39 @@
+// A light-hearted line for the end-of-round caption when a ship's own piloting
+// killed it: the fatal blow was flying into the planet or an asteroid, fast.
+// The lines live in config/game.json under "roasts", so mods can add their own.
+
+import type { World } from './sim.ts';
+import type { RoastsConfig } from './types.ts';
+import { makeRng } from './util.ts';
+
+/** Used for any part of game.json's "roasts" that is missing. */
+export const ROAST_DEFAULTS: Required<RoastsConfig> = {
+  enabled: true,
+  minSpeed: 250,
+  planet: ['{ship} tried to land on {planet} at {speed} km/s. {planet} said no.'],
+  asteroid: ['{ship} lost a fight with a rock. The rock didn\'t even try.'],
+};
+
+/**
+ * One roast per ship of this world that died crashing at `minSpeed` or more,
+ * in player order. The line is picked from the world's seed, so both players
+ * of an online match read the same one.
+ */
+export function roasts(world: World, cfg: RoastsConfig | undefined): string[] {
+  const c = { ...ROAST_DEFAULTS, ...cfg };
+  if (!c.enabled) return [];
+  const out: string[] = [];
+  world.ships.forEach((s, i) => {
+    const crash = s.crashedInto;
+    if (s.alive || !crash || crash.speed < c.minSpeed) return;
+    const lines = c[crash.what];
+    if (!lines?.length) return;
+    const rng = makeRng((world.seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0);
+    const line = lines[Math.floor(rng() * lines.length)];
+    out.push(line
+      .replaceAll('{ship}', s.cfg.name)
+      .replaceAll('{planet}', world.theme.planet.name)
+      .replaceAll('{speed}', String(Math.round(crash.speed))));
+  });
+  return out;
+}

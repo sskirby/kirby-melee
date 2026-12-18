@@ -291,6 +291,7 @@ export interface GameConfig {
     planetTypes?: PlanetType[];
   };
   collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number };
+  roasts?: RoastsConfig;
   combat: { friendlyFire?: boolean; projectileArmTime: number; respawnInvulnerability?: number; repeatsPerSecond?: number };
   match: { startPositions: StartPosition[]; startOrbiting?: boolean; endDelay: number };
   ai: {
@@ -314,6 +315,16 @@ export interface GameConfig {
     nebulaPalettes?: Color[][];
     explosion?: Partial<ExplosionConfig>;
   };
+}
+
+/** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */
+export interface RoastsConfig {
+  enabled?: boolean;
+  /** Only a crash at least this fast (closing speed) gets a roast. */
+  minSpeed?: number;
+  /** Lines for crashing into the planet / an asteroid. {ship}, {planet} and {speed} are filled in. */
+  planet?: string[];
+  asteroid?: string[];
 }
 
 // ---------------------------------------------------------------- the other files
