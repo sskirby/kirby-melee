@@ -1,0 +1,65 @@
+{
+  "id": "formic_breaker",
+  "name": "Formic Breaker",
+  "inspiration": "Ender's Game (fleet monitor)",
+  "role": "Chain-reaction siege",
+  "description": "Built around a molecular disruptor: in a rock field one shot sets off a chain reaction. Its flash rifle locks the helm.",
+  "score": 19,
+  "crew": 28,
+  "crewMax": 28,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 2.5
+  },
+  "mass": 65,
+  "radius": 38,
+  "thrust": 100,
+  "maxSpeed": 230,
+  "turnRate": 80,
+  "model": {
+    "type": "monitor",
+    "color": "#7a8088",
+    "accent": "#3a5a3a",
+    "engine": "#ffcf70",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Flash Rifle",
+    "type": "beam",
+    "energyCost": 3,
+    "color": "#bfe8ff",
+    "range": 400,
+    "damage": 1,
+    "width": 2.7,
+    "duration": 0.12,
+    "status": {
+      "kind": "freeze",
+      "duration": 1.5
+    }
+  },
+  "secondary": {
+    "name": "Molecular Disruptor",
+    "type": "projectile",
+    "energyCost": 14,
+    "color": "#ff6040",
+    "speed": 450,
+    "inheritVelocity": true,
+    "damage": 0,
+    "lifetime": 2,
+    "radius": 6,
+    "mass": 0,
+    "gravity": false,
+    "look": "disruptor",
+    "explode": {
+      "radius": 70,
+      "damage": 5,
+      "push": 0,
+      "chain": {
+        "radiusPerSize": 5
+      }
+    }
+  },
+  "ai": {
+    "preferredRange": 240
+  }
+}

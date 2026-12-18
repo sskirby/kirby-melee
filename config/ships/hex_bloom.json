@@ -1,0 +1,67 @@
+{
+  "id": "hex_bloom",
+  "name": "Hex Bloom",
+  "inspiration": "Elite Dangerous (Thargoid interceptor)",
+  "role": "Shutdown predator",
+  "description": "An alien flower of a hull. Its field shuts ships down cold while caustic missiles eat through them.",
+  "score": 25,
+  "crew": 28,
+  "crewMax": 28,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 3
+  },
+  "mass": 55,
+  "radius": 36,
+  "thrust": 120,
+  "maxSpeed": 250,
+  "turnRate": 90,
+  "model": {
+    "type": "thargoid",
+    "color": "#3a4a3c",
+    "accent": "#6dff9a",
+    "engine": "#6dff9a",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Caustic Missiles",
+    "type": "projectile",
+    "energyCost": 5,
+    "color": "#a8ff3a",
+    "speed": 320,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 3,
+    "radius": 5,
+    "mass": 0,
+    "gravity": false,
+    "look": "caustic",
+    "homing": {
+      "turnRate": 110,
+      "acceleration": 150,
+      "maxSpeed": 448
+    },
+    "shootable": true,
+    "corrode": {
+      "damage": 1,
+      "ticks": 2,
+      "interval": 1
+    }
+  },
+  "secondary": {
+    "name": "Shutdown Field",
+    "type": "area",
+    "energyCost": 14,
+    "color": "#6dffd8",
+    "radius": 280,
+    "push": 0,
+    "destroysEnergyProjectiles": false,
+    "status": {
+      "kind": "shutdown",
+      "duration": 2.5
+    }
+  },
+  "ai": {
+    "preferredRange": 240
+  }
+}

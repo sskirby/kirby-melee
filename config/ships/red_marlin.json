@@ -1,0 +1,60 @@
+{
+  "id": "red_marlin",
+  "name": "Red Marlin",
+  "inspiration": "Cowboy Bebop (bounty hunter racer)",
+  "role": "Charge-shot ace",
+  "description": "A bounty hunter’s racer. Charge the plasma cannon, drop a decoy, and let them chase the wrong ship.",
+  "score": 21,
+  "crew": 14,
+  "crewMax": 14,
+  "energy": {
+    "max": 24,
+    "regenPerSecond": 3.5
+  },
+  "mass": 15,
+  "radius": 20,
+  "thrust": 250,
+  "maxSpeed": 360,
+  "turnRate": 190,
+  "model": {
+    "type": "marlin",
+    "color": "#c8302a",
+    "accent": "#e8e0d0",
+    "engine": "#ffb060",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Plasma Cannon",
+    "type": "projectile",
+    "energyCost": 2,
+    "color": "#ff9a40",
+    "speed": 700,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 1,
+    "radius": 4,
+    "mass": 0,
+    "gravity": false,
+    "look": "plasma",
+    "holdCharge": {
+      "maxTime": 1.5,
+      "drainPerSecond": 6,
+      "maxMultiplier": 4
+    }
+  },
+  "secondary": {
+    "name": "Chaff Decoy",
+    "type": "summon",
+    "energyCost": 6,
+    "color": "#d8e0e8",
+    "drone": "decoy",
+    "count": 1,
+    "maxActive": 2,
+    "droneCrew": 1,
+    "droneLifetime": 4,
+    "speed": 120
+  },
+  "ai": {
+    "preferredRange": 420
+  }
+}

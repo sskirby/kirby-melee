@@ -1,0 +1,62 @@
+{
+  "id": "psion_arbiter",
+  "name": "Psion Arbiter",
+  "inspiration": "StarCraft (Protoss arbiter)",
+  "role": "Storm caller",
+  "description": "A golden psionic warship: lightning that leaps from target to target, and storms that linger.",
+  "score": 19,
+  "crew": 24,
+  "crewMax": 24,
+  "energy": {
+    "max": 34,
+    "regenPerSecond": 3
+  },
+  "mass": 60,
+  "radius": 38,
+  "thrust": 110,
+  "maxSpeed": 240,
+  "turnRate": 85,
+  "model": {
+    "type": "protoss",
+    "color": "#c8a050",
+    "accent": "#3a78ff",
+    "engine": "#7fb8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Psionic Arc",
+    "type": "beam",
+    "energyCost": 3,
+    "color": "#7fd8ff",
+    "range": 360,
+    "damage": 2,
+    "width": 3.4,
+    "duration": 0.12,
+    "chain": {
+      "jumps": 3,
+      "range": 220
+    }
+  },
+  "secondary": {
+    "name": "Psionic Storm",
+    "type": "projectile",
+    "energyCost": 12,
+    "color": "#5a8aff",
+    "speed": 380,
+    "inheritVelocity": true,
+    "damage": 0,
+    "lifetime": 1,
+    "radius": 7,
+    "mass": 0,
+    "gravity": false,
+    "look": "storm",
+    "zone": {
+      "radius": 150,
+      "damagePerSecond": 3,
+      "duration": 4
+    }
+  },
+  "ai": {
+    "preferredRange": 216
+  }
+}

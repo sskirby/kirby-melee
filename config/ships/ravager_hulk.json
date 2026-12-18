@@ -1,0 +1,67 @@
+{
+  "id": "ravager_hulk",
+  "name": "Ravager Hulk",
+  "inspiration": "Firefly (Reaver ship)",
+  "role": "Boarding brute",
+  "description": "Flies with its core unshielded: a firestorm out the back, harpoon pods full of boarders out the front.",
+  "score": 22,
+  "crew": 32,
+  "crewMax": 32,
+  "energy": {
+    "max": 26,
+    "regenPerSecond": 2.5
+  },
+  "mass": 65,
+  "radius": 36,
+  "thrust": 160,
+  "maxSpeed": 260,
+  "turnRate": 80,
+  "model": {
+    "type": "reaver",
+    "color": "#5a4c40",
+    "accent": "#9a2a1a",
+    "engine": "#ff5a20",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Reactor Spew",
+    "type": "projectile",
+    "energyCost": 1,
+    "color": "#ff7a20",
+    "speed": 380,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.5,
+    "radius": 6,
+    "mass": 0.3,
+    "gravity": false,
+    "look": "flame",
+    "sides": [
+      180
+    ],
+    "jitter": 8,
+    "recoil": 1,
+    "count": 3,
+    "spread": 30
+  },
+  "secondary": {
+    "name": "Boarding Harpoons",
+    "type": "summon",
+    "energyCost": 10,
+    "color": "#ffb060",
+    "drone": "boarder",
+    "count": 2,
+    "maxActive": 4,
+    "droneCrew": 3,
+    "crewPerSecond": 0.75,
+    "boardTime": 4,
+    "droneLifetime": 12,
+    "speed": 330,
+    "turnRate": 180,
+    "droneRadius": 8,
+    "crewFromShip": true
+  },
+  "ai": {
+    "preferredRange": 220
+  }
+}

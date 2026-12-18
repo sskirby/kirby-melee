@@ -1,0 +1,75 @@
+{
+  "id": "golden_improbability",
+  "name": "Golden Improbability",
+  "inspiration": "The Hitchhiker's Guide to the Galaxy (improbability drive)",
+  "role": "Chaos engine",
+  "description": "Nobody, least of all its crew, knows what it will do next. Its gun makes you see things its way.",
+  "score": 21,
+  "crew": 18,
+  "crewMax": 18,
+  "energy": {
+    "max": 26,
+    "regenPerSecond": 3
+  },
+  "mass": 22,
+  "radius": 26,
+  "thrust": 180,
+  "maxSpeed": 320,
+  "turnRate": 140,
+  "model": {
+    "type": "improbable",
+    "color": "#f4f2ea",
+    "accent": "#d8b040",
+    "engine": "#ffe08a",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Point-of-View Gun",
+    "type": "beam",
+    "energyCost": 6,
+    "color": "#ff7ad8",
+    "range": 420,
+    "damage": 2,
+    "width": 3.4,
+    "duration": 0.12,
+    "status": {
+      "kind": "invert",
+      "duration": 2.5
+    }
+  },
+  "secondary": {
+    "name": "Improbability Drive",
+    "type": "improbability",
+    "energyCost": 10,
+    "color": "#ffe08a",
+    "effects": [
+      {
+        "kind": "swap",
+        "weight": 2
+      },
+      {
+        "kind": "petunias",
+        "weight": 2
+      },
+      {
+        "kind": "whale",
+        "weight": 2
+      },
+      {
+        "kind": "tea",
+        "weight": 1
+      },
+      {
+        "kind": "spin",
+        "weight": 2
+      },
+      {
+        "kind": "jump",
+        "weight": 1
+      }
+    ]
+  },
+  "ai": {
+    "preferredRange": 252
+  }
+}

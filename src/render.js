@@ -17,6 +17,10 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { fixedTheme } from './theme.js';
 import { makeRng, normAngle, wrapDelta } from './util.js';
 
+/** Halo colors for status effects on a ship, most serious first. */
+const STATUS_ORDER = ['shutdown', 'freeze', 'invert'];
+const STATUS_COLORS = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
+
 /** A color pushed above 1.0 so the bloom pass picks it up. */
 const hot = (c, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
 
@@ -392,6 +396,13 @@ export class Renderer {
             this.spawnParticles(e.x, e.y, 60, e.color, 200, 1.0);
             this.flash(e.x, e.y, e.size * 0.25, '#fff0d0', 0.18);
             this.shake = Math.max(this.shake, 14);
+          } else if (e.what === 'blast') {
+            // Bombs: a fireball and a shockwave as wide as the blast.
+            this.explosions.small(e.x, e.y, Math.min(e.size, 90));
+            this.explosions.wave(e.x, e.y, e.size, e.color, 0.5);
+            this.spawnParticles(e.x, e.y, 30 + e.size * 0.3, e.color, e.size * 1.5, 0.6);
+            this.flash(e.x, e.y, e.size * 0.5, e.color, 0.25);
+            this.shake = Math.max(this.shake, Math.min(12, e.size / 20));
           } else if (e.what === 'mine') {
             this.explosions.small(e.x, e.y, e.size);
             this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
@@ -457,6 +468,33 @@ export class Renderer {
         case 'collapse':
           this.flash(e.x, e.y, 50, e.color, 0.35);
           this.spawnParticles(e.x, e.y, 40, e.color, 160, 0.5);
+          break;
+        case 'status':
+          this.spawnParticles(e.x, e.y, 24, STATUS_COLORS[e.kind] ?? e.color, 110, 0.5);
+          break;
+        case 'improbable':
+          // Something deeply unlikely just happened over there.
+          this.flash(e.x, e.y, 90, '#ff9ae0', 0.35);
+          this.spawnParticles(e.x, e.y, 60, e.kind === 'petunias' ? '#ff7ad8' : e.kind === 'tea' ? '#c89060' : e.color, 200, 0.8);
+          break;
+        case 'zone':
+          this.explosions.wave(e.x, e.y, e.radius, e.color, 0.4);
+          break;
+        case 'subvert':
+          this.spawnParticles(e.x, e.y, 14, e.color, 90, 0.4);
+          this.flash(e.x, e.y, 18, e.color, 0.2);
+          break;
+        case 'transform': {
+          const s = world.ships.find((sh) => sh.id === e.id);
+          this.spawnParticles(e.x, e.y, 26, e.color, 120, 0.35, s?.vx ?? 0, s?.vy ?? 0);
+          break;
+        }
+        case 'catch':
+        case 'launch':
+          this.spawnParticles(e.x, e.y, 8, e.color, 70, 0.3);
+          break;
+        case 'board':
+          this.spawnParticles(e.x, e.y, 20, '#ffb060', 100, 0.5);
           break;
         case 'dock':
           this.spawnParticles(e.x, e.y, 10, e.color, 50, 0.5);
@@ -546,6 +584,24 @@ export class Renderer {
       this.root.add(g);
       return { obj: g, rings };
     }
+    if (e.kind === 'zone') {
+      // A psionic storm: a churning disc of light with lightning flicking about inside.
+      const g = new THREE.Group();
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: hot(e.color, 0.6), transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const edge = new THREE.Mesh(this.geo.ring, new THREE.MeshBasicMaterial({ color: hot(e.color, 1.6), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      g.add(disc, edge);
+      g.scale.setScalar(e.radius);
+      g.position.z = 1;
+      this.root.add(g);
+      return { obj: g, disc, edge };
+    }
+    if (e.kind === 'wall') {
+      const m = new THREE.Mesh(this.geo.beam, this.material(e.color, 'glow'));
+      m.rotation.z = Math.atan2(e.dy, e.dx);
+      m.scale.set(Math.hypot(e.dx, e.dy) + 2, 4, 10);
+      this.root.add(m);
+      return { obj: m };
+    }
     if (e.kind === 'asteroid') {
       const rng = makeRng(e.id * 7919);
       const color = new THREE.Color(this.theme.asteroidColor).multiplyScalar(0.75 + rng() * 0.4);
@@ -553,6 +609,20 @@ export class Renderer {
       m.scale.setScalar(e.r);
       this.root.add(m);
       return { obj: m, baseColor: color.clone(), spin: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), spinRate: 0.3 + rng() * 1.2 };
+    }
+    if (e.kind === 'drone' && e.type === 'decoy') {
+      // A decoy is a see-through copy of the ship that launched it.
+      const model = buildShipModel(e.owner.cfg);
+      model.root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.material = o.material.clone();
+        o.material.transparent = true;
+        o.material.opacity = Math.min(o.material.opacity ?? 1, 0.55);
+        o.material.depthWrite = false;
+      });
+      model.shield.visible = false;
+      this.root.add(model.root);
+      return { obj: model.root, decoy: model };
     }
     if (e.kind === 'drone') {
       const { obj, anim } = buildDrone(e.type, e.color, e.owner?.cfg?.model);
@@ -575,7 +645,7 @@ export class Renderer {
 
   sync(world, frameDt) {
     const live = new Set();
-    const all = [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones, ...(world.wells ?? [])];
+    const all = [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones, ...(world.wells ?? []), ...(world.zones ?? []), ...(world.walls ?? [])];
     for (const e of all) {
       live.add(e.id);
       let rec = this.meshes.get(e.id);
@@ -593,21 +663,27 @@ export class Renderer {
           f.scale.set(1, len, 1);
         }
         const m = rec.model;
-        m.update(world.time);
+        m.update(world.time, e);
         const cloaked = e.cloak > 0;
         // A holo-field makes the ship shimmer in and out of view.
         const phasing = e.buff?.ab.evadeChance > 0 && Math.sin(world.time * 53 + e.id) > 0.55;
         m.body.visible = !cloaked && !phasing;
         if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * Math.sin(world.time * 12) : 0.55;
-        // Charging beam: a glow at the nose that grows until it fires.
-        m.charge.visible = !!e.charging;
+        // Charging beam or held charge shot: a glow at the nose that grows until it fires.
+        m.charge.visible = !!(e.charging || e.holdCharge);
         if (e.charging) {
           const k = 1 - e.charging.t / e.charging.ab.chargeTime;
           m.charge.material.color.copy(hot(e.charging.ab.color, 3));
           m.charge.scale.setScalar(0.15 + k * 0.45);
+        } else if (e.holdCharge) {
+          const k = e.holdCharge.t / e.holdCharge.ab.holdCharge.maxTime;
+          m.charge.material.color.copy(hot(e.holdCharge.ab.color, 3));
+          m.charge.scale.setScalar((0.15 + k * 0.4) * (k >= 1 ? 1 + 0.12 * Math.sin(world.time * 40) : 1));
         }
-        // Jump spool or active buff: a pulsing halo.
-        const halo = e.spool ? e.spool.ab : e.buff ? e.buff.ab : e.invuln > 0 ? e.cfg.secondary : null;
+        // Jump spool, active buff or a status effect: a pulsing halo.
+        const status = STATUS_ORDER.find((k) => e.status?.[k] > 0);
+        const halo = e.spool ? e.spool.ab : e.buff ? e.buff.ab : e.invuln > 0 ? e.cfg.secondary : status ? { color: STATUS_COLORS[status] } : null;
+        if (status === 'shutdown' && this.rng() < 0.3) this.spawnParticles(e.x + (this.rng() - 0.5) * e.r, e.y + (this.rng() - 0.5) * e.r, 1, '#9fd8ff', 120, 0.2);
         m.halo.visible = !!halo;
         if (halo) {
           m.halo.material.color.set(halo.color ?? '#ffffff');
@@ -680,6 +756,25 @@ export class Renderer {
           this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 1, e.color, 5, d / v, -Math.cos(a) * v - Math.sin(a) * v * 0.6, -Math.sin(a) * v + Math.cos(a) * v * 0.6);
         }
         rec.obj.scale.setScalar(0.6 + 0.4 * Math.min(1, (e.duration - e.t) * 4) * (k < 0.15 ? k / 0.15 : 1));
+      } else if (e.kind === 'zone') {
+        const k = Math.max(0, e.t / e.duration);
+        rec.edge.rotation.z += frameDt * 1.5;
+        rec.disc.material.opacity = 0.12 + 0.08 * Math.sin(world.time * 23 + e.id) * Math.sin(world.time * 7);
+        rec.obj.scale.setScalar(e.radius * Math.min(1, (e.duration - e.t) * 6) * (k < 0.1 ? k / 0.1 : 1));
+        if (this.rng() < 0.6) {
+          // Lightning flickering about inside the storm.
+          const a = this.rng() * Math.PI * 2, d = e.radius * Math.sqrt(this.rng());
+          this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 3, e.color, 160, 0.15);
+        }
+      } else if (e.kind === 'wall') {
+        const k = e.t / e.duration;
+        rec.obj.position.set(e.x, e.y, 2);
+        rec.obj.scale.y = 4 * (k < 0.25 ? k / 0.25 : 1);
+      } else if (rec.decoy) {
+        rec.obj.rotation.set(0, 0, e.angle);
+        rec.decoy.update(world.time);
+        for (const f of rec.decoy.flames) f.scale.set(1, 0.6 + this.rng() * 0.3, 1);
+        rec.obj.visible = Math.sin(world.time * 31 + e.id) > -0.85; // a faint flicker gives it away
       } else if (e.look === 'mine') {
         rec.obj.rotation.z += frameDt * 2;
         rec.obj.scale.setScalar(e.r * (1 + 0.15 * Math.sin(world.time * 8 + e.id)));

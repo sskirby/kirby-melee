@@ -42,7 +42,29 @@ const STYLE = {
   stasis_warden: { type: 'warden', color: '#b59a5e', accent: '#5a4a2e', engine: '#ffcf70', weapon: ['#ffb060', '#6ad8ff'] },
   paradox_box: { type: 'paradox', color: '#1f3e8a', accent: '#e8f0ff', engine: '#9fd0ff', weapon: ['#ffe07a', '#7fd8ff'] },
   dawnstar_battleship: { type: 'battleship', color: '#8c9096', accent: '#a83228', engine: '#ff8a3c', weapon: ['#7fe0ff', '#bfe8ff'] },
+  variable_kestrel: { type: 'valkyrie', color: '#e8e8ee', accent: '#2a5ad8', engine: '#7fc0ff', weapon: ['#ffd070', '#7fc0ff'] },
+  ragnarok_ark: { type: 'asgard', color: '#9aa0a8', accent: '#6fd0ff', engine: '#9fe8ff', weapon: ['#8fe0ff', '#ffb050'] },
+  golden_improbability: { type: 'improbable', color: '#f4f2ea', accent: '#d8b040', engine: '#ffe08a', weapon: ['#ff7ad8', '#ffe08a'] },
+  hex_bloom: { type: 'thargoid', color: '#3a4a3c', accent: '#6dff9a', engine: '#6dff9a', weapon: ['#a8ff3a', '#6dffd8'] },
+  polite_disagreement: { type: 'culture', color: '#d8d0c0', accent: '#5a8ab8', engine: '#ffc890', weapon: ['#e0f0ff', '#b890ff'] },
+  psion_arbiter: { type: 'protoss', color: '#c8a050', accent: '#3a78ff', engine: '#7fb8ff', weapon: ['#7fd8ff', '#5a8aff'] },
+  ravager_hulk: { type: 'reaver', color: '#5a4c40', accent: '#9a2a1a', engine: '#ff5a20', weapon: ['#ff7a20', '#ffb060'] },
+  red_marlin: { type: 'marlin', color: '#c8302a', accent: '#e8e0d0', engine: '#ffb060', weapon: ['#ff9a40', '#d8e0e8'] },
+  teardrop_probe: { type: 'droplet', color: '#e8eef4', accent: '#bcd0e0', engine: '#ffffff', weapon: ['#e8f4ff', '#ffffff'] },
+  formic_breaker: { type: 'monitor', color: '#7a8088', accent: '#3a5a3a', engine: '#ffcf70', weapon: ['#bfe8ff', '#ff6040'] },
+  nova_ascendant: { type: 'andromeda', color: '#b8bcc4', accent: '#3a4a8a', engine: '#9fb8ff', weapon: ['#ff6060', '#ffe0a0'] },
+  grid_lightjet: { type: 'lightjet', color: '#14181e', accent: '#20e8ff', engine: '#20e8ff', weapon: ['#20e8ff', '#20e8ff'] },
 };
+
+// Optional fields copied over as they are when an ability has them.
+const PASS = {
+  projectile: ['explode', 'fuse', 'spawnAt', 'range', 'spawnOffset', 'zone', 'corrode', 'status', 'pierces', 'orbit', 'returns', 'bounces', 'holdCharge'],
+  beam: ['status', 'chain', 'autoAim'],
+  channel: ['trail'],
+  blink: ['pathDamage'],
+  area: ['status', 'subvert'],
+};
+const pass = (a, out) => { for (const k of PASS[a.type] ?? []) if (a[k] !== undefined) out[k] = a[k]; return out; };
 
 function ability(a, color) {
   const base = { name: a.name, type: a.type, energyCost: a.energyCost, color };
@@ -76,7 +98,7 @@ function ability(a, color) {
       if (a.triggerRadius) out.triggerRadius = a.triggerRadius;
       if (a.maxActive) out.maxActive = a.maxActive;
       if (a.burstOnRelease) { out.burstOnRelease = true; out.burst = { count: a.shardCount ?? 8, damage: a.shardDamage ?? 1, speed: 320, lifetime: 0.5 }; }
-      return out;
+      return pass(a, out);
     }
     case 'beam': {
       const out = { ...base, range: a.range, damage: a.damage, width: Math.round((2 + a.damage * 0.7) * 10) / 10, duration: 0.12 };
@@ -87,12 +109,12 @@ function ability(a, color) {
       if (a.energyDrain) out.energyDrain = a.energyDrain;
       if (a.scalesWithEnergy) out.scalesWithEnergy = true;
       if (a.width) out.width = a.width;
-      return out;
+      return pass(a, out);
     }
     case 'channel': {
       const out = { ...base, drainPerSecond: a.drainPerSecond, range: a.range, pullForce: a.pullForce };
       for (const k of ['drag', 'damagePerSecond', 'width']) if (a[k] !== undefined) out[k] = a[k];
-      return out;
+      return pass(a, out);
     }
     case 'shield':
       return { ...base, duration: a.duration };
@@ -100,6 +122,8 @@ function ability(a, color) {
       return { ...base, seconds: a.seconds, invulnerableTime: a.invulnerableTime ?? 0 };
     case 'summon': {
       const crewed = a.crewFromShip ? { crewFromShip: true } : {};
+      if (a.drone === 'boarder') return { ...base, drone: 'boarder', count: a.count, maxActive: a.maxActive, droneCrew: a.droneCrew, crewPerSecond: a.crewPerSecond, boardTime: a.boardTime, droneLifetime: a.droneLifetime, speed: a.speed, turnRate: a.homingTurnRate, droneRadius: 8, ...crewed };
+      if (a.drone === 'decoy') return { ...base, drone: 'decoy', count: a.count ?? 1, maxActive: a.maxActive, droneCrew: a.droneCrew, droneLifetime: a.droneLifetime, speed: a.speed };
       if (a.drone === 'swarmer') return { ...base, drone: 'swarmer', count: a.count, maxActive: a.maxActive, droneCrew: a.droneCrew, damage: a.droneDamage, droneLifetime: a.droneLifetime, speed: a.speed, turnRate: a.homingTurnRate, droneRadius: 6, ...crewed };
       return a.drainPerSecond
         ? { ...base, drone: 'leech', count: 1, maxActive: a.maxActive ?? 2, droneCrew: a.droneCrew, speed: a.speed, turnRate: a.homingTurnRate, drainPerSecond: a.drainPerSecond, drainTime: a.drainTime, droneLifetime: (a.drainTime ?? 6) + 10, ...crewed }
@@ -107,11 +131,15 @@ function ability(a, color) {
     }
     case 'buff': {
       const out = { ...base, duration: a.duration };
-      for (const k of ['thrustMultiplier', 'maxSpeedMultiplier', 'zeroVelocity', 'ignoreGravity', 'ramDamage', 'evadeChance']) if (a[k] !== undefined) out[k] = a[k];
+      for (const k of ['thrustMultiplier', 'maxSpeedMultiplier', 'turnMultiplier', 'zeroVelocity', 'ignoreGravity', 'ramDamage', 'evadeChance']) if (a[k] !== undefined) out[k] = a[k];
       return out;
     }
     case 'area':
-      return { ...base, radius: a.radius, push: a.push, destroysEnergyProjectiles: !!a.destroysEnergyProjectiles };
+      return pass(a, { ...base, radius: a.radius, push: a.push, destroysEnergyProjectiles: !!a.destroysEnergyProjectiles });
+    case 'transform':
+      return { ...base, modes: a.modes, thrustMultiplier: a.thrustMultiplier ?? 1, maxSpeedMultiplier: a.maxSpeedMultiplier ?? 1, turnMultiplier: a.turnMultiplier ?? 1, damageMultiplier: a.damageMultiplier ?? 1 };
+    case 'improbability':
+      return { ...base, effects: a.effects };
     case 'toggle': // the roster's only toggle is a cloak
       return { ...base, type: 'cloak', duration: a.duration, firstShotMultiplier: a.firstShotMultiplier ?? 1 };
     case 'maneuver':
@@ -122,7 +150,7 @@ function ability(a, color) {
       return out;
     }
     case 'blink':
-      return { ...base, distance: a.distance, invulnerableTime: a.invulnerableTime ?? 0 };
+      return pass(a, { ...base, distance: a.distance, invulnerableTime: a.invulnerableTime ?? 0 });
     default:
       throw new Error(`Don't know how to import ability type "${a.type}" (${a.id})`);
   }
@@ -155,7 +183,7 @@ for (const s of roster.ships) {
     model,
     primary: ability(s.abilities[0], style.weapon[0]),
     secondary: ability(s.abilities[1], style.weapon[1]),
-    ai: { preferredRange: Math.round(Math.min(450, Math.max(160, (s.abilities[0].range ?? (s.abilities[0].speed ?? 400) * (s.abilities[0].lifetime ?? 1)) * 0.6))) },
+    ai: { preferredRange: s.aiPreferredRange ?? Math.round(Math.min(450, Math.max(160, (s.abilities[0].range ?? (s.abilities[0].speed ?? 400) * (s.abilities[0].lifetime ?? 1)) * 0.6))) },
   };
   await writeFile(file, JSON.stringify(out, null, 2) + '\n');
   ids.push(s.id);

@@ -129,6 +129,28 @@ const drones = {
   },
 };
 
+// Third wave.
+Object.assign(drones, {
+  // Boarding pod: a squat armoured capsule with a ring of grappling spikes on
+  // the nose and a hot red exhaust.
+  boarder(hullColor, color) {
+    const g = new THREE.Group();
+    const H = hull(hullColor, { roughness: 0.7 });
+    mesh(lathe([[-0.9, 0.3], [-0.7, 0.55], [0.4, 0.58], [0.8, 0.4], [0.95, 0]], 12), H, [0, 0, 0], g).scale.z = 0.8;
+    mesh(lathe([[0.1, 0.62], [0.3, 0.62]], 12), plain('#8a2a1a', { roughness: 0.6 }), [0, 0, 0], g);
+    const spikes = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * PI * 2;
+      const sp = mesh(new THREE.ConeGeometry(0.07, 0.5, 5), dark(), [0.95, Math.cos(a) * 0.3, Math.sin(a) * 0.3], spikes);
+      sp.rotation.z = -PI / 2;
+    }
+    spikes.userData.anim = { type: 'spin', speed: 4 };
+    g.add(spikes);
+    addFlame(g, [-0.95, 0, 0], 0.22, 0.9, color);
+    return g;
+  },
+});
+
 // ---------------------------------------------------------------- projectiles
 
 const projectiles = {
@@ -271,6 +293,109 @@ const projectiles = {
   },
 };
 
+// Third wave.
+Object.assign(projectiles, {
+  // Knife missile: a slim leaf-shaped blade with a lit edge.
+  knife(color) {
+    const g = new THREE.Group();
+    mesh(slab(mirrored([[1.4, 0], [0.6, 0.28], [-0.8, 0.2], [-1.2, 0]]), 0.12, 0.04), plain('#e8ecf0', { roughness: 0.15, metalness: 1 }), [0, 0, 0], g);
+    mesh(slab(mirrored([[1.45, 0], [0.6, 0.32], [0.5, 0.3], [1.3, 0]]), 0.06, 0.02), glow(color, 2.4), [0, 0, 0], g);
+    mesh(new THREE.SphereGeometry(0.16, 8, 6), glow(color, 2.6), [-1.2, 0, 0], g);
+    return g;
+  },
+
+  // Strong-interaction needle: a sliver of perfect mirror with a white-hot tip.
+  needle(color) {
+    const g = new THREE.Group();
+    mesh(lathe([[-2.2, 0], [-1.2, 0.3], [0.4, 0.35], [1.6, 0]], 16), plain('#f4f8fc', { roughness: 0.02, metalness: 1 }), [0, 0, 0], g);
+    mesh(new THREE.SphereGeometry(0.3, 8, 6), glow(color, 3), [1.5, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.25, 3, 8).rotateZ(PI / 2).translate(-1.5, 0, 0), glow(color, 1.4, 0.5), [-2, 0, 0], g);
+    trail.userData.anim = { type: 'flicker', base: 1, amount: 0.2 };
+    return g;
+  },
+
+  // Identity disc: a dark ring with a glowing rim, spinning flat.
+  disc(color) {
+    const g = new THREE.Group();
+    const spin = new THREE.Group();
+    mesh(new THREE.CylinderGeometry(1, 1, 0.18, 32).rotateX(PI / 2), plain('#14181e', { roughness: 0.3, metalness: 0.8 }), [0, 0, 0], spin);
+    mesh(new THREE.TorusGeometry(0.95, 0.09, 6, 40), glow(color, 2.6), [0, 0, 0], spin);
+    mesh(new THREE.TorusGeometry(0.45, 0.05, 6, 24), glow(color, 1.8), [0, 0, 0.1], spin);
+    for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(0.5, 0.08, 0.04), glow(color, 1.6), [Math.cos(i * PI / 2) * 0.7, Math.sin(i * PI / 2) * 0.7, 0.1], spin).rotation.z = i * PI / 2;
+    spin.userData.anim = { type: 'orbit', speed: 18 };
+    g.add(spin);
+    return g;
+  },
+
+  // Caustic missile: a dark seed pod weeping glowing acid.
+  caustic(color) {
+    const g = new THREE.Group();
+    mesh(kit.lumpy(0.7, 0.2, 31, 2), organic('chitin', 1, { color: '#2a3a2c', roughness: 0.5 }), [0, 0, 0], g).scale.set(1.5, 0.8, 0.8);
+    for (const [x, y] of [[0.5, 0.35], [-0.2, -0.45], [-0.6, 0.3], [0.3, -0.3]]) mesh(new THREE.SphereGeometry(0.17, 8, 6), glow(color, 2), [x, y, 0.35], g);
+    const trail = mesh(new THREE.ConeGeometry(0.5, 2, 8).rotateZ(PI / 2).translate(-1, 0, 0), glow(color, 1.3, 0.5), [-0.8, 0, 0], g);
+    trail.userData.anim = { type: 'flicker', base: 1, amount: 0.35 };
+    return g;
+  },
+
+  // Transporter charge: a squat canister wrapped in a shimmer of transport light.
+  bomb(color) {
+    const g = new THREE.Group();
+    mesh(new THREE.CylinderGeometry(0.7, 0.7, 1.4, 12).rotateX(PI / 2), plain('#8a9098', { roughness: 0.4, metalness: 0.8 }), [0, 0, 0], g);
+    const band = mesh(new THREE.TorusGeometry(0.75, 0.1, 6, 20), glow('#ff5030', 2.4), [0, 0, 0.3], g);
+    band.userData.anim = { type: 'blink', speed: 14 };
+    const shimmer = mesh(new THREE.SphereGeometry(1.4, 16, 10), glow(color, 1.2, 0.3), [0, 0, 0], g);
+    shimmer.userData.anim = { type: 'flicker', base: 1, amount: 0.25 };
+    return g;
+  },
+
+  // Nova bomb: a heavy sphere of armour around a sun-bright core, its seams glowing.
+  nova(color) {
+    const g = new THREE.Group();
+    mesh(new THREE.SphereGeometry(0.55, 16, 12), glow('#ffffff', 3), [0, 0, 0], g);
+    const shell = new THREE.Group();
+    for (let i = 0; i < 6; i++) {
+      const p = mesh(new THREE.SphereGeometry(1, 12, 8, (i / 6) * PI * 2 + 0.08, PI / 3 - 0.16), plain('#5a5e66', { roughness: 0.5, metalness: 0.8 }), [0, 0, 0], shell);
+      p.scale.setScalar(0.95);
+    }
+    shell.userData.anim = { type: 'spin', speed: 2 };
+    g.add(shell);
+    mesh(new THREE.SphereGeometry(1.15, 16, 12), glow(color, 1.4, 0.35), [0, 0, 0], g).userData.anim = { type: 'flicker', base: 1, amount: 0.2 };
+    return g;
+  },
+
+  // Psionic storm seed: a knot of blue lightning.
+  storm(color) {
+    const g = new THREE.Group();
+    mesh(new THREE.SphereGeometry(0.5, 12, 8), glow('#ffffff', 2.6), [0, 0, 0], g);
+    for (let i = 0; i < 3; i++) {
+      const r = mesh(new THREE.TorusGeometry(1, 0.06, 4, 24), glow(color, 2.2), [0, 0, 0], g);
+      r.rotation.set(i * 1.1, i * 0.7, 0);
+      r.userData.anim = { type: 'spin', speed: 10 + i * 4 };
+    }
+    return g;
+  },
+
+  // Molecular disruptor: a black lens ringed with a field that eats matter.
+  disruptor(color) {
+    const g = new THREE.Group();
+    mesh(new THREE.SphereGeometry(0.6, 16, 12), new THREE.MeshBasicMaterial({ color: '#000000' }), [0, 0, 0.2], g).scale.z = 0.5;
+    const ring = mesh(new THREE.TorusGeometry(0.9, 0.12, 6, 28), glow(color, 2.4), [0, 0, 0], g);
+    ring.userData.anim = { type: 'orbit', speed: 12 };
+    const halo = mesh(new THREE.TorusGeometry(1.3, 0.04, 4, 28), glow('#ffffff', 1.4, 0.6), [0, 0, 0], g);
+    halo.userData.anim = { type: 'blink', speed: 20 };
+    return g;
+  },
+
+  // Reactor spew: a ragged tongue of fire.
+  flame(color) {
+    const g = new THREE.Group();
+    mesh(kit.lumpy(0.8, 0.35, 5, 2), glow('#ffe0a0', 2.2, 0.85), [0.2, 0, 0], g);
+    const f = mesh(new THREE.ConeGeometry(0.9, 2.4, 8).rotateZ(PI / 2).translate(-1, 0, 0), glow(color, 1.8, 0.6), [0, 0, 0], g);
+    f.userData.anim = { type: 'flicker', base: 1, amount: 0.45 };
+    return g;
+  },
+});
+
 function finShape() {
   const s = new THREE.Shape();
   s.moveTo(-0.75, 0.35);
@@ -291,7 +416,7 @@ function addFlame(g, at, r, len, color) {
 /** Looks with a detailed model; anything else is drawn by the renderer as before. */
 export const PROJECTILE_LOOKS = Object.keys(projectiles);
 /** Model size relative to the projectile's collision radius. */
-export const PROJECTILE_SCALE = { missile: 0.9, shard: 2, claw: 1.1, spit: 1, plasma: 1, singularity: 1 };
+export const PROJECTILE_SCALE = { missile: 0.9, shard: 2, claw: 1.1, spit: 1, plasma: 1, singularity: 1, knife: 1.6, needle: 2.2, disc: 1, caustic: 1.1, bomb: 1, nova: 1, storm: 1, disruptor: 1, flame: 0.8 };
 export const DRONE_TYPES = Object.keys(drones);
 
 const protos = new Map();
