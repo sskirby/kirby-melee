@@ -9,9 +9,9 @@ const { game: config, ships } = await loadConfig(readJson);
 const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, count: 0 } };
 const planetName = game.planet.name;
 
-/** Ship 0, down to one crew, flies at the planet at `speed`; returns the world after the crash. */
-function crash(speed: number, cfg = game, seed = 1) {
-  const w = new World(cfg, [ships[0], ships[1]], { seed });
+/** A ship (ship 0 by default), down to one crew, flies at the planet at `share` of its top speed; returns the world after the crash. */
+function crash(share: number, cfg = game, seed = 1, ship = ships[0], speed = share * ship.maxSpeed) {
+  const w = new World(cfg, [ship, ships[1]], { seed });
   const s = w.ships[0];
   s.crew = 1;
   s.x = w.planet.x - w.planet.r - s.r - 2; s.y = w.planet.y;
@@ -21,7 +21,7 @@ function crash(speed: number, cfg = game, seed = 1) {
 }
 
 test('a fast fatal crash into the planet is roasted', () => {
-  const w = crash(400);
+  const w = crash(0.9);
   const s = w.ships[0];
   assert.equal(s.alive, false);
   assert.equal(s.crashedInto?.what, 'planet');
@@ -31,11 +31,11 @@ test('a fast fatal crash into the planet is roasted', () => {
 });
 
 test('the same world always gets the same line, so both online players read it', () => {
-  assert.deepEqual(roasts(crash(400, game, 7), game.roasts), roasts(crash(400, game, 7), game.roasts));
+  assert.deepEqual(roasts(crash(0.9, game, 7), game.roasts), roasts(crash(0.9, game, 7), game.roasts));
 });
 
 test('a slow crash, a survivor or a ship shot down is not roasted', () => {
-  const slow = crash(120);
+  const slow = crash(0.3);
   assert.equal(slow.ships[0].alive, false);
   assert.deepEqual(roasts(slow, game.roasts), []);
   const w = new World(game, [ships[0], ships[1]], { seed: 1 });
@@ -46,17 +46,30 @@ test('a slow crash, a survivor or a ship shot down is not roasted', () => {
 });
 
 test('roasts can be turned off or rewritten in config', () => {
-  assert.deepEqual(roasts(crash(400), { ...game.roasts, enabled: false }), []);
-  const w = crash(400);
-  assert.deepEqual(roasts(w, { planet: ['{ship} hit {planet} at {speed}'], minSpeed: 100 }), [`${w.ships[0].cfg.name} hit ${planetName} at ${Math.round(w.ships[0].crashedInto!.speed)}`]);
+  assert.deepEqual(roasts(crash(0.9), { ...game.roasts, enabled: false }), []);
+  const w = crash(0.9);
+  assert.deepEqual(roasts(w, { planet: ['{ship} hit {planet} at {speed}'], topSpeedFraction: 0.1 }), [`${w.ships[0].cfg.name} hit ${planetName} at ${Math.round(w.ships[0].crashedInto!.speed)}`]);
 });
 
 test('a fatal asteroid crash is roasted too', () => {
   const w = new World(game, [ships[0], ships[1]], { seed: 1 });
   const s = w.ships[0];
-  s.crew = 1; s.x = 600; s.y = 0; s.vx = 400; s.vy = 0;
+  s.crew = 1; s.x = 600; s.y = 0; s.vx = 0.9 * s.cfg.maxSpeed; s.vy = 0;
   w.spawnAsteroid({ x: 600 + s.r + 20, y: 0, vx: 0, vy: 0, r: 25 });
   w.step([]);
   assert.equal(s.crashedInto?.what, 'asteroid');
   assert.equal(roasts(w, game.roasts).length, 1);
+});
+
+test('the bar is half of each ship\'s own top speed, not one speed for all', () => {
+  const bySpeed = [...ships].sort((a, b) => a.maxSpeed - b.maxSpeed);
+  const slow = bySpeed[0], fast = bySpeed[bySpeed.length - 1];
+  assert.ok(fast.maxSpeed > 2 * slow.maxSpeed, 'the roster has ships of very different top speeds');
+  // The same crash speed: most of the slow ship's top speed, but under half of the fast one's.
+  const speed = Math.max(0.7 * slow.maxSpeed, 0.6 * slow.maxSpeed + 40);
+  assert.ok(speed < 0.5 * fast.maxSpeed);
+  assert.equal(roasts(crash(0, game, 1, slow, speed), game.roasts).length, 1, slow.id);
+  const w = crash(0, game, 1, fast, speed);
+  assert.equal(w.ships[0].alive, false);
+  assert.deepEqual(roasts(w, game.roasts), [], fast.id);
 });

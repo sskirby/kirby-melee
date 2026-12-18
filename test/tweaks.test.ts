@@ -120,6 +120,15 @@ test('migrations run in order from the saved version, and say what they dropped'
   assert.equal(migrateTweaks(v1, 3, TEST_MIGRATIONS).changed, false);
 });
 
+test('migration 2: an absolute roasts.minSpeed is dropped with a warning, the rest of roasts is kept', () => {
+  const r = migrateTweaks({ 'config/game.json': { roasts: { minSpeed: 300, planet: ['Oops, {ship}.'] } } }, 1);
+  assert.equal(r.version, CONFIG_VERSION);
+  assert.deepEqual(r.files, { 'config/game.json': { roasts: { planet: ['Oops, {ship}.'] } } });
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /roasts\.minSpeed in config\/game\.json: .*topSpeedFraction/);
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { roasts: { minSpeed: 300 } } }, 1).files, {});
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);

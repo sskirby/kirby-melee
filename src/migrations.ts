@@ -30,6 +30,12 @@ export interface Migration { note: string; run(m: Migrator): void }
 
 export const MIGRATIONS: Migration[] = [
   // Version 1 is the format the editor shipped with. Add migrations below this line.
+  {
+    note: 'roasts.minSpeed (an absolute speed) is replaced by roasts.topSpeedFraction (a share of each ship\'s top speed)',
+    run: (m) => {
+      m.drop('config/game.json', 'roasts.minSpeed', 'roasts now go by a share of each ship\'s top speed: set roasts.topSpeedFraction instead');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

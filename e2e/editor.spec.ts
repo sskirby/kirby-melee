@@ -1,6 +1,7 @@
 // The Tweak config editor: editing, saving, highlighting, restoring, export/import and recovery.
 import { test, expect, openGame, waitForGame, savedTweaks } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
+import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { Page } from '@playwright/test';
 
 const TALON = 'config/ships/talon_interceptor.json';
@@ -143,7 +144,7 @@ test('export, then import into a fresh browser', async ({ page, browser }) => {
   await openEditor(page);
   const [download] = await Promise.all([page.waitForEvent('download'), page.click('#tweaks .btn-export')]);
   const exported = await readFile(await download.path(), 'utf8');
-  expect(JSON.parse(exported)).toMatchObject({ format: 'kirby-melee-tweaks', configVersion: 1, files: { [TALON]: { crew: 55 } } });
+  expect(JSON.parse(exported)).toMatchObject({ format: 'kirby-melee-tweaks', configVersion: CONFIG_VERSION, files: { [TALON]: { crew: 55 } } });
 
   const ctx = await browser.newContext();
   const other = await ctx.newPage();

@@ -294,9 +294,9 @@
     "minDamageSpeed": 90
   },
   "roasts": {
-    "_doc": "A joke in the end-of-round caption about a ship whose fatal blow was flying into the planet or an asteroid at minSpeed or faster (closing speed; ships cruise at 200-400). One line is picked at random per crashed ship; {ship}, {planet} and {speed} are filled in. enabled: false turns them off.",
+    "_doc": "A joke in the end-of-round caption about a ship whose fatal blow was flying into the planet or an asteroid at topSpeedFraction of its own top speed (maxSpeed) or faster, counting only the speed straight into what it hit. One line is picked at random per crashed ship; {ship}, {planet} and {speed} are filled in. enabled: false turns them off.",
     "enabled": true,
-    "minSpeed": 250,
+    "topSpeedFraction": 0.5,
     "planet": [
       "{ship} tried to land on {planet} at {speed} km/s. {planet} said no.",
       "{planet} 1, {ship} 0.",

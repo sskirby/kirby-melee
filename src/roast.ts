@@ -9,13 +9,14 @@ import { makeRng } from './util.ts';
 /** Used for any part of game.json's "roasts" that is missing. */
 export const ROAST_DEFAULTS: Required<RoastsConfig> = {
   enabled: true,
-  minSpeed: 250,
+  topSpeedFraction: 0.5,
   planet: ['{ship} tried to land on {planet} at {speed} km/s. {planet} said no.'],
   asteroid: ['{ship} lost a fight with a rock. The rock didn\'t even try.'],
 };
 
 /**
- * One roast per ship of this world that died crashing at `minSpeed` or more,
+ * One roast per ship of this world that died crashing at `topSpeedFraction`
+ * of its own top speed or more,
  * in player order. The line is picked from the world's seed, so both players
  * of an online match read the same one.
  */
@@ -25,7 +26,7 @@ export function roasts(world: World, cfg: RoastsConfig | undefined): string[] {
   const out: string[] = [];
   world.ships.forEach((s, i) => {
     const crash = s.crashedInto;
-    if (s.alive || !crash || crash.speed < c.minSpeed) return;
+    if (s.alive || !crash || crash.speed < c.topSpeedFraction * s.cfg.maxSpeed) return;
     const lines = c[crash.what];
     if (!lines?.length) return;
     const rng = makeRng((world.seed ^ Math.imul(i + 1, 0x9e3779b1)) >>> 0);

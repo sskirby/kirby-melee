@@ -330,8 +330,8 @@ export interface GameConfig {
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */
 export interface RoastsConfig {
   enabled?: boolean;
-  /** Only a crash at least this fast (closing speed) gets a roast. */
-  minSpeed?: number;
+  /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
+  topSpeedFraction?: number;
   /** Lines for crashing into the planet / an asteroid. {ship}, {planet} and {speed} are filled in. */
   planet?: string[];
   asteroid?: string[];
