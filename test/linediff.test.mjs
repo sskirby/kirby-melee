@@ -30,3 +30,25 @@ test('everything is new when there was no default', () => {
   const d = diffLines('', lines('{', '}'));
   assert.equal(d.changed.size, 2);
 });
+
+test('hunks group neighbouring changes, and reverting one leaves the others', async () => {
+  const { diffHunks, revertHunk } = await import('../src/linediff.js');
+  const before = lines('{', '  "a": 1,', '  "b": 2,', '  "c": 3,', '  "d": 4,', '  "e": 5', '}');
+  const after = lines('{', '  "a": 10,', '  "b": 20,', '  "c": 3,', '  "e": 5,', '  "f": 6', '}');
+  const hunks = diffHunks(diffLines(before, after));
+  assert.deepEqual(hunks.map((h) => [h.start, h.end, h.old.length]), [[1, 3, 2], [4, 6, 2]]);
+  // Put a and b back, keep the rest.
+  const once = revertHunk(after, hunks[0]);
+  assert.equal(once, lines('{', '  "a": 1,', '  "b": 2,', '  "c": 3,', '  "e": 5,', '  "f": 6', '}'));
+  // Then the other change: back to the default exactly.
+  assert.equal(revertHunk(once, diffHunks(diffLines(before, once))[0]), before);
+});
+
+test('a pure removal is a hunk of its own', async () => {
+  const { diffHunks, revertHunk } = await import('../src/linediff.js');
+  const before = lines('a', 'b', 'c');
+  const after = lines('a', 'c');
+  const [h] = diffHunks(diffLines(before, after));
+  assert.deepEqual(h, { start: 1, end: 1, old: ['b'] });
+  assert.equal(revertHunk(after, h), before);
+});

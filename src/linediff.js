@@ -49,3 +49,29 @@ export function diffLines(before, after) {
   flush(start + m);
   return { changed, removed };
 }
+
+/**
+ * Group a diffLines() result into changes that can each be put back on their own:
+ * lines [start, end) of `after` replace the `before` lines in `old` (start === end for a pure removal).
+ */
+export function diffHunks({ changed, removed }) {
+  const hunks = [];
+  for (const i of [...changed.keys()].sort((x, y) => x - y)) {
+    const last = hunks.at(-1);
+    if (last && last.end === i) { last.end++; last.old.push(...changed.get(i)); }
+    else hunks.push({ start: i, end: i + 1, old: [...changed.get(i)] });
+  }
+  for (const [at, lines] of removed) {
+    const touching = hunks.find((h) => h.end === at);
+    if (touching) touching.old.push(...lines);
+    else hunks.push({ start: at, end: at, old: [...lines] });
+  }
+  return hunks.sort((a, b) => a.start - b.start);
+}
+
+/** Put one hunk back: `after` with lines [start, end) replaced by the hunk's old lines. */
+export function revertHunk(after, { start, end, old }) {
+  const lines = after.split('\n');
+  lines.splice(start, end - start, ...old);
+  return lines.join('\n');
+}

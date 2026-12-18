@@ -5,7 +5,7 @@
 
 import { loadConfig } from './config.js';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.js';
-import { diffLines } from './linediff.js';
+import { diffLines, diffHunks, revertHunk } from './linediff.js';
 
 const $ = (root, sel) => root.querySelector(sel);
 
@@ -95,6 +95,10 @@ export class ConfigEditor {
     this.text.addEventListener('scroll', () => this.syncScroll());
     this.setupTips();
     $(r, '.ruler').addEventListener('click', (e) => this.rulerClick(e));
+    $(r, '.gutter').addEventListener('click', (e) => {
+      const undo = e.target.closest('[data-hunk]');
+      if (undo) this.restoreHunk(Number(undo.dataset.hunk));
+    });
     $(r, '.btn-save').addEventListener('click', () => this.saveAndReload());
     $(r, '.btn-close').addEventListener('click', () => this.close());
     $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
@@ -220,20 +224,29 @@ export class ConfigEditor {
     const gutter = [];
     const hl = [];
     const marks = [];
+    // Each separate change can be put back on its own (not for files the game doesn't ship).
+    this.hunks = this.defaultText ? diffHunks(vsDefault) : [];
+    const hunkAt = new Map();
+    this.hunks.forEach((h, k) => {
+      for (let i = h.start; i < Math.max(h.end, h.start + 1); i++) hunkAt.set(Math.min(i, lines.length - 1), k);
+    });
     lines.forEach((line, i) => {
       const cls = [];
       let tip = '';
       if (vsSaved.changed.has(i) || vsSaved.removed.has(i)) cls.push('unsaved');
+      const k = hunkAt.get(i);
+      const old = k === undefined ? [] : this.hunks[k].old.filter((l) => l.trim());
       if (vsDefault.changed.has(i)) {
         cls.push('tweak');
-        const old = vsDefault.changed.get(i).filter((l) => l.trim());
         tip = !this.defaultText ? 'Not in the game\'s files (new)' : old.length ? `Default:\n${old.join('\n')}` : 'Added (not in the default)';
       }
       if (vsDefault.removed.has(i)) {
         cls.push('gone');
-        tip += `${tip ? '\n' : ''}Removed from the default above this line:\n${vsDefault.removed.get(i).join('\n')}`;
+        if (!tip) tip = `Removed from the default above this line:\n${old.join('\n')}`;
       }
-      gutter.push(`<div class="${cls.join(' ')}"${tip ? ` data-tip="${escHtml(tip)}"` : ''}>${i + 1}</div>`);
+      if (k !== undefined) tip += '\n\nClick ↺ to restore the default.';
+      const undo = k === undefined ? '' : `<span class="undo" data-hunk="${k}">↺</span>`;
+      gutter.push(`<div class="${cls.join(' ')}"${tip ? ` data-tip="${escHtml(tip)}"` : ''}>${undo}${i + 1}</div>`);
       hl.push(`<div class="${cls.join(' ')}"></div>`);
       for (const kind of ['tweak', 'unsaved', 'gone']) if (cls.includes(kind)) marks.push({ kind, line: i });
     });
@@ -241,6 +254,29 @@ export class ConfigEditor {
     $(this.root, '.hl').innerHTML = hl.join('');
     this.renderRuler(marks, lines.length);
     this.syncScroll();
+  }
+
+  /** Put one change back to the game's default, as an edit the player can undo (Ctrl/Cmd+Z) or save. */
+  restoreHunk(k) {
+    const h = this.hunks?.[k];
+    if (!h) return;
+    const t = this.text;
+    const before = t.value;
+    const after = revertHunk(before, h);
+    // Replace only the part that differs, through the editing commands so undo works.
+    let a = 0;
+    while (a < before.length && a < after.length && before[a] === after[a]) a++;
+    let b = 0;
+    while (b < before.length - a && b < after.length - a && before[before.length - 1 - b] === after[after.length - 1 - b]) b++;
+    const scroll = t.scrollTop;
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(a, before.length - b);
+    const insert = after.slice(a, after.length - b);
+    const ok = insert ? document.execCommand('insertText', false, insert) : document.execCommand('delete');
+    if (!ok || t.value !== after) { t.value = after; t.dispatchEvent(new Event('input')); }
+    t.scrollTop = scroll;
+    $(this.root, '.tip').hidden = true;
+    this.status(`Line ${h.start + 1} is back to the default. Save & reload to keep it.`);
   }
 
   /** Overview ruler down the right edge: one lane each for tweaked, unsaved and removed lines. */
