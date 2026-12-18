@@ -64,3 +64,29 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 .player.is-ready .ready { opacity: 1; transform: scale(1); }
 .player.is-ready { box-shadow: 0 0 24px -6px var(--pc); }
 .keys.fly { opacity: 0.55; }
+
+/* ---- online play */
+.actions { display: flex; gap: 12px; align-items: center; }
+body:not(.is-online) .online-only, body.is-online .offline-only { display: none !important; }
+body.is-online .player .toggle, body.is-online .player .keys:not(.fly) { display: none; }
+.player.remote .ships li { cursor: default; }
+#online .choose { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#online .or { margin: 6px 0 0; opacity: 0.7; }
+#online form { display: flex; gap: 8px; }
+#online input { font: inherit; background: #0b1120; color: #dfe6f3; border: 1px solid #3a4560; border-radius: 6px; padding: 6px 10px; }
+#join-code { width: 150px; text-transform: uppercase; letter-spacing: 3px; text-align: center; font-size: 18px; }
+#online .hosting { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+#online .hosting p { margin: 0; opacity: 0.8; }
+#room-code { font-size: 54px; font-weight: 900; letter-spacing: 12px; color: #ffd27a; text-shadow: 0 0 16px #ff9a3a; user-select: all; }
+#online .link { display: flex; gap: 6px; }
+#invite-link { width: 340px; font-size: 12px; }
+#online .status { min-height: 20px; margin: 0; opacity: 0.85; max-width: 520px; text-align: center; }
+#online .status.error { color: #ff8a8a; opacity: 1; }
+#over .net { margin: 0; min-height: 20px; color: #ffd27a; }
+#net-info { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5; font-size: 12px; background: rgba(5, 10, 20, 0.65); border: 1px solid #263050; border-radius: 6px; padding: 4px 6px 4px 10px; display: flex; gap: 8px; align-items: center; }
+#net-info[hidden], #net-wait[hidden], #toast[hidden] { display: none; }
+#net-info button { padding: 2px 8px; font-size: 12px; }
+#net-wait { position: absolute; top: 40%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; color: #ffd27a; text-shadow: 0 0 10px #000; pointer-events: none; }
+#toast { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: 560px; background: #2a1414; border: 1px solid #803030; border-radius: 6px; padding: 8px 14px; }
+#online [hidden] { display: none !important; }
+body.is-online .player.remote .keys.fly { visibility: hidden !important; }

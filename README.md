@@ -159,6 +159,41 @@ waiting for a key press, and toggles mute when clicked.
 | `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out |
 | `positional` | `false` to keep it centred instead of panned toward its source |
 
+## Online play
+
+Two people on different computers can fight each other. Click **Play online**, then
+**Host a game** and send your friend the five-letter room code or the invite link
+(`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
+The host is Player 1. Each of you picks your own ship (either set of keys works) and
+presses ready; the match starts when you both are. Esc shows a **Leave** button but
+can't pause, since the other player keeps going.
+
+How it works: the two browsers talk directly over WebRTC. A signalling broker only
+introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
+server, and the PeerJS library loads from jsDelivr the first time you go online.
+Only key presses cross the network. Both browsers run the same simulation from the
+same seed, and each key press takes effect `inputDelayMs` later on both screens, so
+the fight is identical everywhere and neither player is favoured. Once a second the
+two sides compare a fingerprint of the world; if they disagree (different browsers
+can round floating-point maths differently) the host's world is copied to the guest.
+Both players need the same game version and config files, or the game refuses to start.
+
+`config/net.json` settings:
+
+| Field | Meaning |
+|---|---|
+| `peerjs` | Options for `new Peer()`. Empty uses the PeerJS cloud broker and its STUN/TURN servers. Set `host`, `port`, `path`, `secure` to use your own [PeerServer](https://github.com/peers/peerjs-server), and `config.iceServers` for your own STUN/TURN servers |
+| `roomPrefix` | Prepended to the room code to make the broker id (keeps us apart from other PeerJS apps) |
+| `roomCodeLength`, `roomCodeAlphabet` | Shape of room codes (no 0/O or 1/I/L by default) |
+| `inputDelayMs` | How long after a key press it takes effect. Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits |
+| `hashCheckSeconds` | How often the two sides compare worlds |
+| `waitingNoticeSeconds` | Show "Waiting for opponent..." after stalling this long |
+| `connectTimeoutSeconds` | Give up connecting after this long |
+| `pingSeconds` | How often to measure the round trip shown at the bottom of the screen |
+
+Some networks (strict corporate firewalls, some mobile carriers) block direct
+connections; the PeerJS defaults include a TURN relay that usually gets around that.
+
 ## Balancing
 
 `npm run simulate` (or `node tools/simulate.mjs 100 lancer bastion`) runs headless
@@ -176,6 +211,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/render.js`, `src/models.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
+| `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
 | `tools/simulate.mjs` | Balance simulator |
 | `tools/import-roster.mjs` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |

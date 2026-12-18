@@ -36,6 +36,8 @@ export function makeRng(seed = Date.now()) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   next.range = (lo, hi) => lo + (hi - lo) * next();
+  // Read or restore the generator's position (online play saves and restores whole worlds).
+  Object.defineProperty(next, 'state', { get: () => s, set: (v) => { s = v >>> 0; } });
   return next;
 }
 
