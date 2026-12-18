@@ -438,7 +438,7 @@ export class Renderer {
       // Ring spacing follows the planet's size; brightness hints at its pull.
       const pull = Math.min(1.6, Math.max(0.6, p.mass / at.mass));
       for (const k of [2, 3.2, 4.6]) {
-        if (sling && Math.abs(k - sling) < 0.5) continue; // the slingshot ring stands in for it
+        if (sling && Math.abs(k - sling) < 0.5) continue; // the dashed slingshot ring stands in for it (by default the outer one)
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(p.radius * k - 0.6, p.radius * k + 0.6, 128),
           new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: (0.16 / k) * pull, depthWrite: false }),

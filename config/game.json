@@ -21,7 +21,7 @@
     "minDamage": 1,
     "slingshot": {
       "_doc": "Near the planet, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. radius: the zone's size in planet radii (0 = off). maxSpeedMultiplier: how far past its top speed thrust may push a ship at the planet's surface; it falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave.",
-      "radius": 3,
+      "radius": 4.6,
       "maxSpeedMultiplier": 3
     },
     "colors": [
