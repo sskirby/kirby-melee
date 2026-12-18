@@ -1,5 +1,7 @@
 # Kirby Melee
 
+**[Play it in your browser: sskirby.github.io/kirby-melee](https://sskirby.github.io/kirby-melee/)**
+
 A browser-based, top-down 3D space duel. Two ships, human or computer controlled,
 fight around a planet in a frictionless arena that wraps at the edges.
 
