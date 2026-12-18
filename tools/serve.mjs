@@ -51,9 +51,10 @@ function send(res, status, body) {
 
 async function handle(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method not allowed');
-  let path;
+  let rawPath, path;
   try {
-    path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    rawPath = new URL(req.url, 'http://localhost').pathname;
+    path = decodeURIComponent(rawPath);
   } catch {
     return send(res, 400, 'Bad request');
   }
@@ -63,7 +64,10 @@ async function handle(req, res) {
     let info = await stat(file);
     if (info.isDirectory()) {
       if (!path.endsWith('/')) {
-        res.writeHead(301, { Location: path + '/', 'Cache-Control': 'no-store' });
+        // Redirect with the still-encoded path, collapsing leading slashes so
+        // the Location can never become protocol-relative (//other-host/).
+        const location = '/' + rawPath.replace(/^[\/\\]+/, '') + '/';
+        res.writeHead(301, { Location: location, 'Cache-Control': 'no-store' });
         return res.end();
       }
       file = join(file, 'index.html');
