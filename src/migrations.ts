@@ -36,6 +36,14 @@ export const MIGRATIONS: Migration[] = [
       m.drop('config/game.json', 'roasts.minSpeed', 'roasts now go by a share of each ship\'s top speed: set roasts.topSpeedFraction instead');
     },
   },
+  {
+    note: 'abilities no longer have a cooldown: holding a key repeats at one shared rate, and energy is the limit',
+    run: (m) => {
+      for (const slot of ['primary', 'secondary']) {
+        m.drop('config/ships/*.json', `${slot}.cooldown`, 'abilities have no cooldowns any more: energy cost and regeneration limit them');
+      }
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

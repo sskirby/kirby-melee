@@ -750,15 +750,15 @@ const builders: Record<string, HullBuilder> = {
     const engines = [k.nozzle(g, -0.68, 0.11, 0, 0.07, 0.08), k.nozzle(g, -0.68, -0.11, 0, 0.07, 0.08)];
     return { group: g, engines, update(t) { eye.position.y = 0.17 * Math.sin(t * 2.2); } };
   },
-  // The second wave of ships lives in hulls2.js.
+  // The second wave of ships lives in hulls2.ts.
   ...builders2,
-  // And the third wave in hulls3.js.
+  // And the third wave in hulls3.ts.
   ...builders3,
 };
 
 export const MODEL_TYPES = Object.keys(builders);
 
-/** Shared building blocks for other procedural meshes (asteroids, drones, projectiles: see props.js). */
+/** Shared building blocks for other procedural meshes (asteroids, drones, projectiles: see props.ts). */
 export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh, boxUV, makeNoise, mergeVertices };
 
 /** World units covered by one repeat of the plating texture. */

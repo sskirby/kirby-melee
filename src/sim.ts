@@ -6,6 +6,7 @@
 
 import { wrapDelta, wrapCoord, normAngle, makeRng, DEG, type Rng } from './util.ts';
 import { rollTheme, type Theme } from './theme.ts';
+import { abilityOfType, SLOTS } from './abilities/index.ts';
 import type {
   Ability, AreaAbility, BeamAbility, BlinkAbility, ChannelAbility, Color, GameConfig, ImprobabilityAbility, Input,
   ProjectileAbility, RewindAbility, ShipConfig, Slot, StatMultipliers, StatusConfig, SummonAbility, TeleportAbility,
@@ -18,7 +19,6 @@ import type {
 export type * from './entities.ts';
 
 const EMPTY_INPUT: Readonly<Input> = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
-const SLOTS: readonly Slot[] = ['primary', 'secondary'];
 const TRAIL_STEP = 0.05; // seconds between the position samples a rewind jumps back to
 const LATCHING = new Set<DroneType>(['leech', 'swarmer', 'boarder']); // drones that go for the hull itself
 
@@ -106,11 +106,11 @@ export class World {
     this.H = game.arena.height;
     this.dt = game.physics.timestep;
     // Holding a key repeats an ability at one shared rate for every ship;
-    // energy is the real limit. (Abilities may still set their own cooldown.)
+    // energy is the only other limit (there are no per-ability cooldowns).
     this.repeatInterval = 1 / (game.combat?.repeatsPerSecond ?? 8);
     this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
     this.rng = makeRng(this.seed);
-    // This match's planet, asteroids and sky (see src/theme.js).
+    // This match's planet, asteroids and sky (see src/theme.ts).
     this.theme = opts.theme ?? rollTheme(game, this.seed);
 
     const p = game.planet, tp = this.theme.planet;
@@ -154,7 +154,7 @@ export class World {
       heldShot: { primary: false, secondary: false },
       planetHitCooldown: 0, crashedInto: null, thrusting: false, alive: true, muzzleIndex: 0,
     };
-    const rewind = [cfg.primary, cfg.secondary].find((a): a is RewindAbility => a?.type === 'rewind');
+    const rewind = abilityOfType(cfg, 'rewind');
     if (rewind) { ship.trail = []; ship.trailMax = Math.ceil(rewind.seconds / TRAIL_STEP) + 1; }
     if (this.game.match.startOrbiting) {
       // Start on a circular counter-clockwise orbit so nobody falls straight in.
@@ -709,7 +709,7 @@ export class World {
   spend(s: Ship, slot: Slot, ab: Ability): boolean {
     if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
     s.energy -= ab.energyCost;
-    s.cd[slot] = Math.max(ab.cooldown ?? 0, this.repeatInterval);
+    s.cd[slot] = this.repeatInterval;
     return true;
   }
 
@@ -743,7 +743,7 @@ export class World {
     // Attacking reveals a cloaked ship; the first shot hits harder.
     let mult = 1;
     if (s.cloak > 0 && ab.type !== 'cloak' && ['projectile', 'beam', 'summon'].includes(ab.type)) {
-      mult = SLOTS.map((k) => s.cfg[k]).find((a) => a?.type === 'cloak')?.firstShotMultiplier ?? 1;
+      mult = abilityOfType(s.cfg, 'cloak')?.firstShotMultiplier ?? 1;
       this.decloak(s);
     }
 

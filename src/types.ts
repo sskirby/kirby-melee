@@ -18,7 +18,6 @@ export interface StatusConfig { kind: StatusKind; duration: number }
 export interface AbilityBase {
   name?: string;
   energyCost: number;
-  cooldown: number;
   color: Color;
   /** Sound to play (a name from config/sound.json), or false for silence. */
   sound?: string | false;

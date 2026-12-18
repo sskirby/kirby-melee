@@ -129,6 +129,14 @@ test('migration 2: an absolute roasts.minSpeed is dropped with a warning, the re
   assert.deepEqual(migrateTweaks({ 'config/game.json': { roasts: { minSpeed: 300 } } }, 1).files, {});
 });
 
+test('migration 3: ability cooldowns are dropped with a warning, the rest of the ability is kept', () => {
+  const r = migrateTweaks({ 'config/ships/red_marlin.json': { primary: { cooldown: 0.5, damage: 3 }, secondary: { cooldown: 1 } } }, 2);
+  assert.equal(r.version, CONFIG_VERSION);
+  assert.deepEqual(r.files, { 'config/ships/red_marlin.json': { primary: { damage: 3 } } });
+  assert.equal(r.warnings.length, 2);
+  assert.match(r.warnings[0], /primary\.cooldown in config\/ships\/red_marlin\.json: .*energy/);
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);
