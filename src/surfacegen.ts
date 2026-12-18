@@ -10,8 +10,8 @@ import { makeNoise } from './texgen.ts';
 /** Plating is PLATING_SIZE pixels square, skins SKIN_SIZE. */
 export const PLATING_SIZE = 1024, SKIN_SIZE = 512;
 
-export type SkinKind = 'flesh' | 'chitin' | 'rock' | 'filigree';
-export const SKIN_KINDS: SkinKind[] = ['flesh', 'chitin', 'rock', 'filigree'];
+export type SkinKind = 'flesh' | 'chitin' | 'rock' | 'filigree' | 'circuit' | 'nacre';
+export const SKIN_KINDS: SkinKind[] = ['flesh', 'chitin', 'rock', 'filigree', 'circuit', 'nacre'];
 
 /** Hull plating: a color map and a normal map, PLATING_SIZE square. */
 export interface PlatingPixels { map: Uint8ClampedArray; normal: Uint8ClampedArray }
@@ -148,13 +148,96 @@ export function platingPixels(): PlatingPixels {
   return { map, normal: normalPixels(blur(h, N), N, 6) };
 }
 
+/** Circuit skin: square panels split by fine seams, with traces running
+ *  between them in right-angled steps and ending in round pads, all on a
+ *  16-pixel grid so lines stay straight and crisp (for sleek digital hulls). */
+function circuitHeight(N: number): Float32Array {
+  const h = new Float32Array(N * N).fill(0.5);
+  const rng = makeRng(2982);
+  const at = (x: number, y: number) => ((y + N) % N) * N + ((x + N) % N);
+  const box = (x0: number, y0: number, x1: number, y1: number, d: number) => {
+    for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) h[at(x, y)] = d;
+  };
+  // Panels: split the tile into rectangles on a 64-pixel grid; each panel sits
+  // at its own height so neighbours catch the light differently.
+  const G = 64;
+  const split = (x: number, y: number, w: number, hh: number, depth: number): void => {
+    if (depth > 4 || (depth > 1 && rng() < 0.35) || (w <= G && hh <= G)) {
+      box(x, y, x + w - 1, y + hh - 1, 0.5 + (rng() - 0.5) * 0.06);
+      box(x, y, x + w - 1, y + 1, 0.38);
+      box(x, y, x + 1, y + hh - 1, 0.38);
+      return;
+    }
+    const cut = (len: number) => G * (1 + Math.floor(rng() * (len / G - 1)));
+    if (w > hh || (w === hh && rng() < 0.5)) { const c = cut(w); split(x, y, c, hh, depth + 1); split(x + c, y, w - c, hh, depth + 1); }
+    else { const c = cut(hh); split(x, y, w, c, depth + 1); split(x, y + c, w, hh - c, depth + 1); }
+  };
+  split(0, 0, N, N, 0);
+  // Traces: short walks that turn at right angles, grooved, with a pad at each end.
+  const S = 16;
+  const pad = (cx: number, cy: number) => {
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+      const d = Math.hypot(i, j);
+      if (d <= 5) h[at(cx + i, cy + j)] = d > 3 ? 0.42 : 0.52;
+    }
+  };
+  for (let n = 0; n < 70; n++) {
+    let x = Math.floor(rng() * (N / S)) * S, y = Math.floor(rng() * (N / S)) * S;
+    let dir = Math.floor(rng() * 4);
+    pad(x, y);
+    const steps = 2 + Math.floor(rng() * 4);
+    for (let s = 0; s < steps; s++) {
+      const len = S * (1 + Math.floor(rng() * 4));
+      const dx = [1, 0, -1, 0][dir], dy = [0, 1, 0, -1][dir];
+      const nx = x + dx * len, ny = y + dy * len;
+      box(x - 1, y - 1, nx + 1, ny + 1, 0.44);
+      x = nx; y = ny;
+      dir = (dir + (rng() < 0.5 ? 1 : 3)) % 4;
+    }
+    pad(x, y);
+  }
+  return h;
+}
+
+/** Nacre skin: smooth, swollen plates that overlap like scales, each one domed
+ *  and parted from its neighbours by a soft groove, with faint flow lines
+ *  across them (for sleek, grown-looking alien hulls). Plates are cells
+ *  around jittered points, stretched along u so they run along the hull. */
+function nacreHeight(N: number): Float32Array {
+  const h = new Float32Array(N * N);
+  const rng = makeRng(4417);
+  const pts: [number, number][] = [];
+  const cols = 3, rows = 6;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) pts.push([(i + 0.15 + rng() * 0.7) / cols, (j + 0.15 + rng() * 0.7) / rows]);
+  const flow = tileNoise(71, 2, 2), fine = tileNoise(72, 24, 2);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = x / N, v = y / N;
+    let f1 = Infinity, f2 = Infinity;
+    for (const [px, py] of pts) {
+      let dx = Math.abs(u - px), dy = Math.abs(v - py);
+      if (dx > 0.5) dx = 1 - dx;
+      if (dy > 0.5) dy = 1 - dy;
+      const d = Math.hypot(dx * 0.55, dy);
+      if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+    }
+    const edge = f2 - f1;
+    const t = Math.min(1, edge / 0.03), rim = t * t * (3 - 2 * t);
+    const streak = Math.sin((v * 3 + flow(u, v) * 0.6) * 2 * Math.PI * 9);
+    h[y * N + x] = rim * 0.35 - f1 * f1 * 1.5 + streak * 0.006 + fine(u, v) * 0.01;
+  }
+  return h;
+}
+
 /** Detail normal maps: `flesh` (wrinkled), `chitin` (ridged shell), `rock`
- *  (pitted, gritty stone) and `filigree` (flowing lines engraved into smooth,
- *  faintly hammered metal, for ornate alien hulls). */
+ *  (pitted, gritty stone), `filigree` (flowing lines engraved into smooth,
+ *  faintly hammered metal, for ornate alien hulls), `circuit` (panels and
+ *  right-angled traces) and `nacre` (domed, overlapping plates). */
 export function skinPixels(kind: SkinKind): Uint8ClampedArray {
   const N = SKIN_SIZE;
+  if (kind === 'circuit') return normalPixels(blur(circuitHeight(N), N), N, 10);
+  if (kind === 'nacre') return normalPixels(nacreHeight(N), N, 6);
   const h = new Float32Array(N * N);
-  const fns: Record<SkinKind, () => (u: number, v: number) => number> = {
+  const fns: Record<Exclude<SkinKind, 'circuit' | 'nacre'>, () => (u: number, v: number) => number> = {
     flesh: () => { const a = tileNoise(21, 14, 3, true), b = tileNoise(22, 32, 2); return (u, v) => a(u, v) * 0.6 + b(u, v) * 0.4; },
     chitin: () => { const a = tileNoise(33, 10, 3, true), b = tileNoise(34, 32, 2); return (u, v) => Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15; },
     // Pits are the inverted ridges of one noise; grit is fine noise on top.
@@ -176,7 +259,7 @@ export function skinPixels(kind: SkinKind): Uint8ClampedArray {
       };
     },
   };
-  const f = fns[kind]();
+  const f = fns[kind]();  // circuit and nacre returned above
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = f(i / N, j / N);
   return normalPixels(h, N, { flesh: 3, chitin: 4, rock: 9, filigree: 5 }[kind]);
 }
