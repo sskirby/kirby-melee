@@ -8,6 +8,7 @@ import { wrapDelta, wrapCoord, normAngle, makeRng, DEG } from './util.js';
 
 const EMPTY_INPUT = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
 const SLOTS = ['primary', 'secondary'];
+const TRAIL_STEP = 0.05; // seconds between the position samples a rewind jumps back to
 
 export class World {
   /**
@@ -31,6 +32,7 @@ export class World {
     this.projectiles = [];
     this.drones = [];
     this.asteroids = [];
+    this.wells = [];     // temporary gravity wells (singularity charges)
     this.asteroidRespawnTimers = [];
     this.over = false;
     this.winner = null; // player index, or -1 for a draw
@@ -62,10 +64,17 @@ export class World {
       spool: null,         // { ab, t } jump drive spooling
       channel: null,       // ability currently channelled (tractor beam)
       tractorTarget: null,
+      channelAcc: 0,       // damage owed by a held beam, paid in whole crew
+      channelLength: 0,    // how far a held beam reaches this step (for drawing)
+      tether: null,        // { target, ab, t, length } grapple line we fired
+      // Recent [x, y, vx, vy, angle] samples, kept only by ships that can rewind time.
+      trail: null, trailTimer: 0, trailMax: 0,
       prev: EMPTY_INPUT,
       heldShot: { primary: false, secondary: false },
       planetHitCooldown: 0, thrusting: false, alive: true, muzzleIndex: 0,
     };
+    const rewind = [cfg.primary, cfg.secondary].find((a) => a?.type === 'rewind');
+    if (rewind) { ship.trail = []; ship.trailMax = Math.ceil(rewind.seconds / TRAIL_STEP) + 1; }
     if (this.game.match.startOrbiting) {
       // Start on a circular counter-clockwise orbit so nobody falls straight in.
       const dx = ship.x - this.planet.x, dy = ship.y - this.planet.y;
@@ -140,7 +149,17 @@ export class World {
     const dy = wrapDelta(this.planet.y - y, this.H);
     const d2 = dx * dx + dy * dy + g.gravitySoftening * g.gravitySoftening;
     const a = this.GM / (d2 * Math.sqrt(d2));
-    return [dx * a, dy * a];
+    let ax = dx * a, ay = dy * a;
+    // Singularity wells pull like small planets, but only out to their radius.
+    for (const w of this.wells) {
+      const wx = wrapDelta(w.x - x, this.W), wy = wrapDelta(w.y - y, this.H);
+      const r2 = wx * wx + wy * wy;
+      if (r2 > w.radius * w.radius) continue;
+      const s2 = r2 + w.softening * w.softening;
+      const k = w.GM / (s2 * Math.sqrt(s2));
+      ax += wx * k; ay += wy * k;
+    }
+    return [ax, ay];
   }
 
   integrate(e, gravity) {
@@ -181,10 +200,17 @@ export class World {
   step(inputs = []) {
     this.time += this.dt;
 
+    for (const w of this.wells) {
+      w.t -= this.dt;
+      if (w.t <= 0) { w.alive = false; this.emit({ type: 'collapse', x: w.x, y: w.y, color: w.color }); }
+    }
+    this.wells = this.wells.filter((w) => w.alive);
+
     this.ships.forEach((s, i) => { if (s.alive) this.updateShip(s, inputs[i] ?? EMPTY_INPUT); });
     for (const p of this.projectiles) if (p.alive) this.updateProjectile(p);
     for (const d of this.drones) if (d.alive) this.updateDrone(d);
     for (const a of this.asteroids) this.integrate(a, true);
+    for (const s of this.ships) if (s.tether) this.updateTether(s);
 
     this.collide();
 
@@ -232,6 +258,14 @@ export class World {
       if (after > limit) { s.vx *= limit / after; s.vy *= limit / after; }
     }
     this.integrate(s, !buff?.ignoreGravity);
+    if (s.trail) {
+      s.trailTimer -= dt;
+      if (s.trailTimer <= 0) {
+        s.trailTimer += TRAIL_STEP;
+        s.trail.push([s.x, s.y, s.vx, s.vy, s.angle]);
+        if (s.trail.length > s.trailMax) s.trail.shift();
+      }
+    }
 
     this.updateOngoing(s, input);
     for (const slot of SLOTS) {
@@ -257,9 +291,10 @@ export class World {
     if (s.charging) {
       s.charging.t -= dt;
       if (s.charging.t <= 0) {
-        const { ab } = s.charging;
+        const { ab, mult = 1 } = s.charging;
         s.charging = null;
-        this.fireBeam(s, ab, s.angle);
+        // A beam fed by the whole battery is wider as well as harder-hitting.
+        this.fireBeam(s, ab, s.angle, { mult, width: (ab.width ?? 3) * Math.sqrt(mult) });
       }
     }
     if (s.sweep) {
@@ -267,7 +302,7 @@ export class World {
       sw.t += dt;
       const k = Math.min(1, sw.t / sw.ab.sweepTime);
       const angle = s.angle + (sw.ab.sweepArc / 2 - sw.ab.sweepArc * k) * DEG;
-      this.fireBeam(s, sw.ab, angle, sw.hit, dt * 2.5);
+      this.fireBeam(s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5 });
       if (k >= 1) s.sweep = null;
     }
     if (s.spool) {
@@ -286,6 +321,7 @@ export class World {
     if (p.age >= p.lifetime) {
       p.alive = false;
       if (p.burst) this.burst(p);
+      else if (p.well) this.openWell(p);
       else this.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
       return;
     }
@@ -403,12 +439,18 @@ export class World {
       this.decloak(s);
     }
 
+    if (ab.scalesWithEnergy) {
+      // Pours the whole battery in: damage grows with the energy spent.
+      mult *= (ab.energyCost + s.energy) / Math.max(1e-6, ab.energyCost);
+      s.energy = 0;
+    }
+
     switch (ab.type) {
       case 'projectile': this.fireProjectiles(s, ab, mult); break;
       case 'beam':
-        if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime }; this.emit({ type: 'charge', id: s.id, time: ab.chargeTime, color: ab.color }); }
+        if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; this.emit({ type: 'charge', id: s.id, time: ab.chargeTime, color: ab.color }); }
         else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set() };
-        else this.fireBeam(s, ab, s.angle, null, null, mult);
+        else this.fireBeam(s, ab, s.angle, { mult });
         break;
       case 'shield':
         s.shield = ab.duration;
@@ -438,6 +480,7 @@ export class World {
         this.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
         break;
       }
+      case 'rewind': this.rewind(s, ab); break;
       case 'teleport':
         s.spool = { ab, t: ab.spoolTime ?? 0 };
         this.emit({ type: 'spool', id: s.id, x: s.x, y: s.y, time: ab.spoolTime ?? 0, color: ab.color });
@@ -462,18 +505,37 @@ export class World {
     return n;
   }
 
+  /**
+   * Held abilities. A beam (damagePerSecond) burns whatever is in front of the
+   * ship; otherwise it locks on to the nearest enemy in range and pulls it in
+   * (pullForce) and/or bleeds off its speed (drag).
+   */
   channel(s, ab, slot, held) {
     s.channel = null;
     s.tractorTarget = null;
-    if (!held || s.energy <= 0) return;
+    if (!held || s.energy <= 0) { s.channelAcc = 0; return; }
     s.energy = Math.max(0, s.energy - ab.drainPerSecond * this.dt);
     s.channel = ab;
+    if (ab.damagePerSecond > 0) {
+      // Damage is paid out in whole crew as it builds up.
+      s.channelAcc += ab.damagePerSecond * this.dt;
+      const whole = Math.floor(s.channelAcc);
+      s.channelAcc -= whole;
+      s.channelLength = this.fireBeam(s, { ...ab, damage: 1 }, s.angle, { mult: whole, emit: false });
+      return;
+    }
     const t = this.enemyOf(s);
     if (!t || t.cloak > 0) return;
     const dx = this.dx(t, s), dy = this.dy(t, s);
     const d = Math.hypot(dx, dy);
     if (d > ab.range || d < s.r + t.r + 5) return;
     s.tractorTarget = t;
+    if (ab.drag) {
+      // Stasis web: the target loses speed as if it flew through syrup.
+      const k = Math.exp(-ab.drag * this.dt);
+      t.vx *= k; t.vy *= k;
+    }
+    if (!ab.pullForce) return;
     const a = ab.pullForce / t.mass;
     t.vx += (dx / d) * a * this.dt;
     t.vy += (dy / d) * a * this.dt;
@@ -494,6 +556,7 @@ export class World {
       age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null,
       shootable: !!ab.shootable, destroysProjectiles: !!ab.destroysProjectiles,
       triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
+      tether: ab.tether ?? null, well: ab.well ?? null,
       noFriendly: !!o.noFriendly,
       color: ab.color, look: ab.look ?? 'bolt', alive: true,
     };
@@ -503,29 +566,42 @@ export class World {
 
   fireProjectiles(s, ab, mult = 1) {
     const cos = Math.cos(s.angle), sin = Math.sin(s.angle);
-    let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r, y: 0 }];
-    if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
     const count = ab.count ?? 1;
     const spread = (ab.spread ?? 0) * DEG;
     const ring = spread >= Math.PI * 2 - 1e-6;
-    for (const m of muzzles) {
-      for (let i = 0; i < count; i++) {
-        let off = 0, lateral = 0;
-        if (count > 1) {
-          if (ring) off = (i * Math.PI * 2) / count;
-          else if (spread > 0) off = -spread / 2 + (spread * i) / (count - 1);
-          else lateral = (i - (count - 1) / 2) * Math.min(10, s.r * 0.5);
+    let kickX = 0, kickY = 0;
+    // `sides` fires the same volley in several directions (90 and -90 = broadsides).
+    for (const sideDeg of ab.sides?.length ? ab.sides : [0]) {
+      const side = sideDeg * DEG, fc = Math.cos(side), fs = Math.sin(side);
+      let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r * fc, y: s.r * fs }];
+      if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
+      for (const m of muzzles) {
+        for (let i = 0; i < count; i++) {
+          let off = 0, lateral = 0;
+          if (count > 1) {
+            if (ring) off = (i * Math.PI * 2) / count;
+            else if (spread > 0) off = -spread / 2 + (spread * i) / (count - 1);
+            else lateral = (i - (count - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
+          }
+          if (ab.jitter) off += (this.rng() * 2 - 1) * ab.jitter * DEG;
+          // Side-by-side shots line up across the firing direction.
+          const mx = ring ? 0 : m.x - fs * lateral, my = m.y + fc * lateral;
+          const a = s.angle + side + off;
+          const startR = ring ? s.r + ab.radius + 2 : 0;
+          this.spawnProjectile(s, {
+            x: s.x + mx * cos - my * sin + Math.cos(a) * startR,
+            y: s.y + mx * sin + my * cos + Math.sin(a) * startR,
+            angle: a, vx: ab.inheritVelocity ? s.vx : 0, vy: ab.inheritVelocity ? s.vy : 0,
+            ab, ability: ab, mult,
+          });
+          kickX += Math.cos(a); kickY += Math.sin(a);
         }
-        const mx = ring ? 0 : m.x, my = m.y + lateral;
-        const a = s.angle + off;
-        const startR = ring ? s.r + ab.radius + 2 : 0;
-        this.spawnProjectile(s, {
-          x: s.x + mx * cos - my * sin + Math.cos(a) * startR,
-          y: s.y + mx * sin + my * cos + Math.sin(a) * startR,
-          angle: a, vx: ab.inheritVelocity ? s.vx : 0, vy: ab.inheritVelocity ? s.vy : 0,
-          ab, ability: ab, mult,
-        });
       }
+    }
+    if (ab.recoil && ab.mass) {
+      // Momentum goes both ways: the shot's push shoves the ship backwards.
+      const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
+      s.vx -= kickX * k; s.vy -= kickY * k;
     }
   }
 
@@ -542,8 +618,12 @@ export class World {
     }
   }
 
-  /** Hit-scan along `angle`. `hitSet` makes a sweeping beam hit each target once. */
-  fireBeam(s, ab, angle, hitSet = null, visualDuration = null, mult = 1) {
+  /**
+   * Hit-scan along `angle`; returns how far the beam reached.
+   * opts: hitSet (a sweeping beam hits each target once), visualDuration,
+   * mult (damage multiplier), width, emit (false for held beams, drawn by the renderer).
+   */
+  fireBeam(s, ab, angle, { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true } = {}) {
     const dirx = Math.cos(angle), diry = Math.sin(angle);
     const ox = s.x + dirx * s.r, oy = s.y + diry * s.r;
     const origin = { x: ox, y: oy };
@@ -560,26 +640,44 @@ export class World {
       hits.push({ t, at: Math.max(0, along - Math.sqrt(t.r * t.r - perp * perp)) });
     }
     hits.sort((a, b) => a.at - b.at);
+    const dmg = ab.damage * mult;
     for (const h of hits) {
       if (h.at > stopT) break;
       if (h.t.kind === 'planet') { stopT = h.at; break; }
+      if (hitSet?.has(h.t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
+      const hx = ox + dirx * h.at, hy = oy + diry * h.at;
+      // A ship behind a holo-field may not be where the beam thinks it is.
+      if (dmg > 0 && h.t.kind === 'ship' && this.evades(h.t, hx, hy)) { hitSet?.add(h.t.id); continue; }
       if (!ab.pierces) stopT = h.at;
-      if (!hitSet || !hitSet.has(h.t.id)) {
-        hitSet?.add(h.t.id);
-        const hx = ox + dirx * h.at, hy = oy + diry * h.at;
-        if (h.t.kind === 'asteroid') this.damageAsteroid(h.t, ab.damage * mult);
-        else if (h.t.kind === 'projectile') { h.t.alive = false; this.emit({ type: 'impact', x: hx, y: hy, color: h.t.color }); }
-        else {
-          this.damage(h.t, ab.damage * mult, hx, hy, s);
-          if (ab.crewStolen && h.t.kind === 'ship' && s.crew < s.crewMax) {
+      hitSet?.add(h.t.id);
+      if (h.t.kind === 'projectile') { h.t.alive = false; this.emit({ type: 'impact', x: hx, y: hy, color: h.t.color }); }
+      else if (dmg <= 0) { /* a held beam between damage ticks */ }
+      else if (h.t.kind === 'asteroid') this.damageAsteroid(h.t, dmg);
+      else {
+        this.damage(h.t, dmg, hx, hy, s);
+        if (h.t.kind === 'ship') {
+          if (ab.crewStolen && s.crew < s.crewMax) {
             s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen);
             this.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color: ab.color });
+          }
+          if (ab.energyDrain) {
+            h.t.energy = Math.max(0, h.t.energy - ab.energyDrain * mult);
+            this.emit({ type: 'drain', id: h.t.id, x: hx, y: hy, color: ab.color });
           }
         }
       }
       if (!ab.pierces) break;
     }
-    this.emit({ type: 'beam', x: ox, y: oy, angle, length: stopT, color: ab.color, width: ab.width ?? 3, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id });
+    if (emit) this.emit({ type: 'beam', x: ox, y: oy, angle, length: stopT, color: ab.color, width: width ?? ab.width ?? 3, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id });
+    return stopT;
+  }
+
+  /** Holo-field: a ship with an evading buff shrugs off this hit by chance. */
+  evades(t, x, y) {
+    const chance = t.buff?.ab.evadeChance;
+    if (!chance || this.rng() >= chance) return false;
+    this.emit({ type: 'phase', id: t.id, x, y, color: t.buff.ab.color });
+    return true;
   }
 
   blink(s, ab) {
@@ -602,6 +700,18 @@ export class World {
   jump(s, ab) {
     const enemy = this.enemyOf(s);
     const from = { x: s.x, y: s.y };
+    if (ab.destination === 'behindEnemy' && enemy) {
+      // Fold space to just behind the enemy, matching its course and heading.
+      const back = ab.behindDistance ?? 220;
+      const c = { x: wrapCoord(enemy.x - Math.cos(enemy.angle) * back, this.W), y: wrapCoord(enemy.y - Math.sin(enemy.angle) * back, this.H) };
+      if (this.dist(c, this.planet) > this.planet.r + s.r + 30) {
+        s.x = c.x; s.y = c.y;
+        s.vx = enemy.vx; s.vy = enemy.vy;
+        s.angle = enemy.angle;
+        this.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+        return;
+      }
+    }
     let best = null, bestScore = -Infinity;
     for (let i = 0; i < 40; i++) {
       const c = { x: this.rng.range(-this.W / 2, this.W / 2), y: this.rng.range(-this.H / 2, this.H / 2) };
@@ -615,6 +725,66 @@ export class World {
     }
     if (best) { s.x = best.x; s.y = best.y; }
     this.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+  }
+
+  /** Jump back to where the ship was `seconds` ago: place, speed and heading. Crew and energy stay as they are. */
+  rewind(s, ab) {
+    if (!s.trail?.length) return;
+    const back = Math.round(ab.seconds / TRAIL_STEP);
+    const idx = Math.max(0, s.trail.length - 1 - back);
+    const from = { x: s.x, y: s.y };
+    [s.x, s.y, s.vx, s.vy, s.angle] = s.trail[idx];
+    s.trail.length = idx; // that stretch of history never happened
+    if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
+    this.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+  }
+
+  /** A grapple line from `owner` to `target`, reeled in over time. */
+  attachTether(owner, target, cfg) {
+    owner.tether = {
+      target, t: cfg.duration, reel: cfg.reelSpeed ?? 0, minLength: cfg.minLength ?? 0,
+      length: Math.max(cfg.minLength ?? 0, this.dist(owner, target)),
+    };
+    this.emit({ type: 'tether', id: owner.id, x: target.x, y: target.y });
+  }
+
+  /** The line can't stretch: when taut it stops the two drifting apart and reels them together. */
+  updateTether(s) {
+    const T = s.tether, t = T.target;
+    T.t -= this.dt;
+    if (T.t <= 0 || !s.alive || !t.alive) {
+      s.tether = null;
+      this.emit({ type: 'snap', id: s.id, x: s.x, y: s.y });
+      return;
+    }
+    T.length = Math.max(T.minLength, T.length - T.reel * this.dt);
+    const dx = this.dx(s, t), dy = this.dy(s, t);
+    const d = Math.hypot(dx, dy);
+    if (d <= T.length || d === 0) return;
+    const nx = dx / d, ny = dy / d;
+    const ia = 1 / s.mass, ib = 1 / t.mass, tot = ia + ib;
+    const over = (d - T.length) * 0.5; // ease back to length over a few steps
+    s.x = wrapCoord(s.x + nx * over * (ia / tot), this.W); s.y = wrapCoord(s.y + ny * over * (ia / tot), this.H);
+    t.x = wrapCoord(t.x - nx * over * (ib / tot), this.W); t.y = wrapCoord(t.y - ny * over * (ib / tot), this.H);
+    // Relative speed along the line: positive means drifting apart. Reeling wants them closing.
+    const sep = (t.vx - s.vx) * nx + (t.vy - s.vy) * ny;
+    const want = T.length > T.minLength ? -T.reel : 0;
+    if (sep <= want) return;
+    const j = (sep - want) / tot;
+    s.vx += nx * j * ia; s.vy += ny * j * ia;
+    t.vx -= nx * j * ib; t.vy -= ny * j * ib;
+  }
+
+  /** A singularity: a short-lived pocket of gravity where the charge stopped. */
+  openWell(p) {
+    const w = p.well;
+    p.alive = false;
+    this.wells.push({
+      id: this.nextId++, kind: 'well', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
+      GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
+      color: p.color, alive: true,
+    });
+    this.emit({ type: 'well', x: p.x, y: p.y, radius: w.radius, color: p.color });
   }
 
   summon(s, ab) {
@@ -788,10 +958,18 @@ export class World {
     // Ship vs ship.
     for (let i = 0; i < ships.length; i++) {
       for (let j = i + 1; j < ships.length; j++) {
-        const sp = this.bounce(ships[i], ships[j], rest);
-        if (sp > 0) this.emit({ type: 'bump', x: ships[i].x, y: ships[i].y, speed: sp });
+        const a = ships[i], b = ships[j];
+        const sp = this.bounce(a, b, rest);
+        if (sp <= 0) continue;
+        this.emit({ type: 'bump', x: a.x, y: a.y, speed: sp });
         const dmg = this.collisionDamage(sp);
-        if (dmg) { this.damageShip(ships[i], dmg); this.damageShip(ships[j], dmg); }
+        // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent.
+        const hard = sp >= this.game.collisions.minDamageSpeed;
+        const ramA = hard && a.buff?.ab.ramDamage, ramB = hard && b.buff?.ab.ramDamage;
+        if (ramA) { this.damageShip(b, ramA + dmg); a.buff = null; this.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
+        else if (dmg && !ramB) this.damageShip(b, dmg);
+        if (ramB) { this.damageShip(a, ramB + dmg); b.buff = null; this.emit({ type: 'ram', id: b.id, x: a.x, y: a.y }); }
+        else if (dmg && !ramA) this.damageShip(a, dmg);
       }
     }
 
@@ -804,7 +982,9 @@ export class World {
         const sp = this.bounce(s, a, rest);
         if (sp > 0) this.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
         const dmg = this.collisionDamage(sp);
-        if (dmg) { this.damageShip(s, dmg); this.damageAsteroid(a, dmg); }
+        const ram = s.buff?.ab.ramDamage;
+        if (ram && sp >= this.game.collisions.minDamageSpeed) this.damageAsteroid(a, ram + dmg); // a ramming prow smashes rocks unharmed
+        else if (dmg) { this.damageShip(s, dmg); this.damageAsteroid(a, dmg); }
       }
     }
     for (let i = 0; i < live.length; i++) {
@@ -815,11 +995,16 @@ export class World {
       }
     }
 
-    // Drones: leeches latch on, everything else just flies.
+    // Drones: leeches latch on, swarmers blow themselves up, fighters just fly.
     for (const d of this.drones) {
-      if (!d.alive || d.type !== 'leech' || d.attached) continue;
+      if (!d.alive || (d.type !== 'leech' && d.type !== 'swarmer') || d.attached) continue;
       for (const s of ships) {
         if (s.player === d.owner.player || !s.alive) continue;
+        if (this.dist(d, s) < d.r + s.r && d.type === 'swarmer') {
+          this.killDrone(d, true);
+          this.damageShip(s, d.ab.damage, d.x, d.y);
+          break;
+        }
         if (this.dist(d, s) < d.r + s.r) {
           d.attached = s;
           d.offX = this.dx(s, d) * 0.8; d.offY = this.dy(s, d) * 0.8;
@@ -861,9 +1046,14 @@ export class World {
         if (!s.alive) continue;
         if (s.player === p.owner.player && (p.noFriendly || !combat.friendlyFire || s !== p.owner || p.age < combat.projectileArmTime)) continue;
         if (this.dist(p, s) < p.r + s.r) {
+          // A holo-field can let a shot pass straight through (one roll per shot).
+          if (p.missed === s.id) continue;
+          if (s.player !== p.owner.player && this.evades(s, p.x, p.y)) { p.missed = s.id; continue; }
           p.alive = false;
           this.push(s, p);
           this.damageShip(s, p.damage, p.x, p.y);
+          if (p.tether && s.alive && s !== p.owner) this.attachTether(p.owner, s, p.tether);
+          if (p.well) this.openWell(p);
           break;
         }
       }
@@ -884,6 +1074,7 @@ export class World {
           this.push(a, p);
           this.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
           this.damageAsteroid(a, p.damage);
+          if (p.well) this.openWell(p);
           break;
         }
       }

@@ -94,24 +94,25 @@ are what limit how long a ship can keep firing. Defaults for every field are in 
 
 | Type | What it does | Fields |
 |---|---|---|
-| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`; models in `src/props.js`) |
-| `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen` |
-| `channel` | Held: drains energy and pulls the enemy in (tractor beam) | `drainPerSecond`, `range`, `pullForce` |
-| `summon` | Launches drones | `drone` (`fighter` or `leech`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime` |
+| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `spacing` (gap between side-by-side shots), `sides` (fire the volley in each of these directions, degrees off the nose: `[90, -90]` = broadsides), `jitter` (random aim error, degrees), `recoil` (1 = the shots' momentum shoves the ship back), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `tether` {`duration`, `reelSpeed`, `minLength`} (grapples the ship it hits and reels it in), `well` {`strength`, `radius`, `duration`, `softening`} (opens a gravity well where it stops; `strength` is like the planet's mass), `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`, `claw`, `spit` bio-plasma, `plasma`, `singularity`; models in `src/props.js`) |
+| `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen`, `energyDrain` (energy taken from the ship it hits), `scalesWithEnergy` (spends the whole battery; damage times energy spent / `energyCost`) |
+| `channel` | Held: drains energy while the key is down. Locks on to the enemy in `range` and pulls it in (tractor beam) and/or bleeds off its speed (`drag`, stasis web); with `damagePerSecond` it is instead a beam burning whatever is in front of the ship | `drainPerSecond`, `range`, `pullForce`, `drag` (per second), `damagePerSecond`, `width` |
+| `summon` | Launches drones | `drone` (`fighter` circles and shoots, `leech` latches on, `swarmer` flies into the enemy and bursts for `damage`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `droneRadius`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime` |
 | `shield` | Blocks all damage | `duration` |
-| `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `zeroVelocity`, `ignoreGravity` |
+| `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `zeroVelocity`, `ignoreGravity`, `ramDamage` (the next hard collision with a ship deals this on top of the bump, the rammer takes none, and the buff ends), `evadeChance` (each enemy shot or beam hit has this chance to pass through) |
 | `area` | Radial push around the ship | `radius`, `push`, `destroysEnergyProjectiles` |
 | `cloak` | Invisible until it attacks, is hit, presses again or runs out | `duration`, `firstShotMultiplier` |
 | `maneuver` | Instant turn | `rotate` (degrees), `velocity`: `keep` (keep drifting the same way), `rotate` (velocity turns with the ship, so a 180 flip reverses course) or `stop` |
 | `blink` | Short forward teleport | `distance`, `invulnerableTime` |
-| `teleport` | Random jump after a delay | `spoolTime`, `minDistanceFromEnemy` |
+| `teleport` | Jump after a delay | `spoolTime`, `destination`: `random` (at least `minDistanceFromEnemy` away) or `behindEnemy` (`behindDistance` behind it, on its course and heading) |
+| `rewind` | Jump back to where the ship was `seconds` ago: place, speed and heading (crew and energy stay as they are) | `seconds`, `invulnerableTime` |
 
 New ability types go in `useAbility()` in `src/sim.js`, defaults in `src/config.js`,
 and AI use in `want()` in `src/ai.js`.
 
 ### The roster
 
-The 12 ships come from the roster design (`config/roster-source.json`). To re-import
+The 24 ships come from the roster design (`config/roster-source.json`). To re-import
 after the roster changes:
 
 ```sh
@@ -135,12 +136,15 @@ plays at `menuVolume` times the `masterVolume`.
     comes later than the button press (beams that charge up, jump drives that spool)
     are covered by the world events below instead.
   - World events: `hit`, `deflect`, `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
+    `phase` (a shot passing through a holo-field), `drain`, `tether` / `snap` (grapple
+    hooks and lets go), `ram`, `well` / `collapse` (gravity well opens and closes),
     `explosion` (or by what blew up: `explosion.ship`, `explosion.drone`,
     `explosion.mine`, `explosion.asteroid`), `bump` for collisions (louder the faster
     things hit, full volume at `bumpMaxVolumeSpeed`), `unlock` for the blip when sound
     turns on, and so on.
   - Held states, played as loops for as long as they last: `thrust` while a ship's
-    engine burns (silent while cloaked) and `tractor` while a tractor beam is held.
+    engine burns (silent while cloaked), `tractor` while a tractor beam or stasis web
+    is held and `channelBeam` while a held beam burns.
 - `master` shapes everything: `lowpass` (Hz) tames harsh highs, `bassBoost` (dB below
   200 Hz) adds body, `compressor` keeps stacked explosions from clipping.
 
@@ -213,7 +217,7 @@ page into a video (needs Playwright and ffmpeg).
 |---|---|
 | `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
-| `src/render.js`, `src/models.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/render.js`, `src/models.js` + `src/hulls2.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes (the second wave of hulls lives in `hulls2.js`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |

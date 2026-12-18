@@ -107,6 +107,26 @@ const drones = {
     }
     return g;
   },
+
+  // Spore swarmer: a fat little bio-dart with a glowing sac, a bone beak and
+  // two beating fins.
+  swarmer(hullColor, color) {
+    const g = new THREE.Group();
+    const skin = organic('chitin', 1, { color: hullColor, roughness: 0.4 });
+    mesh(lathe([[-0.8, 0], [-0.5, 0.35], [0.2, 0.42], [0.6, 0.25], [0.9, 0]], 12), skin, [0, 0, 0], g).scale.z = 0.7;
+    const beak = mesh(new THREE.ConeGeometry(0.16, 0.5, 6), plain('#e0d4b0', { roughness: 0.6, metalness: 0 }), [1.05, 0, 0], g);
+    beak.rotation.z = -PI / 2;
+    const sac = mesh(new THREE.SphereGeometry(0.28, 12, 8), glow(color, 1.8, 0.85), [-0.2, 0, 0.22], g);
+    sac.userData.anim = { type: 'flicker', base: 1, amount: 0.25 };
+    for (const side of [1, -1]) {
+      const fin = new THREE.Group();
+      fin.position.set(-0.2, side * 0.3, 0);
+      mesh(slab(mirrored([[0.2, 0], [-0.3, 0.5], [-0.5, 0.45], [-0.3, 0]]), 0.04, 0.015), skin, [0, 0, 0], fin).scale.y = side;
+      fin.userData.anim = { type: 'twitch', amp: 0.45, speed: 18, phase: 0, axis: 'x', sign: side };
+      g.add(fin);
+    }
+    return g;
+  },
 };
 
 // ---------------------------------------------------------------- projectiles
@@ -190,6 +210,59 @@ const projectiles = {
     return g;
   },
 
+  // Grabba klaw: three hooked prongs on a hub, trailing a stub of cable.
+  claw(color) {
+    const g = new THREE.Group();
+    const metal = plain('#6f6a5c', { roughness: 0.7, metalness: 0.6 });
+    mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.4, 10).rotateZ(PI / 2), metal, [0, 0, 0], g);
+    const spin = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const p = new THREE.Group();
+      p.rotation.x = (i / 3) * PI * 2;
+      mesh(taperTube([V3(0, 0, 0.25), V3(0.5, 0, 0.6), V3(1.0, 0, 0.45), V3(1.2, 0, 0.1)], 0.12, 0.03, 12, 5), plain(color, { roughness: 0.5, metalness: 0.4 }), [0, 0, 0], p);
+      spin.add(p);
+    }
+    spin.userData.anim = { type: 'spin', speed: 6 };
+    g.add(spin);
+    mesh(new THREE.CylinderGeometry(0.07, 0.07, 1.6, 6).rotateZ(PI / 2), dark(), [-1, 0, 0], g);
+    return g;
+  },
+
+  // Bio-plasma: a wobbling glob of glowing acid with a darker skin.
+  spit(color) {
+    const g = new THREE.Group();
+    const blob = mesh(kit.lumpy(0.8, 0.3, 13, 3), plain(color, { transparent: true, opacity: 0.7, emissive: color, emissiveIntensity: 0.6, roughness: 0.2, metalness: 0, depthWrite: false }), [0, 0, 0], g);
+    blob.userData.anim = { type: 'spin', speed: 5 };
+    mesh(new THREE.SphereGeometry(0.45, 12, 8), glow(color, 2.2), [0, 0, 0], g);
+    const trail = mesh(new THREE.ConeGeometry(0.5, 1.8, 10).rotateZ(PI / 2).translate(-1.0, 0, 0), glow(color, 1.2, 0.5), [-0.6, 0, 0], g);
+    trail.userData.anim = { type: 'flicker', base: 1, amount: 0.4 };
+    return g;
+  },
+
+  // Plasma torpedo: a bright core in a crackling shell with a short tail.
+  plasma(color) {
+    const g = new THREE.Group();
+    mesh(new THREE.SphereGeometry(0.5, 16, 12), glow('#ffffff', 2.4), [0, 0, 0], g);
+    const shell = mesh(new THREE.IcosahedronGeometry(1, 1), glow(color, 1.6, 0.55), [0, 0, 0], g);
+    shell.userData.anim = { type: 'spin', speed: 9 };
+    const trail = mesh(new THREE.ConeGeometry(0.7, 2.4, 12).rotateZ(PI / 2).translate(-1.2, 0, 0), glow(color, 1.3, 0.45), [-0.5, 0, 0], g);
+    trail.userData.anim = { type: 'flicker', base: 1, amount: 0.35 };
+    return g;
+  },
+
+  // Singularity charge: a black pearl inside a spinning accretion ring.
+  singularity(color) {
+    const g = new THREE.Group();
+    mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshBasicMaterial({ color: '#000000' }), [0, 0, 0.3], g);
+    const ring = new THREE.Group();
+    mesh(new THREE.TorusGeometry(0.9, 0.18, 8, 32), glow(color, 2), [0, 0, 0], ring);
+    mesh(new THREE.TorusGeometry(1.25, 0.05, 6, 32), glow('#ffffff', 1.4, 0.6), [0, 0, 0], ring);
+    ring.rotation.x = 0.5;
+    ring.userData.anim = { type: 'orbit', speed: 8 };
+    g.add(ring);
+    return g;
+  },
+
   // Shard: a sliver of glowing crystal.
   shard(color) {
     const g = new THREE.Group();
@@ -218,7 +291,7 @@ function addFlame(g, at, r, len, color) {
 /** Looks with a detailed model; anything else is drawn by the renderer as before. */
 export const PROJECTILE_LOOKS = Object.keys(projectiles);
 /** Model size relative to the projectile's collision radius. */
-export const PROJECTILE_SCALE = { missile: 0.9, shard: 2 };
+export const PROJECTILE_SCALE = { missile: 0.9, shard: 2, claw: 1.1, spit: 1, plasma: 1, singularity: 1 };
 export const DRONE_TYPES = Object.keys(drones);
 
 const protos = new Map();

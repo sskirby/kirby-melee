@@ -1,0 +1,60 @@
+{
+  "id": "torch_corvette",
+  "name": "Torch Corvette",
+  "inspiration": "The Expanse (Martian corvette)",
+  "role": "Point-defence gunboat",
+  "description": "Hard physics: PDC streams swat down missiles, and the keel railgun hits so hard it kicks the ship backwards.",
+  "score": 22,
+  "crew": 18,
+  "crewMax": 18,
+  "energy": {
+    "max": 22,
+    "regenPerSecond": 3
+  },
+  "mass": 22,
+  "radius": 22,
+  "thrust": 280,
+  "maxSpeed": 360,
+  "turnRate": 140,
+  "model": {
+    "type": "corvette",
+    "color": "#7c8288",
+    "accent": "#d4a020",
+    "engine": "#bfe0ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "PDC Stream",
+    "type": "projectile",
+    "energyCost": 1,
+    "color": "#ffd070",
+    "speed": 750,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.7,
+    "radius": 2.5,
+    "mass": 0.4,
+    "gravity": true,
+    "look": "slug",
+    "jitter": 6,
+    "destroysProjectiles": true
+  },
+  "secondary": {
+    "name": "Keel Railgun",
+    "type": "projectile",
+    "energyCost": 12,
+    "color": "#9fdcff",
+    "speed": 880,
+    "inheritVelocity": true,
+    "damage": 6,
+    "lifetime": 1.6,
+    "radius": 3.5,
+    "mass": 3,
+    "gravity": true,
+    "look": "slug",
+    "recoil": 1
+  },
+  "ai": {
+    "preferredRange": 315
+  }
+}

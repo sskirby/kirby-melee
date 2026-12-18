@@ -1,0 +1,49 @@
+{
+  "id": "fold_navigator",
+  "name": "Fold Navigator",
+  "inspiration": "Dune (Spacing Guild)",
+  "role": "Ambush folder",
+  "description": "Folds space to appear right behind its prey, matching its course, then cuts through it with a piercing lasgun.",
+  "score": 22,
+  "crew": 22,
+  "crewMax": 22,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 3
+  },
+  "mass": 45,
+  "radius": 32,
+  "thrust": 120,
+  "maxSpeed": 260,
+  "turnRate": 120,
+  "model": {
+    "type": "heighliner",
+    "color": "#a8865a",
+    "accent": "#3a6ec8",
+    "engine": "#ffa850",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Lasgun",
+    "type": "beam",
+    "energyCost": 4,
+    "color": "#ff5a3a",
+    "range": 420,
+    "damage": 2,
+    "width": 3.4,
+    "duration": 0.12,
+    "pierces": true
+  },
+  "secondary": {
+    "name": "Fold Space",
+    "type": "teleport",
+    "energyCost": 12,
+    "color": "#7aa8ff",
+    "spoolTime": 0.6,
+    "destination": "behindEnemy",
+    "behindDistance": 220
+  },
+  "ai": {
+    "preferredRange": 252
+  }
+}

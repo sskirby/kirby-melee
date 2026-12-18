@@ -13,6 +13,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from './util.js';
 import { makeNoise } from './textures.js';
+import { builders2 } from './hulls2.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -833,6 +834,8 @@ const builders = {
     const engines = [k.nozzle(g, -0.68, 0.11, 0, 0.07, 0.08), k.nozzle(g, -0.68, -0.11, 0, 0.07, 0.08)];
     return { group: g, engines, update(t) { eye.position.y = 0.17 * Math.sin(t * 2.2); } };
   },
+  // The second wave of ships lives in hulls2.js.
+  ...builders2,
 };
 
 export const MODEL_TYPES = Object.keys(builders);

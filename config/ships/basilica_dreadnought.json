@@ -1,0 +1,59 @@
+{
+  "id": "basilica_dreadnought",
+  "name": "Basilica Dreadnought",
+  "inspiration": "Warhammer 40,000 (Imperial cathedral battleship)",
+  "role": "Gothic broadside brawler",
+  "description": "A flying cathedral: turns side-on to rake with macrocannon broadsides, then lowers its armoured prow and rams.",
+  "score": 27,
+  "crew": 40,
+  "crewMax": 40,
+  "energy": {
+    "max": 36,
+    "regenPerSecond": 2.5
+  },
+  "mass": 130,
+  "radius": 58,
+  "thrust": 70,
+  "maxSpeed": 190,
+  "turnRate": 55,
+  "model": {
+    "type": "cathedral",
+    "color": "#8a8272",
+    "accent": "#c9a441",
+    "engine": "#ffb347",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Macrocannon Broadside",
+    "type": "projectile",
+    "energyCost": 7,
+    "color": "#ffcf6a",
+    "speed": 480,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 1.5,
+    "radius": 5,
+    "mass": 0.8,
+    "gravity": true,
+    "look": "slug",
+    "sides": [
+      90,
+      -90
+    ],
+    "spacing": 30,
+    "count": 3
+  },
+  "secondary": {
+    "name": "Ramming Prow",
+    "type": "buff",
+    "energyCost": 10,
+    "color": "#ffe0a0",
+    "duration": 2.5,
+    "thrustMultiplier": 3,
+    "maxSpeedMultiplier": 1.5,
+    "ramDamage": 8
+  },
+  "ai": {
+    "preferredRange": 432
+  }
+}

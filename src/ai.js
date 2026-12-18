@@ -91,9 +91,14 @@ export class AIPilot {
         aimX += relVx * t;
         aimY += relVy * t;
       }
-      const aimAngle = Math.atan2(aimY, aimX) + this.aimError;
+      let aimAngle = Math.atan2(aimY, aimX) + this.aimError;
+      if (weapon?.sides?.length) {
+        // Broadsides: turn whichever gun deck needs the least turning toward the target.
+        const turn = (side) => Math.abs(normAngle(aimAngle - side * DEG - s.angle));
+        aimAngle -= weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a)) * DEG;
+      }
       const aimDiff = normAngle(aimAngle - s.angle);
-      Object.assign(ctx, { dist, aimDiff });
+      Object.assign(ctx, { dist, aimDiff, noseDiff: normAngle(Math.atan2(ey, ex) - s.angle) });
       const preferred = c.ai?.preferredRange ?? 250;
 
       if (!danger) {
@@ -112,6 +117,7 @@ export class AIPilot {
     out.primary = out.primary || this.want('primary', ctx);
     out.secondary = this.want('secondary', ctx);
     if (ctx.thrustOverride) wantThrust = true;
+    if (ctx.ramming && enemy) desired = Math.atan2(w.dy(s, enemy), w.dx(s, enemy)); // point the prow at them
 
     if (desired !== null) {
       const diff = normAngle(desired - s.angle);
@@ -144,6 +150,7 @@ export class AIPilot {
           if (s.heldShot[slot]) return false;
         }
         if (!enemy || !affordable) return false;
+        if (ab.tether && s.tether) return false; // already hooked: save the energy
         if (ab.triggerRadius) return dist < 450;
         if ((ab.spread ?? 0) >= 180) {
           const threats = w.projectiles.some((p) => p.owner.player !== s.player && w.dist(s, p) < range + 40)
@@ -155,20 +162,19 @@ export class AIPilot {
       }
       case 'beam': {
         if (!enemy || !affordable) return false;
+        // A battery-draining superweapon waits for a full-ish battery.
+        if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
         const tol = ab.sweepArc ? (ab.sweepArc / 2) * DEG : Math.max(5 * DEG, Math.atan2(enemy.r, dist));
         return dist < range + enemy.r && Math.abs(aimDiff) < tol;
       }
       case 'channel':
-        return !!enemy && dist < ab.range && dist > s.r + enemy.r + 60 && s.energy > 4;
-      case 'shield': {
+        if (!enemy || s.energy <= 4) return false;
+        if (ab.damagePerSecond > 0) return dist < ab.range + enemy.r && Math.abs(aimDiff) < Math.max(5 * DEG, Math.atan2(enemy.r, dist));
+        if (!ab.pullForce) return dist < ab.range; // a web just needs the enemy in range
+        return dist < ab.range && dist > s.r + enemy.r + 60;
+      case 'shield':
         if (!affordable || !enemy) return false;
-        if (this.incoming(0.3)) return true;
-        if (isBeam(enemy.cfg.primary) && dist < abilityRange(enemy.cfg.primary) + s.r && enemy.cd.primary < 0.05) {
-          const toMe = Math.atan2(w.dy(enemy, s), w.dx(enemy, s));
-          return Math.abs(normAngle(toMe - enemy.angle)) < 10 * DEG;
-        }
-        return false;
-      }
+        return this.incoming(0.3) || this.beamOnMe(enemy, dist);
       case 'blink':
         if (!affordable) return false;
         if (danger && !ctx.asteroid) return Math.abs(normAngle(Math.atan2(-w.dy(s, w.planet), -w.dx(s, w.planet)) - s.angle)) < 60 * DEG;
@@ -177,12 +183,24 @@ export class AIPilot {
         return dist > ab.distance + 120 && Math.abs(aimDiff) < 10 * DEG && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
       case 'teleport':
         if (!affordable) return false;
+        if (ab.destination === 'behindEnemy') return !!enemy && !danger && dist > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
         if (ctx.pd < ctx.safe * 0.7) return true;
         return !!enemy && s.crew < s.crewMax * 0.35 && dist < 320;
       case 'summon':
         return affordable && !!enemy && dist < 1000;
+      case 'rewind':
+        if (!affordable) return false;
+        return this.incoming(0.2) || (danger && !ctx.asteroid && ctx.pd < ctx.safe * 0.8);
       case 'buff':
         if (!affordable) return false;
+        if (ab.ramDamage) {
+          if (s.buff?.ab === ab) { ctx.thrustOverride = ctx.ramming = true; return false; }
+          // Line up the prow first (only when there's energy to spare), then charge.
+          if (!enemy || danger || dist > 520) return false;
+          if (s.energy >= ab.energyCost + 4) ctx.ramming = true;
+          return Math.abs(ctx.noseDiff) < 12 * DEG;
+        }
+        if (ab.evadeChance) return this.incoming(0.4) || this.beamOnMe(enemy, dist);
         if (ab.zeroVelocity) return danger && !ctx.asteroid && ctx.pd < ctx.safe;
         if (danger) { ctx.thrustOverride = true; return true; }
         return !!enemy && dist > 600 && Math.abs(aimDiff) < 20 * DEG;
@@ -200,6 +218,17 @@ export class AIPilot {
       default:
         return false;
     }
+  }
+
+  /** Is the enemy's beam pointed at us and in range? */
+  beamOnMe(enemy, dist) {
+    if (!enemy) return false;
+    const w = this.world, s = this.ship;
+    const beam = [enemy.cfg.primary, enemy.cfg.secondary].find((a) => a && (isBeam(a) || a.damagePerSecond > 0));
+    if (!beam || dist > beam.range + s.r) return false;
+    if (beam.type === 'beam' && !enemy.charging && enemy.cd.primary > 0.05 && enemy.cd.secondary > 0.05) return false;
+    const toMe = Math.atan2(w.dy(enemy, s), w.dx(enemy, s));
+    return Math.abs(normAngle(toMe - enemy.angle)) < 10 * DEG;
   }
 
   /** Is an enemy shot about to hit us within `t` seconds? */

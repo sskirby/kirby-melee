@@ -1,0 +1,47 @@
+{
+  "id": "tomb_scythe",
+  "name": "Tomb Scythe",
+  "inspiration": "Warhammer 40,000 (Necron crescent ship)",
+  "role": "Energy denial",
+  "description": "Ancient living metal. Its gauss flayer strips energy along with crew; quantum shielding shrugs off a volley.",
+  "score": 25,
+  "crew": 22,
+  "crewMax": 22,
+  "energy": {
+    "max": 26,
+    "regenPerSecond": 2.5
+  },
+  "mass": 40,
+  "radius": 30,
+  "thrust": 140,
+  "maxSpeed": 270,
+  "turnRate": 110,
+  "model": {
+    "type": "scythe",
+    "color": "#3d4144",
+    "accent": "#3cff6e",
+    "engine": "#3cff6e",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Gauss Flayer",
+    "type": "beam",
+    "energyCost": 3,
+    "color": "#5cff7a",
+    "range": 380,
+    "damage": 1,
+    "width": 2.7,
+    "duration": 0.12,
+    "energyDrain": 2
+  },
+  "secondary": {
+    "name": "Quantum Shielding",
+    "type": "shield",
+    "energyCost": 10,
+    "color": "#3cff9e",
+    "duration": 2
+  },
+  "ai": {
+    "preferredRange": 228
+  }
+}

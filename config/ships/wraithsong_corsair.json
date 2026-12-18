@@ -1,0 +1,49 @@
+{
+  "id": "wraithsong_corsair",
+  "name": "Wraithsong Corsair",
+  "inspiration": "Warhammer 40,000 (Aeldari corsair)",
+  "role": "Evasive raider",
+  "description": "A bone-white solar-sail raider. Its holo-field smears its image so most shots pass through empty space.",
+  "score": 23,
+  "crew": 14,
+  "crewMax": 14,
+  "energy": {
+    "max": 22,
+    "regenPerSecond": 3.5
+  },
+  "mass": 14,
+  "radius": 20,
+  "thrust": 250,
+  "maxSpeed": 390,
+  "turnRate": 200,
+  "model": {
+    "type": "wraith",
+    "color": "#e8e4f0",
+    "accent": "#3fb0c8",
+    "engine": "#9ffcff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Pulsar Lance",
+    "type": "beam",
+    "energyCost": 3,
+    "color": "#7ff8ff",
+    "range": 300,
+    "damage": 2,
+    "width": 3.4,
+    "duration": 0.12
+  },
+  "secondary": {
+    "name": "Holo-field",
+    "type": "buff",
+    "energyCost": 8,
+    "color": "#c8a0ff",
+    "duration": 3,
+    "thrustMultiplier": 1.3,
+    "maxSpeedMultiplier": 1.2,
+    "evadeChance": 0.6
+  },
+  "ai": {
+    "preferredRange": 180
+  }
+}

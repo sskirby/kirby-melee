@@ -197,3 +197,147 @@ test('a velocity-rotating flip turns the ship and reverses its course', () => {
   assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 1e-9);
   assert.ok(Math.abs(s.vx + 200) < 1e-9 && Math.abs(s.vy + 50) < 1e-9);
 });
+
+// ---------------------------------------------------------------- second-wave abilities
+
+test('broadsides fire out of both flanks', () => {
+  const { w, s } = duel('basilica_dreadnought', 'iron_swarm');
+  w.step([{ primary: true }]);
+  const shots = w.projectiles.filter((p) => p.owner === s);
+  assert.equal(shots.length, 6);
+  assert.equal(shots.filter((p) => p.vy - s.vy > 100).length, 3);
+  assert.equal(shots.filter((p) => p.vy - s.vy < -100).length, 3);
+});
+
+test('a ramming prow deals its ram damage and takes none', () => {
+  const { w, s, t } = duel('basilica_dreadnought', 'tomb_scythe');
+  t.x = s.r + t.r + 40;
+  w.step([{ secondary: true }]);
+  assert.ok(s.buff?.ab.ramDamage);
+  s.vx = 300;
+  for (let i = 0; i < 60 && s.buff; i++) w.step([{}]);
+  assert.equal(s.buff, null);
+  assert.equal(s.crew, s.cfg.crew);
+  assert.ok(t.crew <= t.cfg.crew - s.cfg.secondary.ramDamage);
+});
+
+test('the grabba klaw hooks the enemy and reels it in', () => {
+  const { w, s, t } = duel('scrap_krusha', 'zealot_lantern');
+  t.x = 300;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < 40 && !s.tether; i++) w.step([{}]);
+  assert.equal(s.tether?.target, t);
+  const d0 = w.dist(s, t);
+  for (let i = 0; i < 60; i++) w.step([{}]);
+  assert.ok(w.dist(s, t) < d0 - 50, `${w.dist(s, t)} vs ${d0}`);
+  for (let i = 0; i < s.cfg.secondary.tether.duration / w.dt; i++) w.step([{}]);
+  assert.equal(s.tether, null);
+});
+
+test('a holo-field lets some shots pass through', () => {
+  const { w, s, t } = duel('iron_swarm', 'wraithsong_corsair');
+  s.cfg = { ...s.cfg, energy: { max: 999, regenPerSecond: 999 } };
+  t.buff = { ab: t.cfg.secondary, t: 99 };
+  let phased = 0, hits = 0;
+  for (let i = 0; i < 400; i++) {
+    t.x = 250; t.y = 400; t.vx = t.vy = 0; s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = 0; t.crew = 99;
+    w.step([{ primary: true }]);
+    const ev = w.drainEvents();
+    phased += ev.filter((e) => e.type === 'phase').length;
+    hits += ev.filter((e) => e.type === 'hit' && e.id === t.id).length;
+  }
+  // evadeChance 0.6: well over half the shots should pass through.
+  assert.ok(phased > hits, `phased ${phased}, hit ${hits}`);
+  assert.ok(hits > 0);
+});
+
+test('the gauss flayer drains energy as well as crew', () => {
+  const { w, s, t } = duel('tomb_scythe', 'zealot_lantern');
+  w.step([{ primary: true }]);
+  assert.ok(t.crew < t.cfg.crew);
+  assert.ok(t.energy <= t.cfg.energy.max - s.cfg.primary.energyDrain + 0.1);
+});
+
+test('spore swarmers fly into the enemy and burst', () => {
+  const { w, s, t } = duel('hive_kraken', 'dominion_wedge');
+  t.x = 400;
+  w.step([{ secondary: true }]);
+  assert.equal(w.drones.length, s.cfg.secondary.count);
+  for (let i = 0; i < 3 / w.dt && w.drones.length; i++) w.step([{}]);
+  assert.equal(w.drones.length, 0);
+  assert.ok(t.crew <= t.cfg.crew - s.cfg.secondary.damage * 2);
+});
+
+test('a held energy projector burns crew over time and costs energy', () => {
+  const { w, s, t } = duel('zealot_lantern', 'dominion_wedge');
+  for (let i = 0; i < 1 / w.dt; i++) { t.x = 250; t.y = 400; t.vx = t.vy = 0; w.step([{ secondary: true }]); }
+  const lost = t.cfg.crew - t.crew;
+  assert.ok(lost >= s.cfg.secondary.damagePerSecond - 1 && lost <= s.cfg.secondary.damagePerSecond, `lost ${lost}`);
+  assert.ok(s.energy < s.cfg.energy.max - s.cfg.secondary.drainPerSecond * 0.5);
+});
+
+test('the keel railgun kicks the ship backwards', () => {
+  const { w, s } = duel('torch_corvette', 'iron_swarm');
+  s.angle = Math.PI / 2;
+  w.step([{ secondary: true }]);
+  const ab = s.cfg.secondary;
+  assert.ok(s.vy < -0.9 * (ab.mass * ab.speed) / s.mass, `vy ${s.vy}`);
+});
+
+test('folding space lands behind the enemy on its course', () => {
+  const { w, s, t } = duel('fold_navigator', 'iron_swarm');
+  t.x = 1200; t.y = -600; t.angle = 0; t.vx = 100;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < s.cfg.secondary.spoolTime / w.dt + 2; i++) w.step([{}]);
+  assert.ok(Math.abs(wrapDelta(t.x - s.x, w.W) - s.cfg.secondary.behindDistance) < 30);
+  assert.ok(Math.abs(s.vx - t.vx) < 20 && Math.abs(s.angle - t.angle) < 0.05);
+});
+
+test('a singularity opens a gravity well that pulls ships in', () => {
+  const { w, s, t } = duel('singularity_frigate', 'dominion_wedge');
+  t.x = 2000; t.y = 900; // well out of the way
+  s.angle = Math.PI / 2;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < 1.2 / w.dt && !w.wells.length; i++) w.step([{}]);
+  assert.equal(w.wells.length, 1);
+  const well = w.wells[0];
+  t.x = well.x + 200; t.y = well.y; t.vx = t.vy = 0;
+  for (let i = 0; i < 30; i++) w.step([{}]);
+  assert.ok(t.vx < -20, `vx ${t.vx}`);
+  for (let i = 0; i < well.duration / w.dt; i++) w.step([{}]);
+  assert.equal(w.wells.length, 0);
+});
+
+test('a stasis web bleeds off the target\'s speed', () => {
+  const { w, s, t } = duel('stasis_warden', 'iron_swarm');
+  t.vy = 300;
+  for (let i = 0; i < 0.5 / w.dt; i++) { t.x = 250; t.y = 400; w.step([{ secondary: true }]); }
+  assert.ok(Math.abs(t.vy) < 300 * 0.6, `vy ${t.vy}`);
+});
+
+test('rewind puts the ship back where it was seconds ago', () => {
+  const { w, s } = duel('paradox_box', 'iron_swarm');
+  s.x = 600; s.y = 600; s.vx = 100; s.vy = 0;
+  const path = [];
+  for (let i = 0; i < 4 / w.dt; i++) { w.step([{}]); path.push({ x: s.x, y: s.y }); }
+  const then = path[path.length - 1 - Math.round(s.cfg.secondary.seconds / w.dt)];
+  s.crew -= 3;
+  w.step([{ secondary: true }]);
+  assert.ok(w.dist(s, then) < 10, `${w.dist(s, then)} from where it was`);
+  assert.equal(s.crew, s.cfg.crew - 3); // time travel doesn't bring the crew back
+});
+
+test('the wave cannon pours in the whole battery and hits harder for it', () => {
+  const hit = (energy) => {
+    const { w, s, t } = duel('dawnstar_battleship', 'dominion_wedge');
+    t.x = 400;
+    s.energy = energy;
+    w.step([{ secondary: true }]);
+    assert.equal(s.energy < 1, true);
+    for (let i = 0; i < s.cfg.secondary.chargeTime / w.dt + 2; i++) { t.x = 400; t.y = s.y; w.step([{}]); }
+    return t.cfg.crew - t.crew;
+  };
+  const low = hit(10), full = hit(40);
+  assert.equal(low, 4);
+  assert.equal(full, 16);
+});
