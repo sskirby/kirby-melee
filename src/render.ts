@@ -12,6 +12,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildShipModel, type ShipModel } from './models.ts';
 import { Explosions } from './explosions.ts';
+import { AbilityFx } from './fx/auras.ts';
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
@@ -100,6 +101,8 @@ export class Renderer {
   composer: EffectComposer;
   bloomPass: UnrealBloomPass;
   explosions: Explosions;
+  /** Ability looks on and around ships (src/fx/auras.ts). */
+  abilityFx!: AbilityFx;
   /** Entity id -> its meshes. */
   meshes = new Map<number, MeshRecord>();
   /** Short-lived meshes (beams, flashes). */
@@ -442,6 +445,7 @@ export class Renderer {
     this.pData = Array.from({ length: MAX_PARTICLES }, () => ({ life: 0, max: 1, vx: 0, vy: 0, r: 0, g: 0, b: 0 }));
     this.pNext = 0;
     this.rng = makeRng(99);
+    this.abilityFx = new AbilityFx(this.root, this.spawnParticles.bind(this), this.W, this.H);
   }
 
   // ---------------------------------------------------------------- effects
@@ -473,6 +477,7 @@ export class Renderer {
   }
 
   handleEvents(events: SimEvent[], world: World): void {
+    this.abilityFx.handleEvents(events, world);
     for (const e of events) {
       switch (e.type) {
         case 'explosion': {
@@ -520,6 +525,7 @@ export class Renderer {
           this.spawnParticles(e.x, e.y, 3, e.color, 30, 0.25);
           break;
         case 'blink':
+          if (this.abilityFx.blink(e, world)) break;
           this.spawnParticles(e.fromX, e.fromY, 40, e.color, 120, 0.6);
           this.spawnParticles(e.x, e.y, 40, e.color, 160, 0.6);
           this.flash(e.x, e.y, 40, e.color, 0.25);
@@ -773,15 +779,16 @@ export class Renderer {
           m.charge.material.color.copy(hot(e.holdCharge.ab.color, 3));
           m.charge.scale.setScalar((0.15 + k * 0.4) * (k >= 1 ? 1 + 0.12 * Math.sin(world.time * 40) : 1));
         }
-        // Jump spool, active buff or a status effect: a pulsing halo.
+        // Buffs, spool-ups, shields and cloaks have their own looks; a status effect
+        // (or a buff those don't cover) gets a pulsing halo.
+        const drawn = this.abilityFx.ship(m, e, world, frameDt);
         const status = STATUS_ORDER.find((k) => (e.status?.[k] ?? 0) > 0);
-        const halo: { color?: Color } | null | undefined = e.spool ? e.spool.ab : e.buff ? e.buff.ab : e.invuln > 0 ? e.cfg.secondary : status ? { color: STATUS_COLORS[status] } : null;
+        const halo: { color?: Color } | null | undefined = e.buff && !drawn ? e.buff.ab : status ? { color: STATUS_COLORS[status] } : null;
         if (status === 'shutdown' && this.rng() < 0.3) this.spawnParticles(e.x + (this.rng() - 0.5) * e.r, e.y + (this.rng() - 0.5) * e.r, 1, '#9fd8ff', 120, 0.2);
         m.halo.visible = !!halo;
         if (halo) {
           m.halo.material.color.set(halo.color ?? '#ffffff');
-          const k = e.spool ? e.spool.t / Math.max(0.01, e.spool.ab.spoolTime) : 0.5 + 0.5 * Math.sin(world.time * 10);
-          m.halo.scale.setScalar(e.spool ? 0.6 + k : 1 + 0.08 * k);
+          m.halo.scale.setScalar(1.04 + 0.04 * Math.sin(world.time * 10));
         }
         // Tractor beam toward the target, or a faint cone forward when it has none.
         const channel = e.alive ? e.channel : null;
@@ -820,8 +827,6 @@ export class Renderer {
           // Taut lines are thin, slack ones a little thicker.
           rec.tether.scale.set(len, len >= tether.length - 1 ? 3 : 4, 3);
         }
-        rec.model.shield.visible = e.shield > 0;
-        if (e.shield > 0) rec.model.shield.material.opacity = 0.2 + 0.15 * Math.sin(world.time * 30);
         if (e.thrusting && !cloaked && this.rng() < 0.5) {
           const bx = e.x - Math.cos(e.angle) * e.r * 1.1, by = e.y - Math.sin(e.angle) * e.r * 1.1;
           this.spawnParticles(bx, by, 1, e.cfg.model.engine, 30, 0.35, -Math.cos(e.angle) * 80 + e.vx, -Math.sin(e.angle) * 80 + e.vy);
@@ -910,6 +915,7 @@ export class Renderer {
 
   updateEffects(dt: number): void {
     this.explosions.update(dt);
+    this.abilityFx.update(dt);
     this.effects = this.effects.filter((fx) => {
       fx.t += dt;
       const k = Math.min(1, fx.t / fx.duration);
@@ -926,6 +932,7 @@ export class Renderer {
     for (const fx of this.effects) this.root.remove(fx.obj);
     this.effects = [];
     this.explosions.clear();
+    this.abilityFx.clear();
     for (const d of this.pData) d.life = 0;
   }
 
