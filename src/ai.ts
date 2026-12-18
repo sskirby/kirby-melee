@@ -6,6 +6,7 @@
 import { normAngle, DEG, type Rng } from './util.ts';
 import type { World, Ship } from './sim.ts';
 import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
+import { beamReach } from './beam-shape.ts';
 
 /** What think() worked out, shared with want(). */
 interface Situation {
@@ -207,7 +208,8 @@ export class AIPilot {
         if (!enemy || !affordable) return false;
         // A battery-draining superweapon waits for a full-ish battery.
         if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
-        const tol = ab.sweepArc ? (ab.sweepArc / 2) * DEG : Math.max(5 * DEG, Math.atan2(enemy.r, dist));
+        const reach = beamReach(ab.look, ab.width ?? 3, dist - s.r, ab.range); // a tendril's writhing band is wider than its line
+        const tol = ab.sweepArc ? (ab.sweepArc / 2) * DEG : Math.max(5 * DEG, Math.atan2(enemy.r + reach, dist));
         return dist < range + enemy.r && Math.abs(aimDiff) < tol;
       }
       case 'channel':

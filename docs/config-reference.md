@@ -115,7 +115,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `chain` |  | Arcs on from what it hits to more targets: { jumps, range }. |
 | `duration` | `0.1` | Seconds the beam stays on screen (it hits only once). |
-| `width` | `3` | How thick the beam is drawn. |
+| `width` | `3` | How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider. |
 | `sweepTime` | `0.5` | With sweepArc: seconds the sweep takes. |
 | `scalesWithEnergy` | `false` | Pours the whole battery in: damage × (energy spent / energyCost). |
 | `look` |  | How it is drawn: laser (default), phaser, pulsar, ion, frost, helix, gauss, tracer, lightning, tendril or slice. |

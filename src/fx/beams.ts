@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
+import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -62,7 +63,7 @@ export const LOOKS: Record<string, BeamStyle> = {
   // Psionic arc: a forking lightning bolt that flickers.
   lightning: { glow: 3.4, core: 0.2, white: 0.9, crackle: 0.2, shape: 'lightning', life: 2.6, muzzle: 7, impact: 7 },
   // Siphon tendril: a living tendril that whips out and drinks crew back.
-  tendril: { glow: 2.6, core: 0.4, white: 0.25, bands: [22, -260, 0.7], strands: [1, 30, 14], shape: 'tendril', life: 3, minLife: 0.34, muzzle: 4, impact: 5 },
+  tendril: { glow: TENDRIL.glow, core: 0.4, white: 0.25, bands: [22, -260, 0.7], strands: [1, 30, 14], shape: 'tendril', life: 3, minLife: 0.34, muzzle: 4, impact: 5 },
   // Slicing beam: a blade whose afterglow paints the arc it swept.
   slice: { glow: 6, core: 0.07, white: 0.9, life: 2, minLife: 0.3, muzzle: 4, impact: 4, dim: 0.13 },
 };
@@ -270,8 +271,9 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
   } else if (style.shape === 'tendril') {
     // Whips out, writhes, drinks, then snaps back to the ship.
     const geo = ribbon(48);
-    layRibbon(geo, straight(len, 47), (s, total) => hw * (1.25 - 0.75 * s / total) * (0.85 + 0.15 * Math.sin(s * 0.45)));
-    u.uWave.value = Math.min(16, len * 0.08);
+    // Its shape comes from beam-shape.ts, which also sets what the tendril hits.
+    layRibbon(geo, straight(len, 47), (s, total) => tendrilRibbon(e.width, s, total) * (0.85 + 0.15 * Math.sin(s * 0.45)));
+    u.uWave.value = tendrilWave(len);
     u.uWaveLen.value = Math.max(50, len * 0.55);
     u.uWaveSpeed.value = 22;
   } else {
