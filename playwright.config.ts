@@ -1,0 +1,28 @@
+// Browser UI tests (e2e/*.spec.ts). Run with `mise run e2e` or `npx playwright test`.
+// They build the game and serve dist/ on a fixed port, so they test what ships and
+// never touch the servers you test by hand.
+import { defineConfig, devices } from '@playwright/test';
+
+const PORT = 8790;
+
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: 0, // a test that needs a retry to pass is a bug to fix, not to hide
+  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    baseURL: `http://localhost:${PORT}/`,
+    viewport: { width: 1400, height: 900 },
+    trace: 'retain-on-failure',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } } }],
+  webServer: {
+    command: `node tools/serve.ts --built ${PORT}`,
+    timeout: 120_000,
+    url: `http://localhost:${PORT}/`,
+    reuseExistingServer: !process.env.CI,
+  },
+});

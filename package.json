@@ -4,11 +4,12 @@
   "type": "module",
   "description": "Top-down 3D space duel game for the browser",
   "scripts": {
-    "start": "node tools/serve.mjs",
+    "start": "node tools/serve.ts",
     "build": "vite build",
-    "preview": "node tools/serve.mjs --built",
-    "test": "node --test test/*.test.mjs",
-    "simulate": "node tools/simulate.mjs",
+    "preview": "node tools/serve.ts --built",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p .",
+    "simulate": "node tools/simulate.ts",
     "test:e2e": "playwright test"
   },
   "engines": {
@@ -16,6 +17,11 @@
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "typescript": "7.1.2",
     "vite": "8.4.4"
   },
   "dependencies": {

@@ -1,0 +1,25 @@
+{
+  // Type checking only: Vite (the game) and Node (tests, tools) run the .ts
+  // files directly by stripping the types, so nothing here emits JavaScript.
+  // That is why only erasable syntax is allowed (no enums, namespaces or
+  // parameter properties) and imports name the .ts file.
+  "compilerOptions": {
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx"
+  },
+  "include": ["src", "test", "tools", "e2e", "*.ts"]
+}

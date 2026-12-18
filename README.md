@@ -25,20 +25,20 @@ The game is built with [Vite](https://vite.dev). The tools need Node, pinned in
 The mise tasks run `npm install` for you whenever `package-lock.json` changes.
 
 ```sh
-mise run serve      # dev server; or: npm start, or: node tools/serve.mjs
+mise run serve      # dev server; or: npm start, or: node tools/serve.ts
 # prints: Kirby Melee (<branch>) at http://localhost:8000/
 ```
 
-`tools/serve.mjs` takes the first free port from 8000 up, so each git worktree
+`tools/serve.ts` takes the first free port from 8000 up, so each git worktree
 can run its own copy at the same time (8000, 8001, 8002, ...). It prints the
 branch with the URL so you can tell them apart. Pass a port to pin one
-(`node tools/serve.mjs 8005`). Caching is off, so a plain reload picks up
+(`node tools/serve.ts 8005`). Caching is off, so a plain reload picks up
 new commits after a `git pull`.
 
 `mise run build` writes the finished site to `dist/`: the page, one bundled
 script (three.js included; PeerJS in its own file, fetched the first time you go
 online), the stylesheet, and a plain copy of `config/`. Any static web server can
-serve `dist/`; `mise run preview` (or `node tools/serve.mjs --built`) builds and
+serve `dist/`; `mise run preview` (or `node tools/serve.ts --built`) builds and
 serves it. Browsers won't load the JSON config from a `file://` page.
 
 three.js and PeerJS come from npm at the exact versions in `package-lock.json`
@@ -46,8 +46,14 @@ and are bundled into the build, so the game never loads code from a CDN.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
 `mise run e2e` builds the game and runs the browser UI tests on that build with
-Playwright (run `npx playwright install chromium` once first). GitHub Actions
-runs both on every PR, and deploys `main` to GitHub Pages.
+Playwright (run `npx playwright install chromium` once first). `mise run
+typecheck` (or `npm run typecheck`) checks the TypeScript. GitHub Actions runs
+all three on every PR, and deploys `main` to GitHub Pages.
+
+The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
+`.ts` files directly (tests and tools) and Vite bundles them for the browser,
+both by stripping the types, so `tsc` only checks them. That is why the code
+sticks to syntax that can simply be erased (no `enum` or `namespace`).
 
 ### Controls (change them in `config/controls.json`)
 
@@ -91,7 +97,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   changed). Your controls and sound settings stay your own.
 - Saved and exported tweaks record the config format version. When an update
   renames or moves config fields, old tweaks are carried over automatically
-  (`src/migrations.js`); any that no longer have a place are dropped with a
+  (`src/migrations.ts`); any that no longer have a place are dropped with a
   message saying which. If you change the format in a mod or a fork, add a
   migration step there.
 - If a tweak stops the game from starting, the error screen offers to start without
@@ -108,17 +114,17 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   `render.nebulaPalettes` one sky uses) and `planetTypes`, each with a `look` (`terran`,
   `water`, `ice`, `magma`, `gas`), `weight`, `names`, `palettes`, `atmosphereColors`,
   `clouds`, `cloudColor`, `land`, `iceCaps`, `glow`, `rotationSpeed` and `asteroidColors`.
-  The code is in `src/theme.js`.
+  The code is in `src/theme.ts`.
   `render.explosion` tunes ship explosions: `maxPieces`, `extraShards`, `debrisSpeed`,
   `debrisSpin`, `debrisLife` ([min, max] ranges), `fireballPuffs`, `secondaryBlasts`,
-  `sparks`, `smoke` (defaults in `src/explosions.js`).
+  `sparks`, `smoke` (defaults in `src/explosions.ts`).
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
 
-Any field you leave out of a ship falls back to a default (see `src/config.js`).
+Any field you leave out of a ship falls back to a default (see `src/config.ts`).
 
 ### Ship fields
 
@@ -146,11 +152,11 @@ ship, `combat.repeatsPerSecond` in `config/game.json` (8), so energy capacity an
 are what limit how long a ship can keep firing. An ability that lasts a while (shield,
 buff, cloak, a grapple's hold) can't be renewed while it is still on: pressing or
 holding does nothing until it runs out, and a held key fires it again the moment it
-does, if there is energy. Defaults for every field are in `src/config.js`.
+does, if there is energy. Defaults for every field are in `src/config.ts`.
 
 | Type | What it does | Fields |
 |---|---|---|
-| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `spacing` (gap between side-by-side shots), `sides` (fire the volley in each of these directions, degrees off the nose: `[90, -90]` = broadsides), `jitter` (random aim error, degrees), `recoil` (1 = the shots' momentum shoves the ship back), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `tether` {`duration`, `reelSpeed`, `minLength`} (grapples the ship it hits and reels it in), `well` {`strength`, `radius`, `duration`, `softening`} (opens a gravity well where it stops; `strength` is like the planet's mass), `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`, `claw`, `spit` bio-plasma, `plasma`, `singularity`; models in `src/props.js`) |
+| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `spacing` (gap between side-by-side shots), `sides` (fire the volley in each of these directions, degrees off the nose: `[90, -90]` = broadsides), `jitter` (random aim error, degrees), `recoil` (1 = the shots' momentum shoves the ship back), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `tether` {`duration`, `reelSpeed`, `minLength`} (grapples the ship it hits and reels it in), `well` {`strength`, `radius`, `duration`, `softening`} (opens a gravity well where it stops; `strength` is like the planet's mass), `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`, `claw`, `spit` bio-plasma, `plasma`, `singularity`; models in `src/props.ts`) |
 | `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen`, `energyDrain` (energy taken from the ship it hits), `scalesWithEnergy` (spends the whole battery; damage times energy spent / `energyCost`) |
 | `channel` | Held: drains energy while the key is down. Locks on to the enemy in `range` and pulls it in (tractor beam) and/or bleeds off its speed (`drag`, stasis web); with `damagePerSecond` it is instead a beam burning whatever is in front of the ship | `drainPerSecond`, `range`, `pullForce`, `drag` (per second), `damagePerSecond`, `width` |
 | `summon` | Launches drones | `drone` (`fighter` circles and shoots, `leech` latches on, `swarmer` flies into the enemy and bursts for `damage`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `droneRadius`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime`, `crewFromShip` (each drone takes `droneCrew` crew from the ship; when its `droneLifetime` ends it flies home and docks, returning whatever crew survived) |
@@ -163,8 +169,8 @@ does, if there is energy. Defaults for every field are in `src/config.js`.
 | `teleport` | Jump after a delay | `spoolTime`, `destination`: `random` (at least `minDistanceFromEnemy` away) or `behindEnemy` (`behindDistance` behind it, on its course and heading) |
 | `rewind` | Jump back to where the ship was `seconds` ago: place, speed and heading (crew and energy stay as they are) | `seconds`, `invulnerableTime` |
 
-New ability types go in `useAbility()` in `src/sim.js`, defaults in `src/config.js`,
-and AI use in `want()` in `src/ai.js`.
+New ability types go in `useAbility()` in `src/sim.ts`, their fields in
+`src/types.ts`, defaults in `src/config.ts`, and AI use in `want()` in `src/ai.ts`.
 
 ### The roster
 
@@ -172,7 +178,7 @@ The 24 ships come from the roster design (`config/roster-source.json`). To re-im
 after the roster changes:
 
 ```sh
-node tools/import-roster.mjs config/roster-source.json
+node tools/import-roster.ts config/roster-source.json
 ```
 
 Visual choices (hull model, colors) live in the importer's `STYLE` table; each
@@ -292,27 +298,28 @@ connections; the PeerJS defaults include a TURN relay that usually gets around t
 
 ## Balancing
 
-`npm run simulate` (or `node tools/simulate.mjs 100 lancer bastion`) runs headless
+`npm run simulate` (or `node tools/simulate.ts 100 lancer bastion`) runs headless
 AI-vs-AI matches with the real simulation and prints win rates per pairing.
 
-`node tools/record-reel.mjs reel.mp4` records real AI-vs-AI matches from the game
+`node tools/record-reel.ts reel.mp4` records real AI-vs-AI matches from the game
 page into a video (needs Playwright and ffmpeg).
 
 ## Code layout
 
 | File | Role |
 |---|---|
-| `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
-| `src/theme.js` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
-| `src/ai.js` | Computer pilot; produces the same input as a keyboard |
-| `src/render.js`, `src/models.js` + `src/hulls2.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes (the second wave of hulls lives in `hulls2.js`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
-| `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
-| `src/teams.js` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
-| `src/audio.js` | Synthesized sound effects from `config/sound.json` |
-| `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
-| `vite.config.mjs`, `tools/serve.mjs` | Build (`dist/`) and dev server |
-| `tools/simulate.mjs` | Balance simulator |
-| `tools/import-roster.mjs` | Roster to ship config converter |
-| `tools/record-reel.mjs` | Demo reel recorder |
+| `src/sim.ts` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
+| `src/theme.ts` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
+| `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
+| `src/render.ts`, `src/models.ts` + `src/hulls2.ts`, `src/hulls3.ts`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects), procedural ship meshes (more hulls in `hulls2.ts` and `hulls3.ts`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
+| `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
+| `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
+| `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
+| `src/net.ts`, `src/netstate.ts` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
+| `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
+| `tools/simulate.ts` | Balance simulator |
+| `tools/import-roster.ts` | Roster to ship config converter |
+| `tools/record-reel.ts` | Demo reel recorder |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
 | `test/` | `npm test` |

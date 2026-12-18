@@ -1,0 +1,206 @@
+// Online play with config tweaks: the host's tweaks reach the guest for that session only.
+// The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
+import { test, expect, openGame } from './fixtures.ts';
+import { readFile } from 'node:fs/promises';
+import type { Browser, Page } from '@playwright/test';
+import type { NetLink, NetMessage } from '../src/net.ts';
+import type { TweakFiles } from '../src/types.ts';
+
+/** The stand-in for a NetLink: messages go through the test (window.__relay) to the other page's deliver(). */
+interface FakeLink {
+  send(m: NetMessage): void;
+  close(): void;
+  onClose: (() => void) | null;
+  deliver(m: NetMessage): void;
+  onMessage: ((m: NetMessage) => void) | null;
+}
+
+declare global {
+  interface Window {
+    __link: FakeLink;
+    __relay(json: string): Promise<void>;
+  }
+}
+
+interface Player { page: Page; context: Awaited<ReturnType<Browser['newContext']>>; errors: string[] }
+
+test.use({ viewport: { width: 480, height: 320 } }); // small canvases: these tests render every step
+test.setTimeout(180_000); // two browsers stepping in turn: slow on CPU-only machines
+
+const TALON = 'config/ships/talon_interceptor.json';
+// The guest switching to the host's config rebuilds its renderer and demo match (planet textures,
+// ship models): about a second here, but several times that on CI's software GL with two workers.
+const CONFIG_SWITCH = { timeout: 60_000 };
+
+async function player(browser: Browser, tweaks?: TweakFiles): Promise<Player> {
+  const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await openGame(page, { tweaks });
+  await page.evaluate(() => window.kirbyMelee.setRendering(false)); // state checks only: drawing would make this very slow
+  return { page, context, errors };
+}
+
+/** Join two pages as host (0) and guest (1). */
+async function connect(host: Player, guest: Player) {
+  const pages = [host.page, guest.page];
+  for (const [i, page] of pages.entries()) {
+    await page.exposeFunction('__relay', (msg: string) => pages[1 - i].evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
+    await page.evaluate(() => {
+      const queue: NetMessage[] = [];
+      let handler: ((m: NetMessage) => void) | null = null;
+      window.__link = {
+        send: (m) => window.__relay(JSON.stringify(m)),
+        close() {},
+        onClose: null,
+        deliver: (m) => (handler ? handler(m) : queue.push(m)),
+        get onMessage() { return handler; },
+        set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
+      };
+    });
+  }
+  for (const [i, page] of pages.entries()) await page.evaluate((me) => window.kirbyMelee.onlineConnected(window.__link as unknown as NetLink, me, 'TEST'), i);
+}
+
+/** Step both games in turn, as the real-time loop would. */
+async function run(a: Player, b: Player, ticks: number) {
+  for (let i = 0; i < ticks; i++) {
+    await a.page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+    await b.page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  }
+}
+
+const state = (p: Player) => p.page.evaluate(() => {
+  const g = window.kirbyMelee;
+  return { mode: g.mode, state: g.state, tick: g.online?.lock?.tick, resyncs: g.online?.lock?.resyncs ?? 0, ships: g.world?.ships.map((s) => s.cfg.id) };
+});
+
+test('the guest plays with the host\'s tweaks, in a duel and in a team battle, then gets its own back', async ({ browser }) => {
+  const talon = JSON.parse(await readFile(new URL(`../${TALON}`, import.meta.url), 'utf8'));
+  const index = JSON.parse(await readFile(new URL('../config/ships/index.json', import.meta.url), 'utf8'));
+  const host = await player(browser, {
+    'config/game.json': { arena: { width: 3000 } },
+    'config/teams.json': { maxBudget: 60, defaultBudget: 40 },
+    'config/ships/index.json': { ships: [...index.ships, 'host_ship'] },
+    'config/ships/host_ship.json': { ...talon, id: 'host_ship', name: 'Host Ship' },
+  });
+  const guest = await player(browser, { [TALON]: { crew: 1 } });
+  await connect(host, guest);
+
+  const g = guest.page;
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
+  expect(await g.evaluate(() => !!window.kirbyMelee.shipById('host_ship'))).toBe(true);
+  expect(await g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew)).toBe(12);
+  expect(await g.evaluate(() => window.kirbyMelee.config.teams.maxBudget)).toBe(60);
+  await expect(g.locator('#tweaks-note')).toHaveText(/host's config tweaks/);
+  // The guest's own saved tweaks are untouched.
+  expect(await g.evaluate(() => JSON.parse(localStorage.getItem('kirby-melee.tweaks')!).files)).toEqual({ [TALON]: { crew: 1 } });
+
+  // A duel with the host's new ship stays in sync.
+  await host.page.evaluate(() => { const k = window.kirbyMelee; k.picks[0].ship = 'host_ship'; k.sendPick(); k.setOnlineReady(); });
+  await g.evaluate(() => window.kirbyMelee.setOnlineReady());
+  await run(host, guest, 30);
+  const [hd, gd] = [await state(host), await state(guest)];
+  expect(hd).toMatchObject({ state: 'playing', ships: ['host_ship', expect.any(String)] });
+  expect(gd.ships).toEqual(hd.ships);
+  expect(gd.tick).toBeGreaterThan(0);
+  expect(gd.resyncs).toBe(0);
+
+  // Back to the menu, then a team battle drawn under the host's team rules.
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.showMenu());
+  await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+  await host.page.evaluate(() => { const k = window.kirbyMelee; k.picks[0].team = ['host_ship', 'talon_interceptor']; k.sendPick(); k.setOnlineReady(); });
+  await g.evaluate(() => window.kirbyMelee.setOnlineReady());
+  await run(host, guest, 30);
+  const [ht, gt] = [await state(host), await state(guest)];
+  expect(ht).toMatchObject({ mode: 'team', state: 'playing' });
+  expect(ht.ships?.[0]).toBe('host_ship');
+  expect(gt.ships).toEqual(ht.ships);
+  expect(gt.resyncs).toBe(0);
+
+  // Leaving puts the guest's own config back.
+  await g.evaluate(() => window.kirbyMelee.leaveOnline());
+  expect(await g.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(3840);
+  expect(await g.evaluate(() => window.kirbyMelee.shipById('host_ship'))).toBeUndefined();
+  expect(await g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew)).toBe(1);
+
+  expect(host.errors).toEqual([]);
+  expect(guest.errors).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('players on different game versions are turned away', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await guest.page.evaluate(() => window.kirbyMelee.onNetMessage({ type: 'hello', v: 1, config: 'x' }));
+  await expect(guest.page.locator('#toast')).toHaveText(/different versions of the game/);
+  expect(await guest.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  await host.context.close();
+  await guest.context.close();
+});
+
+const XSS = '<img src=x onerror="window.__pwned=1">';
+
+test('a host cannot run script on the guest through its tweaks', async ({ browser }) => {
+  // HTML in free text is allowed, but shown as text.
+  const host = await player(browser, { [TALON]: { name: XSS, role: XSS } });
+  const guest = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
+  await connect(host, guest);
+  const g = guest.page;
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
+  await g.evaluate(() => window.kirbyMelee.setMode('team'));
+  await g.evaluate(() => window.kirbyMelee.setMode('duel'));
+  await expect(g.locator('#players .ship-card img')).toHaveCount(0);
+  await expect(g.locator('#players .ship-card .name').filter({ hasText: XSS }).first()).toBeVisible();
+
+  // HTML where the game expects a number or a color is refused outright: the guest leaves.
+  await g.evaluate((xss) => window.kirbyMelee.onNetMessage({ type: 'tweaks', files: { 'config/ships/talon_interceptor.json': { score: xss } }, config: 'x' }), XSS);
+  await expect(g.locator('#toast')).toHaveText(/could not be used/);
+  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  // ...and so is a file outside config/.
+  await connect(host, guest).catch(() => {});
+  await g.evaluate(() => window.kirbyMelee.onNetMessage({ type: 'tweaks', files: { 'index.html': {} }, config: 'x' }));
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+
+  expect(await g.evaluate(() => window.__pwned)).toBeUndefined();
+  // The host's tweaks were never saved on the guest.
+  expect(await g.evaluate(() => JSON.parse(localStorage.getItem('kirby-melee.tweaks')!).files)).toEqual({ 'config/game.json': { arena: { width: 3000 } } });
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('the host refuses a guest team over its budget, and unreadies when the guest changes team', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  const h = host.page;
+  await h.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+  const theirs = await h.evaluate(() => { const p = window.kirbyMelee.picks[1]; return { ship: p.ship, budget: p.budget, team: p.team }; });
+  const pick = (m: object) => h.evaluate((msg) => window.kirbyMelee.onNetMessage({ type: 'pick', ...msg }), m);
+  const hostState = () => h.evaluate(() => {
+    const k = window.kirbyMelee;
+    return { state: k.state, ready: k.picks.map((p) => !!p.ready), team: k.picks[1].team };
+  });
+
+  // A modified guest claims the whole roster on its budget and says it's ready: refused.
+  await h.evaluate(() => window.kirbyMelee.setOnlineReady());
+  const roster = await h.evaluate(() => window.kirbyMelee.config.ships.map((s) => s.id));
+  await pick({ ...theirs, team: roster, ready: true });
+  expect(await hostState()).toEqual({ state: 'menu', ready: [true, false], team: theirs.team });
+
+  // An honest new team after the host readied: the host has to look at it and ready again.
+  const cheapest = await h.evaluate(() => window.kirbyMelee.config.ships.reduce((a, b) => (b.score < a.score ? b : a)).id);
+  await pick({ ...theirs, team: [cheapest], ready: true });
+  expect(await hostState()).toEqual({ state: 'menu', ready: [false, true], team: [cheapest] });
+  await h.evaluate(() => window.kirbyMelee.setOnlineReady());
+  expect(await h.evaluate(() => [window.kirbyMelee.state, window.kirbyMelee.teamMatch?.teams[1].map((s) => s.id)])).toEqual(['playing', [cheapest]]);
+
+  expect(host.errors).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});

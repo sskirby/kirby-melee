@@ -23,8 +23,8 @@
     import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-    import { buildShipModel } from '../src/models.js';
-    import { buildAsteroid, buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.js';
+    import { buildShipModel } from '../src/models.ts';
+    import { buildAsteroid, buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.ts';
 
     const params = new URLSearchParams(location.search);
     const top = params.get('view') === 'top';

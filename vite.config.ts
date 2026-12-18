@@ -1,0 +1,43 @@
+// Vite builds the game into dist/ (what GitHub Pages serves) and runs the dev
+// server behind `mise run serve`.
+//
+// The JSON in config/ is not bundled: the game fetches it at run time, so a
+// modder can edit the files of a built copy (or the player's saved tweaks can
+// patch them) without rebuilding. The build copies the folder as-is.
+import { cpSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+
+const root = path.dirname(fileURLToPath(import.meta.url));
+
+/** Copy config/ next to the built page, unchanged. */
+function copyConfig(): Plugin {
+  let outDir = '';
+  return {
+    name: 'kirby-melee:copy-config',
+    apply: 'build',
+    configResolved(config) { outDir = path.resolve(config.root, config.build.outDir); },
+    writeBundle() { cpSync(path.join(root, 'config'), path.join(outDir, 'config'), { recursive: true }); },
+  };
+}
+
+export default defineConfig({
+  // Relative URLs, so the same build works at a site root and at
+  // https://sskirby.github.io/kirby-melee/.
+  base: './',
+  // A missing file is a 404, as on GitHub Pages, not index.html: the game
+  // tells a missing config file apart from a bad one.
+  appType: 'mpa',
+  publicDir: false, // nothing to copy besides config/, handled above
+  build: {
+    outDir: 'dist',
+    sourcemap: true,
+    chunkSizeWarningLimit: 1500, // three.js alone is ~700 kB minified
+  },
+  server: {
+    // The editor's save-and-reload rereads config/ through fetch; never serve it from cache.
+    headers: { 'Cache-Control': 'no-store' },
+  },
+  plugins: [copyConfig()],
+});
