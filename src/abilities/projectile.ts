@@ -1,0 +1,140 @@
+// Fire-and-forget shots: bolts, missiles, mines, bombs, crystals, discs...
+// Most of what makes one shot unlike another is an optional setting below.
+
+import { defineAbility, STATUS_FIELD, type CardRow } from './kind.ts';
+import type { AbilityBase, StatusConfig } from '../types.ts';
+
+export interface BurstConfig { count: number; damage: number; speed: number; lifetime: number }
+export interface TetherConfig { duration: number; reelSpeed: number; minLength: number }
+
+export interface ProjectileAbility extends AbilityBase {
+  type: 'projectile';
+  speed: number;
+  inheritVelocity: boolean;
+  damage: number;
+  lifetime: number;
+  radius: number;
+  mass: number;
+  gravity: boolean;
+  look: string;
+  count?: number;
+  spread?: number;
+  spacing?: number;
+  sides?: number[];
+  jitter?: number;
+  recoil?: number;
+  muzzles?: { x: number; y: number }[];
+  alternateMuzzles?: boolean;
+  spawnOffset?: number;
+  range?: number;
+  homing?: { turnRate: number; acceleration: number; maxSpeed: number };
+  shootable?: boolean;
+  destroysProjectiles?: boolean;
+  triggerRadius?: number;
+  maxActive?: number;
+  burstOnRelease?: boolean;
+  burst?: BurstConfig;
+  tether?: TetherConfig;
+  well?: { strength: number; radius: number; duration: number; softening?: number };
+  explode?: { radius: number; damage: number; push?: number; hurtsOwner?: boolean; chain?: { radiusPerSize: number } };
+  fuse?: boolean;
+  spawnAt?: 'enemy';
+  zone?: { radius: number; damagePerSecond: number; duration: number };
+  corrode?: { damage: number; ticks: number; interval: number };
+  status?: StatusConfig;
+  pierces?: boolean;
+  orbit?: { radius: number; degPerSecond: number; strikeRange: number; strikeTime?: number };
+  returns?: { after: number; refund: number; turnRate: number };
+  bounces?: number;
+  holdCharge?: { maxTime: number; drainPerSecond: number; maxMultiplier: number };
+}
+
+/** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
+function sidesWords(sides: number[]): string {
+  const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
+  const words = sides.map((a) => named[a] ?? `${a}°`);
+  return sides.length === 2 && words.includes('left') && words.includes('right') ? 'broadsides' : words.join(', ');
+}
+
+export const projectile = defineAbility<ProjectileAbility>({
+  type: 'projectile',
+  doc: 'Fires shots that fly on their own. Shots are energy bolts unless they have mass and gravity.',
+  defaults: { energyCost: 1, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
+  fields: {
+    damage: { doc: 'Crew each shot kills on a hit.', label: 'Damage' },
+    count: { doc: 'Shots per use, fanned out over `spread` or side by side `spacing` apart.', label: 'Shots' },
+    speed: { doc: 'Launch speed, added to the ship\'s own velocity when inheritVelocity is on.', label: 'Speed' },
+    lifetime: { doc: 'Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone).', label: 'Lifetime', unit: 's' },
+    homing: {
+      doc: 'Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }.',
+      card: (h) => [['Homing', `turns ${h.turnRate}°/s`]],
+    },
+    gravity: { doc: 'The planet\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },
+    pierces: { doc: 'Passes through everything it hits, hitting each thing once.', label: 'Pierces' },
+    bounces: { doc: 'Ricochets off the planet and asteroids this many times.', label: 'Bounces' },
+    sides: { doc: 'Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards.', card: (s) => [['Fires', sidesWords(s)]] },
+    burst: {
+      doc: 'Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }.',
+      card: (b) => [['Bursts into', `${b.count} × ${b.damage} dmg`]],
+    },
+    well: {
+      doc: 'Opens a gravity well where it stops: { strength, radius, duration (s), softening }.',
+      card: (w) => [['Gravity well', `${w.radius} wide for ${w.duration}s`]],
+    },
+    tether: {
+      doc: 'Grapples the ship it hits and reels it in: { duration (s), reelSpeed, minLength }.',
+      card: (t) => [['Grapples for', t.duration, 's']],
+    },
+    status: STATUS_FIELD,
+    corrode: {
+      doc: 'Keeps eating the hull after a hit: { damage, ticks, interval (s) }.',
+      card: (c) => [['Corrodes', `${c.ticks} × ${c.damage}`]],
+    },
+    explode: {
+      doc: 'Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every asteroid in the blast blows up too.',
+      card: (e) => {
+        const rows: CardRow[] = [['Blast', `${e.damage} dmg, ${e.radius} wide${e.hurtsOwner ? ', hurts you too' : ''}`]];
+        if (e.chain) rows.push(['Rocks in it', 'blow up too']);
+        return rows;
+      },
+    },
+    spawnAt: {
+      doc: '"enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it.',
+      card: (_, ab) => [['Beamed in within', ab.range]],
+    },
+    zone: {
+      doc: 'Leaves a damaging field where it stops: { radius, damagePerSecond, duration (s) }.',
+      card: (z) => [['Leaves a storm', `${z.damagePerSecond}/s for ${z.duration}s`]],
+    },
+    orbit: {
+      doc: 'Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }.',
+      card: (o) => [['Circles until', `enemy within ${o.strikeRange}`]],
+    },
+    returns: {
+      doc: 'Flies back after `after` seconds (or a hit) and refunds energy when caught: { after, refund, turnRate }.',
+      card: (r) => [['Comes back', `refunds ${r.refund}`]],
+    },
+    holdCharge: {
+      doc: 'Charges while the key is held and fires on release, damage and size scaled by charge: { maxTime (s), drainPerSecond, maxMultiplier }.',
+      card: (h) => [['Hold to charge', `up to ×${h.maxMultiplier} in ${h.maxTime}s`]],
+    },
+    inheritVelocity: { doc: 'Shots start with the ship\'s velocity added to their own.' },
+    radius: { doc: 'Size of each shot, for hits and drawing.' },
+    mass: { doc: 'Mass of each shot: how hard it shoves what it hits, and the recoil it gives.' },
+    look: { doc: 'How the shot is drawn: bolt, slug, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame.' },
+    spread: { doc: 'Degrees the shots of one volley fan out over (360 fires a ring).' },
+    spacing: { doc: 'With count > 1 and no spread, how far apart the side-by-side shots fly.' },
+    jitter: { doc: 'Random aim error, in degrees either way.' },
+    recoil: { doc: '1 = the shots\' momentum pushes the ship back (needs mass).' },
+    muzzles: { doc: 'Where shots leave the ship, as [{ x, y }] in ship units (x forward, y left). Default: the nose.' },
+    alternateMuzzles: { doc: 'Fire from one muzzle at a time, in turn.' },
+    spawnOffset: { doc: 'With spawnAt "enemy": how far outside the enemy\'s hull the shot appears.' },
+    range: { doc: 'With spawnAt "enemy": how close the enemy must be.' },
+    shootable: { doc: 'Enemy shots can shoot it down.' },
+    destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
+    triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
+    maxActive: { doc: 'Most of these shots the ship can have out at once; more uses do nothing.' },
+    burstOnRelease: { doc: 'With burst: one shot per press, held until the key is let go, then it bursts.' },
+    fuse: { doc: 'With explode: goes off only at the end of its life, not on contact.' },
+  },
+});

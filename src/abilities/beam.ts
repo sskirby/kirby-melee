@@ -1,0 +1,46 @@
+// Instant hit-scan beams: lasers, lances, sweeping blades, chain lightning.
+
+import { defineAbility, STATUS_FIELD } from './kind.ts';
+import type { AbilityBase, StatusConfig } from '../types.ts';
+
+export interface BeamAbility extends AbilityBase {
+  type: 'beam';
+  range: number;
+  damage: number;
+  duration: number;
+  width: number;
+  chargeTime: number;
+  sweepArc: number;
+  sweepTime: number;
+  pierces: boolean;
+  crewStolen: number;
+  energyDrain: number;
+  scalesWithEnergy: boolean;
+  status?: StatusConfig;
+  chain?: { jumps: number; range: number };
+  autoAim?: boolean;
+  look?: string;
+}
+
+export const beam = defineAbility<BeamAbility>({
+  type: 'beam',
+  doc: 'An instant beam along the ship\'s nose that hits the first thing in its way (or everything, if it pierces).',
+  defaults: { energyCost: 2, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
+  fields: {
+    damage: { doc: 'Crew it kills on a hit.', label: 'Damage' },
+    range: { doc: 'How far it reaches.', label: 'Range' },
+    chargeTime: { doc: 'Seconds it charges after the key press before it fires.', label: 'Charge', unit: 's' },
+    sweepArc: { doc: 'Degrees the beam sweeps across over sweepTime, hitting each target once. 0 = a straight shot.', label: 'Sweep', unit: '°' },
+    pierces: { doc: 'Goes through everything in its path instead of stopping at the first hit.', label: 'Pierces' },
+    crewStolen: { doc: 'Crew the ship gains for each hit on an enemy ship (up to its maximum).', label: 'Crew stolen' },
+    energyDrain: { doc: 'Energy the target ship loses on a hit.', label: 'Drains energy' },
+    autoAim: { doc: 'Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces.', label: 'Aims itself' },
+    status: STATUS_FIELD,
+    chain: { doc: 'Arcs on from what it hits to more targets: { jumps, range }.', card: (c) => [['Arcs on', `${c.jumps} times`]] },
+    duration: { doc: 'Seconds the beam stays on screen (it hits only once).' },
+    width: { doc: 'How thick the beam is drawn.' },
+    sweepTime: { doc: 'With sweepArc: seconds the sweep takes.' },
+    scalesWithEnergy: { doc: 'Pours the whole battery in: damage × (energy spent / energyCost).' },
+    look: { doc: 'How it is drawn: laser (default), phaser, pulsar, ion, frost, helix, gauss, tracer, lightning, tendril or slice.' },
+  },
+});

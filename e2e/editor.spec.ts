@@ -217,3 +217,26 @@ test('a saved tweak with script in a number field does not start the game', asyn
   await expect(page.locator('#fatal pre')).toHaveText(/crew: must be a number/);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
+
+test('the editor explains the field under the cursor', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const box = page.locator('#tweaks textarea');
+  const help = page.locator('#tweaks .help');
+  const putCursorOn = async (needle: string) => {
+    const text = await editorText(page);
+    const i = text.indexOf(needle);
+    expect(i).toBeGreaterThan(-1);
+    await box.evaluate((el: HTMLTextAreaElement, at) => { el.focus(); el.setSelectionRange(at, at); el.dispatchEvent(new Event('click')); }, i + 1);
+  };
+  await putCursorOn('"turnRate"');
+  await expect(help.locator('.field')).toHaveText('turnRate');
+  await expect(help.locator('.doc')).toContainText('degrees per second');
+  await putCursorOn('"energyCost"');
+  await expect(help.locator('.field')).toHaveText('primary.energyCost');
+  await expect(help.locator('.doc')).toContainText('Energy each use takes');
+  // Other files explain themselves with their _doc.
+  await selectFile(page, 'config/teams.json');
+  await putCursorOn('"defaultBudget"');
+  await expect(help.locator('.doc')).toContainText('Team battles');
+});

@@ -1,0 +1,51 @@
+// Drones: fighters, leeches, swarmers, boarders and decoys.
+
+import { defineAbility } from './kind.ts';
+import type { AbilityBase } from '../types.ts';
+
+export type DroneType = 'fighter' | 'leech' | 'swarmer' | 'boarder' | 'decoy';
+
+export interface SummonAbility extends AbilityBase {
+  type: 'summon';
+  drone: DroneType;
+  count: number;
+  maxActive: number;
+  droneCrew: number;
+  droneLifetime: number;
+  droneRadius: number;
+  speed: number;
+  turnRate: number;
+  damage: number;
+  fireCooldown: number;
+  drainPerSecond: number;
+  drainTime: number;
+  crewPerSecond: number;
+  boardTime: number;
+  crewFromShip: boolean;
+}
+
+export const summon = defineAbility<SummonAbility>({
+  type: 'summon',
+  doc: 'Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship and lures enemy seekers. Drones can be shot down, die on the planet and bounce off asteroids.',
+  defaults: { energyCost: 10, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, crewPerSecond: 1, boardTime: 4, crewFromShip: false, color: '#ffd27a' },
+  fields: {
+    drone: { doc: 'Which drone: fighter, leech, swarmer, boarder or decoy.', label: 'Drone' },
+    count: { doc: 'Drones per launch.', label: 'Per launch' },
+    maxActive: { doc: 'Most drones out at once; more launches do nothing.', label: 'Max out' },
+    droneCrew: { doc: 'Crew on each drone: the hits it takes to destroy.', label: 'Drone crew' },
+    damage: { doc: 'A fighter\'s shot damage, or a swarmer\'s ramming damage.', label: 'Damage' },
+    droneLifetime: { doc: 'Seconds a drone lasts.', label: 'Lifetime', unit: 's' },
+    crewFromShip: { doc: 'The drones\' crew comes off the ship, and comes back if a drone docks again. The ship won\'t launch its last hands.', label: 'Crewed from ship' },
+    crewPerSecond: {
+      doc: 'Boarders: crew killed per second while latched on.',
+      card: (n, ab) => (ab.drone === 'boarder' ? [['Boarders kill', n, '/s']] : []),
+    },
+    droneRadius: { doc: 'Size of each drone.' },
+    speed: { doc: 'Drone flying speed (a decoy\'s launch speed).' },
+    turnRate: { doc: 'Drone turn rate, in degrees per second.' },
+    fireCooldown: { doc: 'Fighters: seconds between shots.' },
+    drainPerSecond: { doc: 'Leeches: energy drained per second while latched on.' },
+    drainTime: { doc: 'Leeches: seconds they stay latched on.' },
+    boardTime: { doc: 'Boarders: seconds they stay latched on.' },
+  },
+});

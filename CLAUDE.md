@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `typecheck`, `simulate`, `e2e`, `record-replays` (the ones that need packages run `npm ci`
+`preview`, `test`, `typecheck`, `simulate`, `e2e`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -23,7 +23,10 @@ typecheck` (`tsc`, which emits nothing) and by CI. Node runs the `.ts` files
 directly and Vite bundles them, both by stripping types, so use only erasable
 syntax: no `enum`, `namespace` or constructor parameter properties, and import
 with the `.ts`/`.tsx` extension. Config file shapes are in `src/types.ts` (add
-a field there when you add one to `config/`); the simulation's ships, shots,
+a field there when you add one to `config/`), except abilities: each ability type's
+shape, defaults, field descriptions and stat-card wording live together in
+`src/abilities/<type>.ts` (every field needs a description; run `mise run docs`
+after changing one, and describe new ship fields in `src/ship-fields.ts`); the simulation's ships, shots,
 drones and events are in `src/entities.ts`. In tests, `ability(cfg, slot,
 type)` from `test/helpers.ts` gets an ability as its exact type.
 
