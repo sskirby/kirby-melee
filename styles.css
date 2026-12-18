@@ -24,6 +24,7 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 .overlay.small { background: rgba(2, 4, 12, 0.45); }
 .overlay h1 { margin: 0; font-size: 42px; letter-spacing: 2px; }
 .overlay .sub { margin: 0; opacity: 0.8; }
+.overlay .roast { margin: 0; font-style: italic; color: #ffd27a; max-width: 560px; text-align: center; }
 .logo { font-weight: 900; letter-spacing: 6px !important; text-shadow: 0 0 18px #3d7bff; }
 .logo span { color: #ff7a59; text-shadow: 0 0 18px #ff5533; }
 .hint { opacity: 0.6; margin: 0; }

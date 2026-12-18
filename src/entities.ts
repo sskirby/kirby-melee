@@ -79,6 +79,8 @@ export interface Ship extends Body {
   prev: Readonly<Partial<Input>>;
   heldShot: Record<Slot, boolean>;
   planetHitCooldown: number;
+  /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */
+  crashedInto: { what: 'planet' | 'asteroid'; speed: number } | null;
   thrusting: boolean;
   muzzleIndex: number;
 }

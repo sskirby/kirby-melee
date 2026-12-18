@@ -152,7 +152,7 @@ export class World {
       trail: null, trailTimer: 0, trailMax: 0,
       prev: EMPTY_INPUT,
       heldShot: { primary: false, secondary: false },
-      planetHitCooldown: 0, thrusting: false, alive: true, muzzleIndex: 0,
+      planetHitCooldown: 0, crashedInto: null, thrusting: false, alive: true, muzzleIndex: 0,
     };
     const rewind = [cfg.primary, cfg.secondary].find((a): a is RewindAbility => a?.type === 'rewind');
     if (rewind) { ship.trail = []; ship.trailMax = Math.ceil(rewind.seconds / TRAIL_STEP) + 1; }
@@ -1473,7 +1473,8 @@ export class World {
     this.emit({ type: violent ? 'explosion' : 'fizzle', x: d.x, y: d.y, size: 20, color: d.color, debris: true, what: 'drone' });
   }
 
-  damageShip(s: Ship, amount: number, x = s.x, y = s.y): void {
+  /** `crash`: set when the damage is from flying into something, so a fatal crash can be roasted. */
+  damageShip(s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null): void {
     if (!s.alive || amount <= 0) return;
     if (s.shield > 0 || s.invuln > 0) { this.emit({ type: 'deflect', id: s.id, x, y }); return; }
     s.crew = Math.max(0, s.crew - Math.round(amount));
@@ -1481,6 +1482,7 @@ export class World {
     if (s.cloak > 0) this.decloak(s);
     if (s.crew <= 0) {
       s.alive = false;
+      s.crashedInto = crash;
       s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.spool = null;
       this.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
     }
@@ -1568,7 +1570,7 @@ export class World {
       const sp = this.bounce(s, this.planet, pl.restitution);
       if (sp > 30 && s.planetHitCooldown <= 0) {
         s.planetHitCooldown = 0.4;
-        this.damageShip(s, Math.max(pl.minDamage, Math.round(sp * pl.damagePerSpeed)));
+        this.damageShip(s, Math.max(pl.minDamage, Math.round(sp * pl.damagePerSpeed)), s.x, s.y, { what: 'planet', speed: sp });
         this.emit({ type: 'impact', x: s.x, y: s.y, color: '#ffffff' });
       }
     }
@@ -1608,7 +1610,7 @@ export class World {
         const dmg = this.collisionDamage(sp);
         const ram = s.buff?.ab.ramDamage;
         if (ram && sp >= this.game.collisions.minDamageSpeed) this.damageAsteroid(a, ram + dmg); // a ramming prow smashes rocks unharmed
-        else if (dmg) { this.damageShip(s, dmg); this.damageAsteroid(a, dmg); }
+        else if (dmg) { this.damageShip(s, dmg, s.x, s.y, { what: 'asteroid', speed: sp }); this.damageAsteroid(a, dmg); }
       }
     }
     for (let i = 0; i < live.length; i++) {
