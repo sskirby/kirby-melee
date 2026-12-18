@@ -265,6 +265,8 @@ export interface GameConfig {
     restitution: number;
     damagePerSpeed: number;
     minDamage: number;
+    /** Inside `radius` planet radii, thrust may reach `maxSpeedMultiplier` x a ship's top speed. */
+    slingshot?: { radius: number; maxSpeedMultiplier: number };
     colors: Color[];
     atmosphereColor: Color;
     clouds?: number;

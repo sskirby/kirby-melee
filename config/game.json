@@ -19,6 +19,11 @@
     "restitution": 0.6,
     "damagePerSpeed": 0.02,
     "minDamage": 1,
+    "slingshot": {
+      "_doc": "Near the planet, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. radius: the zone's size in planet radii (0 = off). maxSpeedMultiplier: how far past its top speed thrust may push a ship inside the zone.",
+      "radius": 3,
+      "maxSpeedMultiplier": 2.5
+    },
     "colors": [
       "#2b6fb3",
       "#3f8f5a",

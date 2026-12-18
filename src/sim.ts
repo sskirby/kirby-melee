@@ -225,6 +225,12 @@ export class World {
   dy(a: Point, b: Point): number { return wrapDelta(b.y - a.y, this.H); }
   dist(a: Point, b: Point): number { return Math.hypot(this.dx(a, b), this.dy(a, b)); }
 
+  /** Whether a point is close enough to the planet for thrust to pass top speed. */
+  inSlingshotZone(p: Point): boolean {
+    const z = this.game.planet.slingshot;
+    return !!z && z.radius > 0 && this.dist(p, this.planet) < this.planet.r * z.radius;
+  }
+
   gravityAt(x: number, y: number): [number, number] {
     const g = this.game.physics;
     const dx = wrapDelta(this.planet.x - x, this.W);
@@ -349,9 +355,12 @@ export class World {
       s.vx += Math.cos(s.angle) * thrust * dt;
       s.vy += Math.sin(s.angle) * thrust * dt;
       // Thrust alone can't push past maxSpeed, but it can still steer.
-      // Gravity (below) is free to sling you faster than that.
+      // Gravity (below) is free to sling you faster than that, and so is
+      // thrust inside the planet's slingshot zone, so even a slow ship can
+      // dive, burn and climb out of a heavy planet's pull.
       const after = Math.hypot(s.vx, s.vy);
-      const limit = Math.max(Math.min(before, c.maxSpeed * 2.5), maxSpeed);
+      let limit = Math.max(Math.min(before, c.maxSpeed * 2.5), maxSpeed);
+      if (this.inSlingshotZone(s)) limit = Math.max(limit, maxSpeed * this.game.planet.slingshot!.maxSpeedMultiplier);
       if (after > limit) { s.vx *= limit / after; s.vy *= limit / after; }
     }
     this.integrate(s, !buff?.ignoreGravity);
