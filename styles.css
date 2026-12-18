@@ -205,3 +205,4 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #2e3a57; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background-color: #43547d; }
+#pause button.sel { outline: 2px solid #9fc3ff; outline-offset: 2px; }

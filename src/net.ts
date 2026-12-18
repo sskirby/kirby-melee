@@ -24,16 +24,19 @@ import type { Input, NetConfig } from './types.ts';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type NetMessage = { type?: unknown; [field: string]: any };
 type Send = (msg: NetMessage) => void;
-type Snapshot = { n: number; s: WorldState };
+type Snapshot = { n: number; s: WorldState; p?: unknown };
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 5; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots
+export const PROTOCOL_VERSION = 6; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause
 
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
 
 const BITS: Record<keyof Input, number> = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
+/** Extra input bits, outside the ship's controls: a player asks for the match to pause or resume. */
+const PAUSE_BIT = 32, RESUME_BIT = 64;
+const ALL_BITS = 127;
 
 export function packInput(input: Input): number {
   let b = 0;
@@ -81,6 +84,18 @@ export class Lockstep {
   resyncs = 0;
   lastRemoteTick = 0;
   replaying = false;
+  /**
+   * Either player can pause the match. The request travels as an input bit,
+   * so both sides stop (and resume) on the same tick. While paused, ticks keep
+   * counting so inputs keep flowing, but the world doesn't move.
+   */
+  paused = false;
+  /** Who paused or resumed last: 0 host, 1 guest, -1 nobody yet. */
+  pausedBy = -1;
+  /** What this player asks for with their next input: pause, resume, or nothing. */
+  request: 'pause' | 'resume' | null = null;
+  /** Called (not during a resync replay) when the match pauses or resumes. */
+  onPause: () => void = () => {};
 
   constructor({ world, me, delayTicks, hashEvery, send }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send }) {
     this.world = world;
@@ -97,7 +112,9 @@ export class Lockstep {
   advance(local: Input): boolean {
     const t = this.tick + this.delayTicks;
     if (!this.inputs[this.me].has(t)) {
-      this.inputs[this.me].set(t, packInput(local));
+      const ask = this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
+      this.request = null;
+      this.inputs[this.me].set(t, packInput(local) | ask);
       this.outbox.push(this.inputs[this.me].get(t)!);
     }
     if (!this.inputs[this.them].has(this.tick)) return false;
@@ -107,7 +124,15 @@ export class Lockstep {
 
   stepOnce(): void {
     const t = this.tick;
-    this.world.step([unpackInput(this.inputs[0].get(t)!), unpackInput(this.inputs[1].get(t)!)]);
+    const ins = [this.inputs[0].get(t)!, this.inputs[1].get(t)!];
+    // A request only changes anything if the match isn't already that way, so both players asking at once is fine.
+    const flip = ins.findIndex((b) => (b & (this.paused ? RESUME_BIT : PAUSE_BIT)) !== 0);
+    if (flip >= 0) {
+      this.paused = !this.paused;
+      this.pausedBy = flip;
+      if (!this.replaying) this.onPause();
+    }
+    if (!this.paused) this.world.step([unpackInput(ins[0]), unpackInput(ins[1])]);
     this.tick++;
     // Keep a few seconds of history so a resync can replay from the host's snapshot.
     const old = this.tick - HISTORY_TICKS;
@@ -140,7 +165,7 @@ export class Lockstep {
         if (!Number.isInteger(msg.t) || !Array.isArray(msg.b)) return true;
         // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
         if (msg.t < this.tick - HISTORY_TICKS || msg.t + msg.b.length > this.tick + 2 * this.delayTicks + HISTORY_TICKS) return true;
-        msg.b.forEach((b: unknown, i: number) => this.inputs[this.them].set(msg.t + i, Number.isInteger(b) ? (b as number) & 31 : 0));
+        msg.b.forEach((b: unknown, i: number) => this.inputs[this.them].set(msg.t + i, Number.isInteger(b) ? (b as number) & ALL_BITS : 0));
         if (Number.isInteger(msg.at)) this.lastRemoteTick = msg.at;
         return true;
       case 'hash':
@@ -150,7 +175,7 @@ export class Lockstep {
         this.compareHashes(msg.t);
         return true;
       case 'resync':
-        if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world) }); }
+        if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused }); }
         return true;
       case 'snap':
         // Only the guest takes a snapshot, and only the one it asked for after a mismatch.
@@ -181,7 +206,7 @@ export class Lockstep {
   }
 
   /** Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently. */
-  applySnapshot({ n, s }: Snapshot): void {
+  applySnapshot({ n, s, p }: Snapshot): void {
     this.pendingSnapshot = null;
     this.awaitingSnapshot = false;
     this.myHashes.clear(); this.hostHashes.clear();
@@ -191,12 +216,15 @@ export class Lockstep {
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
     loadWorld(w, s);
+    const wasPaused = this.paused;
+    this.paused = p === true;
     this.tick = n;
     this.replaying = true;
     while (this.tick < now) this.stepOnce();
     this.replaying = false;
     w.events.length = events;
     w.onEvent = onEvent;
+    if (this.paused !== wasPaused) this.onPause();
   }
 }
 

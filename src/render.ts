@@ -10,9 +10,10 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildShipModel, type ShipModel } from './models.ts';
+import { buildShipModel, prepareSurfaces, type ShipModel } from './models.ts';
 import { Explosions } from './explosions.ts';
 import { AbilityFx } from './fx/auras.ts';
+import { wellView, stormView, Pulses, type FieldView } from './fx/fields.ts';
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
@@ -33,8 +34,8 @@ type ShipView = ShipModel & { ring?: GlowMesh; charge: GlowMesh; halo: GlowMesh 
 /** What the renderer keeps for one entity, by id. */
 interface MeshRecord { obj: THREE.Object3D; extra?: THREE.Object3D[]; anim?: THREE.Object3D[] }
 interface ShipRecord extends MeshRecord { model: ShipView; tractor: GlowMesh; tether: SolidMesh; bank?: number; lastAngle?: number }
-interface WellRecord extends MeshRecord { rings: GlowMesh[] }
-interface ZoneRecord extends MeshRecord { disc: GlowMesh; edge: GlowMesh }
+/** A gravity well or psionic storm (see fx/fields.ts). */
+interface FieldRecord extends MeshRecord { view: FieldView }
 interface AsteroidRecord extends MeshRecord { obj: SolidMesh; baseColor: THREE.Color; spin: THREE.Vector3; spinRate: number; lastHp?: number; flash?: number }
 interface DecoyRecord extends MeshRecord { decoy: ShipModel }
 
@@ -103,6 +104,7 @@ export class Renderer {
   explosions: Explosions;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
+  pulses: Pulses;
   /** Entity id -> its meshes. */
   meshes = new Map<number, MeshRecord>();
   /** Short-lived meshes (beams, flashes). */
@@ -172,11 +174,14 @@ export class Renderer {
     if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
+    // Ship and asteroid surface textures take a moment: start them in the workers now.
+    prepareSurfaces();
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
     // first drawn frame builds it (buildTheme), falling back to the config's
     // fixed theme if nothing set one.
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
+    this.pulses = new Pulses(this.root);
 
     this.geo = {
       bolt: new THREE.SphereGeometry(1, 8, 6),
@@ -530,14 +535,10 @@ export class Renderer {
           this.spawnParticles(e.x, e.y, 40, e.color, 160, 0.6);
           this.flash(e.x, e.y, 40, e.color, 0.25);
           break;
-        case 'pulse': {
-          const m = new THREE.Mesh(this.geo.ring, new THREE.MeshBasicMaterial({ color: e.color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-          m.position.set(e.x, e.y, 4);
-          this.root.add(m);
-          this.effects.push({ obj: m, t: 0, duration: 0.4, update: (k) => { m.scale.setScalar(e.radius * (0.2 + 0.8 * k)); m.material.opacity = 1 - k; } });
+        case 'pulse':
+          this.pulses.spawn(e.x, e.y, e.radius, e.color, e.look);
           this.spawnParticles(e.x, e.y, 40, e.color, e.radius * 2, 0.4);
           break;
-        }
         case 'heal':
           this.spawnParticles(e.x, e.y, 12, '#7dff8a', 60, 0.6);
           break;
@@ -562,7 +563,9 @@ export class Renderer {
           this.explosions.wave(e.x, e.y, e.radius * 0.5, e.color, 0.5);
           break;
         case 'collapse':
+          // The well snaps shut: a flash and a ring of light thrown back out.
           this.flash(e.x, e.y, 50, e.color, 0.35);
+          this.explosions.wave(e.x, e.y, 120, e.color, 0.35);
           this.spawnParticles(e.x, e.y, 40, e.color, 160, 0.5);
           break;
         case 'status':
@@ -611,12 +614,35 @@ export class Renderer {
           m.rotation.z = e.angle;
           m.scale.set(e.length, e.width, e.width);
           this.root.add(m);
-          this.effects.push({ obj: m, t: 0, duration: e.duration * 2, update: (k) => { m.material.opacity = 1 - k; m.scale.y = e.width * (1 - k * 0.7); } });
+          const follow = e.arc ? null : this.beamAnchor(e, world);
+          this.effects.push({ obj: m, t: 0, duration: e.duration * 2, update: (k) => {
+            m.material.opacity = 1 - k; m.scale.y = e.width * (1 - k * 0.7);
+            follow?.(m);
+          } });
           this.spawnParticles(e.x + Math.cos(e.angle) * e.length, e.y + Math.sin(e.angle) * e.length, 6, e.color, 80, 0.3);
           break;
         }
       }
     }
+  }
+
+  /**
+   * A beam's fading afterglow outlives the step that fired it, and the ship
+   * keeps moving (often sideways to the beam). This keeps the beam's root on
+   * the same spot of the hull: it moves and turns with the ship, while the
+   * beam keeps pointing where it was fired, so it still shows what it hit.
+   */
+  beamAnchor(e: { x: number; y: number; owner: number }, world: World): ((m: THREE.Object3D) => void) | null {
+    const s = world.ships.find((sh) => sh.id === e.owner);
+    if (!s) return null;
+    const ox = wrapDelta(e.x - s.x, this.W), oy = wrapDelta(e.y - s.y, this.H);
+    const a0 = s.angle;
+    return (m) => {
+      if (!s.alive) return;
+      const da = s.angle - a0, c = Math.cos(da), sn = Math.sin(da);
+      m.position.x = s.x + ox * c - oy * sn;
+      m.position.y = s.y + ox * sn + oy * c;
+    };
   }
 
   // ---------------------------------------------------------------- sync
@@ -631,7 +657,7 @@ export class Renderer {
     return this.matCache.get(key)!;
   }
 
-  makeMesh(e: Drawable): ShipRecord | WellRecord | ZoneRecord | AsteroidRecord | DecoyRecord | MeshRecord {
+  makeMesh(e: Drawable): ShipRecord | FieldRecord | AsteroidRecord | DecoyRecord | MeshRecord {
     if (e.kind === 'ship') {
       const model = buildShipModel(e.cfg) as ShipView;
       const r: Partial<GameConfig['render']> = this.game.render ?? {};
@@ -663,33 +689,11 @@ export class Renderer {
       this.root.add(tether);
       return { obj: model.root, model, tractor, tether, extra: [tractor, tether] } satisfies ShipRecord;
     }
-    if (e.kind === 'well') {
-      // A gravity well: a black core inside swirling rings of the charge's color.
-      const g = new THREE.Group();
-      const core = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.85, depthWrite: false }));
-      core.scale.setScalar(14);
-      g.add(core);
-      const rings = [0.12, 0.24, 0.4].map((k, i) => {
-        const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48, 1, 0, Math.PI * 1.3), new THREE.MeshBasicMaterial({ color: hot(e.color, 1.4 - i * 0.35), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-        m.scale.setScalar(e.radius * k);
-        m.rotation.z = i * 2;
-        g.add(m);
-        return m;
-      });
-      g.position.z = 1;
-      this.root.add(g);
-      return { obj: g, rings } satisfies WellRecord;
-    }
-    if (e.kind === 'zone') {
-      // A psionic storm: a churning disc of light with lightning flicking about inside.
-      const g = new THREE.Group();
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: hot(e.color, 0.6), transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false }));
-      const edge = new THREE.Mesh(this.geo.ring, new THREE.MeshBasicMaterial({ color: hot(e.color, 1.6), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      g.add(disc, edge);
-      g.scale.setScalar(e.radius);
-      g.position.z = 1;
-      this.root.add(g);
-      return { obj: g, disc, edge } satisfies ZoneRecord;
+    if (e.kind === 'well' || e.kind === 'zone') {
+      // A gravity well or a psionic storm: shader planes, see fx/fields.ts.
+      const view = e.kind === 'well' ? wellView(e.color, e.radius) : stormView(e.color, e.radius, e.id);
+      this.root.add(view.obj);
+      return { obj: view.obj, view } satisfies FieldRecord;
     }
     if (e.kind === 'wall') {
       const m = new THREE.Mesh(this.geo.beam, this.material(e.color, 'glow'));
@@ -848,27 +852,15 @@ export class Renderer {
         mat.emissiveIntensity = rec.flash > 0 ? rec.flash / 0.15 : 0;
         rec.obj.scale.setScalar(e.r * (0.85 + 0.15 * health));
       } else if (e.kind === 'well') {
-        const rec = found as WellRecord;
-        const k = Math.max(0, e.t / e.duration);
-        rec.rings.forEach((r, i) => { r.rotation.z += frameDt * (6 - i * 1.5); r.material.opacity = 0.5 * Math.min(1, k * 4); });
+        (found as FieldRecord).view.update(world.time, 1 - Math.max(0, e.t / e.duration));
         // Matter spiralling in from the edge of its pull.
         for (let n = 0; n < 2; n++) {
           const a = this.rng() * Math.PI * 2, d = e.radius * (0.35 + 0.4 * this.rng());
           const v = 90 + 60 * this.rng();
           this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 1, e.color, 5, d / v, -Math.cos(a) * v - Math.sin(a) * v * 0.6, -Math.sin(a) * v + Math.cos(a) * v * 0.6);
         }
-        rec.obj.scale.setScalar(0.6 + 0.4 * Math.min(1, (e.duration - e.t) * 4) * (k < 0.15 ? k / 0.15 : 1));
       } else if (e.kind === 'zone') {
-        const rec = found as ZoneRecord;
-        const k = Math.max(0, e.t / e.duration);
-        rec.edge.rotation.z += frameDt * 1.5;
-        rec.disc.material.opacity = 0.12 + 0.08 * Math.sin(world.time * 23 + e.id) * Math.sin(world.time * 7);
-        rec.obj.scale.setScalar(e.radius * Math.min(1, (e.duration - e.t) * 6) * (k < 0.1 ? k / 0.1 : 1));
-        if (this.rng() < 0.6) {
-          // Lightning flickering about inside the storm.
-          const a = this.rng() * Math.PI * 2, d = e.radius * Math.sqrt(this.rng());
-          this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 3, e.color, 160, 0.15);
-        }
+        (found as FieldRecord).view.update(world.time, 1 - Math.max(0, e.t / e.duration));
       } else if (e.kind === 'wall') {
         const k = e.t / e.duration;
         rec.obj.position.set(e.x, e.y, 2);
@@ -892,6 +884,7 @@ export class Renderer {
         this.root.remove(rec.obj);
         for (const x of rec.extra ?? []) this.root.remove(x);
         if ('spin' in rec) (rec as AsteroidRecord).obj.geometry.dispose();
+        if ('view' in rec) (rec as FieldRecord).view.dispose();
         this.meshes.delete(id);
       }
     }
@@ -916,6 +909,7 @@ export class Renderer {
   updateEffects(dt: number): void {
     this.explosions.update(dt);
     this.abilityFx.update(dt);
+    this.pulses.update(dt);
     this.effects = this.effects.filter((fx) => {
       fx.t += dt;
       const k = Math.min(1, fx.t / fx.duration);
@@ -927,12 +921,17 @@ export class Renderer {
 
   /** Remove everything that belongs to a match (call before starting a new one). */
   reset(): void {
-    for (const rec of this.meshes.values()) { this.root.remove(rec.obj); for (const x of rec.extra ?? []) this.root.remove(x); }
+    for (const rec of this.meshes.values()) {
+      this.root.remove(rec.obj);
+      for (const x of rec.extra ?? []) this.root.remove(x);
+      if ('view' in rec) (rec as FieldRecord).view.dispose();
+    }
     this.meshes.clear();
     for (const fx of this.effects) this.root.remove(fx.obj);
     this.effects = [];
     this.explosions.clear();
     this.abilityFx.clear();
+    this.pulses.clear();
     for (const d of this.pData) d.life = 0;
   }
 
