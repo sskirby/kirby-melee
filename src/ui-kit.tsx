@@ -1,0 +1,103 @@
+// The UI's building blocks: each one owns its Tailwind classes, so the screens
+// in ui.tsx say what they show (a title, a big button, a player's panel) and
+// not how it looks. Colours and font sizes come from the theme in styles.css.
+//
+// Components that set a player's colour take it as `color` and pass it down as
+// the CSS variable --pc, which classes like `text-(--pc)` read.
+
+import type { ComponentProps, CSSProperties, ReactNode } from 'react';
+import type { Color } from './types.ts';
+
+type Children = { children?: ReactNode };
+
+/** Joins class names, leaving out the false and empty ones. */
+export const cx = (...names: (string | false | null | undefined)[]) => names.filter(Boolean).join(' ');
+
+/** Sets a player's colour as the CSS variable --pc. */
+export const playerColor = (color: Color) => ({ '--pc': color }) as CSSProperties;
+
+// ---------------------------------------------------------------- screens
+
+/** A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more. */
+export function Overlay({ id, dim = 'light', children }: Children & { id: string; dim?: 'light' | 'dark' }) {
+  const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
+  return <div id={id} className={cx('absolute inset-0 flex flex-col items-center justify-center gap-3.5 backdrop-blur-[1px]', veil)}>{children}</div>;
+}
+
+/** The game's name, glowing. */
+export function Logo() {
+  return (
+    <h1 className="m-0 text-4xl font-black tracking-[6px] [text-shadow:0_0_18px_#3d7bff]">
+      KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
+    </h1>);
+}
+
+/** A screen's headline, in a player's colour when one won. */
+export const Title = ({ color, children }: Children & { color?: Color }) =>
+  <h1 className="m-0 text-4xl tracking-[2px]" style={color ? { color } : undefined}>{children}</h1>;
+
+/** The line under a title. */
+export const Sub = ({ children }: Children) => <p className="m-0 opacity-80">{children}</p>;
+
+/** Faded help text. `className` is for test hooks. */
+export const Hint = ({ className, children }: Children & { className?: string }) =>
+  <p className={cx(className, 'm-0 opacity-60')}>{children}</p>;
+
+/** A gold status line (online waiting, roasts). Keeps its height when empty, so buttons below don't jump. */
+export const Note = ({ id, className, children }: Children & { id?: string; className?: string }) =>
+  <p id={id} className={cx(className, 'm-0 min-h-5 text-gold')}>{children}</p>;
+
+/** A small box floating over the arena (toast, online status). */
+export function Float({ id, at, className, children }: Children & { id: string; at: 'top' | 'bottom'; className?: string }) {
+  const pos = at === 'top' ? 'top-5 z-6' : 'bottom-3 z-5';
+  return <div id={id} className={cx('absolute left-1/2 -translate-x-1/2 rounded-md border', pos, className)}>{children}</div>;
+}
+
+// ---------------------------------------------------------------- controls
+
+/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). */
+export function Button({ big, selected, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean }) {
+  return <button {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-[#9fc3ff]', className)} />;
+}
+
+/** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
+export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
+  return (
+    <button {...props} aria-pressed={pressed}
+            className={cx('flex-1 rounded-none first:rounded-l-md last:rounded-r-md',
+                          'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
+}
+
+/** A text box. */
+export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
+  <input {...props} className={cx('rounded-md border border-edge bg-field px-2.5 py-1.5 text-ink', className)} />;
+
+// ---------------------------------------------------------------- panels and cards
+
+/** A player's box with a coloured top edge: a picker column, a team list. */
+export function Panel({ color, className, children }: Children & { color: Color; className?: string }) {
+  return (
+    <section className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
+      {children}
+    </section>);
+}
+
+/** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
+export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
+  const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';
+  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px]', look, className)} />;
+}
+
+/** A scrolling column of cards. */
+export const CardList = ({ className, children }: Children & { className: string }) =>
+  <ul className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
+
+/** A rounded number tag: a ship's balance score. */
+export const Badge = ({ title, className, children }: Children & { title?: string; className?: string }) =>
+  <span className={cx('rounded-[10px] bg-line px-2 text-xs', className)} title={title}>{children}</span>;
+
+/** Small faded words after a name ("Glass cannon"). */
+export const Role = ({ children }: Children) => <span className="ml-1 text-2xs font-normal opacity-55">{children}</span>;
+
+/** A small faded line of details. */
+export const Detail = ({ children }: Children) => <div className="text-xs opacity-70">{children}</div>;

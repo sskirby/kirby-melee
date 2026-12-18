@@ -7,10 +7,10 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div id="stage">
-    <canvas id="view"></canvas>
-    <div id="ui"></div> <!-- menus, overlays and HUD: drawn by src/ui.tsx -->
-    <div id="tweaks" class="overlay" hidden></div>
+  <div id="stage" class="fixed inset-0 flex items-center justify-center">
+    <canvas id="view" class="block"></canvas>
+    <div id="ui" class="contents"></div> <!-- menus, overlays and HUD: drawn by src/ui.tsx -->
+    <div id="tweaks" hidden></div>
   </div>
   <script type="module" src="src/main.ts"></script>
 </body>
