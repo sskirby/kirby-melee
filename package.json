@@ -4,8 +4,11 @@
   "type": "module",
   "description": "Top-down 3D space duel game for the browser",
   "scripts": {
-    "start": "python3 tools/serve.py",
+    "start": "node tools/serve.mjs",
     "test": "node --test test/*.test.mjs",
     "simulate": "node tools/simulate.mjs"
+  },
+  "engines": {
+    "node": ">=26"
   }
 }
