@@ -22,6 +22,7 @@ export const improbable: HullBuilder = (m, k) => {
   // Little fins of no obvious purpose.
   for (const side of [1, -1]) {
     const fin = k.mesh(k.slab(k.outline([[0, 0], [-0.3, 0], [-0.42, 0.2], [-0.25, 0.2]]), 0.03, 0.01), Au, [-0.6, side * 0.3, 0.05], g);
+    fin.scale.y = side;
     fin.rotation.x = side * 0.9;
     k.navLight(g, [-0.88, side * 0.25, 0.05], NAV(side), side > 0 ? 0 : 0.5);
   }

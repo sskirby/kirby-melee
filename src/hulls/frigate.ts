@@ -3,8 +3,8 @@
 // glowing under a clear cowling.
 
 import * as THREE from 'three';
-import { PI, NAV } from './kit.ts';
-import type { HullBuilder } from './kit.ts';
+import { PI, NAV, V3 } from './kit.ts';
+import type { Engine, HullBuilder } from './kit.ts';
 
 export const frigate: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -22,11 +22,13 @@ export const frigate: HullBuilder = (m, k) => {
   // Drive core under glass.
   const core = k.mesh(new THREE.SphereGeometry(0.07, 16, 12), k.glow('#6a8cff', 2.4), [-0.15, 0, 0.1], g);
   k.mesh(new THREE.SphereGeometry(0.1, 16, 10, 0, PI * 2, 0, PI / 2), k.plain('#a8c8ff', { transparent: true, opacity: 0.3, roughness: 0.1, depthWrite: false }), [-0.15, 0, 0.08], g).rotation.x = PI / 2;
-  const engines = [];
+  const engines: Engine[] = [];
+  const pivots: THREE.Group[] = [];
   for (const side of [1, -1]) {
     const pivot = new THREE.Group();
     pivot.rotation.x = -side * 0.25;
     g.add(pivot);
+    pivots.push(pivot);
     const wing = k.mesh(k.slab(k.outline([[0.0, 0.15], [-0.42, 0.62], [-0.58, 0.62], [-0.5, 0.15]]), 0.03, 0.01), H, [0, 0, 0], pivot);
     wing.scale.y = side;
     k.mesh(k.lathe([[-0.85, 0.06], [-0.5, 0.075], [-0.3, 0.05], [-0.22, 0]], 16), A, [0, side * 0.6, 0], pivot);
@@ -36,7 +38,8 @@ export const frigate: HullBuilder = (m, k) => {
   }
   return {
     group: g,
-    engines: [...engines.map(([x, y, , r]) => [x, y * Math.cos(0.25), Math.abs(y) * Math.sin(0.25), r]), k.nozzle(g, -0.72, 0, 0, 0.07, 0.07)],
+    // The side nozzles sit in their tilted pivots: carry the flames along.
+    engines: [...engines.map(([x, y, z, r], i) => { const p = V3(x, y, z).applyEuler(pivots[i].rotation); return [p.x, p.y, p.z, r] as Engine; }), k.nozzle(g, -0.72, 0, 0, 0.07, 0.07)],
     update(t) { core.scale.setScalar(1 + 0.2 * Math.sin(t * 5)); },
   };
 };

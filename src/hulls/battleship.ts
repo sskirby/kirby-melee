@@ -20,23 +20,28 @@ export const battleship: HullBuilder = (m, k) => {
   muzzle.rotation.y = PI / 2;
   k.mesh(new THREE.CircleGeometry(0.05, 20), k.dark({ color: '#05070a' }), [1.04, 0, 0], g).rotation.y = PI / 2;
   // Triple turrets: two forward, one aft.
-  const triple = (x: number, angle: number) => {
+  const triple = (x: number, angle: number, z = 0.12) => {
     const t = new THREE.Group();
-    t.position.set(x, 0, 0.12);
+    t.position.set(x, 0, z);
     t.rotation.z = angle;
     g.add(t);
     k.mesh(k.rbox(0.14, 0.12, 0.05, 0.02), H, [0, 0, 0], t);
     for (const y of [-0.035, 0, 0.035]) barrel(k, t, [0.05, y, 0.01], 0.17, 0.01);
     return t;
   };
-  const turrets = [triple(0.55, 0), triple(0.35, 0), triple(-0.62, PI)];
+  // The second forward turret superfires: raised on a barbette so its guns
+  // clear the first turret's roof.
+  const turrets = [triple(0.55, 0), triple(0.35, 0, 0.19), triple(-0.62, PI)];
+  k.mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.08, 20), H, [0.35, 0, 0.14], g).rotation.x = PI / 2;
   // Pagoda bridge tower and stack.
   k.mesh(k.rbox(0.22, 0.16, 0.12, 0.02), H, [0.05, 0, 0.16], g);
   k.mesh(k.rbox(0.14, 0.11, 0.14, 0.02), H, [0.03, 0, 0.28], g);
   k.mesh(k.rbox(0.08, 0.16, 0.04, 0.01), H, [0.04, 0, 0.37], g);
   k.windows(g, [0.085, -0.06, 0.37], [0.085, 0.06, 0.37], 6, 0.014, '#ffe6b0');
   k.windows(g, [0.1, -0.05, 0.29], [0.1, 0.05, 0.29], 5, 0.014, '#ffe6b0');
-  const stack = k.mesh(k.lathe([[-0.06, 0.07], [0.06, 0.06]], 16), H, [-0.25, 0, 0.18], g);
+  // Stack: closed at the base, with a capped rim and a dark recessed vent on top.
+  const stack = k.mesh(k.lathe([[-0.06, 0], [-0.06, 0.07], [0.06, 0.06], [0.065, 0.045], [0.05, 0.045], [0.05, 0]], 16), H, [-0.25, 0, 0.18], g);
+  k.mesh(new THREE.CircleGeometry(0.045, 16), k.dark({ color: '#15171a' }), [0.051, 0, 0], stack).rotation.y = PI / 2;
   stack.rotation.y = -PI / 2 + 0.25;
   stack.scale.set(1, 1.3, 1);
   for (const side of [1, -1]) {
