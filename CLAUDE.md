@@ -47,6 +47,14 @@ each with its own server. To serve yours:
 Worktrees made by Claude Code's worktree isolation live in `.claude/worktrees/`,
 which is git-ignored.
 
+## UI code
+
+Menus, overlays and the HUD frame are React components in `src/ui.jsx`. `Game`
+in `src/main.js` owns the state and calls `this.render()` after changing
+anything visible; the UI reads `game` and calls its methods. Don't write to the
+DOM from `main.js`, except the per-frame HUD bars in `updateHud`. The config
+editor (`editor.js`) is still plain DOM.
+
 ## Changing the config format
 
 Players save config tweaks in their browser (Tweak config on the menu), stored

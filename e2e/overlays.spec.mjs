@@ -1,0 +1,99 @@
+// The menu and the overlays (drawn by src/ui.jsx) follow the game's state and drive it with clicks.
+import { test, expect, openGame } from './fixtures.mjs';
+
+test.use({ viewport: { width: 1400, height: 900 } });
+
+// State checks only: the 3D view isn't drawn, which would make hundreds of steps very slow.
+const tick = (page, n = 1) => page.evaluate((n) => {
+  const k = window.kirbyMelee;
+  k.setRendering(false);
+  for (let i = 0; i < n; i++) k.tick(1 / 60);
+}, n);
+
+test('clicking picks a ship and switches human / computer', async ({ page }) => {
+  await openGame(page);
+  const p2 = page.locator('#players .player').nth(1);
+  const id = await page.evaluate(() => window.kirbyMelee.config.ships[3].id);
+  await p2.locator(`.ships li[data-id="${id}"]`).click();
+  await expect(p2.locator('.ships li.sel')).toHaveAttribute('data-id', id);
+  expect(await page.evaluate(() => window.kirbyMelee.picks[1].ship)).toBe(id);
+
+  await expect(p2.locator('.keys.fly')).toBeHidden(); // computer: no flight keys
+  await p2.getByRole('button', { name: 'Human' }).click();
+  await expect(p2.getByRole('button', { name: 'Human' })).toHaveClass('sel');
+  await expect(p2.locator('.keys.fly')).toBeVisible();
+});
+
+test('the team picker changes budget and shows the stat card on hover', async ({ page }) => {
+  await openGame(page);
+  await page.getByRole('button', { name: 'Team battle' }).click();
+  const p1 = page.locator('#players .player').first();
+  const before = Number(await p1.locator('.budget .val').textContent());
+  await p1.getByTitle('Bigger budget').click();
+  const after = await page.evaluate(() => window.kirbyMelee.picks[0].budget);
+  expect(after).toBeGreaterThan(before);
+  await expect(p1.locator('.budget .val')).toHaveText(String(after));
+
+  const first = p1.locator('.team-list li').first();
+  const name = await page.evaluate(() => { const k = window.kirbyMelee; return k.shipById(k.picks[0].team[0]).name; });
+  await first.hover();
+  await expect(page.locator('#ship-tip h3')).toContainText(name);
+  await page.mouse.move(700, 5);
+  await expect(page.locator('#ship-tip')).toHaveCount(0);
+});
+
+test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+  });
+  await tick(page, 2);
+  await expect(page.locator('#menu')).toHaveCount(0);
+  await expect(page.locator('#hud .p0 .ship')).toHaveText(await page.evaluate(() => window.kirbyMelee.config.ships[0].name));
+  await expect(page.locator('#hud .p1 .ship')).toContainText('(CPU)');
+  await expect(page.locator('#hud .p0 .crew .label')).toHaveText(/^Crew \d+$/);
+
+  await page.keyboard.press('Escape');
+  await tick(page);
+  await expect(page.locator('#pause h1')).toHaveText('Paused');
+  await page.getByRole('button', { name: /Resume/ }).click();
+  await expect(page.locator('#pause')).toHaveCount(0);
+
+  // Blow up player 2's ship: player 1 wins.
+  await page.evaluate(() => { const w = window.kirbyMelee.world; w.damageShip(w.ships[1], 999); });
+  await tick(page, 200);
+  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await page.getByRole('button', { name: /Change ships/ }).click();
+  await expect(page.locator('#menu')).toBeVisible();
+});
+
+test('a team battle shows the standings between duels', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [[ids[0], ids[1]], [ids[2], ids[3]]], humans: [false, false], seed: 1 });
+    k.world.damageShip(k.world.ships[1], 999);
+  });
+  await tick(page, 200);
+  await expect(page.locator('#between h1')).toHaveText('Player 1 won the duel');
+  await expect(page.locator('#between .teams .side')).toHaveCount(2);
+  await expect(page.locator('#between .teams .side').nth(1).locator('li.lost')).toHaveCount(1);
+  await expect(page.locator('#btn-next')).toContainText(/\d+s\)/);
+  await page.locator('#btn-next').click();
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await expect(page.locator('#hud .p1 .roster span.lost')).toHaveCount(1);
+});
+
+test('every ship\'s stat card is written out in words', async ({ page }) => {
+  await openGame(page);
+  const ids = await page.evaluate(() => window.kirbyMelee.config.ships.map((s) => s.id));
+  const list = page.locator('#players .player').first().locator('.ships');
+  for (const id of ids) {
+    await list.locator(`li[data-id="${id}"]`).hover();
+    const tip = page.locator('#ship-tip');
+    await expect(tip).toContainText(await page.evaluate((i) => window.kirbyMelee.shipById(i).name, id));
+    const text = await tip.textContent();
+    expect(text, id).not.toMatch(/\[object|undefined|NaN/);
+  }
+});
