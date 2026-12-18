@@ -9,7 +9,8 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - **Energy** regenerates at a different rate per ship and powers both abilities.
 - Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
-  (inverse-square gravity). Energy weapons ignore gravity.
+  (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
+  thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Set `asteroids.respawn` to `true` to have new rocks drift in.
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant),
   up to 25% bigger or smaller with gravity to match, a different asteroid field and a
@@ -112,6 +113,12 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   are filled in; add your own lines, or set `enabled` to `false`).
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
   star count; `planet.colors` and `planet.seed` shape the procedurally generated planet.
+  `planet.slingshot` is the dashed ring around the planet: inside `radius` planet radii,
+  thrust may push a ship past its top speed, by 1x at the ring rising in a straight line
+  to `maxSpeedMultiplier` times at the planet's surface (elsewhere thrust stops at top
+  speed). So a slow ship can dive, burn at the bottom and fling itself out of a heavy
+  planet's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
+  0 to turn it off.
   `variety` rolls each match's look from its seed (set `enabled` to `false` to always
   use the configured planet and asteroids): `planetSize` (radius multiplier range),
   `massExponent` (mass = `planet.mass` × size^exponent; 3 = same density, so bigger

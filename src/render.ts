@@ -120,6 +120,8 @@ export class Renderer {
   planetHolder?: THREE.Group;
   planetMesh!: SolidMesh;
   cloudMesh: SolidMesh | null = null;
+  /** The dashed ring marking the planet's slingshot zone (turns slowly). */
+  slingRing: THREE.Group | null = null;
   // Particles: positions, colors and state, MAX_PARTICLES of each.
   pPos!: Float32Array;
   pCol!: Float32Array;
@@ -417,10 +419,26 @@ export class Renderer {
     holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
     holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.025, 64, 48), atmosphereMaterial(atmoColor, { strength: 0.8, power: 3.5 })));
 
+    // The slingshot zone: inside this dashed ring, thrust may pass top speed.
+    const sling = at.slingshot && at.slingshot.radius > 0 ? at.slingshot.radius : 0;
+    this.slingRing = null;
+    if (sling) {
+      const ring = new THREE.Group();
+      const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });
+      const dash = (Math.PI * 2) / dashes;
+      for (let i = 0; i < dashes; i++) {
+        ring.add(new THREE.Mesh(new THREE.RingGeometry(r - 1.2, r + 1.2, 6, 1, i * dash, dash * 0.55), mat));
+      }
+      ring.position.z = -p.radius;
+      holder.add(ring);
+      this.slingRing = ring;
+    }
+
     if (this.game.render?.showGravityRings) {
       // Ring spacing follows the planet's size; brightness hints at its pull.
       const pull = Math.min(1.6, Math.max(0.6, p.mass / at.mass));
       for (const k of [2, 3.2, 4.6]) {
+        if (sling && Math.abs(k - sling) < 0.5) continue; // the dashed slingshot ring stands in for it (by default the outer one)
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(p.radius * k - 0.6, p.radius * k + 0.6, 128),
           new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: (0.16 / k) * pull, depthWrite: false }),
@@ -946,6 +964,7 @@ export class Renderer {
     const spin = ((this.theme.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
     this.planetMesh.rotation.y += spin;
     if (this.cloudMesh) this.cloudMesh.rotation.y += spin * 1.35;
+    if (this.slingRing) this.slingRing.rotation.z += frameDt * 0.15;
     this.time += frameDt;
     if (this.starMaterial) this.starMaterial.uniforms.time.value = this.time;
 
