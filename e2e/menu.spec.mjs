@@ -24,15 +24,17 @@ test('a computer-vs-computer duel runs', async ({ page }) => {
 
 test('the team battle tab shows teams', async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.setMode('team'));
-  expect(await page.evaluate(() => document.body.classList.contains('mode-team'))).toBe(true);
+  await page.getByRole('button', { name: 'Team battle' }).click();
   const team = await page.evaluate(() => window.kirbyMelee.picks[0].team);
   expect(team.length).toBeGreaterThan(0);
+  await expect(page.locator('#players .player').first().locator('.team-list li')).toHaveCount(team.length);
+  await expect(page.locator('#players .ships')).toHaveCount(0);
 });
 
 test('scrollbars are dark', async ({ page }) => {
   await openGame(page);
-  for (const sel of ['#players .ships', '#players .team-list']) {
+  for (const [mode, sel] of [['duel', '#players .ships'], ['team', '#players .team-list']]) {
+    await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
     const color = await page.locator(sel).first().evaluate((el) => getComputedStyle(el).scrollbarColor);
     expect(color).toMatch(/rgb\(46, 58, 87\)/);
   }

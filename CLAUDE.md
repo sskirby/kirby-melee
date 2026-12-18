@@ -13,8 +13,9 @@ the dev-only `@playwright/test` for the UI tests.
 - `mise run test`: unit tests (`test/*.test.mjs`, plain `node --test`).
 - `mise run e2e`: browser UI tests (`e2e/*.spec.mjs`, Playwright Test). First
   time: `npm install` and `npx playwright install chromium`. They start their
-  own server on port 8790. Where jsDelivr is blocked (cloud sandboxes), set
-  `THREE_PACKAGE_DIR` to an unpacked `three@0.187.0` npm package.
+  own server on port 8790. Where jsDelivr is blocked (cloud sandboxes), run
+  `node tools/build-cdn-mirror.mjs /tmp/cdn` once and set `CDN_DIR=/tmp/cdn`
+  (three.js, React and htm from npm; `THREE_PACKAGE_DIR` still works for three).
 - GitHub Actions runs both on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
   hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
@@ -36,6 +37,15 @@ each with its own server. To serve yours:
 
 Worktrees made by Claude Code's worktree isolation live in `.claude/worktrees/`,
 which is git-ignored.
+
+## UI code
+
+Menus, overlays and the HUD frame are React components in `src/ui.js`, written
+with `htm` templates (no JSX, so no build step). `Game` in `src/main.js` owns
+the state and calls `this.render()` after changing anything visible; the UI
+reads `game` and calls its methods. Don't write to the DOM from `main.js`,
+except the per-frame HUD bars in `updateHud`. The config editor (`editor.js`)
+is still plain DOM.
 
 ## Changing the config format
 

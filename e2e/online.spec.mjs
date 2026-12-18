@@ -1,6 +1,6 @@
 // Online play with config tweaks: the host's tweaks reach the guest for that session only.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, openGame, routeThree } from './fixtures.mjs';
+import { test, expect, openGame, routeCdn } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 
 test.use({ viewport: { width: 480, height: 320 } }); // small canvases: these tests render every step
@@ -10,7 +10,7 @@ const TALON = 'config/ships/talon_interceptor.json';
 
 async function player(browser, tweaks) {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
-  await routeThree(context);
+  await routeCdn(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

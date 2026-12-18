@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { routeCdn } from './cdn-mirror.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -58,13 +59,7 @@ const ffmpegDone = new Promise((r) => ffmpeg.on('close', r));
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 });
-// Optional: serve three.js from a local copy of the npm package instead of the CDN (offline machines).
-if (process.env.THREE_PACKAGE_DIR) {
-  await page.route('https://cdn.jsdelivr.net/npm/three@*/**', async (route) => {
-    const rel = new URL(route.request().url()).pathname.replace(/^\/npm\/three@[^/]+\//, '');
-    route.fulfill({ body: await readFile(path.join(process.env.THREE_PACKAGE_DIR, rel)), contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } });
-  });
-}
+await routeCdn(page); // optional local copies of the CDN files (offline machines)
 page.on('pageerror', (e) => console.error('page error:', e.message));
 await page.goto(url);
 await page.waitForFunction(() => window.kirbyMelee);

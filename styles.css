@@ -2,6 +2,7 @@
 html, body { margin: 0; height: 100%; background: #000; color: #dfe6f3; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
 #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
 #view { display: block; }
+#ui { display: contents; }
 button { font: inherit; cursor: pointer; border: 1px solid #3a4560; background: #121a2b; color: #dfe6f3; padding: 6px 14px; border-radius: 6px; }
 button:hover { border-color: #7d8fb8; }
 button.big { font-size: 20px; padding: 10px 32px; background: #1f3b66; border-color: #4f7fc4; }
@@ -11,7 +12,6 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(2, 4, 12, 0.55); backdrop-filter: blur(1px); }
 .overlay[hidden], #hud[hidden] { display: none; }
 #sound-toggle { position: absolute; right: 12px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 6px; padding: 5px 10px; background: rgba(5, 10, 20, 0.65); font-size: 12px; }
-#sound-toggle[hidden] { display: none; }
 #sound-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #sound-toggle .spk { fill: currentColor; }
 #sound-toggle .off { display: none; }
@@ -69,8 +69,6 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 
 /* ---- online play */
 .actions { display: flex; gap: 12px; align-items: center; }
-body:not(.is-online) .online-only, body.is-online .offline-only { display: none !important; }
-body.is-online .player .toggle, body.is-online .player .keys:not(.fly) { display: none; }
 .player.remote .ships li { cursor: default; }
 #online .choose { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 #online .or { margin: 6px 0 0; opacity: 0.7; }
@@ -86,15 +84,11 @@ body.is-online .player .toggle, body.is-online .player .keys:not(.fly) { display
 #online .status.error { color: #ff8a8a; opacity: 1; }
 #over .net { margin: 0; min-height: 20px; color: #ffd27a; }
 #net-info { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 5; font-size: 12px; background: rgba(5, 10, 20, 0.65); border: 1px solid #263050; border-radius: 6px; padding: 4px 6px 4px 10px; display: flex; gap: 8px; align-items: center; }
-#net-info[hidden], #net-wait[hidden], #toast[hidden] { display: none; }
 #net-info button { padding: 2px 8px; font-size: 12px; }
 #net-wait { position: absolute; top: 40%; left: 50%; transform: translateX(-50%); font-size: 22px; font-weight: 700; color: #ffd27a; text-shadow: 0 0 10px #000; pointer-events: none; }
 #toast { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: 560px; background: #2a1414; border: 1px solid #803030; border-radius: 6px; padding: 8px 14px; }
-#online [hidden] { display: none !important; }
-body.is-online .player.remote .keys.fly { visibility: hidden !important; }
 
 /* ---- team battles */
-body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !important; }
 #mode-tabs { --pc: #ffd27a; width: 320px; margin: 0; align-items: center; }
 #mode-tabs .key { font-size: 12px; opacity: 0.6; margin-left: 10px; white-space: nowrap; }
 /* The menu keeps the same size in both modes and at every budget, so nothing jumps around:
@@ -109,7 +103,6 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 .team-pick .budget button { min-width: 34px; }
 .team-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; }
 .overlay .teams { display: flex; gap: 18px; }
-.overlay .teams:empty { display: none; }
 .overlay .teams .side { min-width: 230px; background: rgba(10, 16, 30, 0.85); border: 1px solid #263050; border-top: 3px solid var(--pc); border-radius: 8px; padding: 8px 12px; }
 .overlay .teams h3 { margin: 0 0 6px; color: var(--pc); font-size: 15px; }
 .overlay .teams ol { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
@@ -128,7 +121,6 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 /* ---- ship stat card (hover a ship in a team list) */
 .overlay .teams [data-tip-ship] { cursor: help; }
 #ship-tip { position: fixed; z-index: 20; width: 300px; pointer-events: none; background: rgba(8, 12, 24, 0.96); border: 1px solid #3a4560; border-radius: 8px; padding: 10px 12px; font-size: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6); }
-#ship-tip[hidden] { display: none; }
 #ship-tip h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
 #ship-tip h3 .score { background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; font-weight: 600; }
 #ship-tip .role { margin: 2px 0 0; opacity: 0.6; }
@@ -193,7 +185,6 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 #tweaks button.danger.armed { background: #5a1a1a; border-color: #c04040; }
 #tweaks-note { color: #ffd27a; opacity: 0.9; }
 #fatal .tweaks { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-#fatal .tweaks[hidden] { display: none; }
 #tweaks .ruler { position: relative; width: 20px; flex: none; background: #070c18; border-left: 1px solid #1a2238; cursor: pointer; }
 #tweaks .ruler .view { position: absolute; left: 0; right: 0; background: rgba(125, 143, 184, 0.22); pointer-events: none; }
 #tweaks .ruler .marks div { position: absolute; width: 5px; min-height: 4px; border-radius: 1px; }

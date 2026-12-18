@@ -10,7 +10,11 @@
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
         "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-        "peerjs": "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm"
+        "peerjs": "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm",
+        "react": "https://cdn.jsdelivr.net/npm/react@19.3.1/+esm",
+        "react-dom": "https://cdn.jsdelivr.net/npm/react-dom@19.3.1/+esm",
+        "react-dom/client": "https://cdn.jsdelivr.net/npm/react-dom@19.3.1/client/+esm",
+        "htm": "https://cdn.jsdelivr.net/npm/htm@3.1.1/+esm"
       }
     }
   </script>
@@ -18,86 +22,8 @@
 <body>
   <div id="stage">
     <canvas id="view"></canvas>
-    <div id="hud" hidden></div>
-    <button id="sound-toggle" hidden title="Toggle sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M4 9h4l5-4v14l-5-4H4z"/><path class="on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M16 9l6 6M22 9l-6 6"/></svg><span class="label"></span></button>
-
-    <div id="menu" class="overlay">
-      <h1 class="logo">KIRBY <span>MELEE</span></h1>
-      <div id="mode-tabs" class="toggle"><button data-mode="duel">Duel</button><button data-mode="team">Team battle</button><span class="key"></span></div>
-      <p class="hint mode-hint"><span class="duel-only">One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.</span><span class="team-only">Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team's next ship.</span></p>
-      <div id="players"></div>
-      <div class="actions">
-        <button id="btn-fight" class="big"><span class="offline-only">Fight!</span><span class="online-only">Ready!</span> <small>(Enter)</small></button>
-        <button id="btn-online" class="offline-only">Play online</button>
-        <button id="btn-tweaks" class="offline-only">Tweak config</button>
-      </div>
-      <p id="tweaks-note" class="hint" hidden></p>
-      <p class="hint online-only">Online: pick with either set of keys, then press ready. The match starts when you both are.</p>
-      <p class="hint main"><span class="offline-only">Esc pauses. <b>Tweak config</b> changes ships and rules. </span></p>
-    </div>
-
-    <div id="pause" class="overlay small" hidden>
-      <h1><span class="offline-only">Paused</span><span class="online-only">Still playing</span></h1>
-      <p class="sub online-only">An online match doesn't stop. Your ship keeps flying.</p>
-      <button id="btn-resume" class="big">Resume <small>(Esc)</small></button>
-      <button id="btn-quit"><span class="offline-only">Quit to menu</span><span class="online-only">Leave online game</span></button>
-    </div>
-
-    <div id="over" class="overlay small" hidden>
-      <h1></h1>
-      <p class="sub"></p>
-      <div class="teams"></div>
-      <p class="net"></p>
-      <button id="btn-rematch" class="big">Rematch<span class="team-only"> with the same teams</span> <small>(Enter)</small></button>
-      <button id="btn-menu"><span class="duel-only">Change ships</span><span class="team-only">Change teams</span> <small>(Esc)</small></button>
-    </div>
-
-    <div id="between" class="overlay small" hidden>
-      <h1></h1>
-      <p class="sub"></p>
-      <div class="teams"></div>
-      <p class="next"></p>
-      <p class="net"></p>
-      <button id="btn-next" class="big">Next battle <small>(Enter)</small></button>
-      <button id="btn-between-quit"><span class="offline-only">Quit to menu</span><span class="online-only">Leave online game</span> <small>(Esc)</small></button>
-    </div>
-
-    <div id="online" class="overlay small" hidden>
-      <h1>Play online</h1>
-      <div class="choose">
-        <button id="btn-host" class="big">Host a game</button>
-        <p class="or">or join a friend's game</p>
-        <form id="online-join">
-          <input id="join-code" placeholder="Room code" autocomplete="off" spellcheck="false" maxlength="12">
-          <button type="submit">Join</button>
-        </form>
-      </div>
-      <div class="hosting" hidden>
-        <p>Your room code</p>
-        <div id="room-code"></div>
-        <p>Send your friend the code, or this link:</p>
-        <div class="link"><input id="invite-link" readonly><button id="btn-copy-link">Copy</button></div>
-      </div>
-      <p class="status"></p>
-      <button id="btn-online-cancel">Cancel <small>(Esc)</small></button>
-    </div>
-
-    <div id="net-info" hidden><span class="text"></span> <button id="btn-leave">Leave</button></div>
-    <div id="net-wait" hidden>Waiting for opponent...</div>
-    <div id="toast" hidden></div>
-    <div id="ship-tip" hidden></div>
-
+    <div id="ui"></div> <!-- menus, overlays and HUD: drawn by src/ui.js -->
     <div id="tweaks" class="overlay" hidden></div>
-
-    <div id="fatal" class="overlay small" hidden>
-      <h1>Could not start</h1>
-      <pre></pre>
-      <div class="tweaks" hidden>
-        <p>Your saved config tweaks may be the cause.</p>
-        <button id="btn-fatal-notweaks" class="big">Start without tweaks</button>
-        <button id="btn-fatal-reset">Delete all tweaks</button>
-      </div>
-    </div>
   </div>
   <script type="module" src="src/main.js"></script>
 </body>
