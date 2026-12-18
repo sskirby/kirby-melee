@@ -12,6 +12,7 @@
 // Nothing in here touches the DOM, so it also runs under Node for the tests.
 
 import { CONFIG_VERSION, migrateTweaks } from './migrations.js';
+import { checkTypes } from './schema.js';
 
 export const TWEAKS_KEY = 'kirby-melee.tweaks';
 export const TWEAKS_FORMAT = 'kirby-melee-tweaks';
@@ -74,8 +75,24 @@ export function tweakedReadJson(readJson, files) {
       if (/not valid JSON/.test(e.message)) throw e;
       base = {}; // a file that only exists as a tweak, e.g. a new ship
     }
-    return mergePatch(base, patch);
+    const merged = mergePatch(base, patch);
+    // A tweak may change values but not their type (a number stays a number, and so on).
+    checkTypes(merged, base, path);
+    return merged;
   };
+}
+
+export const MAX_TWEAKS_BYTES = 512 * 1024;
+
+/** Tweaks from outside (an import, an online host): only config files, as objects, of a sane size. Throws if not. */
+export function checkTweakFiles(files) {
+  if (!isObj(files)) throw new Error('Tweaks must be an object of files.');
+  for (const [path, patch] of Object.entries(files)) {
+    if (!/^config\/(?:[\w-]+\/)?[\w-]+\.json$/.test(path)) throw new Error(`Unexpected file in tweaks: ${String(path).slice(0, 80)}`);
+    if (!isObj(patch)) throw new Error(`Tweaks for ${path} must be an object.`);
+  }
+  if (JSON.stringify(files).length > MAX_TWEAKS_BYTES) throw new Error('Those tweaks are too big.');
+  return files;
 }
 
 /** Wrap a whole set of tweaks in the format Export writes and Import reads (and localStorage holds). */
@@ -94,9 +111,7 @@ export function parseTweaks(text, migrations) {
     throw new Error('That file is not a Kirby Melee tweaks export.');
   }
   if (data.version > TWEAKS_VERSION) throw new Error('Those tweaks were saved by a newer version of the game.');
-  for (const path of Object.keys(data.files)) {
-    if (!/^config\/[\w/.-]+\.json$/.test(path) || path.includes('..')) throw new Error(`Unexpected file in tweaks: ${path}`);
-  }
+  checkTweakFiles(data.files);
   const m = migrateTweaks(data.files, data.configVersion ?? 1, migrations);
   if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');
   return { files: m.files, warnings: m.warnings };

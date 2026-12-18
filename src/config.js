@@ -2,6 +2,10 @@
 // to specify what it changes. Works in the browser (fetch) and in Node (fs).
 
 import { deepMerge } from './util.js';
+import { checkConfig, checkShipIndex, ConfigError } from './schema.js';
+
+/** For optional files: a missing one gets `fallback`, but a broken or refused one is still an error. */
+const optional = (fallback) => (e) => (e instanceof ConfigError || /not valid JSON/.test(e.message) ? Promise.reject(e) : fallback);
 
 const SHIP_DEFAULTS = {
   score: 10,
@@ -103,14 +107,17 @@ export async function loadConfig(readJson) {
     readJson('config/controls.json'),
     readJson('config/ships/index.json'),
     // Optional: a mod without sound.json simply plays silently.
-    readJson('config/sound.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : { enabled: false })),
+    readJson('config/sound.json').catch(optional({ enabled: false })),
     // Optional: without net.json, online play uses NET_DEFAULTS.
-    readJson('config/net.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : {})),
+    readJson('config/net.json').catch(optional({})),
     // Optional: without teams.json, team battles use TEAM_DEFAULTS.
-    readJson('config/teams.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : {})),
+    readJson('config/teams.json').catch(optional({})),
   ]);
-  const ships = await Promise.all(index.ships.map(async (id) => normalizeShip(await readJson(`config/ships/${id}.json`))));
-  return { game, controls, ships, sound, net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
+  const ids = checkShipIndex(index);
+  const ships = await Promise.all(ids.map(async (id) => normalizeShip(await readJson(`config/ships/${id}.json`))));
+  const config = { game, controls, ships, sound, net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
+  checkConfig(config, { ship: SHIP_DEFAULTS, abilities: ABILITY_DEFAULTS, net: NET_DEFAULTS, teams: TEAM_DEFAULTS });
+  return config;
 }
 
 export const browserReadJson = async (path) => {

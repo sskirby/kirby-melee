@@ -117,3 +117,33 @@ test('players on different game versions are turned away', async ({ browser }) =
   await host.context.close();
   await guest.context.close();
 });
+
+const XSS = '<img src=x onerror="window.__pwned=1">';
+
+test('a host cannot run script on the guest through its tweaks', async ({ browser }) => {
+  // HTML in free text is allowed, but shown as text.
+  const host = await player(browser, { [TALON]: { name: XSS, role: XSS } });
+  const guest = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
+  await connect(host, guest);
+  const g = guest.page;
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.shipById('talon_interceptor').name)).toBe(XSS);
+  await g.evaluate(() => window.kirbyMelee.setMode('team'));
+  await g.evaluate(() => window.kirbyMelee.setMode('duel'));
+  await expect(g.locator('#players .ship-card img')).toHaveCount(0);
+  await expect(g.locator('#players .ship-card .name').filter({ hasText: XSS }).first()).toBeVisible();
+
+  // HTML where the game expects a number or a color is refused outright: the guest leaves.
+  await g.evaluate((xss) => window.kirbyMelee.onNetMessage({ type: 'tweaks', files: { 'config/ships/talon_interceptor.json': { score: xss } }, config: 'x' }), XSS);
+  await expect(g.locator('#toast')).toHaveText(/could not be used/);
+  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  // ...and so is a file outside config/.
+  await connect(host, guest).catch(() => {});
+  await g.evaluate(() => window.kirbyMelee.onNetMessage({ type: 'tweaks', files: { 'index.html': {} }, config: 'x' }));
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+
+  expect(await g.evaluate(() => window.__pwned)).toBeUndefined();
+  // The host's tweaks were never saved on the guest.
+  expect(await g.evaluate(() => JSON.parse(localStorage.getItem('kirby-melee.tweaks')).files)).toEqual({ 'config/game.json': { arena: { width: 3000 } } });
+  await host.context.close();
+  await guest.context.close();
+});

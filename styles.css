@@ -206,3 +206,10 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 #tweaks .gutter .undo { position: absolute; left: 2px; top: 0; width: 16px; text-align: center; color: #ffd27a; font-size: 13px; cursor: pointer; opacity: 0; }
 #tweaks .gutter .lines div:hover .undo { opacity: 1; }
 #tweaks .gutter .undo:hover { color: #fff; background: #4a3a14; border-radius: 3px; }
+
+/* ---- dark scrollbars everywhere (ship lists, team lists, editor) */
+* { scrollbar-color: #2e3a57 transparent; scrollbar-width: thin; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2e3a57; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: #43547d; }

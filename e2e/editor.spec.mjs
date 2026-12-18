@@ -119,7 +119,7 @@ test('copy a ship into a new one that can be picked', async ({ page }) => {
 });
 
 test('the ruler jumps to a change far down the file', async ({ page }) => {
-  await openGame(page, { tweaks: { 'config/sound.json': { master: 0.3 } } });
+  await openGame(page, { tweaks: { 'config/sound.json': { masterVolume: 0.3 } } });
   await openEditor(page, 'config/sound.json');
   const lines = (await editorText(page)).split('\n');
   const far = lines.length - 20;
@@ -180,4 +180,35 @@ test('typing in the editor does not drive the menu, and Esc closes it', async ({
   await page.locator('#tweaks textarea').press('Escape');
   await expect(page.locator('#tweaks')).toBeHidden();
   await expect(page.locator('#menu')).toBeVisible();
+});
+
+const XSS = '<img src=x onerror="window.__pwned=1">';
+
+test('an imported file with script in it is refused, and text is shown as text', async ({ page }) => {
+  await openGame(page);
+  await page.click('#btn-tweaks');
+  const bad = { format: 'kirby-melee-tweaks', version: 1, configVersion: 1, files: { [TALON]: { score: XSS } } };
+  await page.setInputFiles('#tweaks .import-file', { name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad)) });
+  await expect(page.locator('#tweaks .status')).toHaveText(/score: must be a number/);
+  const badColor = { ...bad, files: { 'config/game.json': { render: { playerColors: ['red;}</style><script>', '#fff'] } } } };
+  await page.setInputFiles('#tweaks .import-file', { name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(badColor)) });
+  await expect(page.locator('#tweaks .status')).toHaveText(/not a color/);
+  expect(await savedTweaks(page)).toBeNull();
+
+  // A name with HTML in it is fine, and shows up literally.
+  const named = { ...bad, files: { [TALON]: { name: XSS } } };
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.setInputFiles('#tweaks .import-file', { name: 'named.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(named)) }),
+  ]);
+  await waitForGame(page);
+  await expect(page.locator('#players .ship-card img')).toHaveCount(0);
+  await expect(page.locator('#players .ship-card .name').filter({ hasText: XSS }).first()).toBeAttached();
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
+
+test('a saved tweak with script in a number field does not start the game', async ({ page }) => {
+  await openGame(page, { tweaks: { [TALON]: { crew: XSS } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText(/crew: must be a number/);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
