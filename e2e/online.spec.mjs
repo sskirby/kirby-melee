@@ -7,6 +7,9 @@ test.use({ viewport: { width: 480, height: 320 } }); // small canvases: these te
 test.setTimeout(180_000); // two browsers stepping in turn: slow on CPU-only machines
 
 const TALON = 'config/ships/talon_interceptor.json';
+// The guest switching to the host's config rebuilds its renderer and demo match (planet textures,
+// ship models): about a second here, but several times that on CI's software GL with two workers.
+const CONFIG_SWITCH = { timeout: 60_000 };
 
 async function player(browser, tweaks) {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
@@ -66,7 +69,7 @@ test('the guest plays with the host\'s tweaks, in a duel and in a team battle, t
   await connect(host, guest);
 
   const g = guest.page;
-  await expect.poll(() => g.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(3000);
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
   expect(await g.evaluate(() => !!window.kirbyMelee.shipById('host_ship'))).toBe(true);
   expect(await g.evaluate(() => window.kirbyMelee.shipById('talon_interceptor').crew)).toBe(12);
   expect(await g.evaluate(() => window.kirbyMelee.config.teams.maxBudget)).toBe(60);
@@ -128,7 +131,7 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   const guest = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
   await connect(host, guest);
   const g = guest.page;
-  await expect.poll(() => g.evaluate(() => window.kirbyMelee.shipById('talon_interceptor').name)).toBe(XSS);
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.shipById('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
   await g.evaluate(() => window.kirbyMelee.setMode('team'));
   await g.evaluate(() => window.kirbyMelee.setMode('duel'));
   await expect(g.locator('#players .ship-card img')).toHaveCount(0);
