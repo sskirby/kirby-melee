@@ -459,12 +459,24 @@ const STATUS_WORDS = { invert: 'Swaps their left/right', freeze: 'Locks their he
 const IMPROBABLE_WORDS = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };
 
 const fmt = (v, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
+/** A plain value for the sheet. Settings that are objects get their own words in extraRows instead. */
+const isPlain = (v) => v === null || typeof v !== 'object';
 const Stat = ({ label, v, unit }) => <div><span>{label}</span><b>{fmt(v, unit)}</b></div>;
+
+/** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
+function sidesWords(sides) {
+  const words = sides.map((a) => ({ 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' })[a] ?? `${a}°`);
+  return sides.length === 2 && words.includes('left') && words.includes('right') ? 'broadsides' : words.join(', ');
+}
 
 /** Ability settings that are objects, written out in words: [label, value, unit]. */
 function extraRows(ab) {
   const rows = [];
+  if (ab.homing && typeof ab.homing === 'object') rows.push(['Homing', `turns ${ab.homing.turnRate}°/s`]);
+  if (ab.sides) rows.push(['Fires', sidesWords(ab.sides)]);
   if (ab.burst) rows.push(['Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`]);
+  if (ab.well) rows.push(['Gravity well', `${ab.well.radius} wide for ${ab.well.duration}s`]);
+  if (ab.tether) rows.push(['Grapples for', ab.tether.duration, 's']);
   if (ab.status) rows.push([STATUS_WORDS[ab.status.kind] ?? ab.status.kind, ab.status.duration, 's']);
   if (ab.corrode) rows.push(['Corrodes', `${ab.corrode.ticks} × ${ab.corrode.damage}`]);
   if (ab.explode) rows.push(['Blast', `${ab.explode.damage} dmg, ${ab.explode.radius} wide${ab.explode.hurtsOwner ? ', hurts you too' : ''}`]);
@@ -486,7 +498,7 @@ function AbilitySheet({ slot, ab }) {
   if (!ab) return null;
   const rows = (ABILITY_STATS[ab.type] ?? []).filter(([k]) => {
     const v = ab[k];
-    return !(v === undefined || v === false || v === 0 || (k.endsWith('Multiplier') && v === 1));
+    return isPlain(v) && !(v === undefined || v === false || v === 0 || (k.endsWith('Multiplier') && v === 1));
   });
   return (
     <>

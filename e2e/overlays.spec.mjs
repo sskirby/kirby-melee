@@ -84,3 +84,16 @@ test('a team battle shows the standings between duels', async ({ page }) => {
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await expect(page.locator('#hud .p1 .roster span.lost')).toHaveCount(1);
 });
+
+test('every ship\'s stat card is written out in words', async ({ page }) => {
+  await openGame(page);
+  const ids = await page.evaluate(() => window.kirbyMelee.config.ships.map((s) => s.id));
+  const list = page.locator('#players .player').first().locator('.ships');
+  for (const id of ids) {
+    await list.locator(`li[data-id="${id}"]`).hover();
+    const tip = page.locator('#ship-tip');
+    await expect(tip).toContainText(await page.evaluate((i) => window.kirbyMelee.shipById(i).name, id));
+    const text = await tip.textContent();
+    expect(text, id).not.toMatch(/\[object|undefined|NaN/);
+  }
+});
