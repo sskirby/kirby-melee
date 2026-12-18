@@ -1087,19 +1087,24 @@ class Game {
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
 const ABILITY_STATS = {
-  projectile: [['damage', 'Damage'], ['count', 'Shots'], ['speed', 'Speed'], ['lifetime', 'Lifetime', 's'], ['homing', 'Homing'], ['gravity', 'Falls in gravity']],
-  beam: [['damage', 'Damage'], ['range', 'Range'], ['chargeTime', 'Charge', 's'], ['sweepArc', 'Sweep', '°'], ['pierces', 'Pierces'], ['crewStolen', 'Crew stolen'], ['energyDrain', 'Drains energy']],
+  projectile: [['damage', 'Damage'], ['count', 'Shots'], ['speed', 'Speed'], ['lifetime', 'Lifetime', 's'], ['homing', 'Homing'], ['gravity', 'Falls in gravity'], ['pierces', 'Pierces'], ['bounces', 'Bounces']],
+  beam: [['damage', 'Damage'], ['range', 'Range'], ['chargeTime', 'Charge', 's'], ['sweepArc', 'Sweep', '°'], ['pierces', 'Pierces'], ['crewStolen', 'Crew stolen'], ['energyDrain', 'Drains energy'], ['autoAim', 'Aims itself']],
   channel: [['drainPerSecond', 'Drain', '/s'], ['range', 'Range'], ['damagePerSecond', 'Damage', '/s'], ['pullForce', 'Pull'], ['drag', 'Drag']],
   shield: [['duration', 'Duration', 's']],
-  blink: [['distance', 'Distance'], ['invulnerableTime', 'Invulnerable', 's']],
+  blink: [['distance', 'Distance'], ['invulnerableTime', 'Invulnerable', 's'], ['pathDamage', 'Damage on the way']],
   teleport: [['spoolTime', 'Spool-up', 's'], ['destination', 'Lands']],
   rewind: [['seconds', 'Rewinds', 's'], ['invulnerableTime', 'Invulnerable', 's']],
   summon: [['drone', 'Drone'], ['count', 'Per launch'], ['maxActive', 'Max out'], ['droneCrew', 'Drone crew'], ['damage', 'Damage'], ['droneLifetime', 'Lifetime', 's'], ['crewFromShip', 'Crewed from ship']],
   buff: [['duration', 'Duration', 's'], ['thrustMultiplier', 'Thrust ×'], ['maxSpeedMultiplier', 'Top speed ×'], ['ramDamage', 'Ram damage'], ['evadeChance', 'Evade chance'], ['ignoreGravity', 'Ignores gravity'], ['zeroVelocity', 'Stops dead']],
-  area: [['radius', 'Radius'], ['push', 'Push'], ['destroysEnergyProjectiles', 'Wipes energy shots']],
+  area: [['radius', 'Radius'], ['push', 'Push'], ['destroysEnergyProjectiles', 'Wipes energy shots'], ['subvert', 'Turns enemy shots and drones']],
   cloak: [['duration', 'Duration', 's'], ['firstShotMultiplier', 'First shot ×']],
   maneuver: [['rotate', 'Turns', '°'], ['velocity', 'Velocity']],
+  transform: [['turnMultiplier', 'Turn ×'], ['thrustMultiplier', 'Thrust ×'], ['maxSpeedMultiplier', 'Top speed ×'], ['damageMultiplier', 'Damage ×']],
+  improbability: [],
 };
+
+const STATUS_WORDS = { invert: 'Swaps their left/right', freeze: 'Locks their helm', shutdown: 'Shuts them down' };
+const IMPROBABLE_WORDS = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };
 
 /** A ship's row in the duel picker and the team lists: the same card in both modes. */
 function shipCardHtml(s) {
@@ -1120,7 +1125,7 @@ function randomCardHtml() {
 /** The full stat sheet of a ship, for the team-battle hover card. */
 function shipSheetHtml(s) {
   const fmt = (v, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : esc(v)}${esc(unit)}`);
-  const row = (label, v, unit) => `<div><span>${label}</span><b>${fmt(v, unit)}</b></div>`;
+  const row = (label, v, unit) => `<div><span>${esc(label)}</span><b>${fmt(v, unit)}</b></div>`;
   const ability = (slot, ab) => {
     if (!ab) return '';
     const rows = [row('Energy', ab.energyCost)];
@@ -1130,6 +1135,21 @@ function shipSheetHtml(s) {
       rows.push(row(label, v, unit));
     }
     if (ab.burst) rows.push(row('Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`)); // fmt escapes it
+    // Third-wave extras that are objects, written out in words.
+    if (ab.status) rows.push(row(STATUS_WORDS[ab.status.kind] ?? ab.status.kind, ab.status.duration, 's'));
+    if (ab.corrode) rows.push(row('Corrodes', `${ab.corrode.ticks} × ${ab.corrode.damage}`));
+    if (ab.explode) rows.push(row('Blast', `${ab.explode.damage} dmg, ${ab.explode.radius} wide${ab.explode.hurtsOwner ? ', hurts you too' : ''}`));
+    if (ab.explode?.chain) rows.push(row('Rocks in it', 'blow up too'));
+    if (ab.spawnAt === 'enemy') rows.push(row('Beamed in within', ab.range));
+    if (ab.zone) rows.push(row('Leaves a storm', `${ab.zone.damagePerSecond}/s for ${ab.zone.duration}s`));
+    if (ab.orbit) rows.push(row('Circles until', `enemy within ${ab.orbit.strikeRange}`));
+    if (ab.returns) rows.push(row('Comes back', `refunds ${ab.returns.refund}`));
+    if (ab.holdCharge) rows.push(row('Hold to charge', `up to ×${ab.holdCharge.maxMultiplier} in ${ab.holdCharge.maxTime}s`));
+    if (ab.chain) rows.push(row('Arcs on', `${ab.chain.jumps} times`));
+    if (ab.trail) rows.push(row('Wall', `${ab.trail.damage} dmg, lasts ${ab.trail.duration}s`));
+    if (ab.type === 'summon' && ab.crewPerSecond && ab.drone === 'boarder') rows.push(row('Boarders kill', ab.crewPerSecond, '/s'));
+    if (ab.type === 'transform') rows.push(row('Modes', ab.modes.join(' / ')));
+    if (ab.type === 'improbability') rows.push(row('Might', ab.effects.map((e) => IMPROBABLE_WORDS[e.kind] ?? e.kind).join(', ')));
     return `<h4>${slot}: ${esc(ab.name ?? ab.type)} <small>${esc(ab.type)}</small></h4><div class="grid">${rows.join('')}</div>`;
   };
   return `

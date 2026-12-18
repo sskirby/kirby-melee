@@ -77,16 +77,18 @@ export class AIPilot {
       }
     }
 
-    // 3. Fight.
+    // 3. Fight. A decoy that looks closer than the real ship draws our aim.
+    const lure = enemy && w.lureOf(s);
+    const tgt = lure?.kind === 'drone' ? lure : enemy;
     if (enemy) {
-      const ex = w.dx(s, enemy), ey = w.dy(s, enemy);
+      const ex = w.dx(s, tgt), ey = w.dy(s, tgt);
       const dist = Math.hypot(ex, ey);
       const weapon = isWeapon(c.primary) ? c.primary : c.secondary;
       let aimX = ex, aimY = ey;
       if (weapon?.type === 'projectile' && weapon.speed > 0) {
         // Lead the target: where will it be when our shot gets there?
-        const relVx = enemy.vx - (weapon.inheritVelocity ? s.vx : 0);
-        const relVy = enemy.vy - (weapon.inheritVelocity ? s.vy : 0);
+        const relVx = tgt.vx - (weapon.inheritVelocity ? s.vx : 0);
+        const relVy = tgt.vy - (weapon.inheritVelocity ? s.vy : 0);
         const t = Math.min(dist / weapon.speed, weapon.lifetime);
         aimX += relVx * t;
         aimY += relVy * t;
@@ -142,6 +144,21 @@ export class AIPilot {
 
     switch (ab.type) {
       case 'projectile': {
+        if (ab.holdCharge) {
+          const ch = s.holdCharge;
+          if (ch?.slot === slot) {
+            // Keep charging until it's worth it, then let go once lined up.
+            if (!enemy) return false;
+            const k = ch.t / ab.holdCharge.maxTime;
+            const tol = Math.max(4 * DEG, Math.atan2(enemy.r, dist));
+            return !(k >= 0.6 && Math.abs(aimDiff) < tol && dist < range);
+          }
+          if (s.heldShot[slot]) return false;
+          return affordable && !!enemy && dist < range * 1.3 && Math.abs(aimDiff) < 60 * DEG;
+        }
+        if (ab.spawnAt === 'enemy') return affordable && !!enemy && dist < ab.range;
+        if (ab.orbit) return affordable && !!enemy && dist < 1100;
+        if (ab.explode?.hurtsOwner && enemy && dist < ab.explode.radius + s.r + 60) return false; // too close to throw a nova
         if (ab.burstOnRelease) {
           // Hold while our crystal flies; let go when it is next to the enemy.
           const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
@@ -161,6 +178,7 @@ export class AIPilot {
         return dist < range && Math.abs(aimDiff) < tol;
       }
       case 'beam': {
+        if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
         if (!enemy || !affordable) return false;
         // A battery-draining superweapon waits for a full-ish battery.
         if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
@@ -169,6 +187,8 @@ export class AIPilot {
       }
       case 'channel':
         if (!enemy || s.energy <= 4) return false;
+        // A light wall goes up when the enemy is behind us.
+        if (ab.trail) return dist < 650 && Math.abs(ctx.noseDiff) > 100 * DEG;
         if (ab.damagePerSecond > 0) return dist < ab.range + enemy.r && Math.abs(aimDiff) < Math.max(5 * DEG, Math.atan2(enemy.r, dist));
         if (!ab.pullForce) return dist < ab.range; // a web just needs the enemy in range
         return dist < ab.range && dist > s.r + enemy.r + 60;
@@ -177,6 +197,8 @@ export class AIPilot {
         return this.incoming(0.3) || this.beamOnMe(enemy, dist);
       case 'blink':
         if (!affordable) return false;
+        // A damaging dive goes straight through an enemy dead ahead.
+        if (ab.pathDamage && enemy && !danger && dist < ab.distance - enemy.r && Math.abs(ctx.noseDiff) < Math.max(5 * DEG, Math.atan2(enemy.r * 0.8, dist))) return true;
         if (danger && !ctx.asteroid) return Math.abs(normAngle(Math.atan2(-w.dy(s, w.planet), -w.dx(s, w.planet)) - s.angle)) < 60 * DEG;
         if (!enemy) return false;
         if (this.incoming(0.2)) return true;
@@ -187,7 +209,21 @@ export class AIPilot {
         if (ctx.pd < ctx.safe * 0.7) return true;
         return !!enemy && s.crew < s.crewMax * 0.35 && dist < 320;
       case 'summon':
+        if (ab.drone === 'decoy') {
+          if (!affordable) return false;
+          const seekers = w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.dist(s, p) < 500)
+            || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.dist(s, d) < 450);
+          return seekers || (!!enemy && dist < 280);
+        }
         return affordable && !!enemy && dist < 1000;
+      case 'transform': {
+        // Guardian mode to dogfight up close, fighter mode to get there.
+        const want = enemy && !danger && dist < (s.cfg.ai?.preferredRange ?? 250) * 1.5 ? 1 : 0;
+        return affordable && s.mode !== want;
+      }
+      case 'improbability':
+        if (!affordable || !enemy) return false;
+        return this.incoming(0.3) || (dist < 650 && s.energy >= s.cfg.energy.max * 0.85);
       case 'rewind':
         if (!affordable) return false;
         return this.incoming(0.2) || (danger && !ctx.asteroid && ctx.pd < ctx.safe * 0.8);
@@ -206,9 +242,11 @@ export class AIPilot {
         return !!enemy && dist > 600 && Math.abs(aimDiff) < 20 * DEG;
       case 'area': {
         if (!affordable) return false;
+        if (ab.status) return !!enemy && dist < ab.radius * 0.9 + enemy.r;
         let threats = 0;
         for (const p of w.projectiles) if (p.owner.player !== s.player && w.dist(s, p) < ab.radius) threats++;
         for (const d of w.drones) if (d.owner.player !== s.player && w.dist(s, d) < ab.radius) threats += 2;
+        if (ab.subvert) return threats >= 2;
         return threats >= 2 || (!!enemy && dist < ab.radius * 0.8 + enemy.r);
       }
       case 'cloak':
@@ -257,6 +295,9 @@ function isBeam(ab) {
 function abilityRange(ab) {
   if (!ab) return 0;
   if (ab.type === 'beam') return ab.range;
-  if (ab.type === 'projectile') return ab.speed * ab.lifetime * (ab.homing ? 1.3 : 0.85);
+  if (ab.type === 'projectile') {
+    if (ab.returns) return ab.speed * ab.returns.after * 1.3;
+    return ab.speed * ab.lifetime * (ab.homing ? 1.3 : 0.85);
+  }
   return 0;
 }

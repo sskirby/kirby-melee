@@ -1,0 +1,53 @@
+{
+  "id": "teardrop_probe",
+  "name": "Teardrop Probe",
+  "inspiration": "The Three-Body Problem (Trisolaran probe)",
+  "role": "Unstoppable needle",
+  "description": "A mirror-perfect drop of strong-interaction matter. Nothing stops it, and nothing it fires stops either.",
+  "score": 20,
+  "crew": 16,
+  "crewMax": 16,
+  "energy": {
+    "max": 24,
+    "regenPerSecond": 3
+  },
+  "mass": 25,
+  "radius": 18,
+  "thrust": 200,
+  "maxSpeed": 340,
+  "turnRate": 150,
+  "model": {
+    "type": "droplet",
+    "color": "#e8eef4",
+    "accent": "#bcd0e0",
+    "engine": "#ffffff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Needle",
+    "type": "projectile",
+    "energyCost": 2,
+    "color": "#e8f4ff",
+    "speed": 900,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 1,
+    "radius": 2.5,
+    "mass": 1,
+    "gravity": true,
+    "look": "needle",
+    "pierces": true
+  },
+  "secondary": {
+    "name": "Strong-Interaction Dive",
+    "type": "blink",
+    "energyCost": 9,
+    "color": "#ffffff",
+    "distance": 360,
+    "invulnerableTime": 0.3,
+    "pathDamage": 5
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

@@ -14,6 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from './util.js';
 import { makeNoise } from './textures.js';
 import { builders2 } from './hulls2.js';
+import { builders3 } from './hulls3.js';
 
 const V2 = (x, y) => new THREE.Vector2(x, y);
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -836,6 +837,8 @@ const builders = {
   },
   // The second wave of ships lives in hulls2.js.
   ...builders2,
+  // And the third wave in hulls3.js.
+  ...builders3,
 };
 
 export const MODEL_TYPES = Object.keys(builders);
@@ -894,9 +897,9 @@ export function buildShipModel(cfg) {
   return {
     root: inner, body: group, flames, shield,
     /** Animate moving parts and blink the nav lights. */
-    update(time) {
+    update(time, ship) {
       for (const b of blinkers) b.visible = ((time * 0.8 + b.userData.phase) % 1) < 0.18;
-      update?.(time);
+      update?.(time, ship);
     },
   };
 }
