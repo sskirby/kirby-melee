@@ -39,3 +39,7 @@ run = "node tools/simulate.ts"
 description = "Build, then run the browser UI tests on the build (needs `npx playwright install chromium` once)"
 depends = ["install"]
 run = "npx playwright test"
+
+[tasks.record-replays]
+description = "Re-record test/golden/replays.json after a change that is meant to change how fights play out"
+run = "RECORD_REPLAYS=1 node --test test/net.test.ts"

@@ -37,43 +37,43 @@ export const ABILITY_DEFAULTS = {
   //   circles the ship until an enemy comes close, then homes in. returns: { after, refund, turnRate } flies back
   //   after `after` seconds (or a hit) and refunds energy when caught; bounces: ricochets off the planet and rocks.
   // holdCharge: { maxTime, drainPerSecond, maxMultiplier } charges while held, fires on release.
-  projectile: { energyCost: 1, cooldown: 0, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
+  projectile: { energyCost: 1, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
   // Instant hit-scan. Optional: chargeTime, pierces, sweepArc + sweepTime, crewStolen, energyDrain (from the target),
   // scalesWithEnergy (spends the whole battery; damage x (energy spent / energyCost)),
   // status: { kind: "invert" | "freeze" | "shutdown", duration } on the ship it hits (swapped left/right,
   // no turning, or no controls at all), chain: { jumps, range } arcs on to more targets,
   // autoAim: fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces.
-  beam: { energyCost: 2, cooldown: 0, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
+  beam: { energyCost: 2, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
   // Held: drains energy every second. Locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag),
   // or, with damagePerSecond, is a beam that burns whatever is in front of the ship,
   // or, with trail: { duration, damage, spacing }, lays a light wall behind the ship.
-  channel: { energyCost: 0, cooldown: 0, drainPerSecond: 5, range: 350, pullForce: 8000, drag: 0, damagePerSecond: 0, width: 4, color: '#9fe0ff' },
-  shield: { energyCost: 6, cooldown: 0, duration: 1.5, color: '#88bbff' },
+  channel: { energyCost: 0, drainPerSecond: 5, range: 350, pullForce: 8000, drag: 0, damagePerSecond: 0, width: 4, color: '#9fe0ff' },
+  shield: { energyCost: 6, duration: 1.5, color: '#88bbff' },
   // pathDamage: everything the ship passes through on the way takes this much.
-  blink: { energyCost: 6, cooldown: 0, distance: 300, invulnerableTime: 0, pathDamage: 0, color: '#ffffff' },
+  blink: { energyCost: 6, distance: 300, invulnerableTime: 0, pathDamage: 0, color: '#ffffff' },
   // Jump after a spool-up delay: destination "random" (away from the enemy) or "behindEnemy".
-  teleport: { energyCost: 10, cooldown: 0, spoolTime: 0.5, minDistanceFromEnemy: 500, destination: 'random', behindDistance: 220, color: '#ffffff' },
+  teleport: { energyCost: 10, spoolTime: 0.5, minDistanceFromEnemy: 500, destination: 'random', behindDistance: 220, color: '#ffffff' },
   // Jump back to where the ship was `seconds` ago (place, speed, heading).
-  rewind: { energyCost: 10, cooldown: 0, seconds: 3, invulnerableTime: 0, color: '#ffffff' },
+  rewind: { energyCost: 10, seconds: 3, invulnerableTime: 0, color: '#ffffff' },
   // Launch drones: "fighter" circles and shoots, "leech" latches on and drains energy, "swarmer" rams and bursts for `damage`,
   // "boarder" latches on and kills crewPerSecond for boardTime, "decoy" looks like the ship and lures enemy seekers.
-  summon: { energyCost: 10, cooldown: 0, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, crewPerSecond: 1, boardTime: 4, crewFromShip: false, color: '#ffd27a' },
+  summon: { energyCost: 10, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, crewPerSecond: 1, boardTime: 4, crewFromShip: false, color: '#ffd27a' },
   // Temporary modifiers: thrustMultiplier, maxSpeedMultiplier, zeroVelocity, ignoreGravity,
   // ramDamage (next hard collision with a ship deals this, the rammer takes none, buff ends),
   // evadeChance (each enemy shot or beam hit has this chance to pass through harmlessly).
-  buff: { energyCost: 5, cooldown: 0, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, turnMultiplier: 1, zeroVelocity: false, ignoreGravity: false, ramDamage: 0, evadeChance: 0, color: '#ffffff' },
+  buff: { energyCost: 5, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, turnMultiplier: 1, zeroVelocity: false, ignoreGravity: false, ramDamage: 0, evadeChance: 0, color: '#ffffff' },
   // Radial push around the ship; can wipe out enemy energy shots, put a status on enemy ships in it
   // (status: { kind, duration }), or turn enemy shots and drones to its side (subvert).
-  area: { energyCost: 8, cooldown: 0, radius: 160, push: 300, destroysEnergyProjectiles: false, subvert: false, color: '#9fd0ff' },
+  area: { energyCost: 8, radius: 160, push: 300, destroysEnergyProjectiles: false, subvert: false, color: '#9fd0ff' },
   // Invisible until it attacks, gets hit, presses again, or runs out.
-  cloak: { energyCost: 6, cooldown: 0, duration: 6, firstShotMultiplier: 1, color: '#88ffcc' },
+  cloak: { energyCost: 6, duration: 6, firstShotMultiplier: 1, color: '#88ffcc' },
   // Instant rotation (e.g. flip 180 degrees keeping momentum).
-  maneuver: { energyCost: 2, cooldown: 0, rotate: 180, velocity: 'keep', color: '#ffffff' },
+  maneuver: { energyCost: 2, rotate: 180, velocity: 'keep', color: '#ffffff' },
   // Flip between two modes on each press. The second mode multiplies thrust, top speed,
   // turning and the other ability's damage; `modes` names them.
-  transform: { energyCost: 4, cooldown: 0, modes: ['Fighter', 'Guardian'], thrustMultiplier: 1, maxSpeedMultiplier: 1, turnMultiplier: 1, damageMultiplier: 1, color: '#ffffff' },
-  // One random effect per use, by weight: swap, petunias, whale, tea, spin, jump (see improbable() in sim.js).
-  improbability: { energyCost: 10, cooldown: 0, effects: [{ kind: 'swap', weight: 1 }, { kind: 'tea', weight: 1 }], whaleRadius: 40, whaleDistance: 260, jumpDistance: 600, color: '#ffffff' },
+  transform: { energyCost: 4, modes: ['Fighter', 'Guardian'], thrustMultiplier: 1, maxSpeedMultiplier: 1, turnMultiplier: 1, damageMultiplier: 1, color: '#ffffff' },
+  // One random effect per use, by weight: swap, petunias, whale, tea, spin, jump (see improbable() in sim.ts).
+  improbability: { energyCost: 10, effects: [{ kind: 'swap', weight: 1 }, { kind: 'tea', weight: 1 }], whaleRadius: 40, whaleDistance: 260, jumpDistance: 600, color: '#ffffff' },
 } satisfies { [T in AbilityType]: Omit<Extract<Ability, { type: T }>, 'type'> };
 
 const NET_DEFAULTS: NetConfig = {

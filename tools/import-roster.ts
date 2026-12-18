@@ -75,7 +75,6 @@ const pass = (a: RosterEntry, out: Out): Out => { for (const k of PASS[a.type] ?
 
 function ability(a: RosterEntry, color: Color): Out {
   const base: Out = { name: a.name, type: a.type, energyCost: a.energyCost, color };
-  if (a.cooldown) base.cooldown = a.cooldown;
   switch (a.type) {
     case 'projectile': {
       const gravity = !!a.affectedByGravity;

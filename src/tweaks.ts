@@ -6,7 +6,7 @@
 // when the game's own config files change later. Arrays are replaced whole.
 // A tweak for a file the server doesn't have (a new ship) is the whole file.
 //
-// Tweaks carry the config format version they were made with; migrations.js
+// Tweaks carry the config format version they were made with; migrations.ts
 // updates old ones when the format changes.
 //
 // Nothing in here touches the DOM, so it also runs under Node for the tests.

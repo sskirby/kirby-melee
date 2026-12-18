@@ -14,6 +14,7 @@ import type { ShipModel } from '../models.ts';
 import type { World, SimEvent, Ship } from '../sim.ts';
 import type { Ability, BuffAbility, Color, TeleportAbility } from '../types.ts';
 import { wrapDelta } from '../util.ts';
+import { abilityOfType } from '../abilities/index.ts';
 
 type SpawnParticles = (x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number) => void;
 type BlinkEvent = Extract<SimEvent, { type: 'blink' }>;
@@ -284,7 +285,7 @@ export class AbilityFx {
         const aura = this.auras.get(e.id);
         const s = world.ships.find((x) => x.id === e.id);
         if (!aura || !s) continue;
-        const color = (s.cfg.primary?.type === 'cloak' ? s.cfg.primary : s.cfg.secondary)?.color ?? '#88ffcc';
+        const color = (abilityOfType(s.cfg, 'cloak') ?? s.cfg.secondary)?.color ?? '#88ffcc';
         // Cloaking: the hull burns away into shimmer. Decloaking: the shimmer burns off the hull.
         const mat = hullMaterial('dissolve', color);
         const ghost = this.hullCopy(aura.model, mat, false);
@@ -316,7 +317,7 @@ export class AbilityFx {
       // A swap's second blink belongs to the other ship; a spooled jump lands frames after the key press.
       const other = [...this.blinkCauses].find(([, c]) => c === 'improbable');
       if (other) cause = 'improbable';
-      else cause = [s.cfg.primary, s.cfg.secondary].find((a) => a?.type === 'teleport');
+      else cause = abilityOfType(s.cfg, 'teleport');
     }
     if (!cause) return false;
     const size = aura.model.root.scale.x;
@@ -594,7 +595,7 @@ export class AbilityFx {
     }
 
     // Shield: a hex-lattice bubble that pops up, flickers as it runs out, and flares when hit.
-    const shieldColor = [e.cfg.primary, e.cfg.secondary].find((a) => a?.type === 'shield')?.color ?? e.cfg.secondary?.color ?? '#88bbff';
+    const shieldColor = abilityOfType(e.cfg, 'shield')?.color ?? e.cfg.secondary?.color ?? '#88bbff';
     const up = alive && e.shield > 0;
     model.shield.visible = false;
     const shield = this.lit(aura, 'shield', up, dt, up ? 18 : 8, () => {
@@ -615,7 +616,7 @@ export class AbilityFx {
     }
 
     // Cloaked: only a faint heat-haze of the hull shows, stronger when moving.
-    const cloakColor = [e.cfg.primary, e.cfg.secondary].find((a) => a?.type === 'cloak')?.color ?? '#88ffcc';
+    const cloakColor = abilityOfType(e.cfg, 'cloak')?.color ?? '#88ffcc';
     const haze = this.lit(aura, 'cloak', alive && e.cloak > 0, dt, 6, () => {
       const mat = hullMaterial('holo', cloakColor);
       const g = this.hullCopy(model, mat, false);

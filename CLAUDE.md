@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `typecheck`, `simulate`, `e2e` (the ones that need packages run `npm ci`
+`preview`, `test`, `typecheck`, `simulate`, `e2e`, `record-replays` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -35,6 +35,11 @@ type)` from `test/helpers.ts` gets an ability as its exact type.
   `dist/` on port 8790 (`node tools/serve.ts --built 8790`), so they test
   what ships. No network access is needed.
 - `mise run typecheck`: `tsc` over everything (no output files).
+- Every matchup is replayed and its end state compared with the fingerprints
+  in `test/golden/replays.json` (`test/net.test.ts`), so a refactor that
+  changes any fight fails. When a change is meant to change how fights go (a
+  rule, the AI, a ship's stats), run `mise run record-replays` and commit the
+  new file with it.
 - GitHub Actions runs all three on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
   hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.

@@ -1,29 +1,51 @@
-// Worker for net.test.ts: replays some matchups, saving each world mid-fight and checking
-// that the copy loaded from the save carries on exactly like the original. The test spreads
-// every matchup over one worker per core. Not a test file itself (`node --test` runs *.test.ts).
+// Worker for net.test.ts: replays some matchups and reports, for each one,
+//   - whether a world saved mid-fight and loaded into another World carries on
+//     exactly like the original (online play depends on it), and
+//   - the world's fingerprint at the end, which net.test.ts compares with the
+//     recorded ones in test/golden/replays.json (see there).
+// Each worker also flies the AI-vs-AI matchups it is given, so the AI's decisions
+// are covered by the recording too. The test spreads every matchup over one worker
+// per core. Not a test file itself (`node --test` runs *.test.ts).
 import { parentPort, workerData } from 'node:worker_threads';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
+import { AIPilot } from '../src/ai.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import type { Input } from '../src/types.ts';
 
 /** Ticks before the save (most random-input fights are still on), and after it. */
 const SAVE_AT = 600, RUN_ON = 600;
+/** Ticks an AI-vs-AI recording runs (30 seconds). */
+const AI_TICKS = 1800;
+
+export interface ReplayResult {
+  failures: string[];
+  /** World fingerprint at the end of each replay, by name ("a vs b", or "ai: a vs b"). */
+  hashes: Record<string, number>;
+}
 
 const { game, ships } = await loadConfig(readJson);
-const failures: string[] = [];
-for (const [i, j] of workerData.pairs as [number, number][]) {
+const { pairs, aiPairs } = workerData as { pairs: [number, number][]; aiPairs: [number, number][] };
+const out: ReplayResult = { failures: [], hashes: {} };
+for (const [i, j] of pairs) {
   const a = new World(game, [ships[i], ships[j]], { seed: i * 31 + j });
   const b = new World(game, [ships[i], ships[j]], { seed: 999 });
   const p1 = randomInputs(i * 7 + j), p2 = randomInputs(i * 7 + j + 1000);
   const inputs: Input[][] = Array.from({ length: SAVE_AT + RUN_ON }, () => [p1(), p2()]);
-  for (let t = 0; t < SAVE_AT; t++) a.step(inputs[t]);
+  for (let t = 0; t < SAVE_AT; t++) { a.step(inputs[t]); a.events.length = 0; }
   loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
-  for (let t = SAVE_AT; t < SAVE_AT + RUN_ON; t++) { a.step(inputs[t]); b.step(inputs[t]); }
+  for (let t = SAVE_AT; t < SAVE_AT + RUN_ON; t++) { a.step(inputs[t]); b.step(inputs[t]); a.events.length = 0; b.events.length = 0; }
   const name = `${ships[i].id} vs ${ships[j].id}`;
-  if (hashWorld(b) !== hashWorld(a)) failures.push(`${name}: hashes differ`);
-  else if (!isDeepStrictEqual(saveWorld(b), saveWorld(a))) failures.push(`${name}: saved states differ`);
+  out.hashes[name] = hashWorld(a);
+  if (hashWorld(b) !== hashWorld(a)) out.failures.push(`${name}: hashes differ`);
+  else if (!isDeepStrictEqual(saveWorld(b), saveWorld(a))) out.failures.push(`${name}: saved states differ`);
 }
-parentPort!.postMessage(failures);
+for (const [i, j] of aiPairs) {
+  const world = new World(game, [ships[i], ships[j]], { seed: 5000 + i * 31 + j });
+  const pilots = world.ships.map((s) => new AIPilot(world, s));
+  for (let t = 0; t < AI_TICKS; t++) { world.step(pilots.map((p) => p.update())); world.events.length = 0; }
+  out.hashes[`ai: ${ships[i].id} vs ${ships[j].id}`] = hashWorld(world);
+}
+parentPort!.postMessage(out);

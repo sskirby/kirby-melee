@@ -520,7 +520,7 @@ export class Renderer {
         case 'explosion': {
           const big = !e.debris;
           if (big) {
-            // The ship breaks apart inside a fireball (see explosions.js).
+            // The ship breaks apart inside a fireball (see explosions.ts).
             const s = world?.ships.find((x) => x.id === e.id);
             const rec = e.id === undefined ? undefined : this.meshes.get(e.id) as ShipRecord | undefined;
             this.explosions.ship(e.x, e.y, e.size, e.color, rec?.model?.body, s?.vx ?? 0, s?.vy ?? 0);
