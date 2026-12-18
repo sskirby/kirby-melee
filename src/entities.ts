@@ -123,6 +123,7 @@ export interface Projectile extends Body {
   lifetime: number;
   gravity: boolean;
   homing: ProjectileAbility['homing'] | null;
+  drift: ProjectileAbility['drift'] | null;
   shootable: boolean;
   destroysProjectiles: boolean;
   triggerRadius: number;

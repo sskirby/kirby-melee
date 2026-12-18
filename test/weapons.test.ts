@@ -214,21 +214,33 @@ test('an identity disc bounces off the planet', () => {
   assert.ok(disc.bounces < ability(s.cfg, 'primary', 'projectile').bounces!);
 });
 
-test('a spore mine stays where it is dropped, then creeps toward the enemy and goes off', () => {
+test('a spore mine drops out the back with 80% of the ship\'s speed, lasts, drifts toward the enemy and goes off', () => {
   const { w, s, t } = duel('mire_leech', 'dominion_wedge');
-  s.vx = 200; t.x = 900;
+  s.vx = 200; t.x = 1500; t.y = 900;
   const ab = ability(s.cfg, 'secondary', 'projectile');
   w.step([{ secondary: true }]);
   const mine = w.projectiles[0];
-  assert.ok(Math.hypot(mine.vx, mine.vy) < 1, 'none of the ship\'s speed');
-  const x0 = mine.x;
-  hold(w, 2, [{}], t);
-  assert.ok(mine.x > x0 + 20, 'creeps toward the enemy');
-  assert.ok(Math.hypot(mine.vx, mine.vy) <= ab.homing!.maxSpeed + 1e-9, 'but slowly');
-  assert.ok(w.dist(s, mine) > 200, 'the leech left it behind');
+  assert.ok(mine.x < s.x - s.r, 'behind the ship');
+  assert.ok(Math.abs(mine.vx - 160) < 2, `80% of the ship's speed (${mine.vx})`);
+  const pullBefore = mine.vy;
+  w.step([{}]);
+  const toEnemy = Math.atan2(w.dy(mine, t), w.dx(mine, t));
+  assert.ok(Math.abs(toEnemy) < Math.PI / 2 && mine.vy > pullBefore - 1, 'pulled toward the enemy');
+  mine.x = t.x; mine.y = t.y - 600; mine.vx = mine.vy = 0;
+  hold(w, 60, [{}], t, s);
+  assert.ok(mine.alive || w.dist(mine, t) < ab.triggerRadius! + t.r + 5, 'still around after a minute, or went off on the enemy');
+  assert.ok(Math.hypot(mine.vx, mine.vy) <= ab.drift!.maxSpeed + 1, 'drifts slowly');
+});
+
+test('a mine that has crept up to the enemy goes off', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge');
+  const ab = ability(s.cfg, 'secondary', 'projectile');
+  w.step([{ secondary: true }]);
+  const mine = w.projectiles[0];
+  mine.x = 0; mine.y = 400; s.x = -900;
+  t.x = 0; t.y = 400 - (ab.triggerRadius! + t.r + 30);
   const crew = t.crew;
-  t.x = mine.x + ab.triggerRadius! - 5; t.y = mine.y;
-  hold(w, 0.1, [{}], t);
+  hold(w, 3, [{}], t, s);
   assert.equal(mine.alive, false);
   assert.equal(t.crew, crew - ab.damage);
 });

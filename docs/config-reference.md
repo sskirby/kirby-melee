@@ -56,8 +56,9 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `damage` | `1` | Crew each shot kills on a hit. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
-| `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone). |
+| `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
+| `drift` |  | Pulled gently toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed. |
 | `gravity` | `false` | The planet's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
 | `bounces` |  | Ricochets off the planet and asteroids this many times. |
@@ -74,6 +75,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `returns` |  | Flies back after `after` seconds (or a hit) and refunds energy when caught: { after, refund, turnRate }. |
 | `holdCharge` |  | Charges while the key is held and fires on release, damage and size scaled by charge: { maxTime (s), drainPerSecond, maxMultiplier }. |
 | `inheritVelocity` | `true` | Shots start with the ship's velocity added to their own. |
+| `inheritFraction` |  | With inheritVelocity, how much of the ship's velocity: 1 = all of it, 0.8 = 80%. |
 | `radius` | `3` | Size of each shot, for hits and drawing. |
 | `mass` | `0` | Mass of each shot: how hard it shoves what it hits, and the recoil it gives. |
 | `look` | `"bolt"` | How the shot is drawn: bolt, slug, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame. |
