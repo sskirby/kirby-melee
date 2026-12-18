@@ -26,18 +26,23 @@ export const wraith: HullBuilder = (m, k) => {
     k.mesh(new THREE.BoxGeometry(0.3, 0.02, 0.015), trim, [-0.4, side * 0.06, 0.05], g);
     k.navLight(g, [0.05, side * 0.98, 0.02], m.accent, side > 0 ? 0 : 0.5);
   }
-  // The solar sail on a slender mast.
+  // The solar sail on a slender mast. Mast and sail lean out together (so the
+  // sail reads from above); the mast runs up the sail's leading edge.
   const sail = new THREE.Group();
   sail.position.set(-0.15, 0, 0.04);
   g.add(sail);
-  k.mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.5, 6), trim, [0, 0, 0.25], sail).rotation.x = PI / 2;
+  const rig = new THREE.Group();
+  rig.rotation.x = PI / 2 - 0.8;
+  sail.add(rig);
+  // In the rig, the sail is drawn in its XY plane with the mast up +y.
+  const mast = k.mesh(new THREE.CylinderGeometry(0.008, 0.012, 0.54, 6), trim, [0.035, 0.25, 0], rig);
+  mast.rotation.z = -Math.atan2(0.03, 0.5);
   const sh = new THREE.Shape();
   sh.moveTo(0.02, 0.0);
   sh.quadraticCurveTo(0.35, 0.18, 0.05, 0.5);
   sh.lineTo(-0.45, 0.06);
   sh.closePath();
-  const cloth = k.mesh(new THREE.ShapeGeometry(sh, 12), k.plain(m.accent, { transparent: true, opacity: 0.45, side: THREE.DoubleSide, emissive: m.accent, emissiveIntensity: 0.35, depthWrite: false, roughness: 0.4 }), [0, 0, 0.02], sail);
-  cloth.rotation.x = PI / 2 - 0.8; // leaned back so it reads from above
+  k.mesh(new THREE.ShapeGeometry(sh, 12), k.plain(m.accent, { transparent: true, opacity: 0.45, side: THREE.DoubleSide, emissive: m.accent, emissiveIntensity: 0.35, depthWrite: false, roughness: 0.4 }), [0, 0, 0], rig);
   const gem = k.mesh(new THREE.OctahedronGeometry(0.05, 0), k.glow('#c8a0ff', 2.2), [0.55, 0, 0.05], g);
   const engines = [[-0.8, 0, 0, 0.06]];
   return { group: g, engines, update(t) { sail.rotation.x = 0.15 * Math.sin(t * 1.4); gem.rotation.z = t * 2; } };

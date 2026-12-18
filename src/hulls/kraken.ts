@@ -12,14 +12,19 @@ export const kraken: HullBuilder = (m, k) => {
   const flesh = k.organic('flesh', 1, { color: new THREE.Color(m.color).lerp(new THREE.Color('#c86b8a'), 0.5), roughness: 0.4 });
   const bone = k.plain(m.accent, { roughness: 0.55, metalness: 0 });
   k.mesh(k.lumpy(0.5, 0.18, 21, 4), flesh, [0, 0, -0.02], g).scale.set(1.35, 0.85, 0.42);
-  // Carapace plates, front to back, each overlapping the next.
+  // Carapace plates, front to back, each overlapping the next. Each is a full
+  // half-shell sized to the body under it (an ellipsoid 0.675 long, 0.425
+  // wide and 0.21 high), its rim on the body's widest line, so it hugs the
+  // back instead of floating above it.
+  const z0 = -0.03;
   [[0.38, 0.28], [0.12, 0.36], [-0.15, 0.38], [-0.42, 0.3]].forEach(([x, r], i) => {
-    const p = k.mesh(new THREE.SphereGeometry(r, 24, 12, 0, PI * 2, 0, PI / 2.4), chitin, [x, 0, 0.1], g);
+    const f = Math.sqrt(Math.max(0, 1 - (x / 0.675) ** 2));
+    const h = -0.02 + 0.21 * f + 0.05 - z0, w = 0.425 * f + 0.04;
+    const p = k.mesh(new THREE.SphereGeometry(r, 24, 12, 0, PI * 2, 0, PI / 2), chitin, [x, 0, z0], g);
     p.rotation.x = PI / 2;
-    p.scale.set(0.7, 0.45, 1.05); // after the turn: x along the ship, y height, z across
-    p.rotation.y = 0.2;
+    p.scale.set(0.7, h / r, w / r); // after the turn: x along the ship, y height, z across
     // A bone ridge down each plate.
-    const ridge = k.mesh(new THREE.ConeGeometry(0.035, 0.16 + i * 0.02, 5), bone, [x - 0.04, 0, 0.26 + i * 0.005], g);
+    const ridge = k.mesh(new THREE.ConeGeometry(0.035, 0.16 + i * 0.02, 5), bone, [x - 0.04, 0, z0 + h + 0.005], g);
     ridge.rotation.y = -0.9;
   });
   for (const side of [1, -1]) {
