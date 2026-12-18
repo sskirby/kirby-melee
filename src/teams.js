@@ -117,3 +117,32 @@ export class TeamMatch {
     return result;
   }
 }
+
+// ---------------------------------------------------------------- online checks
+// Online, the other browser can send anything. These turn its messages into
+// known-good values, or null to ignore the message, before the game uses them.
+
+/**
+ * A team sent by the other player: 1 to `maxShips` known ship ids.
+ * @param {(id: string) => boolean} isShip
+ */
+export function checkTeam(team, isShip, maxShips = 64) {
+  if (!Array.isArray(team) || !team.length || team.length > maxShips) return null;
+  return team.every((id) => typeof id === 'string' && isShip(id)) ? team.slice() : null;
+}
+
+/**
+ * The host's result for the duel in progress: crew and (optionally) energy
+ * for both ships, whole crew from 0 to each ship's crewMax, energy from 0 to
+ * each ship's battery size.
+ * @param {object} msg
+ * @param {{ crewMax: number, energyMax: number }[]} limits  the two ships fighting
+ */
+export function checkDuelResult(msg, limits) {
+  const ok = (a, max, whole) => Array.isArray(a) && a.length === limits.length
+    && a.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max(i) && (!whole || Number.isInteger(v)));
+  if (!ok(msg?.crew, (i) => limits[i].crewMax, true)) return null;
+  const energy = msg.energy == null ? limits.map(() => null) : msg.energy;
+  if (msg.energy != null && !ok(energy, (i) => limits[i].energyMax, false)) return null;
+  return { crew: msg.crew.slice(), energy: energy.slice() };
+}
