@@ -172,3 +172,14 @@ test('asteroids can be shot to nothing and do not respawn', () => {
   for (let i = 0; i < (game.asteroids.respawnDelay + 1) / w.dt; i++) w.step([]);
   assert.equal(w.asteroids.length, 0);
 });
+
+test('a velocity-rotating flip turns the ship and reverses its course', () => {
+  const brawler = ships.find((s) => s.id === 'starwing_brawler');
+  assert.equal(brawler.secondary.velocity, 'rotate');
+  const w = new World({ ...quiet, match: { ...quiet.match, startOrbiting: false } }, [brawler], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 1000; s.y = 600; s.angle = 0; s.vx = 200; s.vy = 50; s.energy = 99;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 1e-9);
+  assert.ok(Math.abs(s.vx + 200) < 1e-9 && Math.abs(s.vy + 50) < 1e-9);
+});

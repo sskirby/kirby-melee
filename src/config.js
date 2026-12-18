@@ -36,7 +36,7 @@ const ABILITY_DEFAULTS = {
   // Invisible until it attacks, gets hit, presses again, or runs out.
   cloak: { energyCost: 6, cooldown: 0, duration: 6, firstShotMultiplier: 1, color: '#88ffcc' },
   // Instant rotation (e.g. flip 180 degrees keeping momentum).
-  maneuver: { energyCost: 2, cooldown: 0, rotate: 180, keepMomentum: true, color: '#ffffff' },
+  maneuver: { energyCost: 2, cooldown: 0, rotate: 180, velocity: 'keep', color: '#ffffff' },
 };
 
 export const ABILITY_TYPES = Object.keys(ABILITY_DEFAULTS);

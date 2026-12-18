@@ -181,7 +181,7 @@
       "inspiredBy": "Babylon 5 (Earth Force fighter)",
       "role": "Dogfighter",
       "score": 16,
-      "description": "Flips end-for-end without losing momentum, so it can retreat while firing.",
+      "description": "Flips end-for-end and reverses course in an instant, guns still blazing.",
       "crew": 14,
       "crewMax": 14,
       "energyMax": 18,
@@ -193,7 +193,7 @@
       "radius": 18,
       "abilities": [
         {"id": "pulse_cannon", "name": "Pulse Cannon", "type": "projectile", "energyCost": 2, "damage": 2, "speed": 700, "lifetime": 0.9, "affectedByGravity": false},
-        {"id": "vector_pivot", "name": "Vector Pivot", "type": "maneuver", "energyCost": 3, "rotateDeg": 180, "keepMomentum": true}
+        {"id": "vector_pivot", "name": "Vector Pivot", "type": "maneuver", "energyCost": 3, "rotateDeg": 180, "velocity": "rotate"}
       ]
     },
     {
