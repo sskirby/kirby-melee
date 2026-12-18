@@ -67,7 +67,7 @@ type Controller = { human: number } | { ai: AIPilot };
 type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'>;
 
 declare global {
-  /** The running game, for console tinkering, the browser tests and the reel recorder. Set once boot() has loaded the config. */
+  /** The running game, for console tinkering, the browser tests and the reel recorder. Set once boot() has started the game. */
   interface Window { kirbyMelee: Game }
 }
 
@@ -84,13 +84,22 @@ async function boot() {
     return;
   }
   const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
-  window.kirbyMelee = game; // handy for console tinkering and automated tests
   // Saved tweaks that had to be updated for a new config format, and lost something on the way.
   if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
+  // Show the menu before building the demo battle behind it (ship models,
+  // sky and planet textures, shaders), which keeps the page busy for a while.
+  await afterPaint();
   game.start();
+  window.kirbyMelee = game; // handy for console tinkering and automated tests
   // A shared link (?join=CODE) drops straight into that online game.
   const join = new URLSearchParams(location.search).get('join');
   if (join) game.openOnline(join);
+}
+
+/** Resolves once the browser has painted what's on the page now. */
+function afterPaint(): Promise<void> {
+  // requestAnimationFrame runs just before a paint; a task queued from it runs after.
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 }
 
 function showFatal(err: unknown, store: TweakStore | null) {

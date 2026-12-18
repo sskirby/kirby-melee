@@ -104,11 +104,15 @@ export class Renderer {
   meshes = new Map<number, MeshRecord>();
   /** Short-lived meshes (beams, flashes). */
   effects: Effect[] = [];
+  /** Nebulas fading in after their textures arrive. */
+  fadeIns: { material: THREE.MeshBasicMaterial; opacity: number; t: number }[] = [];
   geo: { bolt: THREE.SphereGeometry; beam: THREE.BoxGeometry; flash: THREE.SphereGeometry; ring: THREE.RingGeometry };
   matCache = new Map<string, THREE.MeshBasicMaterial | THREE.MeshStandardMaterial>();
   onResize: () => void;
   theme!: Theme;
   themeKey?: string;
+  /** The theme buildTheme() last checked. */
+  builtTheme?: Theme;
   bgGroup?: THREE.Group;
   starMaterial?: THREE.ShaderMaterial;
   planetHolder?: THREE.Group;
@@ -165,7 +169,9 @@ export class Renderer {
     if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    this.setTheme(fixedTheme(game));
+    // No theme yet: the first match (or the menu's demo) rolls its own, and the
+    // first drawn frame builds it (buildTheme), falling back to the config's
+    // fixed theme if nothing set one.
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
 
@@ -235,12 +241,22 @@ export class Renderer {
 
   /**
    * Dress the arena for a match: sky, planet and asteroid color come from the
-   * match's theme (src/theme.js), rolled from its seed. Rebuilt only when the
-   * look changes, since the textures take a moment to make.
+   * match's theme (src/theme.ts), rolled from its seed. The sky and planet are
+   * built at the next drawn frame (buildTheme), and only when the look changes,
+   * since the textures take a moment to make: a world that is never drawn (a
+   * demo replaced at once, online play with drawing off) costs nothing.
    */
   setTheme(theme: Theme): void {
-    const key = JSON.stringify([theme.planet, theme.background]);
     this.theme = theme;
+  }
+
+  /** Build the sky and planet for the current theme, at a drawn frame, if they don't match it yet. */
+  buildTheme(): void {
+    this.theme ??= fixedTheme(this.game);
+    const theme = this.theme;
+    if (theme === this.builtTheme) return; // the usual case: checked every frame
+    this.builtTheme = theme;
+    const key = JSON.stringify([theme.planet, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
     this.buildBackground(theme.background);
@@ -283,10 +299,17 @@ export class Renderer {
         if (full >= 0.35 && full <= 1.6) break;
       }
       const pal = palettes[i % palettes.length];
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(pl.s, pl.s),
-        new THREE.MeshBasicMaterial({ map: nebulaTexture(pal, seed), transparent: true, opacity: pl.o * Math.min(1, 0.7 / full), blending: THREE.AdditiveBlending, depthWrite: false }),
-      );
+      const material = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(pl.s, pl.s), material);
+      // The cloud is made in a worker: show the plane once it arrives, fading in.
+      m.visible = false;
+      nebulaTexture(pal, seed).then((map) => {
+        if (this.bgGroup !== bgGroup) { map.dispose(); return; } // the sky changed meanwhile
+        material.map = map;
+        material.needsUpdate = true;
+        m.visible = true;
+        this.fadeIns.push({ material, opacity: pl.o * Math.min(1, 0.7 / full), t: 0 });
+      }, (err) => console.error('Could not make a nebula texture', err));
       m.position.set(pl.x + (rng() - 0.5) * 400, pl.y + (rng() - 0.5) * 300, pl.z);
       m.rotation.z = rng() * Math.PI * 2;
       bgGroup.add(m);
@@ -356,30 +379,34 @@ export class Renderer {
   buildPlanet(p: Theme['planet']): void {
     const at = this.game.planet;
     if (this.planetHolder) { this.root.remove(this.planetHolder); disposeTree(this.planetHolder); }
-    const { surface, clouds, emissive } = planetTextures(p);
+    const holder = new THREE.Group();
+    holder.position.set(at.x, at.y, 0);
     const tilt = new THREE.Group();
     tilt.rotation.x = 0.45;
     tilt.rotation.y = 0.2;
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(p.radius, 96, 64),
-      new THREE.MeshStandardMaterial({
-        map: surface, roughness: 0.85, metalness: 0, envMapIntensity: 0.15,
-        ...(emissive ? { emissiveMap: emissive, emissive: '#ffffff', emissiveIntensity: p.glow || 1 } : {}),
-      }),
-    );
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, envMapIntensity: 0.15 });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.radius, 96, 64), material);
+    // The surface is made in workers: until it arrives only the atmosphere shows (a moment at most).
+    mesh.visible = false;
     tilt.add(mesh);
     this.planetMesh = mesh;
     this.cloudMesh = null;
-    if (clouds) {
-      this.cloudMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
-        new THREE.MeshStandardMaterial({ map: clouds, color: p.cloudColor ?? '#ffffff', transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
-      );
-      tilt.add(this.cloudMesh);
-    }
+    planetTextures(p).then(({ surface, clouds, emissive }) => {
+      if (this.planetHolder !== holder) { surface.dispose(); clouds?.dispose(); emissive?.dispose(); return; } // a newer planet replaced this one
+      material.map = surface;
+      if (emissive) Object.assign(material, { emissiveMap: emissive, emissive: new THREE.Color('#ffffff'), emissiveIntensity: p.glow || 1 });
+      material.needsUpdate = true;
+      mesh.visible = true;
+      if (clouds) {
+        this.cloudMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
+          new THREE.MeshStandardMaterial({ map: clouds, color: p.cloudColor ?? '#ffffff', transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
+        );
+        this.cloudMesh.rotation.y = mesh.rotation.y;
+        tilt.add(this.cloudMesh);
+      }
+    }, (err) => console.error('Could not make the planet textures', err));
 
-    const holder = new THREE.Group();
-    holder.position.set(at.x, at.y, 0);
     holder.add(tilt);
     const atmoColor = p.atmosphereColor ?? '#6ab8ff';
     holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
@@ -905,12 +932,18 @@ export class Renderer {
   // ---------------------------------------------------------------- draw
 
   render(world: World | null | undefined, frameDt: number): void {
+    this.buildTheme();
     if (world) {
       this.handleEvents(world.drainEvents(), world);
       this.sync(world, frameDt);
     }
     this.updateParticles(frameDt);
     this.updateEffects(frameDt);
+    this.fadeIns = this.fadeIns.filter((f) => {
+      f.t = Math.min(1, f.t + frameDt / 0.6);
+      f.material.opacity = f.opacity * f.t;
+      return f.t < 1;
+    });
     const spin = ((this.theme.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
     this.planetMesh.rotation.y += spin;
     if (this.cloudMesh) this.cloudMesh.rotation.y += spin * 1.35;

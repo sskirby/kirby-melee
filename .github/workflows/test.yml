@@ -6,9 +6,10 @@ on:
     branches: [main]
 
 jobs:
-  test:
+  # Two jobs side by side, so the wait is the slower of the two rather than both.
+  unit:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
@@ -17,11 +18,17 @@ jobs:
         run: npx tsc -p .
       - name: Unit tests
         run: npm test
-      - name: Build
-        run: npx vite build
+
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - run: npm ci
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
-      - name: UI tests
+      - name: UI tests # builds the game first (playwright.config.ts webServer)
         run: npx playwright test
       - uses: actions/upload-artifact@v4
         if: failure()
