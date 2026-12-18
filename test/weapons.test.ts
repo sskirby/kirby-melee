@@ -213,3 +213,22 @@ test('an identity disc bounces off the planet', () => {
   assert.ok(disc.alive);
   assert.ok(disc.bounces < ability(s.cfg, 'primary', 'projectile').bounces!);
 });
+
+test('a spore mine stays where it is dropped, then creeps toward the enemy and goes off', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge');
+  s.vx = 200; t.x = 900;
+  const ab = ability(s.cfg, 'secondary', 'projectile');
+  w.step([{ secondary: true }]);
+  const mine = w.projectiles[0];
+  assert.ok(Math.hypot(mine.vx, mine.vy) < 1, 'none of the ship\'s speed');
+  const x0 = mine.x;
+  hold(w, 2, [{}], t);
+  assert.ok(mine.x > x0 + 20, 'creeps toward the enemy');
+  assert.ok(Math.hypot(mine.vx, mine.vy) <= ab.homing!.maxSpeed + 1e-9, 'but slowly');
+  assert.ok(w.dist(s, mine) > 200, 'the leech left it behind');
+  const crew = t.crew;
+  t.x = mine.x + ab.triggerRadius! - 5; t.y = mine.y;
+  hold(w, 0.1, [{}], t);
+  assert.equal(mine.alive, false);
+  assert.equal(t.crew, crew - ab.damage);
+});
