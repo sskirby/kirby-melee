@@ -8,7 +8,8 @@
 /**
  * A random team whose scores add up to at most `budget`.
  * Ships are drawn one at a time, at random from those that still fit, until
- * none fits. `rules.drawAttempts` teams are drawn and the one that uses the
+ * none fits (with `allowDuplicates`, a repeat must be more than `duplicateGap`
+ * places after the last copy of that ship). `rules.drawAttempts` teams are drawn and the one that uses the
  * most of the budget is kept, so a budget is rarely left half spent.
  * The order of the result is the order the ships fight in.
  *
@@ -26,7 +27,9 @@ export function drawTeam(ships, budget, rules, rng = Math.random) {
     const team = [];
     let left = budget, total = 0;
     for (;;) {
-      const fits = pool.filter((s) => s.score <= left);
+      // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought.
+      const recent = new Set(team.slice(Math.max(0, team.length - (rules.duplicateGap ?? 0))));
+      const fits = pool.filter((s) => s.score <= left && !recent.has(s.id));
       if (!fits.length) break;
       const s = fits[Math.floor(rng() * fits.length)];
       team.push(s.id);
