@@ -58,6 +58,12 @@ async function handle(req, res) {
   } catch {
     return send(res, 400, 'Bad request');
   }
+  // Answer only to names for this machine, so a web page can't reach the
+  // server through DNS rebinding.
+  const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(host)) return send(res, 403, 'Forbidden');
+  // Never serve dotfiles such as .git or .env.
+  if (path.split('/').some((part) => part.startsWith('.'))) return send(res, 404, 'Not found');
   let file = normalize(join(ROOT, path));
   if (!file.startsWith(ROOT)) return send(res, 403, 'Forbidden');
   try {

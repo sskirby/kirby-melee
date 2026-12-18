@@ -88,3 +88,53 @@ test('a guest that drifts is corrected from the host', () => {
   catchUp(h, g);
   assert.equal(hashWorld(g.world), hashWorld(h.world));
 });
+
+test('a snapshot is only taken by a guest that asked for one', () => {
+  const { sides, run } = pair();
+  run(100);
+  const [h, g] = sides;
+  const crews = (s) => s.world.ships.map((ship) => ship.crew);
+  const tampered = (from) => {
+    const s = saveWorld(from.world);
+    s.ships[0].crew = 1;
+    return { type: 'snap', n: from.tick, s: JSON.parse(JSON.stringify(s)) };
+  };
+  const hostCrews = crews(h);
+  h.receive(tampered(h));
+  assert.deepEqual(crews(h), hostCrews, 'the host ignores snapshots');
+  assert.equal(h.resyncs, 0);
+  const guestCrews = crews(g);
+  g.receive(tampered(g));
+  assert.deepEqual(crews(g), guestCrews, 'the guest ignores a snapshot it did not ask for');
+  g.awaitingSnapshot = true;
+  g.receive({ ...tampered(g), n: -1e12 });
+  g.receive({ ...tampered(g), n: g.tick + 1e9 });
+  assert.equal(g.resyncs, 0, 'ticks far from ours are refused');
+  assert.equal(g.pendingSnapshot, null);
+});
+
+test('a snapshot cannot reach object prototypes', () => {
+  const a = new World(game, [ships[2], ships[5]], { seed: 3 });
+  for (let t = 0; t < 30; t++) a.step([{}, {}]);
+  const s = JSON.parse(JSON.stringify(saveWorld(a)));
+  s.ships[0].cd = { $cfg: '__proto__' };
+  s.ships[1].cd = JSON.parse('{"__proto__": {"polluted": 1}, "primary": 0, "secondary": 0}');
+  loadWorld(a, s);
+  assert.notEqual(a.ships[0].cd, Object.prototype);
+  assert.equal(a.ships[0].cd, undefined);
+  assert.equal(({}).polluted, undefined);
+});
+
+test('inputs and fingerprints far from the current tick are dropped', () => {
+  const { sides, run } = pair();
+  run(50);
+  const [h, g] = sides;
+  const before = h.inputs[1].size;
+  h.receive({ type: 'in', t: 1e6, b: new Array(1000).fill(0) });
+  h.receive({ type: 'in', t: 0, b: new Array(100000).fill(0) });
+  assert.equal(h.inputs[1].size, before);
+  h.receive({ type: 'hash', t: h.tick + 60, h: 1 });
+  assert.equal(h.hostHashes.size, 0, 'the host takes no fingerprints');
+  g.receive({ type: 'hash', t: 1e9, h: 1 });
+  assert.ok(!g.hostHashes.has(1e9));
+});

@@ -17,6 +17,9 @@ import { saveWorld, loadWorld, hashWorld } from './netstate.js';
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
 export const PROTOCOL_VERSION = 3;
 
+/** Ticks of input history kept, so a resync can replay from the host's snapshot. */
+const HISTORY_TICKS = 1200;
+
 const BITS = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 
 export function packInput(input) {
@@ -80,7 +83,7 @@ export class Lockstep {
     this.world.step([unpackInput(this.inputs[0].get(t)), unpackInput(this.inputs[1].get(t))]);
     this.tick++;
     // Keep a few seconds of history so a resync can replay from the host's snapshot.
-    const old = this.tick - 1200;
+    const old = this.tick - HISTORY_TICKS;
     this.inputs[0].delete(old); this.inputs[1].delete(old);
 
     if (this.pendingSnapshot && this.pendingSnapshot.n === this.tick) this.applySnapshot(this.pendingSnapshot);
@@ -106,11 +109,15 @@ export class Lockstep {
     switch (msg.type) {
       case 'in':
         // Only whole tick numbers and input bit masks are taken from the other side.
-        if (!Number.isInteger(msg.t) || msg.t < 0 || !Array.isArray(msg.b)) return true;
+        if (!Number.isInteger(msg.t) || !Array.isArray(msg.b)) return true;
+        // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
+        if (msg.t < this.tick - HISTORY_TICKS || msg.t + msg.b.length > this.tick + 2 * this.delayTicks + HISTORY_TICKS) return true;
         msg.b.forEach((b, i) => this.inputs[this.them].set(msg.t + i, Number.isInteger(b) ? b & 31 : 0));
         if (Number.isInteger(msg.at)) this.lastRemoteTick = msg.at;
         return true;
       case 'hash':
+        // Only the host sends fingerprints, for ticks near the guest's.
+        if (this.me !== 1 || !this.nearTick(msg.t) || !Number.isInteger(msg.h)) return true;
         this.hostHashes.set(msg.t, msg.h);
         this.compareHashes(msg.t);
         return true;
@@ -118,6 +125,8 @@ export class Lockstep {
         if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world) }); }
         return true;
       case 'snap':
+        // Only the guest takes a snapshot, and only the one it asked for after a mismatch.
+        if (this.me !== 1 || !this.awaitingSnapshot || this.pendingSnapshot || !this.nearTick(msg.n) || !msg.s || typeof msg.s !== 'object') return true;
         if (msg.n <= this.tick) this.applySnapshot(msg);
         else this.pendingSnapshot = msg;
         return true;
@@ -126,11 +135,17 @@ export class Lockstep {
     }
   }
 
+  /** A tick close enough to ours to be honest: within the kept input history either way. */
+  nearTick(t) {
+    return Number.isInteger(t) && t >= this.tick - HISTORY_TICKS + 1 && t <= this.tick + HISTORY_TICKS;
+  }
+
   compareHashes(t) {
     if (!this.myHashes.has(t) || !this.hostHashes.has(t)) return;
     const same = this.myHashes.get(t) === this.hostHashes.get(t);
     this.myHashes.delete(t); this.hostHashes.delete(t);
     for (const k of this.myHashes.keys()) if (k < t) this.myHashes.delete(k);
+    for (const k of this.hostHashes.keys()) if (k < t) this.hostHashes.delete(k);
     if (!same && !this.awaitingSnapshot) {
       this.awaitingSnapshot = true;
       this.send({ type: 'resync' });
@@ -197,8 +212,11 @@ export class NetLink {
         throw err;
       }
       this.peer.on('connection', (conn) => {
-        if (this.conn) { conn.on('open', () => { conn.send({ type: 'full' }); setTimeout(() => conn.close(), 500); }); return; }
-        this.attach(conn).then(() => onConnected());
+        // The first caller takes the seat as soon as they knock, not when their
+        // connection finishes opening, so two quick joiners can't both get in.
+        if (this.conn || this.seat) { conn.on('open', () => { conn.send({ type: 'full' }); setTimeout(() => conn.close(), 500); }); return; }
+        this.seat = conn;
+        this.attach(conn).then(() => onConnected(), () => { if (this.seat === conn) this.seat = null; });
       });
       return code;
     }
@@ -239,6 +257,7 @@ export class NetLink {
         resolve();
       });
       conn.on('data', (msg) => {
+        if (this.conn !== conn) return;
         if (msg?.type === 'full') { reject(new Error('That game already has two players.')); return; }
         this.onMessage(msg);
       });

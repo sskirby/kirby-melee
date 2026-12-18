@@ -30,8 +30,9 @@ function configPaths(world) {
 
 function resolvePath(roots, path) {
   const [root, ...rest] = path.split('.');
-  let obj = roots[root];
-  for (const k of rest) obj = obj[k];
+  // Own properties only: a snapshot can name config values, never prototypes.
+  let obj = Object.hasOwn(roots, root) ? roots[root] : undefined;
+  for (const k of rest) obj = obj !== null && typeof obj === 'object' && Object.hasOwn(obj, k) ? obj[k] : undefined;
   return obj;
 }
 
@@ -83,6 +84,7 @@ export function loadWorld(world, state) {
     byId.set(raw.id, obj);
     shells.push([obj, raw]);
   }
+  const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
   const dec = (v) => {
     if (v === null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map(dec);
@@ -92,10 +94,10 @@ export function loadWorld(world, state) {
     if ('$e' in v) return byId.get(v.$e);
     if ('$set' in v) return new Set(v.$set.map(dec));
     const out = {};
-    for (const [k, x] of Object.entries(v)) out[k] = dec(x);
+    for (const [k, x] of Object.entries(v)) if (!UNSAFE.has(k)) out[k] = dec(x);
     return out;
   };
-  for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) obj[k] = dec(x);
+  for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x);
   for (const k of STATE_KEYS) world[k] = ENTITY_LISTS.includes(k) ? state[k].map((raw) => byId.get(raw.id)) : dec(state[k]);
   world.rng.state = state.rng;
   if (state.theme) world.theme = state.theme;
