@@ -111,7 +111,15 @@ export class Renderer {
     this.matCache = new Map();
 
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    this.onResize = () => this.resize();
+    window.addEventListener('resize', this.onResize);
+  }
+
+  /** Let go of the GPU context (online play swaps in a renderer for the host's config). */
+  dispose() {
+    window.removeEventListener('resize', this.onResize);
+    this.gl.dispose();
+    this.gl.forceContextLoss();
   }
 
   // ---------------------------------------------------------------- setup

@@ -29,7 +29,7 @@ async function boot() {
     showFatal(err, Object.keys(tweaks).length ? store : null);
     return;
   }
-  const game = new Game(config, { tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
+  const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   game.start();
   // A shared link (?join=CODE) drops straight into that online game.
@@ -58,6 +58,7 @@ class Game {
   constructor(config, tweaks = {}) {
     this.config = config;
     this.tweaks = tweaks;
+    this.ownConfig = { game: config.game, ships: config.ships }; // put back after playing with the host's tweaks
     PLAYER_COLORS = config.game.render?.playerColors ?? PLAYER_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
@@ -305,11 +306,26 @@ class Game {
   setupEditor() {
     this.editor = new ConfigEditor({ root: $('#tweaks'), readJson: browserReadJson, ships: this.config.ships, onClose: () => this.showMenu() });
     $('#btn-tweaks').addEventListener('click', () => this.openEditor());
-    const { tweaked, tweaksOff, saved } = this.tweaks;
-    const note = $('#tweaks-note');
-    if (tweaksOff && saved) note.textContent = 'Your config tweaks are off for this visit.';
-    else if (tweaked) note.textContent = `Playing with your config tweaks (${tweaked} file${tweaked === 1 ? '' : 's'}).`;
-    note.hidden = !note.textContent;
+    this.refreshTweaksNote();
+  }
+
+  /**
+   * Switch the game rules and ships (online guests play with the host's tweaks).
+   * The renderer is rebuilt on a fresh canvas because arena, planet and backdrop come from the game config.
+   */
+  useGameConfig({ game, ships }) {
+    if (game === this.config.game && ships === this.config.ships) return;
+    this.config = { ...this.config, game, ships };
+    PLAYER_COLORS = game.render?.playerColors ?? ['#4fd1ff', '#ff7a59'];
+    this.renderer.dispose();
+    const old = $('#view');
+    const canvas = old.cloneNode(false);
+    old.replaceWith(canvas);
+    this.renderer = new Renderer(canvas, game);
+    this.world = null;
+    for (const p of this.picks) if (!this.shipById(p.ship)) p.ship = ships[0].id;
+    this.buildMenu();
+    this.buildHud();
   }
 
   openEditor() {
@@ -737,7 +753,8 @@ class Game {
     this.online = { link, me, code, lock: null, rtt: null, heard: performance.now(), stalled: 0, configHash: hashText(JSON.stringify({ game, ships, teams })) };
     link.onMessage = (msg) => this.onNetMessage(msg);
     link.onClose = () => this.leaveOnline({ reason: 'Your opponent left the game.' });
-    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.online.configHash, tweaked: this.tweaks.tweaked > 0 });
+    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.online.configHash });
+    this.refreshTweaksNote();
     // Host is always player 1 (left column), the guest player 2.
     this.picks.forEach((p) => { p.human = true; p.ready = false; });
     // Both sides start in the host's mode.
@@ -760,14 +777,16 @@ class Game {
     const them = 1 - o.me;
     switch (msg.type) {
       case 'hello':
-        if (msg.v !== PROTOCOL_VERSION || msg.config !== o.configHash) {
-          const mine = this.tweaks.tweaked > 0;
-          const reason = msg.v === PROTOCOL_VERSION && (mine || msg.tweaked)
-            ? `Your configs don't match: ${mine && msg.tweaked ? 'you both have different config tweaks' : mine ? 'you have config tweaks on and your opponent doesn\'t' : 'your opponent has config tweaks on and you don\'t'}. To play with tweaks, both of you need the same ones (Export / Import them under Tweak config).`
-            : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.';
-          this.leaveOnline({ reason });
+        if (msg.v === PROTOCOL_VERSION && msg.config !== o.configHash) {
+          // Different config: the host sends its tweaks and the guest plays with them for this session.
+          if (o.me === 0) o.link.send({ type: 'tweaks', files: this.tweaks.files ?? {}, config: o.configHash });
+          break;
+        }
+        if (msg.v !== PROTOCOL_VERSION) {
+          this.leaveOnline({ reason: 'You and your opponent are running different versions of the game. Both reload the page and try again.' });
         }
         break;
+      case 'tweaks': if (o.me === 1) this.useHostTweaks(msg); break;
       case 'ping': o.link.send({ type: 'pong', ts: msg.ts }); break;
       case 'pong': o.rtt = performance.now() - msg.ts; break;
       case 'pick': {
@@ -805,6 +824,40 @@ class Game {
       case 'bye': this.leaveOnline({ reason: 'Your opponent left the game.' }); break;
       default: break;
     }
+  }
+
+  /** Guest: load the game with the host's tweaks (on top of this site's files) and play with that. */
+  async useHostTweaks({ files, config }) {
+    const o = this.online;
+    let loaded;
+    try {
+      loaded = await loadConfig(tweakedReadJson(browserReadJson, files && typeof files === 'object' ? files : {}));
+    } catch (err) {
+      console.error(err);
+    }
+    if (this.online !== o) return; // left while loading
+    const hash = loaded && hashText(JSON.stringify({ game: loaded.game, ships: loaded.ships }));
+    if (hash !== config) {
+      this.leaveOnline({ reason: 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
+      return;
+    }
+    this.useGameConfig(loaded);
+    o.configHash = hash;
+    o.hostTweaks = Object.keys(files).length;
+    this.refreshTweaksNote();
+    this.showMenu();
+  }
+
+  refreshTweaksNote() {
+    const { tweaked, tweaksOff, saved } = this.tweaks;
+    const note = $('#tweaks-note');
+    const o = this.online;
+    if (o?.hostTweaks) note.textContent = 'Playing with the host\'s config tweaks for this game.';
+    else if (o && o.me === 1 && this.config.game !== this.ownConfig.game) note.textContent = 'Playing with the host\'s config (no tweaks).';
+    else if (tweaksOff && saved) note.textContent = 'Your config tweaks are off for this visit.';
+    else if (tweaked) note.textContent = `Playing with your config tweaks (${tweaked} file${tweaked === 1 ? '' : 's'}).`;
+    else note.textContent = '';
+    note.hidden = !note.textContent;
   }
 
   onlineMenuKeys(pick) {
@@ -995,6 +1048,9 @@ class Game {
       setTimeout(() => o.link.close(), 200);
     }
     $('#net-wait').hidden = true;
+    // A guest who played with the host's config goes back to their own.
+    if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
+    this.refreshTweaksNote();
     if (quiet) return;
     this.picks[1].human = false;
     this.showMenu();
