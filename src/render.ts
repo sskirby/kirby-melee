@@ -235,12 +235,19 @@ export class Renderer {
 
   /**
    * Dress the arena for a match: sky, planet and asteroid color come from the
-   * match's theme (src/theme.js), rolled from its seed. Rebuilt only when the
-   * look changes, since the textures take a moment to make.
+   * match's theme (src/theme.js), rolled from its seed. The textures take a
+   * moment to make, so they are built at the next drawn frame, and only when
+   * the look has changed: a world that is never drawn (a menu demo replaced
+   * straight away, online play with drawing off) costs nothing.
    */
   setTheme(theme: Theme): void {
-    const key = JSON.stringify([theme.planet, theme.background]);
     this.theme = theme;
+  }
+
+  /** Build the sky and planet for the current theme if they don't match it yet. */
+  buildTheme(): void {
+    const theme = this.theme;
+    const key = JSON.stringify([theme.planet, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
     this.buildBackground(theme.background);
@@ -905,6 +912,7 @@ export class Renderer {
   // ---------------------------------------------------------------- draw
 
   render(world: World | null | undefined, frameDt: number): void {
+    this.buildTheme();
     if (world) {
       this.handleEvents(world.drainEvents(), world);
       this.sync(world, frameDt);

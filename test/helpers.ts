@@ -1,6 +1,7 @@
 // Shared bits for the unit tests (not a test file itself: `node --test` runs test/*.test.ts).
 import { readFile } from 'node:fs/promises';
-import type { Ability, AbilityType, ReadJson, ShipConfig, Slot } from '../src/types.ts';
+import { makeRng } from '../src/util.ts';
+import type { Ability, AbilityType, Input, ReadJson, ShipConfig, Slot } from '../src/types.ts';
 
 /** Reads a config file relative to the project root, like the game does in the browser. */
 export const readJson: ReadJson = async (path) => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
@@ -17,4 +18,10 @@ export function ability<T extends AbilityType>(cfg: ShipConfig, slot: Slot, type
   const ab = cfg[slot];
   if (ab?.type !== type) throw new Error(`${cfg.id} ${slot} is ${ab?.type ?? 'empty'}, not ${type}`);
   return ab as Extract<Ability, { type: T }>;
+}
+
+/** A seeded stream of random key presses for one player. */
+export function randomInputs(seed: number): () => Input {
+  const r = makeRng(seed);
+  return () => ({ thrust: r() < 0.6, left: r() < 0.3, right: r() < 0.3, primary: r() < 0.5, secondary: r() < 0.3 });
 }
