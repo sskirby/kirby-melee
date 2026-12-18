@@ -98,11 +98,13 @@ function ability(a, color) {
       return { ...base, duration: a.duration };
     case 'rewind':
       return { ...base, seconds: a.seconds, invulnerableTime: a.invulnerableTime ?? 0 };
-    case 'summon':
-      if (a.drone === 'swarmer') return { ...base, drone: 'swarmer', count: a.count, maxActive: a.maxActive, droneCrew: a.droneCrew, damage: a.droneDamage, droneLifetime: a.droneLifetime, speed: a.speed, turnRate: a.homingTurnRate, droneRadius: 6 };
+    case 'summon': {
+      const crewed = a.crewFromShip ? { crewFromShip: true } : {};
+      if (a.drone === 'swarmer') return { ...base, drone: 'swarmer', count: a.count, maxActive: a.maxActive, droneCrew: a.droneCrew, damage: a.droneDamage, droneLifetime: a.droneLifetime, speed: a.speed, turnRate: a.homingTurnRate, droneRadius: 6, ...crewed };
       return a.drainPerSecond
-        ? { ...base, drone: 'leech', count: 1, maxActive: a.maxActive ?? 2, droneCrew: a.droneCrew, speed: a.speed, turnRate: a.homingTurnRate, drainPerSecond: a.drainPerSecond, drainTime: a.drainTime, droneLifetime: (a.drainTime ?? 6) + 10 }
-        : { ...base, drone: 'fighter', count: a.count, maxActive: a.maxActive, droneCrew: a.droneCrew, damage: a.droneDamage, droneLifetime: a.droneLifetime, speed: 260, turnRate: 200 };
+        ? { ...base, drone: 'leech', count: 1, maxActive: a.maxActive ?? 2, droneCrew: a.droneCrew, speed: a.speed, turnRate: a.homingTurnRate, drainPerSecond: a.drainPerSecond, drainTime: a.drainTime, droneLifetime: (a.drainTime ?? 6) + 10, ...crewed }
+        : { ...base, drone: 'fighter', count: a.count, maxActive: a.maxActive, droneCrew: a.droneCrew, damage: a.droneDamage, droneLifetime: a.droneLifetime, speed: 260, turnRate: 200, ...crewed };
+    }
     case 'buff': {
       const out = { ...base, duration: a.duration };
       for (const k of ['thrustMultiplier', 'maxSpeedMultiplier', 'zeroVelocity', 'ignoreGravity', 'ramDamage', 'evadeChance']) if (a[k] !== undefined) out[k] = a[k];

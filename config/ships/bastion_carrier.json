@@ -4,7 +4,7 @@
   "inspiration": "Battlestar Galactica (battlestar)",
   "role": "Carrier / area denial",
   "description": "Big, slow and surrounded by flak; its fighters do the chasing.",
-  "score": 28,
+  "score": 25,
   "crew": 36,
   "crewMax": 36,
   "energy": {
@@ -52,7 +52,8 @@
     "damage": 1,
     "droneLifetime": 15,
     "speed": 260,
-    "turnRate": 200
+    "turnRate": 200,
+    "crewFromShip": true
   },
   "ai": {
     "preferredRange": 160

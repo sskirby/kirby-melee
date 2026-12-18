@@ -400,6 +400,10 @@ export class Renderer {
           this.flash(e.x, e.y, 50, e.color, 0.35);
           this.spawnParticles(e.x, e.y, 40, e.color, 160, 0.5);
           break;
+        case 'dock':
+          this.spawnParticles(e.x, e.y, 10, e.color, 50, 0.5);
+          this.spawnParticles(e.x, e.y, 6 + e.crew * 3, '#7dff8a', 60, 0.6);
+          break;
         case 'cloak':
         case 'decloak':
           this.spawnParticles(e.x, e.y, 30, e.color ?? '#88ffcc', 90, 0.5);

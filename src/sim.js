@@ -359,7 +359,13 @@ export class World {
   updateDrone(d) {
     const dt = this.dt;
     d.life -= dt;
-    if (d.life <= 0 || !d.owner.alive) { this.killDrone(d, false); return; }
+    if (!d.owner.alive) { this.killDrone(d, false); return; }
+    if (d.life <= 0) {
+      // Crewed drones fly home when their time is up; the rest just expire.
+      if (!d.ab.crewFromShip) { this.killDrone(d, false); return; }
+      d.returning = true;
+    }
+    if (d.returning) { this.flyHome(d); return; }
 
     if (d.type === 'leech' && d.attached) {
       const t = d.attached;
@@ -407,6 +413,30 @@ export class World {
     this.integrate(d, false);
   }
 
+  /** Head back to the mothership and dock on contact, returning the crew aboard. */
+  flyHome(d) {
+    const home = d.owner, dt = this.dt;
+    const tx = this.dx(d, home), ty = this.dy(d, home);
+    if (Math.hypot(tx, ty) < d.r + home.r + 4) { this.dock(d); return; }
+    let heading = Math.atan2(d.vy, d.vx);
+    const maxTurn = d.ab.turnRate * DEG * dt;
+    heading += Math.max(-maxTurn, Math.min(maxTurn, normAngle(Math.atan2(ty, tx) - heading)));
+    // Fast enough to catch a mothership that is running away.
+    const speed = Math.max(d.ab.speed, Math.hypot(home.vx, home.vy) * 1.3);
+    d.vx = Math.cos(heading) * speed;
+    d.vy = Math.sin(heading) * speed;
+    d.angle = heading;
+    this.integrate(d, false);
+  }
+
+  dock(d) {
+    const s = d.owner;
+    const crew = Math.max(0, Math.round(d.crew));
+    s.crew = Math.min(s.crewMax, s.crew + crew);
+    d.alive = false;
+    this.emit({ type: 'dock', id: s.id, x: d.x, y: d.y, crew, color: d.color });
+  }
+
   // ---------------------------------------------------------------- abilities
 
   spend(s, slot, ab) {
@@ -433,6 +463,8 @@ export class World {
     // again only once the current one has run out.
     if (ab.tether && s.tether) return false;
     if (ab.maxActive && this.countActive(s, ab) >= ab.maxActive) return false;
+    // Crewed drones take their crew from the ship, and a ship won't launch its last hands.
+    if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * (ab.count ?? 1)) return false;
     if (!this.spend(s, slot, ab)) return false;
 
     // Attacking reveals a cloaked ship; the first shot hits harder.
@@ -801,8 +833,9 @@ export class World {
         y: wrapCoord(s.y + Math.sin(a) * (s.r + 12), this.H),
         vx: 0, vy: 0, angle: a, r: ab.droneRadius ?? 7, mass: 2,
         crew: ab.droneCrew, life: ab.droneLifetime ?? 30, fireCd: 0.5 + i * 0.2,
-        drain: ab.drainTime ?? 0, attached: null, alive: true, color: ab.color,
+        drain: ab.drainTime ?? 0, attached: null, alive: true, color: ab.color, returning: false,
       };
+      if (ab.crewFromShip) s.crew -= ab.droneCrew;
       this.drones.push(d);
     }
     this.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
@@ -997,6 +1030,12 @@ export class World {
         const sp = this.bounce(live[i], live[j], rest);
         if (sp > 0) this.emit({ type: 'bump', x: live[i].x, y: live[i].y, speed: sp, rocks: true });
       }
+    }
+
+    // Drones bounce off asteroids.
+    for (const d of this.drones) {
+      if (!d.alive || d.attached) continue;
+      for (const a of live) if (a.alive) this.bounce(d, a, rest);
     }
 
     // Drones: leeches latch on, swarmers blow themselves up, fighters just fly.
