@@ -36,6 +36,8 @@ new commits after a `git pull`. Any other static web server works too; browsers
 just won't load the JSON config from a `file://` page.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
+`mise run e2e` runs the browser UI tests with Playwright (run `npm install` and
+`npx playwright install chromium` once first); GitHub Actions runs them on every PR.
 
 three.js (0.187.0) loads from the jsDelivr CDN through the import map in `index.html`,
 so the first load needs an internet connection.

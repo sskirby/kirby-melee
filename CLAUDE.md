@@ -5,7 +5,19 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `test`,
-`simulate`. There are no npm dependencies.
+`simulate`, `e2e`. The game itself has no npm dependencies; the only one is
+the dev-only `@playwright/test` for the UI tests.
+
+## Tests
+
+- `mise run test`: unit tests (`test/*.test.mjs`, plain `node --test`).
+- `mise run e2e`: browser UI tests (`e2e/*.spec.mjs`, Playwright Test). First
+  time: `npm install` and `npx playwright install chromium`. They start their
+  own server on port 8790. Where jsDelivr is blocked (cloud sandboxes), set
+  `THREE_PACKAGE_DIR` to an unpacked `three@0.187.0` npm package.
+- GitHub Actions runs both on every PR (`.github/workflows/test.yml`). When you
+  change UI behaviour, add or update a spec in `e2e/` rather than checking by
+  hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
 
 ## Trying the game in a browser
 
