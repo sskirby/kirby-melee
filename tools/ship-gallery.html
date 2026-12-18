@@ -4,18 +4,10 @@
   <meta charset="utf-8">
   <title>Kirby Melee ship gallery</title>
   <!-- Every ship model side by side, lit like the game, for working on hulls.
-       Serve the repo root over HTTP and open /tools/ship-gallery.html.
+       Run `mise run serve` and open /tools/ship-gallery.html (dev server only).
        ?view=top looks straight down like the game; ?spin=0 stops the turntable;
        ?only=dominion_wedge,iron_swarm shows just those ships, bigger;
        ?props shows asteroids, drones and projectiles instead. -->
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
-      }
-    }
-  </script>
   <style>
     html, body { margin: 0; height: 100%; background: #020309; color: #cfd8ea; font: 13px system-ui, sans-serif; overflow: hidden; }
     canvas { display: block; }

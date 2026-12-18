@@ -20,11 +20,12 @@ fight around a planet in a frictionless arena that wraps at the edges.
 
 ## Running it
 
-No build step and no dependencies to install. The tools need Node, pinned in
+The game is built with [Vite](https://vite.dev). The tools need Node, pinned in
 `mise.toml`; with [mise](https://mise.jdx.dev) installed, `mise install` gets it.
+The mise tasks run `npm install` for you whenever `package-lock.json` changes.
 
 ```sh
-mise run serve      # or: npm start, or: node tools/serve.mjs
+mise run serve      # dev server; or: npm start, or: node tools/serve.mjs
 # prints: Kirby Melee (<branch>) at http://localhost:8000/
 ```
 
@@ -32,15 +33,21 @@ mise run serve      # or: npm start, or: node tools/serve.mjs
 can run its own copy at the same time (8000, 8001, 8002, ...). It prints the
 branch with the URL so you can tell them apart. Pass a port to pin one
 (`node tools/serve.mjs 8005`). Caching is off, so a plain reload picks up
-new commits after a `git pull`. Any other static web server works too; browsers
-just won't load the JSON config from a `file://` page.
+new commits after a `git pull`.
+
+`mise run build` writes the finished site to `dist/`: the page, one bundled
+script (three.js included; PeerJS in its own file, fetched the first time you go
+online), the stylesheet, and a plain copy of `config/`. Any static web server can
+serve `dist/`; `mise run preview` (or `node tools/serve.mjs --built`) builds and
+serves it. Browsers won't load the JSON config from a `file://` page.
+
+three.js and PeerJS come from npm at the exact versions in `package-lock.json`
+and are bundled into the build, so the game never loads code from a CDN.
 
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
-`mise run e2e` runs the browser UI tests with Playwright (run `npm install` and
-`npx playwright install chromium` once first); GitHub Actions runs them on every PR.
-
-three.js (0.187.0) loads from the jsDelivr CDN through the import map in `index.html`,
-so the first load needs an internet connection.
+`mise run e2e` builds the game and runs the browser UI tests on that build with
+Playwright (run `npx playwright install chromium` once first). GitHub Actions
+runs both on every PR, and deploys `main` to GitHub Pages.
 
 ### Controls (change them in `config/controls.json`)
 
@@ -59,6 +66,8 @@ once (ghosting); if one player's keys stop responding, try different bindings.
 ## Modding
 
 Everything about combat lives in JSON under `config/`. Reload the page after editing.
+The build copies these files as they are rather than bundling them, so you can also
+edit `config/` in a built copy (`dist/config/`) without rebuilding.
 
 ### Tweaking config in the browser
 
@@ -141,27 +150,25 @@ does, if there is energy. Defaults for every field are in `src/config.js`.
 
 | Type | What it does | Fields |
 |---|---|---|
-| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `spacing` (gap between side-by-side shots), `sides` (fire the volley in each of these directions, degrees off the nose: `[90, -90]` = broadsides), `jitter` (random aim error, degrees), `recoil` (1 = the shots' momentum shoves the ship back), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `tether` {`duration`, `reelSpeed`, `minLength`} (grapples the ship it hits and reels it in), `well` {`strength`, `radius`, `duration`, `softening`} (opens a gravity well where it stops; `strength` is like the planet's mass), `explode` {`radius`, `damage`, `push`, `hurtsOwner`, `chain` {`radiusPerSize`}} (blows up on contact or at the end of its life; with `fuse` only then; `chain` makes every asteroid in the blast blow up too), `spawnAt: "enemy"` + `range` (beamed in right beside the enemy, drifting with it), `zone` {`radius`, `damagePerSecond`, `duration`} (leaves a damaging storm where it stops), `corrode` {`damage`, `ticks`, `interval`} (keeps eating the hull after a hit), `status` (see `beam`), `pierces` (passes through everything, hitting each thing once), `orbit` {`radius`, `degPerSecond`, `strikeRange`, `strikeTime`} (circles the ship until an enemy comes near, then homes in), `returns` {`after`, `refund`, `turnRate`} (flies back to be caught, refunding energy), `bounces` (ricochets off the planet and rocks), `holdCharge` {`maxTime`, `drainPerSecond`, `maxMultiplier`} (charges while the key is held, fires on release), `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`, `claw`, `spit` bio-plasma, `plasma`, `singularity`, `knife`, `needle`, `disc`, `caustic`, `bomb`, `nova`, `storm`, `disruptor`, `flame`; models in `src/props.js`) |
-| `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen`, `energyDrain` (energy taken from the ship it hits), `scalesWithEnergy` (spends the whole battery; damage times energy spent / `energyCost`), `status` {`kind`, `duration`} (puts a status on the ship it hits: `invert` swaps its left and right, `freeze` locks its helm, `shutdown` cuts every control), `chain` {`jumps`, `range`} (arcs on to the nearest other enemy ship, drone, shootable shot or rock), `autoAim` (fires at the nearest enemy shot, then drone, then ship in range, whichever way the ship faces) |
-| `channel` | Held: drains energy while the key is down. Locks on to the enemy in `range` and pulls it in (tractor beam) and/or bleeds off its speed (`drag`, stasis web); with `damagePerSecond` it is instead a beam burning whatever is in front of the ship; with `trail` it lays a light wall behind the ship that burns enemy ships flying through it and stops enemy shots and drones | `drainPerSecond`, `range`, `pullForce`, `drag` (per second), `damagePerSecond`, `width`, `trail` {`duration`, `damage`, `spacing`} |
-| `summon` | Launches drones | `drone` (`fighter` circles and shoots, `leech` latches on, `swarmer` flies into the enemy and bursts for `damage`, `boarder` latches on and kills `crewPerSecond` crew for `boardTime`, `decoy` looks like the ship and draws enemy seekers and aim), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `droneRadius`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime`, `crewPerSecond`, `boardTime`, `crewFromShip` (each drone takes `droneCrew` crew from the ship; when its `droneLifetime` ends it flies home and docks, returning whatever crew survived) |
+| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `spacing` (gap between side-by-side shots), `sides` (fire the volley in each of these directions, degrees off the nose: `[90, -90]` = broadsides), `jitter` (random aim error, degrees), `recoil` (1 = the shots' momentum shoves the ship back), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `tether` {`duration`, `reelSpeed`, `minLength`} (grapples the ship it hits and reels it in), `well` {`strength`, `radius`, `duration`, `softening`} (opens a gravity well where it stops; `strength` is like the planet's mass), `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`, `claw`, `spit` bio-plasma, `plasma`, `singularity`; models in `src/props.js`) |
+| `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen`, `energyDrain` (energy taken from the ship it hits), `scalesWithEnergy` (spends the whole battery; damage times energy spent / `energyCost`) |
+| `channel` | Held: drains energy while the key is down. Locks on to the enemy in `range` and pulls it in (tractor beam) and/or bleeds off its speed (`drag`, stasis web); with `damagePerSecond` it is instead a beam burning whatever is in front of the ship | `drainPerSecond`, `range`, `pullForce`, `drag` (per second), `damagePerSecond`, `width` |
+| `summon` | Launches drones | `drone` (`fighter` circles and shoots, `leech` latches on, `swarmer` flies into the enemy and bursts for `damage`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `droneRadius`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime`, `crewFromShip` (each drone takes `droneCrew` crew from the ship; when its `droneLifetime` ends it flies home and docks, returning whatever crew survived) |
 | `shield` | Blocks all damage | `duration` |
-| `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `turnMultiplier`, `zeroVelocity`, `ignoreGravity`, `ramDamage` (the next hard collision with a ship deals this on top of the bump, the rammer takes none, and the buff ends), `evadeChance` (each enemy shot or beam hit has this chance to pass through) |
-| `area` | Radial push around the ship | `radius`, `push`, `destroysEnergyProjectiles`, `status` (on enemy ships caught in it), `subvert` (enemy shots and drones in it change sides and turn on their maker) |
+| `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `zeroVelocity`, `ignoreGravity`, `ramDamage` (the next hard collision with a ship deals this on top of the bump, the rammer takes none, and the buff ends), `evadeChance` (each enemy shot or beam hit has this chance to pass through) |
+| `area` | Radial push around the ship | `radius`, `push`, `destroysEnergyProjectiles` |
 | `cloak` | Invisible until it attacks, is hit, presses again or runs out | `duration`, `firstShotMultiplier` |
 | `maneuver` | Instant turn | `rotate` (degrees), `velocity`: `keep` (keep drifting the same way), `rotate` (velocity turns with the ship, so a 180 flip reverses course) or `stop` |
-| `blink` | Short forward teleport | `distance`, `invulnerableTime`, `pathDamage` (everything it passes through takes this) |
+| `blink` | Short forward teleport | `distance`, `invulnerableTime` |
 | `teleport` | Jump after a delay | `spoolTime`, `destination`: `random` (at least `minDistanceFromEnemy` away) or `behindEnemy` (`behindDistance` behind it, on its course and heading) |
 | `rewind` | Jump back to where the ship was `seconds` ago: place, speed and heading (crew and energy stay as they are) | `seconds`, `invulnerableTime` |
-| `transform` | Flips between two modes, once per press; the second multiplies thrust, top speed, turning and the other ability's damage | `modes` (names), `thrustMultiplier`, `maxSpeedMultiplier`, `turnMultiplier`, `damageMultiplier` |
-| `improbability` | One random effect per use, by `weight`: `swap` (trade places with the enemy), `petunias` (every enemy shot in flight vanishes), `whale` (a big rock appears in the enemy's path), `tea` (the battery refills), `spin` (the enemy is turned around, course and all), `jump` (a random jump away) | `effects` [{`kind`, `weight`}], `whaleRadius`, `whaleDistance`, `jumpDistance` |
 
 New ability types go in `useAbility()` in `src/sim.js`, defaults in `src/config.js`,
 and AI use in `want()` in `src/ai.js`.
 
 ### The roster
 
-The 36 ships come from the roster design (`config/roster-source.json`). To re-import
+The 24 ships come from the roster design (`config/roster-source.json`). To re-import
 after the roster changes:
 
 ```sh
@@ -259,7 +266,7 @@ can't pause, since the other player keeps going.
 
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
-server, and the PeerJS library loads from jsDelivr the first time you go online.
+server, and the PeerJS library loads (from the game's own site) the first time you go online.
 Only key presses cross the network. Both browsers run the same simulation from the
 same seed, and each key press takes effect `inputDelayMs` later on both screens, so
 the fight is identical everywhere and neither player is favoured. Once a second the
@@ -298,13 +305,14 @@ page into a video (needs Playwright and ffmpeg).
 | `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
 | `src/theme.js` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
-| `src/render.js`, `src/models.js` + `src/hulls2.js` + `src/hulls3.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes (the second and third waves of hulls live in `hulls2.js` and `hulls3.js`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/render.js`, `src/models.js` + `src/hulls2.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes (the second wave of hulls lives in `hulls2.js`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
 | `src/teams.js` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
+| `vite.config.mjs`, `tools/serve.mjs` | Build (`dist/`) and dev server |
 | `tools/simulate.mjs` | Balance simulator |
 | `tools/import-roster.mjs` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |
-| `tools/ship-gallery.html` | Every ship model side by side, lit like the game; `?props` shows asteroids, drones and projectiles |
+| `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
 | `test/` | `npm test` |

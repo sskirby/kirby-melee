@@ -4,18 +4,26 @@
 
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
-if Node is missing, `mise install` fetches it. Tasks: `serve`, `test`,
-`simulate`, `e2e`. The game itself has no npm dependencies; the only one is
-the dev-only `@playwright/test` for the UI tests.
+if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
+`preview`, `test`, `simulate`, `e2e` (the ones that need packages run `npm ci`
+first when the lockfile changed).
+
+The game is built with Vite (`vite.config.mjs`) into `dist/`, which GitHub
+Actions deploys to GitHub Pages on every push to `main`. Libraries (three.js,
+PeerJS) come from npm, pinned exactly in `package.json` and the lockfile, and
+are bundled; nothing loads from a CDN. Add a library with
+`npm install --save-exact`. The JSON in `config/` is never imported: the game
+fetches it at run time and the build copies the folder unchanged, so mods and
+saved tweaks keep working on a built copy. TypeScript is planned next, so keep
+new tooling compatible with Vite's TS handling.
 
 ## Tests
 
 - `mise run test`: unit tests (`test/*.test.mjs`, plain `node --test`).
 - `mise run e2e`: browser UI tests (`e2e/*.spec.mjs`, Playwright Test). First
-  time: `npm install` and `npx playwright install chromium`. They start their
-  own server on port 8790. Where jsDelivr is blocked (cloud sandboxes), run
-  `node tools/build-cdn-mirror.mjs /tmp/cdn` once and set `CDN_DIR=/tmp/cdn`
-  (three.js, React and htm from npm; `THREE_PACKAGE_DIR` still works for three).
+  time: `npx playwright install chromium`. They build the game and serve
+  `dist/` on port 8790 (`node tools/serve.mjs --built 8790`), so they test
+  what ships. No network access is needed.
 - GitHub Actions runs both on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
   hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
@@ -30,8 +38,9 @@ each with its own server. To serve yours:
 2. Read the URL from its output line
    (`Kirby Melee (<branch>) at http://localhost:<port>/`) and give that URL to the
    person. Never assume 8000.
-3. Leave it running while the person tests. The server reads files from disk
-   with caching off, so after new commits a reload is enough; no restart.
+3. Leave it running while the person tests. It's the Vite dev server: it
+   reads files from disk with caching off, so after new commits a reload is
+   enough; no restart (unless `package.json` changed: then restart it).
 4. Only stop a server you started yourself, by its own process id. Other
    servers on nearby ports belong to other branches.
 
@@ -40,12 +49,11 @@ which is git-ignored.
 
 ## UI code
 
-Menus, overlays and the HUD frame are React components in `src/ui.js`, written
-with `htm` templates (no JSX, so no build step). `Game` in `src/main.js` owns
-the state and calls `this.render()` after changing anything visible; the UI
-reads `game` and calls its methods. Don't write to the DOM from `main.js`,
-except the per-frame HUD bars in `updateHud`. The config editor (`editor.js`)
-is still plain DOM.
+Menus, overlays and the HUD frame are React components in `src/ui.jsx`. `Game`
+in `src/main.js` owns the state and calls `this.render()` after changing
+anything visible; the UI reads `game` and calls its methods. Don't write to the
+DOM from `main.js`, except the per-frame HUD bars in `updateHud`. The config
+editor (`editor.js`) is still plain DOM.
 
 ## Changing the config format
 

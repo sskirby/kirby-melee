@@ -1,9 +1,5 @@
 // Shared helpers for the UI tests.
 import { test as base, expect } from '@playwright/test';
-import { routeCdn } from '../tools/cdn-mirror.mjs';
-
-// Serve three.js, React and the rest from local copies where the CDN is unreachable (see tools/cdn-mirror.mjs).
-export { routeCdn };
 
 export { expect };
 
@@ -35,10 +31,6 @@ export async function waitForGame(page) {
 export const savedTweaks = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.files ?? null, TWEAKS_KEY);
 
 export const test = base.extend({
-  context: async ({ context }, use) => {
-    await routeCdn(context);
-    await use(context);
-  },
   page: async ({ page }, use) => {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

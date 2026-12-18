@@ -10,8 +10,8 @@ import { Renderer } from './render.js';
 import { Keyboard, keyLabel } from './input.js';
 import { Sound } from './audio.js';
 import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.js';
-import { drawTeam, TeamMatch, checkTeam, checkDuelResult } from './teams.js';
-import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.js';
+import { drawTeam, TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.js';
+import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.jsx';
 
 const $ = (sel) => document.querySelector(sel);
 const DEFAULT_COLORS = ['#4fd1ff', '#ff7a59'];
@@ -79,7 +79,7 @@ class Game {
     this.render();
   }
 
-  /** Redraw the menus, overlays and HUD frame from the game's state (see ui.js). */
+  /** Redraw the menus, overlays and HUD frame from the game's state (see ui.jsx). */
   render() { this.ui.render(); }
 
   start() {
@@ -195,7 +195,7 @@ class Game {
   setOverlay(name) {
     this.overlay = name;
     this.onlinePause = false;
-    $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.js, not ui.js
+    $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.js, not ui.jsx
     this.render();
   }
 
@@ -558,12 +558,19 @@ class Game {
       case 'pong': o.rtt = performance.now() - msg.ts; break;
       case 'pick': {
         const pick = this.picks[them];
-        if (typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || this.shipById(msg.ship))) pick.ship = msg.ship;
         const t = this.config.teams;
-        if (Number.isFinite(msg.budget)) pick.budget = Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget)));
-        const team = checkTeam(msg.team, (id) => !!this.shipById(id));
-        if (team) pick.team = team;
-        pick.ready = !!msg.ready;
+        const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || this.shipById(msg.ship)) ? msg.ship : pick.ship;
+        const budget = Number.isFinite(msg.budget) ? Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget))) : pick.budget;
+        const sent = checkTeam(msg.team, (id) => !!this.shipById(id));
+        // A team worth more than its budget (or breaking the repeat rules) can only come from a
+        // modified game: keep the last team shown and don't let them be ready.
+        const fits = !!sent && teamFits(sent, budget, this.config.ships, t);
+        const team = fits ? sent : pick.team;
+        // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
+        const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
+        Object.assign(pick, { ship, budget, team, ready: !!msg.ready && (fits || this.mode !== 'team') });
+        const mine = this.picks[o.me];
+        if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
         this.render();
         this.maybeStartOnline();
         break;
@@ -656,6 +663,8 @@ class Game {
   maybeStartOnline() {
     const o = this.online;
     if (!o || o.me !== 0 || !this.picks.every((p) => p.ready)) return;
+    // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
+    if (this.mode === 'team' && !this.picks.every((p) => p.team && teamFits(p.team, p.budget, this.config.ships, this.config.teams))) return;
     const start = {
       type: 'start',
       seed: crypto.getRandomValues(new Uint32Array(1))[0],

@@ -5,24 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kirby Melee</title>
   <link rel="stylesheet" href="styles.css">
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-        "peerjs": "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/+esm",
-        "react": "https://cdn.jsdelivr.net/npm/react@19.3.1/+esm",
-        "react-dom": "https://cdn.jsdelivr.net/npm/react-dom@19.3.1/+esm",
-        "react-dom/client": "https://cdn.jsdelivr.net/npm/react-dom@19.3.1/client/+esm",
-        "htm": "https://cdn.jsdelivr.net/npm/htm@3.1.1/+esm"
-      }
-    }
-  </script>
 </head>
 <body>
   <div id="stage">
     <canvas id="view"></canvas>
-    <div id="ui"></div> <!-- menus, overlays and HUD: drawn by src/ui.js -->
+    <div id="ui"></div> <!-- menus, overlays and HUD: drawn by src/ui.jsx -->
     <div id="tweaks" class="overlay" hidden></div>
   </div>
   <script type="module" src="src/main.js"></script>

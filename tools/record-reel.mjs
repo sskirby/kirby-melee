@@ -8,13 +8,11 @@
 // with fixed time steps, so the video plays at real speed however slow the
 // machine is. Seeds make each match repeatable.
 
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { routeCdn } from './cdn-mirror.mjs';
+import { build, preview } from 'vite';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -37,21 +35,10 @@ const MATCHES = [
   { ships: ['concord_explorer', 'iron_swarm'], seed: 4, caption: 'Deflector pulse vs. afterburners' },
 ];
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
-const server = createServer(async (req, res) => {
-  try {
-    const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
-    if (p !== root && !p.startsWith(root + path.sep)) throw new Error('outside root');
-    const file = p.endsWith('/') ? path.join(p, 'index.html') : p;
-    const body = await readFile(file); // before the headers, so a missing file is a clean 404
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
-    res.end(body);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
-await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const url = `http://localhost:${server.address().port}/`;
+// Record the built game, the same files GitHub Pages serves.
+await build({ root, logLevel: 'warn' });
+const server = await preview({ root, preview: { port: 0, host: '127.0.0.1' } });
+const url = server.resolvedUrls.local[0];
 
 const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'medium', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
@@ -59,7 +46,6 @@ const ffmpegDone = new Promise((r) => ffmpeg.on('close', r));
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 });
-await routeCdn(page); // optional local copies of the CDN files (offline machines)
 page.on('pageerror', (e) => console.error('page error:', e.message));
 await page.goto(url);
 await page.waitForFunction(() => window.kirbyMelee);

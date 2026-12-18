@@ -1,8 +1,12 @@
 // The Tweak config editor: editing, saving, highlighting, restoring, export/import and recovery.
-import { test, expect, openGame, waitForGame, savedTweaks, routeCdn } from './fixtures.mjs';
+import { test, expect, openGame, waitForGame, savedTweaks } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 
 const TALON = 'config/ships/talon_interceptor.json';
+
+// Each Save & reload starts the game again (planet textures, ship models), which takes
+// several seconds on CI's software GL with two workers; some tests here reload three times.
+test.setTimeout(150_000);
 
 async function openEditor(page, path) {
   await page.click('#btn-tweaks');
@@ -141,7 +145,6 @@ test('export, then import into a fresh browser', async ({ page, browser }) => {
   expect(JSON.parse(exported)).toMatchObject({ format: 'kirby-melee-tweaks', configVersion: 1, files: { [TALON]: { crew: 55 } } });
 
   const ctx = await browser.newContext();
-  await routeCdn(ctx);
   const other = await ctx.newPage();
   await openGame(other);
   await other.click('#btn-tweaks');

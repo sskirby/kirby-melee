@@ -1,9 +1,26 @@
 [tools]
 node = "26.15.0"
 
+[tasks.install]
+description = "Install npm packages (skipped while package-lock.json is unchanged)"
+run = "npm ci"
+sources = ["package.json", "package-lock.json"]
+outputs = ["node_modules/.package-lock.json"]
+
 [tasks.serve]
-description = "Serve the game from this checkout on the first free port from 8000"
+description = "Serve the game from this checkout (Vite dev server) on the first free port from 8000"
+depends = ["install"]
 run = "node tools/serve.mjs"
+
+[tasks.build]
+description = "Build the site into dist/ (what GitHub Pages serves)"
+depends = ["install"]
+run = "npx vite build"
+
+[tasks.preview]
+description = "Build dist/ and serve it on the first free port from 8000"
+depends = ["install"]
+run = "node tools/serve.mjs --built"
 
 [tasks.test]
 description = "Run the simulation tests"
@@ -14,5 +31,6 @@ description = "Run headless AI-vs-AI balance matches"
 run = "node tools/simulate.mjs"
 
 [tasks.e2e]
-description = "Run the browser UI tests (needs `npm install` and `npx playwright install chromium` once)"
+description = "Build, then run the browser UI tests on the build (needs `npx playwright install chromium` once)"
+depends = ["install"]
 run = "npx playwright test"

@@ -1,4 +1,4 @@
-// The menu and the overlays (drawn by src/ui.js) follow the game's state and drive it with clicks.
+// The menu and the overlays (drawn by src/ui.jsx) follow the game's state and drive it with clicks.
 import { test, expect, openGame } from './fixtures.mjs';
 
 test.use({ viewport: { width: 1400, height: 900 } });

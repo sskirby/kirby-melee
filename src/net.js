@@ -183,7 +183,7 @@ export class NetLink {
   }
 
   async load() {
-    // Loaded only when someone plays online, so offline play never needs the broker library.
+    // Its own chunk of the build, loaded only when someone plays online, so offline play never needs it.
     const { Peer } = await import('peerjs');
     return Peer;
   }

@@ -1,6 +1,6 @@
 // Online play with config tweaks: the host's tweaks reach the guest for that session only.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, openGame, routeCdn } from './fixtures.mjs';
+import { test, expect, openGame } from './fixtures.mjs';
 import { readFile } from 'node:fs/promises';
 
 test.use({ viewport: { width: 480, height: 320 } }); // small canvases: these tests render every step
@@ -13,7 +13,6 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 async function player(browser, tweaks) {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
-  await routeCdn(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -149,6 +148,38 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   expect(await g.evaluate(() => window.__pwned)).toBeUndefined();
   // The host's tweaks were never saved on the guest.
   expect(await g.evaluate(() => JSON.parse(localStorage.getItem('kirby-melee.tweaks')).files)).toEqual({ 'config/game.json': { arena: { width: 3000 } } });
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('the host refuses a guest team over its budget, and unreadies when the guest changes team', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  const h = host.page;
+  await h.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+  const theirs = await h.evaluate(() => { const p = window.kirbyMelee.picks[1]; return { ship: p.ship, budget: p.budget, team: p.team }; });
+  const pick = (m) => h.evaluate((msg) => window.kirbyMelee.onNetMessage({ type: 'pick', ...msg }), m);
+  const hostState = () => h.evaluate(() => {
+    const k = window.kirbyMelee;
+    return { state: k.state, ready: k.picks.map((p) => !!p.ready), team: k.picks[1].team };
+  });
+
+  // A modified guest claims the whole roster on its budget and says it's ready: refused.
+  await h.evaluate(() => window.kirbyMelee.setOnlineReady());
+  const roster = await h.evaluate(() => window.kirbyMelee.config.ships.map((s) => s.id));
+  await pick({ ...theirs, team: roster, ready: true });
+  expect(await hostState()).toEqual({ state: 'menu', ready: [true, false], team: theirs.team });
+
+  // An honest new team after the host readied: the host has to look at it and ready again.
+  const cheapest = await h.evaluate(() => window.kirbyMelee.config.ships.reduce((a, b) => (b.score < a.score ? b : a)).id);
+  await pick({ ...theirs, team: [cheapest], ready: true });
+  expect(await hostState()).toEqual({ state: 'menu', ready: [false, true], team: [cheapest] });
+  await h.evaluate(() => window.kirbyMelee.setOnlineReady());
+  expect(await h.evaluate(() => [window.kirbyMelee.state, window.kirbyMelee.teamMatch?.teams[1].map((s) => s.id)])).toEqual(['playing', [cheapest]]);
+
+  expect(host.errors).toEqual([]);
   await host.context.close();
   await guest.context.close();
 });
