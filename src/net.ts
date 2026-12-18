@@ -15,19 +15,11 @@
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
+import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
 import type { Input, NetConfig } from './types.ts';
 
-/**
- * A message from the other browser. It can send anything, so every field is
- * checked before use: the index signature keeps that honest.
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type NetMessage = { type?: unknown; [field: string]: any };
 type Send = (msg: NetMessage) => void;
 type Snapshot = { n: number; s: WorldState; p?: unknown };
-
-/** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 6; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause
 
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
@@ -158,19 +150,21 @@ export class Lockstep {
   get lead(): number { return this.tick - this.lastRemoteTick; }
 
   /** Handle a lockstep message; false if it is not one. */
-  receive(msg: NetMessage): boolean {
+  receive(msg: Received): boolean {
     switch (msg.type) {
-      case 'in':
+      case 'in': {
         // Only whole tick numbers and input bit masks are taken from the other side.
-        if (!Number.isInteger(msg.t) || !Array.isArray(msg.b)) return true;
+        const { t, b } = msg;
+        if (!isInt(t) || !Array.isArray(b)) return true;
         // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
-        if (msg.t < this.tick - HISTORY_TICKS || msg.t + msg.b.length > this.tick + 2 * this.delayTicks + HISTORY_TICKS) return true;
-        msg.b.forEach((b: unknown, i: number) => this.inputs[this.them].set(msg.t + i, Number.isInteger(b) ? (b as number) & ALL_BITS : 0));
-        if (Number.isInteger(msg.at)) this.lastRemoteTick = msg.at;
+        if (t < this.tick - HISTORY_TICKS || t + b.length > this.tick + 2 * this.delayTicks + HISTORY_TICKS) return true;
+        b.forEach((bits: unknown, i: number) => this.inputs[this.them].set(t + i, isInt(bits) ? bits & ALL_BITS : 0));
+        if (isInt(msg.at)) this.lastRemoteTick = msg.at;
         return true;
+      }
       case 'hash':
         // Only the host sends fingerprints, for ticks near the guest's.
-        if (this.me !== 1 || !this.nearTick(msg.t) || !Number.isInteger(msg.h)) return true;
+        if (this.me !== 1 || !this.nearTick(msg.t) || !isInt(msg.h)) return true;
         this.hostHashes.set(msg.t, msg.h);
         this.compareHashes(msg.t);
         return true;
@@ -181,7 +175,7 @@ export class Lockstep {
         // Only the guest takes a snapshot, and only the one it asked for after a mismatch.
         if (this.me !== 1 || !this.awaitingSnapshot || this.pendingSnapshot || !this.nearTick(msg.n) || !msg.s || typeof msg.s !== 'object') return true;
         if (msg.n <= this.tick) this.applySnapshot(msg as Snapshot);
-        else this.pendingSnapshot = msg as Snapshot;
+        else this.pendingSnapshot = msg as Snapshot; // its state is checked as it loads (netstate.ts)
         return true;
       default:
         return false;
@@ -235,7 +229,7 @@ export class NetLink {
   conn: DataConnection | null = null;
   /** The connection that took the seat, while it is still opening. */
   seat: DataConnection | null = null;
-  onMessage: (msg: NetMessage) => void = () => {};
+  onMessage: (msg: Received) => void = () => {};
   onClose: () => void = () => {};
 
   constructor(net: NetConfig) {
@@ -318,9 +312,9 @@ export class NetLink {
       });
       conn.on('data', (data) => {
         if (this.conn !== conn) return;
-        const msg = data as NetMessage;
-        if (msg?.type === 'full') { reject(new Error('That game already has two players.')); return; }
-        this.onMessage(msg);
+        if (!isReceived(data)) return; // not a message this build knows
+        if (data.type === 'full') { reject(new Error('That game already has two players.')); return; }
+        this.onMessage(data);
       });
       conn.on('close', () => { if (this.conn === conn) { this.conn = null; this.onClose(); } });
       conn.on('error', () => {});

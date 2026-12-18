@@ -17,7 +17,8 @@ import { keyLabel } from './input.ts';
 import { teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
-import type { Game, Online as NetSession } from './main.ts';
+import type { Game } from './main.ts';
+import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import type { Ability, Color, ShipConfig } from './types.ts';
 import {
@@ -113,7 +114,7 @@ function Menu({ g }: GameProps) {
         <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <small>(Enter)</small></Button>
         {!g.online && (
           <>
-            <Button id="btn-online" onClick={() => g.openOnline()}>Play online</Button>
+            <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>
             <Button id="btn-tweaks" onClick={() => g.openEditor()}>Tweak config</Button>
           </>)}
       </div>
@@ -357,9 +358,9 @@ function Teams({ g }: GameProps) {
 
 /** Host a game or join one by its room code. */
 function Online({ g }: GameProps) {
-  const u = g.onlineUi;
+  const u = g.lobby;
   const copy = async () => {
-    try { await navigator.clipboard.writeText(u.link); g.netStatus('Link copied.'); }
+    try { await navigator.clipboard.writeText(u.link); u.setStatus('Link copied.'); }
     catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
   };
   return (
@@ -378,11 +379,11 @@ function Online({ g }: GameProps) {
           </div>)
         : (
           <div className="flex flex-col items-center gap-2.5">
-            <Button id="btn-host" big onClick={() => g.hostOnline()}>Host a game</Button>
+            <Button id="btn-host" big onClick={() => u.host()}>Host a game</Button>
             <p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>
-            <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); g.joinOnline(u.joinCode); }}>
+            <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.join(u.joinCode); }}>
               <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" maxLength={12} value={u.joinCode}
-                     onChange={(e) => g.setJoinCode(e.target.value)}
+                     onChange={(e) => u.setJoinCode(e.target.value)}
                      onKeyDown={(e) => e.stopPropagation() /* typing a code must not drive the ship picker behind the dialog */} />
               <Button type="submit">Join</Button>
             </form>
@@ -392,7 +393,7 @@ function Online({ g }: GameProps) {
     </Overlay>);
 }
 
-export function netInfoText(o: NetSession): string {
+export function netInfoText(o: OnlineSession): string {
   const parts = [`Online${o.code ? ` · room ${o.code}` : ''}`];
   if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms`);
   if (o.lock?.resyncs) parts.push(`resynced ${o.lock.resyncs}×`);

@@ -319,7 +319,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
 | `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
-| `src/net.ts`, `src/netstate.ts` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
+| `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tools/simulate.ts` | Balance simulator |
 | `tools/import-roster.ts` | Roster to ship config converter |

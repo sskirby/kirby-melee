@@ -8,7 +8,7 @@ import { World } from '../src/sim.ts';
 import { Lockstep, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
-import type { NetMessage } from '../src/net.ts';
+import type { NetMessage } from '../src/protocol.ts';
 import type { ReplayResult } from './replay-worker.ts';
 
 const GOLDEN = new URL('./golden/replays.json', import.meta.url);
@@ -120,7 +120,7 @@ test('a snapshot is only taken by a guest that asked for one', () => {
   const tampered = (from: Lockstep) => {
     const s = saveWorld(from.world);
     s.ships[0].crew = 1;
-    return { type: 'snap', n: from.tick, s: JSON.parse(JSON.stringify(s)) };
+    return { type: 'snap' as const, n: from.tick, s: JSON.parse(JSON.stringify(s)) };
   };
   const hostCrews = crews(h);
   h.receive(tampered(h));
