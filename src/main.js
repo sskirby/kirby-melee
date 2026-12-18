@@ -609,6 +609,9 @@ class Game {
    */
   setManual(on = true) { this.manual = on; }
 
+  /** Skip drawing (tests that only check game state run much faster without it). */
+  setRendering(on = true) { this.rendering = on; }
+
   tick(dt) {
     // The config editor owns the keyboard (it closes itself on Esc).
     if (this.editor.isOpen) {
@@ -662,7 +665,7 @@ class Game {
       if (this.world.over && this.state === 'menu') this.startDemo();
     }
 
-    this.renderer.render(this.world, running ? dt : 0);
+    if (this.rendering !== false) this.renderer.render(this.world, running ? dt : 0);
     this.sound.setAmbient(this.state === 'menu');
     if (running) {
       const v = this.renderer.view;

@@ -15,6 +15,7 @@ async function player(browser, tweaks) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openGame(page, { tweaks });
+  await page.evaluate(() => window.kirbyMelee.setRendering(false)); // state checks only: drawing would make this very slow
   return { page, context, errors };
 }
 
