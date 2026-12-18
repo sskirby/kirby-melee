@@ -14,6 +14,7 @@
     "ability.projectile": "blaster",
     "ability.projectile.bolt": "blaster",
     "ability.projectile.slug": "railgun",
+    "ability.projectile.crystal": "railgun",
     "ability.projectile.missile": "missile",
     "ability.projectile.mine": "mine",
     "ability.projectile.shard": "shard",

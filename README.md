@@ -89,7 +89,7 @@ are what limit how long a ship can keep firing. Defaults for every field are in 
 
 | Type | What it does | Fields |
 |---|---|---|
-| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `look` (`bolt`, `slug`, `missile`, `mine`) |
+| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`; models in `src/props.js`) |
 | `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen` |
 | `channel` | Held: drains energy and pulls the enemy in (tractor beam) | `drainPerSecond`, `range`, `pullForce` |
 | `summon` | Launches drones | `drone` (`fighter` or `leech`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime` |
@@ -208,12 +208,12 @@ page into a video (needs Playwright and ffmpeg).
 |---|---|
 | `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
-| `src/render.js`, `src/models.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, procedural planet/nebula/galaxy textures |
+| `src/render.js`, `src/models.js`, `src/props.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, asteroid/drone/projectile meshes, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
 | `tools/simulate.mjs` | Balance simulator |
 | `tools/import-roster.mjs` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |
-| `tools/ship-gallery.html` | Every ship model side by side, lit like the game |
+| `tools/ship-gallery.html` | Every ship model side by side, lit like the game; `?props` shows asteroids, drones and projectiles |
 | `test/` | `npm test` |
