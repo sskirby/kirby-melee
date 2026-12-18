@@ -41,6 +41,7 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 .ships { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
 .ship-card { border: 1px solid #263050; border-radius: 6px; padding: 7px 10px; flex: none; }
 .ships li { cursor: pointer; }
+.ships li.random .score { opacity: 0.7; }
 .ship-card:hover { border-color: #55658f; }
 .ships li.sel { border-color: var(--pc); background: rgba(255, 255, 255, 0.06); box-shadow: inset 3px 0 0 var(--pc); }
 .ship-card .row { display: flex; justify-content: space-between; }
