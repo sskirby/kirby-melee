@@ -21,7 +21,7 @@ test('clicking picks a ship and switches human / computer', async ({ page }) => 
 
   await expect(p2.locator('.keys.fly')).toBeHidden(); // computer: no flight keys
   await p2.getByRole('button', { name: 'Human' }).click();
-  await expect(p2.getByRole('button', { name: 'Human' })).toHaveClass('sel');
+  await expect(p2.getByRole('button', { name: 'Human' })).toHaveAttribute('aria-pressed', 'true');
   await expect(p2.locator('.keys.fly')).toBeVisible();
 });
 

@@ -7,6 +7,7 @@
 import { cpSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -39,5 +40,6 @@ export default defineConfig({
     // The editor's save-and-reload rereads config/ through fetch; never serve it from cache.
     headers: { 'Cache-Control': 'no-store' },
   },
-  plugins: [copyConfig()],
+  // Tailwind writes the CSS for the utility classes the UI uses (styles.css imports it).
+  plugins: [tailwindcss(), copyConfig()],
 });

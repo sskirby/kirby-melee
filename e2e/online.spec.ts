@@ -222,8 +222,8 @@ test('either player pauses an online match for both, and either resumes it', asy
   // The guest pauses: both games stop and say who paused.
   await guest.page.keyboard.press('Escape');
   await run(host, guest, 20);
-  await expect(host.page.locator('#pause .sub')).toHaveText(/Your opponent paused/);
-  await expect(guest.page.locator('#pause .sub')).toHaveText(/You paused/);
+  await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
+  await expect(guest.page.locator('#pause')).toContainText(/You paused/);
   const frozen = await shipX(host);
   await run(host, guest, 20);
   expect(await shipX(host)).toEqual(frozen);
