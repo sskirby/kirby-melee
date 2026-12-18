@@ -32,7 +32,8 @@
     "damage": 1,
     "width": 2.7,
     "duration": 0.12,
-    "autoAim": true
+    "autoAim": true,
+    "look": "tracer"
   },
   "secondary": {
     "name": "Nova Bomb",

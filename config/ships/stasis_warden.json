@@ -52,7 +52,8 @@
     "drainPerSecond": 5,
     "range": 450,
     "pullForce": 0,
-    "drag": 1.5
+    "drag": 1.5,
+    "look": "web"
   },
   "ai": {
     "preferredRange": 450

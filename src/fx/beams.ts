@@ -1,0 +1,512 @@
+// How beams, held beams, light walls and the Grabba Klaw cable are drawn.
+//
+// Every beam is a ribbon: a flat strip that follows a path (straight, a jagged
+// lightning bolt, or a whipping tendril), shaded by one shader that draws a hot
+// core, a soft glow, and optional ripples, travelling bands, twisting strands
+// and crackle. A look (`look` on a beam or channel ability) picks those knobs
+// from LOOKS / HELD_LOOKS below, so a mod can give its beam any of them.
+
+import * as THREE from 'three';
+import type { Ship, Wall } from '../entities.ts';
+import type { ChannelAbility, Color } from '../types.ts';
+
+/** How an instant beam looks. Widths are in multiples of the beam's width. */
+export interface BeamStyle {
+  /** Half-width of the soft glow around the core. */
+  glow: number;
+  /** Share of the half-width that is bright core (0..1). */
+  core: number;
+  /** How far the core goes toward white (0..1). */
+  white: number;
+  /** The core snakes sideways: [wavelength, speed, amplitude in core widths]. */
+  ripple?: [number, number, number];
+  /** Bright bands running along it: [spacing, speed (negative runs back to the ship), strength 0..1]. */
+  bands?: [number, number, number];
+  /** Strands twisting around the core: [count, wavelength, spin speed]. */
+  strands?: [number, number, number];
+  /** Flickering, jittering core (0..1). */
+  crackle?: number;
+  /** The path: a straight line, a forking lightning bolt, or a whipping tendril. */
+  shape?: 'straight' | 'lightning' | 'tendril';
+  /** How long it lasts, in multiples of the ability's duration, and at least `minLife` seconds. */
+  life: number;
+  minLife?: number;
+  /** Flare at the emitter and at the far end, in beam widths. */
+  muzzle: number;
+  impact: number;
+  /** Specks of light shed along the beam. */
+  dust?: number;
+  dustColor?: Color;
+  /** Brightness of the afterglow (below 1 for beams fired every frame, like a sweep, that stack up). */
+  dim?: number;
+}
+
+/** Instant beams, by `look`. */
+export const LOOKS: Record<string, BeamStyle> = {
+  // Default: a crisp laser with a white-hot core.
+  laser: { glow: 3.2, core: 0.22, white: 0.85, life: 2, muzzle: 6, impact: 5 },
+  // Starfleet-style phaser: a rippling core inside a thick glowing sheath.
+  phaser: { glow: 3.6, core: 0.24, white: 0.7, ripple: [38, 900, 0.5], bands: [26, 700, 0.25], life: 2.2, muzzle: 8, impact: 6 },
+  // A pulsed lance: bright beads racing out to the target.
+  pulsar: { glow: 3.2, core: 0.26, white: 0.8, bands: [30, 1400, 0.85], life: 2.2, muzzle: 6, impact: 6 },
+  // Ion cannon: a heavy beam wrapped in rings of charge.
+  ion: { glow: 4, core: 0.24, white: 0.75, bands: [20, 900, 0.55], crackle: 0.25, life: 2.4, muzzle: 8, impact: 8, dust: 6 },
+  // Flash rifle: an icy beam that sheds frost.
+  frost: { glow: 3.4, core: 0.2, white: 0.95, crackle: 0.35, life: 2.2, muzzle: 6, impact: 7, dust: 10, dustColor: '#f0fbff' },
+  // Point-of-View Gun: two strands twisting around a thin core.
+  helix: { glow: 3.4, core: 0.14, white: 0.8, strands: [2, 46, 30], life: 2.4, muzzle: 6, impact: 7, dust: 4, dustColor: '#ffd0f0' },
+  // Gauss flayer: crackling green energy, stripped matter flowing back to the ship.
+  gauss: { glow: 3.6, core: 0.2, white: 0.6, bands: [18, -700, 0.6], crackle: 0.7, life: 2.4, muzzle: 6, impact: 7, dust: 8 },
+  // Point-defense: quick, thin tracers.
+  tracer: { glow: 2.6, core: 0.24, white: 0.9, life: 1.3, muzzle: 4, impact: 3 },
+  // Psionic arc: a forking lightning bolt that flickers.
+  lightning: { glow: 3.4, core: 0.2, white: 0.9, crackle: 0.2, shape: 'lightning', life: 2.6, muzzle: 7, impact: 7 },
+  // Siphon tendril: a living tendril that whips out and drinks crew back.
+  tendril: { glow: 2.6, core: 0.4, white: 0.25, bands: [22, -260, 0.7], strands: [1, 30, 14], shape: 'tendril', life: 3, minLife: 0.34, muzzle: 4, impact: 5 },
+  // Slicing beam: a blade whose afterglow paints the arc it swept.
+  slice: { glow: 6, core: 0.07, white: 0.9, life: 2, minLife: 0.3, muzzle: 4, impact: 4, dim: 0.13 },
+};
+
+/** Held beams (channel abilities), by `look`. */
+export const HELD_LOOKS = ['tractor', 'web', 'projector'] as const;
+
+// ---------------------------------------------------------------- the ribbon shader
+
+const VERTEX = /* glsl */ `
+attribute float aS;
+attribute float aV;
+uniform float uSScale, uWave, uWaveLen, uWaveSpeed, uTime, uLen;
+varying float vS;
+varying float vV;
+void main() {
+  vS = aS * uSScale;
+  vV = aV;
+  vec3 p = position;
+  // A sideways wave that is pinned at both ends (tendrils).
+  float env = sin(3.14159 * clamp(vS / uLen, 0.0, 1.0));
+  p.y += uWave * env * sin(vS / uWaveLen * 6.2832 - uTime * uWaveSpeed);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+}`;
+
+const FRAGMENT = /* glsl */ `
+uniform vec3 uColor;
+uniform float uOpacity, uCoreK, uTime, uLen, uReach, uCore, uWhite, uCrackle, uSeed, uEnds, uGlow;
+uniform vec3 uRipple, uBands, uStrands;
+varying float vS;
+varying float vV;
+float hash(float n) { return fract(sin(n) * 43758.5453); }
+float noise(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(hash(i + uSeed), hash(i + 1.0 + uSeed), f); }
+void main() {
+  if (vS > uReach) discard;
+  float s = vS;
+  float center = 0.0;
+  if (uRipple.z > 0.0) center += uRipple.z * uCore * sin(s / uRipple.x * 6.2832 - uTime * uRipple.y);
+  if (uCrackle > 0.0) center += uCrackle * uCore * 2.0 * (noise(s * 0.09 + uTime * 37.0) - 0.5);
+  float d = abs(vV - center);
+  float core = smoothstep(uCore, uCore * 0.3, d) * uCoreK;
+  float glow = exp(-d * d * 5.0) * uGlow;
+  float strands = 0.0;
+  for (int i = 0; i < 3; i++) {
+    if (float(i) >= uStrands.x) break;
+    float ph = s / uStrands.y * 6.2832 - uTime * uStrands.z + float(i) * 6.2832 / uStrands.x;
+    strands += smoothstep(0.13, 0.0, abs(vV - 0.55 * sin(ph))) * (0.55 + 0.45 * cos(ph));
+  }
+  float bands = 1.0;
+  if (uBands.z > 0.0) bands = 1.0 - uBands.z + uBands.z * 2.2 * pow(0.5 + 0.5 * sin((s - uTime * uBands.y) / uBands.x * 6.2832), 3.0);
+  float flick = uCrackle > 0.0 ? 1.0 - uCrackle * 0.5 + uCrackle * noise(s * 0.04 - uTime * 50.0) : 1.0;
+  float end = min(uLen, uReach);
+  float ends = mix(1.0, smoothstep(0.0, 5.0, s) * smoothstep(end + 1.0, end - 8.0, s), uEnds);
+  vec3 col = mix(uColor, vec3(1.0), clamp(core * uWhite, 0.0, 1.0)) * ((core * 2.4 + glow) * bands * flick + strands * 1.1 * uCoreK);
+  gl_FragColor = vec4(col * uOpacity * ends, 1.0);
+}`;
+
+type Uniforms = Record<string, THREE.IUniform>;
+
+/** A fresh ribbon material (each beam fades on its own, so each has its own uniforms). */
+export function beamMaterial(color: Color, style: Partial<BeamStyle> = {}): THREE.ShaderMaterial {
+  const u: Uniforms = {
+    uColor: { value: new THREE.Color(color) },
+    uOpacity: { value: 1 }, uCoreK: { value: 1 }, uGlow: { value: 0.6 },
+    uTime: { value: 0 }, uLen: { value: 1 }, uReach: { value: 1e9 }, uSScale: { value: 1 },
+    uCore: { value: style.core ?? 0.22 }, uWhite: { value: style.white ?? 0.8 }, uCrackle: { value: style.crackle ?? 0 },
+    uSeed: { value: Math.random() * 100 }, uEnds: { value: 1 },
+    uRipple: { value: new THREE.Vector3(...(style.ripple ?? [1, 0, 0])) },
+    uBands: { value: new THREE.Vector3(...(style.bands ?? [1, 0, 0])) },
+    uStrands: { value: new THREE.Vector3(...(style.strands ?? [0, 1, 0])) },
+    uWave: { value: 0 }, uWaveLen: { value: 60 }, uWaveSpeed: { value: 0 },
+  };
+  return new THREE.ShaderMaterial({
+    uniforms: u, vertexShader: VERTEX, fragmentShader: FRAGMENT,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+}
+
+/** A strip of up to `n` points, laid along a path with layRibbon. */
+export function ribbonGeometry(n: number): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 6), 3));
+  g.setAttribute('aS', new THREE.BufferAttribute(new Float32Array(n * 2), 1));
+  const v = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) { v[i * 2] = -1; v[i * 2 + 1] = 1; }
+  g.setAttribute('aV', new THREE.BufferAttribute(v, 1));
+  const idx: number[] = [];
+  for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  g.setIndex(idx);
+  return g;
+}
+
+/** Lay a ribbon along points [x0, y0, x1, y1, ...]; hw(s, total) is its half-width s units along. */
+export function layRibbon(g: THREE.BufferGeometry, pts: number[], hw: (s: number, total: number) => number): number {
+  const n = pts.length / 2;
+  const pos = g.attributes.position as THREE.BufferAttribute, sa = g.attributes.aS as THREE.BufferAttribute;
+  let total = 0;
+  for (let i = 1; i < n; i++) total += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+  let s = 0;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+    let tx = pts[b * 2] - pts[a * 2], ty = pts[b * 2 + 1] - pts[a * 2 + 1];
+    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    if (i > 0) s += Math.hypot(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]);
+    const w = hw(s, total);
+    pos.setXYZ(i * 2, pts[i * 2] + ty * w, pts[i * 2 + 1] - tx * w, 0);
+    pos.setXYZ(i * 2 + 1, pts[i * 2] - ty * w, pts[i * 2 + 1] + tx * w, 0);
+    sa.setX(i * 2, s); sa.setX(i * 2 + 1, s);
+  }
+  g.setDrawRange(0, (n - 1) * 6);
+  pos.needsUpdate = sa.needsUpdate = true;
+  return total;
+}
+
+/** A straight ribbon from (0, 0) to (len, 0) in `segs` steps, `hw` wide. */
+function straight(len: number, segs: number): number[] {
+  const p: number[] = [];
+  for (let i = 0; i <= segs; i++) p.push((len * i) / segs, 0);
+  return p;
+}
+
+/** A jagged bolt from (x0, y0) to (x1, y1) by midpoint displacement. */
+export function boltPath(x0: number, y0: number, x1: number, y1: number, rng: () => number, rough = 0.32, levels = 5): number[] {
+  let pts = [x0, y0, x1, y1];
+  for (let l = 0; l < levels; l++) {
+    const next: number[] = [];
+    for (let i = 0; i < pts.length - 2; i += 2) {
+      const ax = pts[i], ay = pts[i + 1], bx = pts[i + 2], by = pts[i + 3];
+      const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+      const off = (rng() - 0.5) * len * rough;
+      next.push(ax, ay, (ax + bx) / 2 - (dy / len) * off, (ay + by) / 2 + (dx / len) * off);
+    }
+    next.push(pts[pts.length - 2], pts[pts.length - 1]);
+    pts = next;
+  }
+  return pts;
+}
+
+// ---------------------------------------------------------------- the effects
+
+/** What the renderer needs from its owner. */
+export interface FxHost {
+  root: THREE.Object3D;
+  sprite: THREE.Texture;
+  rng: () => number;
+  particles: (x: number, y: number, count: number, color: Color, speed: number, life: number, vx?: number, vy?: number) => void;
+  W: number;
+  H: number;
+}
+
+/** A short-lived effect, run by the renderer's effect list. */
+export interface BeamEffect { obj: THREE.Object3D; duration: number; update: (k: number) => void; dispose: () => void }
+
+/** The fields of a 'beam' event this needs. */
+export interface BeamShot { x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; look?: string; arc?: boolean }
+
+const wrap = (d: number, size: number) => d - size * Math.round(d / size);
+
+function flare(host: FxHost, color: Color, size: number): THREE.Sprite {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: host.sprite, color: new THREE.Color(color).multiplyScalar(2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  s.scale.setScalar(size);
+  return s;
+}
+
+/** An instant beam (or a chain arc) from a 'beam' event, drawn in the shot's look. */
+export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
+  const style = LOOKS[e.look ?? 'laser'] ?? LOOKS.laser;
+  const g = new THREE.Group();
+  g.position.set(e.x, e.y, 6);
+  g.rotation.z = e.angle;
+  const mat = beamMaterial(e.color, style);
+  const u = mat.uniforms;
+  const len = Math.max(1, e.length);
+  const hw = e.width * style.glow;
+  u.uLen.value = len;
+  const geos: THREE.BufferGeometry[] = [];
+  const ribbon = (n: number) => {
+    const geo = ribbonGeometry(n);
+    geos.push(geo);
+    const m = new THREE.Mesh(geo, mat);
+    m.frustumCulled = false;
+    g.add(m);
+    return geo;
+  };
+  const rng = host.rng;
+  let relay: ((t: number) => void) | null = null;
+
+  if (style.shape === 'lightning') {
+    // A main bolt and two forks, re-struck every few hundredths of a second.
+    const main = ribbon(33), forks = [ribbon(17), ribbon(17)];
+    let next = 0;
+    relay = (t) => {
+      if (t < next) return;
+      next = t + 0.045;
+      const p = boltPath(0, 0, len, 0, rng);
+      layRibbon(main, p, (s, total) => hw * (1 - 0.4 * s / total));
+      forks.forEach((f, i) => {
+        const at = Math.floor((0.25 + 0.45 * rng()) * 32) * 2;
+        const fx = p[at], fy = p[at + 1];
+        const fl = (len - fx) * (0.3 + 0.3 * rng()) + 20;
+        const fa = (i ? 1 : -1) * (0.35 + 0.45 * rng());
+        layRibbon(f, boltPath(fx, fy, fx + Math.cos(fa) * fl, fy + Math.sin(fa) * fl, rng, 0.4, 4), (s, total) => hw * 0.6 * (1 - s / total));
+      });
+    };
+  } else if (style.shape === 'tendril') {
+    // Whips out, writhes, drinks, then snaps back to the ship.
+    const geo = ribbon(48);
+    layRibbon(geo, straight(len, 47), (s, total) => hw * (1.25 - 0.75 * s / total) * (0.85 + 0.15 * Math.sin(s * 0.45)));
+    u.uWave.value = Math.min(16, len * 0.08);
+    u.uWaveLen.value = Math.max(50, len * 0.55);
+    u.uWaveSpeed.value = 22;
+  } else {
+    layRibbon(ribbon(e.look === 'slice' || style.ripple || style.bands ? 24 : 2), straight(len, e.look === 'slice' || style.ripple || style.bands ? 23 : 1), () => hw);
+  }
+
+  const muzzle = e.arc ? null : flare(host, e.color, e.width * style.muzzle);
+  const impact = flare(host, e.color, e.width * style.impact);
+  impact.position.x = len;
+  if (muzzle) g.add(muzzle);
+  g.add(impact);
+  host.root.add(g);
+
+  const duration = Math.max(style.minLife ?? 0, e.duration * style.life);
+  const dust = style.dust ?? 0;
+  if (dust) {
+    const c = Math.cos(e.angle), sn = Math.sin(e.angle);
+    for (let i = 0; i < dust; i++) {
+      const d = len * rng();
+      host.particles(e.x + c * d, e.y + sn * d, 1, style.dustColor ?? e.color, 40, 0.45);
+    }
+  }
+  const tendril = style.shape === 'tendril';
+  const dim = style.dim ?? 1;
+  return {
+    obj: g, duration,
+    update: (k) => {
+      const t = k * duration;
+      u.uTime.value = t;
+      relay?.(t);
+      // The core burns out fast; the glow lingers as an afterimage.
+      u.uCoreK.value = (1 - k) ** (dim < 1 ? 24 : 2.5);
+      u.uOpacity.value = (1 - k) * dim;
+      if (tendril) {
+        // Out in the first fifth of its life, back to the ship in the last third.
+        const reach = k < 0.2 ? k / 0.2 : k > 0.66 ? 1 - (k - 0.66) / 0.34 : 1;
+        u.uReach.value = len * reach;
+        u.uOpacity.value = 1;
+        impact.position.x = len * reach;
+        impact.visible = reach > 0.95;
+      }
+      impact.material.opacity = (1 - k) ** 1.5 * Math.sqrt(dim);
+      impact.scale.setScalar(e.width * style.impact * (1 + 0.6 * k) * (0.85 + 0.3 * rng()));
+      if (muzzle) { muzzle.material.opacity = (1 - k) ** 2 * Math.sqrt(dim); muzzle.scale.setScalar(e.width * style.muzzle * (1 - 0.5 * k)); }
+    },
+    dispose: () => {
+      for (const geo of geos) geo.dispose();
+      mat.dispose();
+      muzzle?.material.dispose();
+      impact.material.dispose();
+    },
+  };
+}
+
+/** The held beam a ship draws while it channels: tractor, stasis web or a burning projector. */
+export class HeldBeam {
+  host: FxHost;
+  group = new THREE.Group();
+  geo = ribbonGeometry(32);
+  mat = beamMaterial('#ffffff');
+  muzzle: THREE.Sprite;
+  tip: THREE.Sprite;
+  look: string | null = null;
+
+  constructor(host: FxHost) {
+    this.host = host;
+    const m = new THREE.Mesh(this.geo, this.mat);
+    m.frustumCulled = false;
+    this.muzzle = flare(host, '#ffffff', 10);
+    this.tip = flare(host, '#ffffff', 10);
+    this.group.add(m, this.muzzle, this.tip);
+    this.group.visible = false;
+    host.root.add(this.group);
+  }
+
+  /** Set the knobs for a look once, when the ship starts channelling it. */
+  setLook(ab: ChannelAbility): void {
+    const look = ab.look ?? (ab.damagePerSecond > 0 ? 'projector' : 'tractor');
+    const key = `${look}:${ab.color}`;
+    if (key === this.look) return;
+    this.look = key;
+    const u = this.mat.uniforms;
+    u.uColor.value.set(ab.color);
+    const knobs: Record<string, [core: number, white: number, crackle: number, ripple: number[], bands: number[], strands: number[], glow: number]> = {
+      // Pulses of force running back toward the ship, inside a widening cone.
+      tractor: [0.22, 0.1, 0, [1, 0, 0], [40, -240, 0.45], [0, 1, 0], 0.55],
+      // Three slowly turning strands of web, slow ripples running out along them.
+      web: [0.06, 0.6, 0, [1, 0, 0], [60, 120, 0.35], [3, 90, 3], 0.22],
+      // A burning beam: a hot rippling core with two strands spiralling round it.
+      projector: [0.16, 0.7, 0.2, [44, 700, 0.35], [24, 900, 0.3], [2, 40, 40], 0.45],
+    };
+    const [core, white, crackle, ripple, bands, strands, glow] = knobs[look] ?? knobs.tractor;
+    u.uCore.value = core; u.uWhite.value = white; u.uCrackle.value = crackle; u.uGlow.value = glow;
+    u.uRipple.value.set(ripple[0], ripple[1], ripple[2]);
+    u.uBands.value.set(bands[0], bands[1], bands[2]);
+    u.uStrands.value.set(strands[0], strands[1], strands[2]);
+  }
+
+  update(s: Ship, time: number): void {
+    const ch = s.alive ? s.channel : null;
+    this.group.visible = !!ch && !ch.trail;
+    if (!ch || ch.trail) return;
+    this.setLook(ch);
+    const u = this.mat.uniforms;
+    u.uTime.value = time;
+    const look = this.look!.split(':')[0];
+    const color = ch.color;
+    let len: number, ang = s.angle, ox = s.x, oy = s.y, near: number, far: number;
+    this.tip.visible = true;
+    if (ch.damagePerSecond > 0) {
+      // Out from the nose to whatever it is burning.
+      ox += Math.cos(s.angle) * s.r; oy += Math.sin(s.angle) * s.r;
+      len = Math.max(1, s.channelLength);
+      near = far = (ch.width ?? 4) * 2.6;
+      u.uOpacity.value = 0.6 + 0.08 * Math.sin(time * 60);
+      this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * Math.sin(time * 47)));
+      this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * this.host.rng()));
+      if (this.host.rng() < 0.5) this.host.particles(ox + Math.cos(ang) * len, oy + Math.sin(ang) * len, 1, color, 80, 0.3);
+    } else {
+      const t = s.tractorTarget;
+      if (t) {
+        const dx = wrap(t.x - s.x, this.host.W), dy = wrap(t.y - s.y, this.host.H);
+        len = Math.hypot(dx, dy); ang = Math.atan2(dy, dx);
+      } else len = ch.range;
+      this.tip.visible = !!t;
+      near = look === 'web' ? 10 : 6;
+      far = look === 'web' ? 16 : t ? Math.max(24, t.r * 1.8) : 22;
+      u.uOpacity.value = (t ? 0.8 + 0.15 * Math.sin(time * 9) : 0.3) * (look === 'web' ? 1 : 0.32);
+      this.muzzle.scale.setScalar(s.r * (look === 'web' ? 1.1 : 0.9));
+      this.tip.scale.setScalar((t?.r ?? 20) * (look === 'web' ? 3 : 2.6) * (1 + 0.08 * Math.sin(time * 12)));
+    }
+    this.group.position.set(ox, oy, look === 'projector' ? 6 : 2);
+    this.group.rotation.z = ang;
+    this.tip.position.x = len;
+    u.uLen.value = len;
+    layRibbon(this.geo, straight(len, 31), (sAlong, total) => near + (far - near) * (sAlong / Math.max(1, total)));
+    for (const f of [this.muzzle, this.tip]) f.material.color.set(color).multiplyScalar(look === 'projector' ? 1.4 : 0.8);
+  }
+
+  dispose(): void {
+    this.host.root.remove(this.group);
+    this.geo.dispose(); this.mat.dispose();
+    this.muzzle.material.dispose(); this.tip.material.dispose();
+  }
+}
+
+/** The Grabba Klaw's chain: metal links that sag when slack and hum when taut. */
+export class KlawChain {
+  static LINK = 5.2;
+  static MAX = 160;
+  host: FxHost;
+  mesh: THREE.InstancedMesh;
+  dummy = new THREE.Object3D();
+
+  constructor(host: FxHost) {
+    this.host = host;
+    // An oval link, long along x.
+    const link = new THREE.TorusGeometry(1, 0.34, 6, 12);
+    link.scale(2.6, 1.6, 1.6);
+    this.mesh = new THREE.InstancedMesh(link, new THREE.MeshStandardMaterial({ color: '#b8b0a0', emissive: '#3a3228', roughness: 0.3, metalness: 0.9 }), KlawChain.MAX);
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    host.root.add(this.mesh);
+  }
+
+  update(s: Ship, time: number): void {
+    const tether = s.alive ? s.tether : null;
+    this.mesh.visible = !!tether;
+    if (!tether) return;
+    const t = tether.target;
+    const dx = wrap(t.x - s.x, this.host.W), dy = wrap(t.y - s.y, this.host.H);
+    const d = Math.hypot(dx, dy) || 1;
+    const ux = dx / d, uy = dy / d;
+    // Slack line bows out to one side (as much as its extra length allows); a taut one thrums.
+    const slack = Math.max(0, tether.length - d);
+    const bow = slack > 1 ? Math.min(d * 0.35, Math.sqrt(slack * d) * 0.45) : Math.sin(time * 55) * 1.2;
+    const n = Math.min(KlawChain.MAX, Math.max(2, Math.round((d + slack * 0.5) / KlawChain.LINK)));
+    let px = s.x, py = s.y;
+    for (let i = 0; i < n; i++) {
+      const k = (i + 0.5) / n;
+      const side = bow * Math.sin(Math.PI * k);
+      const x = s.x + dx * k - uy * side, y = s.y + dy * k + ux * side;
+      const a = i === 0 ? Math.atan2(dy, dx) : Math.atan2(y - py, x - px);
+      px = x; py = y;
+      this.dummy.position.set(x, y, 1.5);
+      // Every other link turned on edge, like a real chain.
+      // ('ZYX' turns the link about its own long axis first, then points it along the chain.)
+      this.dummy.rotation.set(i % 2 ? Math.PI / 2 : 0, 0, a, 'ZYX');
+      this.dummy.updateMatrix();
+      this.mesh.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.host.root.remove(this.mesh);
+    this.mesh.geometry.dispose();
+    (this.mesh.material as THREE.Material).dispose();
+  }
+}
+
+/** One stretch of a light wall: a white-hot line in a sheet of glow that gutters out. */
+export class WallSegment {
+  static geo: THREE.BufferGeometry | null = null;
+  mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+
+  constructor(host: FxHost, w: Wall) {
+    // One unit strip shared by every segment, stretched to fit.
+    if (!WallSegment.geo) { WallSegment.geo = ribbonGeometry(2); layRibbon(WallSegment.geo, [0, 0, 1, 0], () => 1); }
+    const mat = beamMaterial(w.color, { core: 0.14, white: 0.45, crackle: 0 });
+    mat.uniforms.uEnds.value = 0;
+    mat.uniforms.uGlow.value = 0.35;
+    this.mesh = new THREE.Mesh(WallSegment.geo, mat);
+    this.mesh.frustumCulled = false;
+    const len = Math.hypot(w.dx, w.dy);
+    this.mesh.rotation.z = Math.atan2(w.dy, w.dx);
+    this.mesh.scale.set(len, 13, 1);
+    mat.uniforms.uSScale.value = len;
+    mat.uniforms.uLen.value = len;
+    host.root.add(this.mesh);
+  }
+
+  update(w: Wall, time: number): void {
+    const k = w.t / w.duration; // 1 when laid, 0 when gone
+    this.mesh.position.set(w.x, w.y, 2);
+    const u = this.mesh.material.uniforms;
+    // Fresh wall flares, then settles; it gutters and flickers out at the end.
+    const fresh = Math.max(0, (k - 0.9) / 0.1);
+    const dying = k < 0.25 ? k / 0.25 : 1;
+    const flicker = k < 0.25 ? 0.6 + 0.4 * Math.sin(time * 70 + w.id * 1.7) : 1;
+    u.uOpacity.value = (0.38 + 0.06 * Math.sin(time * 9 + w.id * 0.37) + fresh * 0.4) * dying * flicker;
+    u.uCoreK.value = 1;
+    this.mesh.scale.y = 13 * (0.5 + 0.5 * dying);
+  }
+
+  dispose(): void { this.mesh.material.dispose(); }
+}

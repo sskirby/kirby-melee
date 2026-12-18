@@ -14,6 +14,7 @@ import { buildShipModel, prepareSurfaces, type ShipModel } from './models.ts';
 import { Explosions } from './explosions.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { wellView, stormView, Pulses, type FieldView } from './fx/fields.ts';
+import { instantBeam, HeldBeam, KlawChain, WallSegment, type FxHost } from './fx/beams.ts';
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
@@ -32,10 +33,11 @@ type SolidMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
 type ShipView = ShipModel & { ring?: GlowMesh; charge: GlowMesh; halo: GlowMesh };
 
 /** What the renderer keeps for one entity, by id. */
-interface MeshRecord { obj: THREE.Object3D; extra?: THREE.Object3D[]; anim?: THREE.Object3D[] }
-interface ShipRecord extends MeshRecord { model: ShipView; tractor: GlowMesh; tether: SolidMesh; bank?: number; lastAngle?: number }
+interface MeshRecord { obj: THREE.Object3D; extra?: THREE.Object3D[]; anim?: THREE.Object3D[]; dispose?: () => void }
+interface ShipRecord extends MeshRecord { model: ShipView; held: HeldBeam; chain: KlawChain; bank?: number; lastAngle?: number }
 /** A gravity well or psionic storm (see fx/fields.ts). */
 interface FieldRecord extends MeshRecord { view: FieldView }
+interface WallRecord extends MeshRecord { wall: WallSegment }
 interface AsteroidRecord extends MeshRecord { obj: SolidMesh; baseColor: THREE.Color; spin: THREE.Vector3; spinRate: number; lastHp?: number; flash?: number }
 interface DecoyRecord extends MeshRecord { decoy: ShipModel }
 
@@ -43,7 +45,7 @@ interface DecoyRecord extends MeshRecord { decoy: ShipModel }
 type Drawable = Ship | Asteroid | Projectile | Drone | Well | Zone | Wall;
 
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
-interface Effect { obj: GlowMesh; t: number; duration: number; update: (k: number) => void }
+interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
 
 interface Particle { life: number; max: number; vx: number; vy: number; r: number; g: number; b: number }
 
@@ -627,22 +629,21 @@ export class Renderer {
           break;
         }
         case 'beam': {
-          const m = new THREE.Mesh(this.geo.beam, new THREE.MeshBasicMaterial({ color: hot(e.color, 3), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-          m.position.set(e.x, e.y, 6);
-          m.rotation.z = e.angle;
-          m.scale.set(e.length, e.width, e.width);
-          this.root.add(m);
+          const fx = instantBeam(this.fxHost, e);
           const follow = e.arc ? null : this.beamAnchor(e, world);
-          this.effects.push({ obj: m, t: 0, duration: e.duration * 2, update: (k) => {
-            m.material.opacity = 1 - k; m.scale.y = e.width * (1 - k * 0.7);
-            follow?.(m);
-          } });
+          this.effects.push({ ...fx, t: 0, update: (k) => { fx.update(k); follow?.(fx.obj); } });
           this.spawnParticles(e.x + Math.cos(e.angle) * e.length, e.y + Math.sin(e.angle) * e.length, 6, e.color, 80, 0.3);
           break;
         }
       }
     }
   }
+
+  /** What the beam effects (src/fx/beams.ts) draw with. */
+  get fxHost(): FxHost {
+    return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), W: this.W, H: this.H };
+  }
+  _fxHost?: FxHost;
 
   /**
    * A beam's fading afterglow outlives the step that fired it, and the ship
@@ -675,7 +676,7 @@ export class Renderer {
     return this.matCache.get(key)!;
   }
 
-  makeMesh(e: Drawable): ShipRecord | FieldRecord | AsteroidRecord | DecoyRecord | MeshRecord {
+  makeMesh(e: Drawable): ShipRecord | FieldRecord | AsteroidRecord | DecoyRecord | WallRecord | MeshRecord {
     if (e.kind === 'ship') {
       const model = buildShipModel(e.cfg) as ShipView;
       const r: Partial<GameConfig['render']> = this.game.render ?? {};
@@ -699,13 +700,8 @@ export class Renderer {
       model.halo.visible = false;
       model.root.add(model.halo);
       this.root.add(model.root);
-      const tractor = new THREE.Mesh(this.geo.beam, new THREE.MeshBasicMaterial({ color: e.cfg.secondary?.color ?? '#9fe0ff', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
-      tractor.visible = false;
-      this.root.add(tractor);
-      const tether = new THREE.Mesh(this.geo.beam, new THREE.MeshStandardMaterial({ color: '#8a8070', roughness: 0.5, metalness: 0.8 }));
-      tether.visible = false;
-      this.root.add(tether);
-      return { obj: model.root, model, tractor, tether, extra: [tractor, tether] } satisfies ShipRecord;
+      const held = new HeldBeam(this.fxHost), chain = new KlawChain(this.fxHost);
+      return { obj: model.root, model, held, chain, dispose: () => { held.dispose(); chain.dispose(); } } satisfies ShipRecord;
     }
     if (e.kind === 'well' || e.kind === 'zone') {
       // A gravity well or a psionic storm: shader planes, see fx/fields.ts.
@@ -714,11 +710,8 @@ export class Renderer {
       return { obj: view.obj, view } satisfies FieldRecord;
     }
     if (e.kind === 'wall') {
-      const m = new THREE.Mesh(this.geo.beam, this.material(e.color, 'glow'));
-      m.rotation.z = Math.atan2(e.dy, e.dx);
-      m.scale.set(Math.hypot(e.dx, e.dy) + 2, 4, 10);
-      this.root.add(m);
-      return { obj: m };
+      const wall = new WallSegment(this.fxHost, e);
+      return { obj: wall.mesh, wall, dispose: () => wall.dispose() } satisfies WallRecord;
     }
     if (e.kind === 'asteroid') {
       const rng = makeRng(e.id * 7919);
@@ -812,43 +805,9 @@ export class Renderer {
           m.halo.material.color.set(halo.color ?? '#ffffff');
           m.halo.scale.setScalar(1.04 + 0.04 * Math.sin(world.time * 10));
         }
-        // Tractor beam toward the target, or a faint cone forward when it has none.
-        const channel = e.alive ? e.channel : null;
-        rec.tractor.visible = !!channel;
-        if (channel && channel.damagePerSecond > 0) {
-          // A held beam: a bright line out to whatever it is burning.
-          rec.tractor.position.set(e.x + Math.cos(e.angle) * e.r, e.y + Math.sin(e.angle) * e.r, 6);
-          rec.tractor.rotation.z = e.angle;
-          rec.tractor.material.color.copy(hot(channel.color, 3));
-          rec.tractor.material.opacity = 0.75 + 0.25 * Math.sin(world.time * 60);
-          const w = channel.width ?? 4;
-          rec.tractor.scale.set(e.channelLength, w * (0.8 + 0.3 * this.rng()), w);
-          if (this.rng() < 0.5) this.spawnParticles(e.x + Math.cos(e.angle) * (e.r + e.channelLength), e.y + Math.sin(e.angle) * (e.r + e.channelLength), 1, channel.color, 80, 0.3);
-        } else if (channel) {
-          rec.tractor.material.color.set(channel.color);
-          let len = channel.range, ang = e.angle;
-          if (e.tractorTarget) {
-            const dx = wrapDelta(e.tractorTarget.x - e.x, this.W), dy = wrapDelta(e.tractorTarget.y - e.y, this.H);
-            len = Math.hypot(dx, dy); ang = Math.atan2(dy, dx);
-          }
-          rec.tractor.position.set(e.x, e.y, 2);
-          rec.tractor.rotation.z = ang;
-          const flick = 0.25 + 0.15 * Math.sin(world.time * 40);
-          rec.tractor.material.opacity = e.tractorTarget ? flick + 0.15 : flick * 0.4;
-          rec.tractor.scale.set(len, e.tractorTarget ? 10 : 4, 4);
-        }
-        // Grapple line to whatever we hooked.
-        const tether = e.alive ? e.tether : null;
-        rec.tether.visible = !!tether;
-        if (tether) {
-          const t = tether.target;
-          const dx = wrapDelta(t.x - e.x, this.W), dy = wrapDelta(t.y - e.y, this.H);
-          const len = Math.hypot(dx, dy);
-          rec.tether.position.set(e.x, e.y, 1);
-          rec.tether.rotation.z = Math.atan2(dy, dx);
-          // Taut lines are thin, slack ones a little thicker.
-          rec.tether.scale.set(len, len >= tether.length - 1 ? 3 : 4, 3);
-        }
+        // Held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts.
+        rec.held.update(e, world.time);
+        rec.chain.update(e, world.time);
         if (e.thrusting && !cloaked && this.rng() < 0.5) {
           const bx = e.x - Math.cos(e.angle) * e.r * 1.1, by = e.y - Math.sin(e.angle) * e.r * 1.1;
           this.spawnParticles(bx, by, 1, e.cfg.model.engine, 30, 0.35, -Math.cos(e.angle) * 80 + e.vx, -Math.sin(e.angle) * 80 + e.vy);
@@ -880,9 +839,7 @@ export class Renderer {
       } else if (e.kind === 'zone') {
         (found as FieldRecord).view.update(world.time, 1 - Math.max(0, e.t / e.duration));
       } else if (e.kind === 'wall') {
-        const k = e.t / e.duration;
-        rec.obj.position.set(e.x, e.y, 2);
-        rec.obj.scale.y = 4 * (k < 0.25 ? k / 0.25 : 1);
+        (rec as WallRecord).wall.update(e, world.time);
       } else if ('decoy' in rec) {
         const { decoy } = rec as DecoyRecord;
         rec.obj.rotation.set(0, 0, e.angle);
@@ -901,6 +858,7 @@ export class Renderer {
       if (!live.has(id)) {
         this.root.remove(rec.obj);
         for (const x of rec.extra ?? []) this.root.remove(x);
+        rec.dispose?.();
         if ('spin' in rec) (rec as AsteroidRecord).obj.geometry.dispose();
         if ('view' in rec) (rec as FieldRecord).view.dispose();
         this.meshes.delete(id);
@@ -932,7 +890,7 @@ export class Renderer {
       fx.t += dt;
       const k = Math.min(1, fx.t / fx.duration);
       fx.update(k);
-      if (k >= 1) { this.root.remove(fx.obj); fx.obj.material.dispose(); return false; }
+      if (k >= 1) { this.root.remove(fx.obj); if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose(); return false; }
       return true;
     });
   }
@@ -943,6 +901,7 @@ export class Renderer {
       this.root.remove(rec.obj);
       for (const x of rec.extra ?? []) this.root.remove(x);
       if ('view' in rec) (rec as FieldRecord).view.dispose();
+      rec.dispose?.();
     }
     this.meshes.clear();
     for (const fx of this.effects) this.root.remove(fx.obj);

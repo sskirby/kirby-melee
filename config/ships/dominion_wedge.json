@@ -46,7 +46,8 @@
     "color": "#9fe0ff",
     "drainPerSecond": 6,
     "range": 400,
-    "pullForce": 12000
+    "pullForce": 12000,
+    "look": "tractor"
   },
   "ai": {
     "preferredRange": 450

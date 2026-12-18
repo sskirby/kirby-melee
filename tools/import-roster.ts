@@ -66,8 +66,8 @@ const STYLE: Record<string, Style> = {
 // Optional fields copied over as they are when an ability has them.
 const PASS: Record<string, string[]> = {
   projectile: ['explode', 'fuse', 'spawnAt', 'range', 'spawnOffset', 'zone', 'corrode', 'status', 'pierces', 'orbit', 'returns', 'bounces', 'holdCharge'],
-  beam: ['status', 'chain', 'autoAim'],
-  channel: ['trail'],
+  beam: ['status', 'chain', 'autoAim', 'look'],
+  channel: ['trail', 'look'],
   blink: ['pathDamage'],
   area: ['status', 'subvert'],
 };

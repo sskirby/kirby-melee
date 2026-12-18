@@ -32,7 +32,8 @@
     "damage": 1,
     "width": 2.7,
     "duration": 0.12,
-    "energyDrain": 2
+    "energyDrain": 2,
+    "look": "gauss"
   },
   "secondary": {
     "name": "Quantum Shielding",

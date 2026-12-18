@@ -33,7 +33,8 @@
     "width": 4.8,
     "duration": 0.12,
     "sweepArc": 60,
-    "sweepTime": 0.5
+    "sweepTime": 0.5,
+    "look": "slice"
   },
   "secondary": {
     "name": "Phase Shift",

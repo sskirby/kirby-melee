@@ -1007,7 +1007,7 @@ export class World {
       }
       if (!ab.pierces) break;
     }
-    if (emit) this.emit({ type: 'beam', x: ox, y: oy, angle, length: stopT, color: ab.color, width: width ?? ab.width ?? 3, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id });
+    if (emit) this.emit({ type: 'beam', x: ox, y: oy, angle, length: stopT, color: ab.color, width: width ?? ab.width ?? 3, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
     if (ab.chain && first && dmg > 0) this.chainArc(s, ab, first, dmg, hitSet);
     return stopT;
   }
@@ -1032,7 +1032,7 @@ export class World {
       done.add(next.id);
       hitSet?.add(next.id);
       const dx = this.dx(last, next), dy = this.dy(last, next);
-      this.emit({ type: 'beam', x: last.x, y: last.y, angle: Math.atan2(dy, dx), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true });
+      this.emit({ type: 'beam', x: last.x, y: last.y, angle: Math.atan2(dy, dx), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
       if (next.kind === 'projectile') this.shootDown(next, next.x, next.y);
       else if (next.kind === 'asteroid') this.damageAsteroid(next, dmg);
       else { this.damage(next, dmg, next.x, next.y, s); this.applyStatus(next, ab.status, ab.color); }

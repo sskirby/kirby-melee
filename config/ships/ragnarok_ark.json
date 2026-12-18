@@ -31,7 +31,8 @@
     "range": 480,
     "damage": 3,
     "width": 4.1,
-    "duration": 0.12
+    "duration": 0.12,
+    "look": "ion"
   },
   "secondary": {
     "name": "Transporter Charge",
