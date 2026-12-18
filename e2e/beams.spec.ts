@@ -1,6 +1,9 @@
 // A beam's afterglow stays attached to the ship that fired it, even when the ship slides sideways.
 import { test, expect, openGame } from './fixtures.ts';
 
+// Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
+test.use({ viewport: { width: 320, height: 200 } });
+
 test('a beam moves with the ship that fired it', async ({ page }) => {
   await openGame(page);
   const drift = await page.evaluate(() => {

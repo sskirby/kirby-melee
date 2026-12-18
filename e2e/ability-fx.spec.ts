@@ -3,7 +3,8 @@
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
-test.use({ viewport: { width: 640, height: 400 } });
+// Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
+test.use({ viewport: { width: 320, height: 200 } });
 
 /** Ability name -> what should show on or around the ship shortly after it fires. */
 const CASES: [string, { layer?: string; transients?: boolean }][] = [

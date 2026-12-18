@@ -71,7 +71,7 @@ function disposeTree(obj: THREE.Object3D): void {
 }
 
 /** What one renderer hands the next: see Renderer.handOver. */
-interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture }
+interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture | null }
 
 /** Composer pass that draws the background, then the world nine times for wraparound. */
 class WrapWorldPass extends Pass {
@@ -128,6 +128,8 @@ export class Renderer {
   planetHolder?: THREE.Group;
   planetMesh!: SolidMesh;
   cloudMesh: SolidMesh | null = null;
+  /** Whether prepare() has run. */
+  prepared = false;
   /** The dashed ring marking the planet's slingshot zone (turns slowly). */
   slingRing: THREE.Group | null = null;
   // Particles: positions, colors and state, MAX_PARTICLES of each.
@@ -171,7 +173,8 @@ export class Renderer {
     const rim = new THREE.DirectionalLight('#6fa8ff', 0.7);
     rim.position.set(1.2, -1, 0.6);
     this.scene.add(rim);
-    this.scene.environment = gpu?.environment ?? new THREE.PMREMGenerator(this.gl).fromScene(new RoomEnvironment(), 0.04).texture;
+    // The environment map itself is built at the first drawn frame (see prepare).
+    this.scene.environment = gpu?.environment ?? null;
     this.scene.environmentIntensity = 0.25;
 
     const bloom = { strength: 0.75, radius: 0.5, threshold: 0.82, ...(game.render?.bloom ?? {}) };
@@ -181,8 +184,6 @@ export class Renderer {
     if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // Ship and asteroid surface textures take a moment: start them in the workers now.
-    prepareSurfaces();
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
     // first drawn frame builds it (buildTheme), falling back to the config's
     // fixed theme if nothing set one.
@@ -214,7 +215,7 @@ export class Renderer {
     disposeTree(this.bgScene);
     this.composer.dispose();
     this.bloomPass.dispose();
-    return { gl: this.gl, environment: this.scene.environment! };
+    return { gl: this.gl, environment: this.scene.environment };
   }
 
   // ---------------------------------------------------------------- setup
@@ -926,7 +927,22 @@ export class Renderer {
 
   // ---------------------------------------------------------------- draw
 
+  /**
+   * Make what every drawn frame needs, the first time one is drawn: the
+   * environment map (its shaders take over a second to compile on machines
+   * without a GPU, such as CI) and the ship surface textures (started in the
+   * workers). Waiting for a drawn frame lets the menu show first, and costs
+   * nothing when nothing is drawn (the UI tests mostly check state).
+   */
+  prepare(): void {
+    if (this.prepared) return;
+    this.prepared = true;
+    this.scene.environment ??= new THREE.PMREMGenerator(this.gl).fromScene(new RoomEnvironment(), 0.04).texture;
+    prepareSurfaces();
+  }
+
   render(world: World | null | undefined, frameDt: number): void {
+    this.prepare();
     this.buildTheme();
     if (world) {
       this.handleEvents(world.drainEvents(), world);

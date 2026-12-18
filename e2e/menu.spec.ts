@@ -42,6 +42,7 @@ test('scrollbars are dark', async ({ page }) => {
 
 test('holding a picker key repeats it, as the OS repeats the key', async ({ page }) => {
   await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false)); // keys and state only
   const step = () => page.evaluate(() => window.kirbyMelee.tick(1 / 60));
   const index = () => page.evaluate(() => { const k = window.kirbyMelee; return k.duelChoices().indexOf(k.picks[0].ship); });
   const before = await index();
