@@ -1,0 +1,14 @@
+[tools]
+node = "26.15.0"
+
+[tasks.serve]
+description = "Serve the game from this checkout on the first free port from 8000"
+run = "node tools/serve.mjs"
+
+[tasks.test]
+description = "Run the simulation tests"
+run = "node --test test/*.test.mjs"
+
+[tasks.simulate]
+description = "Run headless AI-vs-AI balance matches"
+run = "node tools/simulate.mjs"
