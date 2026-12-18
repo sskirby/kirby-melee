@@ -1,0 +1,233 @@
+// Bodies bumping into each other, and shots hitting things.
+
+import { wrapCoord } from '../util.ts';
+import { LATCHING } from './common.ts';
+import { attachTether } from './ships.ts';
+import { shootDown, detonate, openZone, openWell, afflict, stopShot, ricochet, push } from './projectiles.ts';
+import { killDrone } from './drones.ts';
+import { collideWalls } from './fields.ts';
+import { evades, damage, damageShip, damageAsteroid, destroyAsteroid } from './damage.ts';
+import type { World } from '../sim.ts';
+import type { Asteroid, Body, Planet, Projectile, Ship } from '../entities.ts';
+
+/** Bounce two bodies apart; returns the closing speed along the normal (0 if not touching). */
+export function bounce(world: World, a: Body, b: Body | Planet, restitution: number): number {
+  const minD = a.r + b.r;
+  // Most pairs are far apart on one axis: skip them before the full distance (same result, much faster).
+  const dx = world.dx(a, b);
+  if (dx >= minD || dx <= -minD) return 0;
+  const dy = world.dy(a, b);
+  if (dy >= minD || dy <= -minD) return 0;
+  const d = Math.hypot(dx, dy);
+  if (d >= minD || d === 0) return 0;
+  const nx = dx / d, ny = dy / d;
+  const ima = a.mass > 0 && Number.isFinite(a.mass) ? 1 / a.mass : 0;
+  const imb = b.mass > 0 && Number.isFinite(b.mass) && b.kind !== 'planet' ? 1 / b.mass : 0;
+  const total = ima + imb;
+  if (total === 0) return 0;
+  // Push apart so they no longer overlap.
+  const overlap = minD - d;
+  a.x = wrapCoord(a.x - nx * overlap * (ima / total), world.W);
+  a.y = wrapCoord(a.y - ny * overlap * (ima / total), world.H);
+  b.x = wrapCoord(b.x + nx * overlap * (imb / total), world.W);
+  b.y = wrapCoord(b.y + ny * overlap * (imb / total), world.H);
+  const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+  if (closing <= 0) return 0;
+  const j = ((1 + restitution) * closing) / total;
+  a.vx -= j * ima * nx; a.vy -= j * ima * ny;
+  b.vx += j * imb * nx; b.vy += j * imb * ny;
+  return closing;
+}
+
+export function collisionDamage(world: World, speed: number): number {
+  const c = world.game.collisions;
+  return speed < c.minDamageSpeed ? 0 : Math.max(1, Math.round(speed * c.damagePerSpeed));
+}
+
+/** Everything touching everything else, once per step, in this order. */
+export function collide(world: World): void {
+  const ships = world.ships.filter((s) => s.alive);
+  planetHits(world, ships);
+  shipsBump(world, ships);
+  const rocks = world.asteroids.filter((a) => a.alive);
+  rocksBump(world, ships, rocks);
+  dronesBumpRocks(world, rocks);
+  dronesLatchOn(world, ships);
+  shotsHitShots(world);
+  for (const p of world.projectiles) if (p.alive) shotHits(world, p, ships);
+  collideWalls(world);
+}
+
+/** Ships bounce off the planet (and get hurt); asteroids and drones that touch it are destroyed. */
+function planetHits(world: World, ships: Ship[]): void {
+  const pl = world.game.planet;
+  for (const s of ships) {
+    const sp = bounce(world, s, world.planet, pl.restitution);
+    if (sp > 30 && s.planetHitCooldown <= 0) {
+      s.planetHitCooldown = 0.4;
+      damageShip(world, s, Math.max(pl.minDamage, Math.round(sp * pl.damagePerSpeed)), s.x, s.y, { what: 'planet', speed: sp });
+      world.emit({ type: 'impact', x: s.x, y: s.y, color: '#ffffff' });
+    }
+  }
+  for (const a of world.asteroids) {
+    if (world.dist(a, world.planet) < a.r + world.planet.r) destroyAsteroid(world, a, false);
+  }
+  for (const d of world.drones) {
+    if (d.alive && !d.attached && world.dist(d, world.planet) < d.r + world.planet.r) killDrone(world, d, true);
+  }
+}
+
+/** Ships bump each other; a ramming buff deals its damage and is spent. */
+function shipsBump(world: World, ships: Ship[]): void {
+  for (let i = 0; i < ships.length; i++) {
+    for (let j = i + 1; j < ships.length; j++) {
+      const a = ships[i], b = ships[j];
+      const sp = bounce(world, a, b, world.game.collisions.restitution);
+      if (sp <= 0) continue;
+      world.emit({ type: 'bump', x: a.x, y: a.y, speed: sp });
+      const dmg = collisionDamage(world, sp);
+      // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent.
+      const hard = sp >= world.game.collisions.minDamageSpeed;
+      const ramA = hard && a.buff?.ab.ramDamage, ramB = hard && b.buff?.ab.ramDamage;
+      if (ramA) { damageShip(world, b, ramA + dmg); a.buff = null; world.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
+      else if (dmg && !ramB) damageShip(world, b, dmg);
+      if (ramB) { damageShip(world, a, ramB + dmg); b.buff = null; world.emit({ type: 'ram', id: b.id, x: a.x, y: a.y }); }
+      else if (dmg && !ramA) damageShip(world, a, dmg);
+    }
+  }
+}
+
+/** Ships against asteroids (a ramming prow smashes rocks unharmed), and asteroids against each other. */
+function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
+  for (const s of ships) {
+    if (!s.alive) continue;
+    for (const a of rocks) {
+      if (!a.alive) continue;
+      const sp = bounce(world, s, a, world.game.collisions.restitution);
+      if (sp > 0) world.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
+      const dmg = collisionDamage(world, sp);
+      const ram = s.buff?.ab.ramDamage;
+      if (ram && sp >= world.game.collisions.minDamageSpeed) damageAsteroid(world, a, ram + dmg); // a ramming prow smashes rocks unharmed
+      else if (dmg) { damageShip(world, s, dmg, s.x, s.y, { what: 'asteroid', speed: sp }); damageAsteroid(world, a, dmg); }
+    }
+  }
+  for (let i = 0; i < rocks.length; i++) {
+    for (let j = i + 1; j < rocks.length; j++) {
+      if (!rocks[i].alive || !rocks[j].alive) continue;
+      const sp = bounce(world, rocks[i], rocks[j], world.game.collisions.restitution);
+      if (sp > 0) world.emit({ type: 'bump', x: rocks[i].x, y: rocks[i].y, speed: sp, rocks: true });
+    }
+  }
+}
+
+/** Drones bounce off asteroids. */
+function dronesBumpRocks(world: World, rocks: Asteroid[]): void {
+  for (const d of world.drones) {
+    if (!d.alive || d.attached) continue;
+    for (const a of rocks) if (a.alive) bounce(world, d, a, world.game.collisions.restitution);
+  }
+}
+
+/** Leeches and boarders latch on to enemy ships, swarmers blow themselves up on them; fighters just fly. */
+function dronesLatchOn(world: World, ships: Ship[]): void {
+  for (const d of world.drones) {
+    if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning) continue;
+    for (const s of ships) {
+      if (s.player === d.owner.player || !s.alive) continue;
+      if (world.dist(d, s) < d.r + s.r && d.type === 'swarmer') {
+        killDrone(world, d, true);
+        damageShip(world, s, d.ab.damage, d.x, d.y);
+        break;
+      }
+      if (world.dist(d, s) < d.r + s.r) {
+        d.attached = s;
+        d.offX = world.dx(s, d) * 0.8; d.offY = world.dy(s, d) * 0.8;
+        d.drain = d.type === 'boarder' ? d.ab.boardTime : d.ab.drainTime;
+        d.acc = 0;
+        world.emit({ type: d.type === 'boarder' ? 'board' : 'impact', id: s.id, x: d.x, y: d.y, color: d.color });
+        break;
+      }
+    }
+  }
+}
+
+/** Shots against shots: flak, and missiles or mines that can be shot down. */
+function shotsHitShots(world: World): void {
+  const shots = world.projectiles;
+  for (let i = 0; i < shots.length; i++) {
+    const a = shots[i];
+    if (!a.alive) continue;
+    for (let j = i + 1; j < shots.length; j++) {
+      const b = shots[j];
+      if (!b.alive || a.owner.player === b.owner.player) continue;
+      if (!(a.destroysProjectiles || b.destroysProjectiles || a.shootable || b.shootable)) continue;
+      if (world.dist(a, b) < a.r + b.r + 2) {
+        const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
+        world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
+        if (killB) shootDown(world, b);
+        if (killA) { shootDown(world, a); break; }
+      }
+    }
+  }
+}
+
+/** One shot against the planet, ships, drones and asteroids. */
+function shotHits(world: World, p: Projectile, ships: Ship[]): void {
+  const combat = world.game.combat;
+  if (world.dist(p, world.planet) < p.r + world.planet.r) {
+    if (p.bounces > 0 || p.returns) { ricochet(world, p, world.planet); return; }
+    stopShot(world, p);
+    return;
+  }
+  if (p.triggerRadius || p.fuse) return; // mines go off by proximity, fused bombs on their timer
+  for (const s of ships) {
+    if (!s.alive || !p.alive) continue;
+    if (s.player === p.owner.player && (p.noFriendly || !combat.friendlyFire || s !== p.owner || p.age < combat.projectileArmTime)) continue;
+    if (p.hits?.has(s.id) || (p.returning && p.hitId === s.id)) continue;
+    if (world.dist(p, s) < p.r + s.r) {
+      // A holo-field can let a shot pass straight through (one roll per shot).
+      if (p.missed === s.id) continue;
+      if (s.player !== p.owner.player && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
+      if (p.explode) { detonate(world, p); break; }
+      push(world, s, p);
+      damageShip(world, s, p.damage, p.x, p.y);
+      if (s !== p.owner) afflict(world, s, p);
+      if (p.tether && s.alive && s !== p.owner) attachTether(world, p.owner, s, p.tether);
+      if (p.pierces) { p.hits!.add(s.id); continue; }
+      if (p.returns) { p.returning = true; p.hitId = s.id; break; }
+      p.alive = false;
+      if (p.well) openWell(world, p);
+      else if (p.zone) openZone(world, p);
+      break;
+    }
+  }
+  if (!p.alive) return;
+  for (const d of world.drones) {
+    if (!d.alive || d.owner.player === p.owner.player || p.hits?.has(d.id)) continue;
+    if (world.dist(p, d) < p.r + d.r) {
+      if (p.explode) { detonate(world, p); break; }
+      damage(world, d, p.damage, p.x, p.y);
+      if (p.pierces) { p.hits!.add(d.id); continue; }
+      if (p.returns) { p.returning = true; break; }
+      p.alive = false;
+      if (p.zone) openZone(world, p);
+      break;
+    }
+  }
+  if (!p.alive) return;
+  for (const a of world.asteroids) {
+    if (!a.alive || p.hits?.has(a.id)) continue;
+    if (world.dist(p, a) < p.r + a.r) {
+      if (p.explode) { detonate(world, p); break; }
+      if (p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
+      push(world, a, p);
+      world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
+      damageAsteroid(world, a, p.damage);
+      if (p.pierces) { p.hits!.add(a.id); continue; }
+      p.alive = false;
+      if (p.well) openWell(world, p);
+      else if (p.zone) openZone(world, p);
+      break;
+    }
+  }
+}
