@@ -15,7 +15,9 @@ export class World {
   /**
    * @param {object} game     contents of config/game.json (with defaults applied)
    * @param {object[]} ships  one ship config per player
-   * @param {object} [opts]   { seed, theme } (theme defaults to one rolled from the seed)
+   * @param {object} [opts]   { seed, theme, crew, energy }: theme defaults to one rolled from the seed;
+   *                           crew / energy are per-player starting values (null or missing = full),
+   *                           used by team battles to carry damage over
    */
   constructor(game, ships, opts = {}) {
     this.game = game;
@@ -46,7 +48,12 @@ export class World {
     this.planet = { kind: 'planet', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
     this.GM = game.physics.gravitationalConstant * tp.mass;
 
-    ships.forEach((cfg, i) => this.ships.push(this.makeShip(cfg, i)));
+    ships.forEach((cfg, i) => {
+      const s = this.makeShip(cfg, i);
+      if (opts.crew?.[i] != null) s.crew = Math.max(1, Math.min(s.crewMax, opts.crew[i]));
+      if (opts.energy?.[i] != null) s.energy = Math.max(0, Math.min(cfg.energy.max, opts.energy[i]));
+      this.ships.push(s);
+    });
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid();
   }
 

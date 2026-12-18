@@ -8,6 +8,7 @@ export class Keyboard {
     const gameKeys = new Set(controls.players.flatMap((p) => Object.values(p)));
     gameKeys.add(controls.pause);
     if (controls.mute) gameKeys.add(controls.mute);
+    if (controls.mode) gameKeys.add(controls.mode);
     window.addEventListener('keydown', (e) => {
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code);
@@ -42,5 +43,7 @@ export function keyLabel(code) {
     .replace('Period', '.')
     .replace('Slash', '/')
     .replace('Comma', ',')
-    .replace('Semicolon', ';');
+    .replace('Semicolon', ';')
+    .replace('Minus', '-')
+    .replace('Equal', '=');
 }

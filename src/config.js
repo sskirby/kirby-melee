@@ -62,6 +62,19 @@ const NET_DEFAULTS = {
   pingSeconds: 1,
 };
 
+// Team battles (config/teams.json). Budgets are in balance-score points.
+const TEAM_DEFAULTS = {
+  defaultBudget: 100,
+  minBudget: 20,
+  maxBudget: 300,
+  budgetStep: 5,
+  allowDuplicates: false,   // may a team hold two of the same ship?
+  drawAttempts: 40,         // random teams tried per draw; the one closest to the budget is kept
+  survivorKeepsCrew: true,  // the winner of a duel carries its damage into the next one
+  survivorKeepsEnergy: false,
+  intermissionSeconds: 4,   // pause between duels before the next one starts on its own
+};
+
 export const ABILITY_TYPES = Object.keys(ABILITY_DEFAULTS);
 
 export function normalizeShip(raw) {
@@ -84,7 +97,7 @@ export function normalizeShip(raw) {
  * @param {(path: string) => Promise<any>} readJson  reads a path relative to the project root
  */
 export async function loadConfig(readJson) {
-  const [game, controls, index, sound, net] = await Promise.all([
+  const [game, controls, index, sound, net, teams] = await Promise.all([
     readJson('config/game.json'),
     readJson('config/controls.json'),
     readJson('config/ships/index.json'),
@@ -92,9 +105,11 @@ export async function loadConfig(readJson) {
     readJson('config/sound.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : { enabled: false })),
     // Optional: without net.json, online play uses NET_DEFAULTS.
     readJson('config/net.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : {})),
+    // Optional: without teams.json, team battles use TEAM_DEFAULTS.
+    readJson('config/teams.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : {})),
   ]);
   const ships = await Promise.all(index.ships.map(async (id) => normalizeShip(await readJson(`config/ships/${id}.json`))));
-  return { game, controls, ships, sound, net: deepMerge(NET_DEFAULTS, net) };
+  return { game, controls, ships, sound, net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
 }
 
 export const browserReadJson = async (path) => {

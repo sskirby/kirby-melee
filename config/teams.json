@@ -1,0 +1,12 @@
+{
+  "_doc": "Team battles: each player gets a random team of ships whose balance scores add up to at most their budget. Duels are fought one at a time; the winner stays in and faces the other team's next ship. See README.",
+  "defaultBudget": 100,
+  "minBudget": 20,
+  "maxBudget": 300,
+  "budgetStep": 5,
+  "allowDuplicates": false,
+  "drawAttempts": 40,
+  "survivorKeepsCrew": true,
+  "survivorKeepsEnergy": false,
+  "intermissionSeconds": 4
+}
