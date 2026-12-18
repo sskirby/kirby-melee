@@ -109,7 +109,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - `config/game.json`: arena size, physics timestep, gravity, planet, asteroids,
   collision damage, start positions, AI skill, camera zoom and colors.
   `roasts` holds the jokes the result screen makes about a ship that crashed into
-  the planet or an asteroid at `minSpeed` or faster ({ship}, {planet} and {speed}
+  the planet or an asteroid at `topSpeedFraction` of its top speed or faster ({ship}, {planet} and {speed}
   are filled in; add your own lines, or set `enabled` to `false`).
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
   star count; `planet.colors` and `planet.seed` shape the procedurally generated planet.
