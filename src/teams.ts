@@ -1,0 +1,178 @@
+// Team battles: each player gets a random team of ships that fits their
+// budget (the sum of the ships' balance scores), and the teams fight one duel
+// at a time. The winner of a duel stays in, keeping the damage it took, and
+// faces the next ship of the other team until one team has no ships left.
+//
+// Pure TypeScript with no DOM, so the tests and tools run it in Node.
+
+import type { World } from './sim.ts';
+import type { TeamsConfig } from './types.ts';
+
+/** What team drawing needs to know about a ship. */
+export interface Scored { id: string; score: number }
+
+/**
+ * A random team whose scores add up to at most `budget`.
+ * Ships are drawn one at a time, at random from those that still fit, until
+ * none fits (with `allowDuplicates`, a repeat must be more than `duplicateGap`
+ * places after the last copy of that ship). `rules.drawAttempts` teams are drawn and the one that uses the
+ * most of the budget is kept, so a budget is rarely left half spent.
+ * The order of the result is the order the ships fight in.
+ * Returns ship ids.
+ */
+export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, rng: () => number = Math.random): string[] {
+  const attempts = Math.max(1, rules.drawAttempts ?? 1);
+  let best: string[] = [], bestTotal = -1;
+  for (let a = 0; a < attempts; a++) {
+    let pool = ships.slice();
+    const team: string[] = [];
+    let left = budget, total = 0;
+    for (;;) {
+      // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought.
+      const recent = new Set(team.slice(Math.max(0, team.length - (rules.duplicateGap ?? 0))));
+      const fits = pool.filter((s) => s.score <= left && !recent.has(s.id));
+      if (!fits.length) break;
+      const s = fits[Math.floor(rng() * fits.length)];
+      team.push(s.id);
+      left -= s.score;
+      total += s.score;
+      if (!rules.allowDuplicates) pool = pool.filter((x) => x !== s);
+    }
+    if (total > bestTotal) { best = team; bestTotal = total; }
+  }
+  // A budget below the cheapest ship still gets one ship: a team can't be empty.
+  if (!best.length && ships.length) best = [ships.reduce((a, b) => (b.score < a.score ? b : a)).id];
+  return best;
+}
+
+/** Sum of the scores of a team of ship ids. */
+export function teamScore(team: string[], shipById: (id: string) => Scored | undefined): number {
+  return team.reduce((sum, id) => sum + (shipById(id)?.score ?? 0), 0);
+}
+
+/** One ship of a team. `crew`/`energy`: null = fresh and full; otherwise what it carries into its next duel. */
+export interface TeamEntry { id: string; crew: number | null; energy: number | null; lost: boolean }
+
+/** How a duel ended: each ship's crew (0 = destroyed) and energy. */
+export interface DuelResult { crew: number[]; energy: (number | null)[] }
+
+export interface DuelRecord { ships: string[]; crew: number[]; winner: number }
+
+/**
+ * The state of a team battle between two teams: who has fought, who is lost,
+ * and how much crew the ship that is still in carries into its next duel.
+ */
+export class TeamMatch {
+  rules: Partial<TeamsConfig>;
+  teams: TeamEntry[][];
+  /** Index of each team's ship that fights next. */
+  next = [0, 0];
+  /** One result per duel fought. */
+  duels: DuelRecord[] = [];
+
+  /** `teams`: two lists of ship ids, in fighting order. */
+  constructor(teams: string[][], rules: Partial<TeamsConfig>) {
+    this.rules = rules;
+    this.teams = teams.map((t) => t.map((id) => ({ id, crew: null, energy: null, lost: false })));
+  }
+
+  get over(): boolean { return this.next.some((n, p) => n >= this.teams[p].length); }
+
+  /** Team index that won, -1 if both ran out together, null while still going. */
+  get winner(): number | null {
+    if (!this.over) return null;
+    const left = this.next.map((n, p) => n < this.teams[p].length);
+    return left[0] ? 0 : left[1] ? 1 : -1;
+  }
+
+  /** The two ships of the next duel: { ids, crew, energy }, where null means full. */
+  nextDuel(): { ids: string[]; crew: (number | null)[]; energy: (number | null)[] } {
+    const entries = this.teams.map((t, p) => t[this.next[p]]);
+    return { ids: entries.map((e) => e.id), crew: entries.map((e) => e.crew), energy: entries.map((e) => e.energy) };
+  }
+
+  remaining(p: number): number { return this.teams[p].length - this.next[p]; }
+
+  /**
+   * Read the result of a finished duel from its world: a ship that is alive
+   * keeps its crew, plus the crew still out in its crewed drones (they fly
+   * home between duels).
+   */
+  static resultOf(world: World): DuelResult {
+    const crew = world.ships.map((s) => {
+      if (!s.alive) return 0;
+      let c = s.crew;
+      for (const d of world.drones) if (d.alive && d.owner === s && d.ab.crewFromShip) c += Math.max(0, Math.round(d.crew));
+      return Math.max(1, Math.min(s.crewMax, c));
+    });
+    return { crew, energy: world.ships.map((s) => (s.alive ? Math.round(s.energy * 100) / 100 : 0)) };
+  }
+
+  /**
+   * Record a finished duel (see resultOf). `crew[p]` is what player p's ship
+   * has left; 0 means it was destroyed and that team's next ship comes in.
+   */
+  record({ crew, energy = [] }: { crew: number[]; energy?: (number | null)[] }): DuelRecord {
+    const ids = this.nextDuel().ids;
+    crew.forEach((c, p) => {
+      const e = this.teams[p][this.next[p]];
+      if (c <= 0) { e.lost = true; e.crew = 0; e.energy = null; this.next[p]++; return; }
+      e.crew = this.rules.survivorKeepsCrew === false ? null : c;
+      e.energy = this.rules.survivorKeepsEnergy && energy[p] != null ? energy[p] : null;
+    });
+    const alive = crew.map((c) => c > 0);
+    const winner = alive[0] && !alive[1] ? 0 : alive[1] && !alive[0] ? 1 : -1;
+    const result = { ships: ids, crew: crew.slice(), winner };
+    this.duels.push(result);
+    return result;
+  }
+}
+
+// ---------------------------------------------------------------- online checks
+// Online, the other browser can send anything. These turn its messages into
+// known-good values, or null to ignore the message, before the game uses them.
+
+/** A team sent by the other player: 1 to `maxShips` known ship ids. */
+export function checkTeam(team: unknown, isShip: (id: string) => boolean, maxShips = 64): string[] | null {
+  if (!Array.isArray(team) || !team.length || team.length > maxShips) return null;
+  return team.every((id) => typeof id === 'string' && isShip(id)) ? team.slice() : null;
+}
+
+/**
+ * Could `drawTeam` have drawn this team for this budget under these rules?
+ * Online, the other player's team must pass this, so a modified client can't
+ * field a team worth more than its budget: scores add up to at most `budget`
+ * (or a lone cheapest ship, when the budget is below every ship), and repeats
+ * only where the rules allow them.
+ * `team` is ship ids, already checked with checkTeam.
+ */
+export function teamFits(team: string[], budget: number, ships: Scored[], rules: Partial<TeamsConfig>): boolean {
+  const byId = new Map(ships.map((s) => [s.id, s]));
+  if (!team.length || !team.every((id) => byId.has(id))) return false;
+  const gap = rules.duplicateGap ?? 0;
+  for (let i = 0; i < team.length; i++) {
+    const before = team.slice(0, i);
+    if (!rules.allowDuplicates && before.includes(team[i])) return false;
+    if (rules.allowDuplicates && before.slice(Math.max(0, i - gap)).includes(team[i])) return false;
+  }
+  if (teamScore(team, (id) => byId.get(id)) <= budget) return true;
+  const cheapest = Math.min(...ships.map((s) => s.score));
+  return team.length === 1 && byId.get(team[0])!.score === cheapest && cheapest > budget;
+}
+
+/**
+ * The host's result for the duel in progress: crew and (optionally) energy
+ * for both ships, whole crew from 0 to each ship's crewMax, energy from 0 to
+ * each ship's battery size.
+ * `limits` are for the two ships fighting.
+ */
+export function checkDuelResult(msg: unknown, limits: { crewMax: number; energyMax: number }[]): DuelResult | null {
+  const m = msg as { crew?: unknown; energy?: unknown } | null | undefined;
+  const ok = (a: unknown, max: (i: number) => number, whole: boolean): a is number[] => Array.isArray(a) && a.length === limits.length
+    && a.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max(i) && (!whole || Number.isInteger(v)));
+  const crew = m?.crew;
+  if (!ok(crew, (i) => limits[i].crewMax, true)) return null;
+  const energy = m?.energy == null ? limits.map(() => null) : m.energy;
+  if (m?.energy != null && !ok(energy, (i) => limits[i].energyMax, false)) return null;
+  return { crew: crew.slice(), energy: (energy as (number | null)[]).slice() };
+}

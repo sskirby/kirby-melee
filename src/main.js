@@ -1,16 +1,16 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
-import { loadConfig, browserReadJson } from './config.js';
-import { TweakStore, tweakedReadJson, checkTweakFiles } from './tweaks.js';
-import { CONFIG_VERSION, migrateTweaks } from './migrations.js';
-import { ConfigEditor } from './editor.js';
-import { World } from './sim.js';
-import { AIPilot } from './ai.js';
-import { Renderer } from './render.js';
-import { Keyboard, keyLabel } from './input.js';
-import { Sound } from './audio.js';
-import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.js';
-import { drawTeam, TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.js';
+import { loadConfig, browserReadJson } from './config.ts';
+import { TweakStore, tweakedReadJson, checkTweakFiles } from './tweaks.ts';
+import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
+import { ConfigEditor } from './editor.ts';
+import { World } from './sim.ts';
+import { AIPilot } from './ai.ts';
+import { Renderer } from './render.ts';
+import { Keyboard, keyLabel } from './input.ts';
+import { Sound } from './audio.ts';
+import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.ts';
+import { drawTeam, TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.jsx';
 
 const $ = (sel) => document.querySelector(sel);

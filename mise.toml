@@ -10,7 +10,7 @@ outputs = ["node_modules/.package-lock.json"]
 [tasks.serve]
 description = "Serve the game from this checkout (Vite dev server) on the first free port from 8000"
 depends = ["install"]
-run = "node tools/serve.mjs"
+run = "node tools/serve.ts"
 
 [tasks.build]
 description = "Build the site into dist/ (what GitHub Pages serves)"
@@ -20,15 +20,20 @@ run = "npx vite build"
 [tasks.preview]
 description = "Build dist/ and serve it on the first free port from 8000"
 depends = ["install"]
-run = "node tools/serve.mjs --built"
+run = "node tools/serve.ts --built"
 
 [tasks.test]
 description = "Run the simulation tests"
-run = "node --test test/*.test.mjs"
+run = "node --test test/*.test.ts"
+
+[tasks.typecheck]
+description = "Type-check everything with TypeScript (no output files; Node and Vite run the .ts directly)"
+depends = ["install"]
+run = "npx tsc -p ."
 
 [tasks.simulate]
 description = "Run headless AI-vs-AI balance matches"
-run = "node tools/simulate.mjs"
+run = "node tools/simulate.ts"
 
 [tasks.e2e]
 description = "Build, then run the browser UI tests on the build (needs `npx playwright install chromium` once)"

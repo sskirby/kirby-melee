@@ -1,0 +1,231 @@
+// The things a World (src/sim.ts) simulates, and the events it reports.
+// They are plain objects, not classes: online play copies them field by field
+// (src/netstate.ts), and the renderer keeps its meshes keyed by `id`.
+
+import type {
+  Ability, BeamAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
+  StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input,
+} from './types.ts';
+
+/** Anything with a place and a velocity. */
+export interface Point { x: number; y: number }
+export interface Moving extends Point { vx: number; vy: number }
+
+/** A round body that collides. */
+export interface Body extends Moving {
+  id: number;
+  kind: 'ship' | 'drone' | 'projectile' | 'asteroid';
+  r: number;
+  mass: number;
+  alive: boolean;
+}
+
+export interface Planet extends Moving { kind: 'planet'; r: number; mass: number }
+
+export interface Asteroid extends Body {
+  kind: 'asteroid';
+  hp: number;
+  maxHp: number;
+}
+
+/** Damage over time (corrosion) eating a ship's hull. */
+export interface Dot { damage: number; left: number; interval: number; next: number; color: Color }
+
+export interface Ship extends Body {
+  kind: 'ship';
+  player: number;
+  cfg: ShipConfig;
+  angle: number;
+  crew: number;
+  crewMax: number;
+  energy: number;
+  /** Seconds until each slot can fire again. */
+  cd: Record<Slot, number>;
+  shield: number;
+  invuln: number;
+  cloak: number;
+  cloakBonus: number;
+  buff: { ab: BuffAbility; t: number } | null;
+  /** A beam charging up. */
+  charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
+  /** A sweeping beam: each target is hit once. */
+  sweep: { ab: BeamAbility; t: number; hit: Set<number> } | null;
+  /** A jump drive spooling. */
+  spool: { ab: TeleportAbility; t: number } | null;
+  /** The ability being channelled this step (tractor beam, held beam, light wall). */
+  channel: ChannelAbility | null;
+  tractorTarget: Ship | null;
+  /** Damage owed by a held beam, paid in whole crew. */
+  channelAcc: number;
+  /** How far a held beam reaches this step (for drawing). */
+  channelLength: number;
+  /** A grapple line this ship fired. */
+  tether: Tether | null;
+  /** Status effects put on this ship by enemy weapons, in seconds left. */
+  status: Record<StatusKind, number>;
+  dots: Dot[];
+  /** Transforming ships: 0 = first mode, 1 = the other. */
+  mode: number;
+  modeAb?: TransformAbility;
+  /** A shot being charged while its key is held. */
+  holdCharge: { ab: ProjectileAbility; slot: Slot; t: number } | null;
+  /** Where the light wall being laid got to. */
+  wallLast: [number, number] | null;
+  wallHitCooldown: number;
+  /** Recent [x, y, vx, vy, angle] samples, kept only by ships that can rewind time. */
+  trail: [number, number, number, number, number][] | null;
+  trailTimer: number;
+  trailMax: number;
+  prev: Readonly<Partial<Input>>;
+  heldShot: Record<Slot, boolean>;
+  planetHitCooldown: number;
+  thrusting: boolean;
+  muzzleIndex: number;
+}
+
+export interface Tether { target: Ship; t: number; reel: number; minLength: number; length: number }
+
+export interface Drone extends Body {
+  kind: 'drone';
+  type: DroneType;
+  owner: Ship;
+  ab: SummonAbility;
+  /** Which way a fighter circles its target. */
+  side: number;
+  angle: number;
+  crew: number;
+  life: number;
+  fireCd: number;
+  acc: number;
+  /** Seconds left latched on (leech drain, boarding). */
+  drain: number;
+  attached: Ship | null;
+  offX?: number;
+  offY?: number;
+  color: Color;
+  returning: boolean;
+}
+
+/** The settings a shot is made from: an ability, or a few fields for a burst shard or a drone's bolt. */
+export type ShotSpec = Pick<ProjectileAbility, 'damage' | 'radius' | 'lifetime' | 'color' | 'look' | 'gravity' | 'mass'>
+  & Partial<Omit<ProjectileAbility, 'type'>>;
+
+export interface Projectile extends Body {
+  kind: 'projectile';
+  owner: Ship;
+  /** The ability that fired it (null for burst shards and drone bolts). */
+  ability: ProjectileAbility | null;
+  angle: number;
+  damage: number;
+  age: number;
+  lifetime: number;
+  gravity: boolean;
+  homing: ProjectileAbility['homing'] | null;
+  shootable: boolean;
+  destroysProjectiles: boolean;
+  triggerRadius: number;
+  burst: BurstConfig | null;
+  tether: ProjectileAbility['tether'] | null;
+  well: ProjectileAbility['well'] | null;
+  speed: number;
+  mult: number;
+  explode: ProjectileAbility['explode'] | null;
+  fuse: boolean;
+  zone: ProjectileAbility['zone'] | null;
+  corrode: ProjectileAbility['corrode'] | null;
+  status: ProjectileAbility['status'] | null;
+  pierces: boolean;
+  hits: Set<number> | null;
+  orbit: ProjectileAbility['orbit'] | null;
+  launched: boolean;
+  theta: number;
+  returns: ProjectileAbility['returns'] | null;
+  returning: boolean;
+  bounces: number;
+  noFriendly: boolean;
+  /** Id of the ship that has already dodged this shot (holo-field). */
+  missed?: number | null;
+  /** Id of the ship a returning disc hit on the way out. */
+  hitId?: number;
+  color: Color;
+  look: string;
+}
+
+/** A short-lived pocket of gravity (singularity). */
+export interface Well extends Moving {
+  id: number;
+  kind: 'well';
+  owner: Ship;
+  GM: number;
+  radius: number;
+  softening: number;
+  t: number;
+  duration: number;
+  color: Color;
+  alive: boolean;
+}
+
+/** A lingering damage field (psionic storm). */
+export interface Zone extends Moving {
+  id: number;
+  kind: 'zone';
+  owner: Ship;
+  radius: number;
+  dps: number;
+  t: number;
+  duration: number;
+  /** Damage owed to each target, by id, paid in whole crew. */
+  acc: Record<number, number>;
+  color: Color;
+  alive: boolean;
+}
+
+/** One segment of a light wall, from (x, y) along (dx, dy). */
+export interface Wall extends Point {
+  id: number;
+  kind: 'wall';
+  owner: Ship;
+  dx: number;
+  dy: number;
+  t: number;
+  duration: number;
+  damage: number;
+  color: Color;
+  alive: boolean;
+}
+
+/** What an enemy weapon can hurt. */
+export type Target = Ship | Drone;
+export type Entity = Ship | Drone | Projectile | Asteroid;
+
+// ---------------------------------------------------------------- events
+// What happened during a step, for the renderer, the sound and the HUD.
+
+type At = Point & { color: Color };
+/** What blew up. */
+export type ExplosionKind = 'mine' | 'blast' | 'drone' | 'ship' | 'asteroid';
+type ShipAt = At & { id: number };
+
+export type SimEvent =
+  | { type: 'ability'; id: number; slot: Slot; ability: Ability['type']; look?: string; charge?: number }
+  | { type: 'charge'; id: number; time: number; color: Color }
+  | ({ type: 'buff'; id: number; color: Color })
+  | ({ type: 'drain' | 'launch' | 'catch' | 'cloak' | 'heal' | 'phase' | 'board'; } & ShipAt)
+  | ({ type: 'status'; kind: StatusKind } & ShipAt)
+  | ({ type: 'dock'; crew: number } & ShipAt)
+  | ({ type: 'transform'; mode: number } & ShipAt)
+  | ({ type: 'spool'; time: number } & ShipAt)
+  | ({ type: 'improbable'; kind: ImprobableEffect } & ShipAt)
+  | ({ type: 'blink'; fromX: number; fromY: number } & ShipAt)
+  | ({ type: 'impact'; id?: number } & At)
+  | ({ type: 'subvert' | 'collapse' } & At)
+  | ({ type: 'zone' | 'well' | 'pulse'; radius: number } & At)
+  | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
+  | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
+  | { type: 'beam'; x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean }
+  | { type: 'decloak' | 'tether' | 'snap' | 'deflect' | 'ram'; id: number; x: number; y: number }
+  | { type: 'hit'; id: number; x: number; y: number; amount: number }
+  | { type: 'bump'; x: number; y: number; speed: number; rocks?: boolean }
+  | { type: 'over'; winner: number | null };
+
+export type SimEventType = SimEvent['type'];

@@ -1,0 +1,20 @@
+// Shared bits for the unit tests (not a test file itself: `node --test` runs test/*.test.ts).
+import { readFile } from 'node:fs/promises';
+import type { Ability, AbilityType, ReadJson, ShipConfig, Slot } from '../src/types.ts';
+
+/** Reads a config file relative to the project root, like the game does in the browser. */
+export const readJson: ReadJson = async (path) => JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'));
+
+/** A ship config by id; throws if there is none, so a renamed ship fails loudly. */
+export function shipById(ships: readonly ShipConfig[], id: string): ShipConfig {
+  const ship = ships.find((s) => s.id === id);
+  if (!ship) throw new Error(`no ship "${id}"`);
+  return ship;
+}
+
+/** The ability in `slot`, checked to be of `type` so the test can read that type's fields. */
+export function ability<T extends AbilityType>(cfg: ShipConfig, slot: Slot, type: T): Extract<Ability, { type: T }> {
+  const ab = cfg[slot];
+  if (ab?.type !== type) throw new Error(`${cfg.id} ${slot} is ${ab?.type ?? 'empty'}, not ${type}`);
+  return ab as Extract<Ability, { type: T }>;
+}

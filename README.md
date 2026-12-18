@@ -25,20 +25,20 @@ The game is built with [Vite](https://vite.dev). The tools need Node, pinned in
 The mise tasks run `npm install` for you whenever `package-lock.json` changes.
 
 ```sh
-mise run serve      # dev server; or: npm start, or: node tools/serve.mjs
+mise run serve      # dev server; or: npm start, or: node tools/serve.ts
 # prints: Kirby Melee (<branch>) at http://localhost:8000/
 ```
 
-`tools/serve.mjs` takes the first free port from 8000 up, so each git worktree
+`tools/serve.ts` takes the first free port from 8000 up, so each git worktree
 can run its own copy at the same time (8000, 8001, 8002, ...). It prints the
 branch with the URL so you can tell them apart. Pass a port to pin one
-(`node tools/serve.mjs 8005`). Caching is off, so a plain reload picks up
+(`node tools/serve.ts 8005`). Caching is off, so a plain reload picks up
 new commits after a `git pull`.
 
 `mise run build` writes the finished site to `dist/`: the page, one bundled
 script (three.js included; PeerJS in its own file, fetched the first time you go
 online), the stylesheet, and a plain copy of `config/`. Any static web server can
-serve `dist/`; `mise run preview` (or `node tools/serve.mjs --built`) builds and
+serve `dist/`; `mise run preview` (or `node tools/serve.ts --built`) builds and
 serves it. Browsers won't load the JSON config from a `file://` page.
 
 three.js and PeerJS come from npm at the exact versions in `package-lock.json`
@@ -172,7 +172,7 @@ The 24 ships come from the roster design (`config/roster-source.json`). To re-im
 after the roster changes:
 
 ```sh
-node tools/import-roster.mjs config/roster-source.json
+node tools/import-roster.ts config/roster-source.json
 ```
 
 Visual choices (hull model, colors) live in the importer's `STYLE` table; each
@@ -292,7 +292,7 @@ connections; the PeerJS defaults include a TURN relay that usually gets around t
 
 ## Balancing
 
-`npm run simulate` (or `node tools/simulate.mjs 100 lancer bastion`) runs headless
+`npm run simulate` (or `node tools/simulate.ts 100 lancer bastion`) runs headless
 AI-vs-AI matches with the real simulation and prints win rates per pairing.
 
 `node tools/record-reel.mjs reel.mp4` records real AI-vs-AI matches from the game
@@ -310,9 +310,9 @@ page into a video (needs Playwright and ffmpeg).
 | `src/teams.js` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
-| `vite.config.mjs`, `tools/serve.mjs` | Build (`dist/`) and dev server |
-| `tools/simulate.mjs` | Balance simulator |
-| `tools/import-roster.mjs` | Roster to ship config converter |
+| `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
+| `tools/simulate.ts` | Balance simulator |
+| `tools/import-roster.ts` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
 | `test/` | `npm test` |

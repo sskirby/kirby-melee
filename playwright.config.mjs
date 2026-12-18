@@ -20,7 +20,7 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } } }],
   webServer: {
-    command: `node tools/serve.mjs --built ${PORT}`,
+    command: `node tools/serve.ts --built ${PORT}`,
     timeout: 120_000,
     url: `http://localhost:${PORT}/`,
     reuseExistingServer: !process.env.CI,

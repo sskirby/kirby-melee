@@ -8,7 +8,7 @@ if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
 `preview`, `test`, `simulate`, `e2e` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
-The game is built with Vite (`vite.config.mjs`) into `dist/`, which GitHub
+The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
 Actions deploys to GitHub Pages on every push to `main`. Libraries (three.js,
 PeerJS) come from npm, pinned exactly in `package.json` and the lockfile, and
 are bundled; nothing loads from a CDN. Add a library with
@@ -19,10 +19,10 @@ new tooling compatible with Vite's TS handling.
 
 ## Tests
 
-- `mise run test`: unit tests (`test/*.test.mjs`, plain `node --test`).
+- `mise run test`: unit tests (`test/*.test.ts`, plain `node --test`).
 - `mise run e2e`: browser UI tests (`e2e/*.spec.mjs`, Playwright Test). First
   time: `npx playwright install chromium`. They build the game and serve
-  `dist/` on port 8790 (`node tools/serve.mjs --built 8790`), so they test
+  `dist/` on port 8790 (`node tools/serve.ts --built 8790`), so they test
   what ships. No network access is needed.
 - GitHub Actions runs both on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
@@ -62,5 +62,5 @@ as patches against the files in `config/`. If you rename, move or remove a
 config field or file, add a step to the end of `MIGRATIONS` in
 `src/migrations.js` (helpers: `rename`, `move`, `transform`, `drop`,
 `renameFile`; see the comment at its top) and a case for it in
-`test/tweaks.test.mjs`. Never edit or reorder a migration that has shipped.
+`test/tweaks.test.ts`. Never edit or reorder a migration that has shipped.
 Adding a new field with a default needs no migration.
