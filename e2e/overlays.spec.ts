@@ -69,6 +69,43 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(page.locator('#menu')).toBeVisible();
 });
 
+test('either player quits a paused duel from the keyboard', async ({ page }) => {
+  await openGame(page);
+  const start = () => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 1 });
+  });
+  for (const [down, up] of [['KeyS', 'KeyW'], ['ArrowDown', 'ArrowUp']]) {
+    await start();
+    await tick(page, 2);
+    await page.keyboard.press('Escape');
+    await tick(page);
+    await expect(page.locator('#btn-resume')).toHaveClass(/sel/);
+    await page.keyboard.press(down);
+    await tick(page);
+    await expect(page.locator('#btn-quit')).toHaveClass(/sel/);
+    await page.keyboard.press(up);
+    await tick(page);
+    await expect(page.locator('#btn-resume')).toHaveClass(/sel/);
+    await page.keyboard.press(down);
+    await tick(page);
+    await page.keyboard.press('Enter');
+    await tick(page);
+    await expect(page.locator('#menu')).toBeVisible();
+    expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('menu');
+  }
+
+  // Enter on Resume carries on with the match.
+  await start();
+  await tick(page, 2);
+  await page.keyboard.press('Escape');
+  await tick(page);
+  await page.keyboard.press('Enter');
+  await tick(page);
+  await expect(page.locator('#pause')).toHaveCount(0);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+});
+
 test('a team battle shows the standings between duels', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {

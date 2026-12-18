@@ -80,7 +80,6 @@ function App({ g }: GameProps) {
 }
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
-const quit = (g: Game) => (g.online ? g.leaveOnline() : g.showMenu());
 const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? online : offline);
 
 // ---------------------------------------------------------------- menu
@@ -219,12 +218,16 @@ function RandomCard() {
 // ---------------------------------------------------------------- overlays
 
 function Pause({ g }: GameProps) {
+  const players = g.config.controls.players;
+  const keys = (codes: (string | undefined)[]) => codes.filter((c): c is string => !!c).map(keyLabel).join(' / ');
+  const up = keys(players.map((k) => k.thrust)), down = keys(players.map((k) => k.down));
   return (
     <div id="pause" className="overlay small">
       <h1>{offlineOnline(g, 'Paused', 'Still playing')}</h1>
       {g.online && <p className="sub">An online match doesn't stop. Your ship keeps flying.</p>}
-      <button id="btn-resume" className="big" onClick={() => g.togglePause()}>Resume <small>(Esc)</small></button>
-      <button id="btn-quit" onClick={() => quit(g)}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</button>
+      <button id="btn-resume" className={g.pauseChoice === 0 ? 'big sel' : 'big'} onClick={() => g.togglePause()}>Resume <small>(Esc)</small></button>
+      <button id="btn-quit" className={g.pauseChoice === 1 ? 'sel' : undefined} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</button>
+      <p className="hint">{up} and {down} choose, Enter confirms.</p>
     </div>);
 }
 
@@ -291,7 +294,7 @@ function Between({ g }: GameProps) {
       <p className="next">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>
       <p className="net">{!o ? '' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</p>
       <button id="btn-next" className="big" onClick={() => g.nextDuelPressed()}>Next battle <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small></button>
-      <button id="btn-between-quit" onClick={() => quit(g)}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <small>(Esc)</small></button>
+      <button id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <small>(Esc)</small></button>
     </div>);
 }
 

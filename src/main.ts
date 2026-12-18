@@ -126,6 +126,8 @@ export class Game {
   online: Online | null = null;
   pendingLink: NetLink | null = null;
   onlinePause = false;
+  /** The highlighted pause-menu button: 0 Resume, 1 Quit to menu (or Leave online game). */
+  pauseChoice = 0;
   ui: Ui;
   editor!: ConfigEditor;
   last = 0;
@@ -248,8 +250,8 @@ export class Game {
       else {
         const ids = this.duelChoices(), idx = ids.indexOf(pick.ship);
         const move = (d: number) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
-        if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
-        if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+        if (this.keys.consumeRepeating(k.thrust) || this.keys.consumeRepeating(k.left)) move(-1);
+        if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
       }
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
@@ -265,8 +267,8 @@ export class Game {
   teamPickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
     let changed = false;
     const budget = (d: number) => { this.changeBudget(pick, d); pick.ready = false; changed = true; };
-    if (this.keys.consume(k.thrust)) budget(1);
-    if (k.down && this.keys.consume(k.down)) budget(-1);
+    if (this.keys.consumeRepeating(k.thrust)) budget(1);
+    if (this.keys.consumeRepeating(k.down)) budget(-1);
     if (this.keys.consume(k.left) || this.keys.consume(k.right)) { this.rollTeam(pick); pick.ready = false; changed = true; }
     return changed;
   }
@@ -424,6 +426,7 @@ export class Game {
   }
 
   togglePause() {
+    this.pauseChoice = 0;
     if (this.online) {
       // An online match can't stop for one player: Esc only shows the leave button.
       this.onlinePause = !this.onlinePause && this.state === 'playing';
@@ -432,6 +435,27 @@ export class Game {
     }
     if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); this.sound.reset(); }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
+  }
+
+  /** End the match early and go back to the picker (online: leave the game). */
+  quitMatch() {
+    if (this.online) this.leaveOnline();
+    else this.showMenu();
+  }
+
+  /** Either player moves the pause menu's highlight with their up / down keys; Enter presses it. */
+  pauseKeys() {
+    let choice = this.pauseChoice;
+    for (const k of this.config.controls.players) {
+      if (this.keys.consume(k.thrust)) choice = 0;
+      if (k.down && this.keys.consume(k.down)) choice = 1;
+    }
+    if (this.keys.consume('Enter')) {
+      if (choice === 0) this.togglePause();
+      else this.quitMatch();
+      return;
+    }
+    if (choice !== this.pauseChoice) { this.pauseChoice = choice; this.render(); }
   }
 
   showResult() {
@@ -487,8 +511,9 @@ export class Game {
     if (this.keys.consume(this.config.controls.pause)) {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.state === 'over') this.showMenu();
-      else if (this.state === 'between') (this.online ? this.leaveOnline() : this.showMenu());
+      else if (this.state === 'between') this.quitMatch();
     }
+    if (this.state === 'paused' || this.onlinePause) this.pauseKeys();
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
@@ -733,8 +758,8 @@ export class Game {
       else {
         const ids = this.duelChoices(), idx = ids.indexOf(pick.ship);
         const move = (d: number) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
-        if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
-        if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+        if (this.keys.consumeRepeating(k.thrust) || this.keys.consumeRepeating(k.left)) move(-1);
+        if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
       }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
       this.keys.consume(k.secondary); // no human/computer switch online
