@@ -2,6 +2,7 @@
 
 import { loadConfig, browserReadJson } from './config.js';
 import { TweakStore, tweakedReadJson } from './tweaks.js';
+import { CONFIG_VERSION, migrateTweaks } from './migrations.js';
 import { ConfigEditor } from './editor.js';
 import { World } from './sim.js';
 import { AIPilot } from './ai.js';
@@ -31,6 +32,8 @@ async function boot() {
   }
   const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
   window.kirbyMelee = game; // handy for console tinkering and automated tests
+  // Saved tweaks that had to be updated for a new config format, and lost something on the way.
+  if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
   game.start();
   // A shared link (?join=CODE) drops straight into that online game.
   const join = new URLSearchParams(location.search).get('join');
@@ -779,7 +782,7 @@ class Game {
       case 'hello':
         if (msg.v === PROTOCOL_VERSION && msg.config !== o.configHash) {
           // Different config: the host sends its tweaks and the guest plays with them for this session.
-          if (o.me === 0) o.link.send({ type: 'tweaks', files: this.tweaks.files ?? {}, config: o.configHash });
+          if (o.me === 0) o.link.send({ type: 'tweaks', files: this.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: o.configHash });
           break;
         }
         if (msg.v !== PROTOCOL_VERSION) {
@@ -827,11 +830,13 @@ class Game {
   }
 
   /** Guest: load the game with the host's tweaks (on top of this site's files) and play with that. */
-  async useHostTweaks({ files, config }) {
+  async useHostTweaks({ files, configVersion, config }) {
     const o = this.online;
     let loaded;
     try {
-      loaded = await loadConfig(tweakedReadJson(browserReadJson, files && typeof files === 'object' ? files : {}));
+      // A host on an older build may send tweaks in an older format: update them the same way saved ones are.
+      ({ files } = migrateTweaks(files && typeof files === 'object' ? files : {}, configVersion ?? 1));
+      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
     } catch (err) {
       console.error(err);
     }
@@ -1057,12 +1062,12 @@ class Game {
     if (reason) this.toast(reason);
   }
 
-  toast(text) {
+  toast(text, ms = 6000) {
     const el = $('#toast');
     el.textContent = text;
     el.hidden = false;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
+    this.toastTimer = setTimeout(() => { el.hidden = true; }, ms);
   }
 }
 

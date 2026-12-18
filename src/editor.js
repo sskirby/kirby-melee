@@ -260,6 +260,7 @@ export class ConfigEditor {
   }
 
   async saveAndReload() {
+    if (this.store.newer) { this.status('Your saved tweaks come from a newer version of the game; saving here would overwrite them.', true); return; }
     let files;
     try {
       files = await this.candidate();
@@ -295,8 +296,9 @@ export class ConfigEditor {
   async importFile(file) {
     $(this.root, '.import-file').value = '';
     if (!file) return;
+    let files, warnings;
     try {
-      const files = parseTweaks(await file.text());
+      ({ files, warnings } = parseTweaks(await file.text()));
       await this.check(files);
       this.store.save(files);
     } catch (e) {
@@ -304,6 +306,13 @@ export class ConfigEditor {
       return;
     }
     this.drafts.clear();
+    if (warnings.length) {
+      // Show what an older export lost before reloading away from it.
+      this.saved = files;
+      await this.select(this.current);
+      this.status(`Imported, but these were made for an older config format: ${warnings.join(' ')} Press Save & reload to play with them.`, true);
+      return;
+    }
     this.status('Imported. Reloading...');
     this.restart();
   }

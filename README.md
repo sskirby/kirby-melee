@@ -74,6 +74,11 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - Online, the host's config wins: when you join a game, the host's tweaks are sent
   to you and you play with them until you leave (your own saved tweaks are not
   changed). Your controls and sound settings stay your own.
+- Saved and exported tweaks record the config format version. When an update
+  renames or moves config fields, old tweaks are carried over automatically
+  (`src/migrations.js`); any that no longer have a place are dropped with a
+  message saying which. If you change the format in a mod or a fork, add a
+  migration step there.
 - If a tweak stops the game from starting, the error screen offers to start without
   tweaks (or add `?notweaks` to the URL) or to delete them.
 

@@ -6,7 +6,12 @@
 // when the game's own config files change later. Arrays are replaced whole.
 // A tweak for a file the server doesn't have (a new ship) is the whole file.
 //
+// Tweaks carry the config format version they were made with; migrations.js
+// updates old ones when the format changes.
+//
 // Nothing in here touches the DOM, so it also runs under Node for the tests.
+
+import { CONFIG_VERSION, migrateTweaks } from './migrations.js';
 
 export const TWEAKS_KEY = 'kirby-melee.tweaks';
 export const TWEAKS_FORMAT = 'kirby-melee-tweaks';
@@ -73,13 +78,16 @@ export function tweakedReadJson(readJson, files) {
   };
 }
 
-/** Wrap a whole set of tweaks in the format Export writes and Import reads. */
-export function exportTweaks(files) {
-  return { format: TWEAKS_FORMAT, version: TWEAKS_VERSION, files: structuredClone(files) };
+/** Wrap a whole set of tweaks in the format Export writes and Import reads (and localStorage holds). */
+export function exportTweaks(files, configVersion = CONFIG_VERSION) {
+  return { format: TWEAKS_FORMAT, version: TWEAKS_VERSION, configVersion, files: structuredClone(files) };
 }
 
-/** Read an exported tweak file; throws a readable error if it isn't one. */
-export function parseTweaks(text) {
+/**
+ * Read an exported tweak file, updated to the current config format.
+ * Throws a readable error if it isn't one. @returns {{ files: object, warnings: string[] }}
+ */
+export function parseTweaks(text, migrations) {
   let data;
   try { data = JSON.parse(text); } catch (e) { throw new Error(`That file is not valid JSON: ${e.message}`); }
   if (!isObj(data) || data.format !== TWEAKS_FORMAT || !isObj(data.files)) {
@@ -89,30 +97,44 @@ export function parseTweaks(text) {
   for (const path of Object.keys(data.files)) {
     if (!/^config\/[\w/.-]+\.json$/.test(path) || path.includes('..')) throw new Error(`Unexpected file in tweaks: ${path}`);
   }
-  return data.files;
+  const m = migrateTweaks(data.files, data.configVersion ?? 1, migrations);
+  if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');
+  return { files: m.files, warnings: m.warnings };
 }
 
 /** Saved tweaks in localStorage (or any object with getItem / setItem / removeItem). */
 export class TweakStore {
-  constructor(storage = globalThis.localStorage, key = TWEAKS_KEY) {
+  constructor(storage = globalThis.localStorage, key = TWEAKS_KEY, migrations = undefined) {
     this.storage = storage;
     this.key = key;
+    this.migrations = migrations;
+    this.configVersion = migrations ? 1 + migrations.length : CONFIG_VERSION;
+    this.warnings = []; // what the last load() had to drop while updating old tweaks
   }
 
-  /** path -> merge patch. Empty if nothing is saved or storage is unavailable. */
+  /**
+   * path -> merge patch, in the current config format. Empty if nothing is saved or
+   * storage is unavailable. Old tweaks are migrated and saved back.
+   */
   load() {
+    let data;
     try {
       const raw = this.storage?.getItem(this.key);
-      const data = raw ? JSON.parse(raw) : null;
-      return isObj(data?.files) ? data.files : {};
+      data = raw ? JSON.parse(raw) : null;
     } catch {
-      return {};
+      data = null;
     }
+    if (!isObj(data?.files)) { this.warnings = []; return {}; }
+    const m = migrateTweaks(data.files, data.configVersion ?? 1, this.migrations);
+    this.warnings = m.warnings;
+    this.newer = !!m.newer; // made by a newer build: leave them alone
+    if (m.changed) this.save(m.files);
+    return m.files;
   }
 
   save(files) {
     if (!Object.keys(files).length) { this.storage.removeItem(this.key); return; }
-    this.storage.setItem(this.key, JSON.stringify(exportTweaks(files)));
+    this.storage.setItem(this.key, JSON.stringify(exportTweaks(files, this.configVersion)));
   }
 
   clear() { this.storage?.removeItem(this.key); }

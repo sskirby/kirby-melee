@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks } from '../src/tweaks.js';
 import { loadConfig } from '../src/config.js';
+import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.js';
 
 const fsRead = async (path) => {
   let text;
@@ -54,7 +55,8 @@ test('TweakStore round-trips through storage, and export/import agree', () => {
   assert.deepEqual(store.load(), {});
   store.save({ 'config/game.json': { arena: { width: 5 } } });
   assert.deepEqual(store.load(), { 'config/game.json': { arena: { width: 5 } } });
-  assert.deepEqual(parseTweaks(JSON.stringify(exportTweaks(store.load()))), store.load());
+  assert.deepEqual(parseTweaks(JSON.stringify(exportTweaks(store.load()))), { files: store.load(), warnings: [] });
+  assert.equal(JSON.parse(mem.get('kirby-melee.tweaks')).configVersion, CONFIG_VERSION);
   store.save({});
   assert.equal(mem.size, 0);
   storage.setItem('kirby-melee.tweaks', '{broken');
@@ -66,4 +68,67 @@ test('parseTweaks rejects files that are not tweak exports', () => {
   assert.throws(() => parseTweaks('{"a":1}'), /not a Kirby Melee tweaks export/);
   assert.throws(() => parseTweaks(JSON.stringify(exportTweaks({ '../evil.json': {} }))), /Unexpected file/);
   assert.throws(() => parseTweaks(JSON.stringify({ ...exportTweaks({}), version: 99 })), /newer version/);
+});
+
+// Pretend the format changed twice since version 1.
+const TEST_MIGRATIONS = [
+  { note: 'colours -> colors, AI gets its own file', run: (m) => {
+    m.rename('config/game.json', 'planet.colours', 'planet.colors');
+    m.move('config/game.json', 'ai', 'config/ai.json', '');
+  } },
+  { note: 'turn rate halves, overcharge removed, ship renamed', run: (m) => {
+    m.transform('config/ships/*.json', 'turnRate', (v) => v / 2);
+    m.drop('config/ships/*.json', 'energy.overcharge', 'overcharge was removed');
+    m.renameFile('config/ships/old.json', 'config/ships/new.json');
+  } },
+];
+
+test('CONFIG_VERSION counts the migrations', () => {
+  assert.equal(CONFIG_VERSION, 1 + MIGRATIONS.length);
+  for (const m of MIGRATIONS) assert.equal(typeof m.run, 'function', m.note);
+});
+
+test('migrations run in order from the saved version, and say what they dropped', () => {
+  const v1 = {
+    'config/game.json': { planet: { colours: ['#fff'] }, ai: { skill: 2 } },
+    'config/ships/a.json': { turnRate: 200, energy: { overcharge: 3, max: 9 } },
+    'config/ships/old.json': { crew: 5 },
+  };
+  const r = migrateTweaks(v1, 1, TEST_MIGRATIONS);
+  assert.equal(r.version, 3);
+  assert.ok(r.changed);
+  assert.deepEqual(r.files, {
+    'config/game.json': { planet: { colors: ['#fff'] } },
+    'config/ai.json': { skill: 2 },
+    'config/ships/a.json': { turnRate: 100, energy: { max: 9 } },
+    'config/ships/new.json': { crew: 5 },
+  });
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /energy\.overcharge in config\/ships\/a\.json: overcharge was removed/);
+  // From version 2 only the second step runs.
+  assert.deepEqual(migrateTweaks({ 'config/ships/a.json': { turnRate: 50 } }, 2, TEST_MIGRATIONS).files, { 'config/ships/a.json': { turnRate: 25 } });
+  // Current tweaks pass straight through.
+  assert.equal(migrateTweaks(v1, 3, TEST_MIGRATIONS).changed, false);
+});
+
+test('tweaks from a newer build are switched off, not overwritten', () => {
+  const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
+  assert.ok(r.newer);
+  assert.deepEqual(r.files, {});
+  assert.match(r.warnings[0], /newer version/);
+});
+
+test('a migration that throws removes the tweaks with a warning', () => {
+  const r = migrateTweaks({ x: 1 }, 1, [{ note: 'broken', run: () => { throw new Error('boom'); } }]);
+  assert.deepEqual(r.files, {});
+  assert.match(r.warnings[0], /broken: boom/);
+});
+
+test('TweakStore migrates old saved tweaks once and saves them back', () => {
+  const mem = new Map([['kirby-melee.tweaks', JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, files: { 'config/ships/old.json': { crew: 5 } } })]]);
+  const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  const store = new TweakStore(storage, undefined, TEST_MIGRATIONS);
+  assert.deepEqual(store.load(), { 'config/ships/new.json': { crew: 5 } });
+  assert.equal(JSON.parse(mem.get('kirby-melee.tweaks')).configVersion, 3);
+  assert.deepEqual(parseTweaks(mem.get('kirby-melee.tweaks'), TEST_MIGRATIONS).files, { 'config/ships/new.json': { crew: 5 } });
 });
