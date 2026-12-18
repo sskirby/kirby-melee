@@ -70,6 +70,9 @@ function disposeTree(obj: THREE.Object3D): void {
   });
 }
 
+/** What one renderer hands the next: see Renderer.handOver. */
+interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture }
+
 /** Composer pass that draws the background, then the world nine times for wraparound. */
 class WrapWorldPass extends Pass {
   view: Renderer;
@@ -135,13 +138,14 @@ export class Renderer {
   pNext = 0;
   rng!: Rng;
 
-  constructor(canvas: HTMLCanvasElement, game: GameConfig) {
+  /** `gpu`: a GPU context and environment map handed over by an earlier renderer (see handOver). */
+  constructor(canvas: HTMLCanvasElement, game: GameConfig, gpu?: Gpu) {
     this.game = game;
     this.W = game.arena.width;
     this.H = game.arena.height;
     this.canvas = canvas;
 
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
+    this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.gl.autoClear = false;
     this.gl.setClearColor('#020309');
@@ -167,8 +171,7 @@ export class Renderer {
     const rim = new THREE.DirectionalLight('#6fa8ff', 0.7);
     rim.position.set(1.2, -1, 0.6);
     this.scene.add(rim);
-    const pmrem = new THREE.PMREMGenerator(this.gl);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = gpu?.environment ?? new THREE.PMREMGenerator(this.gl).fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.25;
 
     const bloom = { strength: 0.75, radius: 0.5, threshold: 0.82, ...(game.render?.bloom ?? {}) };
@@ -198,11 +201,20 @@ export class Renderer {
     window.addEventListener('resize', this.onResize);
   }
 
-  /** Let go of the GPU context (online play swaps in a renderer for the host's config). */
-  dispose(): void {
+  /**
+   * Free this renderer's scenes but keep its GPU context and environment map
+   * for the next one (online play swaps in a renderer for the host's config).
+   * Building the environment map compiles big shaders, which takes over a
+   * second on machines without a GPU, such as CI.
+   */
+  handOver(): Gpu {
     window.removeEventListener('resize', this.onResize);
-    this.gl.dispose();
-    this.gl.forceContextLoss();
+    this.explosions.clear();
+    disposeTree(this.scene);
+    disposeTree(this.bgScene);
+    this.composer.dispose();
+    this.bloomPass.dispose();
+    return { gl: this.gl, environment: this.scene.environment! };
   }
 
   // ---------------------------------------------------------------- setup

@@ -303,17 +303,13 @@ export class Game {
 
   /**
    * Switch the game rules and ships (online guests play with the host's tweaks).
-   * The renderer is rebuilt on a fresh canvas because arena, planet and backdrop come from the game config.
+   * The renderer is rebuilt because arena, planet and backdrop come from the game config; it keeps the GPU context.
    */
   useGameConfig({ game, ships, teams }: GameFiles): void {
     if (game === this.config.game && ships === this.config.ships && teams === this.config.teams) return;
     this.config = { ...this.config, game, ships, teams };
     this.colors = game.render?.playerColors ?? DEFAULT_COLORS;
-    this.renderer.dispose();
-    const old = $<HTMLCanvasElement>('#view');
-    const canvas = old.cloneNode(false) as HTMLCanvasElement;
-    old.replaceWith(canvas);
-    this.renderer = new Renderer(canvas, game);
+    this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
     this.world = null;
     this.teamMatch = null; // its ships may not exist in this config
     for (const p of this.picks) {

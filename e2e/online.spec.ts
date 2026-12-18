@@ -86,10 +86,13 @@ test('the guest plays with the host\'s tweaks, in a duel and in a team battle, t
     'config/ships/host_ship.json': { ...talon, id: 'host_ship', name: 'Host Ship' },
   });
   const guest = await player(browser, { [TALON]: { crew: 1 } });
+  const g = guest.page;
+  await g.evaluate(() => { (window as unknown as { gl: unknown }).gl = window.kirbyMelee.renderer.gl; });
   await connect(host, guest);
 
-  const g = guest.page;
   await expect.poll(() => g.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
+  // The new renderer kept the GPU context: no slow shader compiles for the environment map again.
+  expect(await g.evaluate(() => window.kirbyMelee.renderer.gl === (window as unknown as { gl: unknown }).gl)).toBe(true);
   expect(await g.evaluate(() => !!window.kirbyMelee.shipById('host_ship'))).toBe(true);
   expect(await g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew)).toBe(12);
   expect(await g.evaluate(() => window.kirbyMelee.config.teams.maxBudget)).toBe(60);
