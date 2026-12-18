@@ -159,8 +159,12 @@ export interface BuffAbility extends AbilityBase, StatMultipliers {
   evadeChance: number;
 }
 
+/** How an area pulse is drawn; by default it follows what the pulse does. */
+export type PulseLook = 'deflector' | 'emp' | 'glyphs' | 'plain';
+
 export interface AreaAbility extends AbilityBase {
   type: 'area';
+  look?: PulseLook;
   radius: number;
   push: number;
   destroysEnergyProjectiles: boolean;

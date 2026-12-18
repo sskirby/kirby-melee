@@ -378,3 +378,18 @@ test('every new ship plays out AI vs AI, and saves and loads mid-fight for onlin
     assert.equal(hashWorld(b), hashWorld(a), `${one} vs ${two} drifted after a reload`);
   }
 });
+
+test('each area pulse is drawn the way it works, unless its config picks a look', () => {
+  const lookOf = (id: string, cfg = byId(id)) => {
+    const { w } = duel(id, 'talon_interceptor', { aCfg: cfg });
+    w.drainEvents();
+    w.step([{ secondary: true }, {}]);
+    const e = w.drainEvents().find((x: SimEvent) => x.type === 'pulse');
+    return e?.type === 'pulse' ? e.look : undefined;
+  };
+  assert.equal(lookOf('concord_explorer'), 'deflector');
+  assert.equal(lookOf('hex_bloom'), 'emp');
+  assert.equal(lookOf('polite_disagreement'), 'glyphs');
+  const cfg = byId('concord_explorer');
+  assert.equal(lookOf('concord_explorer', { ...cfg, secondary: { ...cfg.secondary, look: 'plain' } as Ability }), 'plain');
+});
