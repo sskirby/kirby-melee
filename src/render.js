@@ -13,13 +13,28 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildShipModel } from './models.js';
 import { Explosions } from './explosions.js';
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.js';
-import { planetTextures, atmosphereMaterial, nebulaTexture, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.js';
+import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.js';
+import { fixedTheme } from './theme.js';
 import { makeRng, normAngle, wrapDelta } from './util.js';
 
 /** A color pushed above 1.0 so the bloom pass picks it up. */
 const hot = (c, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
 
 const MAX_PARTICLES = 4000;
+
+/** Free the GPU side (geometry, materials, textures) of everything under obj. */
+function disposeTree(obj) {
+  obj.traverse((o) => {
+    o.geometry?.dispose();
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const m of mats) {
+      for (const k of ['map', 'emissiveMap']) m[k]?.dispose();
+      // The star material and sprite are shared across matches.
+      if (m.uniforms?.map?.value) continue;
+      m.dispose();
+    }
+  });
+}
 
 /** Composer pass that draws the background, then the world nine times for wraparound. */
 class WrapWorldPass extends Pass {
@@ -81,8 +96,7 @@ export class Renderer {
     if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    this.buildBackground();
-    this.buildPlanet();
+    this.setTheme(fixedTheme(game));
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
 
@@ -146,42 +160,69 @@ export class Renderer {
     this.view.y = wrapDelta(this.view.y, this.H);
   }
 
-  buildBackground() {
+  /**
+   * Dress the arena for a match: sky, planet and asteroid color come from the
+   * match's theme (src/theme.js), rolled from its seed. Rebuilt only when the
+   * look changes, since the textures take a moment to make.
+   */
+  setTheme(theme) {
+    const key = JSON.stringify([theme.planet, theme.background]);
+    this.theme = theme;
+    if (key === this.themeKey) return;
+    this.themeKey = key;
+    this.buildBackground(theme.background);
+    this.buildPlanet(theme.planet);
+  }
+
+  buildBackground(bg) {
     const r = this.game.render ?? {};
-    const rng = makeRng(7);
+    const rng = makeRng(bg.seed);
+    if (this.bgGroup) { this.bgScene.remove(this.bgGroup); disposeTree(this.bgGroup); }
+    this.bgGroup = new THREE.Group();
+    this.bgScene.add(this.bgGroup);
 
     // Nebulas: big soft planes at different depths, so they drift at different rates.
-    const palettes = r.nebulaPalettes ?? [
+    const all = r.nebulaPalettes ?? [
       ['#1a0b3a', '#5b2a86', '#c04f9e', '#ff9a8b'],
       ['#06213a', '#11698e', '#19a7a8', '#b8f3e0'],
       ['#2a0a12', '#8a1f3d', '#e0633a', '#ffd38a'],
     ];
+    const palettes = bg.palettes ? bg.palettes.map((i) => all[i]) : all;
     const placements = [
-      { x: -380, y: 160, z: -650, s: 1700, rot: 0.4, o: 0.75 },
-      { x: 480, y: -260, z: -500, s: 1400, rot: 2.1, o: 0.55 },
-      { x: 120, y: 380, z: -800, s: 1500, rot: 4.0, o: 0.4 },
-      { x: -620, y: -360, z: -900, s: 1500, rot: 5.2, o: 0.26, seed: 154 },
-      { x: 760, y: 330, z: -950, s: 1500, rot: 1.3, o: 0.24, seed: 52 },
-      { x: -820, y: 460, z: -750, s: 1300, rot: 3.1, o: 0.28, seed: 88 },
-      { x: 280, y: -520, z: -850, s: 1400, rot: 0.9, o: 0.24, seed: 103 },
+      { x: -380, y: 160, z: -650, s: 1700, o: 0.75 },
+      { x: 480, y: -260, z: -500, s: 1400, o: 0.55 },
+      { x: 120, y: 380, z: -800, s: 1500, o: 0.4 },
+      { x: -620, y: -360, z: -900, s: 1500, o: 0.26 },
+      { x: 760, y: 330, z: -950, s: 1500, o: 0.24 },
+      { x: -820, y: 460, z: -750, s: 1300, o: 0.28 },
+      { x: 280, y: -520, z: -850, s: 1400, o: 0.24 },
     ];
-    // One nebula per placement, cycling through the palettes. Seeds picked for
-    // dense, filamentary clouds; some seeds come out almost empty.
+    // Each match shuffles the layout a little and draws new clouds. Some
+    // noise seeds come out almost empty or very thick: keep looking until one
+    // is in between, and dim the thicker ones so the sky never gets brighter
+    // than the hand-picked one it replaced.
     placements.forEach((pl, i) => {
+      let seed, full;
+      for (let tries = 0; tries < 40; tries++) {
+        seed = 1 + Math.floor(rng() * 100000);
+        full = nebulaFullness(seed);
+        if (full >= 0.35 && full <= 1.6) break;
+      }
       const pal = palettes[i % palettes.length];
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(pl.s, pl.s),
-        new THREE.MeshBasicMaterial({ map: nebulaTexture(pal, pl.seed ?? 11 + i * 17), transparent: true, opacity: pl.o, blending: THREE.AdditiveBlending, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ map: nebulaTexture(pal, seed), transparent: true, opacity: pl.o * Math.min(1, 0.7 / full), blending: THREE.AdditiveBlending, depthWrite: false }),
       );
-      m.position.set(pl.x, pl.y, pl.z);
-      m.rotation.z = pl.rot;
-      this.bgScene.add(m);
+      m.position.set(pl.x + (rng() - 0.5) * 400, pl.y + (rng() - 0.5) * 300, pl.z);
+      m.rotation.z = rng() * Math.PI * 2;
+      this.bgGroup.add(m);
     });
 
     // Distant galaxies: every type at least once, then random picks, each with its
     // own tint, size, tilt and spin. A sprinkle of tiny far-off smudges behind them.
     const tints = ['#bcd4ff', '#ffd2b0', '#d8c4ff', '#b8fff0', '#ffe9c4', '#c4dcff'];
     const count = r.galaxyCount ?? 8;
+    const gseed = Math.floor(rng() * 10000);
     for (let i = 0; i < count + (r.distantGalaxyCount ?? 14); i++) {
       const far = i >= count;
       const type = far ? GALAXY_TYPES[Math.floor(rng() * GALAXY_TYPES.length)]
@@ -189,13 +230,13 @@ export class Renderer {
       const tilt = type === 'edgeOn' ? 1 : 0.3 + rng() * 0.7;
       const m = new THREE.Mesh(
         new THREE.PlaneGeometry(1, 1),
-        new THREE.MeshBasicMaterial({ map: galaxyTexture(31 + i * 7, tints[Math.floor(rng() * tints.length)], type, far ? 64 : 256), transparent: true, opacity: far ? 0.55 : 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
+        new THREE.MeshBasicMaterial({ map: galaxyTexture(gseed + 31 + i * 7, tints[Math.floor(rng() * tints.length)], type, far ? 64 : 256), transparent: true, opacity: far ? 0.55 : 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
       );
       const size = far ? 10 + rng() * 18 : 45 + rng() * 120;
       m.scale.set(size, size * tilt, 1);
       m.rotation.z = rng() * Math.PI;
       m.position.set((rng() - 0.5) * 1500, (rng() - 0.5) * 900, far ? -500 - rng() * 200 : -250 - rng() * 350);
-      this.bgScene.add(m);
+      this.bgGroup.add(m);
     }
 
     // Stars: varied size and color, gently twinkling.
@@ -216,7 +257,7 @@ export class Renderer {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('size', new THREE.BufferAttribute(size, 1));
     g.setAttribute('phase', new THREE.BufferAttribute(phase, 1));
-    this.starMaterial = new THREE.ShaderMaterial({
+    this.starMaterial ??= new THREE.ShaderMaterial({
       uniforms: { time: { value: 0 }, map: { value: this.sprite }, pixelRatio: { value: this.gl.getPixelRatio() } },
       vertexShader: `
         attribute float size; attribute float phase; attribute vec3 color;
@@ -235,45 +276,54 @@ export class Renderer {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    this.bgScene.add(new THREE.Points(g, this.starMaterial));
+    this.bgGroup.add(new THREE.Points(g, this.starMaterial));
   }
 
-  buildPlanet() {
-    const p = this.game.planet;
-    const { surface, clouds } = planetTextures(p.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'], p.seed ?? 42);
+  buildPlanet(p) {
+    const at = this.game.planet;
+    if (this.planetHolder) { this.root.remove(this.planetHolder); disposeTree(this.planetHolder); }
+    const { surface, clouds, emissive } = planetTextures(p);
     const tilt = new THREE.Group();
     tilt.rotation.x = 0.45;
     tilt.rotation.y = 0.2;
     const mesh = new THREE.Mesh(
       new THREE.SphereGeometry(p.radius, 96, 64),
-      new THREE.MeshStandardMaterial({ map: surface, roughness: 0.85, metalness: 0, envMapIntensity: 0.15 }),
+      new THREE.MeshStandardMaterial({
+        map: surface, roughness: 0.85, metalness: 0, envMapIntensity: 0.15,
+        ...(emissive ? { emissiveMap: emissive, emissive: '#ffffff', emissiveIntensity: p.glow || 1 } : {}),
+      }),
     );
     tilt.add(mesh);
-    const cloudMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
-      new THREE.MeshStandardMaterial({ map: clouds, transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
-    );
-    tilt.add(cloudMesh);
     this.planetMesh = mesh;
-    this.cloudMesh = cloudMesh;
+    this.cloudMesh = null;
+    if (clouds) {
+      this.cloudMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
+        new THREE.MeshStandardMaterial({ map: clouds, color: p.cloudColor ?? '#ffffff', transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
+      );
+      tilt.add(this.cloudMesh);
+    }
 
     const holder = new THREE.Group();
-    holder.position.set(p.x, p.y, 0);
+    holder.position.set(at.x, at.y, 0);
     holder.add(tilt);
     const atmoColor = p.atmosphereColor ?? '#6ab8ff';
     holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
     holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.025, 64, 48), atmosphereMaterial(atmoColor, { strength: 0.8, power: 3.5 })));
 
     if (this.game.render?.showGravityRings) {
+      // Ring spacing follows the planet's size; brightness hints at its pull.
+      const pull = Math.min(1.6, Math.max(0.6, p.mass / at.mass));
       for (const k of [2, 3.2, 4.6]) {
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(p.radius * k - 0.6, p.radius * k + 0.6, 128),
-          new THREE.MeshBasicMaterial({ color: p.atmosphereColor ?? '#6ab8ff', transparent: true, opacity: 0.16 / k, depthWrite: false }),
+          new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: (0.16 / k) * pull, depthWrite: false }),
         );
         ring.position.z = -p.radius;
         holder.add(ring);
       }
     }
+    this.planetHolder = holder;
     this.root.add(holder);
   }
 
@@ -490,7 +540,7 @@ export class Renderer {
     }
     if (e.kind === 'asteroid') {
       const rng = makeRng(e.id * 7919);
-      const color = new THREE.Color(this.game.asteroids.color ?? '#888').multiplyScalar(0.75 + rng() * 0.4);
+      const color = new THREE.Color(this.theme.asteroidColor).multiplyScalar(0.75 + rng() * 0.4);
       const m = buildAsteroid(e.id * 7919 + 1, color, e.r);
       m.scale.setScalar(e.r);
       this.root.add(m);
@@ -686,9 +736,9 @@ export class Renderer {
     }
     this.updateParticles(frameDt);
     this.updateEffects(frameDt);
-    const spin = ((this.game.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
+    const spin = ((this.theme.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
     this.planetMesh.rotation.y += spin;
-    this.cloudMesh.rotation.y += spin * 1.35;
+    if (this.cloudMesh) this.cloudMesh.rotation.y += spin * 1.35;
     this.time += frameDt;
     this.starMaterial.uniforms.time.value = this.time;
 

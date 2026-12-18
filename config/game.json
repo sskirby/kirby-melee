@@ -27,7 +27,8 @@
     ],
     "atmosphereColor": "#6ab8ff",
     "rotationSpeed": 6,
-    "seed": 42
+    "seed": 42,
+    "look": "terran"
   },
   "asteroids": {
     "count": 18,
@@ -45,6 +46,242 @@
     "spawnMinDistanceFromPlanet": 230,
     "color": "#8a8178",
     "respawn": false
+  },
+  "variety": {
+    "_doc": "Every match rolls a new look from its seed (online, both players get the same one): a planet type, its size and gravity, the asteroids and the sky. enabled: false always uses planet and asteroids as set above. planetSize: radius multiplier range. massExponent: mass = planet.mass * size^massExponent (3 = same density at every size, so bigger planets pull harder). nebulaPalettes: how many of render.nebulaPalettes each match's sky uses. Planet types: look (terran, water, ice, magma, gas) picks the texture generator; one of palettes ([low, mid, high, accent]) is picked per match, with the atmosphereColors entry at the same position (wrapping); clouds 0-1; land shifts the coastline and iceCaps (sine of the latitude where polar ice starts, 1 = none) sets the ice for terran/water; glow is lava brightness for magma; weight is how often the type comes up.",
+    "enabled": true,
+    "planetSize": [
+      0.75,
+      1.25
+    ],
+    "massExponent": 3,
+    "asteroidCount": [
+      12,
+      24
+    ],
+    "nebulaPalettes": 3,
+    "planetTypes": [
+      {
+        "type": "terran",
+        "weight": 1,
+        "names": [
+          "Kirby Prime",
+          "Verdance",
+          "New Halcyon",
+          "Gaia Minor"
+        ],
+        "palettes": [
+          [
+            "#2b6fb3",
+            "#3f8f5a",
+            "#c9b27a",
+            "#e8e8f0"
+          ],
+          [
+            "#1f5a8a",
+            "#6f8f3a",
+            "#a07a4a",
+            "#f0f0f4"
+          ],
+          [
+            "#24608f",
+            "#9a8a52",
+            "#7a5a3a",
+            "#ecebe6"
+          ]
+        ],
+        "atmosphereColors": [
+          "#6ab8ff",
+          "#7ec8ff"
+        ],
+        "clouds": 0.75,
+        "land": 0.02,
+        "rotationSpeed": 6,
+        "asteroidColors": [
+          "#8a8178",
+          "#7d776f",
+          "#8f8070"
+        ],
+        "iceCaps": 0.72
+      },
+      {
+        "type": "water",
+        "weight": 1,
+        "names": [
+          "Thalassa",
+          "Deepmere",
+          "Pelagos",
+          "Tidewell"
+        ],
+        "palettes": [
+          [
+            "#1f6fb8",
+            "#2f8a6a",
+            "#d8c890",
+            "#f4f8ff"
+          ],
+          [
+            "#1a5fa8",
+            "#2a7a8a",
+            "#c8d0a0",
+            "#eef6ff"
+          ],
+          [
+            "#16709a",
+            "#2b8a5a",
+            "#e0d0a0",
+            "#ffffff"
+          ]
+        ],
+        "atmosphereColors": [
+          "#5ac8ff",
+          "#7fe0ff"
+        ],
+        "clouds": 0.5,
+        "land": -0.3,
+        "rotationSpeed": 5,
+        "asteroidColors": [
+          "#8a9098",
+          "#7a8590",
+          "#9aa4ac"
+        ],
+        "iceCaps": 0.9
+      },
+      {
+        "type": "ice",
+        "weight": 1,
+        "names": [
+          "Rime",
+          "Glaciem",
+          "Frostfall",
+          "Hoarfrost"
+        ],
+        "palettes": [
+          [
+            "#3e5a7a",
+            "#7f9cb8",
+            "#b4c6d6",
+            "#d6e2ec"
+          ],
+          [
+            "#36506e",
+            "#7290ae",
+            "#a8bccc",
+            "#d0dce8"
+          ],
+          [
+            "#465e74",
+            "#8aa0b2",
+            "#bccad6",
+            "#dae2ea"
+          ]
+        ],
+        "atmosphereColors": [
+          "#8cc8ec",
+          "#a0d4f0"
+        ],
+        "clouds": 0.35,
+        "rotationSpeed": 4,
+        "asteroidColors": [
+          "#a8b8c8",
+          "#98a8b8",
+          "#b4bcc4"
+        ]
+      },
+      {
+        "type": "magma",
+        "weight": 1,
+        "names": [
+          "Pyros",
+          "Emberfall",
+          "Vulcanis",
+          "Cinder"
+        ],
+        "look": "magma",
+        "palettes": [
+          [
+            "#1a1412",
+            "#3a2a22",
+            "#ff5a1a",
+            "#ffd060"
+          ],
+          [
+            "#16100e",
+            "#2e2420",
+            "#ff3d10",
+            "#ffb040"
+          ],
+          [
+            "#1c1614",
+            "#40302a",
+            "#ff7020",
+            "#ffe080"
+          ]
+        ],
+        "atmosphereColors": [
+          "#ff7a3a",
+          "#ff5a2a"
+        ],
+        "cloudColor": "#5a4a44",
+        "clouds": 0.35,
+        "glow": 0.9,
+        "rotationSpeed": 5,
+        "asteroidColors": [
+          "#5a4a44",
+          "#4a3e3a",
+          "#6a5040"
+        ]
+      },
+      {
+        "type": "gas",
+        "weight": 1,
+        "names": [
+          "Jovara",
+          "Saturnine",
+          "Zephyrus",
+          "Nimbus Major"
+        ],
+        "palettes": [
+          [
+            "#c89a6a",
+            "#e8d0a8",
+            "#a0603a",
+            "#f4ecd8"
+          ],
+          [
+            "#6a8ac0",
+            "#b8d0ec",
+            "#3a5a9a",
+            "#eef4ff"
+          ],
+          [
+            "#b07a9a",
+            "#e8c8d8",
+            "#7a4a6a",
+            "#fbeef4"
+          ],
+          [
+            "#9aa86a",
+            "#d8e0b0",
+            "#5a6a3a",
+            "#f4f8e0"
+          ]
+        ],
+        "atmosphereColors": [
+          "#ffd9a0",
+          "#a8c8ff",
+          "#ffc0e0",
+          "#d8f0a0"
+        ],
+        "clouds": 0,
+        "rotationSpeed": 10,
+        "asteroidColors": [
+          "#8a8178",
+          "#7a7068",
+          "#90867a"
+        ]
+      }
+    ]
   },
   "collisions": {
     "restitution": 0.7,

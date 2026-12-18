@@ -11,6 +11,10 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Set `asteroids.respawn` to `true` to have new rocks drift in.
+- **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant),
+  up to 25% bigger or smaller with gravity to match, a different asteroid field and a
+  new sky. It all comes from the match seed, so a replay or an online match shows the
+  same arena to both players.
 - The camera follows the fight, zooming out as the ships separate.
 - Two humans can share one keyboard; either side can be the computer.
 
@@ -57,6 +61,14 @@ Everything about combat lives in JSON under `config/`. Reload the page after edi
   collision damage, start positions, AI skill, camera zoom and colors.
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
   star count; `planet.colors` and `planet.seed` shape the procedurally generated planet.
+  `variety` rolls each match's look from its seed (set `enabled` to `false` to always
+  use the configured planet and asteroids): `planetSize` (radius multiplier range),
+  `massExponent` (mass = `planet.mass` × size^exponent; 3 = same density, so bigger
+  planets pull harder), `asteroidCount` ([min, max]), `nebulaPalettes` (how many of
+  `render.nebulaPalettes` one sky uses) and `planetTypes`, each with a `look` (`terran`,
+  `water`, `ice`, `magma`, `gas`), `weight`, `names`, `palettes`, `atmosphereColors`,
+  `clouds`, `cloudColor`, `land`, `iceCaps`, `glow`, `rotationSpeed` and `asteroidColors`.
+  The code is in `src/theme.js`.
   `render.explosion` tunes ship explosions: `maxPieces`, `extraShards`, `debrisSpeed`,
   `debrisSpin`, `debrisLife` ([min, max] ranges), `fireballPuffs`, `secondaryBlasts`,
   `sparks`, `smoke` (defaults in `src/explosions.js`).
@@ -219,6 +231,7 @@ page into a video (needs Playwright and ffmpeg).
 | File | Role |
 |---|---|
 | `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
+| `src/theme.js` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
 | `src/render.js`, `src/models.js` + `src/hulls2.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes (the second wave of hulls lives in `hulls2.js`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
