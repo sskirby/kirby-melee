@@ -26,7 +26,7 @@ test('a drawn team fits its budget and uses most of it', () => {
       const total = teamScore(team, byId);
       assert.ok(total <= budget, `${total} > ${budget}`);
       assert.ok(budget - total < cheapest, `left ${budget - total} unspent, a ${cheapest}-point ship would fit`);
-      assert.equal(new Set(team).size, team.length, 'no duplicates by default');
+      team.forEach((id, i) => assert.ok(!team.slice(Math.max(0, i - rules.duplicateGap), i).includes(id), `${id} repeats within ${rules.duplicateGap} places`));
     }
   }
 });
@@ -45,11 +45,21 @@ test('a budget below every ship still gets the cheapest one', () => {
   assert.equal(byId(team[0]).score, Math.min(...ships.map((s) => s.score)));
 });
 
-test('duplicates only when allowed', () => {
+test('duplicates only when allowed, and spaced out by duplicateGap', () => {
   const two = [ships[0], ships[1]];
   const budget = (ships[0].score + ships[1].score) * 3;
-  assert.equal(drawTeam(two, budget, rules, makeRng(1)).length, 2);
-  assert.ok(drawTeam(two, budget, { ...rules, allowDuplicates: true }, makeRng(1)).length >= 5);
+  assert.equal(drawTeam(two, budget, { ...rules, allowDuplicates: false }, makeRng(1)).length, 2);
+  assert.ok(drawTeam(two, budget, { ...rules, allowDuplicates: true, duplicateGap: 0 }, makeRng(1)).length >= 5);
+  // With only two ships to choose from and a gap of 1, they must alternate.
+  const alt = drawTeam(two, budget, { ...rules, allowDuplicates: true, duplicateGap: 1 }, makeRng(1));
+  alt.forEach((id, i) => { if (i) assert.notEqual(id, alt[i - 1]); });
+  // A gap of 3 with five ships: every window of four is all different.
+  const five = ships.slice(0, 5);
+  for (let k = 0; k < 20; k++) {
+    const t = drawTeam(five, 400, { ...rules, allowDuplicates: true, duplicateGap: 3 }, makeRng(k));
+    assert.ok(t.length > 5);
+    for (let i = 0; i + 4 <= t.length; i++) assert.equal(new Set(t.slice(i, i + 4)).size, 4);
+  }
 });
 
 test('the survivor keeps its damage and faces the next ship', () => {

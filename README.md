@@ -189,7 +189,9 @@ waiting for a key press, and toggles mute when clicked.
 
 Pick **Team battle** at the top of the menu (or press Tab). Each player sets a
 **budget** and gets a random team of ships whose balance scores add up to no more than
-it. Budgets are per player, so a stronger player can take a smaller one as a handicap.
+it. There is no set team size: it follows from the budget, about one ship per 20 points
+(scores run 12 to 27), so 100 points gives 4 to 6 ships. A team can hold the same ship
+twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
 In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
 draws a new team, and primary marks you ready.
 
@@ -208,6 +210,7 @@ host's simulation decides how each duel ended.
 |---|---|
 | `defaultBudget`, `minBudget`, `maxBudget`, `budgetStep` | Budget range in balance-score points, and how far one key press moves it |
 | `allowDuplicates` | `true` lets a team hold more than one of the same ship |
+| `duplicateGap` | With duplicates allowed, at least this many other ships fight between two copies of the same ship |
 | `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept |
 | `survivorKeepsCrew` | `false` repairs the winner of a duel to full crew before its next one |
 | `survivorKeepsEnergy` | `true` carries the winner's energy into its next duel instead of refilling it |
