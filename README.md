@@ -160,15 +160,10 @@ computer pilot uses them.
 
 ### The roster
 
-The 24 ships come from the roster design (`config/roster-source.json`). To re-import
-after the roster changes:
-
-```sh
-node tools/import-roster.ts config/roster-source.json
-```
-
-Visual choices (hull model, colors) live in the importer's `STYLE` table; each
-ship file's `model` block survives a re-import.
+Each ship is one file in `config/ships/`, and that file is the whole ship: stats,
+abilities, AI hints and its model (hull type and colours). To add a ship, copy a
+file, name the file and its `id` the same, and add the id to
+`config/ships/index.json`. `docs/config-reference.md` explains every field.
 
 ### Sound
 
@@ -312,7 +307,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/sim.ts`, `src/sim/` | Simulation, no DOM, runs in Node. `sim.ts` is the World (state, gravity, the order of a step); `src/sim/` holds what happens in a step, one file per topic: `ships`, `abilities`, `projectiles`, `beams`, `drones`, `fields`, `damage`, `collisions` |
 | `src/theme.ts` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
-| `src/render.ts`, `src/models.ts` + `src/hulls2.ts`, `src/hulls3.ts`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects), procedural ship meshes (more hulls in `hulls2.ts` and `hulls3.ts`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts` and one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`); asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/ship-fields.ts`, `src/config-docs.ts`, `src/jsonpath.ts` | What each ship field does; the field help in the config editor and `docs/config-reference.md` |
@@ -322,9 +317,8 @@ page into a video (needs Playwright and ffmpeg).
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tools/simulate.ts` | Balance simulator |
-| `tools/import-roster.ts` | Roster to ship config converter |
 | `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
 | `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |
-| `test/` | `npm test` |
+| `test/` | `npm test`. Simulation tests are grouped by what they test (`world`, `firing`, `weapons`, `beams`, `fields`, `drones`, `movement`); `test/arena.ts` sets up their worlds |

@@ -1,0 +1,40 @@
+// A loaded config and small worlds to test the simulation in (not a test file itself).
+import { loadConfig } from '../src/config.ts';
+import { World } from '../src/sim.ts';
+import { readJson, shipById } from './helpers.ts';
+import type { Entity } from '../src/sim.ts';
+import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
+
+export const { game: config, ships } = await loadConfig(readJson);
+/** Most tests want the planet and asteroids exactly as configured, not a random match look. */
+export const game = { ...config, variety: { ...config.variety, enabled: false } };
+/** No asteroids. */
+export const calm = { ...game, asteroids: { ...game.asteroids, count: 0 } };
+/** No asteroids, and ships start at rest instead of in orbit. */
+export const still = { ...calm, match: { ...calm.match, startOrbiting: false } };
+
+export const byId = (id: string) => shipById(ships, id);
+
+/** Two ships side by side above the planet, at rest and facing right, 250 apart. */
+export function duel(a: string, b: string, { aCfg = byId(a), bCfg = byId(b) }: { aCfg?: ShipConfig; bCfg?: ShipConfig } = {}) {
+  const w = new World(still, [aCfg, bCfg], { seed: 2 });
+  const [s, t] = w.ships;
+  s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = 0;
+  t.x = 250; t.y = 400; t.vx = t.vy = 0; t.angle = 0;
+  return { w, s, t };
+}
+
+/** Steps the world for a while with the same input every step. */
+export const run = (w: World, seconds: number, input: Partial<Input>[] = [{}]) => { for (let i = 0; i < seconds / w.dt; i++) w.step(input); };
+
+/** Steps the world while pinning entities in place (no gravity drift). */
+export const hold = (w: World, seconds: number, input: Partial<Input>[], ...pinned: Entity[]) => {
+  for (let i = 0; i < seconds / w.dt; i++) {
+    const at = pinned.map((e) => [e.x, e.y] as const);
+    w.step(input);
+    pinned.forEach((e, k) => { [e.x, e.y] = at[k]; if ('vx' in e) e.vx = e.vy = 0; });
+  }
+};
+
+/** A ship's config with some fields of one ability changed. */
+export const withAbility = (id: string, slot: Slot, patch: object): ShipConfig => ({ ...byId(id), [slot]: { ...byId(id)[slot], ...patch } as Ability });

@@ -1,0 +1,93 @@
+// Beams and held channels: tractors, siphons, klaws, arcs and light walls.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../src/sim.ts';
+import { ability } from './helpers.ts';
+import { still, byId, duel, run } from './arena.ts';
+import type { Drone, SimEvent } from '../src/sim.ts';
+
+test('tractor beam pulls the enemy closer', () => {
+  const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
+  t.x = 300;
+  const d0 = w.dist(s, t);
+  for (let i = 0; i < 30; i++) w.step([{ secondary: true }]);
+  assert.ok(w.dist(s, t) < d0 - 10);
+  assert.ok(s.energy < s.cfg.energy.max);
+});
+
+test('siphon beam steals crew', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge');
+  s.crew = 10;
+  w.step([{ primary: true }]);
+  assert.ok(t.crew < t.cfg.crew);
+  assert.equal(s.crew, 11);
+});
+
+test('the grabba klaw hooks the enemy and reels it in', () => {
+  const { w, s, t } = duel('scrap_krusha', 'zealot_lantern');
+  t.x = 300;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < 40 && !s.tether; i++) w.step([{}]);
+  assert.equal(s.tether?.target, t);
+  const d0 = w.dist(s, t);
+  for (let i = 0; i < 60; i++) w.step([{}]);
+  assert.ok(w.dist(s, t) < d0 - 50, `${w.dist(s, t)} vs ${d0}`);
+  for (let i = 0; i < ability(s.cfg, 'secondary', 'projectile').tether!.duration / w.dt; i++) w.step([{}]);
+  assert.equal(s.tether, null);
+});
+
+test('a held energy projector burns crew over time and costs energy', () => {
+  const { w, s, t } = duel('zealot_lantern', 'dominion_wedge');
+  for (let i = 0; i < 1 / w.dt; i++) { t.x = 250; t.y = 400; t.vx = t.vy = 0; w.step([{ secondary: true }]); }
+  const lost = t.cfg.crew - t.crew;
+  const ab = ability(s.cfg, 'secondary', 'channel');
+  assert.ok(lost >= ab.damagePerSecond - 1 && lost <= ab.damagePerSecond, `lost ${lost}`);
+  assert.ok(s.energy < s.cfg.energy.max - ab.drainPerSecond * 0.5);
+});
+
+test('beams hit enemy drones and stop on them', () => {
+  const w = new World(still, [byId('concord_explorer'), byId('bastion_carrier')], { seed: 3 });
+  const [g, c] = w.ships;
+  g.x = -1200; g.y = 800; g.vx = g.vy = 0; g.angle = 0;
+  c.x = 1200; c.y = -800; c.vx = c.vy = 0; c.energy = 99;
+  const beam = ability(g.cfg, 'primary', 'beam');
+  w.useAbility(c, 'secondary');
+  const [d, ...rest] = w.drones as [Drone, ...Drone[]];
+  for (const r of rest) r.alive = false;
+  d.x = g.x + g.r + 60; d.y = g.y; d.vx = d.vy = 0;
+  d.crew = beam.damage;
+  const reach = w.fireBeam(g, beam, g.angle);
+  assert.equal(d.alive, false);
+  assert.ok(reach < 60, `beam should stop at the drone, reached ${reach}`);
+});
+
+test('a psionic arc leaps from the enemy to nearby targets', () => {
+  const { w, s, t } = duel('psion_arbiter', 'dominion_wedge');
+  const rocks = [w.spawnAsteroid({ r: 15, x: 250, y: 520, vx: 0, vy: 0 }), w.spawnAsteroid({ r: 15, x: 330, y: 620, vx: 0, vy: 0 })];
+  const hp = rocks.map((a) => a.hp);
+  let arcs = 0;
+  w.onEvent = (e: SimEvent) => { if (e.type === 'beam' && e.arc) arcs++; };
+  w.step([{ primary: true }]);
+  assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'primary', 'beam').damage);
+  assert.equal(arcs, 2);
+  rocks.forEach((a, i) => assert.ok(!a.alive || a.hp < hp[i]));
+});
+
+test('a light wall burns a ship that flies through it and stops shots', () => {
+  const { w, s, t } = duel('grid_lightjet', 'talon_interceptor');
+  s.y = 600; s.vx = 300;
+  for (let i = 0; i < 1 / w.dt; i++) { w.step([{ secondary: true }]); s.vy = 0; s.y = 600; }
+  assert.ok(w.walls.length > 10);
+  const crew = t.crew;
+  // The enemy fires up through the wall, then flies through it.
+  t.x = s.x - 150; t.y = 450; t.angle = Math.PI / 2; t.vx = 0; t.vy = 0;
+  w.step([{}, { primary: true }]);
+  const shot = w.projectiles.find((p) => p.owner === t);
+  run(w, 0.4);
+  assert.equal(shot?.alive, false);
+  assert.equal(t.crew, crew, 'the shot died on the wall');
+  t.vy = 300;
+  run(w, 0.6);
+  assert.equal(t.crew, crew - ability(s.cfg, 'secondary', 'channel').trail!.damage);
+});

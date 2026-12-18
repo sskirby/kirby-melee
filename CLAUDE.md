@@ -30,8 +30,13 @@ after changing one, and describe new ship fields in `src/ship-fields.ts`); the s
 drones and events are in `src/entities.ts`. The `World` class (`src/sim.ts`)
 holds the state and the order of a step; what happens in a step is in
 `src/sim/<topic>.ts` as plain functions taking the world first
-(`updateProjectile(world, p)`), so add simulation code to the file for its topic. In tests, `ability(cfg, slot,
-type)` from `test/helpers.ts` gets an ability as its exact type.
+(`updateProjectile(world, p)`), so add simulation code to the file for its topic. A ship's
+mesh is built by its hull type's file in `src/hulls/` (register a new one in
+`src/hulls/index.ts`), using the toolkit from `models.ts`. Simulation tests are
+grouped by feature (`test/weapons.test.ts`, `beams`, `fields`, `drones`,
+`movement`, `firing`, `world`); set up worlds with `duel`, `run` and `hold` from
+`test/arena.ts`, and use `ability(cfg, slot, type)` from `test/helpers.ts` to get
+an ability as its exact type.
 
 ## Tests
 

@@ -1,0 +1,184 @@
+// The arena: wraparound, gravity and orbits, the planet and asteroids, collisions,
+// whole matches.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../src/sim.ts';
+import { AIPilot } from '../src/ai.ts';
+import { wrapDelta, wrapCoord } from '../src/util.ts';
+import { rollTheme } from '../src/theme.ts';
+import { normalizeShip } from '../src/config.ts';
+import { ability } from './helpers.ts';
+import { config, ships, game, calm, still, byId, duel } from './arena.ts';
+import type { Projectile } from '../src/sim.ts';
+
+test('wraparound helpers', () => {
+  assert.equal(wrapDelta(900, 1600), -700);
+  assert.equal(wrapCoord(810, 1600), -790);
+  assert.equal(wrapCoord(-810, 1600), 790);
+});
+
+test('every ship config loads with both abilities', () => {
+  assert.ok(ships.length >= 2);
+  for (const s of ships) {
+    assert.ok(s.primary && s.secondary, s.id);
+    assert.equal(typeof s.score, 'number');
+  }
+  assert.throws(() => normalizeShip({ id: 'x', primary: { type: 'nope' } }), /unknown ability type/);
+});
+
+test('ships that start orbiting stay in orbit for 10 seconds when idle', () => {
+  const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
+  const r0 = w.dist(w.ships[0], w.planet);
+  for (let i = 0; i < 10 / w.dt; i++) w.step([]);
+  assert.ok(w.ships.every((s) => s.alive));
+  assert.ok(Math.abs(w.dist(w.ships[0], w.planet) - r0) < r0 * 0.05);
+});
+
+test('ships wrap across the arena edge', () => {
+  const w = new World(still, [ships[0]], { seed: 1 });
+  const s = w.ships[0];
+  s.x = w.W / 2 - 1; s.y = w.H / 2 - 50; s.vx = 300; s.vy = 0;
+  w.step([]);
+  assert.ok(s.x < 0, `expected to wrap, got x=${s.x}`);
+});
+
+test('crew reaching zero destroys the ship and ends the match', () => {
+  const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
+  w.damageShip(w.ships[1], 999);
+  assert.equal(w.ships[1].alive, false);
+  for (let i = 0; i < (game.match.endDelay + 0.5) / w.dt; i++) w.step([]);
+  assert.equal(w.over, true);
+  assert.equal(w.winner, 0);
+});
+
+test('kinetic shots fall toward the planet, energy shots fly straight', () => {
+  const w = new World(calm, [ships[0]], { seed: 1 });
+  const mk = (gravity: boolean) => ({ id: 0, kind: 'projectile', owner: w.ships[0], x: 0, y: 200, vx: 100, vy: 0, r: 2, age: 0, lifetime: 9, gravity, alive: true }) as unknown as Projectile; // only the fields the physics step reads
+  const kin = mk(true), en = mk(false);
+  w.projectiles.push(kin, en);
+  for (let i = 0; i < 30; i++) w.step([]);
+  assert.ok(kin.y < 199);
+  assert.equal(en.y, 200);
+});
+
+test('AI vs AI matches finish', () => {
+  for (const [a, b] of [[0, 1], [1, 2], [0, 2], [3, 11], [5, 8], [6, 10], [4, 9], [7, 2]]) {
+    const w = new World(game, [ships[a], ships[b]], { seed: 3 });
+    const ai = w.ships.map((s) => new AIPilot(w, s));
+    for (let i = 0; i < 180 / w.dt && !w.over; i++) w.step(ai.map((p) => p.update()));
+    assert.ok(w.over, `${ships[a].id} vs ${ships[b].id} did not finish`);
+  }
+});
+
+test('asteroids can be shot to nothing and do not respawn', () => {
+  const w = new World({ ...game, asteroids: { ...game.asteroids, count: 1 } }, [ships[0], ships[1]], { seed: 4 });
+  for (let i = 0; i < 20 && w.asteroids.length; i++) {
+    for (const a of [...w.asteroids]) w.damageAsteroid(a, 99);
+    w.step([]);
+  }
+  assert.equal(w.asteroids.length, 0);
+  for (let i = 0; i < (game.asteroids.respawnDelay + 1) / w.dt; i++) w.step([]);
+  assert.equal(w.asteroids.length, 0);
+});
+
+test('a ramming prow deals its ram damage and takes none', () => {
+  const { w, s, t } = duel('basilica_dreadnought', 'tomb_scythe');
+  t.x = s.r + t.r + 40;
+  w.step([{ secondary: true }]);
+  assert.ok(s.buff?.ab.ramDamage);
+  s.vx = 300;
+  for (let i = 0; i < 60 && s.buff; i++) w.step([{}]);
+  assert.equal(s.buff, null);
+  assert.equal(s.crew, s.cfg.crew);
+  assert.ok(t.crew <= t.cfg.crew - ability(s.cfg, 'secondary', 'buff').ramDamage);
+});
+
+test('each match rolls its planet and asteroids from the seed', () => {
+  const { planetSize, massExponent, asteroidCount, planetTypes } = config.variety ?? {};
+  assert.ok(planetSize && massExponent && asteroidCount && planetTypes, 'game.json sets every variety field');
+  const looks = new Set<string | undefined>();
+  for (let seed = 1; seed <= 200; seed++) {
+    const a = rollTheme(config, seed), b = rollTheme(config, seed);
+    assert.deepEqual(a, b, 'same seed, same look');
+    const p = a.planet;
+    looks.add(p.type);
+    assert.ok(p.size >= planetSize[0] && p.size <= planetSize[1], `size ${p.size}`);
+    assert.ok(Math.abs(p.radius - config.planet.radius * p.size) < 1e-9);
+    assert.ok(Math.abs(p.mass - config.planet.mass * p.size ** massExponent) < 1e-3);
+    assert.ok(a.asteroidCount >= asteroidCount[0] && a.asteroidCount <= asteroidCount[1]);
+  }
+  assert.deepEqual([...looks].sort(), planetTypes.map((t) => t.type).sort());
+});
+
+test('the world uses the rolled planet: size, gravity and asteroid count', () => {
+  const w = new World(config, [ships[0], ships[1]], { seed: 12345 });
+  const t = rollTheme(config, 12345);
+  assert.equal(w.planet.r, t.planet.radius);
+  assert.equal(w.GM, config.physics.gravitationalConstant * t.planet.mass);
+  assert.equal(w.asteroids.length, t.asteroidCount);
+  const fixed = new World(game, [ships[0], ships[1]], { seed: 12345 });
+  assert.equal(fixed.planet.r, game.planet.radius);
+  assert.equal(fixed.asteroids.length, game.asteroids.count);
+});
+
+test('thrust passes top speed only inside the slingshot zone', () => {
+  const zone = config.planet.slingshot!;
+  assert.ok(zone.radius > 0 && zone.maxSpeedMultiplier > 1, 'game.json turns the slingshot on');
+  const noGravity = { ...calm, physics: { ...calm.physics, gravitationalConstant: 0 }, match: { ...calm.match, startOrbiting: false } };
+  // Outside the zone, thrust stops at top speed.
+  const far = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
+  const f = far.ships[0];
+  f.x = far.planet.x + 1000; f.y = far.planet.y; f.vx = f.vy = 0; f.angle = Math.PI / 2;
+  let farTop = 0;
+  for (let i = 0; i < 3 / far.dt; i++) { far.step([{ thrust: true }]); farTop = Math.max(farTop, Math.hypot(f.vx, f.vy)); }
+  assert.ok(farTop <= f.cfg.maxSpeed + 1e-6, `outside: ${farTop} > ${f.cfg.maxSpeed}`);
+  // Inside it, thrust keeps pushing: burn straight across the zone past the planet.
+  const w = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
+  const s = w.ships[0];
+  const x = w.planet.r + s.r + 10, edge = w.planet.r * zone.radius;
+  s.x = w.planet.x - x; s.y = w.planet.y - Math.sqrt(edge * edge - x * x) * 0.95;
+  s.vx = s.vy = 0; s.angle = Math.PI / 2;
+  assert.ok(w.inSlingshotZone(s));
+  let top = 0;
+  while (w.inSlingshotZone(s) || s.y < w.planet.y) {
+    w.step([{ thrust: true }]);
+    if (w.inSlingshotZone(s)) top = Math.max(top, Math.hypot(s.vx, s.vy));
+  }
+  assert.ok(top > s.cfg.maxSpeed * 1.2, `inside the zone thrust reached only ${top}`);
+  assert.ok(top <= s.cfg.maxSpeed * zone.maxSpeedMultiplier + 1e-6);
+  // The cap rises in a straight line from 1x at the zone's edge to the full multiplier at the surface.
+  const at = (radii: number) => w.slingshotMultiplier({ x: w.planet.x + w.planet.r * radii, y: w.planet.y });
+  assert.equal(at(zone.radius), 1);
+  assert.equal(at(zone.radius + 1), 1);
+  assert.ok(Math.abs(at(1) - zone.maxSpeedMultiplier) < 1e-9);
+  assert.ok(Math.abs(at((zone.radius + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
+});
+
+test('every ship can climb out of the heaviest planet from a standstill', () => {
+  // Zealot Lantern used to be stuck for good on a big planet: thrust stopped at
+  // top speed, which is slower than the climb out needs.
+  const [, size] = config.variety!.planetSize!;
+  const theme = structuredClone(rollTheme(config, 1));
+  theme.planet.radius = config.planet.radius * size;
+  theme.planet.mass = config.planet.mass * size ** config.variety!.massExponent!;
+  theme.asteroidCount = 0;
+  const stuck: string[] = [];
+  for (const cfg of ships) {
+    const w = new World(config, [cfg], { seed: 1, theme });
+    const s = w.ships[0];
+    s.x = w.planet.x + w.planet.r + s.r + 1; s.y = w.planet.y; s.vx = s.vy = 0; s.angle = 0;
+    let escaped = false;
+    for (let i = 0; i < 30 / w.dt && !escaped; i++) {
+      const dx = s.x - w.planet.x, dy = s.y - w.planet.y;
+      escaped = Math.hypot(dx, dy) > 800;
+      // Aim 60 degrees off straight out, toward the way we're circling, and burn.
+      const want = Math.atan2(dy, dx) + (Math.PI / 3) * (dx * s.vy - dy * s.vx >= 0 ? 1 : -1);
+      const d = Math.atan2(Math.sin(want - s.angle), Math.cos(want - s.angle));
+      w.step([{ thrust: Math.abs(d) < Math.PI / 3, left: d > 0.03, right: d < -0.03 }]);
+      s.crew = s.crewMax; // scraping the surface on the way out doesn't count here
+    }
+    if (!escaped) stuck.push(cfg.id);
+  }
+  assert.deepEqual(stuck, []);
+});

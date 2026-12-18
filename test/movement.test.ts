@@ -1,0 +1,122 @@
+// Ways of moving and hiding: cloaks, flips, folds and blinks, rewind, holo-fields,
+// transforming, dives and the improbability drive.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../src/sim.ts';
+import { wrapDelta } from '../src/util.ts';
+import { ability } from './helpers.ts';
+import { still, byId, duel, run, hold, withAbility } from './arena.ts';
+import type { SimEvent } from '../src/sim.ts';
+
+test('cloak hides the ship and attacking reveals it', () => {
+  const { w, s } = duel('kharr_raptor', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  assert.ok(s.cloak > 0);
+  for (let i = 0; i < 10; i++) w.step([{}]);
+  s.energy = s.cfg.energy.max;
+  w.step([{ primary: true }]);
+  assert.equal(s.cloak, 0);
+});
+
+test('a velocity-rotating flip turns the ship and reverses its course', () => {
+  const brawler = byId('starwing_brawler');
+  assert.equal(ability(brawler, 'secondary', 'maneuver').velocity, 'rotate');
+  const w = new World(still, [brawler], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 1000; s.y = 600; s.angle = 0; s.vx = 200; s.vy = 50; s.energy = 99;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 1e-9);
+  assert.ok(Math.abs(s.vx + 200) < 1e-9 && Math.abs(s.vy + 50) < 1e-9);
+});
+
+test('a holo-field lets some shots pass through', () => {
+  const { w, s, t } = duel('iron_swarm', 'wraithsong_corsair');
+  s.cfg = { ...s.cfg, energy: { max: 999, regenPerSecond: 999 } };
+  t.buff = { ab: ability(t.cfg, 'secondary', 'buff'), t: 99 };
+  let phased = 0, hits = 0;
+  for (let i = 0; i < 400; i++) {
+    t.x = 250; t.y = 400; t.vx = t.vy = 0; s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = 0; t.crew = 99;
+    w.step([{ primary: true }]);
+    const ev = w.drainEvents();
+    phased += ev.filter((e) => e.type === 'phase').length;
+    hits += ev.filter((e) => e.type === 'hit' && e.id === t.id).length;
+  }
+  // evadeChance 0.6: well over half the shots should pass through.
+  assert.ok(phased > hits, `phased ${phased}, hit ${hits}`);
+  assert.ok(hits > 0);
+});
+
+test('folding space lands behind the enemy on its course', () => {
+  const { w, s, t } = duel('fold_navigator', 'iron_swarm');
+  t.x = 1200; t.y = -600; t.angle = 0; t.vx = 100;
+  w.step([{ secondary: true }]);
+  const fold = ability(s.cfg, 'secondary', 'teleport');
+  for (let i = 0; i < fold.spoolTime / w.dt + 2; i++) w.step([{}]);
+  assert.ok(Math.abs(wrapDelta(t.x - s.x, w.W) - fold.behindDistance) < 30);
+  assert.ok(Math.abs(s.vx - t.vx) < 20 && Math.abs(s.angle - t.angle) < 0.05);
+});
+
+test('rewind puts the ship back where it was seconds ago', () => {
+  const { w, s } = duel('paradox_box', 'iron_swarm');
+  s.x = 600; s.y = 600; s.vx = 100; s.vy = 0;
+  const path: { x: number; y: number }[] = [];
+  for (let i = 0; i < 4 / w.dt; i++) { w.step([{}]); path.push({ x: s.x, y: s.y }); }
+  const then = path[path.length - 1 - Math.round(ability(s.cfg, 'secondary', 'rewind').seconds / w.dt)];
+  s.crew -= 3;
+  w.step([{ secondary: true }]);
+  assert.ok(w.dist(s, then) < 10, `${w.dist(s, then)} from where it was`);
+  assert.equal(s.crew, s.cfg.crew - 3); // time travel doesn't bring the crew back
+});
+
+test('a transformation flips once per press and changes how the ship flies and hits', () => {
+  const { w, s, t } = duel('variable_kestrel', 'dominion_wedge');
+  const ab = ability(s.cfg, 'secondary', 'transform');
+  const gun = ability(s.cfg, 'primary', 'projectile');
+  w.step([{ secondary: true }]);
+  assert.equal(s.mode, 1);
+  run(w, 0.5, [{ secondary: true }]); // still held: no flicker back
+  assert.equal(s.mode, 1);
+  // Guardian mode turns faster and its gunpod hits harder.
+  const a0 = s.angle;
+  w.step([{ left: true }]);
+  assert.ok(Math.abs(s.angle - a0 - s.cfg.turnRate * ab.turnMultiplier * Math.PI / 180 * w.dt) < 1e-9);
+  s.angle = 0;
+  const crew = t.crew;
+  hold(w, 0.4, [{ primary: true }], s, t);
+  assert.equal((crew - t.crew) % (gun.damage * ab.damageMultiplier), 0);
+  assert.ok(crew - t.crew >= gun.damage * ab.damageMultiplier);
+  w.step([{}]);
+  w.step([{ secondary: true }]);
+  assert.equal(s.mode, 0);
+});
+
+for (const kind of ['swap', 'petunias', 'whale', 'tea', 'spin', 'jump']) {
+  test(`the improbability drive can ${kind}`, () => {
+    const cfg = withAbility('golden_improbability', 'secondary', { effects: [{ kind, weight: 1 }] });
+    const { w, s, t } = duel('golden_improbability', 'talon_interceptor', { aCfg: cfg });
+    t.x = 500; t.vx = 80;
+    w.step([{}, { secondary: true }]); // a torpedo in flight for the petunias
+    assert.equal(w.projectiles.length, 1);
+    s.energy = 15;
+    const before = { s: [s.x, s.y], t: [t.x, t.y, t.vx, t.angle], rocks: w.asteroids.length };
+    let seen: string | null = null;
+    w.onEvent = (e: SimEvent) => { if (e.type === 'improbable') seen = e.kind; };
+    w.step([{ secondary: true }]);
+    assert.equal(seen, kind);
+    if (kind === 'swap') { assert.ok(Math.abs(s.x - before.t[0]) < 5 && Math.abs(t.x - before.s[0]) < 5); }
+    if (kind === 'petunias') assert.equal(w.projectiles.length, 0);
+    if (kind === 'whale') assert.equal(w.asteroids.length, before.rocks + 1);
+    if (kind === 'tea') assert.ok(s.energy > s.cfg.energy.max - 1);
+    if (kind === 'spin') { assert.ok(t.vx < 0); assert.ok(Math.abs(Math.abs(t.angle - before.t[3]) - Math.PI) < 1e-9); }
+    if (kind === 'jump') assert.ok(w.dist(s, t) >= ability(cfg, 'secondary', 'improbability').jumpDistance);
+  });
+}
+
+test('a strong-interaction dive hurts what it passes through', () => {
+  const { w, s, t } = duel('teardrop_probe', 'dominion_wedge');
+  t.x = 200;
+  w.step([{ secondary: true }]);
+  assert.ok(s.x > 300);
+  assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'secondary', 'blink').pathDamage);
+});
