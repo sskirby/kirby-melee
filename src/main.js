@@ -1,7 +1,7 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
 import { loadConfig, browserReadJson } from './config.js';
-import { TweakStore, tweakedReadJson } from './tweaks.js';
+import { TweakStore, tweakedReadJson, checkTweakFiles } from './tweaks.js';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.js';
 import { ConfigEditor } from './editor.js';
 import { World } from './sim.js';
@@ -117,9 +117,9 @@ class Game {
         <div class="toggle">
           <button data-human="1">Human</button><button data-human="0">Computer</button>
         </div>
-        <p class="keys duel-only">Pick: <b>${keyLabel(k.thrust)}</b> up, <b>${keyLabel(k.down ?? k.right)}</b> down &middot; <b>${keyLabel(k.secondary)}</b> human/computer &middot; <b>${keyLabel(k.primary)}</b> ready</p>
-        <p class="keys team-only">Budget: <b>${keyLabel(k.thrust)}</b> more, <b>${keyLabel(k.down ?? k.right)}</b> less &middot; <b>${keyLabel(k.left)}</b>/<b>${keyLabel(k.right)}</b> new team &middot; <b>${keyLabel(k.secondary)}</b> human/computer &middot; <b>${keyLabel(k.primary)}</b> ready</p>
-        <p class="keys fly">In battle: ${keyLabel(k.left)} ${keyLabel(k.thrust)} ${keyLabel(k.right)} fly &middot; <b>${keyLabel(k.primary)}</b> primary &middot; <b>${keyLabel(k.secondary)}</b> special</p>
+        <p class="keys duel-only">Pick: <b>${esc(keyLabel(k.thrust))}</b> up, <b>${esc(keyLabel(k.down ?? k.right))}</b> down &middot; <b>${esc(keyLabel(k.secondary))}</b> human/computer &middot; <b>${esc(keyLabel(k.primary))}</b> ready</p>
+        <p class="keys team-only">Budget: <b>${esc(keyLabel(k.thrust))}</b> more, <b>${esc(keyLabel(k.down ?? k.right))}</b> less &middot; <b>${esc(keyLabel(k.left))}</b>/<b>${esc(keyLabel(k.right))}</b> new team &middot; <b>${esc(keyLabel(k.secondary))}</b> human/computer &middot; <b>${esc(keyLabel(k.primary))}</b> ready</p>
+        <p class="keys fly">In battle: ${esc(keyLabel(k.left))} ${esc(keyLabel(k.thrust))} ${esc(keyLabel(k.right))} fly &middot; <b>${esc(keyLabel(k.primary))}</b> primary &middot; <b>${esc(keyLabel(k.secondary))}</b> special</p>
         <div class="ready">READY</div>
         <ul class="ships duel-only"></ul>
         <div class="team-pick team-only">
@@ -170,7 +170,7 @@ class Game {
       const pick = this.picks[i];
       col.querySelectorAll('.ships li').forEach((li) => li.classList.toggle('sel', li.dataset.id === pick.ship));
       col.querySelector('.budget .val').textContent = pick.budget;
-      col.querySelector('.budget .pts').innerHTML = `${teamScore(pick.team, (id) => this.shipById(id))} pts spent<br>${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
+      col.querySelector('.budget .pts').innerHTML = `${esc(teamScore(pick.team, (id) => this.shipById(id)))} pts spent<br>${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
       col.querySelector('.team-list').innerHTML = pick.team.map((id) => {
         const s = this.shipById(id);
         return `<li class="ship-card" data-tip-ship="${esc(s.id)}">${shipCardHtml(s)}</li>`;
@@ -191,7 +191,7 @@ class Game {
 
   buildModeTabs() {
     const key = this.config.controls.mode;
-    if (key) $('#mode-tabs .key').textContent = `${keyLabel(key)} switches`;
+    if (key) $('#mode-tabs .key').textContent = `${esc(keyLabel(key))} switches`;
     document.querySelectorAll('#mode-tabs button').forEach((b) => b.addEventListener('click', () => { this.setMode(b.dataset.mode); b.blur(); }));
   }
 
@@ -327,7 +327,7 @@ class Game {
     this.renderer = new Renderer(canvas, game);
     this.world = null;
     for (const p of this.picks) {
-      if (!this.shipById(p.ship)) p.ship = ships[0].id;
+      if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
       // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
       const budget = Math.max(teams.minBudget, Math.min(teams.maxBudget, p.budget));
       if (budget !== p.budget || !p.team?.every((id) => this.shipById(id))) { p.budget = budget; this.rollTeam(p); }
@@ -434,7 +434,7 @@ class Game {
       $('#between .sub').textContent = `${names[duel.winner]} survives with ${c} crew${this.config.teams.survivorKeepsCrew === false ? ' and is repaired' : ''}. ${names[1 - duel.winner]} is lost.`;
     }
     const next = tm.nextDuel().ids.map((id) => this.shipById(id).name);
-    $('#between .next').innerHTML = `Next: <b style="color:${PLAYER_COLORS[0]}">${esc(next[0])}</b> vs <b style="color:${PLAYER_COLORS[1]}">${esc(next[1])}</b>`;
+    $('#between .next').innerHTML = `Next: <b style="color:${esc(PLAYER_COLORS[0])}">${esc(next[0])}</b> vs <b style="color:${esc(PLAYER_COLORS[1])}">${esc(next[1])}</b>`;
     $('#between .teams').innerHTML = this.teamsHtml();
     if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
     this.refreshBetween();
@@ -473,7 +473,7 @@ class Game {
         return `<li class="${cls}" data-tip-ship="${esc(s.id)}">${esc(s.name)}${crew}</li>`;
       }).join('');
       const who = this.online ? (p === this.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`;
-      return `<div class="side" style="--pc:${PLAYER_COLORS[p]}"><h3>${who} &middot; ${tm.remaining(p)} left</h3><ol>${items}</ol></div>`;
+      return `<div class="side" style="--pc:${esc(PLAYER_COLORS[p])}"><h3>${esc(who)} &middot; ${esc(tm.remaining(p))} left</h3><ol>${items}</ol></div>`;
     }).join('');
   }
 
@@ -536,7 +536,7 @@ class Game {
     if (this.sound.status === 'off') return;
     const muteKey = this.config.controls.mute;
     const key = muteKey ? keyLabel(muteKey) : null;
-    if (key) $('#menu .hint.main').insertAdjacentHTML('beforeend', ` <b>${key}</b> toggles sound.`);
+    if (key) $('#menu .hint.main').insertAdjacentHTML('beforeend', ` <b>${esc(key)}</b> toggles sound.`);
     btn.hidden = false;
     btn.addEventListener('keydown', (e) => e.preventDefault()); // keys belong to the game
     btn.addEventListener('click', () => { this.sound.unlock(); if (this.sound.ready || this.sound.muted) this.sound.toggleMute(); btn.blur(); });
@@ -558,7 +558,7 @@ class Game {
 
   buildHud() {
     $('#hud').innerHTML = [0, 1].map((i) => `
-      <div class="panel p${i}" style="--pc:${PLAYER_COLORS[i]}">
+      <div class="panel p${i}" style="--pc:${esc(PLAYER_COLORS[i])}">
         <div class="title"><span class="who">P${i + 1}</span> <span class="ship"></span></div>
         <div class="bar crew"><div class="fill"></div><span class="label"></span></div>
         <div class="bar energy"><div class="fill"></div><span class="label"></span></div>
@@ -839,16 +839,22 @@ class Game {
     const o = this.online;
     let loaded;
     try {
+      // Treat the host's tweaks like an imported file: checked shape, then loaded through the
+      // same type checks as any config (loadConfig). They are only kept in memory, never saved.
+      checkTweakFiles(files);
+      if (configVersion !== undefined && !Number.isInteger(configVersion)) throw new Error('bad configVersion');
       // A host on an older build may send tweaks in an older format: update them the same way saved ones are.
-      ({ files } = migrateTweaks(files && typeof files === 'object' ? files : {}, configVersion ?? 1));
+      const m = migrateTweaks(files, configVersion ?? 1);
+      if (m.newer) throw new Error('tweaks from a newer build');
+      files = m.files;
       loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
     } catch (err) {
       console.error(err);
     }
     if (this.online !== o) return; // left while loading
     const hash = loaded && hashText(JSON.stringify({ game: loaded.game, ships: loaded.ships, teams: loaded.teams }));
-    if (hash !== config) {
-      this.leaveOnline({ reason: 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
+    if (!loaded || hash !== config) {
+      this.leaveOnline({ reason: !loaded ? 'Your opponent\'s config tweaks could not be used, so you left their game.' : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
       return;
     }
     this.useGameConfig(loaded);
@@ -1095,8 +1101,8 @@ const ABILITY_STATS = {
 /** A ship's row in the duel picker and the team lists: the same card in both modes. */
 function shipCardHtml(s) {
   return `
-    <div class="row"><span class="name">${esc(s.name)}${s.role ? ` <span class="role">${esc(s.role)}</span>` : ''}</span><span class="score" title="Balance score">${s.score}</span></div>
-    <div class="stats">Crew ${s.crew} &middot; Energy ${s.energy.max} (+${s.energy.regenPerSecond}/s) &middot; Turn ${s.turnRate}&deg;/s &middot; Thrust ${s.thrust}</div>
+    <div class="row"><span class="name">${esc(s.name)}${s.role ? ` <span class="role">${esc(s.role)}</span>` : ''}</span><span class="score" title="Balance score">${esc(s.score)}</span></div>
+    <div class="stats">Crew ${esc(s.crew)} &middot; Energy ${esc(s.energy.max)} (+${esc(s.energy.regenPerSecond)}/s) &middot; Turn ${esc(s.turnRate)}&deg;/s &middot; Thrust ${esc(s.thrust)}</div>
     <div class="abilities">${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div>`;
 }
 
@@ -1110,7 +1116,7 @@ function randomCardHtml() {
 
 /** The full stat sheet of a ship, for the team-battle hover card. */
 function shipSheetHtml(s) {
-  const fmt = (v, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : esc(v)}${unit}`);
+  const fmt = (v, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : esc(v)}${esc(unit)}`);
   const row = (label, v, unit) => `<div><span>${label}</span><b>${fmt(v, unit)}</b></div>`;
   const ability = (slot, ab) => {
     if (!ab) return '';
@@ -1120,11 +1126,11 @@ function shipSheetHtml(s) {
       if (v === undefined || v === false || v === 0 || (k.endsWith('Multiplier') && v === 1)) continue;
       rows.push(row(label, v, unit));
     }
-    if (ab.burst) rows.push(row('Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`));
+    if (ab.burst) rows.push(row('Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`)); // fmt escapes it
     return `<h4>${slot}: ${esc(ab.name ?? ab.type)} <small>${esc(ab.type)}</small></h4><div class="grid">${rows.join('')}</div>`;
   };
   return `
-    <h3>${esc(s.name)} <span class="score">${s.score}</span></h3>
+    <h3>${esc(s.name)} <span class="score">${esc(s.score)}</span></h3>
     <p class="role">${esc([s.role, s.inspiration].filter(Boolean).join(' · '))}</p>
     ${s.description ? `<p class="desc">${esc(s.description)}</p>` : ''}
     <div class="grid">

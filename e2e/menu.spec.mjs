@@ -3,11 +3,11 @@ import { test, expect, openGame } from './fixtures.mjs';
 
 test.use({ viewport: { width: 640, height: 400 } });
 
-test('boots to the menu with every ship listed', async ({ page }) => {
+test('boots to the menu with every ship listed, plus Random', async ({ page }) => {
   await openGame(page);
   await expect(page.locator('#menu')).toBeVisible();
   const count = await page.evaluate(() => window.kirbyMelee.config.ships.length);
-  await expect(page.locator('#players .player').first().locator('.ships li')).toHaveCount(count);
+  await expect(page.locator('#players .player').first().locator('.ships li')).toHaveCount(count + 1);
   await expect(page.locator('#menu .hint.main')).not.toContainText('config/');
 });
 
@@ -28,4 +28,12 @@ test('the team battle tab shows teams', async ({ page }) => {
   expect(await page.evaluate(() => document.body.classList.contains('mode-team'))).toBe(true);
   const team = await page.evaluate(() => window.kirbyMelee.picks[0].team);
   expect(team.length).toBeGreaterThan(0);
+});
+
+test('scrollbars are dark', async ({ page }) => {
+  await openGame(page);
+  for (const sel of ['#players .ships', '#players .team-list']) {
+    const color = await page.locator(sel).first().evaluate((el) => getComputedStyle(el).scrollbarColor);
+    expect(color).toMatch(/rgb\(46, 58, 87\)/);
+  }
 });
