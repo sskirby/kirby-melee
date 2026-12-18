@@ -68,7 +68,7 @@ function App({ g }: GameProps) {
       <Hud g={g} hidden={!hud} />
       {g.sound.status !== 'off' && <SoundToggle g={g} />}
       {ov === 'menu' && <Menu g={g} />}
-      {(ov === 'pause' || (g.online && g.onlinePause)) && <Pause g={g} />}
+      {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
@@ -224,8 +224,8 @@ function Pause({ g }: GameProps) {
   const up = keys(players.map((k) => k.thrust)), down = keys(players.map((k) => k.down));
   return (
     <div id="pause" className="overlay small">
-      <h1>{offlineOnline(g, 'Paused', 'Still playing')}</h1>
-      {g.online && <p className="sub">An online match doesn't stop. Your ship keeps flying.</p>}
+      <h1>Paused</h1>
+      {g.online?.lock && <p className="sub">{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</p>}
       <button id="btn-resume" className={g.pauseChoice === 0 ? 'big sel' : 'big'} onClick={() => g.togglePause()}>Resume <small>(Esc)</small></button>
       <button id="btn-quit" className={g.pauseChoice === 1 ? 'sel' : undefined} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</button>
       <p className="hint">{up} and {down} choose, Enter confirms.</p>

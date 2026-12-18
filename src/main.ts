@@ -125,7 +125,6 @@ export class Game {
   onlineUi: OnlineUi;
   online: Online | null = null;
   pendingLink: NetLink | null = null;
-  onlinePause = false;
   /** The highlighted pause-menu button: 0 Resume, 1 Quit to menu (or Leave online game). */
   pauseChoice = 0;
   ui: Ui;
@@ -283,7 +282,6 @@ export class Game {
 
   setOverlay(name: Overlay): void {
     this.overlay = name;
-    this.onlinePause = false;
     $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.ts, not ui.tsx
     this.render();
   }
@@ -428,14 +426,17 @@ export class Game {
   togglePause() {
     this.pauseChoice = 0;
     if (this.online) {
-      // An online match can't stop for one player: Esc only shows the leave button.
-      this.onlinePause = !this.onlinePause && this.state === 'playing';
-      this.render();
+      // Both players stop on the same tick: the request goes out with this player's input (see Lockstep).
+      const lock = this.online.lock;
+      if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
       return;
     }
     if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); this.sound.reset(); }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
   }
+
+  /** An online match paused by either player. */
+  get onlinePaused(): boolean { return !!this.online?.lock?.paused && this.state === 'playing'; }
 
   /** End the match early and go back to the picker (online: leave the game). */
   quitMatch() {
@@ -513,7 +514,7 @@ export class Game {
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between') this.quitMatch();
     }
-    if (this.state === 'paused' || this.onlinePause) this.pauseKeys();
+    if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
@@ -853,6 +854,7 @@ export class Game {
       hashEvery: Math.round(this.config.net.hashCheckSeconds / world.dt),
       send: (m) => o.link.send(m),
     });
+    o.lock.onPause = () => { this.pauseChoice = 0; this.sound.reset(); this.render(); };
     o.stalled = 0;
     this.state = 'playing';
     this.setOverlay(null);

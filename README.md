@@ -64,9 +64,11 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
 the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
-ready. The match starts when every human player is ready (Enter also starts it).
+ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+The match starts when every human player is ready (Enter also starts it).
 Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
-Esc pauses, Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
+Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
+and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
 ## Modding
@@ -270,8 +272,8 @@ Two people on different computers can fight each other. Click **Play online**, t
 **Host a game** and send your friend the five-letter room code or the invite link
 (`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
 The host is Player 1. Each of you picks your own ship (either set of keys works) and
-presses ready; the match starts when you both are. Esc shows a **Leave** button but
-can't pause, since the other player keeps going.
+presses ready; the match starts when you both are. Either of you can press Esc to pause
+the match for both players, and either of you can resume it (or leave the game).
 
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
