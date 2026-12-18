@@ -478,3 +478,19 @@ test('the world uses the rolled planet: size, gravity and asteroid count', () =>
   assert.equal(fixed.planet.r, game.planet.radius);
   assert.equal(fixed.asteroids.length, game.asteroids.count);
 });
+
+test('beams hit enemy drones and stop on them', () => {
+  const w = new World({ ...quiet, match: { ...quiet.match, startOrbiting: false } }, [byId('concord_explorer'), byId('bastion_carrier')], { seed: 3 });
+  const [g, c] = w.ships;
+  g.x = -1200; g.y = 800; g.vx = g.vy = 0; g.angle = 0;
+  c.x = 1200; c.y = -800; c.vx = c.vy = 0; c.energy = 99;
+  const beam = ability(g.cfg, 'primary', 'beam');
+  w.useAbility(c, 'secondary');
+  const [d, ...rest] = w.drones as [Drone, ...Drone[]];
+  for (const r of rest) r.alive = false;
+  d.x = g.x + g.r + 60; d.y = g.y; d.vx = d.vy = 0;
+  d.crew = beam.damage;
+  const reach = w.fireBeam(g, beam, g.angle);
+  assert.equal(d.alive, false);
+  assert.ok(reach < 60, `beam should stop at the drone, reached ${reach}`);
+});

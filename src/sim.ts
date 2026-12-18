@@ -56,8 +56,11 @@ type BeamSpec = Pick<BeamAbility, 'range' | 'damage' | 'color'> & Partial<Omit<B
 /** Where a jump goes (a jump drive, or an improbable jump). */
 type JumpSpec = Pick<TeleportAbility, 'destination' | 'color'> & Partial<Omit<TeleportAbility, 'type'>>;
 
-/** Anything a beam can stop on or hurt. */
-type BeamTarget = Planet | Target | Asteroid | Projectile;
+/**
+ * Anything a beam can stop on or hurt: enemy ships and drones (both hurt by
+ * `damage`), asteroids, shots it can shoot down, and the planet, which only blocks it.
+ */
+type BeamTarget = Planet | Ship | Drone | Asteroid | Projectile;
 
 const isCloaked = (t: { kind: string } & Partial<Pick<Ship, 'cloak'>>) => t.kind === 'ship' && (t.cloak ?? 0) > 0;
 
