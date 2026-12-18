@@ -40,6 +40,18 @@ const ABILITY_DEFAULTS = {
   maneuver: { energyCost: 2, cooldown: 0, rotate: 180, velocity: 'keep', color: '#ffffff' },
 };
 
+const NET_DEFAULTS = {
+  peerjs: {},                 // options for new Peer(): leave empty for the free PeerJS cloud broker
+  roomPrefix: 'kirby-melee-', // broker ids are prefix + room code
+  roomCodeLength: 5,
+  roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
+  inputDelayMs: 100,          // your keys take effect this much later, on both screens at once
+  hashCheckSeconds: 1,        // how often the two sides compare worlds
+  waitingNoticeSeconds: 0.5,  // show "Waiting for opponent" after stalling this long
+  connectTimeoutSeconds: 20,
+  pingSeconds: 1,
+};
+
 export const ABILITY_TYPES = Object.keys(ABILITY_DEFAULTS);
 
 export function normalizeShip(raw) {
@@ -62,15 +74,17 @@ export function normalizeShip(raw) {
  * @param {(path: string) => Promise<any>} readJson  reads a path relative to the project root
  */
 export async function loadConfig(readJson) {
-  const [game, controls, index, sound] = await Promise.all([
+  const [game, controls, index, sound, net] = await Promise.all([
     readJson('config/game.json'),
     readJson('config/controls.json'),
     readJson('config/ships/index.json'),
     // Optional: a mod without sound.json simply plays silently.
     readJson('config/sound.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : { enabled: false })),
+    // Optional: without net.json, online play uses NET_DEFAULTS.
+    readJson('config/net.json').catch((e) => (/not valid JSON/.test(e.message) ? Promise.reject(e) : {})),
   ]);
   const ships = await Promise.all(index.ships.map(async (id) => normalizeShip(await readJson(`config/ships/${id}.json`))));
-  return { game, controls, ships, sound };
+  return { game, controls, ships, sound, net: deepMerge(NET_DEFAULTS, net) };
 }
 
 export const browserReadJson = async (path) => {

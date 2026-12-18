@@ -1,0 +1,122 @@
+// Save, restore and fingerprint a World, for online play.
+//
+// Both players run the same simulation from the same seed and the same inputs
+// (lockstep). These helpers let the two sides check that they still agree
+// (hashWorld) and, if they ever drift apart, copy the host's world over the
+// guest's (saveWorld / loadWorld). Pure JavaScript, so tests run it in Node.
+//
+// The encoder is generic: entity references (a projectile's owner, a tractor
+// target) become { $e: id }, the planet becomes { $planet: 1 }, config objects
+// (ship stats, ability settings) become { $cfg: path } so both sides keep
+// sharing their own copies, and Sets become { $set: [...] }. New fields added
+// to the simulation are picked up without touching this file.
+
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
+const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'];
+const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
+
+/** Map every object inside the configs the world was built from to a path, so they can be sent by name. */
+function configPaths(world) {
+  const paths = new Map();
+  const walk = (obj, path) => {
+    if (!obj || typeof obj !== 'object' || paths.has(obj)) return;
+    paths.set(obj, path);
+    for (const [k, v] of Object.entries(obj)) walk(v, `${path}.${k}`);
+  };
+  walk(world.game, 'game');
+  world.ships.forEach((s, i) => walk(s.cfg, `ship${i}`));
+  return paths;
+}
+
+function resolvePath(roots, path) {
+  const [root, ...rest] = path.split('.');
+  let obj = roots[root];
+  for (const k of rest) obj = obj[k];
+  return obj;
+}
+
+/** A JSON-safe copy of everything that changes during a match. */
+export function saveWorld(world) {
+  const cfg = configPaths(world);
+  const listed = new Set(ENTITY_LISTS.flatMap((k) => world[k]));
+  const orphans = new Map(); // referenced entities no longer in any list (e.g. a dead tractor target)
+
+  const enc = (v, top = false) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : { $n: String(v) };
+    if (v === null || typeof v !== 'object') return v;
+    if (cfg.has(v)) return { $cfg: cfg.get(v) };
+    if (v === world.planet) return { $planet: 1 };
+    if (!top && ENTITY_KINDS.has(v.kind) && typeof v.id === 'number') {
+      if (!listed.has(v) && !orphans.has(v.id)) { orphans.set(v.id, null); orphans.set(v.id, encEntity(v)); }
+      return { $e: v.id };
+    }
+    if (v instanceof Set) return { $set: [...v].map((x) => enc(x)) };
+    if (Array.isArray(v)) return v.map((x) => enc(x));
+    const out = {};
+    for (const [k, x] of Object.entries(v)) if (x !== undefined && typeof x !== 'function') out[k] = enc(x);
+    return out;
+  };
+  const encEntity = (e) => enc(e, true);
+
+  const state = {};
+  for (const k of STATE_KEYS) state[k] = ENTITY_LISTS.includes(k) ? world[k].map(encEntity) : enc(world[k]);
+  state.rng = world.rng.state;
+  state.orphans = [...orphans.values()];
+  return state;
+}
+
+/** Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id). */
+export function loadWorld(world, state) {
+  const roots = { game: world.game };
+  world.ships.forEach((s, i) => { roots[`ship${i}`] = s.cfg; });
+  const byId = new Map();
+  const shells = [];
+  for (const raw of [...ENTITY_LISTS.flatMap((k) => state[k]), ...state.orphans]) {
+    // Reuse the existing object when there is one, so outside references (AI, renderer) stay valid.
+    const existing = ENTITY_LISTS.flatMap((k) => world[k]).find((e) => e.id === raw.id);
+    const obj = existing ?? {};
+    for (const k of Object.keys(obj)) delete obj[k];
+    byId.set(raw.id, obj);
+    shells.push([obj, raw]);
+  }
+  const dec = (v) => {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(dec);
+    if ('$n' in v) return Number(v.$n);
+    if ('$cfg' in v) return resolvePath(roots, v.$cfg);
+    if ('$planet' in v) return world.planet;
+    if ('$e' in v) return byId.get(v.$e);
+    if ('$set' in v) return new Set(v.$set.map(dec));
+    const out = {};
+    for (const [k, x] of Object.entries(v)) out[k] = dec(x);
+    return out;
+  };
+  for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) obj[k] = dec(x);
+  for (const k of STATE_KEYS) world[k] = ENTITY_LISTS.includes(k) ? state[k].map((raw) => byId.get(raw.id)) : dec(state[k]);
+  world.rng.state = state.rng;
+}
+
+/** A 32-bit fingerprint of the world, sensitive to the last bit of every position and speed. */
+export function hashWorld(world) {
+  const f64 = new Float64Array(1);
+  const u32 = new Uint32Array(f64.buffer);
+  let h = 0x811c9dc5;
+  const mix = (n) => {
+    f64[0] = n;
+    h = Math.imul(h ^ u32[0], 0x01000193);
+    h = Math.imul(h ^ u32[1], 0x01000193);
+  };
+  mix(world.nextId);
+  mix(world.rng.state);
+  for (const k of ENTITY_LISTS) {
+    mix(world[k].length);
+    for (const e of world[k]) {
+      mix(e.id); mix(e.x); mix(e.y); mix(e.vx); mix(e.vy);
+      if (e.angle !== undefined) mix(e.angle);
+      if (e.crew !== undefined) mix(e.crew);
+      if (e.energy !== undefined) mix(e.energy);
+      if (e.hp !== undefined) mix(e.hp);
+    }
+  }
+  return h >>> 0;
+}
