@@ -68,6 +68,9 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   stored as a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386) of just the
   fields you changed, so updates to the game's own config still come through for
   everything you didn't touch. Arrays are replaced whole.
+- Tweaked files are highlighted in the file list with a count of changed values.
+  Inside a file, the gutter marks lines that differ from the default (yellow),
+  edits not saved yet (blue) and removed lines (red); hover a marker to see the default.
 - **Copy ship** (on a ship's page) adds a new ship based on that one.
 - **Restore default** undoes your changes to one file; **Reset all tweaks** undoes all of them.
 - **Export tweaks** downloads them as one JSON file; **Import tweaks** replaces yours with such a file.

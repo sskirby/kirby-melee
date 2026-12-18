@@ -151,15 +151,36 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 #tweaks .files button { text-align: left; padding: 4px 10px; font-size: 13px; border-color: transparent; background: transparent; }
 #tweaks .files button:hover { border-color: #3a4560; }
 #tweaks .files button.sel { background: #1f3b66; border-color: #4f7fc4; }
-#tweaks .files button.tweaked::after { content: " ●"; color: #ffd27a; }
 #tweaks .files button.draft::after { content: " ✎"; color: #7fd1ff; }
 #tweaks .files button.unlisted { opacity: 0.55; font-style: italic; }
 #tweaks .file { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 #tweaks .bar, #tweaks footer, #tweaks .newship { display: flex; gap: 8px; align-items: center; }
 #tweaks .grow { flex: 1; }
 #tweaks .path { font-family: ui-monospace, Menlo, monospace; font-size: 12px; opacity: 0.7; }
-#tweaks textarea { flex: 1; min-height: 0; resize: none; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; background: #050912; color: #dfe6f3; border: 1px solid #263050; border-radius: 6px; padding: 10px 12px; tab-size: 2; white-space: pre; }
-#tweaks textarea:focus { outline: none; border-color: #4f7fc4; }
+#tweaks .code { flex: 1; min-height: 0; display: flex; background: #050912; border: 1px solid #263050; border-radius: 6px; overflow: hidden; --lh: 19px; font: 13px/var(--lh) ui-monospace, Menlo, Consolas, monospace; }
+#tweaks .code:focus-within { border-color: #4f7fc4; }
+#tweaks .gutter { position: relative; width: 52px; flex: none; overflow: hidden; background: #070c18; border-right: 1px solid #1a2238; }
+#tweaks .gutter .lines, #tweaks .hl { position: absolute; top: 0; left: 0; right: 0; padding: 10px 0; will-change: transform; }
+#tweaks .gutter .lines div { height: var(--lh); padding: 0 8px 0 0; text-align: right; color: #4a5778; font-size: 11px; border-left: 4px solid transparent; }
+#tweaks .gutter .lines div.tweak { border-left-color: #ffd27a; color: #ffd27a; cursor: help; }
+#tweaks .gutter .lines div.unsaved { border-left-color: #7fd1ff; color: #7fd1ff; }
+#tweaks .gutter .lines div.gone { box-shadow: inset 0 2px 0 #ff7a7a; cursor: help; }
+#tweaks .area { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+#tweaks .hl { pointer-events: none; }
+#tweaks .hl div { height: var(--lh); }
+#tweaks .hl div.tweak { background: rgba(255, 210, 122, 0.13); box-shadow: inset 2px 0 0 rgba(255, 210, 122, 0.6); }
+#tweaks .hl div.unsaved { background: rgba(127, 209, 255, 0.14); box-shadow: inset 2px 0 0 rgba(127, 209, 255, 0.7); }
+#tweaks .hl div.gone { box-shadow: inset 0 2px 0 rgba(255, 122, 122, 0.7); }
+#tweaks textarea { position: absolute; inset: 0; width: 100%; height: 100%; resize: none; font: inherit; line-height: var(--lh); background: transparent; color: #dfe6f3; border: 0; padding: 10px 12px; tab-size: 2; white-space: pre; overflow: auto; }
+#tweaks textarea:focus { outline: none; }
+#tweaks .legend { margin: 0; font-size: 12px; opacity: 0.75; display: flex; gap: 6px; align-items: center; }
+#tweaks .legend .key { display: inline-block; width: 4px; height: 14px; margin-left: 8px; }
+#tweaks .legend .key:first-child { margin-left: 0; }
+#tweaks .legend .key.tweak { background: #ffd27a; }
+#tweaks .legend .key.unsaved { background: #7fd1ff; }
+#tweaks .legend .key.gone { background: #ff7a7a; height: 2px; width: 12px; }
+#tweaks .files button.tweaked { color: #ffd27a; }
+#tweaks .files button .count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px; background: #4a3a14; color: #ffd27a; font-size: 11px; text-align: center; }
 #tweaks .newship { font-size: 12px; opacity: 0.85; }
 #tweaks .newship[hidden], #tweaks .mine[hidden] { display: none; }
 #tweaks input { font: inherit; background: #0b1120; color: #dfe6f3; border: 1px solid #3a4560; border-radius: 6px; padding: 4px 8px; }
