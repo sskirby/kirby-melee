@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildShipModel } from './models.js';
+import { Explosions } from './explosions.js';
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.js';
 import { planetTextures, atmosphereMaterial, nebulaTexture, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.js';
 import { makeRng, normAngle, wrapDelta } from './util.js';
@@ -83,6 +84,7 @@ export class Renderer {
     this.buildBackground();
     this.buildPlanet();
     this.buildParticles();
+    this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
 
     this.meshes = new Map();   // entity id -> { obj, kind, ... }
     this.effects = [];         // short-lived meshes (beams, flashes)
@@ -311,13 +313,6 @@ export class Renderer {
     }
   }
 
-  shockwave(x, y, radius, color, duration) {
-    const m = new THREE.Mesh(this.geo.ring, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    m.position.set(x, y, 3);
-    this.root.add(m);
-    this.effects.push({ obj: m, t: 0, duration, update: (k) => { const e = 1 - Math.pow(1 - k, 3); m.scale.setScalar(radius * (0.1 + 0.9 * e)); m.material.opacity = 1.4 * (1 - k); } });
-  }
-
   flash(x, y, radius, color, duration) {
     const m = new THREE.Mesh(this.geo.flash, new THREE.MeshBasicMaterial({ color: hot(color, 2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.position.set(x, y, 8);
@@ -331,14 +326,20 @@ export class Renderer {
       switch (e.type) {
         case 'explosion': {
           const big = !e.debris;
-          this.spawnParticles(e.x, e.y, big ? 260 : 50, big ? '#ffb060' : '#bba98f', big ? 260 : 90, big ? 1.6 : 0.9);
           if (big) {
-            this.spawnParticles(e.x, e.y, 120, '#ffffff', 140, 0.8);
-            this.spawnParticles(e.x, e.y, 80, e.color, 200, 1.2);
-            this.flash(e.x, e.y, e.size * 1.5, '#ffd090', 0.6);
-            this.shockwave(e.x, e.y, e.size * 3.5, '#ffc890', 0.9);
+            // The ship breaks apart inside a fireball (see explosions.js).
+            const s = world?.ships.find((x) => x.id === e.id);
+            this.explosions.ship(e.x, e.y, e.size, e.color, this.meshes.get(e.id)?.model?.body, s?.vx ?? 0, s?.vy ?? 0);
+            this.spawnParticles(e.x, e.y, 160, '#ffb060', 260, 1.4);
+            this.spawnParticles(e.x, e.y, 60, e.color, 200, 1.0);
+            this.flash(e.x, e.y, e.size * 0.25, '#fff0d0', 0.18);
             this.shake = Math.max(this.shake, 14);
+          } else if (e.what === 'mine') {
+            this.explosions.small(e.x, e.y, e.size);
+            this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
+            this.shake = Math.max(this.shake, 4);
           } else {
+            this.spawnParticles(e.x, e.y, 50, '#bba98f', 90, 0.9);
             this.flash(e.x, e.y, e.size, '#c8b8a0', 0.3);
             this.shake = Math.max(this.shake, 3);
           }
@@ -575,6 +576,7 @@ export class Renderer {
   }
 
   updateEffects(dt) {
+    this.explosions.update(dt);
     this.effects = this.effects.filter((fx) => {
       fx.t += dt;
       const k = Math.min(1, fx.t / fx.duration);
@@ -590,6 +592,7 @@ export class Renderer {
     this.meshes.clear();
     for (const fx of this.effects) this.root.remove(fx.obj);
     this.effects = [];
+    this.explosions.clear();
     for (const d of this.pData) d.life = 0;
   }
 

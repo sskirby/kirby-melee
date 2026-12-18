@@ -1,0 +1,387 @@
+// Ship explosions: the dying ship's own parts fly apart, spinning and burning,
+// inside a layered fireball of textured flame and smoke puffs, with secondary
+// blasts, streaking sparks and a soft shockwave.
+//
+// Debris is taken from whatever meshes the ship model is made of, so any hull
+// style (including new ones) breaks apart without extra code. Tunables live in
+// game.json under render.explosion; the defaults are below.
+
+import * as THREE from 'three';
+import { makeNoise } from './textures.js';
+import { makeRng } from './util.js';
+
+export const EXPLOSION_DEFAULTS = {
+  maxPieces: 22,           // biggest parts of the ship that fly off
+  extraShards: 10,         // extra jagged hull fragments
+  debrisSpeed: [50, 220],  // outward speed range, added to the ship's own velocity
+  debrisSpin: [1.5, 7],    // tumble rate range, radians/second
+  debrisLife: [2.5, 4.5],  // seconds before a piece burns out
+  fireballPuffs: 14,
+  secondaryBlasts: 4,
+  sparks: 120,
+  smoke: true,
+};
+
+const MAX_SPARKS = 1500;
+const MAX_SMOKE = 1200;
+
+/** Soft, noisy puffs of flame or smoke: grey on transparent, tinted per sprite. */
+function puffTextures(count = 3, N = 256) {
+  return Array.from({ length: count }, (_, v) => {
+    const noise = makeNoise(500 + v);
+    const c = document.createElement('canvas');
+    c.width = c.height = N;
+    const g = c.getContext('2d');
+    const img = g.createImageData(N, N);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1;
+        const r = Math.hypot(dx, dy);
+        const n = noise.fbm(dx * 2.2 + v * 9, dy * 2.2, v * 3.1, 5);
+        // Billowy edge: the noise pushes the outline in and out.
+        const edge = 1 - Math.min(1, Math.max(0, (r - 0.55 - n * 0.35) / 0.3));
+        const a = edge * Math.max(0, 1 - r) ** 0.5 * (0.75 + n * 0.5);
+        const lum = 0.75 + n * 0.5;
+        const i = (y * N + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, lum * 255));
+        img.data[i + 3] = Math.max(0, Math.min(255, a * 255));
+      }
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
+}
+
+/** A soft ring for the shockwave. */
+function ringTexture(N = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  const grad = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  grad.addColorStop(0, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.72, 'rgba(255,255,255,0)');
+  grad.addColorStop(0.9, 'rgba(255,255,255,0.9)');
+  grad.addColorStop(0.95, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, N, N);
+  return new THREE.CanvasTexture(c);
+}
+
+// Flame color over a puff's life: white-hot, yellow, orange, deep red, ember.
+const FLAME = [[0, 3.0, 2.7, 2.2], [0.12, 2.6, 1.6, 0.6], [0.35, 1.6, 0.6, 0.15], [0.65, 0.7, 0.18, 0.05], [1, 0.12, 0.04, 0.02]];
+function flameColor(k, out) {
+  for (let i = 1; i < FLAME.length; i++) {
+    if (k <= FLAME[i][0]) {
+      const [t0, r0, g0, b0] = FLAME[i - 1], [t1, r1, g1, b1] = FLAME[i];
+      const f = (k - t0) / (t1 - t0);
+      return out.setRGB(r0 + (r1 - r0) * f, g0 + (g1 - g0) * f, b0 + (b1 - b0) * f);
+    }
+  }
+  return out.setRGB(...FLAME[FLAME.length - 1].slice(1));
+}
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const range = (rng, [a, b]) => a + rng() * (b - a);
+const easeOut = (k) => 1 - (1 - k) ** 3;
+
+export class Explosions {
+  constructor(root, game, spawnParticles) {
+    this.root = root;
+    this.cfg = { ...EXPLOSION_DEFAULTS, ...(game.render?.explosion ?? {}) };
+    this.spawnParticles = spawnParticles;
+    this.rng = makeRng(4242);
+    this.puffs = puffTextures();
+    this.ringTex = ringTexture();
+    this.sprites = [];   // flame and smoke puffs
+    this.debris = [];    // flying ship parts
+    this.pending = [];   // delayed secondary blasts
+    this.waves = [];     // shockwaves
+    this.tmp = new THREE.Color();
+    this.buildSparks();
+    this.buildSmoke();
+  }
+
+  // Sparks: short additive streaks, one line segment each.
+  buildSparks() {
+    const g = new THREE.BufferGeometry();
+    this.sPos = new Float32Array(MAX_SPARKS * 6);
+    this.sCol = new Float32Array(MAX_SPARKS * 6);
+    g.setAttribute('position', new THREE.BufferAttribute(this.sPos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.sCol, 3));
+    this.sparkLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparkLines.frustumCulled = false;
+    this.root.add(this.sparkLines);
+    this.sData = Array.from({ length: MAX_SPARKS }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0 }));
+    this.sNext = 0;
+  }
+
+  // Smoke trail particles: dark, soft, normally blended so they dim what's behind.
+  buildSmoke() {
+    const g = new THREE.BufferGeometry();
+    this.mPos = new Float32Array(MAX_SMOKE * 3);
+    this.mCol = new Float32Array(MAX_SMOKE * 4);
+    g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4));
+    this.smokePoints = new THREE.Points(g, new THREE.PointsMaterial({ size: 16, map: this.puffs[0], vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
+    this.smokePoints.frustumCulled = false;
+    this.root.add(this.smokePoints);
+    this.mData = Array.from({ length: MAX_SMOKE }, () => ({ life: 0, max: 1, vx: 0, vy: 0 }));
+    this.mNext = 0;
+  }
+
+  /** Blow up a ship: `body` is its model group, (vx, vy) its velocity. */
+  ship(x, y, size, color, body, vx = 0, vy = 0) {
+    const c = this.cfg, rng = this.rng;
+    if (body) this.breakApart(body, x, y, size, vx, vy);
+    this.fireball(x, y, size * 0.32, c.fireballPuffs, vx * 0.3, vy * 0.3, 0);
+    this.fireball(x, y, size * 0.2, 4, vx * 0.3, vy * 0.3, 0, color);
+    for (let i = 0; i < c.secondaryBlasts; i++) {
+      const a = rng() * Math.PI * 2, d = size * (0.15 + rng() * 0.35);
+      this.pending.push({ t: 0.15 + rng() * 0.9, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, size: size * (0.1 + rng() * 0.1), vx, vy });
+    }
+    this.sparkBurst(x, y, c.sparks, size * 3, vx, vy);
+    this.wave(x, y, size * 2.4, '#ffc890', 0.8);
+    this.wave(x, y, size * 1.4, color, 0.55);
+  }
+
+  /** A smaller blast (mines and the like). */
+  small(x, y, size) {
+    this.fireball(x, y, size * 0.35, 6, 0, 0, 0);
+    this.sparkBurst(x, y, 30, size * 4, 0, 0);
+    this.wave(x, y, size * 1.6, '#ffc890', 0.45);
+  }
+
+  /** A cluster of flame puffs (and later smoke) around (x, y). */
+  fireball(x, y, radius, count, vx, vy, delay, tint = null) {
+    const rng = this.rng;
+    for (let i = 0; i < count; i++) {
+      const a = rng() * Math.PI * 2, d = radius * rng() * 0.6;
+      const out = radius * (0.6 + rng() * 1.4);
+      this.puff({
+        x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, z: 8 + rng() * 4,
+        vx: vx + Math.cos(a) * out, vy: vy + Math.sin(a) * out,
+        s0: radius * (0.5 + rng() * 0.4), s1: radius * (1.6 + rng() * 1.2),
+        life: 0.7 + rng() * 0.7, delay: delay + rng() * 0.12, flame: true, tint,
+      });
+      if (this.cfg.smoke && rng() < 0.6) {
+        this.puff({
+          x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, z: 4,
+          vx: vx * 0.8 + Math.cos(a) * out * 0.5, vy: vy * 0.8 + Math.sin(a) * out * 0.5,
+          s0: radius * 0.8, s1: radius * (2.4 + rng()), life: 1.6 + rng() * 1.2, delay: delay + 0.25 + rng() * 0.2, flame: false,
+        });
+      }
+    }
+  }
+
+  puff(p) {
+    const mat = new THREE.SpriteMaterial({
+      map: this.puffs[Math.floor(this.rng() * this.puffs.length)],
+      transparent: true, depthWrite: false, opacity: 0,
+      blending: p.flame ? THREE.AdditiveBlending : THREE.NormalBlending,
+      rotation: this.rng() * Math.PI * 2,
+    });
+    const s = new THREE.Sprite(mat);
+    s.position.set(p.x, p.y, p.z);
+    s.visible = false;
+    this.root.add(s);
+    this.sprites.push({ ...p, obj: s, t: -p.delay, spin: (this.rng() - 0.5) * 1.5 });
+  }
+
+  sparkBurst(x, y, count, speed, vx, vy) {
+    for (let i = 0; i < count; i++) {
+      const d = this.sData[this.sNext++ % MAX_SPARKS];
+      const a = this.rng() * Math.PI * 2, s = speed * (0.25 + this.rng() * 0.75);
+      d.x = x; d.y = y;
+      d.vx = vx + Math.cos(a) * s; d.vy = vy + Math.sin(a) * s;
+      d.max = d.life = 0.35 + this.rng() * 0.6;
+    }
+  }
+
+  wave(x, y, radius, color, duration) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.ringTex, color: new THREE.Color(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.position.set(x, y, 3);
+    this.root.add(m);
+    this.waves.push({ obj: m, t: 0, duration, radius });
+  }
+
+  /** Turn the ship's meshes into loose, tumbling, burning debris. */
+  breakApart(body, x, y, size, vx, vy) {
+    const c = this.cfg, rng = this.rng;
+    this.root.updateMatrixWorld(true);
+    body.updateMatrixWorld(true);
+    const rootInv = this.root.matrixWorld.clone().invert();
+    const parts = [];
+    const box = new THREE.Box3(), sphere = new THREE.Sphere();
+    body.traverse((o) => {
+      if (!o.isMesh || !o.visible) return;
+      // Solid hull parts only: lights, flames and the shield just vanish in the blast.
+      if (!o.material?.isMeshStandardMaterial) return;
+      o.geometry.computeBoundingSphere();
+      sphere.copy(o.geometry.boundingSphere).applyMatrix4(o.matrixWorld);
+      parts.push({ o, r: sphere.radius });
+    });
+    parts.sort((a, b) => b.r - a.r);
+    let hullMat = null;
+    for (const { o } of parts.slice(0, c.maxPieces)) {
+      const m = new THREE.Matrix4().multiplyMatrices(rootInv, o.matrixWorld);
+      const piece = new THREE.Mesh(o.geometry, o.material.clone());
+      m.decompose(piece.position, piece.quaternion, piece.scale);
+      hullMat ??= o.material;
+      this.addDebris(piece, x, y, size, vx, vy);
+    }
+    // Extra jagged fragments so even simple hulls shatter convincingly.
+    if (hullMat) {
+      box.setFromObject(body);
+      for (let i = 0; i < c.extraShards; i++) {
+        const g = new THREE.TetrahedronGeometry(1, 0);
+        const piece = new THREE.Mesh(g, hullMat.clone());
+        const k = size * (0.03 + rng() * 0.05);
+        piece.scale.set(k * (0.6 + rng()), k * (0.4 + rng() * 0.5), k * (0.2 + rng() * 0.3));
+        piece.position.set(lerp(box.min.x, box.max.x, rng()), lerp(box.min.y, box.max.y, rng()), 0);
+        piece.quaternion.random();
+        this.addDebris(piece, x, y, size, vx, vy);
+      }
+    }
+  }
+
+  addDebris(piece, x, y, size, vx, vy) {
+    const c = this.cfg, rng = this.rng;
+    let dx = piece.position.x - x, dy = piece.position.y - y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-3) { const a = rng() * Math.PI * 2; dx = Math.cos(a); dy = Math.sin(a); } else { dx /= len; dy /= len; }
+    // Smaller parts fly faster.
+    const speed = range(rng, c.debrisSpeed) * (0.6 + rng() * 0.8);
+    const mat = piece.material;
+    mat.emissive = new THREE.Color('#ff6a1a');
+    mat.emissiveIntensity = 0;
+    mat.userData.baseColor = mat.color.clone();
+    this.root.add(piece);
+    this.debris.push({
+      obj: piece, vx: vx + dx * speed, vy: vy + dy * speed, vz: (rng() - 0.5) * 30,
+      axis: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
+      spin: range(rng, c.debrisSpin) * (rng() < 0.5 ? -1 : 1),
+      t: 0, life: range(rng, c.debrisLife), scale: piece.scale.clone(),
+      burn: 0.5 + rng() * 0.5, size,
+    });
+  }
+
+  update(dt) {
+    const rng = this.rng;
+    // Secondary blasts.
+    this.pending = this.pending.filter((b) => {
+      b.t -= dt;
+      b.x += b.vx * dt; b.y += b.vy * dt;
+      if (b.t > 0) return true;
+      this.fireball(b.x, b.y, b.size, 5, b.vx * 0.5, b.vy * 0.5, 0);
+      this.sparkBurst(b.x, b.y, 25, b.size * 8, b.vx, b.vy);
+      return false;
+    });
+    // Puffs: grow, drift, turn, run through the flame colors, fade.
+    this.sprites = this.sprites.filter((p) => {
+      p.t += dt;
+      if (p.t < 0) return true;
+      const k = p.t / p.life;
+      if (k >= 1) { this.root.remove(p.obj); p.obj.material.dispose(); return false; }
+      const s = p.obj;
+      s.visible = true;
+      const slow = Math.pow(0.35, dt);
+      p.vx *= slow; p.vy *= slow;
+      s.position.x += p.vx * dt; s.position.y += p.vy * dt;
+      s.scale.setScalar(lerp(p.s0, p.s1, easeOut(k)));
+      s.material.rotation += p.spin * dt;
+      if (p.flame) {
+        flameColor(k, s.material.color);
+        if (p.tint) s.material.color.lerp(this.tmp.set(p.tint).multiplyScalar(1.5), 0.35 * (1 - k));
+        s.material.opacity = Math.min(1, p.t / 0.05) * (1 - k * k);
+      } else {
+        s.material.color.setRGB(0.09, 0.08, 0.08);
+        s.material.opacity = 0.55 * Math.min(1, p.t / 0.3) * (1 - k);
+      }
+      return true;
+    });
+    // Debris: drift, tumble, glow like embers, trail fire and smoke, then burn out.
+    this.debris = this.debris.filter((d) => {
+      d.t += dt;
+      const k = d.t / d.life;
+      if (k >= 1) { this.root.remove(d.obj); d.obj.material.dispose(); return false; }
+      const o = d.obj;
+      o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
+      o.rotateOnWorldAxis(d.axis, d.spin * dt);
+      const mat = o.material;
+      const flicker = 0.75 + 0.25 * Math.sin(d.t * 23 + d.spin * 7) * Math.sin(d.t * 11);
+      // White-hot for a moment, then a flickering ember glow.
+      const heat = Math.max(0, 1 - d.t / 0.6);
+      mat.emissiveIntensity = (heat * 0.9 + d.burn * 0.22 * (1 - k)) * flicker;
+      mat.color.copy(mat.userData.baseColor).multiplyScalar(lerp(0.75, 0.25, k));
+      const shrink = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;
+      o.scale.copy(d.scale).multiplyScalar(shrink);
+      if (rng() < d.burn * (1 - k) * 0.9) {
+        this.spawnParticles(o.position.x, o.position.y, 1, '#ff8a30', 20, 0.45, d.vx * 0.3, d.vy * 0.3);
+        if (this.cfg.smoke) this.smokeAt(o.position.x, o.position.y, d.vx * 0.2, d.vy * 0.2, d.size);
+      }
+      return true;
+    });
+    // Shockwaves.
+    this.waves = this.waves.filter((w) => {
+      w.t += dt;
+      const k = w.t / w.duration;
+      if (k >= 1) { this.root.remove(w.obj); w.obj.geometry.dispose(); w.obj.material.dispose(); return false; }
+      w.obj.scale.setScalar(w.radius * (0.1 + 0.9 * easeOut(k)));
+      w.obj.material.opacity = 0.6 * (1 - k) ** 2;
+      return true;
+    });
+    this.updateSparks(dt);
+    this.updateSmoke(dt);
+  }
+
+  smokeAt(x, y, vx, vy) {
+    const i = this.mNext++ % MAX_SMOKE;
+    const d = this.mData[i];
+    d.vx = vx + (this.rng() - 0.5) * 20; d.vy = vy + (this.rng() - 0.5) * 20;
+    d.max = d.life = 0.9 + this.rng() * 0.8;
+    this.mPos.set([x, y, 4], i * 3);
+  }
+
+  updateSparks(dt) {
+    for (let i = 0; i < MAX_SPARKS; i++) {
+      const d = this.sData[i];
+      if (d.life <= 0) { this.sCol.fill(0, i * 6, i * 6 + 6); continue; }
+      d.life -= dt;
+      const k = Math.max(0, d.life / d.max);
+      const slow = Math.pow(0.5, dt);
+      d.vx *= slow; d.vy *= slow;
+      d.x += d.vx * dt; d.y += d.vy * dt;
+      this.sPos.set([d.x, d.y, 9, d.x - d.vx * 0.05, d.y - d.vy * 0.05, 9], i * 6);
+      // Head white-yellow, tail orange, both fading.
+      this.sCol.set([2.2 * k, 1.8 * k, 1.0 * k, 1.2 * k, 0.4 * k, 0.1 * k], i * 6);
+    }
+    this.sparkLines.geometry.attributes.position.needsUpdate = true;
+    this.sparkLines.geometry.attributes.color.needsUpdate = true;
+  }
+
+  updateSmoke(dt) {
+    for (let i = 0; i < MAX_SMOKE; i++) {
+      const d = this.mData[i];
+      if (d.life <= 0) { this.mCol[i * 4 + 3] = 0; continue; }
+      d.life -= dt;
+      const k = Math.max(0, d.life / d.max);
+      this.mPos[i * 3] += d.vx * dt;
+      this.mPos[i * 3 + 1] += d.vy * dt;
+      this.mCol.set([0.12, 0.11, 0.1, 0.5 * k], i * 4);
+    }
+    this.smokePoints.geometry.attributes.position.needsUpdate = true;
+    this.smokePoints.geometry.attributes.color.needsUpdate = true;
+  }
+
+  clear() {
+    for (const p of this.sprites) { this.root.remove(p.obj); p.obj.material.dispose(); }
+    for (const d of this.debris) { this.root.remove(d.obj); d.obj.material.dispose(); }
+    for (const w of this.waves) { this.root.remove(w.obj); w.obj.geometry.dispose(); w.obj.material.dispose(); }
+    this.sprites = []; this.debris = []; this.waves = []; this.pending = [];
+    for (const d of this.sData) d.life = 0;
+    for (const d of this.mData) d.life = 0;
+  }
+}
