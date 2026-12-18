@@ -24,7 +24,7 @@ test('a computer-vs-computer duel runs', async ({ page }) => {
 
 test('the team battle tab shows teams', async ({ page }) => {
   await openGame(page);
-  await page.getByRole('button', { name: 'Team battle' }).click();
+  await page.evaluate(() => window.kirbyMelee.setMode('team')); // the tab itself is off-screen at this size; overlays.spec clicks it
   const team = await page.evaluate(() => window.kirbyMelee.picks[0].team);
   expect(team.length).toBeGreaterThan(0);
   await expect(page.locator('#players .player').first().locator('.team-list li')).toHaveCount(team.length);
