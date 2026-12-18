@@ -111,6 +111,8 @@ export class Renderer {
   onResize: () => void;
   theme!: Theme;
   themeKey?: string;
+  /** The theme buildTheme() last checked. */
+  builtTheme?: Theme;
   bgGroup?: THREE.Group;
   starMaterial?: THREE.ShaderMaterial;
   planetHolder?: THREE.Group;
@@ -167,9 +169,9 @@ export class Renderer {
     if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
-    // No setTheme here: the sky and planet textures take a moment to make, and
-    // the first match (or the menu's demo) rolls its own theme anyway.
-    // render() falls back to the config's fixed theme if nothing set one.
+    // No theme yet: the first match (or the menu's demo) rolls its own, and the
+    // first drawn frame builds it (buildTheme), falling back to the config's
+    // fixed theme if nothing set one.
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
 
@@ -239,12 +241,22 @@ export class Renderer {
 
   /**
    * Dress the arena for a match: sky, planet and asteroid color come from the
-   * match's theme (src/theme.js), rolled from its seed. Rebuilt only when the
-   * look changes, since the textures take a moment to make.
+   * match's theme (src/theme.ts), rolled from its seed. The sky and planet are
+   * built at the next drawn frame (buildTheme), and only when the look changes,
+   * since the textures take a moment to make: a world that is never drawn (a
+   * demo replaced at once, online play with drawing off) costs nothing.
    */
   setTheme(theme: Theme): void {
-    const key = JSON.stringify([theme.planet, theme.background]);
     this.theme = theme;
+  }
+
+  /** Build the sky and planet for the current theme, at a drawn frame, if they don't match it yet. */
+  buildTheme(): void {
+    this.theme ??= fixedTheme(this.game);
+    const theme = this.theme;
+    if (theme === this.builtTheme) return; // the usual case: checked every frame
+    this.builtTheme = theme;
+    const key = JSON.stringify([theme.planet, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
     this.buildBackground(theme.background);
@@ -920,7 +932,7 @@ export class Renderer {
   // ---------------------------------------------------------------- draw
 
   render(world: World | null | undefined, frameDt: number): void {
-    if (this.themeKey === undefined) this.setTheme(fixedTheme(this.game));
+    this.buildTheme();
     if (world) {
       this.handleEvents(world.drainEvents(), world);
       this.sync(world, frameDt);
