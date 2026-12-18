@@ -1,0 +1,324 @@
+// In-browser config editor: players change any config file as JSON, and the
+// changes are saved in this browser as tweaks (see tweaks.js) that apply on
+// top of the files the server sends. Saving reloads the page so the whole game
+// restarts from the tweaked config.
+
+import { loadConfig } from './config.js';
+import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.js';
+
+const $ = (root, sel) => root.querySelector(sel);
+
+const FIXED_FILES = [
+  ['config/game.json', 'Game rules'],
+  ['config/controls.json', 'Controls'],
+  ['config/sound.json', 'Sound'],
+  ['config/net.json', 'Online play'],
+  ['config/ships/index.json', 'Ship list'],
+];
+const INDEX = 'config/ships/index.json';
+const shipPath = (id) => `config/ships/${id}.json`;
+
+export class ConfigEditor {
+  /**
+   * @param {object} o
+   * @param {HTMLElement} o.root     the #tweaks overlay
+   * @param {(path: string) => Promise<any>} o.readJson  reads the server's untweaked files
+   * @param {Array} o.ships          the loaded ships (for names in the file list)
+   * @param {() => void} o.onClose
+   * @param {(url: string) => void} [o.reload]
+   */
+  constructor({ root, readJson, ships, onClose, store = new TweakStore(), reload = (url) => location.assign(url) }) {
+    Object.assign(this, { root, readJson, ships, onClose, store, reload });
+    this.base = new Map();   // path -> server file (or null if the server has none)
+    this.drafts = new Map(); // path -> unsaved text
+    this.current = null;
+    this.build();
+  }
+
+  get isOpen() { return !this.root.hidden; }
+
+  build() {
+    const r = this.root;
+    r.innerHTML = `
+      <div class="panel">
+        <header>
+          <h1>Config tweaks</h1>
+          <p class="sub">Change anything, then <b>Save &amp; reload</b>. Tweaks are saved in this browser only and apply on top of the game's own <code>config/</code> files.</p>
+        </header>
+        <div class="body">
+          <nav class="files"></nav>
+          <section class="file">
+            <div class="bar">
+              <span class="path"></span>
+              <span class="grow"></span>
+              <button class="btn-default" title="Put this file back the way the game ships it">Restore default</button>
+            </div>
+            <textarea spellcheck="false" autocomplete="off"></textarea>
+            <div class="newship">
+              <label>Copy this ship as a new one, id <input class="new-id" placeholder="my_ship" spellcheck="false" autocomplete="off"></label>
+              <button class="btn-copy">Copy ship</button>
+            </div>
+            <details class="mine"><summary>Your saved changes to this file</summary><pre></pre></details>
+            <p class="status"></p>
+          </section>
+        </div>
+        <footer>
+          <button class="btn-save big">Save &amp; reload <small>(Ctrl+S)</small></button>
+          <button class="btn-close">Close <small>(Esc)</small></button>
+          <span class="grow"></span>
+          <button class="btn-export" title="Download your saved tweaks to share or keep">Export tweaks</button>
+          <button class="btn-import" title="Replace your tweaks with an exported file">Import tweaks</button>
+          <input class="import-file" type="file" accept=".json,application/json" hidden>
+          <button class="btn-reset danger">Reset all tweaks</button>
+        </footer>
+      </div>`;
+    this.text = $(r, 'textarea');
+    // The game listens for keys on window: typing here must not fly ships or drive the picker.
+    for (const type of ['keydown', 'keyup']) r.addEventListener(type, (e) => e.stopPropagation());
+    r.addEventListener('keydown', (e) => this.onKey(e));
+    this.text.addEventListener('input', () => { this.drafts.set(this.current, this.text.value); this.status(''); this.renderFiles(); });
+    $(r, '.btn-save').addEventListener('click', () => this.saveAndReload());
+    $(r, '.btn-close').addEventListener('click', () => this.close());
+    $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
+    $(r, '.btn-copy').addEventListener('click', () => this.copyShip());
+    $(r, '.btn-export').addEventListener('click', () => this.exportFile());
+    $(r, '.btn-import').addEventListener('click', () => $(r, '.import-file').click());
+    $(r, '.import-file').addEventListener('change', (e) => this.importFile(e.target.files[0]));
+    $(r, '.btn-reset').addEventListener('click', (e) => this.resetAll(e.currentTarget));
+  }
+
+  onKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); this.close(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.saveAndReload(); }
+    else if (e.key === 'Tab' && e.target === this.text) {
+      e.preventDefault();
+      this.text.setRangeText('  ', this.text.selectionStart, this.text.selectionEnd, 'end');
+      this.text.dispatchEvent(new Event('input'));
+    }
+  }
+
+  async open(path = this.current ?? FIXED_FILES[0][0]) {
+    this.root.hidden = false;
+    this.saved = this.store.load();
+    await this.select(path);
+  }
+
+  close() {
+    this.root.hidden = true;
+    this.onClose?.();
+  }
+
+  /** Files to list: the fixed ones, then every ship in the (draft, saved or shipped) ship list. */
+  async fileList() {
+    const ids = [];
+    try { ids.push(...JSON.parse(this.drafts.get(INDEX) ?? 'null').ships); } catch { /* bad draft: fall back */ }
+    if (!ids.length) ids.push(...((await this.effective(INDEX))?.ships ?? []));
+    const names = new Map(this.ships.map((s) => [s.id, s.name]));
+    // Ship files that are tweaked or drafted but not listed still show, so they can be fixed or removed.
+    const extra = [...new Set([...Object.keys(this.saved), ...this.drafts.keys()])]
+      .filter((p) => p.startsWith('config/ships/') && p !== INDEX).map((p) => p.slice(13, -5));
+    return [
+      ...FIXED_FILES,
+      ...[...new Set([...ids, ...extra])].map((id) => [shipPath(id), names.get(id) ?? id, !ids.includes(id)]),
+    ];
+  }
+
+  async renderFiles() {
+    const nav = $(this.root, '.files');
+    const list = await this.fileList();
+    nav.innerHTML = '';
+    list.forEach(([path, label, unlisted], i) => {
+      if (i === FIXED_FILES.length) nav.insertAdjacentHTML('beforeend', '<h3>Ships</h3>');
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.title = path + (unlisted ? ' (not in the ship list)' : '');
+      b.classList.toggle('sel', path === this.current);
+      b.classList.toggle('tweaked', path in this.saved);
+      b.classList.toggle('draft', this.drafts.has(path));
+      b.classList.toggle('unlisted', !!unlisted);
+      b.addEventListener('click', () => this.select(path));
+      nav.appendChild(b);
+    });
+  }
+
+  async serverFile(path) {
+    if (!this.base.has(path)) {
+      let v = null;
+      try { v = await this.readJson(path); } catch (e) { if (/not valid JSON/.test(e.message)) throw e; }
+      this.base.set(path, v);
+    }
+    return structuredClone(this.base.get(path));
+  }
+
+  /** The file as the game loads it with the saved tweaks. */
+  async effective(path, files = this.saved) {
+    const base = await this.serverFile(path);
+    if (!(path in files)) return base;
+    return tweakedReadJson(async () => { if (base === null) throw new Error('missing'); return base; }, files)(path);
+  }
+
+  async select(path) {
+    this.current = path;
+    const ship = path.startsWith('config/ships/') && path !== INDEX;
+    $(this.root, '.path').textContent = path;
+    $(this.root, '.newship').hidden = !ship;
+    let text = this.drafts.get(path);
+    if (text === undefined) {
+      const value = await this.effective(path);
+      text = value === null ? '' : `${JSON.stringify(value, null, 2)}\n`;
+    }
+    if (this.current !== path) return; // another file was picked while this one loaded
+    this.text.value = text;
+    const base = await this.serverFile(path);
+    $(this.root, '.btn-default').textContent = base === null ? 'Delete ship' : 'Restore default';
+    const mine = this.saved[path];
+    $(this.root, '.mine').hidden = mine === undefined;
+    $(this.root, '.mine pre').textContent = mine === undefined ? '' : JSON.stringify(mine, null, 2);
+    this.status('');
+    await this.renderFiles();
+  }
+
+  status(text, isError = false) {
+    const el = $(this.root, '.status');
+    el.textContent = text;
+    el.classList.toggle('error', isError);
+  }
+
+  setDraft(path, value) {
+    this.drafts.set(path, value === null ? '' : `${JSON.stringify(value, null, 2)}\n`);
+  }
+
+  async restoreDefault() {
+    const path = this.current;
+    const base = await this.serverFile(path);
+    if (base === null) {
+      // A ship that only exists as a tweak: remove it and take it off the ship list.
+      this.setDraft(path, null);
+      const index = await this.draftValue(INDEX);
+      if (index?.ships) { index.ships = index.ships.filter((id) => shipPath(id) !== path); this.setDraft(INDEX, index); }
+      await this.select(INDEX);
+      this.status('Ship removed. Save & reload to keep it that way.');
+      return;
+    }
+    this.setDraft(path, base);
+    await this.select(path);
+    this.status('Back to the default. Save & reload to keep it.');
+  }
+
+  /** The current draft of a file, parsed, or its effective value. */
+  async draftValue(path) {
+    const draft = this.drafts.get(path);
+    if (draft !== undefined) return draft.trim() ? JSON.parse(draft) : null;
+    return this.effective(path);
+  }
+
+  async copyShip() {
+    const id = $(this.root, '.new-id').value.trim();
+    if (!/^[a-z0-9_-]+$/i.test(id)) { this.status('Give the new ship an id made of letters, digits, _ or -.', true); return; }
+    let ship, index;
+    try {
+      ship = JSON.parse(this.text.value);
+      index = await this.draftValue(INDEX);
+    } catch (e) { this.status(`Fix this file first: ${e.message}`, true); return; }
+    if (index.ships.includes(id) || (await this.serverFile(shipPath(id))) !== null) { this.status(`There is already a ship called "${id}".`, true); return; }
+    ship.id = id;
+    ship.name = `${ship.name ?? id} II`;
+    this.setDraft(shipPath(id), ship);
+    index.ships = [...index.ships, id];
+    this.setDraft(INDEX, index);
+    $(this.root, '.new-id').value = '';
+    await this.select(shipPath(id));
+    this.status(`New ship "${id}" added to the ship list. Change it, then Save & reload.`);
+  }
+
+  /** Saved tweaks plus every draft, checked the way the game will load them. Throws a readable error. */
+  async candidate() {
+    const files = structuredClone(this.saved);
+    for (const [path, text] of this.drafts) {
+      let value = null;
+      if (text.trim()) {
+        try { value = JSON.parse(text); } catch (e) { await this.select(path); throw new Error(`${path} is not valid JSON: ${e.message}`); }
+        const nul = findNull(value);
+        if (nul) { await this.select(path); throw new Error(`${path}: null values can't be saved (at ${nul}). Remove the field instead.`); }
+      }
+      const base = await this.serverFile(path);
+      if (value === null && base !== null) { await this.select(path); throw new Error(`${path} can't be empty. Use Restore default instead.`); }
+      const patch = value === null ? undefined : base === null ? value : diffPatch(base, value);
+      if (patch === undefined) delete files[path];
+      else files[path] = patch;
+    }
+    await this.check(files);
+    return files;
+  }
+
+  async check(files) {
+    try {
+      await loadConfig(tweakedReadJson(this.readJson, files));
+    } catch (e) {
+      throw new Error(`The game couldn't load this config: ${e.message}`);
+    }
+  }
+
+  async saveAndReload() {
+    let files;
+    try {
+      files = await this.candidate();
+    } catch (e) {
+      this.status(e.message, true);
+      return;
+    }
+    this.store.save(files);
+    this.drafts.clear();
+    this.status('Saved. Reloading...');
+    this.restart();
+  }
+
+  restart() {
+    const url = new URL(location.href);
+    url.searchParams.delete('notweaks');
+    url.searchParams.delete('join');
+    this.reload(url.href);
+  }
+
+  exportFile() {
+    const files = this.store.load();
+    if (!Object.keys(files).length) { this.status('You have no saved tweaks to export yet.', true); return; }
+    const blob = new Blob([`${JSON.stringify(exportTweaks(files), null, 2)}\n`], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kirby-melee-tweaks.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    this.status(this.drafts.size ? 'Exported your saved tweaks (unsaved edits are not included).' : 'Exported your saved tweaks.');
+  }
+
+  async importFile(file) {
+    $(this.root, '.import-file').value = '';
+    if (!file) return;
+    try {
+      const files = parseTweaks(await file.text());
+      await this.check(files);
+      this.store.save(files);
+    } catch (e) {
+      this.status(e.message, true);
+      return;
+    }
+    this.drafts.clear();
+    this.status('Imported. Reloading...');
+    this.restart();
+  }
+
+  resetAll(btn) {
+    // Two clicks instead of a confirm() dialog.
+    if (!btn.classList.contains('armed')) {
+      btn.classList.add('armed');
+      btn.textContent = 'Click again to reset everything';
+      setTimeout(() => { btn.classList.remove('armed'); btn.textContent = 'Reset all tweaks'; }, 4000);
+      return;
+    }
+    this.store.clear();
+    this.drafts.clear();
+    this.status('All tweaks removed. Reloading...');
+    this.restart();
+  }
+}

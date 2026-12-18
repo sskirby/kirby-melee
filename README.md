@@ -58,6 +58,24 @@ once (ghosting); if one player's keys stop responding, try different bindings.
 
 Everything about combat lives in JSON under `config/`. Reload the page after editing.
 
+### Tweaking config in the browser
+
+**Tweak config** on the main menu edits any of these files as JSON right in the
+page, no server access needed (so it also works on the GitHub Pages copy).
+**Save & reload** checks that the game can load the result, then restarts with it.
+
+- Tweaks are saved in the browser (`localStorage`), not in the files. Each one is
+  stored as a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386) of just the
+  fields you changed, so updates to the game's own config still come through for
+  everything you didn't touch. Arrays are replaced whole.
+- **Copy ship** (on a ship's page) adds a new ship based on that one.
+- **Restore default** undoes your changes to one file; **Reset all tweaks** undoes all of them.
+- **Export tweaks** downloads them as one JSON file; **Import tweaks** replaces yours with such a file.
+- Online, both players need the same config, so to play a tweaked game online
+  share your export and both import it.
+- If a tweak stops the game from starting, the error screen offers to start without
+  tweaks (or add `?notweaks` to the URL) or to delete them.
+
 - `config/game.json`: arena size, physics timestep, gravity, planet, asteroids,
   collision damage, start positions, AI skill, camera zoom and colors.
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,

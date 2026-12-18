@@ -1,6 +1,8 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
 import { loadConfig, browserReadJson } from './config.js';
+import { TweakStore, tweakedReadJson } from './tweaks.js';
+import { ConfigEditor } from './editor.js';
 import { World } from './sim.js';
 import { AIPilot } from './ai.js';
 import { Renderer } from './render.js';
@@ -16,14 +18,18 @@ const RANDOM_SHIP = 'random';
 let PLAYER_COLORS = ['#4fd1ff', '#ff7a59'];
 
 async function boot() {
+  // Saved config tweaks apply on top of the files in config/. ?notweaks skips them for one visit.
+  const store = new TweakStore();
+  const tweaksOff = new URLSearchParams(location.search).has('notweaks');
+  const tweaks = tweaksOff ? {} : store.load();
   let config;
   try {
-    config = await loadConfig(browserReadJson);
+    config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
   } catch (err) {
-    showFatal(err);
+    showFatal(err, Object.keys(tweaks).length ? store : null);
     return;
   }
-  const game = new Game(config);
+  const game = new Game(config, { tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   game.start();
   // A shared link (?join=CODE) drops straight into that online game.
@@ -31,19 +37,27 @@ async function boot() {
   if (join) game.openOnline(join);
 }
 
-function showFatal(err) {
+function showFatal(err, store) {
   console.error(err);
   const box = $('#fatal');
   box.hidden = false;
   box.querySelector('pre').textContent = String(err?.message ?? err);
+  if (store) {
+    // A saved tweak broke the config: offer a way out without opening the console.
+    box.querySelector('.tweaks').hidden = false;
+    const go = (url) => { url.searchParams.delete('join'); location.assign(url.href); };
+    $('#btn-fatal-notweaks').onclick = () => { const u = new URL(location.href); u.searchParams.set('notweaks', ''); go(u); };
+    $('#btn-fatal-reset').onclick = () => { store.clear(); const u = new URL(location.href); u.searchParams.delete('notweaks'); go(u); };
+  }
   if (location.protocol === 'file:') {
     box.querySelector('pre').textContent += '\n\nBrowsers block loading JSON from file:// pages. Start a local web server instead, for example:\n  python3 -m http.server 8000\nthen open http://localhost:8000';
   }
 }
 
 class Game {
-  constructor(config) {
+  constructor(config, tweaks = {}) {
     this.config = config;
+    this.tweaks = tweaks;
     PLAYER_COLORS = config.game.render?.playerColors ?? PLAYER_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
@@ -75,6 +89,7 @@ class Game {
     $('#btn-resume').addEventListener('click', () => this.togglePause());
     $('#btn-quit').addEventListener('click', () => (this.online ? this.leaveOnline() : this.showMenu()));
     this.setupOnlineUi();
+    this.setupEditor();
   }
 
   start() {
@@ -280,9 +295,26 @@ class Game {
   }
 
   setOverlay(name) {
-    for (const id of ['menu', 'pause', 'over', 'online', 'between']) $(`#${id}`).hidden = id !== name;
+    for (const id of ['menu', 'pause', 'over', 'online', 'between', 'tweaks']) $(`#${id}`).hidden = id !== name;
     document.body.classList.toggle('is-online', !!this.online);
-    $('#hud').hidden = name === 'menu' || name === 'online';
+    $('#hud').hidden = name === 'menu' || name === 'online' || name === 'tweaks';
+  }
+
+  // ---------------------------------------------------------------- config tweaks
+
+  setupEditor() {
+    this.editor = new ConfigEditor({ root: $('#tweaks'), readJson: browserReadJson, ships: this.config.ships, onClose: () => this.showMenu() });
+    $('#btn-tweaks').addEventListener('click', () => this.openEditor());
+    const { tweaked, tweaksOff, saved } = this.tweaks;
+    const note = $('#tweaks-note');
+    if (tweaksOff && saved) note.textContent = 'Your config tweaks are off for this visit.';
+    else if (tweaked) note.textContent = `Playing with your config tweaks (${tweaked} file${tweaked === 1 ? '' : 's'}).`;
+    note.hidden = !note.textContent;
+  }
+
+  openEditor() {
+    this.setOverlay('tweaks');
+    this.editor.open();
   }
 
   // ---------------------------------------------------------------- matches
@@ -554,6 +586,11 @@ class Game {
   setManual(on = true) { this.manual = on; }
 
   tick(dt) {
+    // The config editor owns the keyboard (it closes itself on Esc).
+    if (this.editor.isOpen) {
+      if (this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape')) this.editor.close();
+      this.keys.clearPressed();
+    }
     if (!$('#online').hidden) {
       // The host / join dialog owns the keyboard: Esc closes it, nothing else reaches the picker.
       if (this.keys.consume(this.config.controls.pause)) this.leaveOnline();
@@ -700,7 +737,7 @@ class Game {
     this.online = { link, me, code, lock: null, rtt: null, heard: performance.now(), stalled: 0, configHash: hashText(JSON.stringify({ game, ships, teams })) };
     link.onMessage = (msg) => this.onNetMessage(msg);
     link.onClose = () => this.leaveOnline({ reason: 'Your opponent left the game.' });
-    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.online.configHash });
+    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.online.configHash, tweaked: this.tweaks.tweaked > 0 });
     // Host is always player 1 (left column), the guest player 2.
     this.picks.forEach((p) => { p.human = true; p.ready = false; });
     // Both sides start in the host's mode.
@@ -724,7 +761,11 @@ class Game {
     switch (msg.type) {
       case 'hello':
         if (msg.v !== PROTOCOL_VERSION || msg.config !== o.configHash) {
-          this.leaveOnline({ reason: 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
+          const mine = this.tweaks.tweaked > 0;
+          const reason = msg.v === PROTOCOL_VERSION && (mine || msg.tweaked)
+            ? `Your configs don't match: ${mine && msg.tweaked ? 'you both have different config tweaks' : mine ? 'you have config tweaks on and your opponent doesn\'t' : 'your opponent has config tweaks on and you don\'t'}. To play with tweaks, both of you need the same ones (Export / Import them under Tweak config).`
+            : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.';
+          this.leaveOnline({ reason });
         }
         break;
       case 'ping': o.link.send({ type: 'pong', ts: msg.ts }); break;
