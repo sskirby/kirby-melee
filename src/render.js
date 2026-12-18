@@ -394,7 +394,7 @@ export class Renderer {
           this.shake = Math.max(this.shake, 10);
           break;
         case 'well':
-          this.shockwave(e.x, e.y, e.radius * 0.5, e.color, 0.5);
+          this.explosions.wave(e.x, e.y, e.radius * 0.5, e.color, 0.5);
           break;
         case 'collapse':
           this.flash(e.x, e.y, 50, e.color, 0.35);
