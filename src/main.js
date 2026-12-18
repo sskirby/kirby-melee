@@ -7,7 +7,7 @@ import { Renderer } from './render.js';
 import { Keyboard, keyLabel } from './input.js';
 import { Sound } from './audio.js';
 import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.js';
-import { drawTeam, teamScore, TeamMatch } from './teams.js';
+import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult } from './teams.js';
 
 const $ = (sel) => document.querySelector(sel);
 /** The duel picker's "Random" choice: a different ship is drawn at the start of every fight. */
@@ -413,7 +413,7 @@ class Game {
       const items = team.map((e, i) => {
         const s = this.shipById(e.id);
         const cls = e.lost ? 'lost' : i === tm.next[p] ? 'current' : '';
-        const crew = !e.lost && e.crew != null ? ` <span class="crew">${e.crew}/${s.crewMax ?? s.crew} crew</span>` : '';
+        const crew = !e.lost && e.crew != null ? ` <span class="crew">${esc(e.crew)}/${esc(s.crewMax ?? s.crew)} crew</span>` : '';
         return `<li class="${cls}" data-tip-ship="${esc(s.id)}">${esc(s.name)}${crew}</li>`;
       }).join('');
       const who = this.online ? (p === this.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`;
@@ -731,19 +731,31 @@ class Game {
       case 'pong': o.rtt = performance.now() - msg.ts; break;
       case 'pick': {
         const pick = this.picks[them];
-        if (msg.ship === RANDOM_SHIP || this.shipById(msg.ship)) pick.ship = msg.ship;
-        if (Number.isFinite(msg.budget)) pick.budget = msg.budget;
-        if (Array.isArray(msg.team) && msg.team.length && msg.team.every((id) => this.shipById(id))) pick.team = msg.team;
+        if (typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || this.shipById(msg.ship))) pick.ship = msg.ship;
+        const t = this.config.teams;
+        if (Number.isFinite(msg.budget)) pick.budget = Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget)));
+        const team = checkTeam(msg.team, (id) => !!this.shipById(id));
+        if (team) pick.team = team;
         pick.ready = !!msg.ready;
         this.refreshMenu();
         this.refreshOnlineOver();
         this.maybeStartOnline();
         break;
       }
-      case 'start': if (o.me === 1) this.beginOnlineMatch(msg); break;
+      case 'start': {
+        const start = o.me === 1 && this.checkStart(msg);
+        if (start) this.beginOnlineMatch(start);
+        break;
+      }
       case 'mode': if (this.state === 'menu' || this.state === 'over') this.setMode(msg.mode, { fromNet: true }); break;
       // Team battles: the host's word on how each duel ended, so both screens agree.
-      case 'duel': if (o.me === 1 && this.teamMatch && msg.k === this.teamMatch.duels.length) this.onlineDuelOver(msg); break;
+      case 'duel': {
+        if (o.me !== 1 || !this.teamMatch || msg.k !== this.teamMatch.duels.length) break;
+        const limits = this.world.ships.map((s) => ({ crewMax: s.crewMax, energyMax: s.cfg.energy.max }));
+        const result = checkDuelResult(msg, limits);
+        if (result) this.onlineDuelOver(result);
+        break;
+      }
       case 'next':
         o.next = { me: o.next?.me ?? false, them: true };
         this.refreshBetween();
@@ -800,6 +812,21 @@ class Game {
     };
     o.link.send(start);
     this.beginOnlineMatch(start);
+  }
+
+  /** Guest: the host's start message, checked; null to ignore it. */
+  checkStart(msg) {
+    const isShip = (id) => !!this.shipById(id);
+    const ships = checkTeam(msg.ships, isShip, 2);
+    if (!ships || ships.length !== 2) return null;
+    if (!Number.isInteger(msg.seed) || msg.seed < 0 || msg.seed > 0xffffffff) return null;
+    if (!Number.isInteger(msg.delayTicks) || msg.delayTicks < 1 || msg.delayTicks > 600) return null;
+    let teams = null;
+    if (msg.mode === 'team') {
+      teams = Array.isArray(msg.teams) && msg.teams.length === 2 ? msg.teams.map((t) => checkTeam(t, isShip)) : null;
+      if (!teams || teams.some((t) => !t)) return null;
+    }
+    return { seed: msg.seed, mode: teams ? 'team' : 'duel', ships, teams, delayTicks: msg.delayTicks };
   }
 
   beginOnlineMatch({ seed, mode, ships, teams, delayTicks }) {

@@ -105,8 +105,10 @@ export class Lockstep {
   receive(msg) {
     switch (msg.type) {
       case 'in':
-        msg.b.forEach((b, i) => this.inputs[this.them].set(msg.t + i, b));
-        this.lastRemoteTick = msg.at ?? this.lastRemoteTick;
+        // Only whole tick numbers and input bit masks are taken from the other side.
+        if (!Number.isInteger(msg.t) || msg.t < 0 || !Array.isArray(msg.b)) return true;
+        msg.b.forEach((b, i) => this.inputs[this.them].set(msg.t + i, Number.isInteger(b) ? b & 31 : 0));
+        if (Number.isInteger(msg.at)) this.lastRemoteTick = msg.at;
         return true;
       case 'hash':
         this.hostHashes.set(msg.t, msg.h);

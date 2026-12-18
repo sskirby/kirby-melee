@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { World } from '../src/sim.js';
 import { AIPilot } from '../src/ai.js';
-import { drawTeam, teamScore, TeamMatch } from '../src/teams.js';
+import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult } from '../src/teams.js';
 import { makeRng } from '../src/util.js';
 
 const readJson = async (p) => JSON.parse(await readFile(new URL(`../${p}`, import.meta.url), 'utf8'));
@@ -137,4 +137,33 @@ test('crew out in crewed drones counts as aboard when a duel ends', () => {
   assert.ok(s.crew < before, 'launch took crew');
   w.damageShip(w.ships[1], 999);
   assert.equal(TeamMatch.resultOf(w).crew[0], before);
+});
+
+test('online: a team from the other player must be known ship ids', () => {
+  const isShip = (id) => !!byId(id);
+  const good = [ships[0].id, ships[1].id];
+  assert.deepEqual(checkTeam(good, isShip), good);
+  for (const bad of [null, 'x', [], ['<img src=x onerror=alert(1)>'], [ships[0].id, 5], [{ toString: () => ships[0].id }], ['__proto__'], Array(65).fill(ships[0].id)]) {
+    assert.equal(checkTeam(bad, isShip), null, JSON.stringify(bad));
+  }
+});
+
+test('online: a duel result must be whole crew and energy within each ship\'s limits', () => {
+  const limits = [{ crewMax: 20, energyMax: 30 }, { crewMax: 12, energyMax: 16 }];
+  assert.deepEqual(checkDuelResult({ crew: [5, 0], energy: [3.5, 0] }, limits), { crew: [5, 0], energy: [3.5, 0] });
+  assert.deepEqual(checkDuelResult({ crew: [0, 12] }, limits), { crew: [0, 12], energy: [null, null] });
+  for (const bad of [
+    {},
+    { crew: '<img src=x onerror=alert(1)>' },
+    { crew: ['<b>5</b>', 0] },
+    { crew: [5] },
+    { crew: [5, 0, 1] },
+    { crew: [-1, 0] },
+    { crew: [21, 0] },
+    { crew: [2.5, 0] },
+    { crew: [NaN, 0] },
+    { crew: [5, 0], energy: ['<script>', 0] },
+    { crew: [5, 0], energy: [31, 0] },
+    { crew: [5, 0], energy: [Infinity, 0] },
+  ]) assert.equal(checkDuelResult(bad, limits), null, JSON.stringify(bad));
 });
