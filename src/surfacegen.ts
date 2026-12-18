@@ -10,8 +10,8 @@ import { makeNoise } from './texgen.ts';
 /** Plating is PLATING_SIZE pixels square, skins SKIN_SIZE. */
 export const PLATING_SIZE = 1024, SKIN_SIZE = 512;
 
-export type SkinKind = 'flesh' | 'chitin' | 'rock';
-export const SKIN_KINDS: SkinKind[] = ['flesh', 'chitin', 'rock'];
+export type SkinKind = 'flesh' | 'chitin' | 'rock' | 'filigree';
+export const SKIN_KINDS: SkinKind[] = ['flesh', 'chitin', 'rock', 'filigree'];
 
 /** Hull plating: a color map and a normal map, PLATING_SIZE square. */
 export interface PlatingPixels { map: Uint8ClampedArray; normal: Uint8ClampedArray }
@@ -148,8 +148,9 @@ export function platingPixels(): PlatingPixels {
   return { map, normal: normalPixels(blur(h, N), N, 6) };
 }
 
-/** Natural detail normal maps: `flesh` (wrinkled), `chitin` (ridged shell) and
- *  `rock` (pitted, gritty stone). */
+/** Detail normal maps: `flesh` (wrinkled), `chitin` (ridged shell), `rock`
+ *  (pitted, gritty stone) and `filigree` (flowing lines engraved into smooth,
+ *  faintly hammered metal, for ornate alien hulls). */
 export function skinPixels(kind: SkinKind): Uint8ClampedArray {
   const N = SKIN_SIZE;
   const h = new Float32Array(N * N);
@@ -158,8 +159,24 @@ export function skinPixels(kind: SkinKind): Uint8ClampedArray {
     chitin: () => { const a = tileNoise(33, 10, 3, true), b = tileNoise(34, 32, 2); return (u, v) => Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15; },
     // Pits are the inverted ridges of one noise; grit is fine noise on top.
     rock: () => { const a = tileNoise(45, 6, 3), p = tileNoise(46, 12, 2, true), b = tileNoise(47, 48, 2); return (u, v) => a(u, v) * 0.5 - Math.pow(Math.max(0, p(u, v)), 4) * 0.5 + b(u, v) * 0.25; },
+    // Grooves follow the zero lines of two smooth noises, so they curve and
+    // swirl like engraving. Each noise is divided by its slope to get the
+    // distance to its line, so lines keep one width everywhere. A raised lip
+    // runs beside each groove and a faint hammered dimple covers the rest.
+    filigree: () => {
+      const a = tileNoise(58, 3, 2), b = tileNoise(59, 7, 1), d = tileNoise(60, 40, 2), e = 1 / N;
+      const dist = (n: (u: number, v: number) => number, u: number, v: number) => {
+        const x = n(u, v);
+        return Math.abs(x) / (Math.hypot(n(u + e, v) - x, n(u, v + e) - x) / e + 1e-6);
+      };
+      const line = (x: number, w: number) => Math.exp(-((x / w) ** 2));
+      return (u, v) => {
+        const x = dist(a, u, v), y = dist(b, u, v);
+        return line(x, 0.012) * 0.35 - line(x, 0.004) - line(y, 0.003) * 0.6 + line(y, 0.009) * 0.25 + d(u, v) * 0.03;
+      };
+    },
   };
   const f = fns[kind]();
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = f(i / N, j / N);
-  return normalPixels(h, N, { flesh: 3, chitin: 4, rock: 9 }[kind]);
+  return normalPixels(h, N, { flesh: 3, chitin: 4, rock: 9, filigree: 5 }[kind]);
 }
