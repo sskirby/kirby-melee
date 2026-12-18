@@ -1,0 +1,53 @@
+{
+  "id": "paradox_box",
+  "name": "Paradox Box",
+  "inspiration": "Doctor Who (time machine)",
+  "role": "Time trickster",
+  "description": "Smaller on the outside. Scatters chronon bolts, and when things go wrong it rewinds three seconds of its own flight.",
+  "score": 21,
+  "crew": 16,
+  "crewMax": 16,
+  "energy": {
+    "max": 24,
+    "regenPerSecond": 3
+  },
+  "mass": 18,
+  "radius": 18,
+  "thrust": 170,
+  "maxSpeed": 310,
+  "turnRate": 170,
+  "model": {
+    "type": "paradox",
+    "color": "#1f3e8a",
+    "accent": "#e8f0ff",
+    "engine": "#9fd0ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Chronon Scatter",
+    "type": "projectile",
+    "energyCost": 3,
+    "color": "#ffe07a",
+    "speed": 560,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.9,
+    "radius": 2.6,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt",
+    "count": 3,
+    "spread": 20
+  },
+  "secondary": {
+    "name": "Rewind",
+    "type": "rewind",
+    "energyCost": 10,
+    "color": "#7fd8ff",
+    "seconds": 3,
+    "invulnerableTime": 0.3
+  },
+  "ai": {
+    "preferredRange": 302
+  }
+}

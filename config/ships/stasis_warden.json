@@ -1,0 +1,60 @@
+{
+  "id": "stasis_warden",
+  "name": "Stasis Warden",
+  "inspiration": "EVE Online (gold battlecruiser)",
+  "role": "Webber / missile boat",
+  "description": "Pins its target in a stasis web that bleeds away its speed, then lets heavy missiles do the rest.",
+  "score": 26,
+  "crew": 26,
+  "crewMax": 26,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 3
+  },
+  "mass": 55,
+  "radius": 36,
+  "thrust": 130,
+  "maxSpeed": 250,
+  "turnRate": 90,
+  "model": {
+    "type": "warden",
+    "color": "#b59a5e",
+    "accent": "#5a4a2e",
+    "engine": "#ffcf70",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Heavy Missiles",
+    "type": "projectile",
+    "energyCost": 5,
+    "color": "#ffb060",
+    "speed": 300,
+    "inheritVelocity": true,
+    "damage": 3,
+    "lifetime": 3,
+    "radius": 3.8,
+    "mass": 1.2,
+    "gravity": true,
+    "look": "missile",
+    "count": 2,
+    "homing": {
+      "turnRate": 100,
+      "acceleration": 150,
+      "maxSpeed": 420
+    },
+    "shootable": true
+  },
+  "secondary": {
+    "name": "Stasis Webifier",
+    "type": "channel",
+    "energyCost": 0,
+    "color": "#6ad8ff",
+    "drainPerSecond": 5,
+    "range": 450,
+    "pullForce": 0,
+    "drag": 1.5
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

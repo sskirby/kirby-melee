@@ -1,0 +1,63 @@
+{
+  "id": "singularity_frigate",
+  "name": "Singularity Frigate",
+  "inspiration": "Mass Effect (stealth frigate)",
+  "role": "Gravity manipulator",
+  "description": "Fires mass-accelerator slugs and a charge that tears open a short-lived gravity well, dragging ships, rocks and slugs into it.",
+  "score": 22,
+  "crew": 20,
+  "crewMax": 20,
+  "energy": {
+    "max": 28,
+    "regenPerSecond": 3
+  },
+  "mass": 30,
+  "radius": 26,
+  "thrust": 170,
+  "maxSpeed": 300,
+  "turnRate": 130,
+  "model": {
+    "type": "frigate",
+    "color": "#dfe3e8",
+    "accent": "#2a4ea8",
+    "engine": "#5fa8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Mass Accelerator",
+    "type": "projectile",
+    "energyCost": 2,
+    "color": "#9fd8ff",
+    "speed": 800,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 1,
+    "radius": 3,
+    "mass": 0.8,
+    "gravity": true,
+    "look": "slug"
+  },
+  "secondary": {
+    "name": "Singularity Charge",
+    "type": "projectile",
+    "energyCost": 12,
+    "color": "#8a5cff",
+    "speed": 380,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 1.1,
+    "radius": 8,
+    "mass": 0,
+    "gravity": false,
+    "look": "singularity",
+    "well": {
+      "strength": 4000000,
+      "radius": 420,
+      "duration": 3.5,
+      "softening": 40
+    }
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

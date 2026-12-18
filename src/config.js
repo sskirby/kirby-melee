@@ -19,19 +19,29 @@ const SHIP_DEFAULTS = {
 const ABILITY_DEFAULTS = {
   // Fire-and-forget shots. Optional: count/spread, homing, burst, triggerRadius (mine), shootable, destroysProjectiles.
   // burstOnRelease (with burst): one shot per key press, held until release, then it bursts.
+  // sides: fire the volley in each of these directions (degrees off the nose, e.g. [90, -90] for broadsides).
+  // jitter: random aim error in degrees. recoil: 1 = the shots' momentum pushes the ship back (needs mass).
+  // tether: { duration, reelSpeed, minLength } grapples the ship it hits.
+  // well: { strength, radius, duration, softening } opens a gravity well where it stops.
   projectile: { energyCost: 1, cooldown: 0, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
-  // Instant hit-scan. Optional: chargeTime, pierces, sweepArc + sweepTime, crewStolen.
-  beam: { energyCost: 2, cooldown: 0, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0 },
-  // Held: drains energy every second and pulls the enemy toward you.
-  channel: { energyCost: 0, cooldown: 0, drainPerSecond: 5, range: 350, pullForce: 8000, color: '#9fe0ff' },
+  // Instant hit-scan. Optional: chargeTime, pierces, sweepArc + sweepTime, crewStolen, energyDrain (from the target),
+  // scalesWithEnergy (spends the whole battery; damage x (energy spent / energyCost)).
+  beam: { energyCost: 2, cooldown: 0, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
+  // Held: drains energy every second. Locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag),
+  // or, with damagePerSecond, is a beam that burns whatever is in front of the ship.
+  channel: { energyCost: 0, cooldown: 0, drainPerSecond: 5, range: 350, pullForce: 8000, drag: 0, damagePerSecond: 0, width: 4, color: '#9fe0ff' },
   shield: { energyCost: 6, cooldown: 0, duration: 1.5, color: '#88bbff' },
   blink: { energyCost: 6, cooldown: 0, distance: 300, invulnerableTime: 0, color: '#ffffff' },
-  // Random-destination jump after a spool-up delay.
-  teleport: { energyCost: 10, cooldown: 0, spoolTime: 0.5, minDistanceFromEnemy: 500, color: '#ffffff' },
-  // Launch drones: "fighter" circles and shoots, "leech" latches on and drains energy.
+  // Jump after a spool-up delay: destination "random" (away from the enemy) or "behindEnemy".
+  teleport: { energyCost: 10, cooldown: 0, spoolTime: 0.5, minDistanceFromEnemy: 500, destination: 'random', behindDistance: 220, color: '#ffffff' },
+  // Jump back to where the ship was `seconds` ago (place, speed, heading).
+  rewind: { energyCost: 10, cooldown: 0, seconds: 3, invulnerableTime: 0, color: '#ffffff' },
+  // Launch drones: "fighter" circles and shoots, "leech" latches on and drains energy, "swarmer" rams and bursts for `damage`.
   summon: { energyCost: 10, cooldown: 0, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, color: '#ffd27a' },
-  // Temporary modifiers: thrustMultiplier, maxSpeedMultiplier, zeroVelocity, ignoreGravity.
-  buff: { energyCost: 5, cooldown: 0, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, zeroVelocity: false, ignoreGravity: false, color: '#ffffff' },
+  // Temporary modifiers: thrustMultiplier, maxSpeedMultiplier, zeroVelocity, ignoreGravity,
+  // ramDamage (next hard collision with a ship deals this, the rammer takes none, buff ends),
+  // evadeChance (each enemy shot or beam hit has this chance to pass through harmlessly).
+  buff: { energyCost: 5, cooldown: 0, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, zeroVelocity: false, ignoreGravity: false, ramDamage: 0, evadeChance: 0, color: '#ffffff' },
   // Radial push around the ship; can wipe out enemy energy shots.
   area: { energyCost: 8, cooldown: 0, radius: 160, push: 300, destroysEnergyProjectiles: false, color: '#9fd0ff' },
   // Invisible until it attacks, gets hit, presses again, or runs out.

@@ -1,0 +1,58 @@
+{
+  "id": "hive_kraken",
+  "name": "Hive Kraken",
+  "inspiration": "Warhammer 40,000 (Tyranid bio-ship)",
+  "role": "Swarm spawner",
+  "description": "A living ship that spits gobs of bio-plasma and births broods of spore creatures that hurl themselves at the enemy.",
+  "score": 27,
+  "crew": 28,
+  "crewMax": 28,
+  "energy": {
+    "max": 30,
+    "regenPerSecond": 3
+  },
+  "mass": 70,
+  "radius": 40,
+  "thrust": 110,
+  "maxSpeed": 230,
+  "turnRate": 80,
+  "model": {
+    "type": "kraken",
+    "color": "#5b3a6e",
+    "accent": "#d8c8a0",
+    "engine": "#c86bff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Bio-plasma",
+    "type": "projectile",
+    "energyCost": 4,
+    "color": "#b8ff4a",
+    "speed": 420,
+    "inheritVelocity": true,
+    "damage": 3,
+    "lifetime": 1.6,
+    "radius": 6,
+    "mass": 1.2,
+    "gravity": true,
+    "look": "spit"
+  },
+  "secondary": {
+    "name": "Spore Brood",
+    "type": "summon",
+    "energyCost": 12,
+    "color": "#ff6bd0",
+    "drone": "swarmer",
+    "count": 3,
+    "maxActive": 6,
+    "droneCrew": 1,
+    "damage": 2,
+    "droneLifetime": 10,
+    "speed": 300,
+    "turnRate": 160,
+    "droneRadius": 6
+  },
+  "ai": {
+    "preferredRange": 403
+  }
+}

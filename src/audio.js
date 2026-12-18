@@ -169,7 +169,7 @@ export class Sound {
       if (!s.alive) continue;
       const hidden = s.cloak > 0; // cloaked ships run silent
       if (s.thrusting && !hidden) want.add(this.loop('thrust', s));
-      if (s.channel) want.add(this.loop('tractor', s));
+      if (s.channel) want.add(this.loop(s.channel.damagePerSecond > 0 ? 'channelBeam' : 'tractor', s));
     }
     for (const key of [...this.loops.keys()]) if (!want.has(key)) this.stopLoop(key);
   }

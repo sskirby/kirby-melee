@@ -376,6 +376,30 @@ export class Renderer {
         case 'heal':
           this.spawnParticles(e.x, e.y, 12, '#7dff8a', 60, 0.6);
           break;
+        case 'phase': // a shot passing through a holo-field
+          this.spawnParticles(e.x, e.y, 10, e.color, 70, 0.35);
+          break;
+        case 'drain':
+          this.spawnParticles(e.x, e.y, 6, e.color, 50, 0.5);
+          break;
+        case 'tether':
+          this.spawnParticles(e.x, e.y, 16, '#ffd27a', 110, 0.4);
+          break;
+        case 'snap':
+          this.spawnParticles(e.x, e.y, 6, '#bbbbbb', 60, 0.3);
+          break;
+        case 'ram':
+          this.spawnParticles(e.x, e.y, 70, '#ffd090', 220, 0.7);
+          this.flash(e.x, e.y, 60, '#ffd090', 0.3);
+          this.shake = Math.max(this.shake, 10);
+          break;
+        case 'well':
+          this.shockwave(e.x, e.y, e.radius * 0.5, e.color, 0.5);
+          break;
+        case 'collapse':
+          this.flash(e.x, e.y, 50, e.color, 0.35);
+          this.spawnParticles(e.x, e.y, 40, e.color, 160, 0.5);
+          break;
         case 'cloak':
         case 'decloak':
           this.spawnParticles(e.x, e.y, 30, e.color ?? '#88ffcc', 90, 0.5);
@@ -438,7 +462,27 @@ export class Renderer {
       const tractor = new THREE.Mesh(this.geo.beam, new THREE.MeshBasicMaterial({ color: e.cfg.secondary?.color ?? '#9fe0ff', transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
       tractor.visible = false;
       this.root.add(tractor);
-      return { obj: model.root, model, tractor, extra: [tractor] };
+      const tether = new THREE.Mesh(this.geo.beam, new THREE.MeshStandardMaterial({ color: '#8a8070', roughness: 0.5, metalness: 0.8 }));
+      tether.visible = false;
+      this.root.add(tether);
+      return { obj: model.root, model, tractor, tether, extra: [tractor, tether] };
+    }
+    if (e.kind === 'well') {
+      // A gravity well: a black core inside swirling rings of the charge's color.
+      const g = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.85, depthWrite: false }));
+      core.scale.setScalar(14);
+      g.add(core);
+      const rings = [0.12, 0.24, 0.4].map((k, i) => {
+        const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 48, 1, 0, Math.PI * 1.3), new THREE.MeshBasicMaterial({ color: hot(e.color, 1.4 - i * 0.35), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        m.scale.setScalar(e.radius * k);
+        m.rotation.z = i * 2;
+        g.add(m);
+        return m;
+      });
+      g.position.z = 1;
+      this.root.add(g);
+      return { obj: g, rings };
     }
     if (e.kind === 'asteroid') {
       const rng = makeRng(e.id * 7919);
@@ -469,7 +513,7 @@ export class Renderer {
 
   sync(world, frameDt) {
     const live = new Set();
-    const all = [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones];
+    const all = [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones, ...(world.wells ?? [])];
     for (const e of all) {
       live.add(e.id);
       let rec = this.meshes.get(e.id);
@@ -489,7 +533,9 @@ export class Renderer {
         const m = rec.model;
         m.update(world.time);
         const cloaked = e.cloak > 0;
-        m.body.visible = !cloaked;
+        // A holo-field makes the ship shimmer in and out of view.
+        const phasing = e.buff?.ab.evadeChance > 0 && Math.sin(world.time * 53 + e.id) > 0.55;
+        m.body.visible = !cloaked && !phasing;
         if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * Math.sin(world.time * 12) : 0.55;
         // Charging beam: a glow at the nose that grows until it fires.
         m.charge.visible = !!e.charging;
@@ -508,7 +554,17 @@ export class Renderer {
         }
         // Tractor beam toward the target, or a faint cone forward when it has none.
         rec.tractor.visible = e.alive && !!e.channel;
-        if (rec.tractor.visible) {
+        if (rec.tractor.visible && e.channel.damagePerSecond > 0) {
+          // A held beam: a bright line out to whatever it is burning.
+          rec.tractor.position.set(e.x + Math.cos(e.angle) * e.r, e.y + Math.sin(e.angle) * e.r, 6);
+          rec.tractor.rotation.z = e.angle;
+          rec.tractor.material.color.copy(hot(e.channel.color, 3));
+          rec.tractor.material.opacity = 0.75 + 0.25 * Math.sin(world.time * 60);
+          const w = e.channel.width ?? 4;
+          rec.tractor.scale.set(e.channelLength, w * (0.8 + 0.3 * this.rng()), w);
+          if (this.rng() < 0.5) this.spawnParticles(e.x + Math.cos(e.angle) * (e.r + e.channelLength), e.y + Math.sin(e.angle) * (e.r + e.channelLength), 1, e.channel.color, 80, 0.3);
+        } else if (rec.tractor.visible) {
+          rec.tractor.material.color.set(e.channel.color);
           let len = e.channel.range, ang = e.angle;
           if (e.tractorTarget) {
             const dx = wrapDelta(e.tractorTarget.x - e.x, this.W), dy = wrapDelta(e.tractorTarget.y - e.y, this.H);
@@ -519,6 +575,17 @@ export class Renderer {
           const flick = 0.25 + 0.15 * Math.sin(world.time * 40);
           rec.tractor.material.opacity = e.tractorTarget ? flick + 0.15 : flick * 0.4;
           rec.tractor.scale.set(len, e.tractorTarget ? 10 : 4, 4);
+        }
+        // Grapple line to whatever we hooked.
+        rec.tether.visible = e.alive && !!e.tether;
+        if (rec.tether.visible) {
+          const t = e.tether.target;
+          const dx = wrapDelta(t.x - e.x, this.W), dy = wrapDelta(t.y - e.y, this.H);
+          const len = Math.hypot(dx, dy);
+          rec.tether.position.set(e.x, e.y, 1);
+          rec.tether.rotation.z = Math.atan2(dy, dx);
+          // Taut lines are thin, slack ones a little thicker.
+          rec.tether.scale.set(len, len >= e.tether.length - 1 ? 3 : 4, 3);
         }
         rec.model.shield.visible = e.shield > 0;
         if (e.shield > 0) rec.model.shield.material.opacity = 0.2 + 0.15 * Math.sin(world.time * 30);
@@ -541,6 +608,16 @@ export class Renderer {
         mat.emissive.set(rec.flash > 0 ? '#ff8a40' : '#000000');
         mat.emissiveIntensity = rec.flash > 0 ? rec.flash / 0.15 : 0;
         rec.obj.scale.setScalar(e.r * (0.85 + 0.15 * health));
+      } else if (e.kind === 'well') {
+        const k = Math.max(0, e.t / e.duration);
+        rec.rings.forEach((r, i) => { r.rotation.z += frameDt * (6 - i * 1.5); r.material.opacity = 0.5 * Math.min(1, k * 4); });
+        // Matter spiralling in from the edge of its pull.
+        for (let n = 0; n < 2; n++) {
+          const a = this.rng() * Math.PI * 2, d = e.radius * (0.35 + 0.4 * this.rng());
+          const v = 90 + 60 * this.rng();
+          this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 1, e.color, 5, d / v, -Math.cos(a) * v - Math.sin(a) * v * 0.6, -Math.sin(a) * v + Math.cos(a) * v * 0.6);
+        }
+        rec.obj.scale.setScalar(0.6 + 0.4 * Math.min(1, (e.duration - e.t) * 4) * (k < 0.15 ? k / 0.15 : 1));
       } else if (e.look === 'mine') {
         rec.obj.rotation.z += frameDt * 2;
         rec.obj.scale.setScalar(e.r * (1 + 0.15 * Math.sin(world.time * 8 + e.id)));

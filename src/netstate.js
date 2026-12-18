@@ -11,7 +11,7 @@
 // sharing their own copies, and Sets become { $set: [...] }. New fields added
 // to the simulation are picked up without touching this file.
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'];
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 
@@ -108,6 +108,8 @@ export function hashWorld(world) {
   };
   mix(world.nextId);
   mix(world.rng.state);
+  mix(world.wells.length);
+  for (const w of world.wells) { mix(w.x); mix(w.y); mix(w.t); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k]) {

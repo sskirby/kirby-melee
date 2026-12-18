@@ -1,0 +1,57 @@
+{
+  "id": "dawnstar_battleship",
+  "name": "Dawnstar Battleship",
+  "inspiration": "Space Battleship Yamato",
+  "role": "Superweapon",
+  "description": "A sea battleship in space. Its bow wave cannon pours the whole battery into one piercing blast: the fuller, the deadlier.",
+  "score": 23,
+  "crew": 34,
+  "crewMax": 34,
+  "energy": {
+    "max": 40,
+    "regenPerSecond": 2.5
+  },
+  "mass": 100,
+  "radius": 50,
+  "thrust": 90,
+  "maxSpeed": 210,
+  "turnRate": 60,
+  "model": {
+    "type": "battleship",
+    "color": "#8c9096",
+    "accent": "#a83228",
+    "engine": "#ff8a3c",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Shock Cannon Turrets",
+    "type": "projectile",
+    "energyCost": 2,
+    "color": "#7fe0ff",
+    "speed": 650,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 1.2,
+    "radius": 2.6,
+    "mass": 0,
+    "gravity": false,
+    "look": "bolt",
+    "count": 3
+  },
+  "secondary": {
+    "name": "Wave Cannon",
+    "type": "beam",
+    "energyCost": 10,
+    "color": "#bfe8ff",
+    "range": 900,
+    "damage": 4,
+    "width": 9,
+    "duration": 0.12,
+    "chargeTime": 1.5,
+    "pierces": true,
+    "scalesWithEnergy": true
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

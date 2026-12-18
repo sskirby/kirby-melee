@@ -1,0 +1,64 @@
+{
+  "id": "scrap_krusha",
+  "name": "Scrap Krusha",
+  "inspiration": "Warhammer 40,000 (Ork kroozer)",
+  "role": "Grappler",
+  "description": "Bolted together from wrecks. Hooks the enemy with a giant klaw, reels it in, and sprays wildly inaccurate dakka.",
+  "score": 23,
+  "crew": 30,
+  "crewMax": 30,
+  "energy": {
+    "max": 24,
+    "regenPerSecond": 3
+  },
+  "mass": 60,
+  "radius": 34,
+  "thrust": 150,
+  "maxSpeed": 260,
+  "turnRate": 95,
+  "model": {
+    "type": "scrapper",
+    "color": "#6f6a5c",
+    "accent": "#c0302a",
+    "engine": "#ff7a2a",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Dakka Guns",
+    "type": "projectile",
+    "energyCost": 1,
+    "color": "#ffd23a",
+    "speed": 600,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 1,
+    "radius": 2.6,
+    "mass": 0.4,
+    "gravity": true,
+    "look": "slug",
+    "jitter": 12,
+    "count": 2
+  },
+  "secondary": {
+    "name": "Grabba Klaw",
+    "type": "projectile",
+    "energyCost": 8,
+    "color": "#ff6a3a",
+    "speed": 700,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.75,
+    "radius": 7,
+    "mass": 0.4,
+    "gravity": true,
+    "look": "claw",
+    "tether": {
+      "duration": 4,
+      "reelSpeed": 220,
+      "minLength": 60
+    }
+  },
+  "ai": {
+    "preferredRange": 360
+  }
+}
