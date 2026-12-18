@@ -341,3 +341,38 @@ test('the wave cannon pours in the whole battery and hits harder for it', () => 
   assert.equal(low, 4);
   assert.equal(full, 16);
 });
+
+test('holding a duration ability never renews it early, but fires again once it runs out', () => {
+  for (const [id, slot, active] of [['tomb_scythe', 'secondary', (s) => s.shield], ['wraithsong_corsair', 'secondary', (s) => s.buff?.t ?? 0]]) {
+    const { w, s, t } = duel(id, 'zealot_lantern');
+    t.x = 3000;
+    s.energy = s.cfg.energy.max;
+    const dur = s.cfg[slot].duration;
+    const held = { [slot]: true };
+    w.step([held]);
+    let last = active(s), uses = 1;
+    assert.ok(last > 0, id);
+    for (let i = 0; i < (dur * 1.5) / w.dt; i++) {
+      s.energy = s.cfg.energy.max;
+      w.step([held]);
+      const now = active(s);
+      if (now > last) uses++;
+      else assert.ok(last - now < w.dt * 1.01 || now === 0, `${id} renewed early`);
+      last = now;
+    }
+    assert.equal(uses, 2, `${id} should fire again right after it expires`);
+  }
+});
+
+test('a second klaw cannot renew a hold that is still on', () => {
+  const { w, s, t } = duel('scrap_krusha', 'zealot_lantern');
+  t.x = 300;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < 40 && !s.tether; i++) w.step([{}]);
+  assert.ok(s.tether);
+  for (let i = 0; i < 30; i++) w.step([{}]);
+  const left = s.tether.t, e = (s.energy = s.cfg.energy.max);
+  w.step([{ secondary: true }]);
+  assert.equal(s.energy > e - s.cfg.secondary.energyCost, true);
+  assert.ok(s.tether.t < left);
+});

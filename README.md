@@ -90,7 +90,10 @@ Any field you leave out of a ship falls back to a default (see `src/config.js`).
 Every ability has `name`, `type`, `energyCost` and `color`, plus an optional `cooldown`
 (seconds, default 0). Holding a key repeats an ability at one shared rate for every
 ship, `combat.repeatsPerSecond` in `config/game.json` (8), so energy capacity and regen
-are what limit how long a ship can keep firing. Defaults for every field are in `src/config.js`.
+are what limit how long a ship can keep firing. An ability that lasts a while (shield,
+buff, cloak, a grapple's hold) can't be renewed while it is still on: pressing or
+holding does nothing until it runs out, and a held key fires it again the moment it
+does, if there is energy. Defaults for every field are in `src/config.js`.
 
 | Type | What it does | Fields |
 |---|---|---|
