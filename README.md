@@ -57,6 +57,9 @@ Everything about combat lives in JSON under `config/`. Reload the page after edi
   collision damage, start positions, AI skill, camera zoom and colors.
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
   star count; `planet.colors` and `planet.seed` shape the procedurally generated planet.
+  `render.explosion` tunes ship explosions: `maxPieces`, `extraShards`, `debrisSpeed`,
+  `debrisSpin`, `debrisLife` ([min, max] ranges), `fireballPuffs`, `secondaryBlasts`,
+  `sparks`, `smoke` (defaults in `src/explosions.js`).
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause` and `mute`.
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
@@ -210,7 +213,7 @@ page into a video (needs Playwright and ffmpeg).
 |---|---|
 | `src/sim.js` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
-| `src/render.js`, `src/models.js`, `src/props.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, asteroid/drone/projectile meshes, procedural planet/nebula/galaxy textures |
+| `src/render.js`, `src/models.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes, asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
