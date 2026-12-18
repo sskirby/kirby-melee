@@ -24,3 +24,13 @@ each with its own server. To serve yours:
 
 Worktrees made by Claude Code's worktree isolation live in `.claude/worktrees/`,
 which is git-ignored.
+
+## Changing the config format
+
+Players save config tweaks in their browser (Tweak config on the menu), stored
+as patches against the files in `config/`. If you rename, move or remove a
+config field or file, add a step to the end of `MIGRATIONS` in
+`src/migrations.js` (helpers: `rename`, `move`, `transform`, `drop`,
+`renameFile`; see the comment at its top) and a case for it in
+`test/tweaks.test.mjs`. Never edit or reorder a migration that has shipped.
+Adding a new field with a default needs no migration.
