@@ -70,7 +70,8 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   everything you didn't touch. Arrays are replaced whole.
 - Tweaked files are highlighted in the file list with a count of changed values.
   Inside a file, the gutter marks lines that differ from the default (yellow),
-  edits not saved yet (blue) and removed lines (red); hover a marker to see the default.
+  edits not saved yet (blue) and removed lines (red); hover a marker to see the default, and click its ↺ to put just that change back.
+  A ruler on the right shows every change in the file; click a mark to jump to it.
 - **Copy ship** (on a ship's page) adds a new ship based on that one.
 - **Restore default** undoes your changes to one file; **Reset all tweaks** undoes all of them.
 - **Export tweaks** downloads them as one JSON file; **Import tweaks** replaces yours with such a file.
