@@ -43,7 +43,7 @@
     "type": "beam",
     "energyCost": 10,
     "color": "#bfe8ff",
-    "range": 900,
+    "range": 1125,
     "damage": 4,
     "width": 9,
     "duration": 0.12,

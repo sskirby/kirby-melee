@@ -508,7 +508,7 @@
       "radius": 50,
       "abilities": [
         {"id": "shock_cannons", "name": "Shock Cannon Turrets", "type": "projectile", "energyCost": 2, "damage": 1, "count": 3, "speed": 650, "lifetime": 1.2, "affectedByGravity": false},
-        {"id": "wave_cannon", "name": "Wave Cannon", "type": "beam", "energyCost": 10, "damage": 4, "range": 900, "chargeTime": 1.5, "pierces": true, "scalesWithEnergy": true, "width": 9}
+        {"id": "wave_cannon", "name": "Wave Cannon", "type": "beam", "energyCost": 10, "damage": 4, "range": 1125, "chargeTime": 1.5, "pierces": true, "scalesWithEnergy": true, "width": 9}
       ]
     }
   ]
