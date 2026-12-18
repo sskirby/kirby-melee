@@ -39,13 +39,14 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 .toggle button.sel { background: var(--pc); color: #000; border-color: var(--pc); font-weight: 600; }
 .keys { margin: 0 0 8px; font-size: 12px; opacity: 0.8; }
 .ships { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 46vh; overflow-y: auto; }
-.ships li { border: 1px solid #263050; border-radius: 6px; padding: 7px 10px; cursor: pointer; }
-.ships li:hover { border-color: #55658f; }
+.ship-card { border: 1px solid #263050; border-radius: 6px; padding: 7px 10px; flex: none; }
+.ships li { cursor: pointer; }
+.ship-card:hover { border-color: #55658f; }
 .ships li.sel { border-color: var(--pc); background: rgba(255, 255, 255, 0.06); box-shadow: inset 3px 0 0 var(--pc); }
-.ships .row { display: flex; justify-content: space-between; }
-.ships .name { font-weight: 600; }
-.ships .score { background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; }
-.ships .stats, .ships .abilities { font-size: 12px; opacity: 0.7; }
+.ship-card .row { display: flex; justify-content: space-between; }
+.ship-card .name { font-weight: 600; }
+.ship-card .score { background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; }
+.ship-card .stats, .ship-card .abilities { font-size: 12px; opacity: 0.7; }
 
 #hud { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; justify-content: space-between; pointer-events: none; }
 #hud .panel { width: 260px; background: rgba(5, 10, 20, 0.6); border: 1px solid #263050; border-left: 3px solid var(--pc); border-radius: 6px; padding: 6px 8px; transition: opacity 0.5s; }
@@ -58,7 +59,7 @@ code { background: #1a2133; padding: 1px 5px; border-radius: 4px; }
 #hud .crew .fill { background: linear-gradient(90deg, #2f9e5a, #5fd68a); }
 #hud .energy .fill { background: linear-gradient(90deg, #2a5fb8, #5fa8ff); }
 #hud .label { position: relative; font-size: 11px; padding: 0 6px; line-height: 14px; text-shadow: 0 1px 2px #000; }
-.ships .role { font-weight: 400; font-size: 11px; opacity: 0.55; margin-left: 4px; }
+.ship-card .role { font-weight: 400; font-size: 11px; opacity: 0.55; margin-left: 4px; }
 .player { position: relative; }
 .player .ready { position: absolute; top: 12px; right: 14px; font-weight: 800; letter-spacing: 2px; color: #000; background: var(--pc); padding: 2px 10px; border-radius: 4px; opacity: 0; transform: scale(0.8); transition: all 0.15s; }
 .player.is-ready .ready { opacity: 1; transform: scale(1); }
@@ -105,12 +106,7 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 .team-pick .budget .val { font-size: 26px; font-weight: 800; min-width: 56px; text-align: center; color: var(--pc); }
 .team-pick .budget .pts { font-size: 12px; line-height: 16px; height: 32px; opacity: 0.7; flex: 1; white-space: nowrap; overflow: hidden; }
 .team-pick .budget button { min-width: 34px; }
-.team-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
-.team-list li { flex: none; }
-.team-list li { display: flex; justify-content: space-between; border: 1px solid #263050; border-radius: 6px; padding: 6px 10px; }
-.team-list li .name { font-weight: 600; }
-.team-list li .score { align-self: flex-start; background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; }
-.team-list li .stats { font-size: 11px; opacity: 0.6; }
+.team-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; }
 .overlay .teams { display: flex; gap: 18px; }
 .overlay .teams:empty { display: none; }
 .overlay .teams .side { min-width: 230px; background: rgba(10, 16, 30, 0.85); border: 1px solid #263050; border-top: 3px solid var(--pc); border-radius: 8px; padding: 8px 12px; }
@@ -129,7 +125,7 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 #hud .roster:empty { display: none; }
 
 /* ---- ship stat card (hover a ship in a team list) */
-[data-tip-ship] { cursor: help; }
+.overlay .teams [data-tip-ship] { cursor: help; }
 #ship-tip { position: fixed; z-index: 20; width: 300px; pointer-events: none; background: rgba(8, 12, 24, 0.96); border: 1px solid #3a4560; border-radius: 8px; padding: 10px 12px; font-size: 12px; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6); }
 #ship-tip[hidden] { display: none; }
 #ship-tip h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
