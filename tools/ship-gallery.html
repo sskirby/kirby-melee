@@ -7,11 +7,14 @@
        Run `mise run serve` and open /tools/ship-gallery.html (dev server only).
        ?view=top looks straight down like the game; ?spin=0 stops the turntable;
        ?only=dominion_wedge,iron_swarm shows just those ships, bigger;
-       ?props shows asteroids, drones and projectiles instead. -->
+       ?props shows asteroids, drones and projectiles instead.
+       Click a ship to show it alone (?only=its id); drag to turn and tilt the ships. -->
   <style>
     html, body { margin: 0; height: 100%; background: #020309; color: #cfd8ea; font: 13px system-ui, sans-serif; overflow: hidden; }
     canvas { display: block; }
-    #labels div { position: absolute; transform: translateX(-50%); white-space: nowrap; opacity: 0.8; }
+    #labels div { position: absolute; transform: translateX(-50%); white-space: nowrap; opacity: 0.8; pointer-events: none; }
+    #back { position: absolute; top: 12px; left: 14px; color: #cfd8ea; opacity: 0.8; text-decoration: none; }
+    #back:hover { opacity: 1; }
   </style>
 </head>
 <body>
@@ -79,7 +82,7 @@
         // Same size for every ship so details are comparable; true sizes are in the game.
         const model = buildShipModel({ ...cfg, radius: SIZE });
         for (const f of model.flames) f.scale.set(1, 0.45, 1);
-        return { name: cfg.name, root: model.root, update: (t) => model.update(t) };
+        return { id: cfg.id, name: cfg.name, root: model.root, update: (t) => model.update(t) };
       });
     }
 
@@ -117,12 +120,70 @@
     addEventListener('resize', resize);
     resize();
 
+    // Drag to turn the ships (left/right) and tilt them (up/down); a click
+    // without dragging shows the ship under the pointer on its own.
+    const canvas = gl.domElement;
+    let yaw = 0, tilt = 0, drag = null;
+    canvas.style.cursor = 'grab';
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', (e) => {
+      drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+      canvas.setPointerCapture(e.pointerId);
+      canvas.style.cursor = 'grabbing';
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) { canvas.style.cursor = shipAt(e.clientX, e.clientY) ? 'pointer' : 'grab'; return; }
+      yaw += (e.clientX - drag.x) * 0.01;
+      tilt = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, tilt + (e.clientY - drag.y) * 0.01));
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      const moved = drag && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 4;
+      drag = null;
+      canvas.style.cursor = 'grab';
+      if (moved) return;
+      const m = shipAt(e.clientX, e.clientY);
+      if (m && models.length > 1) {
+        const q = new URLSearchParams(location.search);
+        q.set('only', m.item.id);
+        location.search = q.toString();
+      }
+    });
+    canvas.addEventListener('pointercancel', () => { drag = null; canvas.style.cursor = 'grab'; });
+
+    /** The ship whose grid cell is under a point on screen, if any. */
+    function shipAt(px, py) {
+      let best = null, bestD = Infinity;
+      for (const m of models) {
+        if (!m.item.id) continue;
+        const c = v.copy(m.holder.position).project(camera);
+        const cx = (c.x * 0.5 + 0.5) * innerWidth, cy = (-c.y * 0.5 + 0.5) * innerHeight;
+        const e = v.set(m.holder.position.x + CELL / 2, m.holder.position.y, 0).project(camera);
+        const half = Math.abs((e.x * 0.5 + 0.5) * innerWidth - cx);
+        const d = Math.hypot(px - cx, py - cy);
+        if (d < half && d < bestD) { best = m; bestD = d; }
+      }
+      return best;
+    }
+
+    if (params.get('only')) {
+      const q = new URLSearchParams(location.search);
+      q.delete('only');
+      const back = document.createElement('a');
+      back.id = 'back';
+      back.href = `?${q}`;
+      back.textContent = '← All ships';
+      document.body.appendChild(back);
+    }
+
     const v = new THREE.Vector3();
     function draw(t) {
       const dt = Math.min(0.1, t - (draw.last ?? t));
       draw.last = t;
       for (const [i, m] of models.entries()) {
-        m.item.root.rotation.z = top ? Math.PI / 2 : t * spin + i * 0.5;
+        m.item.root.rotation.z = (top ? Math.PI / 2 : t * spin + i * 0.5) + yaw;
+        m.holder.rotation.x = tilt;
         m.item.update(t, dt);
         v.set(m.holder.position.x, m.holder.position.y - CELL * 0.45, 0).project(camera);
         m.label.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
