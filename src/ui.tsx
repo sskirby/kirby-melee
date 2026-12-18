@@ -16,9 +16,10 @@ import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
+import { cardRows } from './abilities/index.ts';
 import type { Game, Online as NetSession } from './main.ts';
 import type { TweakStore } from './tweaks.ts';
-import type { Ability, AbilityType, Color, ShipConfig } from './types.ts';
+import type { Ability, Color, ShipConfig } from './types.ts';
 import {
   Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, Sub, SwitchButton, TextInput, Title,
 } from './ui-kit.tsx';
@@ -537,77 +538,13 @@ function ShipTip({ g }: GameProps) {
 }
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
-/** Every field any ability type has, each optional: what the stat sheet reads generically. */
-type AnyAbility = { [K in Ability extends infer A ? A extends A ? keyof A : never : never]?: Ability extends infer A ? A extends A ? K extends keyof A ? A[K] : never : never : never };
-type StatRow<T extends AbilityType> = [field: keyof Extract<Ability, { type: T }>, label: string, unit?: string];
-const ABILITY_STATS: { [T in AbilityType]: StatRow<T>[] } = {
-  projectile: [['damage', 'Damage'], ['count', 'Shots'], ['speed', 'Speed'], ['lifetime', 'Lifetime', 's'], ['homing', 'Homing'], ['gravity', 'Falls in gravity'], ['pierces', 'Pierces'], ['bounces', 'Bounces']],
-  beam: [['damage', 'Damage'], ['range', 'Range'], ['chargeTime', 'Charge', 's'], ['sweepArc', 'Sweep', '°'], ['pierces', 'Pierces'], ['crewStolen', 'Crew stolen'], ['energyDrain', 'Drains energy'], ['autoAim', 'Aims itself']],
-  channel: [['drainPerSecond', 'Drain', '/s'], ['range', 'Range'], ['damagePerSecond', 'Damage', '/s'], ['pullForce', 'Pull'], ['drag', 'Drag']],
-  shield: [['duration', 'Duration', 's']],
-  blink: [['distance', 'Distance'], ['invulnerableTime', 'Invulnerable', 's'], ['pathDamage', 'Damage on the way']],
-  teleport: [['spoolTime', 'Spool-up', 's'], ['destination', 'Lands']],
-  rewind: [['seconds', 'Rewinds', 's'], ['invulnerableTime', 'Invulnerable', 's']],
-  summon: [['drone', 'Drone'], ['count', 'Per launch'], ['maxActive', 'Max out'], ['droneCrew', 'Drone crew'], ['damage', 'Damage'], ['droneLifetime', 'Lifetime', 's'], ['crewFromShip', 'Crewed from ship']],
-  buff: [['duration', 'Duration', 's'], ['thrustMultiplier', 'Thrust ×'], ['maxSpeedMultiplier', 'Top speed ×'], ['ramDamage', 'Ram damage'], ['evadeChance', 'Evade chance'], ['ignoreGravity', 'Ignores gravity'], ['zeroVelocity', 'Stops dead']],
-  area: [['radius', 'Radius'], ['push', 'Push'], ['destroysEnergyProjectiles', 'Wipes energy shots'], ['subvert', 'Turns enemy shots and drones']],
-  cloak: [['duration', 'Duration', 's'], ['firstShotMultiplier', 'First shot ×']],
-  maneuver: [['rotate', 'Turns', '°'], ['velocity', 'Velocity']],
-  transform: [['turnMultiplier', 'Turn ×'], ['thrustMultiplier', 'Thrust ×'], ['maxSpeedMultiplier', 'Top speed ×'], ['damageMultiplier', 'Damage ×']],
-  improbability: [],
-};
-
-const STATUS_WORDS: Record<string, string> = { invert: 'Swaps their left/right', freeze: 'Locks their helm', shutdown: 'Shuts them down' };
-const IMPROBABLE_WORDS: Record<string, string> = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };
-
 const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
-/** A plain value for the sheet. Settings that are objects get their own words in extraRows instead. */
-const isPlain = (v: unknown) => v === null || typeof v !== 'object';
 const Stat = ({ label, v, unit }: { label: string; v: unknown; unit?: string }) => (
   <div className="flex justify-between border-b border-rule leading-[18px]"><span className="opacity-65">{label}</span><b>{fmt(v, unit)}</b></div>);
 const STATS = 'grid grid-cols-2 gap-x-3.5';
 
-/** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
-function sidesWords(sides: number[]): string {
-  const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
-  const words = sides.map((a) => named[a] ?? `${a}°`);
-  return sides.length === 2 && words.includes('left') && words.includes('right') ? 'broadsides' : words.join(', ');
-}
-
-/** Ability settings that are objects, written out in words: [label, value, unit]. */
-function extraRows(ability: Ability): [label: string, value: unknown, unit?: string][] {
-  const rows: [string, unknown, string?][] = [];
-  const ab = ability as AnyAbility;
-  if (ab.homing && typeof ab.homing === 'object') rows.push(['Homing', `turns ${ab.homing.turnRate}°/s`]);
-  if (ab.sides) rows.push(['Fires', sidesWords(ab.sides)]);
-  if (ab.burst) rows.push(['Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`]);
-  if (ab.well) rows.push(['Gravity well', `${ab.well.radius} wide for ${ab.well.duration}s`]);
-  if (ab.tether) rows.push(['Grapples for', ab.tether.duration, 's']);
-  if (ab.status) rows.push([STATUS_WORDS[ab.status.kind] ?? ab.status.kind, ab.status.duration, 's']);
-  if (ab.corrode) rows.push(['Corrodes', `${ab.corrode.ticks} × ${ab.corrode.damage}`]);
-  if (ab.explode) rows.push(['Blast', `${ab.explode.damage} dmg, ${ab.explode.radius} wide${ab.explode.hurtsOwner ? ', hurts you too' : ''}`]);
-  if (ab.explode?.chain) rows.push(['Rocks in it', 'blow up too']);
-  if (ab.spawnAt === 'enemy') rows.push(['Beamed in within', ab.range]);
-  if (ab.zone) rows.push(['Leaves a storm', `${ab.zone.damagePerSecond}/s for ${ab.zone.duration}s`]);
-  if (ab.orbit) rows.push(['Circles until', `enemy within ${ab.orbit.strikeRange}`]);
-  if (ab.returns) rows.push(['Comes back', `refunds ${ab.returns.refund}`]);
-  if (ab.holdCharge) rows.push(['Hold to charge', `up to ×${ab.holdCharge.maxMultiplier} in ${ab.holdCharge.maxTime}s`]);
-  if (ab.chain) rows.push(['Arcs on', `${ab.chain.jumps} times`]);
-  if (ab.trail) rows.push(['Wall', `${ab.trail.damage} dmg, lasts ${ab.trail.duration}s`]);
-  if (ability.type === 'summon' && ability.crewPerSecond && ability.drone === 'boarder') rows.push(['Boarders kill', ability.crewPerSecond, '/s']);
-  if (ability.type === 'transform') rows.push(['Modes', ability.modes.join(' / ')]);
-  if (ability.type === 'improbability') rows.push(['Might', ability.effects.map((e) => IMPROBABLE_WORDS[e.kind] ?? e.kind).join(', ')]);
-  return rows;
-}
-
 function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
   if (!ab) return null;
-  const fields = ab as AnyAbility;
-  const value = (k: PropertyKey) => fields[k as keyof AnyAbility];
-  const rows = ((ABILITY_STATS[ab.type] ?? []) as StatRow<AbilityType>[]).filter(([k]) => {
-    const v = value(k);
-    return isPlain(v) && !(v === undefined || v === false || v === 0 || (String(k).endsWith('Multiplier') && v === 1));
-  });
   return (
     <>
       <h4 className="mt-2 mb-0.5 text-xs text-gold">
@@ -615,8 +552,7 @@ function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
       </h4>
       <div className={STATS}>
         <Stat label="Energy" v={ab.energyCost} />
-        {rows.map(([k, label, unit]) => <Stat key={String(k)} label={label} v={value(k)} unit={unit} />)}
-        {extraRows(ab).map(([label, v, unit]) => <Stat key={label} label={label} v={v} unit={unit} />)}
+        {cardRows(ab).map(([label, v, unit]) => <Stat key={label} label={label} v={v} unit={unit} />)}
       </div>
     </>
   );

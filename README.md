@@ -136,53 +136,27 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
 
-Any field you leave out of a ship falls back to a default (see `src/config.ts`).
+Any field you leave out of a ship falls back to a default.
 
-### Ship fields
+### Ships and abilities
 
-| Field | Meaning |
-|---|---|
-| `id`, `name`, `inspiration` | Identity; `id` must match the file name in `index.json` |
-| `score` | Balance score for forming even teams |
-| `crew` | Hit points |
-| `energy.max`, `energy.regenPerSecond` | Battery size and recharge rate |
-| `mass` | Used for collisions and being pushed by kinetic shots |
-| `radius` | Collision size; the model is scaled to it |
-| `thrust` | Acceleration in units/s² |
-| `maxSpeed` | Thrust can't take you past this, but gravity can |
-| `turnRate` | Degrees per second |
-| `crewMax` | Cap for crew healing (crew stealing); defaults to `crew` |
-| `model` | `type` (`fighter`, `swarm`, `dart`, `cruiser`, `carrier`, `crescent`, `crystal`, `alien`, `organic`, `raptor`, `raider`, `saucer`), `color` (hull), `accent` (trim and glowing details), `engine` (flames and engine glow), optional `windows` (lit window color), `scale`. Preview every hull at `/tools/ship-gallery.html` (`?view=top` for the in-game angle) |
-| `primary`, `secondary` | Abilities, see below |
-| `ai.preferredRange` | Distance the computer pilot tries to fight at |
+**[docs/config-reference.md](docs/config-reference.md)** lists every ship field and,
+for each of the 14 ability types, every field with its default and what it does. The
+config editor shows the same notes for the field under the cursor.
 
-### Ability types
+Holding a key repeats an ability at one shared rate for every ship
+(`combat.repeatsPerSecond` in `config/game.json`), so energy capacity and regen are
+what limit how long a ship can keep firing; there are no per-ability cooldowns. An
+ability that lasts a while (shield, buff, cloak, a grapple's hold) can't be renewed
+while it is still on: pressing or holding does nothing until it runs out, and a held
+key fires it again the moment it does, if there is energy.
 
-Every ability has `name`, `type`, `energyCost` and `color`, plus an optional `cooldown`
-(seconds, default 0). Holding a key repeats an ability at one shared rate for every
-ship, `combat.repeatsPerSecond` in `config/game.json` (8), so energy capacity and regen
-are what limit how long a ship can keep firing. An ability that lasts a while (shield,
-buff, cloak, a grapple's hold) can't be renewed while it is still on: pressing or
-holding does nothing until it runs out, and a held key fires it again the moment it
-does, if there is energy. Defaults for every field are in `src/config.ts`.
-
-| Type | What it does | Fields |
-|---|---|---|
-| `projectile` | Fires shots | `speed`, `damage`, `lifetime`, `radius`, `mass` (0 = no push), `gravity`, `inheritVelocity`, `count`, `spread` (degrees, 360 = ring), `spacing` (gap between side-by-side shots), `sides` (fire the volley in each of these directions, degrees off the nose: `[90, -90]` = broadsides), `jitter` (random aim error, degrees), `recoil` (1 = the shots' momentum shoves the ship back), `muzzles`, `homing` {`turnRate`, `acceleration`, `maxSpeed`}, `shootable`, `destroysProjectiles` (flak), `triggerRadius` (proximity mine), `maxActive`, `burstOnRelease` + `burst` {`count`, `damage`, `speed`, `lifetime`}, `tether` {`duration`, `reelSpeed`, `minLength`} (grapples the ship it hits and reels it in), `well` {`strength`, `radius`, `duration`, `softening`} (opens a gravity well where it stops; `strength` is like the planet's mass), `look` (`bolt` glowing energy, `slug` kinetic shell, `missile`, `mine` spore pod, `crystal`, `claw`, `spit` bio-plasma, `plasma`, `singularity`; models in `src/props.ts`) |
-| `beam` | Instant hit along the heading | `range`, `damage`, `width`, `chargeTime`, `pierces`, `sweepArc` + `sweepTime`, `crewStolen`, `energyDrain` (energy taken from the ship it hits), `scalesWithEnergy` (spends the whole battery; damage times energy spent / `energyCost`) |
-| `channel` | Held: drains energy while the key is down. Locks on to the enemy in `range` and pulls it in (tractor beam) and/or bleeds off its speed (`drag`, stasis web); with `damagePerSecond` it is instead a beam burning whatever is in front of the ship | `drainPerSecond`, `range`, `pullForce`, `drag` (per second), `damagePerSecond`, `width` |
-| `summon` | Launches drones | `drone` (`fighter` circles and shoots, `leech` latches on, `swarmer` flies into the enemy and bursts for `damage`), `count`, `maxActive`, `droneCrew`, `droneLifetime`, `droneRadius`, `speed`, `turnRate`, `damage`, `fireCooldown`, `drainPerSecond`, `drainTime`, `crewFromShip` (each drone takes `droneCrew` crew from the ship; when its `droneLifetime` ends it flies home and docks, returning whatever crew survived) |
-| `shield` | Blocks all damage | `duration` |
-| `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `zeroVelocity`, `ignoreGravity`, `ramDamage` (the next hard collision with a ship deals this on top of the bump, the rammer takes none, and the buff ends), `evadeChance` (each enemy shot or beam hit has this chance to pass through) |
-| `area` | Radial push around the ship | `radius`, `push`, `destroysEnergyProjectiles` |
-| `cloak` | Invisible until it attacks, is hit, presses again or runs out | `duration`, `firstShotMultiplier` |
-| `maneuver` | Instant turn | `rotate` (degrees), `velocity`: `keep` (keep drifting the same way), `rotate` (velocity turns with the ship, so a 180 flip reverses course) or `stop` |
-| `blink` | Short forward teleport | `distance`, `invulnerableTime` |
-| `teleport` | Jump after a delay | `spoolTime`, `destination`: `random` (at least `minDistanceFromEnemy` away) or `behindEnemy` (`behindDistance` behind it, on its course and heading) |
-| `rewind` | Jump back to where the ship was `seconds` ago: place, speed and heading (crew and energy stay as they are) | `seconds`, `invulnerableTime` |
-
-New ability types go in `useAbility()` in `src/sim.ts`, their fields in
-`src/types.ts`, defaults in `src/config.ts`, and AI use in `want()` in `src/ai.ts`.
+Everything about one ability type is in `src/abilities/<type>.ts`: its config shape,
+defaults, a description of each field (the type checker insists every field has one)
+and how the stat card words it. The reference is generated from those files
+(`mise run docs`; a test fails while it is out of date). The simulation in
+`src/sim.ts` carries the abilities out, and `want()` in `src/ai.ts` decides when the
+computer pilot uses them.
 
 ### The roster
 
@@ -340,6 +314,8 @@ page into a video (needs Playwright and ffmpeg).
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts` + `src/hulls2.ts`, `src/hulls3.ts`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects), procedural ship meshes (more hulls in `hulls2.ts` and `hulls3.ts`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
+| `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
+| `src/ship-fields.ts`, `src/config-docs.ts`, `src/jsonpath.ts` | What each ship field does; the field help in the config editor and `docs/config-reference.md` |
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
 | `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
@@ -347,6 +323,7 @@ page into a video (needs Playwright and ffmpeg).
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tools/simulate.ts` | Balance simulator |
 | `tools/import-roster.ts` | Roster to ship config converter |
+| `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
 | `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |

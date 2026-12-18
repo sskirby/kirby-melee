@@ -6,6 +6,8 @@
 import { loadConfig } from './config.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
+import { jsonPathAt } from './jsonpath.ts';
+import { fieldHelp } from './config-docs.ts';
 import type { Json, ReadJson, ShipConfig, TweakFiles } from './types.ts';
 
 /** An element the editor built itself, so it is always there. */
@@ -100,6 +102,7 @@ export class ConfigEditor {
               <div class="area"><div class="hl" aria-hidden="true"></div><textarea spellcheck="false" autocomplete="off" wrap="off"></textarea></div>
               <div class="ruler" title="Changes in this file: click to jump"><div class="view"></div><div class="marks"></div></div>
             </div>
+            <p class="help" aria-live="polite"><b class="field"></b> <span class="doc">Put the cursor on a field to see what it does.</span></p>
             <p class="legend"><span class="key tweak"></span> changed from the default <span class="key unsaved"></span> not saved yet <span class="key gone"></span> removed here (hover the gutter for the default)</p>
             <div class="newship">
               <label>Copy this ship as a new one, id <input class="new-id" placeholder="my_ship" spellcheck="false" autocomplete="off"></label>
@@ -126,6 +129,8 @@ export class ConfigEditor {
     r.addEventListener('keydown', (e) => this.onKey(e));
     this.text.addEventListener('input', () => { this.drafts.set(this.current!, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
     this.text.addEventListener('scroll', () => this.syncScroll());
+    // Explain the field under the cursor (ships and abilities in detail, other files by their _doc).
+    for (const type of ['click', 'keyup', 'input', 'focus']) this.text.addEventListener(type, () => this.showHelp());
     this.setupTips();
     $(r, '.ruler').addEventListener('click', (e) => this.rulerClick(e));
     $(r, '.gutter').addEventListener('click', (e) => {
@@ -214,6 +219,17 @@ export class ConfigEditor {
     return tweakedReadJson(async () => { if (base === null) throw new Error('missing'); return base; }, files)(path);
   }
 
+  /** Show what the field under the cursor is for. */
+  showHelp(): void {
+    if (!this.current) return;
+    const text = this.text.value;
+    let value: Json;
+    try { value = JSON.parse(text); } catch { value = this.base.get(this.current); } // half-typed: go by the server's file
+    const help = fieldHelp(this.current, jsonPathAt(text, this.text.selectionStart), value);
+    $(this.root, '.help .field').textContent = help ? help.field : '';
+    $(this.root, '.help .doc').textContent = help ? help.doc : 'Put the cursor on a field to see what it does.';
+  }
+
   async select(path: string): Promise<void> {
     this.current = path;
     // Nothing can be typed while the file loads: the box still shows the previous file,
@@ -232,6 +248,7 @@ export class ConfigEditor {
     this.text.readOnly = false;
     this.text.scrollTop = 0;
     this.renderMarks();
+    this.showHelp();
     $(this.root, '.btn-default').textContent = base === null ? 'Delete ship' : 'Restore default';
     const mine = this.saved[path];
     $(this.root, '.mine').hidden = mine === undefined;

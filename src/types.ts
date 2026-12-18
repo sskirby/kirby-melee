@@ -23,177 +23,35 @@ export interface AbilityBase {
   sound?: string | false;
 }
 
-export interface BurstConfig { count: number; damage: number; speed: number; lifetime: number }
-
-export interface ProjectileAbility extends AbilityBase {
-  type: 'projectile';
-  speed: number;
-  inheritVelocity: boolean;
-  damage: number;
-  lifetime: number;
-  radius: number;
-  mass: number;
-  gravity: boolean;
-  look: string;
-  count?: number;
-  spread?: number;
-  spacing?: number;
-  sides?: number[];
-  jitter?: number;
-  recoil?: number;
-  /** Where shots leave the ship, in ship units (x forward, y left); default the nose. */
-  muzzles?: { x: number; y: number }[];
-  /** Fire from one muzzle at a time, in turn. */
-  alternateMuzzles?: boolean;
-  /** spawnAt "enemy": how far outside the enemy's hull the shot appears. */
-  spawnOffset?: number;
-  range?: number;
-  homing?: { turnRate: number; acceleration: number; maxSpeed: number };
-  shootable?: boolean;
-  destroysProjectiles?: boolean;
-  triggerRadius?: number;
-  maxActive?: number;
-  burstOnRelease?: boolean;
-  burst?: BurstConfig;
-  tether?: TetherConfig;
-  well?: { strength: number; radius: number; duration: number; softening?: number };
-  explode?: { radius: number; damage: number; push?: number; hurtsOwner?: boolean; chain?: { radiusPerSize: number } };
-  fuse?: boolean;
-  spawnAt?: 'enemy';
-  zone?: { radius: number; damagePerSecond: number; duration: number };
-  corrode?: { damage: number; ticks: number; interval: number };
-  status?: StatusConfig;
-  pierces?: boolean;
-  orbit?: { radius: number; degPerSecond: number; strikeRange: number; strikeTime?: number };
-  returns?: { after: number; refund: number; turnRate: number };
-  bounces?: number;
-  holdCharge?: { maxTime: number; drainPerSecond: number; maxMultiplier: number };
-}
-
-export interface TetherConfig { duration: number; reelSpeed: number; minLength: number }
-
-export interface BeamAbility extends AbilityBase {
-  type: 'beam';
-  range: number;
-  damage: number;
-  duration: number;
-  width: number;
-  chargeTime: number;
-  sweepArc: number;
-  sweepTime: number;
-  pierces: boolean;
-  crewStolen: number;
-  energyDrain: number;
-  scalesWithEnergy: boolean;
-  status?: StatusConfig;
-  chain?: { jumps: number; range: number };
-  autoAim?: boolean;
-  /** How the beam is drawn (src/fx/beams.ts LOOKS, e.g. 'phaser', 'lightning', 'tendril'); 'laser' if unset. */
-  look?: string;
-}
-
-export interface ChannelAbility extends AbilityBase {
-  type: 'channel';
-  drainPerSecond: number;
-  range: number;
-  pullForce: number;
-  drag: number;
-  damagePerSecond: number;
-  width: number;
-  trail?: { duration: number; damage: number; spacing: number };
-  /** How the held beam is drawn (src/fx/beams.ts HELD_LOOKS: 'tractor', 'web' or 'projector'). */
-  look?: string;
-}
-
-export interface ShieldAbility extends AbilityBase { type: 'shield'; duration: number }
-
-export interface BlinkAbility extends AbilityBase {
-  type: 'blink';
-  distance: number;
-  invulnerableTime: number;
-  pathDamage: number;
-}
-
-export interface TeleportAbility extends AbilityBase {
-  type: 'teleport';
-  spoolTime: number;
-  minDistanceFromEnemy: number;
-  destination: 'random' | 'behindEnemy';
-  behindDistance: number;
-}
-
-export interface RewindAbility extends AbilityBase { type: 'rewind'; seconds: number; invulnerableTime: number }
-
-export type DroneType = 'fighter' | 'leech' | 'swarmer' | 'boarder' | 'decoy';
-
-export interface SummonAbility extends AbilityBase {
-  type: 'summon';
-  drone: DroneType;
-  count: number;
-  maxActive: number;
-  droneCrew: number;
-  droneLifetime: number;
-  droneRadius: number;
-  speed: number;
-  turnRate: number;
-  damage: number;
-  fireCooldown: number;
-  drainPerSecond: number;
-  drainTime: number;
-  crewPerSecond: number;
-  boardTime: number;
-  crewFromShip: boolean;
-}
-
-/** Multipliers a buff or a transformed mode applies to the ship. */
-export interface StatMultipliers {
-  thrustMultiplier: number;
-  maxSpeedMultiplier: number;
-  turnMultiplier: number;
-  damageMultiplier?: number;
-}
-
-export interface BuffAbility extends AbilityBase, StatMultipliers {
-  type: 'buff';
-  duration: number;
-  zeroVelocity: boolean;
-  ignoreGravity: boolean;
-  ramDamage: number;
-  evadeChance: number;
-}
-
-/** How an area pulse is drawn; by default it follows what the pulse does. */
-export type PulseLook = 'deflector' | 'emp' | 'glyphs' | 'plain';
-
-export interface AreaAbility extends AbilityBase {
-  type: 'area';
-  look?: PulseLook;
-  radius: number;
-  push: number;
-  destroysEnergyProjectiles: boolean;
-  subvert: boolean;
-  status?: StatusConfig;
-}
-
-export interface CloakAbility extends AbilityBase { type: 'cloak'; duration: number; firstShotMultiplier: number }
-
-export interface ManeuverAbility extends AbilityBase { type: 'maneuver'; rotate: number; velocity: 'keep' | 'rotate' | 'stop' }
-
-export interface TransformAbility extends AbilityBase, StatMultipliers {
-  type: 'transform';
-  modes: [string, string];
-  damageMultiplier: number;
-}
-
-export type ImprobableEffect = 'swap' | 'petunias' | 'whale' | 'tea' | 'spin' | 'jump';
-
-export interface ImprobabilityAbility extends AbilityBase {
-  type: 'improbability';
-  effects: { kind: ImprobableEffect; weight: number }[];
-  whaleRadius: number;
-  whaleDistance: number;
-  jumpDistance: number;
-}
+// Each ability type's config shape lives with the rest of what defines it, in src/abilities/.
+export type { ProjectileAbility, BurstConfig, TetherConfig } from './abilities/projectile.ts';
+export type { BeamAbility } from './abilities/beam.ts';
+export type { ChannelAbility } from './abilities/channel.ts';
+export type { ShieldAbility } from './abilities/shield.ts';
+export type { BlinkAbility } from './abilities/blink.ts';
+export type { TeleportAbility } from './abilities/teleport.ts';
+export type { RewindAbility } from './abilities/rewind.ts';
+export type { SummonAbility, DroneType } from './abilities/summon.ts';
+export type { BuffAbility, StatMultipliers } from './abilities/buff.ts';
+export type { AreaAbility, PulseLook } from './abilities/area.ts';
+export type { CloakAbility } from './abilities/cloak.ts';
+export type { ManeuverAbility } from './abilities/maneuver.ts';
+export type { TransformAbility } from './abilities/transform.ts';
+export type { ImprobabilityAbility, ImprobableEffect } from './abilities/improbability.ts';
+import type { ProjectileAbility } from './abilities/projectile.ts';
+import type { BeamAbility } from './abilities/beam.ts';
+import type { ChannelAbility } from './abilities/channel.ts';
+import type { ShieldAbility } from './abilities/shield.ts';
+import type { BlinkAbility } from './abilities/blink.ts';
+import type { TeleportAbility } from './abilities/teleport.ts';
+import type { RewindAbility } from './abilities/rewind.ts';
+import type { SummonAbility } from './abilities/summon.ts';
+import type { BuffAbility } from './abilities/buff.ts';
+import type { AreaAbility } from './abilities/area.ts';
+import type { CloakAbility } from './abilities/cloak.ts';
+import type { ManeuverAbility } from './abilities/maneuver.ts';
+import type { TransformAbility } from './abilities/transform.ts';
+import type { ImprobabilityAbility } from './abilities/improbability.ts';
 
 export type Ability =
   | ProjectileAbility | BeamAbility | ChannelAbility | ShieldAbility | BlinkAbility | TeleportAbility

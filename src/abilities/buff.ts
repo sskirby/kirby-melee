@@ -1,0 +1,38 @@
+// Temporary boosts: afterburners, ramming prows, holo-fields.
+
+import { defineAbility, MULTIPLIER_FIELDS } from './kind.ts';
+import type { AbilityBase } from '../types.ts';
+
+/** Multipliers a buff or a transformed mode applies to the ship. */
+export interface StatMultipliers {
+  thrustMultiplier: number;
+  maxSpeedMultiplier: number;
+  turnMultiplier: number;
+  damageMultiplier?: number;
+}
+
+export interface BuffAbility extends AbilityBase, StatMultipliers {
+  type: 'buff';
+  duration: number;
+  zeroVelocity: boolean;
+  ignoreGravity: boolean;
+  ramDamage: number;
+  evadeChance: number;
+}
+
+export const buff = defineAbility<BuffAbility>({
+  type: 'buff',
+  doc: 'Changes the ship for a while. Pressing again does not renew it early; holding the key starts it again once it runs out.',
+  defaults: { energyCost: 5, duration: 1.5, thrustMultiplier: 1, maxSpeedMultiplier: 1, turnMultiplier: 1, zeroVelocity: false, ignoreGravity: false, ramDamage: 0, evadeChance: 0, color: '#ffffff' },
+  fields: {
+    duration: { doc: 'Seconds it lasts.', label: 'Duration', unit: 's' },
+    thrustMultiplier: MULTIPLIER_FIELDS.thrustMultiplier,
+    maxSpeedMultiplier: MULTIPLIER_FIELDS.maxSpeedMultiplier,
+    ramDamage: { doc: 'The next hard collision with a ship deals this much; the rammer takes none, and the buff ends.', label: 'Ram damage' },
+    evadeChance: { doc: 'Chance (0 to 1) that each enemy shot or beam hit passes through harmlessly.', label: 'Evade chance' },
+    ignoreGravity: { doc: 'The planet\'s gravity doesn\'t pull the ship.', label: 'Ignores gravity' },
+    zeroVelocity: { doc: 'Stops the ship dead when it starts.', label: 'Stops dead' },
+    turnMultiplier: MULTIPLIER_FIELDS.turnMultiplier,
+    damageMultiplier: MULTIPLIER_FIELDS.damageMultiplier,
+  },
+});

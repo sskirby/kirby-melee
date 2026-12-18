@@ -1,0 +1,31 @@
+// The improbability drive: something unlikely happens.
+
+import { defineAbility } from './kind.ts';
+import type { AbilityBase } from '../types.ts';
+
+export type ImprobableEffect = 'swap' | 'petunias' | 'whale' | 'tea' | 'spin' | 'jump';
+
+export interface ImprobabilityAbility extends AbilityBase {
+  type: 'improbability';
+  effects: { kind: ImprobableEffect; weight: number }[];
+  whaleRadius: number;
+  whaleDistance: number;
+  jumpDistance: number;
+}
+
+const WORDS: Record<string, string> = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };
+
+export const improbability = defineAbility<ImprobabilityAbility>({
+  type: 'improbability',
+  doc: 'One random effect per use, picked by weight.',
+  defaults: { energyCost: 10, effects: [{ kind: 'swap', weight: 1 }, { kind: 'tea', weight: 1 }], whaleRadius: 40, whaleDistance: 260, jumpDistance: 600, color: '#ffffff' },
+  fields: {
+    effects: {
+      doc: 'The effects it picks from, as [{ kind, weight }]: "swap" swaps places with the enemy, "petunias" turns every enemy shot into flowers (gone), "whale" drops a whale (an asteroid) in the enemy\'s path, "tea" refills energy, "spin" turns the enemy round and reverses its course, "jump" jumps away.',
+      card: (e) => [['Might', e.map((x) => WORDS[x.kind] ?? x.kind).join(', ')]],
+    },
+    whaleRadius: { doc: '"whale": how big the whale is.' },
+    whaleDistance: { doc: '"whale": how far ahead of the enemy it appears.' },
+    jumpDistance: { doc: '"jump": the least distance from the enemy it lands.' },
+  },
+});
