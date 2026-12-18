@@ -607,12 +607,35 @@ export class Renderer {
           m.rotation.z = e.angle;
           m.scale.set(e.length, e.width, e.width);
           this.root.add(m);
-          this.effects.push({ obj: m, t: 0, duration: e.duration * 2, update: (k) => { m.material.opacity = 1 - k; m.scale.y = e.width * (1 - k * 0.7); } });
+          const follow = e.arc ? null : this.beamAnchor(e, world);
+          this.effects.push({ obj: m, t: 0, duration: e.duration * 2, update: (k) => {
+            m.material.opacity = 1 - k; m.scale.y = e.width * (1 - k * 0.7);
+            follow?.(m);
+          } });
           this.spawnParticles(e.x + Math.cos(e.angle) * e.length, e.y + Math.sin(e.angle) * e.length, 6, e.color, 80, 0.3);
           break;
         }
       }
     }
+  }
+
+  /**
+   * A beam's fading afterglow outlives the step that fired it, and the ship
+   * keeps moving (often sideways to the beam). This keeps the beam's root on
+   * the same spot of the hull: it moves and turns with the ship, while the
+   * beam keeps pointing where it was fired, so it still shows what it hit.
+   */
+  beamAnchor(e: { x: number; y: number; owner: number }, world: World): ((m: THREE.Object3D) => void) | null {
+    const s = world.ships.find((sh) => sh.id === e.owner);
+    if (!s) return null;
+    const ox = wrapDelta(e.x - s.x, this.W), oy = wrapDelta(e.y - s.y, this.H);
+    const a0 = s.angle;
+    return (m) => {
+      if (!s.alive) return;
+      const da = s.angle - a0, c = Math.cos(da), sn = Math.sin(da);
+      m.position.x = s.x + ox * c - oy * sn;
+      m.position.y = s.y + ox * sn + oy * c;
+    };
   }
 
   // ---------------------------------------------------------------- sync
