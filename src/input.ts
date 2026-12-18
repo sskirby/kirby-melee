@@ -30,7 +30,9 @@ export class Keyboard {
     return { thrust: d.has(k.thrust), left: d.has(k.left), right: d.has(k.right), primary: d.has(k.primary), secondary: d.has(k.secondary) };
   }
 
-  consume(code: string): boolean {
+  /** Was this key pressed since the last clearPressed()? Takes the press, so only one caller sees it. An unbound key (undefined) never is. */
+  consume(code: string | undefined): boolean {
+    if (code === undefined) return false;
     const had = this.pressed.has(code);
     this.pressed.delete(code);
     return had;

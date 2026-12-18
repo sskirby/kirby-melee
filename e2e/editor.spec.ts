@@ -1,6 +1,7 @@
 // The Tweak config editor: editing, saving, highlighting, restoring, export/import and recovery.
-import { test, expect, openGame, waitForGame, savedTweaks } from './fixtures.mjs';
+import { test, expect, openGame, waitForGame, savedTweaks } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
 
 const TALON = 'config/ships/talon_interceptor.json';
 
@@ -8,22 +9,22 @@ const TALON = 'config/ships/talon_interceptor.json';
 // several seconds on CI's software GL with two workers; some tests here reload three times.
 test.setTimeout(150_000);
 
-async function openEditor(page, path) {
+async function openEditor(page: Page, path?: string) {
   await page.click('#btn-tweaks');
   await expect(page.locator('#tweaks')).toBeVisible();
   if (path) await selectFile(page, path);
 }
 
-async function selectFile(page, path) {
+async function selectFile(page: Page, path: string) {
   await page.locator(`#tweaks .files button[title^="${path}"]`).click();
   await expect(page.locator('#tweaks .path')).toHaveText(path);
 }
 
-const editorText = (page) => page.locator('#tweaks textarea').inputValue();
-const setEditorText = (page, text) => page.locator('#tweaks textarea').fill(text);
-const shipCfg = (page, id) => page.evaluate((i) => window.kirbyMelee.shipById(i), id);
+const editorText = (page: Page) => page.locator('#tweaks textarea').inputValue();
+const setEditorText = (page: Page, text: string) => page.locator('#tweaks textarea').fill(text);
+const shipCfg = (page: Page, id: string) => page.evaluate((i) => window.kirbyMelee.shipById(i), id);
 
-async function saveAndReload(page) {
+async function saveAndReload(page: Page) {
   await Promise.all([page.waitForEvent('load'), page.click('#tweaks .btn-save')]);
   await waitForGame(page);
 }
@@ -38,7 +39,7 @@ test('a saved edit changes the game, survives a reload and is highlighted', asyn
   await expect(page.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toBeVisible();
 
   await saveAndReload(page);
-  expect((await shipCfg(page, 'talon_interceptor')).crew).toBe(77);
+  expect((await shipCfg(page, 'talon_interceptor'))?.crew).toBe(77);
   expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 77 } });
   await expect(page.locator('#tweaks-note')).toHaveText(/Playing with your config tweaks \(1 file\)/);
 
@@ -112,7 +113,7 @@ test('copy a ship into a new one that can be picked', async ({ page }) => {
   await page.click('#tweaks .btn-copy');
   await expect(page.locator('#tweaks .path')).toHaveText('config/ships/my_talon.json');
   await saveAndReload(page);
-  expect((await shipCfg(page, 'my_talon')).name).toBe('Talon Interceptor II');
+  expect((await shipCfg(page, 'my_talon'))?.name).toBe('Talon Interceptor II');
   await expect(page.locator('#players .ships li[data-id="my_talon"]').first()).toBeVisible();
   // The new ship can be removed again.
   await openEditor(page, 'config/ships/my_talon.json');
@@ -129,7 +130,7 @@ test('the ruler jumps to a change far down the file', async ({ page }) => {
   const far = lines.length - 20;
   lines[far] += ' ';
   await setEditorText(page, lines.join('\n'));
-  await page.evaluate(() => { const t = document.querySelector('#tweaks textarea'); t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); });
+  await page.evaluate(() => { const t = document.querySelector('#tweaks textarea')!; t.scrollTop = 0; t.dispatchEvent(new Event('scroll')); });
   await page.locator('#tweaks .ruler .marks .unsaved').last().click({ force: true });
   const top = await page.locator('#tweaks textarea').evaluate((t) => t.scrollTop);
   expect(top).toBeGreaterThan(1000);
@@ -153,7 +154,7 @@ test('export, then import into a fresh browser', async ({ page, browser }) => {
     other.setInputFiles('#tweaks .import-file', { name: 'tweaks.json', mimeType: 'application/json', buffer: Buffer.from(exported) }),
   ]);
   await waitForGame(other);
-  expect((await shipCfg(other, 'talon_interceptor')).crew).toBe(55);
+  expect((await shipCfg(other, 'talon_interceptor'))?.crew).toBe(55);
   await ctx.close();
 });
 

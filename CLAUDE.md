@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `simulate`, `e2e` (the ones that need packages run `npm ci`
+`preview`, `test`, `typecheck`, `simulate`, `e2e` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -14,17 +14,28 @@ PeerJS) come from npm, pinned exactly in `package.json` and the lockfile, and
 are bundled; nothing loads from a CDN. Add a library with
 `npm install --save-exact`. The JSON in `config/` is never imported: the game
 fetches it at run time and the build copies the folder unchanged, so mods and
-saved tweaks keep working on a built copy. TypeScript is planned next, so keep
-new tooling compatible with Vite's TS handling.
+saved tweaks keep working on a built copy.
+
+## TypeScript
+
+All code is strict TypeScript (`tsconfig.json`), checked by `mise run
+typecheck` (`tsc`, which emits nothing) and by CI. Node runs the `.ts` files
+directly and Vite bundles them, both by stripping types, so use only erasable
+syntax: no `enum`, `namespace` or constructor parameter properties, and import
+with the `.ts`/`.tsx` extension. Config file shapes are in `src/types.ts` (add
+a field there when you add one to `config/`); the simulation's ships, shots,
+drones and events are in `src/entities.ts`. In tests, `ability(cfg, slot,
+type)` from `test/helpers.ts` gets an ability as its exact type.
 
 ## Tests
 
 - `mise run test`: unit tests (`test/*.test.ts`, plain `node --test`).
-- `mise run e2e`: browser UI tests (`e2e/*.spec.mjs`, Playwright Test). First
+- `mise run e2e`: browser UI tests (`e2e/*.spec.ts`, Playwright Test). First
   time: `npx playwright install chromium`. They build the game and serve
   `dist/` on port 8790 (`node tools/serve.ts --built 8790`), so they test
   what ships. No network access is needed.
-- GitHub Actions runs both on every PR (`.github/workflows/test.yml`). When you
+- `mise run typecheck`: `tsc` over everything (no output files).
+- GitHub Actions runs all three on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
   hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
 
@@ -49,18 +60,18 @@ which is git-ignored.
 
 ## UI code
 
-Menus, overlays and the HUD frame are React components in `src/ui.jsx`. `Game`
-in `src/main.js` owns the state and calls `this.render()` after changing
+Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `Game`
+in `src/main.ts` owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
-DOM from `main.js`, except the per-frame HUD bars in `updateHud`. The config
-editor (`editor.js`) is still plain DOM.
+DOM from `main.ts`, except the per-frame HUD bars in `updateHud`. The config
+editor (`editor.ts`) is still plain DOM.
 
 ## Changing the config format
 
 Players save config tweaks in their browser (Tweak config on the menu), stored
 as patches against the files in `config/`. If you rename, move or remove a
 config field or file, add a step to the end of `MIGRATIONS` in
-`src/migrations.js` (helpers: `rename`, `move`, `transform`, `drop`,
+`src/migrations.ts` (helpers: `rename`, `move`, `transform`, `drop`,
 `renameFile`; see the comment at its top) and a case for it in
 `test/tweaks.test.ts`. Never edit or reorder a migration that has shipped.
 Adding a new field with a default needs no migration.

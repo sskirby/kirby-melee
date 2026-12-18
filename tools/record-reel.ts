@@ -2,7 +2,7 @@
 // Records a demo reel of real AI-vs-AI matches running in the actual game page,
 // frame by frame at a steady rate, and encodes it with ffmpeg.
 //
-//   node tools/record-reel.mjs [out.mp4]
+//   node tools/record-reel.ts [out.mp4]
 //
 // Needs Playwright (with a Chromium) and ffmpeg on the PATH. The game is driven
 // with fixed time steps, so the video plays at real speed however slow the
@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url';
 import { build, preview } from 'vite';
 
 const require = createRequire(import.meta.url);
-const { chromium } = require('playwright');
+// The Playwright that comes with the machine (with its own Chromium), not a project dependency.
+const { chromium }: typeof import('@playwright/test') = require('playwright');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.resolve(process.argv[2] ?? 'kirby-melee-reel.mp4');
@@ -38,7 +39,8 @@ const MATCHES = [
 // Record the built game, the same files GitHub Pages serves.
 await build({ root, logLevel: 'warn' });
 const server = await preview({ root, preview: { port: 0, host: '127.0.0.1' } });
-const url = server.resolvedUrls.local[0];
+const url = server.resolvedUrls?.local[0];
+if (!url) throw new Error('the preview server has no local URL');
 
 const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
   '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-preset', 'medium', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
@@ -46,7 +48,7 @@ const ffmpegDone = new Promise((r) => ffmpeg.on('close', r));
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: SIZE, deviceScaleFactor: 1 });
-page.on('pageerror', (e) => console.error('page error:', e.message));
+page.on('pageerror', (e: Error) => console.error('page error:', e.message));
 await page.goto(url);
 await page.waitForFunction(() => window.kirbyMelee);
 await page.evaluate(() => {
@@ -54,7 +56,7 @@ await page.evaluate(() => {
   const cap = document.createElement('div');
   cap.id = 'reel-caption';
   cap.style.cssText = 'position:absolute;left:50%;bottom:28px;transform:translateX(-50%);padding:10px 20px;border-radius:8px;background:rgba(5,10,20,.75);border:1px solid #263050;font-size:20px;text-align:center;transition:opacity .4s;white-space:nowrap';
-  document.querySelector('#stage').appendChild(cap);
+  document.querySelector('#stage')!.appendChild(cap);
 });
 
 let frames = 0;
@@ -64,18 +66,18 @@ async function frame(dt = 1 / FPS) {
   if (!ffmpeg.stdin.write(jpg)) await new Promise((r) => ffmpeg.stdin.once('drain', r));
   frames++;
 }
-const caption = (html, show = true) => page.evaluate(([h, s]) => {
-  const c = document.querySelector('#reel-caption');
+const caption = (html: string | null, show = true) => page.evaluate(([h, s]) => {
+  const c = document.querySelector<HTMLElement>('#reel-caption')!;
   if (h !== null) c.innerHTML = h;
-  c.style.opacity = s ? 1 : 0;
-}, [html, show]);
+  c.style.opacity = s ? '1' : '0';
+}, [html, show] as const);
 
 // Title: the menu, with the AI demo fight playing behind it.
 await caption(null, false);
 for (let i = 0; i < FPS * 3; i++) await frame();
 
 for (const [n, m] of MATCHES.entries()) {
-  const names = await page.evaluate((ids) => ids.map((id) => window.kirbyMelee.shipById(id).name), m.ships);
+  const names = await page.evaluate((ids: string[]) => ids.map((id) => window.kirbyMelee.ship(id).name), m.ships);
   await page.evaluate((mm) => window.kirbyMelee.startMatch({ ships: mm.ships, humans: [false, false], seed: mm.seed }), m);
   await caption(`<b style="color:#4fd1ff">${names[0]}</b> vs <b style="color:#ff7a59">${names[1]}</b><br><span style="font-size:15px;opacity:.75">${m.caption}</span>`);
   let t = 0, endAt = null;
@@ -83,7 +85,7 @@ for (const [n, m] of MATCHES.entries()) {
     await frame();
     t += 1 / FPS;
     if (t > 3.5) await caption(null, false);
-    const state = await page.evaluate(() => ({ over: window.kirbyMelee.world.over, alive: window.kirbyMelee.world.ships.filter((s) => s.alive).length }));
+    const state = await page.evaluate(() => ({ over: window.kirbyMelee.world!.over, alive: window.kirbyMelee.world!.ships.filter((s) => s.alive).length }));
     if (endAt === null && state.alive < 2) endAt = t + 2.2; // let the explosion play out
     if ((endAt !== null && t >= endAt) || state.over || t > MAX_MATCH_SECONDS) {
       if (state.over || endAt !== null) for (let i = 0; i < FPS * AFTER_END_SECONDS; i++) await frame();

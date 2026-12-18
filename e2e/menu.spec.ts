@@ -1,5 +1,5 @@
 // Smoke tests: the game boots, a match starts, and the modes switch.
-import { test, expect, openGame } from './fixtures.mjs';
+import { test, expect, openGame } from './fixtures.ts';
 
 test.use({ viewport: { width: 640, height: 400 } });
 

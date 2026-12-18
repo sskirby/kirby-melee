@@ -1,7 +1,16 @@
 // Shared helpers for the UI tests.
 import { test as base, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import type { TweakFiles } from '../src/types.ts';
 
 export { expect };
+
+declare global {
+  interface Window {
+    /** Set by a test's script-injection payload if it ever runs, which it must not. */
+    __pwned?: number;
+  }
+}
 
 export const TWEAKS_KEY = 'kirby-melee.tweaks';
 
@@ -9,7 +18,7 @@ export const TWEAKS_KEY = 'kirby-melee.tweaks';
  * Open the game with these saved tweaks (path -> merge patch) and wait until it's running.
  * The real-time loop is stopped so tests aren't slowed by rendering; call game.tick() to advance.
  */
-export async function openGame(page, { tweaks, query = '', wait = true } = {}) {
+export async function openGame(page: Page, { tweaks, query = '', wait = true }: { tweaks?: TweakFiles; query?: string; wait?: boolean } = {}): Promise<void> {
   if (tweaks) {
     await page.addInitScript(([key, files]) => {
       // Only seed once, so reloads see what the page itself saved.
@@ -17,22 +26,22 @@ export async function openGame(page, { tweaks, query = '', wait = true } = {}) {
         localStorage.setItem(key, JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: 1, files }));
         sessionStorage.setItem('seeded', '1');
       }
-    }, [TWEAKS_KEY, tweaks]);
+    }, [TWEAKS_KEY, tweaks] as const);
   }
   await page.goto(`/${query}`);
   if (wait) await waitForGame(page);
 }
 
-export async function waitForGame(page) {
+export async function waitForGame(page: Page): Promise<void> {
   await page.waitForFunction(() => window.kirbyMelee);
   await page.evaluate(() => window.kirbyMelee.setManual(true));
 }
 
-export const savedTweaks = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.files ?? null, TWEAKS_KEY);
+export const savedTweaks = (page: Page): Promise<TweakFiles | null> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.files ?? null, TWEAKS_KEY);
 
 export const test = base.extend({
   page: async ({ page }, use) => {
-    const errors = [];
+    const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await use(page);
     expect(errors, 'uncaught errors in the page').toEqual([]);

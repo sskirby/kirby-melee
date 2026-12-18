@@ -282,7 +282,7 @@ test('the flash rifle locks the target\'s helm', () => {
 });
 
 test('a molecular disruptor sets off a chain reaction through the rocks', () => {
-  const { w, s, t } = duel('formic_breaker', 'dominion_wedge');
+  const { w, t } = duel('formic_breaker', 'dominion_wedge');
   t.x = 1800; t.y = -600;
   const rocks = [200, 330, 460, 590].map((x) => w.spawnAsteroid({ r: 30, x, y: 400, vx: 0, vy: 0 }));
   const far = w.spawnAsteroid({ r: 30, x: 900, y: 400, vx: 0, vy: 0 });

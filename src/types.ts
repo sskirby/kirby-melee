@@ -318,7 +318,8 @@ export interface GameConfig {
 
 // ---------------------------------------------------------------- the other files
 
-export type PlayerKeys = Record<'thrust' | 'down' | 'left' | 'right' | 'primary' | 'secondary', string>;
+/** One player's keys (KeyboardEvent.code values). Without `down`, the menu uses `right` to move down. */
+export type PlayerKeys = Record<'thrust' | 'left' | 'right' | 'primary' | 'secondary', string> & { down?: string };
 
 export interface ControlsConfig {
   players: PlayerKeys[];

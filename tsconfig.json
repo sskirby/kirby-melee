@@ -17,7 +17,9 @@
     "resolveJsonModule": true,
     "strict": true,
     "noFallthroughCasesInSwitch": true,
-    "skipLibCheck": true
+    "noUnusedLocals": true,
+    "skipLibCheck": true,
+    "jsx": "react-jsx"
   },
   "include": ["src", "test", "tools", "e2e", "*.ts"]
 }

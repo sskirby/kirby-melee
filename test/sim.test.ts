@@ -315,7 +315,7 @@ test('a singularity opens a gravity well that pulls ships in', () => {
 });
 
 test('a stasis web bleeds off the target\'s speed', () => {
-  const { w, s, t } = duel('stasis_warden', 'iron_swarm');
+  const { w, t } = duel('stasis_warden', 'iron_swarm');
   t.vy = 300;
   for (let i = 0; i < 0.5 / w.dt; i++) { t.x = 250; t.y = 400; w.step([{ secondary: true }]); }
   assert.ok(Math.abs(t.vy) < 300 * 0.6, `vy ${t.vy}`);

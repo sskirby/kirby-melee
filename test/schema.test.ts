@@ -51,7 +51,7 @@ test('free text stays allowed (it is escaped when shown)', async () => {
 
 test('imported and online tweak files must be config files of objects', () => {
   assert.throws(() => checkTweakFiles({ 'config/../index.html': {} }), /Unexpected file/);
-  assert.throws(() => checkTweakFiles({ 'src/main.js': {} }), /Unexpected file/);
+  assert.throws(() => checkTweakFiles({ 'src/main.ts': {} }), /Unexpected file/);
   assert.throws(() => checkTweakFiles({ 'config/game.json': 5 }), /must be an object/);
   assert.throws(() => checkTweakFiles([]), /must be an object/);
   assert.throws(() => checkTweakFiles({ 'config/game.json': { pad: 'x'.repeat(600 * 1024) } }), /too big/);

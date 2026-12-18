@@ -8,7 +8,6 @@ import * as THREE from 'three';
 import type { HullBuilder, Toolkit, XYZ } from './models.ts';
 import type { Color } from './types.ts';
 
-const V2 = (x: number, y: number) => new THREE.Vector2(x, y);
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const PI = Math.PI;
 const NAV = (side: number) => (side > 0 ? '#ff3030' : '#30ff60');

@@ -7,7 +7,7 @@
 // can show what the ship is doing (the transforming fighter unfolds).
 
 import * as THREE from 'three';
-import type { HullBuilder, Toolkit, XYZ } from './models.ts';
+import type { HullBuilder, Toolkit } from './models.ts';
 import type { Color } from './types.ts';
 
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);

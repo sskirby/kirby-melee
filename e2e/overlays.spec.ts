@@ -1,10 +1,11 @@
-// The menu and the overlays (drawn by src/ui.jsx) follow the game's state and drive it with clicks.
-import { test, expect, openGame } from './fixtures.mjs';
+// The menu and the overlays (drawn by src/ui.tsx) follow the game's state and drive it with clicks.
+import { test, expect, openGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1400, height: 900 } });
 
 // State checks only: the 3D view isn't drawn, which would make hundreds of steps very slow.
-const tick = (page, n = 1) => page.evaluate((n) => {
+const tick = (page: Page, n = 1) => page.evaluate((n) => {
   const k = window.kirbyMelee;
   k.setRendering(false);
   for (let i = 0; i < n; i++) k.tick(1 / 60);
@@ -35,7 +36,7 @@ test('the team picker changes budget and shows the stat card on hover', async ({
   await expect(p1.locator('.budget .val')).toHaveText(String(after));
 
   const first = p1.locator('.team-list li').first();
-  const name = await page.evaluate(() => { const k = window.kirbyMelee; return k.shipById(k.picks[0].team[0]).name; });
+  const name = await page.evaluate(() => { const k = window.kirbyMelee; return k.ship(k.picks[0].team[0]).name; });
   await first.hover();
   await expect(page.locator('#ship-tip h3')).toContainText(name);
   await page.mouse.move(700, 5);
@@ -61,7 +62,7 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(page.locator('#pause')).toHaveCount(0);
 
   // Blow up player 2's ship: player 1 wins.
-  await page.evaluate(() => { const w = window.kirbyMelee.world; w.damageShip(w.ships[1], 999); });
+  await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
   await tick(page, 200);
   await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
   await page.getByRole('button', { name: /Change ships/ }).click();
@@ -73,7 +74,7 @@ test('a team battle shows the standings between duels', async ({ page }) => {
   await page.evaluate(() => {
     const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
     k.startMatch({ teams: [[ids[0], ids[1]], [ids[2], ids[3]]], humans: [false, false], seed: 1 });
-    k.world.damageShip(k.world.ships[1], 999);
+    k.world!.damageShip(k.world!.ships[1], 999);
   });
   await tick(page, 200);
   await expect(page.locator('#between h1')).toHaveText('Player 1 won the duel');
@@ -92,7 +93,7 @@ test('every ship\'s stat card is written out in words', async ({ page }) => {
   for (const id of ids) {
     await list.locator(`li[data-id="${id}"]`).hover();
     const tip = page.locator('#ship-tip');
-    await expect(tip).toContainText(await page.evaluate((i) => window.kirbyMelee.shipById(i).name, id));
+    await expect(tip).toContainText(await page.evaluate((i) => window.kirbyMelee.ship(i).name, id));
     const text = await tip.textContent();
     expect(text, id).not.toMatch(/\[object|undefined|NaN/);
   }

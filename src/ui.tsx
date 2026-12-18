@@ -1,33 +1,46 @@
 // The menus, overlays and HUD frame, as React components.
 //
-// The Game (main.js) owns all the state. Whenever it changes something the
+// The Game (main.ts) owns all the state. Whenever it changes something the
 // player can see, it calls ui.render(), which draws the whole UI again from
 // that state; React works out which parts of the page actually changed. So
 // there is no "build this screen" + "update this screen" pair to keep in step,
 // and text is always escaped.
 //
 // Two things stay outside React on purpose: the HUD bars, which Game.updateHud
-// writes directly every frame, and the config editor (editor.js).
+// writes directly every frame, and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { keyLabel } from './input.js';
-import { teamScore } from './teams.js';
+import { keyLabel } from './input.ts';
+import { teamScore } from './teams.ts';
+import type { Game, Online as NetSession } from './main.ts';
+import type { TweakStore } from './tweaks.ts';
+import type { Ability, AbilityType, Color, ShipConfig } from './types.ts';
+
+/** What mountUi gives the game. */
+export interface Ui { render(): void }
+
+type GameProps = { g: Game };
+type PlayerProps = { g: Game; i: number };
+
+/** Sets the player's colour as the CSS variable --pc. */
+const playerColor = (color: Color) => ({ '--pc': color }) as CSSProperties;
 
 /** The duel picker's "Random" choice: a different ship is drawn at the start of every fight. */
 export const RANDOM_SHIP = 'random';
 
 /** Draw the UI for this game into `container`. Call render() after any change to the game's state. */
-export function mountUi(container, game) {
+export function mountUi(container: HTMLElement, game: Game): Ui {
   const root = createRoot(container);
   // Enter on a focused button would also fire its click; the game's key handler owns Enter.
-  container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.closest?.('button')) e.preventDefault(); });
+  container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as Element | null)?.closest?.('button')) e.preventDefault(); });
   return { render: () => flushSync(() => root.render(<App g={game} />)) };
 }
 
 /** The "could not start" screen, for when there is no game to show. */
-export function renderFatal(container, { message, store, onNoTweaks, onReset }) {
+export function renderFatal(container: HTMLElement, { message, store, onNoTweaks, onReset }: { message: string; store: TweakStore | null; onNoTweaks: () => void; onReset: () => void }): void {
   const fileHint = location.protocol === 'file:'
     ? '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.'
     : '';
@@ -46,7 +59,7 @@ export function renderFatal(container, { message, store, onNoTweaks, onReset }) 
 
 // ---------------------------------------------------------------- the whole UI
 
-function App({ g }) {
+function App({ g }: GameProps) {
   const ov = g.overlay;
   const hud = ov !== 'menu' && ov !== 'online' && ov !== 'tweaks';
   return (
@@ -67,12 +80,12 @@ function App({ g }) {
 }
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
-const quit = (g) => (g.online ? g.leaveOnline() : g.showMenu());
-const offlineOnline = (g, offline, online) => (g.online ? online : offline);
+const quit = (g: Game) => (g.online ? g.leaveOnline() : g.showMenu());
+const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? online : offline);
 
 // ---------------------------------------------------------------- menu
 
-function Menu({ g }) {
+function Menu({ g }: GameProps) {
   const { controls } = g.config;
   const team = g.mode === 'team';
   const muteKey = g.sound.status !== 'off' && controls.mute;
@@ -81,7 +94,7 @@ function Menu({ g }) {
     <div id="menu" className="overlay">
       <h1 className="logo">KIRBY <span>MELEE</span></h1>
       <div id="mode-tabs" className="toggle">
-        {[['duel', 'Duel'], ['team', 'Team battle']].map(([mode, label]) => <button key={mode} className={g.mode === mode ? 'sel' : ''} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</button>)}
+        {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => <button key={mode} className={g.mode === mode ? 'sel' : ''} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</button>)}
         <span className="key">{controls.mode ? `${keyLabel(controls.mode)} switches` : ''}</span>
       </div>
       <p className="hint mode-hint">{team
@@ -103,7 +116,7 @@ function Menu({ g }) {
     </div>);
 }
 
-function tweaksNote(g) {
+function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;
   const o = g.online;
   if (o?.hostTweaks) return 'Playing with the host\'s config tweaks for this game.';
@@ -113,10 +126,10 @@ function tweaksNote(g) {
   return '';
 }
 
-const Key = ({ code }) => <b>{keyLabel(code)}</b>;
+const Key = ({ code }: { code: string }) => <b>{keyLabel(code)}</b>;
 
 /** One player's column of the picker: human or computer, then a ship (duel) or a budget and team (team battle). */
-function PlayerColumn({ g, i }) {
+function PlayerColumn({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const k = g.config.controls.players[i];
   const o = g.online;
@@ -124,7 +137,7 @@ function PlayerColumn({ g, i }) {
   const down = k.down ?? k.right;
   const cls = ['player', !mine && 'remote', pick.ready && 'is-ready'].filter(Boolean).join(' ');
   return (
-    <section className={cls} style={{ '--pc': g.colors[i] }}>
+    <section className={cls} style={playerColor(g.colors[i])}>
       <h2>Player {i + 1}<span className="who">{!o ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
       {!o && (
         <>
@@ -144,9 +157,9 @@ function PlayerColumn({ g, i }) {
     </section>);
 }
 
-function ShipList({ g, i }) {
+function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
-  const selected = useRef(null);
+  const selected = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }); }, [pick.ship]);
   return (
     <ul className="ships">
@@ -163,7 +176,7 @@ function ShipList({ g, i }) {
     </ul>);
 }
 
-function TeamPick({ g, i }) {
+function TeamPick({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const n = pick.team.length;
   return (
@@ -176,13 +189,13 @@ function TeamPick({ g, i }) {
         <button className="reroll" title="Draw a new random team" onClick={() => g.reroll(i)}>New team</button>
       </div>
       <ol className="team-list">
-        {pick.team.map((id, j) => <li key={j} className="ship-card" data-tip-ship={id}><ShipCard s={g.shipById(id)} /></li>)}
+        {pick.team.map((id, j) => <li key={j} className="ship-card" data-tip-ship={id}><ShipCard s={g.ship(id)} /></li>)}
       </ol>
     </div>);
 }
 
 /** A ship's row in the duel picker and the team lists: the same card in both modes. */
-function ShipCard({ s }) {
+function ShipCard({ s }: { s: ShipConfig }) {
   return (
     <>
       <div className="row"><span className="name">{s.name}{s.role && <> <span className="role">{s.role}</span></>}</span><span className="score" title="Balance score">{s.score}</span></div>
@@ -205,7 +218,7 @@ function RandomCard() {
 
 // ---------------------------------------------------------------- overlays
 
-function Pause({ g }) {
+function Pause({ g }: GameProps) {
   return (
     <div id="pause" className="overlay small">
       <h1>{offlineOnline(g, 'Paused', 'Still playing')}</h1>
@@ -215,12 +228,11 @@ function Pause({ g }) {
     </div>);
 }
 
-function Over({ g }) {
+function Over({ g }: GameProps) {
   const r = g.teamMatch ? teamResult(g) : duelResult(g);
   if (!r) return null;
   const o = g.online;
-  const me = o && g.picks[o.me], them = o && g.picks[1 - o.me];
-  const net = !o ? '' : me.ready ? 'Waiting for your opponent...' : them.ready ? 'Your opponent wants a rematch.' : '';
+  const net = !o ? '' : g.picks[o.me].ready ? 'Waiting for your opponent...' : g.picks[1 - o.me].ready ? 'Your opponent wants a rematch.' : '';
   return (
     <div id="over" className="overlay small">
       <h1 style={{ color: r.color }}>{r.title}</h1>
@@ -232,33 +244,38 @@ function Over({ g }) {
     </div>);
 }
 
-function duelResult(g) {
-  const w = g.world?.winner;
-  if (w == null) return null;
+/** The result screen's headline. */
+interface Result { title: string; sub: string; color?: Color }
+
+function duelResult(g: Game): Result | null {
+  const world = g.world, w = world?.winner;
+  if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
-  const ship = g.world.ships[w];
+  const ship = world.ships[w];
   const title = !g.online ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
   return { title, color: g.colors[w], sub: `${ship.cfg.name} with ${ship.crew} crew left` };
 }
 
-function teamResult(g) {
+function teamResult(g: Game): Result | null {
   const tm = g.teamMatch;
-  const w = tm.winner;
+  const w = tm?.winner;
+  if (!tm || w == null) return null;
   if (w < 0) return { title: 'Both teams destroyed', sub: 'The last two ships took each other out.' };
   const title = !g.online ? `Player ${w + 1}'s team wins!` : w === g.online.me ? 'Your team wins!' : 'Your team lost';
   const left = tm.teams[w].filter((e) => !e.lost);
   const lead = left[0], more = left.length - 1, n = tm.duels.length;
-  const sub = `${g.shipById(lead.id).name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${n} duel${n === 1 ? '' : 's'}.`;
+  const sub = `${g.ship(lead.id).name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${n} duel${n === 1 ? '' : 's'}.`;
   return { title, color: g.colors[w], sub };
 }
 
 /** Between two duels of a team battle: how the last one ended and who fights next. */
-function Between({ g }) {
+function Between({ g }: GameProps) {
   const tm = g.teamMatch, o = g.online;
-  const duel = tm.duels.at(-1);
-  const names = duel.ships.map((id) => g.shipById(id).name);
+  if (!tm || !tm.duels.length) return null;
+  const duel = tm.duels[tm.duels.length - 1];
+  const names = duel.ships.map((id) => g.ship(id).name);
   const w = duel.winner;
-  const next = tm.nextDuel().ids.map((id) => g.shipById(id).name);
+  const next = tm.nextDuel().ids.map((id) => g.ship(id).name);
   const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
   const left = Math.max(0, Math.ceil(g.betweenTimer));
   return (
@@ -279,17 +296,17 @@ function Between({ g }) {
 }
 
 /** Both teams as two lists: lost ships struck out, the ship in the fight highlighted with its crew. */
-function Teams({ g }) {
+function Teams({ g }: GameProps) {
   const tm = g.teamMatch;
   if (!tm) return null;
   return (
     <div className="teams">
       {tm.teams.map((team, p) => (
-        <div key={p} className="side" style={{ '--pc': g.colors[p] }}>
+        <div key={p} className="side" style={playerColor(g.colors[p])}>
           <h3>{g.online ? (p === g.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`} · {tm.remaining(p)} left</h3>
           <ol>
             {team.map((e, i) => {
-              const s = g.shipById(e.id);
+              const s = g.ship(e.id);
               return (
                 <li key={i} className={e.lost ? 'lost' : i === tm.next[p] ? 'current' : ''} data-tip-ship={s.id}>
                   {s.name}{!e.lost && e.crew != null && <> <span className="crew">{e.crew}/{s.crewMax ?? s.crew} crew</span></>}
@@ -301,11 +318,11 @@ function Teams({ g }) {
 }
 
 /** Host a game or join one by its room code. */
-function Online({ g }) {
+function Online({ g }: GameProps) {
   const u = g.onlineUi;
   const copy = async () => {
     try { await navigator.clipboard.writeText(u.link); g.netStatus('Link copied.'); }
-    catch { document.getElementById('invite-link')?.select(); }
+    catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
   };
   return (
     <div id="online" className="overlay small">
@@ -323,7 +340,7 @@ function Online({ g }) {
             <button id="btn-host" className="big" onClick={() => g.hostOnline()}>Host a game</button>
             <p className="or">or join a friend's game</p>
             <form id="online-join" onSubmit={(e) => { e.preventDefault(); g.joinOnline(u.joinCode); }}>
-              <input id="join-code" placeholder="Room code" autoComplete="off" spellCheck="false" maxLength="12" value={u.joinCode}
+              <input id="join-code" placeholder="Room code" autoComplete="off" spellCheck="false" maxLength={12} value={u.joinCode}
                      onChange={(e) => g.setJoinCode(e.target.value)}
                      onKeyDown={(e) => e.stopPropagation() /* typing a code must not drive the ship picker behind the dialog */} />
               <button type="submit">Join</button>
@@ -334,14 +351,15 @@ function Online({ g }) {
     </div>);
 }
 
-export function netInfoText(o) {
+export function netInfoText(o: NetSession): string {
   const parts = [`Online${o.code ? ` · room ${o.code}` : ''}`];
   if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms`);
   if (o.lock?.resyncs) parts.push(`resynced ${o.lock.resyncs}×`);
   return parts.join(' · ');
 }
 
-function NetInfo({ g }) {
+function NetInfo({ g }: GameProps) {
+  if (!g.online) return null;
   return <div id="net-info"><span className="text">{netInfoText(g.online)}</span> <button id="btn-leave" onClick={() => g.leaveOnline()}>Leave</button></div>;
 }
 
@@ -352,21 +370,22 @@ function NetInfo({ g }) {
  * bars and the "dead" fade change every frame, so Game.updateHud writes those
  * straight into the page and React leaves them alone.
  */
-function Hud({ g, hidden }) {
+function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   const tm = g.teamMatch;
   return (
     <div id="hud" hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
-        const tag = !ship ? '' : g.controllers[i]?.ai ? ' (CPU)' : g.online ? (i === g.online.me ? ' (you)' : ' (online)') : '';
+        const c = g.controllers[i];
+        const tag = !ship ? '' : c && 'ai' in c ? ' (CPU)' : g.online ? (i === g.online.me ? ' (you)' : ' (online)') : '';
         return (
-          <div key={i} className={`panel p${i}`} style={{ '--pc': g.colors[i] }}>
+          <div key={i} className={`panel p${i}`} style={playerColor(g.colors[i])}>
             <div className="title"><span className="who">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
             <div className="bar crew"><div className="fill"></div><span className="label"></span></div>
             <div className="bar energy"><div className="fill"></div><span className="label"></span></div>
             <div className="roster">
               {tm?.teams[i].map((e, j) => {
-                const name = g.shipById(e.id).name;
+                const name = g.ship(e.id).name;
                 return <span key={j} className={e.lost ? 'lost' : j === tm.next[i] ? 'current' : ''} title={name}>{shortName(name)}</span>;
               })}
             </div>
@@ -376,14 +395,14 @@ function Hud({ g, hidden }) {
 }
 
 /** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
-const shortName = (name) => String(name).split(/\s+/)[0];
+const shortName = (name: string) => String(name).split(/\s+/)[0];
 
 /** Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. */
-function SoundToggle({ g }) {
+function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
   const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
-  const label = { muted: `Muted${key ? ` (${key})` : ''}`, locked: 'Press any key for sound' }[st] ?? '';
-  const click = (e) => {
+  const label = st === 'muted' ? `Muted${key ? ` (${key})` : ''}` : st === 'locked' ? 'Press any key for sound' : '';
+  const click = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     g.sound.unlock();
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
@@ -399,16 +418,16 @@ function SoundToggle({ g }) {
 // ---------------------------------------------------------------- ship stat card
 
 /** Hovering any ship in a list shows its full stat sheet beside the list. */
-function ShipTip({ g }) {
-  const [hover, setHover] = useState(null); // { id, el }
-  const tip = useRef(null);
+function ShipTip({ g }: GameProps) {
+  const [hover, setHover] = useState<{ id: string; el: HTMLElement } | null>(null);
+  const tip = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let shown = null;
-    const over = (e) => {
-      const el = e.target.closest?.('[data-tip-ship]') ?? null;
+    let shown: HTMLElement | null = null;
+    const over = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       if (el === shown) return;
       shown = el;
-      setHover(el && { id: el.dataset.tipShip, el });
+      setHover(el && { id: el.dataset.tipShip ?? '', el });
     };
     // A list redraw (new team, budget change) can remove the hovered row.
     const hide = () => { shown = null; setHover(null); };
@@ -438,7 +457,10 @@ function ShipTip({ g }) {
 }
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
-const ABILITY_STATS = {
+/** Every field any ability type has, each optional: what the stat sheet reads generically. */
+type AnyAbility = { [K in Ability extends infer A ? A extends A ? keyof A : never : never]?: Ability extends infer A ? A extends A ? K extends keyof A ? A[K] : never : never : never };
+type StatRow<T extends AbilityType> = [field: keyof Extract<Ability, { type: T }>, label: string, unit?: string];
+const ABILITY_STATS: { [T in AbilityType]: StatRow<T>[] } = {
   projectile: [['damage', 'Damage'], ['count', 'Shots'], ['speed', 'Speed'], ['lifetime', 'Lifetime', 's'], ['homing', 'Homing'], ['gravity', 'Falls in gravity'], ['pierces', 'Pierces'], ['bounces', 'Bounces']],
   beam: [['damage', 'Damage'], ['range', 'Range'], ['chargeTime', 'Charge', 's'], ['sweepArc', 'Sweep', '°'], ['pierces', 'Pierces'], ['crewStolen', 'Crew stolen'], ['energyDrain', 'Drains energy'], ['autoAim', 'Aims itself']],
   channel: [['drainPerSecond', 'Drain', '/s'], ['range', 'Range'], ['damagePerSecond', 'Damage', '/s'], ['pullForce', 'Pull'], ['drag', 'Drag']],
@@ -455,23 +477,25 @@ const ABILITY_STATS = {
   improbability: [],
 };
 
-const STATUS_WORDS = { invert: 'Swaps their left/right', freeze: 'Locks their helm', shutdown: 'Shuts them down' };
-const IMPROBABLE_WORDS = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };
+const STATUS_WORDS: Record<string, string> = { invert: 'Swaps their left/right', freeze: 'Locks their helm', shutdown: 'Shuts them down' };
+const IMPROBABLE_WORDS: Record<string, string> = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };
 
-const fmt = (v, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
+const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
 /** A plain value for the sheet. Settings that are objects get their own words in extraRows instead. */
-const isPlain = (v) => v === null || typeof v !== 'object';
-const Stat = ({ label, v, unit }) => <div><span>{label}</span><b>{fmt(v, unit)}</b></div>;
+const isPlain = (v: unknown) => v === null || typeof v !== 'object';
+const Stat = ({ label, v, unit }: { label: string; v: unknown; unit?: string }) => <div><span>{label}</span><b>{fmt(v, unit)}</b></div>;
 
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
-function sidesWords(sides) {
-  const words = sides.map((a) => ({ 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' })[a] ?? `${a}°`);
+function sidesWords(sides: number[]): string {
+  const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };
+  const words = sides.map((a) => named[a] ?? `${a}°`);
   return sides.length === 2 && words.includes('left') && words.includes('right') ? 'broadsides' : words.join(', ');
 }
 
 /** Ability settings that are objects, written out in words: [label, value, unit]. */
-function extraRows(ab) {
-  const rows = [];
+function extraRows(ability: Ability): [label: string, value: unknown, unit?: string][] {
+  const rows: [string, unknown, string?][] = [];
+  const ab = ability as AnyAbility;
   if (ab.homing && typeof ab.homing === 'object') rows.push(['Homing', `turns ${ab.homing.turnRate}°/s`]);
   if (ab.sides) rows.push(['Fires', sidesWords(ab.sides)]);
   if (ab.burst) rows.push(['Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`]);
@@ -488,24 +512,26 @@ function extraRows(ab) {
   if (ab.holdCharge) rows.push(['Hold to charge', `up to ×${ab.holdCharge.maxMultiplier} in ${ab.holdCharge.maxTime}s`]);
   if (ab.chain) rows.push(['Arcs on', `${ab.chain.jumps} times`]);
   if (ab.trail) rows.push(['Wall', `${ab.trail.damage} dmg, lasts ${ab.trail.duration}s`]);
-  if (ab.type === 'summon' && ab.crewPerSecond && ab.drone === 'boarder') rows.push(['Boarders kill', ab.crewPerSecond, '/s']);
-  if (ab.type === 'transform') rows.push(['Modes', ab.modes.join(' / ')]);
-  if (ab.type === 'improbability') rows.push(['Might', ab.effects.map((e) => IMPROBABLE_WORDS[e.kind] ?? e.kind).join(', ')]);
+  if (ability.type === 'summon' && ability.crewPerSecond && ability.drone === 'boarder') rows.push(['Boarders kill', ability.crewPerSecond, '/s']);
+  if (ability.type === 'transform') rows.push(['Modes', ability.modes.join(' / ')]);
+  if (ability.type === 'improbability') rows.push(['Might', ability.effects.map((e) => IMPROBABLE_WORDS[e.kind] ?? e.kind).join(', ')]);
   return rows;
 }
 
-function AbilitySheet({ slot, ab }) {
+function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
   if (!ab) return null;
-  const rows = (ABILITY_STATS[ab.type] ?? []).filter(([k]) => {
-    const v = ab[k];
-    return isPlain(v) && !(v === undefined || v === false || v === 0 || (k.endsWith('Multiplier') && v === 1));
+  const fields = ab as AnyAbility;
+  const value = (k: PropertyKey) => fields[k as keyof AnyAbility];
+  const rows = ((ABILITY_STATS[ab.type] ?? []) as StatRow<AbilityType>[]).filter(([k]) => {
+    const v = value(k);
+    return isPlain(v) && !(v === undefined || v === false || v === 0 || (String(k).endsWith('Multiplier') && v === 1));
   });
   return (
     <>
       <h4>{slot}: {ab.name ?? ab.type} <small>{ab.type}</small></h4>
       <div className="grid">
         <Stat label="Energy" v={ab.energyCost} />
-        {rows.map(([k, label, unit]) => <Stat key={k} label={label} v={ab[k]} unit={unit} />)}
+        {rows.map(([k, label, unit]) => <Stat key={String(k)} label={label} v={value(k)} unit={unit} />)}
         {extraRows(ab).map(([label, v, unit]) => <Stat key={label} label={label} v={v} unit={unit} />)}
       </div>
     </>
@@ -513,7 +539,7 @@ function AbilitySheet({ slot, ab }) {
 }
 
 /** The full stat sheet of a ship. */
-function ShipSheet({ s }) {
+function ShipSheet({ s }: { s: ShipConfig }) {
   return (
     <>
       <h3>{s.name} <span className="score">{s.score}</span></h3>

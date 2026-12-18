@@ -1,4 +1,4 @@
-// Browser UI tests (e2e/*.spec.mjs). Run with `mise run e2e` or `npx playwright test`.
+// Browser UI tests (e2e/*.spec.ts). Run with `mise run e2e` or `npx playwright test`.
 // They build the game and serve dist/ on a fixed port, so they test what ships and
 // never touch the servers you test by hand.
 import { defineConfig, devices } from '@playwright/test';
