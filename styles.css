@@ -139,3 +139,37 @@ body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !impo
 #ship-tip h4 + .grid { margin-top: 0; }
 #ship-tip .grid div { display: flex; justify-content: space-between; border-bottom: 1px solid #1a2238; line-height: 18px; }
 #ship-tip .grid span { opacity: 0.65; }
+
+/* ---- config tweaks editor */
+#tweaks { background: rgba(2, 4, 12, 0.82); z-index: 7; }
+#tweaks .panel { width: min(1180px, 96vw); height: min(860px, 94vh); display: flex; flex-direction: column; gap: 10px; background: rgba(8, 13, 25, 0.96); border: 1px solid #263050; border-radius: 10px; padding: 14px 16px; }
+#tweaks header h1 { font-size: 26px; letter-spacing: 1px; }
+#tweaks header .sub { font-size: 13px; }
+#tweaks .body { flex: 1; min-height: 0; display: flex; gap: 12px; }
+#tweaks .files { width: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-right: 4px; }
+#tweaks .files h3 { margin: 8px 0 2px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.55; }
+#tweaks .files button { text-align: left; padding: 4px 10px; font-size: 13px; border-color: transparent; background: transparent; }
+#tweaks .files button:hover { border-color: #3a4560; }
+#tweaks .files button.sel { background: #1f3b66; border-color: #4f7fc4; }
+#tweaks .files button.tweaked::after { content: " ●"; color: #ffd27a; }
+#tweaks .files button.draft::after { content: " ✎"; color: #7fd1ff; }
+#tweaks .files button.unlisted { opacity: 0.55; font-style: italic; }
+#tweaks .file { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+#tweaks .bar, #tweaks footer, #tweaks .newship { display: flex; gap: 8px; align-items: center; }
+#tweaks .grow { flex: 1; }
+#tweaks .path { font-family: ui-monospace, Menlo, monospace; font-size: 12px; opacity: 0.7; }
+#tweaks textarea { flex: 1; min-height: 0; resize: none; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; background: #050912; color: #dfe6f3; border: 1px solid #263050; border-radius: 6px; padding: 10px 12px; tab-size: 2; white-space: pre; }
+#tweaks textarea:focus { outline: none; border-color: #4f7fc4; }
+#tweaks .newship { font-size: 12px; opacity: 0.85; }
+#tweaks .newship[hidden], #tweaks .mine[hidden] { display: none; }
+#tweaks input { font: inherit; background: #0b1120; color: #dfe6f3; border: 1px solid #3a4560; border-radius: 6px; padding: 4px 8px; }
+#tweaks .mine { font-size: 12px; }
+#tweaks .mine summary { cursor: pointer; color: #ffd27a; }
+#tweaks .mine pre { max-height: 140px; overflow: auto; margin: 6px 0 0; background: #050912; border: 1px solid #263050; border-radius: 6px; padding: 8px; }
+#tweaks .status { margin: 0; min-height: 20px; font-size: 13px; color: #9fe0a0; }
+#tweaks .status.error { color: #ff8a8a; }
+#tweaks footer button.big { font-size: 16px; padding: 8px 22px; }
+#tweaks button.danger.armed { background: #5a1a1a; border-color: #c04040; }
+#tweaks-note { color: #ffd27a; opacity: 0.9; }
+#fatal .tweaks { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+#fatal .tweaks[hidden] { display: none; }

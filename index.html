@@ -29,9 +29,11 @@
       <div class="actions">
         <button id="btn-fight" class="big"><span class="offline-only">Fight!</span><span class="online-only">Ready!</span> <small>(Enter)</small></button>
         <button id="btn-online" class="offline-only">Play online</button>
+        <button id="btn-tweaks" class="offline-only">Tweak config</button>
       </div>
+      <p id="tweaks-note" class="hint" hidden></p>
       <p class="hint online-only">Online: pick with either set of keys, then press ready. The match starts when you both are.</p>
-      <p class="hint main"><span class="offline-only">Esc pauses. </span>Everything about ships and combat lives in <code>config/*.json</code>.</p>
+      <p class="hint main"><span class="offline-only">Esc pauses. </span>Everything about ships and combat lives in <code>config/*.json</code>; <b>Tweak config</b> changes it in your browser.</p>
     </div>
 
     <div id="pause" class="overlay small" hidden>
@@ -85,9 +87,16 @@
     <div id="toast" hidden></div>
     <div id="ship-tip" hidden></div>
 
+    <div id="tweaks" class="overlay" hidden></div>
+
     <div id="fatal" class="overlay small" hidden>
       <h1>Could not start</h1>
       <pre></pre>
+      <div class="tweaks" hidden>
+        <p>Your saved config tweaks may be the cause.</p>
+        <button id="btn-fatal-notweaks" class="big">Start without tweaks</button>
+        <button id="btn-fatal-reset">Delete all tweaks</button>
+      </div>
     </div>
   </div>
   <script type="module" src="src/main.js"></script>
