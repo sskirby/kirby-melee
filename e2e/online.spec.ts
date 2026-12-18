@@ -14,12 +14,16 @@ interface FakeLink {
   onClose: (() => void) | null;
   deliver(m: NetMessage): void;
   onMessage: ((m: NetMessage) => void) | null;
+  onSpectator?: ((ch: FakeLink) => boolean) | null;
 }
 
 declare global {
   interface Window {
     __link: FakeLink;
     __relay(json: string): Promise<void>;
+    /** On the host: its channel to the spectator. */
+    __spec: FakeLink;
+    __relaySpec(json: string): Promise<void>;
   }
 }
 
@@ -54,33 +58,123 @@ async function connect(host: Player, guest: Player) {
       relayed.add(page);
       await page.exposeFunction('__relay', (msg: string) => pages[1 - i].evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
     }
-    await page.evaluate(() => {
-      const queue: NetMessage[] = [];
-      let handler: ((m: NetMessage) => void) | null = null;
-      window.__link = {
-        send: (m) => window.__relay(JSON.stringify(m)),
-        close() {},
-        onClose: null,
-        deliver: (m) => (handler ? handler(m) : queue.push(m)),
-        get onMessage() { return handler; },
-        set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
-      };
-    });
+    await fakeLink(page, '__link', '__relay');
   }
   for (const [i, page] of pages.entries()) await page.evaluate((me) => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, me, 'TEST'), i);
 }
 
-/** Step both games in turn, as the real-time loop would. */
-async function run(a: Player, b: Player, ticks: number) {
+/** A fake link on this page (window[name]) that sends through window[relay] and queues what arrives until someone listens. */
+const fakeLink = (page: Page, name: '__link' | '__spec', relay: '__relay' | '__relaySpec') => page.evaluate(([name, relay]) => {
+  const queue: NetMessage[] = [];
+  let handler: ((m: NetMessage) => void) | null = null;
+  window[name] = {
+    send: (m) => window[relay](JSON.stringify(m)),
+    close() {},
+    onClose: null,
+    onSpectator: null,
+    deliver: (m) => (handler ? handler(m) : queue.push(m)),
+    get onMessage() { return handler; },
+    set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
+  };
+}, [name, relay] as const);
+
+/** A third page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers. */
+async function spectate(host: Player, spectator: Player) {
+  await host.page.exposeFunction('__relaySpec', (msg: string) => spectator.page.evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
+  await spectator.page.exposeFunction('__relay', (msg: string) => host.page.evaluate((m) => window.__spec.deliver(JSON.parse(m)), msg));
+  await fakeLink(host.page, '__spec', '__relaySpec');
+  await fakeLink(spectator.page, '__link', '__relay');
+  expect(await host.page.evaluate(() => window.__link.onSpectator!(window.__spec))).toBe(true);
+  await spectator.page.evaluate(() => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'TEST'));
+}
+
+/** Step the games in turn, as the real-time loop would. */
+async function run(a: Player, b: Player, ticks: number, ...more: Player[]) {
   for (let i = 0; i < ticks; i++) {
-    await a.page.evaluate(() => window.kirbyMelee.tick(1 / 60));
-    await b.page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+    for (const p of [a, b, ...more]) await p.page.evaluate(() => window.kirbyMelee.tick(1 / 60));
   }
 }
 
 const state = (p: Player) => p.page.evaluate(() => {
   const g = window.kirbyMelee;
   return { mode: g.mode, state: g.state, tick: g.online?.lock?.tick, resyncs: g.online?.lock?.resyncs ?? 0, ships: g.world?.ships.map((s) => s.cfg.id) };
+});
+
+test('someone who joins after the guest watches the match live, with the host\'s tweaks, and can\'t change it', async ({ browser }) => {
+  const host = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
+  const guest = await player(browser);
+  const spectator = await player(browser);
+  const s = spectator.page;
+  await connect(host, guest);
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
+
+  // A match is under way when the spectator arrives.
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 90);
+  await spectate(host, spectator);
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
+  await expect.poll(async () => { await run(host, guest, 1, spectator); return (await state(spectator)).state; }).toBe('playing');
+  await run(host, guest, 150, spectator); // over two fingerprint checks
+  const [h, sp] = [await state(host), await state(spectator)];
+  expect(sp.ships).toEqual(h.ships);
+  expect(sp.tick).toBeGreaterThan(h.tick! - 30);
+  expect(sp.resyncs).toBe(0);
+  await expect(s.locator('#net-info')).toContainText('Watching');
+  await expect(host.page.locator('#net-info')).toContainText('1 watching');
+  await expect(guest.page.locator('#net-info')).toContainText('1 watching');
+
+  // The spectator's keys do nothing: Esc doesn't pause, and the picker isn't theirs.
+  await s.keyboard.press('Escape');
+  await run(host, guest, 20, spectator);
+  await expect(host.page.locator('#pause')).toHaveCount(0);
+  // A player's pause reaches the spectator, who can only leave.
+  await guest.page.keyboard.press('Escape');
+  await run(host, guest, 30, spectator);
+  await expect(s.locator('#pause')).toContainText('Player 2 paused');
+  await expect(s.locator('#btn-resume')).toHaveCount(0);
+  await guest.page.keyboard.press('Enter');
+  await run(host, guest, 30, spectator);
+  await expect(s.locator('#pause')).toHaveCount(0);
+
+  // Back in the picker, the spectator sees the players' choices but has no Ready button.
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.showMenu());
+  await run(host, guest, 2, spectator);
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.state)).toBe('menu');
+  await host.page.evaluate(() => { const k = window.kirbyMelee; k.picks[0].ship = 'talon_interceptor'; k.online!.sendPick(); });
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe('talon_interceptor');
+  await expect(s.locator('#btn-fight')).toHaveCount(0);
+  await expect(s.locator('.spectating')).toBeVisible();
+
+  // A rematch starts on the spectator's screen too, from its first tick.
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 90, spectator);
+  const [h2, sp2] = [await state(host), await state(spectator)];
+  expect(sp2).toMatchObject({ state: 'playing', ships: h2.ships, resyncs: 0 });
+  expect(h2.ships![0]).toBe('talon_interceptor');
+
+  // So does a team battle, with the same teams.
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.showMenu());
+  await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await run(host, guest, 2, spectator);
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 90, spectator);
+  const teams = (p: Player) => p.page.evaluate(() => window.kirbyMelee.teamMatch?.teams.map((t) => t.map((e) => e.id)));
+  expect(await teams(spectator)).toEqual(await teams(host));
+  expect(await state(spectator)).toMatchObject({ mode: 'team', state: 'playing', ships: (await state(host)).ships, resyncs: 0 });
+
+  // When a player leaves, the game is over for the spectator.
+  await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(s.locator('#toast')).toHaveText(/players left/, CONFIG_SWITCH);
+  expect(await s.evaluate(() => window.kirbyMelee.online)).toBeNull();
+
+  for (const p of [host, guest, spectator]) {
+    expect(p.errors).toEqual([]);
+    await p.context.close();
+  }
 });
 
 test('the guest plays with the host\'s tweaks, in a duel and in a team battle, then gets its own back', async ({ browser }) => {

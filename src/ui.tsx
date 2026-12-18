@@ -75,16 +75,16 @@ function App({ g }: GameProps) {
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
       {g.online && <NetInfo g={g} />}
-      {g.netWaiting() && <NetWait />}
+      {g.netWaiting() && <NetWait g={g} />}
       {g.toastText && <Float id="toast" at="top" className="max-w-[560px] border-danger bg-toast px-3.5 py-2">{g.toastText}</Float>}
       <ShipTip g={g} />
     </>
   );
 }
 
-const NetWait = () => (
+const NetWait = ({ g }: GameProps) => (
   <div id="net-wait" className="pointer-events-none absolute top-[40%] left-1/2 -translate-x-1/2 text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]">
-    Waiting for opponent...
+    {g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
   </div>);
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
@@ -111,7 +111,7 @@ function Menu({ g }: GameProps) {
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>
       <div id="players" className="flex max-w-[96vw] gap-7">{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
-        <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <small>(Enter)</small></Button>
+        {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <small>(Enter)</small></Button>}
         {!g.online && (
           <>
             <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>
@@ -119,7 +119,9 @@ function Menu({ g }: GameProps) {
           </>)}
       </div>
       {note && <Note id="tweaks-note" className="opacity-90">{note}</Note>}
-      {g.online
+      {g.spectating
+        ? <Hint className="spectating">You're watching this game. The match starts when both players are ready.</Hint>
+        : g.online
         ? <Hint>Online: pick with either set of keys, then press ready. The match starts when you both are.</Hint>
         : <Hint className="hint main">Esc pauses. <b>Tweak config</b> changes ships and rules.{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}
     </Overlay>);
@@ -129,7 +131,7 @@ function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;
   const o = g.online;
   if (o?.hostTweaks) return 'Playing with the host\'s config tweaks for this game.';
-  if (o && o.me === 1 && g.config.game !== g.ownConfig.game) return 'Playing with the host\'s config (no tweaks).';
+  if (o && o.me !== 0 && g.config.game !== g.ownConfig.game) return 'Playing with the host\'s config (no tweaks).';
   if (tweaksOff && saved) return 'Your config tweaks are off for this visit.';
   if (tweaked) return `Playing with your config tweaks (${tweaked} file${tweaked === 1 ? '' : 's'}).`;
   return '';
@@ -148,7 +150,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
   const help = cx(keys, 'h-[34px] overflow-hidden opacity-80'); // fixed height: the same in both modes
   return (
     <Panel color={g.colors[i]} className={cx('player w-[380px] px-3.5 py-3', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
-      <h2 className="m-0 mb-2 text-lg text-(--pc)">Player {i + 1}<span>{!o ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
+      <h2 className="m-0 mb-2 text-lg text-(--pc)">Player {i + 1}<span>{!o || o.watching ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
       {!o && (
         <>
           <div className="mb-1.5 flex">
@@ -251,10 +253,12 @@ function Pause({ g }: GameProps) {
   return (
     <Overlay id="pause">
       <Title>Paused</Title>
-      {g.online?.lock && <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>}
-      <Button id="btn-resume" big selected={g.pauseChoice === 0} onClick={() => g.togglePause()}>Resume <small>(Esc)</small></Button>
+      {g.online?.lock && (g.spectating
+        ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
+        : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
+      {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onClick={() => g.togglePause()}>Resume <small>(Esc)</small></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-      <Hint>{up} and {down} choose, Enter confirms.</Hint>
+      {!g.spectating && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
     </Overlay>);
 }
 
@@ -262,7 +266,8 @@ function Over({ g }: GameProps) {
   const r = g.teamMatch ? teamResult(g) : duelResult(g);
   if (!r) return null;
   const o = g.online;
-  const net = !o ? '' : g.picks[o.me].ready ? 'Waiting for your opponent...' : g.picks[1 - o.me].ready ? 'Your opponent wants a rematch.' : '';
+  const net = !o ? '' : o.watching ? 'Waiting for the players to start the next match...'
+    : g.picks[o.me].ready ? 'Waiting for your opponent...' : g.picks[1 - o.me].ready ? 'Your opponent wants a rematch.' : '';
   return (
     <Overlay id="over">
       <Title color={r.color}>{r.title}</Title>
@@ -270,8 +275,11 @@ function Over({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       <Note>{net}</Note>
-      <Button id="btn-rematch" big onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <small>(Enter)</small></Button>
-      <Button id="btn-menu" onClick={() => g.showMenu()}>{g.mode === 'team' ? 'Change teams' : 'Change ships'} <small>(Esc)</small></Button>
+      {!g.spectating && (
+        <>
+          <Button id="btn-rematch" big onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <small>(Enter)</small></Button>
+          <Button id="btn-menu" onClick={() => g.showMenu()}>{g.mode === 'team' ? 'Change teams' : 'Change ships'} <small>(Esc)</small></Button>
+        </>)}
     </Overlay>);
 }
 
@@ -283,7 +291,7 @@ function duelResult(g: Game): Result | null {
   if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
   const ship = world.ships[w];
-  const title = !g.online ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
+  const title = !g.online || g.spectating ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
   return { title, color: g.colors[w], sub: `${ship.cfg.name} with ${ship.crew} crew left` };
 }
 
@@ -292,7 +300,7 @@ function teamResult(g: Game): Result | null {
   const w = tm?.winner;
   if (!tm || w == null) return null;
   if (w < 0) return { title: 'Both teams destroyed', sub: 'The last two ships took each other out.' };
-  const title = !g.online ? `Player ${w + 1}'s team wins!` : w === g.online.me ? 'Your team wins!' : 'Your team lost';
+  const title = !g.online || g.spectating ? `Player ${w + 1}'s team wins!` : w === g.online.me ? 'Your team wins!' : 'Your team lost';
   const left = tm.teams[w].filter((e) => !e.lost);
   const lead = left[0], more = left.length - 1, n = tm.duels.length;
   const sub = `${g.ship(lead.id).name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${n} duel${n === 1 ? '' : 's'}.`;
@@ -321,8 +329,8 @@ function Between({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>
-      <Note>{!o ? '' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</Note>
-      <Button id="btn-next" big onClick={() => g.nextDuelPressed()}>Next battle <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small></Button>
+      <Note>{!o ? '' : o.watching ? 'Waiting for the players...' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</Note>
+      {!o?.watching && <Button id="btn-next" big onClick={() => g.nextDuelPressed()}>Next battle <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small></Button>}
       <Button id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <small>(Esc)</small></Button>
     </Overlay>);
 }
@@ -341,7 +349,7 @@ function Teams({ g }: GameProps) {
     <div className="teams flex gap-[18px]">
       {tm.teams.map((team, p) => (
         <Panel key={p} color={g.colors[p]} className="side min-w-[230px] px-3 py-2">
-          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.online ? (p === g.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`} · {tm.remaining(p)} left</h3>
+          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.online && !g.spectating ? (p === g.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`} · {tm.remaining(p)} left</h3>
           <ol className="m-0 list-decimal pl-5 text-sm leading-[1.6]">
             {team.map((e, i) => {
               const s = g.ship(e.id);
@@ -394,8 +402,10 @@ function Online({ g }: GameProps) {
 }
 
 export function netInfoText(o: OnlineSession): string {
-  const parts = [`Online${o.code ? ` · room ${o.code}` : ''}`];
+  const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code ? ` · room ${o.code}` : ''}`];
   if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms`);
+  const n = o.watcherCount;
+  if (n) parts.push(`${n} watching`);
   if (o.lock?.resyncs) parts.push(`resynced ${o.lock.resyncs}×`);
   return parts.join(' · ');
 }
@@ -422,7 +432,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const c = g.controllers[i];
-        const tag = !ship ? '' : c && 'ai' in c ? ' (CPU)' : g.online ? (i === g.online.me ? ' (you)' : ' (online)') : '';
+        const tag = !ship ? '' : c && 'ai' in c ? ' (CPU)' : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
             <div><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>

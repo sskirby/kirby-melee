@@ -266,6 +266,12 @@ The host is Player 1. Each of you picks your own ship (either set of keys works)
 presses ready; the match starts when you both are. Either of you can press Esc to pause
 the match for both players, and either of you can resume it (or leave the game).
 
+Anyone else who opens the same code or link after your opponent has joined watches as a
+spectator, up to `maxSpectators`. They see the ship picker and every match and team-battle
+duel live, can join in the middle of one, and stay through rematches, but they can't pick,
+pause or play. The players see how many people are watching. When either player leaves,
+the game ends for the spectators too.
+
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
 server, and the PeerJS library loads (from the game's own site) the first time you go online.
@@ -288,6 +294,7 @@ Both players need the same game version and config files, or the game refuses to
 | `waitingNoticeSeconds` | Show "Waiting for opponent..." after stalling this long |
 | `connectTimeoutSeconds` | Give up connecting after this long |
 | `pingSeconds` | How often to measure the round trip shown at the bottom of the screen |
+| `maxSpectators` | How many people can watch a game. Each one costs the host a little upload |
 
 Some networks (strict corporate firewalls, some mobile carriers) block direct
 connections; the PeerJS defaults include a TURN relay that usually gets around that.

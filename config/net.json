@@ -8,5 +8,6 @@
   "hashCheckSeconds": 1,
   "waitingNoticeSeconds": 0.5,
   "connectTimeoutSeconds": 20,
-  "pingSeconds": 1
+  "pingSeconds": 1,
+  "maxSpectators": 8
 }

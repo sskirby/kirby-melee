@@ -11,6 +11,10 @@
 // sides compare a fingerprint of the world, and if they disagree (different
 // browsers can round floating-point maths differently) the host's world is
 // copied to the guest.
+//
+// Spectators join the host too. They never send input: the host feeds them
+// both players' inputs as each tick is played (Lockstep.onTick, 'feed'), and
+// they check fingerprints and take snapshots just as the guest does.
 
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
@@ -29,6 +33,9 @@ const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
 /** Extra input bits, outside the ship's controls: a player asks for the match to pause or resume. */
 const PAUSE_BIT = 32, RESUME_BIT = 64;
 const ALL_BITS = 127;
+
+/** Lockstep.me for someone watching the match: they play neither ship. */
+export const SPECTATOR = 2;
 
 export function packInput(input: Input): number {
   let b = 0;
@@ -52,7 +59,7 @@ export function hashText(text: string): string {
 export class Lockstep {
   /** The match, freshly built from the shared seed. */
   world: World;
-  /** 0 = host (player 1), 1 = guest (player 2). */
+  /** 0 = host (player 1), 1 = guest (player 2), SPECTATOR = watching only. */
   me: number;
   them: number;
   /** How far ahead local input is scheduled. */
@@ -88,6 +95,10 @@ export class Lockstep {
   request: 'pause' | 'resume' | null = null;
   /** Called (not during a resync replay) when the match pauses or resumes. */
   onPause: () => void = () => {};
+  /** Host: called with both players' packed inputs as each tick is played, for spectators. */
+  onTick?: (t: number, p1: number, p2: number) => void;
+  /** Spectator: the tick after the last one the host has fed us. */
+  fed = 0;
 
   constructor({ world, me, delayTicks, hashEvery, send }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send }) {
     this.world = world;
@@ -96,12 +107,29 @@ export class Lockstep {
     this.hashEvery = Math.max(1, hashEvery);
     this.send = send;
     this.them = 1 - me;
-    for (let t = 0; t < this.delayTicks; t++) { this.inputs[0].set(t, 0); this.inputs[1].set(t, 0); }
+    // The first ticks, before anyone's input can arrive, are empty. (A spectator is fed them like any other.)
+    if (me !== SPECTATOR) for (let t = 0; t < this.delayTicks; t++) { this.inputs[0].set(t, 0); this.inputs[1].set(t, 0); }
     this.outStart = this.delayTicks;
   }
 
+  get watching(): boolean { return this.me === SPECTATOR; }
+
+  /** Spectator joining a match already under way: the world is at tick `n` (already loaded), paused or not. */
+  startAt(n: number, paused: boolean): void {
+    this.tick = this.fed = n;
+    this.paused = paused;
+  }
+
+  /** Spectator: ticks the host has fed us that we haven't played yet. */
+  get backlog(): number { return this.fed - this.tick; }
+
   /** Try to simulate one tick. `local` is this player's input right now. Returns false while waiting on the other player. */
   advance(local: Input): boolean {
+    if (this.watching) {
+      if (!this.inputs[0].has(this.tick) || !this.inputs[1].has(this.tick)) return false;
+      this.stepOnce();
+      return true;
+    }
     const t = this.tick + this.delayTicks;
     if (!this.inputs[this.me].has(t)) {
       const ask = this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
@@ -124,6 +152,7 @@ export class Lockstep {
       this.pausedBy = flip;
       if (!this.replaying) this.onPause();
     }
+    if (!this.replaying) this.onTick?.(t, ins[0], ins[1]);
     if (!this.paused) this.world.step([unpackInput(ins[0]), unpackInput(ins[1])]);
     this.tick++;
     // Keep a few seconds of history so a resync can replay from the host's snapshot.
@@ -155,16 +184,28 @@ export class Lockstep {
       case 'in': {
         // Only whole tick numbers and input bit masks are taken from the other side.
         const { t, b } = msg;
-        if (!isInt(t) || !Array.isArray(b)) return true;
+        if (this.watching || !isInt(t) || !Array.isArray(b)) return true;
         // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
         if (t < this.tick - HISTORY_TICKS || t + b.length > this.tick + 2 * this.delayTicks + HISTORY_TICKS) return true;
         b.forEach((bits: unknown, i: number) => this.inputs[this.them].set(t + i, isInt(bits) ? bits & ALL_BITS : 0));
         if (isInt(msg.at)) this.lastRemoteTick = msg.at;
         return true;
       }
+      case 'feed': {
+        // Spectators only: both players' inputs, in pairs, for ticks we haven't been fed yet.
+        const { t, b } = msg;
+        if (!this.watching || !isInt(t) || !Array.isArray(b) || b.length % 2) return true;
+        if (t < this.tick - HISTORY_TICKS || t + b.length / 2 > this.tick + 4 * HISTORY_TICKS) return true;
+        for (let i = 0; i < b.length / 2; i++) {
+          const bits = [b[2 * i], b[2 * i + 1]];
+          bits.forEach((v: unknown, p) => this.inputs[p].set(t + i, isInt(v) ? v & ALL_BITS : 0));
+        }
+        this.fed = Math.max(this.fed, t + b.length / 2);
+        return true;
+      }
       case 'hash':
-        // Only the host sends fingerprints, for ticks near the guest's.
-        if (this.me !== 1 || !this.nearTick(msg.t) || !isInt(msg.h)) return true;
+        // Only the host sends fingerprints, for ticks near the guest's (or a spectator's).
+        if (this.me === 0 || !this.nearTick(msg.t) || !isInt(msg.h)) return true;
         this.hostHashes.set(msg.t, msg.h);
         this.compareHashes(msg.t);
         return true;
@@ -172,8 +213,8 @@ export class Lockstep {
         if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused }); }
         return true;
       case 'snap':
-        // Only the guest takes a snapshot, and only the one it asked for after a mismatch.
-        if (this.me !== 1 || !this.awaitingSnapshot || this.pendingSnapshot || !this.nearTick(msg.n) || !msg.s || typeof msg.s !== 'object') return true;
+        // Only the guest (or a spectator) takes a snapshot, and only the one it asked for after a mismatch.
+        if (this.me === 0 || !this.awaitingSnapshot || this.pendingSnapshot || !this.nearTick(msg.n) || !msg.s || typeof msg.s !== 'object') return true;
         if (msg.n <= this.tick) this.applySnapshot(msg as Snapshot);
         else this.pendingSnapshot = msg as Snapshot; // its state is checked as it loads (netstate.ts)
         return true;
@@ -222,18 +263,68 @@ export class Lockstep {
   }
 }
 
-/** One connection to one other player, through a PeerJS broker. */
-export class NetLink {
+/** Carries messages to one other browser: a NetLink, a spectator's connection, or a test's stand-in. */
+export interface Channel {
+  send(msg: NetMessage): void;
+  close(): void;
+  onMessage: (msg: Received) => void;
+  onClose: () => void;
+  /** Host: someone joined after the other player. Return false to turn them away. */
+  onSpectator?: ((ch: Channel) => boolean) | null;
+}
+
+/** Host: the connection to one spectator. */
+export class PeerChannel implements Channel {
+  conn: DataConnection;
+  closed = false;
+  onMessage: (msg: Received) => void = () => {};
+  onClose: () => void = () => {};
+
+  constructor(conn: DataConnection) {
+    this.conn = conn;
+    conn.on('data', (data) => { if (!this.closed && isReceived(data)) this.onMessage(data); });
+    conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
+    conn.on('error', () => {});
+  }
+
+  send(msg: NetMessage): void {
+    if (this.conn.open) this.conn.send(msg);
+  }
+
+  close(): void {
+    this.closed = true; // a deliberate close is not reported through onClose
+    try { this.conn.close(); } catch { /* already gone */ }
+  }
+}
+
+/**
+ * The connection to the other player, through a PeerJS broker. The host's
+ * NetLink also takes later callers as spectators (onSpectator), each on its
+ * own PeerChannel.
+ */
+export class NetLink implements Channel {
   net: NetConfig;
   peer: PeerType | null = null;
   conn: DataConnection | null = null;
   /** The connection that took the seat, while it is still opening. */
   seat: DataConnection | null = null;
-  onMessage: (msg: Received) => void = () => {};
+  /** Host: someone joined after the other player. Return false to turn them away. */
+  onSpectator: ((ch: Channel) => boolean) | null = null;
   onClose: () => void = () => {};
+  #onMessage: ((msg: Received) => void) | null = null;
+  /** Messages that arrived before anyone listened (between joining and the session starting). */
+  #queue: Received[] = [];
+  /** Joining: waiting for the host to say whether we play or watch. */
+  #welcome: { resolve: (role: 'play' | 'watch') => void; reject: (err: Error) => void } | null = null;
 
   constructor(net: NetConfig) {
     this.net = net;
+  }
+
+  get onMessage(): (msg: Received) => void { return this.#onMessage ?? (() => {}); }
+  set onMessage(fn: (msg: Received) => void) {
+    this.#onMessage = fn;
+    while (this.#queue.length) fn(this.#queue.shift()!);
   }
 
   async load(): Promise<typeof PeerType> {
@@ -254,7 +345,7 @@ export class NetLink {
     return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
-  /** Register a room code with the broker. Resolves with the code; `onConnected` fires when someone joins. */
+  /** Register a room code with the broker. Resolves with the code; `onConnected` fires when the other player joins. */
   async host(onConnected: () => void): Promise<string> {
     const Peer = await this.load();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -266,10 +357,18 @@ export class NetLink {
         throw err;
       }
       this.peer.on('connection', (conn: DataConnection) => {
-        // The first caller takes the seat as soon as they knock, not when their
-        // connection finishes opening, so two quick joiners can't both get in.
-        if (this.conn || this.seat) { conn.on('open', () => { conn.send({ type: 'full' }); setTimeout(() => conn.close(), 500); }); return; }
+        // Everyone after the first caller watches. The first takes the seat as soon as they
+        // knock, not when their connection finishes opening, so two quick joiners can't both get in.
+        if (this.conn || this.seat) {
+          conn.on('open', () => {
+            if (this.onSpectator?.(new PeerChannel(conn))) return;
+            conn.send({ type: 'full' });
+            setTimeout(() => conn.close(), 500);
+          });
+          return;
+        }
         this.seat = conn;
+        conn.on('open', () => conn.send({ type: 'welcome', role: 'play' }));
         this.attach(conn).then(() => onConnected(), () => { if (this.seat === conn) this.seat = null; });
       });
       return code;
@@ -277,15 +376,20 @@ export class NetLink {
     throw new Error('Could not get a free room code. Try again.');
   }
 
-  /** Connect to the host with this room code. */
-  async join(rawCode: unknown): Promise<string> {
+  /** Connect to the host with this room code. Resolves once the host says whether we play or watch. */
+  async join(rawCode: unknown): Promise<{ code: string; role: 'play' | 'watch' }> {
     const code = this.normalizeCode(rawCode);
     if (!code) throw new Error('Type the room code your friend sees.');
     const Peer = await this.load();
     this.peer = await this.openPeer(Peer);
+    const welcome = new Promise<'play' | 'watch'>((resolve, reject) => {
+      this.#welcome = { resolve, reject };
+      setTimeout(() => reject(new Error('The host did not answer.')), this.net.connectTimeoutSeconds * 1000);
+    });
+    welcome.catch(() => {}); // reported below, unless connecting fails first
     const conn = this.peer.connect(this.net.roomPrefix + code, { reliable: true, serialization: 'json' });
     await this.attach(conn);
-    return code;
+    return { code, role: await welcome };
   }
 
   openPeer(Peer: typeof PeerType, id?: string): Promise<PeerType> {
@@ -313,8 +417,16 @@ export class NetLink {
       conn.on('data', (data) => {
         if (this.conn !== conn) return;
         if (!isReceived(data)) return; // not a message this build knows
-        if (data.type === 'full') { reject(new Error('That game already has two players.')); return; }
-        this.onMessage(data);
+        const w = this.#welcome;
+        if (w) {
+          this.#welcome = null;
+          if (data.type === 'welcome') w.resolve(data.role === 'watch' ? 'watch' : 'play');
+          else if (data.type === 'full') w.reject(new Error('That game is full.'));
+          else w.reject(new Error('You and the host are running different versions of the game. Both reload the page and try again.'));
+          return;
+        }
+        if (this.#onMessage) this.#onMessage(data);
+        else this.#queue.push(data);
       });
       conn.on('close', () => { if (this.conn === conn) { this.conn = null; this.onClose(); } });
       conn.on('error', () => {});
@@ -328,6 +440,7 @@ export class NetLink {
   close(): void {
     const conn = this.conn;
     this.conn = null; // a deliberate close is not reported through onClose
+    this.onSpectator = null;
     try { conn?.close(); } catch { /* already gone */ }
     try { this.peer?.destroy(); } catch { /* already gone */ }
     this.peer = null;

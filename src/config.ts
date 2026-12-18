@@ -37,6 +37,7 @@ const NET_DEFAULTS: NetConfig = {
   waitingNoticeSeconds: 0.5,  // show "Waiting for opponent" after stalling this long
   connectTimeoutSeconds: 20,
   pingSeconds: 1,
+  maxSpectators: 8,           // people who join after the other player watch; turn away any more than this
 };
 
 // Team battles (config/teams.json). Budgets are in balance-score points.
