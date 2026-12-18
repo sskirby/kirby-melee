@@ -5,6 +5,7 @@
 
 import { loadConfig } from './config.js';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.js';
+import { diffLines } from './linediff.js';
 
 const $ = (root, sel) => root.querySelector(sel);
 
@@ -17,6 +18,14 @@ const FIXED_FILES = [
 ];
 const INDEX = 'config/ships/index.json';
 const shipPath = (id) => `config/ships/${id}.json`;
+const pretty = (value) => (value === null || value === undefined ? '' : `${JSON.stringify(value, null, 2)}\n`);
+const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+/** How many values a merge patch changes (each leaf counts once). */
+function countChanges(patch) {
+  if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return 1;
+  return Object.values(patch).reduce((n, v) => n + countChanges(v), 0);
+}
 
 export class ConfigEditor {
   /**
@@ -53,7 +62,11 @@ export class ConfigEditor {
               <span class="grow"></span>
               <button class="btn-default" title="Put this file back the way the game ships it">Restore default</button>
             </div>
-            <textarea spellcheck="false" autocomplete="off"></textarea>
+            <div class="code">
+              <div class="gutter"><div class="lines"></div></div>
+              <div class="area"><div class="hl" aria-hidden="true"></div><textarea spellcheck="false" autocomplete="off" wrap="off"></textarea></div>
+            </div>
+            <p class="legend"><span class="key tweak"></span> changed from the default <span class="key unsaved"></span> not saved yet <span class="key gone"></span> removed here (hover the gutter for the default)</p>
             <div class="newship">
               <label>Copy this ship as a new one, id <input class="new-id" placeholder="my_ship" spellcheck="false" autocomplete="off"></label>
               <button class="btn-copy">Copy ship</button>
@@ -76,7 +89,8 @@ export class ConfigEditor {
     // The game listens for keys on window: typing here must not fly ships or drive the picker.
     for (const type of ['keydown', 'keyup']) r.addEventListener(type, (e) => e.stopPropagation());
     r.addEventListener('keydown', (e) => this.onKey(e));
-    this.text.addEventListener('input', () => { this.drafts.set(this.current, this.text.value); this.status(''); this.renderFiles(); });
+    this.text.addEventListener('input', () => { this.drafts.set(this.current, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
+    this.text.addEventListener('scroll', () => this.syncScroll());
     $(r, '.btn-save').addEventListener('click', () => this.saveAndReload());
     $(r, '.btn-close').addEventListener('click', () => this.close());
     $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
@@ -131,7 +145,9 @@ export class ConfigEditor {
       if (i === FIXED_FILES.length) nav.insertAdjacentHTML('beforeend', '<h3>Ships</h3>');
       const b = document.createElement('button');
       b.textContent = label;
-      b.title = path + (unlisted ? ' (not in the ship list)' : '');
+      const n = path in this.saved ? countChanges(this.saved[path]) : 0;
+      if (n) b.insertAdjacentHTML('beforeend', ` <span class="count" title="${n} tweaked value${n === 1 ? '' : 's'}">${n}</span>`);
+      b.title = path + (unlisted ? ' (not in the ship list)' : '') + (n ? ` (${n} tweaked value${n === 1 ? '' : 's'})` : '');
       b.classList.toggle('sel', path === this.current);
       b.classList.toggle('tweaked', path in this.saved);
       b.classList.toggle('draft', this.drafts.has(path));
@@ -170,12 +186,60 @@ export class ConfigEditor {
     if (this.current !== path) return; // another file was picked while this one loaded
     this.text.value = text;
     const base = await this.serverFile(path);
+    this.defaultText = pretty(base);
+    this.savedText = pretty(await this.effective(path));
+    this.text.scrollTop = 0;
+    this.renderMarks();
     $(this.root, '.btn-default').textContent = base === null ? 'Delete ship' : 'Restore default';
     const mine = this.saved[path];
     $(this.root, '.mine').hidden = mine === undefined;
     $(this.root, '.mine pre').textContent = mine === undefined ? '' : JSON.stringify(mine, null, 2);
     this.status('');
     await this.renderFiles();
+  }
+
+  scheduleMarks() {
+    if (this.marksQueued) return;
+    this.marksQueued = true;
+    requestAnimationFrame(() => { this.marksQueued = false; this.renderMarks(); });
+  }
+
+  /**
+   * Gutter markers and line tints: yellow where the text differs from the game's default file,
+   * blue where it differs from what's saved, a red notch where default lines were removed.
+   */
+  renderMarks() {
+    const text = this.text.value;
+    const lines = text.split('\n');
+    const vsDefault = diffLines(this.defaultText ?? '', text);
+    const vsSaved = diffLines(this.savedText ?? '', text);
+    const gutter = [];
+    const hl = [];
+    lines.forEach((line, i) => {
+      const cls = [];
+      let tip = '';
+      if (vsSaved.changed.has(i) || vsSaved.removed.has(i)) cls.push('unsaved');
+      if (vsDefault.changed.has(i)) {
+        cls.push('tweak');
+        const old = vsDefault.changed.get(i).filter((l) => l.trim());
+        tip = !this.defaultText ? 'Not in the game\'s files (new)' : old.length ? `Default:\n${old.join('\n')}` : 'Added (not in the default)';
+      }
+      if (vsDefault.removed.has(i)) {
+        cls.push('gone');
+        tip += `${tip ? '\n' : ''}Removed from the default above this line:\n${vsDefault.removed.get(i).join('\n')}`;
+      }
+      gutter.push(`<div class="${cls.join(' ')}"${tip ? ` title="${escHtml(tip)}"` : ''}>${i + 1}</div>`);
+      hl.push(`<div class="${cls.join(' ')}"></div>`);
+    });
+    $(this.root, '.gutter .lines').innerHTML = gutter.join('');
+    $(this.root, '.hl').innerHTML = hl.join('');
+    this.syncScroll();
+  }
+
+  syncScroll() {
+    const y = `translateY(${-this.text.scrollTop}px)`;
+    $(this.root, '.gutter .lines').style.transform = y;
+    $(this.root, '.hl').style.transform = y;
   }
 
   status(text, isError = false) {
