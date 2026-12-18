@@ -132,6 +132,31 @@ export function checkTeam(team, isShip, maxShips = 64) {
 }
 
 /**
+ * Could `drawTeam` have drawn this team for this budget under these rules?
+ * Online, the other player's team must pass this, so a modified client can't
+ * field a team worth more than its budget: scores add up to at most `budget`
+ * (or a lone cheapest ship, when the budget is below every ship), and repeats
+ * only where the rules allow them.
+ * @param {string[]} team  ship ids, already checked with checkTeam
+ * @param {number} budget
+ * @param {object[]} ships  ship configs (each has id and score)
+ * @param {object} rules    config/teams.json
+ */
+export function teamFits(team, budget, ships, rules) {
+  const byId = new Map(ships.map((s) => [s.id, s]));
+  if (!team.length || !team.every((id) => byId.has(id))) return false;
+  const gap = rules.duplicateGap ?? 0;
+  for (let i = 0; i < team.length; i++) {
+    const before = team.slice(0, i);
+    if (!rules.allowDuplicates && before.includes(team[i])) return false;
+    if (rules.allowDuplicates && before.slice(Math.max(0, i - gap)).includes(team[i])) return false;
+  }
+  if (teamScore(team, (id) => byId.get(id)) <= budget) return true;
+  const cheapest = Math.min(...ships.map((s) => s.score));
+  return team.length === 1 && byId.get(team[0]).score === cheapest && cheapest > budget;
+}
+
+/**
  * The host's result for the duel in progress: crew and (optionally) energy
  * for both ships, whole crew from 0 to each ship's crewMax, energy from 0 to
  * each ship's battery size.
