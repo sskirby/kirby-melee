@@ -14,6 +14,7 @@ const FIXED_FILES = [
   ['config/controls.json', 'Controls'],
   ['config/sound.json', 'Sound'],
   ['config/net.json', 'Online play'],
+  ['config/teams.json', 'Team battles'],
   ['config/ships/index.json', 'Ship list'],
 ];
 const INDEX = 'config/ships/index.json';

@@ -61,7 +61,7 @@ class Game {
   constructor(config, tweaks = {}) {
     this.config = config;
     this.tweaks = tweaks;
-    this.ownConfig = { game: config.game, ships: config.ships }; // put back after playing with the host's tweaks
+    this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams }; // put back after playing with the host's tweaks
     PLAYER_COLORS = config.game.render?.playerColors ?? PLAYER_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
@@ -316,9 +316,9 @@ class Game {
    * Switch the game rules and ships (online guests play with the host's tweaks).
    * The renderer is rebuilt on a fresh canvas because arena, planet and backdrop come from the game config.
    */
-  useGameConfig({ game, ships }) {
-    if (game === this.config.game && ships === this.config.ships) return;
-    this.config = { ...this.config, game, ships };
+  useGameConfig({ game, ships, teams }) {
+    if (game === this.config.game && ships === this.config.ships && teams === this.config.teams) return;
+    this.config = { ...this.config, game, ships, teams };
     PLAYER_COLORS = game.render?.playerColors ?? ['#4fd1ff', '#ff7a59'];
     this.renderer.dispose();
     const old = $('#view');
@@ -326,7 +326,12 @@ class Game {
     old.replaceWith(canvas);
     this.renderer = new Renderer(canvas, game);
     this.world = null;
-    for (const p of this.picks) if (!this.shipById(p.ship)) p.ship = ships[0].id;
+    for (const p of this.picks) {
+      if (!this.shipById(p.ship)) p.ship = ships[0].id;
+      // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
+      const budget = Math.max(teams.minBudget, Math.min(teams.maxBudget, p.budget));
+      if (budget !== p.budget || !p.team?.every((id) => this.shipById(id))) { p.budget = budget; this.rollTeam(p); }
+    }
     this.buildMenu();
     this.buildHud();
   }
@@ -841,7 +846,7 @@ class Game {
       console.error(err);
     }
     if (this.online !== o) return; // left while loading
-    const hash = loaded && hashText(JSON.stringify({ game: loaded.game, ships: loaded.ships }));
+    const hash = loaded && hashText(JSON.stringify({ game: loaded.game, ships: loaded.ships, teams: loaded.teams }));
     if (hash !== config) {
       this.leaveOnline({ reason: 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
       return;
