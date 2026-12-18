@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kirby Melee sound board</title>
+  <!-- Every recipe in config/sound.json with a play button, for working on sounds.
+       Run `mise run serve` and open /tools/sound-board.html (dev server only).
+       Edit config/sound.json and press "Reload recipes" to hear the change.
+       "Compare with main" plays the same sound from the main branch on GitHub.
+       Sounds play centred at full volume (masterVolume and menuVolume aside);
+       held loops play for 1.5 s, charge-ups for 1 s. -->
+  <style>
+    html, body { margin: 0; background: #020309; color: #cfd8ea; font: 13px system-ui, sans-serif; }
+    header { position: sticky; top: 0; background: #0a0f1ecc; backdrop-filter: blur(4px); padding: 10px 16px; display: flex; gap: 12px; align-items: center; border-bottom: 1px solid #23304d; z-index: 1; }
+    h1 { font-size: 16px; margin: 0 12px 0 0; color: #f2c14e; }
+    button { background: #15203a; color: #cfd8ea; border: 1px solid #2c3d63; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
+    button:hover { border-color: #f2c14e; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 16px; }
+    .card { background: #0c1326; border: 1px solid #1d2944; border-radius: 6px; padding: 8px 10px; }
+    .card .name { font-weight: 600; color: #e8eefc; }
+    .card .uses { color: #7d8db0; font-size: 11px; min-height: 14px; margin: 2px 0 6px; overflow-wrap: anywhere; }
+    .card canvas { width: 100%; height: 36px; display: block; background: #060a16; border-radius: 3px; }
+    .card .row { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+    .card .stats { margin-left: auto; color: #7d8db0; font-size: 11px; }
+    .card.playing { border-color: #f2c14e; }
+    .muted { color: #7d8db0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Sound board</h1>
+    <button id="reload">Reload recipes</button>
+    <button id="all">Play all</button>
+    <span id="status" class="muted"></span>
+  </header>
+  <main id="board"></main>
+  <script type="module">
+    import { Sound } from '../src/audio.ts';
+
+    const MAIN_URL = 'https://raw.githubusercontent.com/sskirby/kirby-melee/main/config/sound.json';
+    const board = document.getElementById('board');
+    const status = document.getElementById('status');
+    let ctx = null;
+    let current = null;
+    let mine, theirs = null;
+
+    const load = async () => new Sound({ ...(await (await fetch('../config/sound.json', { cache: 'no-store' })).json()), enabled: false });
+    const loadMain = async () => {
+      if (theirs) return theirs;
+      const res = await fetch(MAIN_URL, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`main's sound.json: HTTP ${res.status}`);
+      return (theirs = new Sound({ ...(await res.json()), enabled: false }));
+    };
+
+    /** Render offline with the given Sound and play it; resolves when it ends. */
+    async function play(sound, name, card) {
+      ctx ??= new AudioContext();
+      await ctx.resume();
+      const r = sound.cfg.sounds[name];
+      if (!r) { status.textContent = `${name} is not in that config`; return; }
+      const buf = await sound.render(name, { seconds: 1.5, time: 1 });
+      current?.stop();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = sound.cfg.masterVolume ?? 0.5;
+      src.connect(g).connect(ctx.destination);
+      src.start();
+      current = src;
+      card?.classList.add('playing');
+      if (card) draw(card.querySelector('canvas'), buf);
+      return new Promise((done) => { src.onended = () => { card?.classList.remove('playing'); done(); }; });
+    }
+
+    function stats(buf) {
+      let peak = 0, sum = 0, n = 0;
+      for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+        const d = buf.getChannelData(ch);
+        for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; sum += d[i] * d[i]; n++; }
+      }
+      // Loudness: the loudest 100 ms (a long reverb tail shouldn't make a sound read quieter).
+      const win = Math.floor(buf.sampleRate * 0.1);
+      let loud = 0;
+      for (let i0 = 0; i0 + win <= buf.length; i0 += win / 2) {
+        let e = 0;
+        for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = i0; i < i0 + win; i++) e += d[i] * d[i]; }
+        loud = Math.max(loud, Math.sqrt(e / (win * buf.numberOfChannels)));
+      }
+      return { peak, rms: Math.sqrt(sum / n), loud, seconds: buf.duration };
+    }
+
+    function draw(canvas, buf) {
+      const w = canvas.width = canvas.clientWidth * devicePixelRatio, h = canvas.height = canvas.clientHeight * devicePixelRatio;
+      const g = canvas.getContext('2d');
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = '#f2c14e';
+      const d = buf.getChannelData(0), step = Math.max(1, Math.floor(d.length / w));
+      for (let x = 0; x < w; x++) {
+        let m = 0;
+        for (let i = x * step; i < (x + 1) * step && i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+        const bar = Math.min(1, m) * h;
+        g.fillRect(x, (h - bar) / 2, 1, Math.max(1, bar));
+      }
+      const s = stats(buf);
+      canvas.closest('.card').querySelector('.stats').textContent = `${s.seconds.toFixed(1)} s, peak ${s.peak.toFixed(2)}`;
+    }
+
+    function build() {
+      board.textContent = '';
+      const uses = {};
+      for (const [ev, name] of Object.entries(mine.cfg.events)) if (name) (uses[name] ??= []).push(ev);
+      for (const name of Object.keys(mine.cfg.sounds)) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.dataset.name = name;
+        const title = document.createElement('div');
+        title.className = 'name';
+        title.textContent = name + (mine.cfg.sounds[name].loop ? ' (loop)' : '');
+        const used = document.createElement('div');
+        used.className = 'uses';
+        used.textContent = (uses[name] ?? []).join(', ');
+        const canvas = document.createElement('canvas');
+        const row = document.createElement('div');
+        row.className = 'row';
+        const playBtn = document.createElement('button');
+        playBtn.textContent = 'Play';
+        playBtn.addEventListener('click', () => play(mine, name, card));
+        const mainBtn = document.createElement('button');
+        mainBtn.textContent = 'Compare with main';
+        mainBtn.title = 'The same sound from the main branch on GitHub';
+        mainBtn.addEventListener('click', async () => {
+          try { await play(await loadMain(), name, card); status.textContent = `${name}: main`; } catch (e) { status.textContent = String(e); }
+        });
+        const st = document.createElement('span');
+        st.className = 'stats';
+        row.append(playBtn, mainBtn, st);
+        card.append(title, used, canvas, row);
+        board.append(card);
+      }
+      status.textContent = `${Object.keys(mine.cfg.sounds).length} sounds`;
+    }
+
+    document.getElementById('reload').addEventListener('click', async () => { mine = await load(); build(); });
+    document.getElementById('all').addEventListener('click', async () => {
+      for (const card of board.children) await play(mine, card.dataset.name, card);
+    });
+
+    mine = await load();
+    build();
+    // For scripted checks: level of every sound in this config and, given a URL, another one.
+    window.soundBoard = {
+      async levels(url) {
+        const s = url ? new Sound({ ...(await (await fetch(url)).json()), enabled: false }) : mine;
+        const out = {};
+        for (const name of Object.keys(s.cfg.sounds)) out[name] = stats(await s.render(name, { seconds: 1.5, time: 1 }));
+        return out;
+      },
+    };
+  </script>
+</body>
+</html>
