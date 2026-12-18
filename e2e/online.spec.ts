@@ -204,3 +204,38 @@ test('the host refuses a guest team over its budget, and unreadies when the gues
   await host.context.close();
   await guest.context.close();
 });
+
+test('either player pauses an online match for both, and either resumes it', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await host.page.evaluate(() => window.kirbyMelee.setOnlineReady());
+  await guest.page.evaluate(() => window.kirbyMelee.setOnlineReady());
+  await run(host, guest, 30);
+  expect((await state(host)).state).toBe('playing');
+  const shipX = (p: Player) => p.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.x));
+
+  // The guest pauses: both games stop and say who paused.
+  await guest.page.keyboard.press('Escape');
+  await run(host, guest, 20);
+  await expect(host.page.locator('#pause .sub')).toHaveText(/Your opponent paused/);
+  await expect(guest.page.locator('#pause .sub')).toHaveText(/You paused/);
+  const frozen = await shipX(host);
+  await run(host, guest, 20);
+  expect(await shipX(host)).toEqual(frozen);
+  expect(await shipX(guest)).toEqual(frozen);
+
+  // The host resumes from the keyboard: Enter on the highlighted Resume.
+  await host.page.keyboard.press('Enter');
+  await run(host, guest, 20);
+  await expect(host.page.locator('#pause')).toHaveCount(0);
+  await expect(guest.page.locator('#pause')).toHaveCount(0);
+  await run(host, guest, 10);
+  expect(await shipX(host)).not.toEqual(frozen);
+  expect((await state(guest)).resyncs).toBe(0);
+
+  expect(host.errors).toEqual([]);
+  expect(guest.errors).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});

@@ -135,3 +135,30 @@ test('inputs and fingerprints far from the current tick are dropped', () => {
   g.receive({ type: 'hash', t: 1e9, h: 1 });
   assert.ok(!g.hostHashes.has(1e9));
 });
+
+test('either player pauses and resumes both worlds on the same tick', () => {
+  const { sides, run } = pair({ latency: 4 });
+  const [h, g] = sides;
+  let pauses = 0;
+  for (const s of sides) s.onPause = () => pauses++;
+  run(100);
+  g.request = 'pause';
+  run(30);
+  assert.ok(h.paused && g.paused, 'the guest paused both');
+  assert.equal(h.pausedBy, 1);
+  catchUp(h, g);
+  const frozen = saveWorld(h.world);
+  run(100);
+  assert.ok(h.paused && g.paused);
+  assert.deepEqual(saveWorld(h.world), frozen, 'nothing moves while paused');
+  // Both ask to resume at once: still one resume.
+  h.request = 'resume'; g.request = 'resume';
+  run(30);
+  assert.ok(!h.paused && !g.paused);
+  assert.equal(pauses, 4, 'each side saw one pause and one resume');
+  run(100);
+  catchUp(h, g);
+  assert.notDeepEqual(saveWorld(h.world), frozen);
+  assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
+  assert.equal(g.resyncs, 0);
+});

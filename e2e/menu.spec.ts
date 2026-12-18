@@ -39,3 +39,30 @@ test('scrollbars are dark', async ({ page }) => {
     expect(color).toMatch(/rgb\(46, 58, 87\)/);
   }
 });
+
+test('holding a picker key repeats it, as the OS repeats the key', async ({ page }) => {
+  await openGame(page);
+  const step = () => page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  const index = () => page.evaluate(() => { const k = window.kirbyMelee; return k.duelChoices().indexOf(k.picks[0].ship); });
+  const before = await index();
+  // Playwright marks a keydown for a key that is already down as an OS repeat (event.repeat).
+  await page.keyboard.down('KeyS');
+  await step();
+  for (let i = 0; i < 3; i++) { await page.keyboard.down('KeyS'); await step(); }
+  await page.keyboard.up('KeyS');
+  await step();
+  const n = await page.evaluate(() => window.kirbyMelee.duelChoices().length);
+  expect(await index()).toBe((before + 4) % n);
+
+  // The team budget repeats too.
+  await page.evaluate(() => window.kirbyMelee.setMode('team'));
+  const budget = await page.evaluate(() => window.kirbyMelee.picks[1].budget);
+  await page.keyboard.down('ArrowDown');
+  await step();
+  await page.keyboard.down('ArrowDown');
+  await step();
+  await page.keyboard.up('ArrowDown');
+  const step2 = await page.evaluate(() => window.kirbyMelee.config.teams.budgetStep);
+  const min = await page.evaluate(() => window.kirbyMelee.config.teams.minBudget);
+  expect(await page.evaluate(() => window.kirbyMelee.picks[1].budget)).toBe(Math.max(min, budget - 2 * step2));
+});
