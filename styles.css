@@ -95,16 +95,21 @@ body.is-online .player.remote .keys.fly { visibility: hidden !important; }
 body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !important; }
 #mode-tabs { --pc: #ffd27a; width: 320px; margin: 0; align-items: center; }
 #mode-tabs .key { font-size: 12px; opacity: 0.6; margin-left: 10px; white-space: nowrap; }
-#menu > .hint.team-only { max-width: 620px; text-align: center; margin: 0; opacity: 0.75; font-size: 13px; }
-.team-pick { display: flex; flex-direction: column; gap: 8px; }
+/* The menu keeps the same size in both modes and at every budget, so nothing jumps around:
+   the mode text, key hints and ship / team lists all have fixed heights. */
+#menu > .mode-hint { width: 620px; height: 56px; text-align: center; margin: 0; opacity: 0.75; font-size: 13px; }
+.player .keys:not(.fly) { height: 34px; overflow: hidden; }
+.player .ships, .player .team-pick { height: 46vh; max-height: none; }
+.team-pick { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .team-pick .budget { display: flex; align-items: center; gap: 8px; }
 .team-pick .budget .val { font-size: 26px; font-weight: 800; min-width: 56px; text-align: center; color: var(--pc); }
-.team-pick .budget .pts { font-size: 12px; opacity: 0.7; flex: 1; }
+.team-pick .budget .pts { font-size: 12px; line-height: 16px; height: 32px; opacity: 0.7; flex: 1; white-space: nowrap; overflow: hidden; }
 .team-pick .budget button { min-width: 34px; }
-.team-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; max-height: 40vh; overflow-y: auto; }
+.team-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; flex: 1; min-height: 0; overflow-y: auto; }
+.team-list li { flex: none; }
 .team-list li { display: flex; justify-content: space-between; border: 1px solid #263050; border-radius: 6px; padding: 6px 10px; }
 .team-list li .name { font-weight: 600; }
-.team-list li .score { background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; }
+.team-list li .score { align-self: flex-start; background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; }
 .team-list li .stats { font-size: 11px; opacity: 0.6; }
 .overlay .teams { display: flex; gap: 18px; }
 .overlay .teams:empty { display: none; }
