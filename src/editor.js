@@ -65,6 +65,7 @@ export class ConfigEditor {
             <div class="code">
               <div class="gutter"><div class="lines"></div></div>
               <div class="area"><div class="hl" aria-hidden="true"></div><textarea spellcheck="false" autocomplete="off" wrap="off"></textarea></div>
+              <div class="ruler" title="Changes in this file: click to jump"><div class="view"></div><div class="marks"></div></div>
             </div>
             <p class="legend"><span class="key tweak"></span> changed from the default <span class="key unsaved"></span> not saved yet <span class="key gone"></span> removed here (hover the gutter for the default)</p>
             <div class="newship">
@@ -75,6 +76,7 @@ export class ConfigEditor {
             <p class="status"></p>
           </section>
         </div>
+        <div class="tip" hidden></div>
         <footer>
           <button class="btn-save big">Save &amp; reload <small>(Ctrl+S)</small></button>
           <button class="btn-close">Close <small>(Esc)</small></button>
@@ -91,6 +93,8 @@ export class ConfigEditor {
     r.addEventListener('keydown', (e) => this.onKey(e));
     this.text.addEventListener('input', () => { this.drafts.set(this.current, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
     this.text.addEventListener('scroll', () => this.syncScroll());
+    this.setupTips();
+    $(r, '.ruler').addEventListener('click', (e) => this.rulerClick(e));
     $(r, '.btn-save').addEventListener('click', () => this.saveAndReload());
     $(r, '.btn-close').addEventListener('click', () => this.close());
     $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
@@ -215,6 +219,7 @@ export class ConfigEditor {
     const vsSaved = diffLines(this.savedText ?? '', text);
     const gutter = [];
     const hl = [];
+    const marks = [];
     lines.forEach((line, i) => {
       const cls = [];
       let tip = '';
@@ -228,18 +233,84 @@ export class ConfigEditor {
         cls.push('gone');
         tip += `${tip ? '\n' : ''}Removed from the default above this line:\n${vsDefault.removed.get(i).join('\n')}`;
       }
-      gutter.push(`<div class="${cls.join(' ')}"${tip ? ` title="${escHtml(tip)}"` : ''}>${i + 1}</div>`);
+      gutter.push(`<div class="${cls.join(' ')}"${tip ? ` data-tip="${escHtml(tip)}"` : ''}>${i + 1}</div>`);
       hl.push(`<div class="${cls.join(' ')}"></div>`);
+      for (const kind of ['tweak', 'unsaved', 'gone']) if (cls.includes(kind)) marks.push({ kind, line: i });
     });
     $(this.root, '.gutter .lines').innerHTML = gutter.join('');
     $(this.root, '.hl').innerHTML = hl.join('');
+    this.renderRuler(marks, lines.length);
+    this.syncScroll();
+  }
+
+  /** Overview ruler down the right edge: one lane each for tweaked, unsaved and removed lines. */
+  renderRuler(marks, total) {
+    this.lineCount = total;
+    // Merge neighbouring lines of the same kind into one block.
+    const runs = [];
+    for (const m of marks) {
+      const last = runs.findLast((r) => r.kind === m.kind);
+      if (last && last.end === m.line - 1) last.end = m.line;
+      else runs.push({ kind: m.kind, start: m.line, end: m.line });
+    }
+    const label = { tweak: 'Changed from the default', unsaved: 'Not saved yet', gone: 'Removed from the default' };
+    $(this.root, '.ruler .marks').innerHTML = runs.map((r) => {
+      const top = (r.start / total) * 100, h = ((r.end - r.start + 1) / total) * 100;
+      return `<div class="${r.kind}" data-line="${r.start}" style="top:${top}%;height:${h}%" title="${label[r.kind]}: line ${r.start + 1}${r.end > r.start ? `-${r.end + 1}` : ''}"></div>`;
+    }).join('');
+  }
+
+  rulerClick(e) {
+    const mark = e.target.closest('[data-line]');
+    const box = $(this.root, '.ruler').getBoundingClientRect();
+    const line = mark ? Number(mark.dataset.line) : Math.floor(((e.clientY - box.top) / box.height) * this.lineCount);
+    this.goToLine(line);
+  }
+
+  goToLine(line) {
+    const t = this.text;
+    const lh = parseFloat(getComputedStyle(t).lineHeight);
+    t.scrollTop = Math.max(0, line * lh - t.clientHeight / 3);
+    const at = t.value.split('\n').slice(0, line).reduce((n, l) => n + l.length + 1, 0);
+    t.focus({ preventScroll: true });
+    t.setSelectionRange(at, at);
     this.syncScroll();
   }
 
   syncScroll() {
-    const y = `translateY(${-this.text.scrollTop}px)`;
+    const t = this.text;
+    const y = `translateY(${-t.scrollTop}px)`;
     $(this.root, '.gutter .lines').style.transform = y;
     $(this.root, '.hl').style.transform = y;
+    // Shade the part of the ruler that's on screen.
+    const view = $(this.root, '.ruler .view');
+    const h = t.scrollHeight || 1;
+    view.style.top = `${(t.scrollTop / h) * 100}%`;
+    view.style.height = `${(t.clientHeight / h) * 100}%`;
+  }
+
+  /** Gutter tooltips with the default value, quicker than the browser's own (200 ms). */
+  setupTips() {
+    const tip = $(this.root, '.tip');
+    const gutter = $(this.root, '.gutter');
+    let timer = 0, over = null;
+    gutter.addEventListener('mouseover', (e) => {
+      const el = e.target.closest('[data-tip]');
+      if (el === over) return;
+      over = el;
+      clearTimeout(timer);
+      tip.hidden = true;
+      if (!el) return;
+      timer = setTimeout(() => {
+        tip.textContent = el.dataset.tip;
+        const r = el.getBoundingClientRect(), box = this.root.querySelector('.panel').getBoundingClientRect();
+        tip.style.left = `${r.left - box.left + 4}px`;
+        tip.style.top = `${r.bottom - box.top + 2}px`;
+        tip.hidden = false;
+      }, 200);
+    });
+    gutter.addEventListener('mouseleave', () => { over = null; clearTimeout(timer); tip.hidden = true; });
+    this.text.addEventListener('scroll', () => { tip.hidden = true; });
   }
 
   status(text, isError = false) {
