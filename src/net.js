@@ -14,6 +14,32 @@
 
 import { saveWorld, loadWorld, hashWorld } from './netstate.js';
 
+// PeerJS comes from the CDN as a plain script, pinned to one exact file. The browser
+// refuses to run it unless it matches this hash (Subresource Integrity), so a changed
+// or compromised CDN file can't run in the game. After changing the version, run
+// `mise exec -- node tools/sri.mjs --write` to update the hash.
+const PEERJS_SRC = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
+const PEERJS_INTEGRITY = 'sha384-x0YgkOr/3UOZP2CRDxGW9e0Q+2Qjyr3uJrm4xU32Y7ZCNAo7Cc7bjhrZMi/dwczu';
+
+let peerJsLoading = null;
+
+/** Load PeerJS once; resolves with its Peer class. */
+function loadPeerJs() {
+  if (!peerJsLoading) {
+    peerJsLoading = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = PEERJS_SRC;
+      script.integrity = PEERJS_INTEGRITY;
+      script.crossOrigin = 'anonymous';
+      script.onload = () => (window.peerjs?.Peer ? resolve(window.peerjs.Peer) : reject(new Error('PeerJS loaded but did not define Peer')));
+      script.onerror = () => reject(new Error('Could not load the online play library (offline, blocked, or it failed its integrity check)'));
+      document.head.appendChild(script);
+    });
+    peerJsLoading.catch(() => { peerJsLoading = null; }); // let a later attempt try again
+  }
+  return peerJsLoading;
+}
+
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
 export const PROTOCOL_VERSION = 5; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots
 
@@ -184,8 +210,7 @@ export class NetLink {
 
   async load() {
     // Loaded only when someone plays online, so offline play never needs the broker library.
-    const { Peer } = await import('peerjs');
-    return Peer;
+    return loadPeerJs();
   }
 
   newCode() {

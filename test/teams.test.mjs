@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { World } from '../src/sim.js';
 import { AIPilot } from '../src/ai.js';
-import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult } from '../src/teams.js';
+import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult, teamFits } from '../src/teams.js';
 import { makeRng } from '../src/util.js';
 
 const readJson = async (p) => JSON.parse(await readFile(new URL(`../${p}`, import.meta.url), 'utf8'));
@@ -146,6 +146,41 @@ test('online: a team from the other player must be known ship ids', () => {
   for (const bad of [null, 'x', [], ['<img src=x onerror=alert(1)>'], [ships[0].id, 5], [{ toString: () => ships[0].id }], ['__proto__'], Array(65).fill(ships[0].id)]) {
     assert.equal(checkTeam(bad, isShip), null, JSON.stringify(bad));
   }
+});
+
+test('online: every team drawTeam draws fits its budget', () => {
+  const rng = makeRng(11);
+  for (const budget of [rules.minBudget, 1, 40, 100, 250, rules.maxBudget]) {
+    for (let k = 0; k < 20; k++) {
+      const team = drawTeam(ships, budget, rules, rng);
+      assert.ok(teamFits(team, budget, ships, rules), `${team} for ${budget}`);
+    }
+  }
+  const noDupes = { ...rules, allowDuplicates: false };
+  assert.ok(teamFits(drawTeam(ships, 200, noDupes, rng), 200, ships, noDupes));
+});
+
+test('online: a team over its budget, or repeating a ship too soon, is refused', () => {
+  const sorted = ships.slice().sort((a, b) => a.score - b.score);
+  const cheap = sorted[0], dear = sorted.at(-1);
+  // Over budget, by one point.
+  const team = [dear.id, sorted[1].id];
+  assert.ok(teamFits(team, dear.score + sorted[1].score, ships, rules));
+  assert.ok(!teamFits(team, dear.score + sorted[1].score - 1, ships, rules));
+  // The whole roster with a small budget.
+  assert.ok(!teamFits(ships.map((s) => s.id), 100, ships, rules));
+  // A budget below every ship still allows one cheapest ship, but not a dearer one.
+  assert.ok(teamFits([cheap.id], cheap.score - 1, ships, rules));
+  assert.ok(!teamFits([dear.id], cheap.score - 1, ships, rules));
+  // Repeats: only with duplicates on, and with duplicateGap other ships between the copies.
+  const gap = 2, others = sorted.slice(1, 1 + gap).map((s) => s.id);
+  const spaced = [cheap.id, ...others, cheap.id];
+  const close = [cheap.id, ...others.slice(1), cheap.id];
+  const dupes = { ...rules, allowDuplicates: true, duplicateGap: gap };
+  assert.ok(teamFits(spaced, 999, ships, dupes));
+  assert.ok(!teamFits(close, 999, ships, dupes));
+  assert.ok(!teamFits(spaced, 999, ships, { ...dupes, allowDuplicates: false }));
+  assert.ok(!teamFits(['no-such-ship'], 999, ships, rules));
 });
 
 test('online: a duel result must be whole crew and energy within each ship\'s limits', () => {

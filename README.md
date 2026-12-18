@@ -40,7 +40,12 @@ just won't load the JSON config from a `file://` page.
 `npx playwright install chromium` once first); GitHub Actions runs them on every PR.
 
 three.js (0.187.0) loads from the jsDelivr CDN through the import map in `index.html`,
-so the first load needs an internet connection.
+so the first load needs an internet connection. Every CDN file is pinned to an exact
+version and checked against a sha384 hash (Subresource Integrity): the import map's
+`integrity` list for three.js, and `PEERJS_INTEGRITY` in `src/net.js` for PeerJS. A file
+that doesn't match is refused by the browser. After changing a library version, run
+`node tools/sri.mjs --write` to recompute the hashes from the files published on npm
+(`node tools/sri.mjs` alone just checks them).
 
 ### Controls (change them in `config/controls.json`)
 
@@ -234,7 +239,10 @@ The battle ends when a team has no ships left, or as a draw if the last two ship
 each other out. Between duels the standings show for a few seconds, then the next duel
 starts (Enter skips the wait). Rematch replays the same teams; Change teams goes back
 to the menu. Team battles work online too: each player sets their own budget, and the
-host's simulation decides how each duel ended.
+host's simulation decides how each duel ended. The host checks the guest's team against
+the guest's budget and these rules, and won't start with a team that doesn't fit. If
+either player's pick changes after the other pressed ready, the other has to press
+ready again.
 
 `config/teams.json` settings:
 
@@ -306,5 +314,6 @@ page into a video (needs Playwright and ffmpeg).
 | `tools/simulate.mjs` | Balance simulator |
 | `tools/import-roster.mjs` | Roster to ship config converter |
 | `tools/record-reel.mjs` | Demo reel recorder |
+| `tools/sri.mjs` | Checks or rewrites the integrity hashes of the CDN libraries |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game; `?props` shows asteroids, drones and projectiles |
 | `test/` | `npm test` |

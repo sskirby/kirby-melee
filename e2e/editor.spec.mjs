@@ -4,6 +4,10 @@ import { readFile } from 'node:fs/promises';
 
 const TALON = 'config/ships/talon_interceptor.json';
 
+// Each Save & reload starts the game again (planet textures, ship models), which takes
+// several seconds on CI's software GL with two workers; some tests here reload three times.
+test.setTimeout(150_000);
+
 async function openEditor(page, path) {
   await page.click('#btn-tweaks');
   await expect(page.locator('#tweaks')).toBeVisible();

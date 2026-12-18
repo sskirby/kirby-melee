@@ -10,7 +10,7 @@ import { Renderer } from './render.js';
 import { Keyboard, keyLabel } from './input.js';
 import { Sound } from './audio.js';
 import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.js';
-import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult } from './teams.js';
+import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.js';
 
 const $ = (sel) => document.querySelector(sel);
 /** The duel picker's "Random" choice: a different ship is drawn at the start of every fight. */
@@ -802,12 +802,19 @@ class Game {
       case 'pong': o.rtt = performance.now() - msg.ts; break;
       case 'pick': {
         const pick = this.picks[them];
-        if (typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || this.shipById(msg.ship))) pick.ship = msg.ship;
         const t = this.config.teams;
-        if (Number.isFinite(msg.budget)) pick.budget = Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget)));
-        const team = checkTeam(msg.team, (id) => !!this.shipById(id));
-        if (team) pick.team = team;
-        pick.ready = !!msg.ready;
+        const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || this.shipById(msg.ship)) ? msg.ship : pick.ship;
+        const budget = Number.isFinite(msg.budget) ? Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget))) : pick.budget;
+        const sent = checkTeam(msg.team, (id) => !!this.shipById(id));
+        // A team worth more than its budget (or breaking the repeat rules) can only come from a
+        // modified game: keep the last team shown and don't let them be ready.
+        const fits = !!sent && teamFits(sent, budget, this.config.ships, t);
+        const team = fits ? sent : pick.team;
+        // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
+        const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
+        Object.assign(pick, { ship, budget, team, ready: !!msg.ready && (fits || this.mode !== 'team') });
+        const mine = this.picks[o.me];
+        if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
         this.refreshMenu();
         this.refreshOnlineOver();
         this.maybeStartOnline();
@@ -915,6 +922,8 @@ class Game {
   maybeStartOnline() {
     const o = this.online;
     if (!o || o.me !== 0 || !this.picks.every((p) => p.ready)) return;
+    // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
+    if (this.mode === 'team' && !this.picks.every((p) => p.team && teamFits(p.team, p.budget, this.config.ships, this.config.teams))) return;
     const start = {
       type: 'start',
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
