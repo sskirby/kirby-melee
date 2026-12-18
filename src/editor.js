@@ -184,19 +184,20 @@ export class ConfigEditor {
 
   async select(path) {
     this.current = path;
+    // Nothing can be typed while the file loads: the box still shows the previous file,
+    // and an edit now would be saved as this file's draft.
+    this.text.readOnly = true;
+    const base = await this.serverFile(path);
+    const saved = pretty(await this.effective(path));
+    if (this.current !== path) return; // another file was picked while this one loaded
+    // Switch everything over at once, so the markers never compare one file with another.
     const ship = path.startsWith('config/ships/') && path !== INDEX;
     $(this.root, '.path').textContent = path;
     $(this.root, '.newship').hidden = !ship;
-    let text = this.drafts.get(path);
-    if (text === undefined) {
-      const value = await this.effective(path);
-      text = value === null ? '' : `${JSON.stringify(value, null, 2)}\n`;
-    }
-    if (this.current !== path) return; // another file was picked while this one loaded
-    this.text.value = text;
-    const base = await this.serverFile(path);
+    this.text.value = this.drafts.get(path) ?? saved;
     this.defaultText = pretty(base);
-    this.savedText = pretty(await this.effective(path));
+    this.savedText = saved;
+    this.text.readOnly = false;
     this.text.scrollTop = 0;
     this.renderMarks();
     $(this.root, '.btn-default').textContent = base === null ? 'Delete ship' : 'Restore default';
