@@ -91,25 +91,24 @@
       ]
     },
     "railgun": {
-      "detune": 80,
-      "minInterval": 0.04,
-      "reverb": 0.2,
       "layers": [
-        {"wave": "noise", "duration": 0.05, "volume": 0.137, "filter": {"type": "bandpass", "freq": 2500, "q": 0.7}},
-        {"wave": "sawtooth", "freq": [420, 50], "duration": 0.32, "volume": 0.106, "unison": 3, "spread": 25, "drive": 0.5, "filter": {"type": "lowpass", "freq": [3000, 200]}},
-        {"wave": "sine", "freq": [150, 38], "duration": 0.3, "volume": 0.228},
-        {"wave": "sine", "freq": 1200, "duration": 0.35, "volume": 0.034, "fm": {"ratio": 1.41, "depth": [900, 0]}}
-      ]
+        {"wave": "sawtooth", "freq": [60, 1400], "duration": 0.2, "attack": 0.01, "hold": 0.13, "volume": 0.0451, "unison": 3, "spread": 20, "drive": 0.4, "filter": {"type": "lowpass", "freq": [250, 6000], "q": 4}},
+        {"wave": "square", "freq": [30, 700], "duration": 0.2, "attack": 0.01, "hold": 0.13, "volume": 0.0188, "filter": {"type": "lowpass", "freq": 2500}},
+        {"wave": "noise", "delay": 0.13, "duration": 0.22, "attack": 0.01, "volume": 0.0601, "filter": {"type": "bandpass", "freq": [5000, 1200], "q": 0.9}},
+        {"wave": "sine", "freq": [130, 40], "delay": 0.14, "duration": 0.2, "volume": 0.094}
+      ],
+      "detune": 60,
+      "minInterval": 0.04,
+      "reverb": 0.04
     },
     "missile": {
-      "minInterval": 0.05,
-      "reverb": 0.2,
       "layers": [
-        {"wave": "pink", "duration": 0.6, "attack": 0.03, "volume": 0.179, "unison": 2, "width": 0.6, "filter": {"type": "bandpass", "freq": [300, 1600], "q": 1.2}},
-        {"wave": "brown", "duration": 0.45, "volume": 0.163, "filter": {"type": "lowpass", "freq": 300}},
-        {"wave": "triangle", "freq": [140, 55], "duration": 0.25, "volume": 0.163},
-        {"wave": "noise", "duration": 0.02, "volume": 0.041, "filter": {"type": "highpass", "freq": 2000}, "repeat": {"count": 8, "every": 0.05, "jitter": 0.5, "decay": 0.85}}
-      ]
+        {"wave": "brown", "duration": 0.8, "attack": 0.08, "hold": 0.3, "volume": 0.064, "unison": 2, "width": 0.5, "filter": {"type": "lowpass", "freq": [200, 1200]}},
+        {"wave": "pink", "duration": 0.8, "attack": 0.1, "hold": 0.25, "volume": 0.0384, "unison": 2, "width": 0.7, "filter": {"type": "bandpass", "freq": [300, 2000], "q": 1}},
+        {"wave": "triangle", "freq": [55, 90], "duration": 0.7, "attack": 0.08, "volume": 0.0384}
+      ],
+      "minInterval": 0.05,
+      "reverb": 0.15
     },
     "mine": {
       "reverb": 0.25,
@@ -129,28 +128,30 @@
       ]
     },
     "laser": {
-      "minInterval": 0.09,
-      "reverb": 0.15,
       "layers": [
-        {"wave": "sawtooth", "freq": [560, 400], "duration": 0.2, "attack": 0.015, "volume": 0.07, "unison": 3, "spread": 25, "filter": {"type": "bandpass", "freq": 1100, "q": 2}},
-        {"wave": "sine", "freq": [280, 200], "duration": 0.2, "attack": 0.015, "volume": 0.088},
-        {"wave": "sine", "freq": 1800, "duration": 0.2, "attack": 0.015, "volume": 0.022, "fm": {"ratio": 0.5, "depth": 400}}
-      ]
+        {"wave": "sawtooth", "freq": [300, 240], "duration": 0.5, "attack": 0.02, "hold": 0.3, "volume": 0.0083, "unison": 4, "spread": 30, "filter": {"type": "bandpass", "freq": 900, "q": 1.5}},
+        {"wave": "sine", "freq": [600, 480], "duration": 0.5, "attack": 0.02, "hold": 0.3, "volume": 0.0048, "vibrato": {"rate": 35, "depth": 15}, "fm": {"ratio": 1.5, "depth": 300}},
+        {"wave": "sine", "freq": [150, 120], "duration": 0.5, "attack": 0.02, "hold": 0.3, "volume": 0.0119},
+        {"wave": "noise", "duration": 0.5, "attack": 0.02, "hold": 0.3, "volume": 0.0018, "filter": {"type": "highpass", "freq": 3000}, "tremolo": {"rate": 40, "depth": 0.6}}
+      ],
+      "minInterval": 0.3,
+      "reverb": 0.12
     },
     "charge": {
-      "reverb": 0.2,
       "layers": [
-        {"wave": "sine", "freq": [150, 1200], "duration": "time", "volume": 0.11, "unison": 3, "spread": 30},
-        {"wave": "sawtooth", "freq": [75, 600], "duration": "time", "volume": 0.06, "filter": {"type": "lowpass", "freq": [300, 3000], "q": 4}, "tremolo": {"rate": 18, "depth": 0.4}}
-      ]
+        {"wave": "triangle", "freq": [150, 1200], "duration": "time", "volume": 0.1, "unison": 3, "spread": 25},
+        {"wave": "sine", "freq": [300, 2400], "duration": "time", "volume": 0.035},
+        {"wave": "pink", "duration": "time", "volume": 0.05, "filter": {"type": "bandpass", "freq": [400, 4000], "q": 6}}
+      ],
+      "reverb": 0.2
     },
     "shield": {
-      "reverb": 0.35,
       "layers": [
-        {"wave": "sine", "freq": [220, 440], "duration": 0.45, "attack": 0.05, "volume": 0.15, "vibrato": {"rate": 18, "depth": 25}, "fm": {"ratio": 2, "depth": [300, 20]}},
-        {"wave": "pink", "duration": 0.4, "attack": 0.1, "volume": 0.05, "filter": {"type": "bandpass", "freq": [800, 3000], "q": 3}},
-        {"wave": "triangle", "freq": 880, "duration": 0.5, "attack": 0.1, "volume": 0.04, "unison": 3, "spread": 18}
-      ]
+        {"wave": "triangle", "freq": [160, 480], "duration": 0.75, "attack": 0.45, "volume": 0.1045, "unison": 3, "spread": 25, "vibrato": {"rate": 6, "depth": 6}, "filter": {"type": "lowpass", "freq": [300, 2500], "q": 3}},
+        {"wave": "sine", "freq": [160, 480], "duration": 0.75, "attack": 0.45, "volume": 0.1045},
+        {"wave": "pink", "duration": 0.75, "attack": 0.45, "volume": 0.0348, "filter": {"type": "bandpass", "freq": [500, 2500], "q": 4}}
+      ],
+      "reverb": 0.25
     },
     "boost": {
       "reverb": 0.2,
@@ -242,14 +243,15 @@
       ]
     },
     "impact": {
+      "layers": [
+        {"wave": "noise", "duration": 0.09, "volume": 0.08, "drive": 0.8, "filter": {"type": "bandpass", "freq": 1500, "q": 0.8}},
+        {"wave": "noise", "duration": 0.015, "volume": 0.05, "filter": {"type": "bandpass", "freq": 2500, "q": 1.5}, "repeat": {"count": 5, "every": 0.015, "jitter": 0.6, "decay": 0.8, "detune": 500}},
+        {"wave": "brown", "duration": 0.1, "volume": 0.07, "filter": {"type": "lowpass", "freq": 700}},
+        {"wave": "sine", "freq": [180, 70], "duration": 0.08, "volume": 0.12}
+      ],
       "detune": 150,
       "minInterval": 0.05,
-      "reverb": 0.15,
-      "layers": [
-        {"wave": "noise", "duration": 0.08, "volume": 0.09, "filter": {"type": "lowpass", "freq": [1500, 300]}},
-        {"wave": "sine", "freq": [180, 70], "duration": 0.09, "volume": 0.14},
-        {"wave": "brown", "duration": 0.12, "volume": 0.07, "filter": {"type": "lowpass", "freq": 600}}
-      ]
+      "reverb": 0.1
     },
     "fizzle": {
       "minInterval": 0.06,
@@ -453,8 +455,8 @@
       "minInterval": 0.05,
       "reverb": 0.1,
       "layers": [
-        {"wave": "noise", "duration": 0.18, "volume": 0.025, "filter": {"type": "lowpass", "freq": [1400, 300]}},
-        {"wave": "brown", "duration": 0.2, "volume": 0.028, "drive": 0.3, "filter": {"type": "lowpass", "freq": 600}}
+        {"wave": "noise", "duration": 0.18, "volume": 0.04, "filter": {"type": "lowpass", "freq": [1400, 300]}},
+        {"wave": "brown", "duration": 0.2, "volume": 0.045, "drive": 0.3, "filter": {"type": "lowpass", "freq": 600}}
       ]
     },
     "transform": {
