@@ -90,3 +90,35 @@ body.is-online .player .toggle, body.is-online .player .keys:not(.fly) { display
 #toast { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: 560px; background: #2a1414; border: 1px solid #803030; border-radius: 6px; padding: 8px 14px; }
 #online [hidden] { display: none !important; }
 body.is-online .player.remote .keys.fly { visibility: hidden !important; }
+
+/* ---- team battles */
+body:not(.mode-team) .team-only, body.mode-team .duel-only { display: none !important; }
+#mode-tabs { --pc: #ffd27a; width: 320px; margin: 0; align-items: center; }
+#mode-tabs .key { font-size: 12px; opacity: 0.6; margin-left: 10px; white-space: nowrap; }
+#menu > .hint.team-only { max-width: 620px; text-align: center; margin: 0; opacity: 0.75; font-size: 13px; }
+.team-pick { display: flex; flex-direction: column; gap: 8px; }
+.team-pick .budget { display: flex; align-items: center; gap: 8px; }
+.team-pick .budget .val { font-size: 26px; font-weight: 800; min-width: 56px; text-align: center; color: var(--pc); }
+.team-pick .budget .pts { font-size: 12px; opacity: 0.7; flex: 1; }
+.team-pick .budget button { min-width: 34px; }
+.team-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; max-height: 40vh; overflow-y: auto; }
+.team-list li { display: flex; justify-content: space-between; border: 1px solid #263050; border-radius: 6px; padding: 6px 10px; }
+.team-list li .name { font-weight: 600; }
+.team-list li .score { background: #263050; border-radius: 10px; padding: 0 8px; font-size: 12px; }
+.team-list li .stats { font-size: 11px; opacity: 0.6; }
+.overlay .teams { display: flex; gap: 18px; }
+.overlay .teams:empty { display: none; }
+.overlay .teams .side { min-width: 230px; background: rgba(10, 16, 30, 0.85); border: 1px solid #263050; border-top: 3px solid var(--pc); border-radius: 8px; padding: 8px 12px; }
+.overlay .teams h3 { margin: 0 0 6px; color: var(--pc); font-size: 15px; }
+.overlay .teams ol { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+.overlay .teams li.lost { text-decoration: line-through; opacity: 0.4; }
+.overlay .teams li.current { font-weight: 700; color: var(--pc); }
+.overlay .teams li .crew { opacity: 0.7; font-weight: 400; font-size: 12px; }
+#between .next { margin: 0; font-size: 18px; }
+#between .net { margin: 0; min-height: 20px; color: #ffd27a; }
+#hud .roster { font-size: 11px; margin-top: 4px; display: flex; flex-wrap: wrap; gap: 3px; }
+#hud .p1 .roster { justify-content: flex-end; }
+#hud .roster span { background: #10182a; border: 1px solid #263050; border-radius: 3px; padding: 0 4px; opacity: 0.85; }
+#hud .roster span.current { border-color: var(--pc); color: var(--pc); }
+#hud .roster span.lost { text-decoration: line-through; opacity: 0.35; }
+#hud .roster:empty { display: none; }

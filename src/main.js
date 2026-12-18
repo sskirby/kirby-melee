@@ -7,6 +7,7 @@ import { Renderer } from './render.js';
 import { Keyboard, keyLabel } from './input.js';
 import { Sound } from './audio.js';
 import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.js';
+import { drawTeam, teamScore, TeamMatch } from './teams.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -45,7 +46,7 @@ class Game {
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
     this.sound = new Sound(config.sound);
-    this.state = 'menu'; // menu | playing | paused | over
+    this.state = 'menu'; // menu | playing | paused | between (team battle, between duels) | over
     this.world = null;
     this.controllers = [];
     this.acc = 0;
@@ -53,7 +54,12 @@ class Game {
       { ship: config.ships[0].id, human: true },
       { ship: (config.ships[1] ?? config.ships[0]).id, human: false },
     ];
+    // Team battles: each player has their own budget (a handicap when they differ) and a random team.
+    this.mode = 'duel'; // duel | team
+    this.teamMatch = null;
+    for (const p of this.picks) { p.budget = config.teams.defaultBudget; this.rollTeam(p); }
     this.buildMenu();
+    this.buildModeTabs();
     this.buildHud();
     this.setupSoundToggle();
     $('#btn-fight').addEventListener('click', () => this.startMatch());
@@ -61,6 +67,8 @@ class Game {
     // Enter on a focused button would also fire its click; let the key handler own Enter.
     document.querySelectorAll('button').forEach((b) => b.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); }));
     $('#btn-menu').addEventListener('click', () => this.showMenu());
+    $('#btn-next').addEventListener('click', () => this.nextDuelPressed());
+    $('#btn-between-quit').addEventListener('click', () => (this.online ? this.leaveOnline() : this.showMenu()));
     $('#btn-resume').addEventListener('click', () => this.togglePause());
     $('#btn-quit').addEventListener('click', () => (this.online ? this.leaveOnline() : this.showMenu()));
     this.setupOnlineUi();
@@ -87,10 +95,15 @@ class Game {
         <div class="toggle">
           <button data-human="1">Human</button><button data-human="0">Computer</button>
         </div>
-        <p class="keys">Pick: <b>${keyLabel(k.thrust)}</b> up, <b>${keyLabel(k.down ?? k.right)}</b> down &middot; <b>${keyLabel(k.secondary)}</b> human/computer &middot; <b>${keyLabel(k.primary)}</b> ready</p>
+        <p class="keys duel-only">Pick: <b>${keyLabel(k.thrust)}</b> up, <b>${keyLabel(k.down ?? k.right)}</b> down &middot; <b>${keyLabel(k.secondary)}</b> human/computer &middot; <b>${keyLabel(k.primary)}</b> ready</p>
+        <p class="keys team-only">Budget: <b>${keyLabel(k.thrust)}</b> more, <b>${keyLabel(k.down ?? k.right)}</b> less &middot; <b>${keyLabel(k.left)}</b>/<b>${keyLabel(k.right)}</b> new team &middot; <b>${keyLabel(k.secondary)}</b> human/computer &middot; <b>${keyLabel(k.primary)}</b> ready</p>
         <p class="keys fly">In battle: ${keyLabel(k.left)} ${keyLabel(k.thrust)} ${keyLabel(k.right)} fly &middot; <b>${keyLabel(k.primary)}</b> primary &middot; <b>${keyLabel(k.secondary)}</b> special</p>
         <div class="ready">READY</div>
-        <ul class="ships"></ul>`;
+        <ul class="ships duel-only"></ul>
+        <div class="team-pick team-only">
+          <div class="budget"><button data-step="-1" title="Smaller budget">&minus;</button><span class="val"></span><button data-step="1" title="Bigger budget">+</button><span class="pts"></span><button class="reroll" title="Draw a new random team">New team</button></div>
+          <ol class="team-list"></ol>
+        </div>`;
       const list = col.querySelector('.ships');
       for (const s of ships) {
         const li = document.createElement('li');
@@ -109,6 +122,17 @@ class Game {
         list.appendChild(li);
       }
       col.querySelectorAll('.toggle button').forEach((b) => b.addEventListener('click', () => { pick.human = b.dataset.human === '1'; this.refreshMenu(); }));
+      const mine = () => !this.online || i === this.online.me;
+      col.querySelectorAll('.budget button[data-step]').forEach((b) => b.addEventListener('click', () => {
+        if (!mine()) return;
+        this.changeBudget(pick, Number(b.dataset.step));
+        this.pickChanged(pick);
+      }));
+      col.querySelector('.reroll').addEventListener('click', () => {
+        if (!mine()) return;
+        this.rollTeam(pick);
+        this.pickChanged(pick);
+      });
       $('#players').appendChild(col);
     });
     this.refreshMenu();
@@ -118,14 +142,61 @@ class Game {
     document.querySelectorAll('#players .player').forEach((col, i) => {
       const pick = this.picks[i];
       col.querySelectorAll('.ships li').forEach((li) => li.classList.toggle('sel', li.dataset.id === pick.ship));
+      col.querySelector('.budget .val').textContent = pick.budget;
+      col.querySelector('.budget .pts').textContent = `${teamScore(pick.team, (id) => this.shipById(id))} pts in ${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
+      col.querySelector('.team-list').innerHTML = pick.team.map((id) => {
+        const s = this.shipById(id);
+        return `<li title="${esc([s.role, s.description].filter(Boolean).join(' | '))}"><div><div class="name">${esc(s.name)}</div><div class="stats">Crew ${s.crew} &middot; ${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div></div><span class="score">${s.score}</span></li>`;
+      }).join('');
       col.querySelectorAll('.toggle button').forEach((b) => b.classList.toggle('sel', (b.dataset.human === '1') === pick.human));
       col.querySelector('.keys.fly').style.visibility = pick.human ? 'visible' : 'hidden';
       col.querySelector('h2 .who').textContent = !this.online ? '' : i === this.online.me ? ' (you)' : ' (online)';
       col.classList.toggle('remote', !!this.online && i !== this.online.me);
       col.classList.toggle('is-ready', !!pick.ready);
       const sel = col.querySelector('.ships li.sel');
-      if (sel && this.state === 'menu') sel.scrollIntoView({ block: 'nearest' });
+      if (sel && this.state === 'menu' && this.mode === 'duel') sel.scrollIntoView({ block: 'nearest' });
     });
+    document.body.classList.toggle('mode-team', this.mode === 'team');
+    document.querySelectorAll('#mode-tabs button').forEach((b) => b.classList.toggle('sel', b.dataset.mode === this.mode));
+  }
+
+  // ---------------------------------------------------------------- team setup
+
+  buildModeTabs() {
+    const key = this.config.controls.mode;
+    if (key) $('#mode-tabs .key').textContent = `${keyLabel(key)} switches`;
+    document.querySelectorAll('#mode-tabs button').forEach((b) => b.addEventListener('click', () => { this.setMode(b.dataset.mode); b.blur(); }));
+  }
+
+  setMode(mode, { fromNet = false } = {}) {
+    if (mode !== 'duel' && mode !== 'team') return;
+    if (mode !== this.mode) {
+      this.mode = mode;
+      for (const p of this.picks) p.ready = false;
+      if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.sendPick(); }
+    }
+    this.refreshMenu();
+    this.refreshOnlineOver();
+  }
+
+  /** Draw a new random team that fits this player's budget. */
+  rollTeam(pick) {
+    pick.team = drawTeam(this.config.ships, pick.budget, this.config.teams);
+  }
+
+  changeBudget(pick, dir) {
+    const t = this.config.teams;
+    const b = Math.max(t.minBudget, Math.min(t.maxBudget, pick.budget + dir * t.budgetStep));
+    if (b === pick.budget) return;
+    pick.budget = b;
+    this.rollTeam(pick);
+  }
+
+  /** A player changed their pick in the menu: they are no longer ready, and the other side hears about it online. */
+  pickChanged(pick) {
+    pick.ready = false;
+    if (this.online) this.sendPick();
+    this.refreshMenu();
   }
 
   /** Each player drives their own column of the picker with their own flight keys. */
@@ -136,10 +207,13 @@ class Game {
       // Online, this browser drives only its own column, with either set of keys.
       if (this.online) { if (i === this.online.me) changed = this.onlineMenuKeys(pick) || changed; return; }
       const k = controls.players[i];
-      const idx = ships.findIndex((s) => s.id === pick.ship);
-      const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
-      if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
-      if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+      if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
+      else {
+        const idx = ships.findIndex((s) => s.id === pick.ship);
+        const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
+        if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
+        if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+      }
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
     });
@@ -150,7 +224,18 @@ class Game {
     if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
   }
 
+  /** Team mode picker keys: thrust / down change the budget, left / right draw a new team. */
+  teamPickKeys(pick, k) {
+    let changed = false;
+    const budget = (d) => { this.changeBudget(pick, d); pick.ready = false; changed = true; };
+    if (this.keys.consume(k.thrust)) budget(1);
+    if (k.down && this.keys.consume(k.down)) budget(-1);
+    if (this.keys.consume(k.left) || this.keys.consume(k.right)) { this.rollTeam(pick); pick.ready = false; changed = true; }
+    return changed;
+  }
+
   showMenu() {
+    this.teamMatch = null;
     for (const p of this.picks) p.ready = false;
     if (this.online) { this.online.lock = null; this.sendPick(); }
     this.refreshMenu();
@@ -159,7 +244,7 @@ class Game {
   }
 
   setOverlay(name) {
-    for (const id of ['menu', 'pause', 'over', 'online']) $(`#${id}`).hidden = id !== name;
+    for (const id of ['menu', 'pause', 'over', 'online', 'between']) $(`#${id}`).hidden = id !== name;
     document.body.classList.toggle('is-online', !!this.online);
     $('#hud').hidden = name === 'menu' || name === 'online';
   }
@@ -168,9 +253,9 @@ class Game {
 
   shipById(id) { return this.config.ships.find((s) => s.id === id); }
 
-  newWorld(shipCfgs, humans, seed) {
+  newWorld(shipCfgs, humans, seed, start = {}) {
     this.renderer.reset();
-    this.world = new World(this.config.game, shipCfgs, { seed });
+    this.world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy });
     this.renderer.setTheme(this.world.theme);
     this.sound.reset();
     this.world.onEvent = (ev, world) => {
@@ -191,16 +276,103 @@ class Game {
   }
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
-  startMatch({ ships, humans, seed } = {}) {
+  startMatch({ ships, teams, humans, seed } = {}) {
     // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
-    if (this.online && !ships) { this.setOnlineReady(); return; }
-    if (ships) this.picks = ships.map((id, i) => ({ ship: id, human: humans?.[i] ?? false }));
+    if (this.online && !ships && !teams) { this.setOnlineReady(); return; }
+    if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
+    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
     for (const p of this.picks) p.ready = false;
+    if (this.mode === 'team') {
+      this.teamMatch = new TeamMatch(this.picks.map((p) => p.team), this.config.teams);
+      this.teamSeed = seed;
+      this.startDuel();
+      return;
+    }
+    this.teamMatch = null;
     this.newWorld(this.picks.map((p) => this.shipById(p.ship)), this.picks.map((p) => p.human), seed);
+    this.beginPlaying();
+  }
+
+  beginPlaying() {
     this.state = 'playing';
     this.setOverlay(null);
+    $('#pause').hidden = true;
     this.setupHud();
     this.keys.clearPressed();
+  }
+
+  /** The next duel of a team battle: the two teams' current ships, with whatever crew they carry. */
+  startDuel() {
+    const tm = this.teamMatch;
+    const { ids, crew, energy } = tm.nextDuel();
+    const n = tm.duels.length;
+    // A replayed battle (fixed seed) replays every duel the same way.
+    const seed = this.teamSeed == null ? undefined : (this.teamSeed + n * 7919) >>> 0;
+    this.newWorld(ids.map((id) => this.shipById(id)), this.picks.map((p) => p.human), seed, { crew, energy });
+    this.beginPlaying();
+  }
+
+  /** A duel of a team battle ended: record it and show the standings, or the final result. */
+  endDuel(result) {
+    const tm = this.teamMatch;
+    const duel = tm.record(result);
+    if (tm.over) { this.showResult(); return; }
+    this.state = 'between';
+    this.betweenTimer = this.config.teams.intermissionSeconds;
+    const title = $('#between h1');
+    const names = duel.ships.map((id) => this.shipById(id).name);
+    if (duel.winner < 0) {
+      title.textContent = 'Both ships destroyed';
+      title.style.color = '';
+      $('#between .sub').textContent = `${names[0]} and ${names[1]} are gone.`;
+    } else {
+      title.textContent = `${this.playerName(duel.winner)} won the duel`;
+      title.style.color = PLAYER_COLORS[duel.winner];
+      const c = duel.crew[duel.winner];
+      $('#between .sub').textContent = `${names[duel.winner]} survives with ${c} crew${this.config.teams.survivorKeepsCrew === false ? ' and is repaired' : ''}. ${names[1 - duel.winner]} is lost.`;
+    }
+    const next = tm.nextDuel().ids.map((id) => this.shipById(id).name);
+    $('#between .next').innerHTML = `Next: <b style="color:${PLAYER_COLORS[0]}">${esc(next[0])}</b> vs <b style="color:${PLAYER_COLORS[1]}">${esc(next[1])}</b>`;
+    $('#between .teams').innerHTML = this.teamsHtml();
+    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+    this.refreshBetween();
+    this.setOverlay('between');
+    $('#hud').hidden = false;
+  }
+
+  /** Enter / Next battle, or the intermission running out. */
+  nextDuelPressed() {
+    if (this.state !== 'between') return;
+    if (this.online) { this.sendNextReady(); return; }
+    this.startDuel();
+  }
+
+  refreshBetween() {
+    const o = this.online;
+    $('#between .net').textContent = !o ? '' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : '';
+    const left = Math.max(0, Math.ceil(this.betweenTimer));
+    $('#btn-next').innerHTML = `Next battle <small>(Enter${o?.next?.me ? '' : `, ${left}s`})</small>`;
+  }
+
+  playerName(p) {
+    if (!this.online) return `Player ${p + 1}`;
+    return p === this.online.me ? 'You' : 'Your opponent';
+  }
+
+  /** Both teams as two lists: lost ships struck out, the ship in the fight highlighted with its crew. */
+  teamsHtml() {
+    const tm = this.teamMatch;
+    if (!tm) return '';
+    return tm.teams.map((team, p) => {
+      const items = team.map((e, i) => {
+        const s = this.shipById(e.id);
+        const cls = e.lost ? 'lost' : i === tm.next[p] ? 'current' : '';
+        const crew = !e.lost && e.crew != null ? ` <span class="crew">${e.crew}/${s.crewMax ?? s.crew} crew</span>` : '';
+        return `<li class="${cls}">${esc(s.name)}${crew}</li>`;
+      }).join('');
+      const who = this.online ? (p === this.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`;
+      return `<div class="side" style="--pc:${PLAYER_COLORS[p]}"><h3>${who} &middot; ${tm.remaining(p)} left</h3><ol>${items}</ol></div>`;
+    }).join('');
   }
 
   togglePause() {
@@ -217,6 +389,8 @@ class Game {
 
   showResult() {
     this.state = 'over';
+    if (this.teamMatch) { this.showTeamResult(); return; }
+    $('#over .teams').innerHTML = '';
     const w = this.world.winner;
     const title = $('#over h1');
     if (w < 0) {
@@ -227,6 +401,28 @@ class Game {
       title.style.color = PLAYER_COLORS[w];
     }
     $('#over .sub').textContent = w < 0 ? 'Nobody made it home.' : `${this.world.ships[w].cfg.name} with ${this.world.ships[w].crew} crew left`;
+    this.setOverlay('over');
+    $('#hud').hidden = false;
+    this.refreshOnlineOver();
+  }
+
+  showTeamResult() {
+    const tm = this.teamMatch;
+    const w = tm.winner;
+    const title = $('#over h1');
+    if (w < 0) {
+      title.textContent = 'Both teams destroyed';
+      title.style.color = '';
+      $('#over .sub').textContent = 'The last two ships took each other out.';
+    } else {
+      title.textContent = !this.online ? `Player ${w + 1}'s team wins!` : w === this.online.me ? 'Your team wins!' : 'Your team lost';
+      title.style.color = PLAYER_COLORS[w];
+      const left = tm.teams[w].filter((e) => !e.lost);
+      const lead = left[0], s = this.shipById(lead.id);
+      const more = left.length - 1;
+      $('#over .sub').textContent = `${s.name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${tm.duels.length} duel${tm.duels.length === 1 ? '' : 's'}.`;
+    }
+    $('#over .teams').innerHTML = this.teamsHtml();
     this.setOverlay('over');
     $('#hud').hidden = false;
     this.refreshOnlineOver();
@@ -264,6 +460,7 @@ class Game {
         <div class="title"><span class="who">P${i + 1}</span> <span class="ship"></span></div>
         <div class="bar crew"><div class="fill"></div><span class="label"></span></div>
         <div class="bar energy"><div class="fill"></div><span class="label"></span></div>
+        <div class="roster"></div>
       </div>`).join('');
   }
 
@@ -272,6 +469,12 @@ class Game {
       const p = $(`#hud .p${i}`);
       const tag = this.controllers[i].ai ? ' (CPU)' : this.online ? (i === this.online.me ? ' (you)' : ' (online)') : '';
       p.querySelector('.ship').textContent = `${s.cfg.name}${tag}`;
+      // Team battles: the whole team, so you can see what is still to come.
+      const tm = this.teamMatch;
+      p.querySelector('.roster').innerHTML = !tm ? '' : tm.teams[i].map((e, j) => {
+        const cls = e.lost ? 'lost' : j === tm.next[i] ? 'current' : '';
+        return `<span class="${cls}" title="${esc(this.shipById(e.id).name)}">${esc(shortName(this.shipById(e.id).name))}</span>`;
+      }).join('');
     });
   }
 
@@ -313,16 +516,25 @@ class Game {
     if (this.keys.consume(this.config.controls.pause)) {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.state === 'over') this.showMenu();
+      else if (this.state === 'between') (this.online ? this.leaveOnline() : this.showMenu());
     }
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
+      else if (this.state === 'between') this.nextDuelPressed();
+    }
+    const modeKey = this.config.controls.mode;
+    if (modeKey && this.keys.consume(modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
+    if (this.state === 'between') {
+      this.betweenTimer -= dt;
+      if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
+      this.refreshBetween();
     }
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
     if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 
-    const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over';
+    const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between';
     const lock = this.online?.lock;
     if (lock && this.state === 'playing') {
       this.stepOnline(lock, dt);
@@ -336,7 +548,10 @@ class Game {
         this.acc -= this.world.dt;
       }
       if (steps >= 30) this.acc = 0;
-      if (this.world.over && this.state === 'playing') this.showResult();
+      if (this.world.over && this.state === 'playing') {
+        if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world));
+        else this.showResult();
+      }
       if (this.world.over && this.state === 'menu') this.startDemo();
     }
 
@@ -435,12 +650,15 @@ class Game {
   onlineConnected(link, me, code) {
     this.pendingLink = null;
     const { game, ships } = this.config;
-    this.online = { link, me, code, lock: null, rtt: null, heard: performance.now(), stalled: 0, configHash: hashText(JSON.stringify({ game, ships })) };
+    const { teams } = this.config;
+    this.online = { link, me, code, lock: null, rtt: null, heard: performance.now(), stalled: 0, configHash: hashText(JSON.stringify({ game, ships, teams })) };
     link.onMessage = (msg) => this.onNetMessage(msg);
     link.onClose = () => this.leaveOnline({ reason: 'Your opponent left the game.' });
     link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.online.configHash });
     // Host is always player 1 (left column), the guest player 2.
     this.picks.forEach((p) => { p.human = true; p.ready = false; });
+    // Both sides start in the host's mode.
+    if (me === 0) link.send({ type: 'mode', mode: this.mode });
     this.pingTimer = setInterval(() => {
       if (!this.online) return;
       link.send({ type: 'ping', ts: performance.now() });
@@ -468,6 +686,8 @@ class Game {
       case 'pick': {
         const pick = this.picks[them];
         if (this.shipById(msg.ship)) pick.ship = msg.ship;
+        if (Number.isFinite(msg.budget)) pick.budget = msg.budget;
+        if (Array.isArray(msg.team) && msg.team.length && msg.team.every((id) => this.shipById(id))) pick.team = msg.team;
         pick.ready = !!msg.ready;
         this.refreshMenu();
         this.refreshOnlineOver();
@@ -475,6 +695,14 @@ class Game {
         break;
       }
       case 'start': if (o.me === 1) this.beginOnlineMatch(msg); break;
+      case 'mode': if (this.state === 'menu' || this.state === 'over') this.setMode(msg.mode, { fromNet: true }); break;
+      // Team battles: the host's word on how each duel ended, so both screens agree.
+      case 'duel': if (o.me === 1 && this.teamMatch && msg.k === this.teamMatch.duels.length) this.onlineDuelOver(msg); break;
+      case 'next':
+        o.next = { me: o.next?.me ?? false, them: true };
+        this.refreshBetween();
+        this.maybeNextOnlineDuel();
+        break;
       case 'bye': this.leaveOnline({ reason: 'Your opponent left the game.' }); break;
       default: break;
     }
@@ -484,10 +712,13 @@ class Game {
     const { ships, controls } = this.config;
     let changed = false;
     for (const k of controls.players) {
-      const idx = ships.findIndex((s) => s.id === pick.ship);
-      const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
-      if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
-      if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+      if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
+      else {
+        const idx = ships.findIndex((s) => s.id === pick.ship);
+        const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
+        if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
+        if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
+      }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
       this.keys.consume(k.secondary); // no human/computer switch online
     }
@@ -497,7 +728,7 @@ class Game {
   sendPick() {
     if (!this.online) return;
     const p = this.picks[this.online.me];
-    this.online.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready });
+    this.online.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team });
   }
 
   setOnlineReady() {
@@ -516,18 +747,45 @@ class Game {
     const start = {
       type: 'start',
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
+      mode: this.mode,
       ships: this.picks.map((p) => p.ship),
+      teams: this.mode === 'team' ? this.picks.map((p) => p.team) : null,
       delayTicks: Math.round(this.config.net.inputDelayMs / 1000 / this.config.game.physics.timestep),
     };
     o.link.send(start);
     this.beginOnlineMatch(start);
   }
 
-  beginOnlineMatch({ seed, ships, delayTicks }) {
+  beginOnlineMatch({ seed, mode, ships, teams, delayTicks }) {
     const o = this.online;
     ships.forEach((id, i) => { this.picks[i].ship = id; this.picks[i].human = true; });
     for (const p of this.picks) p.ready = false;
+    o.start = { seed, delayTicks };
+    this.mode = mode === 'team' && teams ? 'team' : 'duel';
+    if (this.mode === 'team') {
+      teams.forEach((t, i) => { this.picks[i].team = t.slice(); });
+      this.teamMatch = new TeamMatch(teams, this.config.teams);
+      this.beginOnlineDuel();
+      return;
+    }
+    this.teamMatch = null;
     this.newWorld(ships.map((id) => this.shipById(id)), [true, true], seed);
+    this.beginLockstep();
+  }
+
+  /** Team battle online: the next duel, from the shared seed, on both screens. */
+  beginOnlineDuel() {
+    const o = this.online, tm = this.teamMatch;
+    const { ids, crew, energy } = tm.nextDuel();
+    o.next = null;
+    o.duelSent = false;
+    this.newWorld(ids.map((id) => this.shipById(id)), [true, true], (o.start.seed + tm.duels.length * 7919) >>> 0, { crew, energy });
+    this.beginLockstep();
+  }
+
+  beginLockstep() {
+    const o = this.online;
+    const delayTicks = o.start.delayTicks;
     o.lock = new Lockstep({
       world: this.world,
       me: o.me,
@@ -560,7 +818,36 @@ class Game {
     }
     lock.flush();
     this.online.stalled = waiting && !steps ? this.online.stalled + dt : 0;
-    if (this.world.over) this.showResult();
+    if (!this.world.over) return;
+    if (!this.teamMatch) { this.showResult(); return; }
+    // Team battle: the host says how the duel ended (the guest's world could be a hair off).
+    if (this.online.me === 0 && !this.online.duelSent) {
+      this.online.duelSent = true;
+      const r = TeamMatch.resultOf(this.world);
+      this.online.link.send({ type: 'duel', k: this.teamMatch.duels.length, crew: r.crew, energy: r.energy });
+      this.onlineDuelOver(r);
+    }
+  }
+
+  onlineDuelOver({ crew, energy }) {
+    this.online.lock = null; // this duel's lockstep is done; ships drift until the next one
+    this.endDuel({ crew, energy });
+  }
+
+  /** Online between duels: say we're ready; the next duel starts once both are. */
+  sendNextReady() {
+    const o = this.online;
+    if (o.next?.me) return;
+    o.next = { me: true, them: o.next?.them ?? false };
+    o.link.send({ type: 'next', k: this.teamMatch.duels.length });
+    this.refreshBetween();
+    this.maybeNextOnlineDuel();
+  }
+
+  maybeNextOnlineDuel() {
+    const o = this.online;
+    if (this.state !== 'between' || !o?.next?.me || !o.next.them) return;
+    this.beginOnlineDuel();
   }
 
   refreshOnlineOver() {
@@ -607,6 +894,11 @@ class Game {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
+}
+
+/** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
+function shortName(name) {
+  return String(name).split(/\s+/)[0];
 }
 
 function esc(s) {

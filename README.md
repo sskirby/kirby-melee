@@ -50,6 +50,7 @@ so the first load needs an internet connection.
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
 the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
 ready. The match starts when every human player is ready (Enter also starts it).
+Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Esc pauses, Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
@@ -72,7 +73,8 @@ Everything about combat lives in JSON under `config/`. Reload the page after edi
   `render.explosion` tunes ship explosions: `maxPieces`, `extraShards`, `debrisSpeed`,
   `debrisSpin`, `debrisLife` ([min, max] ranges), `fireballPuffs`, `secondaryBlasts`,
   `sparks`, `smoke` (defaults in `src/explosions.js`).
-- `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause` and `mute`.
+- `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
+- `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
@@ -183,6 +185,34 @@ waiting for a key press, and toggles mute when clicked.
 | `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out |
 | `positional` | `false` to keep it centred instead of panned toward its source |
 
+## Team battles
+
+Pick **Team battle** at the top of the menu (or press Tab). Each player sets a
+**budget** and gets a random team of ships whose balance scores add up to no more than
+it. Budgets are per player, so a stronger player can take a smaller one as a handicap.
+In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
+draws a new team, and primary marks you ready.
+
+The teams fight one duel at a time, in the order shown. The winner stays in with the
+crew it has left (crew still out in crewed drones counts as aboard) and faces the other
+team's next ship in a fresh arena; if both ships die, both teams send their next one.
+The battle ends when a team has no ships left, or as a draw if the last two ships take
+each other out. Between duels the standings show for a few seconds, then the next duel
+starts (Enter skips the wait). Rematch replays the same teams; Change teams goes back
+to the menu. Team battles work online too: each player sets their own budget, and the
+host's simulation decides how each duel ended.
+
+`config/teams.json` settings:
+
+| Field | Meaning |
+|---|---|
+| `defaultBudget`, `minBudget`, `maxBudget`, `budgetStep` | Budget range in balance-score points, and how far one key press moves it |
+| `allowDuplicates` | `true` lets a team hold more than one of the same ship |
+| `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept |
+| `survivorKeepsCrew` | `false` repairs the winner of a duel to full crew before its next one |
+| `survivorKeepsEnergy` | `true` carries the winner's energy into its next duel instead of refilling it |
+| `intermissionSeconds` | How long the standings show before the next duel starts on its own |
+
 ## Online play
 
 Two people on different computers can fight each other. Click **Play online**, then
@@ -235,6 +265,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/ai.js` | Computer pilot; produces the same input as a keyboard |
 | `src/render.js`, `src/models.js` + `src/hulls2.js`, `src/props.js`, `src/explosions.js`, `src/textures.js` | three.js view (bloom, camera, effects), procedural ship meshes (the second wave of hulls lives in `hulls2.js`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.js`, `src/input.js` | Menu, HUD, game loop, keyboard |
+| `src/teams.js` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.js` | Synthesized sound effects from `config/sound.json` |
 | `src/net.js`, `src/netstate.js` | Online play: PeerJS connection, lockstep inputs, world fingerprint and save/restore |
 | `tools/simulate.mjs` | Balance simulator |
