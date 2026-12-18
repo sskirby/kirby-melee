@@ -53,7 +53,7 @@ function showFatal(err, store) {
     $('#btn-fatal-reset').onclick = () => { store.clear(); const u = new URL(location.href); u.searchParams.delete('notweaks'); go(u); };
   }
   if (location.protocol === 'file:') {
-    box.querySelector('pre').textContent += '\n\nBrowsers block loading JSON from file:// pages. Start a local web server instead, for example:\n  python3 -m http.server 8000\nthen open http://localhost:8000';
+    box.querySelector('pre').textContent += '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.';
   }
 }
 
