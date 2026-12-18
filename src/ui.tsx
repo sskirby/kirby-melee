@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { teamScore } from './teams.ts';
+import { roasts } from './roast.ts';
 import type { Game, Online as NetSession } from './main.ts';
 import type { TweakStore } from './tweaks.ts';
 import type { Ability, AbilityType, Color, ShipConfig } from './types.ts';
@@ -237,6 +238,7 @@ function Over({ g }: GameProps) {
     <div id="over" className="overlay small">
       <h1 style={{ color: r.color }}>{r.title}</h1>
       <p className="sub">{r.sub}</p>
+      <Roasts g={g} />
       <Teams g={g} />
       <p className="net">{net}</p>
       <button id="btn-rematch" className="big" onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <small>(Enter)</small></button>
@@ -287,12 +289,19 @@ function Between({ g }: GameProps) {
             <h1 style={{ color: g.colors[w] }}>{g.playerName(w)} won the duel</h1>
             <p className="sub">{names[w]} survives with {duel.crew[w]} crew{repaired}. {names[1 - w]} is lost.</p>
           </>)}
+      <Roasts g={g} />
       <Teams g={g} />
       <p className="next">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>
       <p className="net">{!o ? '' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</p>
       <button id="btn-next" className="big" onClick={() => g.nextDuelPressed()}>Next battle <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small></button>
       <button id="btn-between-quit" onClick={() => quit(g)}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <small>(Esc)</small></button>
     </div>);
+}
+
+/** A joke about each ship of the duel that just ended that crashed itself to death (src/roast.ts). */
+function Roasts({ g }: GameProps) {
+  const lines = g.world ? roasts(g.world, g.config.game.roasts) : [];
+  return <>{lines.map((line, i) => <p key={i} className="roast">{line}</p>)}</>;
 }
 
 /** Both teams as two lists: lost ships struck out, the ship in the fight highlighted with its crew. */

@@ -69,6 +69,33 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(page.locator('#menu')).toBeVisible();
 });
 
+test('crashing to death at speed gets roasted on the result screen', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+    // Fling player 2's ship, down to its last crew member, into the planet.
+    const w = k.world!, s = w.ships[1];
+    s.crew = 1; s.invuln = 0; s.shield = 0;
+    s.x = w.planet.x - w.planet.r - s.r - 2; s.y = w.planet.y; s.vx = 500; s.vy = 0;
+  });
+  await tick(page, 200);
+  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  const name = await page.evaluate(() => window.kirbyMelee.config.ships[1].name);
+  const planet = await page.evaluate(() => window.kirbyMelee.world!.theme.planet.name);
+  await expect(page.locator('#over .roast')).toHaveCount(1);
+  const roast = await page.locator('#over .roast').textContent();
+  expect(roast).not.toMatch(/[{}]/);
+  expect(roast!.includes(name) || roast!.includes(planet)).toBe(true);
+
+  // Shot down: no roast.
+  await page.getByRole('button', { name: /Rematch/ }).click();
+  await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
+  await tick(page, 200);
+  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over .roast')).toHaveCount(0);
+});
+
 test('a team battle shows the standings between duels', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {

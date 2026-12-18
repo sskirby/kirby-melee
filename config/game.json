@@ -288,6 +288,32 @@
     "damagePerSpeed": 0.006,
     "minDamageSpeed": 90
   },
+  "roasts": {
+    "_doc": "A joke in the end-of-round caption about a ship whose fatal blow was flying into the planet or an asteroid at minSpeed or faster (closing speed; ships cruise at 200-400). One line is picked at random per crashed ship; {ship}, {planet} and {speed} are filled in. enabled: false turns them off.",
+    "enabled": true,
+    "minSpeed": 250,
+    "planet": [
+      "{ship} tried to land on {planet} at {speed} km/s. {planet} said no.",
+      "{planet} 1, {ship} 0.",
+      "{ship} found {planet}. All of it, at once.",
+      "Gravity: still undefeated. {ship}: not so much.",
+      "Pro tip: {planet} is not a shortcut.",
+      "{ship} has been added to {planet}'s geology.",
+      "Flight school called. They want {ship}'s license back.",
+      "{ship} mistook {planet} for the landing pad. There is no landing pad.",
+      "Brakes exist, {ship}. Look into it."
+    ],
+    "asteroid": [
+      "{ship} lost a fight with a rock. The rock didn't even try.",
+      "That asteroid was there the whole time, {ship}.",
+      "{ship} vs. asteroid at {speed} km/s: the asteroid wins on points.",
+      "Rocks don't move out of the way, {ship}. Noted for next time.",
+      "{ship} found the one rock in all of space.",
+      "The asteroid would like to file an insurance claim against {ship}.",
+      "{ship} tried to out-stubborn a rock. Rocks are very stubborn.",
+      "Space is mostly empty. {ship} found the part that isn't."
+    ]
+  },
   "combat": {
     "friendlyFire": true,
     "projectileArmTime": 0.25,
