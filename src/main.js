@@ -60,6 +60,7 @@ class Game {
     for (const p of this.picks) { p.budget = config.teams.defaultBudget; this.rollTeam(p); }
     this.buildMenu();
     this.buildModeTabs();
+    this.setupShipTips();
     this.buildHud();
     this.setupSoundToggle();
     $('#btn-fight').addEventListener('click', () => this.startMatch());
@@ -146,7 +147,7 @@ class Game {
       col.querySelector('.budget .pts').innerHTML = `${teamScore(pick.team, (id) => this.shipById(id))} pts spent<br>${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
       col.querySelector('.team-list').innerHTML = pick.team.map((id) => {
         const s = this.shipById(id);
-        return `<li title="${esc([s.role, s.description].filter(Boolean).join(' | '))}"><div><div class="name">${esc(s.name)}</div><div class="stats">Crew ${s.crew} &middot; ${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div></div><span class="score">${s.score}</span></li>`;
+        return `<li data-tip-ship="${esc(s.id)}"><div><div class="name">${esc(s.name)}</div><div class="stats">Crew ${s.crew} &middot; ${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div></div><span class="score">${s.score}</span></li>`;
       }).join('');
       col.querySelectorAll('.toggle button').forEach((b) => b.classList.toggle('sel', (b.dataset.human === '1') === pick.human));
       col.querySelector('.keys.fly').style.visibility = pick.human ? 'visible' : 'hidden';
@@ -177,6 +178,31 @@ class Game {
     }
     this.refreshMenu();
     this.refreshOnlineOver();
+  }
+
+  /** Hovering a ship in a team list shows its full stat sheet. */
+  setupShipTips() {
+    const tip = $('#ship-tip');
+    let shown = null;
+    document.addEventListener('mouseover', (e) => {
+      const el = e.target.closest?.('[data-tip-ship]');
+      if (el === shown) return;
+      shown = el;
+      if (!el) { tip.hidden = true; return; }
+      tip.innerHTML = shipSheetHtml(this.shipById(el.dataset.tipShip));
+      tip.hidden = false;
+      // Beside the row, on whichever side has room, kept on screen.
+      const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+      const gap = 12, vw = window.innerWidth, vh = window.innerHeight;
+      const x = r.right + gap + t.width <= vw ? r.right + gap : Math.max(gap, r.left - gap - t.width);
+      const y = Math.min(Math.max(gap, r.top + r.height / 2 - t.height / 2), vh - t.height - gap);
+      tip.style.left = `${x}px`;
+      tip.style.top = `${y}px`;
+    });
+    // A list redraw (new team, budget change) can remove the hovered row.
+    const hide = () => { shown = null; tip.hidden = true; };
+    document.addEventListener('keydown', hide);
+    document.documentElement.addEventListener('mouseleave', hide);
   }
 
   /** Draw a new random team that fits this player's budget. */
@@ -368,7 +394,7 @@ class Game {
         const s = this.shipById(e.id);
         const cls = e.lost ? 'lost' : i === tm.next[p] ? 'current' : '';
         const crew = !e.lost && e.crew != null ? ` <span class="crew">${e.crew}/${s.crewMax ?? s.crew} crew</span>` : '';
-        return `<li class="${cls}">${esc(s.name)}${crew}</li>`;
+        return `<li class="${cls}" data-tip-ship="${esc(s.id)}">${esc(s.name)}${crew}</li>`;
       }).join('');
       const who = this.online ? (p === this.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`;
       return `<div class="side" style="--pc:${PLAYER_COLORS[p]}"><h3>${who} &middot; ${tm.remaining(p)} left</h3><ol>${items}</ol></div>`;
@@ -894,6 +920,50 @@ class Game {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
   }
+}
+
+// What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
+const ABILITY_STATS = {
+  projectile: [['damage', 'Damage'], ['count', 'Shots'], ['speed', 'Speed'], ['lifetime', 'Lifetime', 's'], ['homing', 'Homing'], ['gravity', 'Falls in gravity']],
+  beam: [['damage', 'Damage'], ['range', 'Range'], ['chargeTime', 'Charge', 's'], ['sweepArc', 'Sweep', '°'], ['pierces', 'Pierces'], ['crewStolen', 'Crew stolen'], ['energyDrain', 'Drains energy']],
+  channel: [['drainPerSecond', 'Drain', '/s'], ['range', 'Range'], ['damagePerSecond', 'Damage', '/s'], ['pullForce', 'Pull'], ['drag', 'Drag']],
+  shield: [['duration', 'Duration', 's']],
+  blink: [['distance', 'Distance'], ['invulnerableTime', 'Invulnerable', 's']],
+  teleport: [['spoolTime', 'Spool-up', 's'], ['destination', 'Lands']],
+  rewind: [['seconds', 'Rewinds', 's'], ['invulnerableTime', 'Invulnerable', 's']],
+  summon: [['drone', 'Drone'], ['count', 'Per launch'], ['maxActive', 'Max out'], ['droneCrew', 'Drone crew'], ['damage', 'Damage'], ['droneLifetime', 'Lifetime', 's'], ['crewFromShip', 'Crewed from ship']],
+  buff: [['duration', 'Duration', 's'], ['thrustMultiplier', 'Thrust ×'], ['maxSpeedMultiplier', 'Top speed ×'], ['ramDamage', 'Ram damage'], ['evadeChance', 'Evade chance'], ['ignoreGravity', 'Ignores gravity'], ['zeroVelocity', 'Stops dead']],
+  area: [['radius', 'Radius'], ['push', 'Push'], ['destroysEnergyProjectiles', 'Wipes energy shots']],
+  cloak: [['duration', 'Duration', 's'], ['firstShotMultiplier', 'First shot ×']],
+  maneuver: [['rotate', 'Turns', '°'], ['velocity', 'Velocity']],
+};
+
+/** The full stat sheet of a ship, for the team-battle hover card. */
+function shipSheetHtml(s) {
+  const fmt = (v, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : esc(v)}${unit}`);
+  const row = (label, v, unit) => `<div><span>${label}</span><b>${fmt(v, unit)}</b></div>`;
+  const ability = (slot, ab) => {
+    if (!ab) return '';
+    const rows = [row('Energy', ab.energyCost)];
+    for (const [k, label, unit] of ABILITY_STATS[ab.type] ?? []) {
+      const v = ab[k];
+      if (v === undefined || v === false || v === 0 || (k.endsWith('Multiplier') && v === 1)) continue;
+      rows.push(row(label, v, unit));
+    }
+    if (ab.burst) rows.push(row('Bursts into', `${ab.burst.count} × ${ab.burst.damage} dmg`));
+    return `<h4>${slot}: ${esc(ab.name ?? ab.type)} <small>${esc(ab.type)}</small></h4><div class="grid">${rows.join('')}</div>`;
+  };
+  return `
+    <h3>${esc(s.name)} <span class="score">${s.score}</span></h3>
+    <p class="role">${esc([s.role, s.inspiration].filter(Boolean).join(' · '))}</p>
+    ${s.description ? `<p class="desc">${esc(s.description)}</p>` : ''}
+    <div class="grid">
+      ${row('Crew', s.crewMax ?? s.crew)}${row('Energy', s.energy.max)}
+      ${row('Regen', s.energy.regenPerSecond, '/s')}${row('Turn', s.turnRate, '°/s')}
+      ${row('Thrust', s.thrust)}${row('Top speed', s.maxSpeed)}
+      ${row('Mass', s.mass)}${row('Size', s.radius)}
+    </div>
+    ${ability('Primary', s.primary)}${ability('Special', s.secondary)}`;
 }
 
 /** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
