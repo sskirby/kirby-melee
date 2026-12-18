@@ -1,40 +1,36 @@
 import { test } from 'node:test';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
 import { Lockstep, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
-import { makeRng } from '../src/util.ts';
-import { readJson } from './helpers.ts';
+import { readJson, randomInputs } from './helpers.ts';
 import type { NetMessage } from '../src/net.ts';
-import type { Input } from '../src/types.ts';
 
 const { game, ships } = await loadConfig(readJson);
 
-const randomInputs = (seed: number) => {
-  const r = makeRng(seed);
-  return (): Input => ({ thrust: r() < 0.6, left: r() < 0.3, right: r() < 0.3, primary: r() < 0.5, secondary: r() < 0.3 });
-};
 
 test('input packing round-trips', () => {
   const next = randomInputs(1);
   for (let i = 0; i < 50; i++) { const inp = next(); assert.deepEqual(unpackInput(packInput(inp)), inp); }
 });
 
-test('a saved world continues exactly like the original, for every matchup', () => {
-  for (let i = 0; i < ships.length; i++) {
-    for (let j = 0; j < ships.length; j++) {
-      const a = new World(game, [ships[i], ships[j]], { seed: i * 31 + j });
-      const b = new World(game, [ships[i], ships[j]], { seed: 999 });
-      const p1 = randomInputs(i * 7 + j), p2 = randomInputs(i * 7 + j + 1000);
-      const inputs = Array.from({ length: 2400 }, () => [p1(), p2()]);
-      for (let t = 0; t < 1200; t++) a.step(inputs[t]);
-      loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
-      for (let t = 1200; t < 2400; t++) { a.step(inputs[t]); b.step(inputs[t]); }
-      assert.equal(hashWorld(b), hashWorld(a), `${ships[i].id} vs ${ships[j].id}`);
-      assert.deepEqual(saveWorld(b), saveWorld(a));
-    }
-  }
+test('a saved world continues exactly like the original, for every matchup', async () => {
+  // Every ordered pair of ships, dealt out to one worker per core (see replay-worker.ts).
+  const workers = Math.max(1, Math.min(availableParallelism(), 16));
+  const shares: [number, number][][] = Array.from({ length: workers }, () => []);
+  let n = 0;
+  for (let i = 0; i < ships.length; i++) for (let j = 0; j < ships.length; j++) shares[n++ % workers].push([i, j]);
+  const run = (pairs: [number, number][]) => new Promise<string[]>((resolve, reject) => {
+    const w = new Worker(new URL('./replay-worker.ts', import.meta.url), { workerData: { pairs } });
+    w.once('message', resolve);
+    w.once('error', reject);
+    w.once('exit', (code) => reject(new Error(`replay worker exited with code ${code}`)));
+  });
+  const failures = (await Promise.all(shares.map(run))).flat();
+  assert.deepEqual(failures, []);
 });
 
 /** Two Locksteps joined by a fake network that delivers each message `latency` frames later. */

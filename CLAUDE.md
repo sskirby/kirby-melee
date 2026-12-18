@@ -38,6 +38,12 @@ type)` from `test/helpers.ts` gets an ability as its exact type.
 - GitHub Actions runs all three on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
   hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
+  `openGame` stops it before the first frame, so nothing is drawn (no
+  textures or ship models built) until a test ticks with rendering on; turn
+  rendering off (`setRendering(false)`) when a test only checks state.
+- Keep the whole wait short (the goal is under two minutes). The saved-world
+  test in `test/net.test.ts` spreads its matchups over one worker per core
+  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side.
 
 ## Trying the game in a browser
 

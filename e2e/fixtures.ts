@@ -19,6 +19,17 @@ export const TWEAKS_KEY = 'kirby-melee.tweaks';
  * The real-time loop is stopped so tests aren't slowed by rendering; call game.tick() to advance.
  */
 export async function openGame(page: Page, { tweaks, query = '', wait = true }: { tweaks?: TweakFiles; query?: string; wait?: boolean } = {}): Promise<void> {
+  // Stop the real-time loop the moment the game exists, before its first frame: drawing the
+  // menu demo (sky and planet textures, ship models) would cost seconds on software GL.
+  // Kept for reloads, like every init script.
+  await page.addInitScript(() => {
+    let game: Window['kirbyMelee'] | undefined;
+    Object.defineProperty(window, 'kirbyMelee', {
+      configurable: true,
+      get: () => game,
+      set: (g: Window['kirbyMelee']) => { game = g; g.setManual(true); },
+    });
+  });
   if (tweaks) {
     await page.addInitScript(([key, files]) => {
       // Only seed once, so reloads see what the page itself saved.

@@ -1532,9 +1532,13 @@ export class World {
 
   /** Bounce two bodies apart; returns the closing speed along the normal (0 if not touching). */
   bounce(a: Body, b: Body | Planet, restitution: number): number {
-    const dx = this.dx(a, b), dy = this.dy(a, b);
-    const d = Math.hypot(dx, dy);
     const minD = a.r + b.r;
+    // Most pairs are far apart on one axis: skip them before the full distance (same result, much faster).
+    const dx = this.dx(a, b);
+    if (dx >= minD || dx <= -minD) return 0;
+    const dy = this.dy(a, b);
+    if (dy >= minD || dy <= -minD) return 0;
+    const d = Math.hypot(dx, dy);
     if (d >= minD || d === 0) return 0;
     const nx = dx / d, ny = dy / d;
     const ima = a.mass > 0 && Number.isFinite(a.mass) ? 1 / a.mass : 0;
