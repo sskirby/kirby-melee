@@ -160,15 +160,10 @@ computer pilot uses them.
 
 ### The roster
 
-The 24 ships come from the roster design (`config/roster-source.json`). To re-import
-after the roster changes:
-
-```sh
-node tools/import-roster.ts config/roster-source.json
-```
-
-Visual choices (hull model, colors) live in the importer's `STYLE` table; each
-ship file's `model` block survives a re-import.
+Each ship is one file in `config/ships/`, and that file is the whole ship: stats,
+abilities, AI hints and its model (hull type and colours). To add a ship, copy a
+file, name the file and its `id` the same, and add the id to
+`config/ships/index.json`. `docs/config-reference.md` explains every field.
 
 ### Sound
 
@@ -322,7 +317,6 @@ page into a video (needs Playwright and ffmpeg).
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tools/simulate.ts` | Balance simulator |
-| `tools/import-roster.ts` | Roster to ship config converter |
 | `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
