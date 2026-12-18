@@ -1,5 +1,6 @@
 // Browser UI tests (e2e/*.spec.mjs). Run with `mise run e2e` or `npx playwright test`.
-// They start their own server on a fixed port so they never touch the ones you test by hand.
+// They build the game and serve dist/ on a fixed port, so they test what ships and
+// never touch the servers you test by hand.
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 8790;
@@ -19,7 +20,8 @@ export default defineConfig({
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } } }],
   webServer: {
-    command: `node tools/serve.mjs ${PORT}`,
+    command: `node tools/serve.mjs --built ${PORT}`,
+    timeout: 120_000,
     url: `http://localhost:${PORT}/`,
     reuseExistingServer: !process.env.CI,
   },
