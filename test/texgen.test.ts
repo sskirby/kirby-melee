@@ -26,3 +26,18 @@ test('nebula pixels depend only on their seed', () => {
   assert.ok(Buffer.from(a).equals(Buffer.from(b)));
   assert.ok(!Buffer.from(a).equals(Buffer.from(nebulaPixels(['#000000', '#ff0000'], 6, 64))));
 });
+
+test('surface textures are full, opaque and the same every time', async () => {
+  const { platingPixels, skinPixels, PLATING_SIZE, SKIN_SIZE, SKIN_KINDS } = await import('../src/surfacegen.ts');
+  const opaque = (px: Uint8ClampedArray) => px.every((v, i) => i % 4 !== 3 || v === 255);
+  const p = platingPixels();
+  assert.equal(p.map.length, PLATING_SIZE * PLATING_SIZE * 4);
+  assert.equal(p.normal.length, PLATING_SIZE * PLATING_SIZE * 4);
+  assert.ok(opaque(p.map) && opaque(p.normal));
+  for (const kind of SKIN_KINDS) {
+    const a = skinPixels(kind);
+    assert.equal(a.length, SKIN_SIZE * SKIN_SIZE * 4);
+    assert.ok(opaque(a), `${kind} has holes`);
+    assert.ok(Buffer.from(a).equals(Buffer.from(skinPixels(kind))), `${kind} changes between runs`);
+  }
+});
