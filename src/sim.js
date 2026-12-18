@@ -429,6 +429,9 @@ export class World {
     if (ab.type === 'shield' && s.shield > 0) return false;
     if (ab.type === 'buff' && s.buff) return false;
     if (ab.type === 'beam' && s.sweep) return false;
+    // Abilities that last a while can't be renewed early: a held key fires
+    // again only once the current one has run out.
+    if (ab.tether && s.tether) return false;
     if (ab.maxActive && this.countActive(s, ab) >= ab.maxActive) return false;
     if (!this.spend(s, slot, ab)) return false;
 
@@ -741,6 +744,7 @@ export class World {
 
   /** A grapple line from `owner` to `target`, reeled in over time. */
   attachTether(owner, target, cfg) {
+    if (owner.tether) return; // a second claw can't renew a hold that is still on
     owner.tether = {
       target, t: cfg.duration, reel: cfg.reelSpeed ?? 0, minLength: cfg.minLength ?? 0,
       length: Math.max(cfg.minLength ?? 0, this.dist(owner, target)),
