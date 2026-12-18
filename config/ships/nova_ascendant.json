@@ -1,0 +1,61 @@
+{
+  "id": "nova_ascendant",
+  "name": "Nova Ascendant",
+  "inspiration": "Andromeda (sentient warship)",
+  "role": "Fortress with a doomsday bomb",
+  "description": "A thinking warship. Point-defense lasers swat down anything coming in, and its nova bomb is bad for everyone.",
+  "score": 26,
+  "crew": 30,
+  "crewMax": 30,
+  "energy": {
+    "max": 40,
+    "regenPerSecond": 2.5
+  },
+  "mass": 100,
+  "radius": 48,
+  "thrust": 80,
+  "maxSpeed": 210,
+  "turnRate": 60,
+  "model": {
+    "type": "andromeda",
+    "color": "#b8bcc4",
+    "accent": "#3a4a8a",
+    "engine": "#9fb8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Point-Defense Lasers",
+    "type": "beam",
+    "energyCost": 2,
+    "color": "#ff6060",
+    "range": 320,
+    "damage": 1,
+    "width": 2.7,
+    "duration": 0.12,
+    "autoAim": true
+  },
+  "secondary": {
+    "name": "Nova Bomb",
+    "type": "projectile",
+    "energyCost": 20,
+    "color": "#ffe0a0",
+    "speed": 220,
+    "inheritVelocity": true,
+    "damage": 0,
+    "lifetime": 2.5,
+    "radius": 9,
+    "mass": 4,
+    "gravity": true,
+    "look": "nova",
+    "shootable": true,
+    "explode": {
+      "radius": 240,
+      "damage": 9,
+      "push": 300,
+      "hurtsOwner": true
+    }
+  },
+  "ai": {
+    "preferredRange": 192
+  }
+}

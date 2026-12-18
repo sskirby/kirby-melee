@@ -1,0 +1,61 @@
+{
+  "id": "ragnarok_ark",
+  "name": "Ragnarok Ark",
+  "inspiration": "Stargate (Asgard warship)",
+  "role": "Transporter artillery",
+  "description": "A grey warship that beams a bomb right beside its enemy, then lets them try to outrun it.",
+  "score": 26,
+  "crew": 26,
+  "crewMax": 26,
+  "energy": {
+    "max": 32,
+    "regenPerSecond": 3
+  },
+  "mass": 70,
+  "radius": 40,
+  "thrust": 100,
+  "maxSpeed": 230,
+  "turnRate": 75,
+  "model": {
+    "type": "asgard",
+    "color": "#9aa0a8",
+    "accent": "#6fd0ff",
+    "engine": "#9fe8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Ion Cannon",
+    "type": "beam",
+    "energyCost": 6,
+    "color": "#8fe0ff",
+    "range": 480,
+    "damage": 3,
+    "width": 4.1,
+    "duration": 0.12
+  },
+  "secondary": {
+    "name": "Transporter Charge",
+    "type": "projectile",
+    "energyCost": 12,
+    "color": "#ffb050",
+    "speed": 0,
+    "inheritVelocity": true,
+    "damage": 0,
+    "lifetime": 1.5,
+    "radius": 6,
+    "mass": 0,
+    "gravity": false,
+    "look": "bomb",
+    "explode": {
+      "radius": 85,
+      "damage": 5,
+      "push": 120
+    },
+    "fuse": true,
+    "spawnAt": "enemy",
+    "range": 750
+  },
+  "ai": {
+    "preferredRange": 288
+  }
+}

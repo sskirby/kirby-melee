@@ -1,0 +1,65 @@
+{
+  "id": "polite_disagreement",
+  "name": "Polite Disagreement",
+  "inspiration": "Iain M. Banks' Culture (general contact unit)",
+  "role": "Knife-missile escort",
+  "description": "Courteous to a fault. Knife missiles circle it like bees, and its effector turns your weapons on you.",
+  "score": 25,
+  "crew": 20,
+  "crewMax": 20,
+  "energy": {
+    "max": 32,
+    "regenPerSecond": 3.5
+  },
+  "mass": 30,
+  "radius": 30,
+  "thrust": 150,
+  "maxSpeed": 300,
+  "turnRate": 110,
+  "model": {
+    "type": "culture",
+    "color": "#d8d0c0",
+    "accent": "#5a8ab8",
+    "engine": "#ffc890",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Knife Missiles",
+    "type": "projectile",
+    "energyCost": 4,
+    "color": "#e0f0ff",
+    "speed": 520,
+    "inheritVelocity": true,
+    "damage": 2,
+    "lifetime": 12,
+    "radius": 4,
+    "mass": 0,
+    "gravity": false,
+    "look": "knife",
+    "homing": {
+      "turnRate": 220,
+      "acceleration": 150,
+      "maxSpeed": 728
+    },
+    "maxActive": 6,
+    "orbit": {
+      "radius": 70,
+      "degPerSecond": 200,
+      "strikeRange": 380,
+      "strikeTime": 2.5
+    }
+  },
+  "secondary": {
+    "name": "Effector",
+    "type": "area",
+    "energyCost": 10,
+    "color": "#b890ff",
+    "radius": 240,
+    "push": 0,
+    "destroysEnergyProjectiles": false,
+    "subvert": true
+  },
+  "ai": {
+    "preferredRange": 450
+  }
+}

@@ -510,6 +510,261 @@
         {"id": "shock_cannons", "name": "Shock Cannon Turrets", "type": "projectile", "energyCost": 2, "damage": 1, "count": 3, "speed": 650, "lifetime": 1.2, "affectedByGravity": false},
         {"id": "wave_cannon", "name": "Wave Cannon", "type": "beam", "energyCost": 10, "damage": 4, "range": 1125, "chargeTime": 1.5, "pierces": true, "scalesWithEnergy": true, "width": 9}
       ]
+    },
+    {
+      "id": "variable_kestrel",
+      "name": "Variable Kestrel",
+      "inspiredBy": "Macross / Robotech (transforming fighter)",
+      "role": "Transforming dogfighter",
+      "score": 18,
+      "description": "A fast jet that unfolds into a nimble gun platform: speed to get there, guardian mode to fight.",
+      "crew": 16,
+      "crewMax": 16,
+      "energyMax": 20,
+      "energyRegen": 3.5,
+      "turnRate": 130,
+      "thrust": 260,
+      "maxSpeed": 380,
+      "mass": 16,
+      "radius": 20,
+      "abilities": [
+        {"id": "gunpod", "name": "Gunpod", "type": "projectile", "energyCost": 1, "damage": 1, "speed": 800, "lifetime": 0.8, "jitterDeg": 3, "radius": 2.5, "affectedByGravity": true},
+        {"id": "variable_transform", "name": "Variable Transform", "type": "transform", "energyCost": 3, "modes": ["Fighter", "Guardian"], "thrustMultiplier": 0.45, "maxSpeedMultiplier": 0.55, "turnMultiplier": 2.4, "damageMultiplier": 2}
+      ]
+    },
+    {
+      "id": "ragnarok_ark",
+      "name": "Ragnarok Ark",
+      "inspiredBy": "Stargate (Asgard warship)",
+      "role": "Transporter artillery",
+      "score": 26,
+      "description": "A grey warship that beams a bomb right beside its enemy, then lets them try to outrun it.",
+      "crew": 26,
+      "crewMax": 26,
+      "energyMax": 32,
+      "energyRegen": 3,
+      "turnRate": 75,
+      "thrust": 100,
+      "maxSpeed": 230,
+      "mass": 70,
+      "radius": 40,
+      "abilities": [
+        {"id": "ion_cannon", "name": "Ion Cannon", "type": "beam", "energyCost": 6, "damage": 3, "range": 480},
+        {"id": "transporter_charge", "name": "Transporter Charge", "type": "projectile", "energyCost": 12, "damage": 0, "spawnAt": "enemy", "range": 750, "speed": 0, "lifetime": 1.5, "fuse": true, "radius": 6, "look": "bomb", "explode": {"radius": 85, "damage": 5, "push": 120}, "affectedByGravity": false}
+      ]
+    },
+    {
+      "id": "golden_improbability",
+      "name": "Golden Improbability",
+      "inspiredBy": "The Hitchhiker's Guide to the Galaxy (improbability drive)",
+      "role": "Chaos engine",
+      "score": 21,
+      "description": "Nobody, least of all its crew, knows what it will do next. Its gun makes you see things its way.",
+      "crew": 18,
+      "crewMax": 18,
+      "energyMax": 26,
+      "energyRegen": 3,
+      "turnRate": 140,
+      "thrust": 180,
+      "maxSpeed": 320,
+      "mass": 22,
+      "radius": 26,
+      "abilities": [
+        {"id": "point_of_view_gun", "name": "Point-of-View Gun", "type": "beam", "energyCost": 6, "damage": 2, "range": 420, "status": {"kind": "invert", "duration": 2.5}},
+        {"id": "improbability_drive", "name": "Improbability Drive", "type": "improbability", "energyCost": 10, "effects": [{"kind": "swap", "weight": 2}, {"kind": "petunias", "weight": 2}, {"kind": "whale", "weight": 2}, {"kind": "tea", "weight": 1}, {"kind": "spin", "weight": 2}, {"kind": "jump", "weight": 1}]}
+      ]
+    },
+    {
+      "id": "hex_bloom",
+      "name": "Hex Bloom",
+      "inspiredBy": "Elite Dangerous (Thargoid interceptor)",
+      "role": "Shutdown predator",
+      "score": 25,
+      "description": "An alien flower of a hull. Its field shuts ships down cold while caustic missiles eat through them.",
+      "crew": 28,
+      "crewMax": 28,
+      "energyMax": 30,
+      "energyRegen": 3,
+      "turnRate": 90,
+      "thrust": 120,
+      "maxSpeed": 250,
+      "mass": 55,
+      "radius": 36,
+      "aiPreferredRange": 240,
+      "abilities": [
+        {"id": "caustic_missiles", "name": "Caustic Missiles", "type": "projectile", "energyCost": 5, "damage": 1, "speed": 320, "lifetime": 3, "homingTurnRate": 110, "radius": 5, "look": "caustic", "shootable": true, "corrode": {"damage": 1, "ticks": 2, "interval": 1}, "affectedByGravity": false},
+        {"id": "shutdown_field", "name": "Shutdown Field", "type": "area", "energyCost": 14, "radius": 280, "push": 0, "status": {"kind": "shutdown", "duration": 2.5}}
+      ]
+    },
+    {
+      "id": "polite_disagreement",
+      "name": "Polite Disagreement",
+      "inspiredBy": "Iain M. Banks' Culture (general contact unit)",
+      "role": "Knife-missile escort",
+      "score": 25,
+      "description": "Courteous to a fault. Knife missiles circle it like bees, and its effector turns your weapons on you.",
+      "crew": 20,
+      "crewMax": 20,
+      "energyMax": 32,
+      "energyRegen": 3.5,
+      "turnRate": 110,
+      "thrust": 150,
+      "maxSpeed": 300,
+      "mass": 30,
+      "radius": 30,
+      "abilities": [
+        {"id": "knife_missiles", "name": "Knife Missiles", "type": "projectile", "energyCost": 4, "damage": 2, "speed": 520, "lifetime": 12, "homingTurnRate": 220, "maxActive": 6, "radius": 4, "look": "knife", "orbit": {"radius": 70, "degPerSecond": 200, "strikeRange": 380, "strikeTime": 2.5}, "affectedByGravity": false},
+        {"id": "effector", "name": "Effector", "type": "area", "energyCost": 10, "radius": 240, "push": 0, "subvert": true}
+      ]
+    },
+    {
+      "id": "psion_arbiter",
+      "name": "Psion Arbiter",
+      "inspiredBy": "StarCraft (Protoss arbiter)",
+      "role": "Storm caller",
+      "score": 19,
+      "description": "A golden psionic warship: lightning that leaps from target to target, and storms that linger.",
+      "crew": 24,
+      "crewMax": 24,
+      "energyMax": 34,
+      "energyRegen": 3,
+      "turnRate": 85,
+      "thrust": 110,
+      "maxSpeed": 240,
+      "mass": 60,
+      "radius": 38,
+      "abilities": [
+        {"id": "psionic_arc", "name": "Psionic Arc", "type": "beam", "energyCost": 3, "damage": 2, "range": 360, "chain": {"jumps": 3, "range": 220}},
+        {"id": "psionic_storm", "name": "Psionic Storm", "type": "projectile", "energyCost": 12, "damage": 0, "speed": 380, "lifetime": 1.0, "radius": 7, "look": "storm", "zone": {"radius": 150, "damagePerSecond": 3, "duration": 4}, "affectedByGravity": false}
+      ]
+    },
+    {
+      "id": "ravager_hulk",
+      "name": "Ravager Hulk",
+      "inspiredBy": "Firefly (Reaver ship)",
+      "role": "Boarding brute",
+      "score": 22,
+      "description": "Flies with its core unshielded: a firestorm out the back, harpoon pods full of boarders out the front.",
+      "crew": 32,
+      "crewMax": 32,
+      "energyMax": 26,
+      "energyRegen": 2.5,
+      "turnRate": 80,
+      "thrust": 160,
+      "maxSpeed": 260,
+      "mass": 65,
+      "radius": 36,
+      "aiPreferredRange": 220,
+      "abilities": [
+        {"id": "reactor_spew", "name": "Reactor Spew", "type": "projectile", "energyCost": 1, "damage": 1, "count": 3, "spreadDeg": 30, "sidesDeg": [180], "speed": 380, "lifetime": 0.5, "jitterDeg": 8, "radius": 6, "mass": 0.3, "recoil": 1, "look": "flame", "affectedByGravity": false},
+        {"id": "boarding_harpoons", "name": "Boarding Harpoons", "type": "summon", "drone": "boarder", "energyCost": 10, "count": 2, "droneCrew": 3, "crewFromShip": true, "crewPerSecond": 0.75, "boardTime": 4, "maxActive": 4, "speed": 330, "homingTurnRate": 180, "droneLifetime": 12}
+      ]
+    },
+    {
+      "id": "red_marlin",
+      "name": "Red Marlin",
+      "inspiredBy": "Cowboy Bebop (bounty hunter racer)",
+      "role": "Charge-shot ace",
+      "score": 21,
+      "description": "A bounty hunter’s racer. Charge the plasma cannon, drop a decoy, and let them chase the wrong ship.",
+      "crew": 14,
+      "crewMax": 14,
+      "energyMax": 24,
+      "energyRegen": 3.5,
+      "turnRate": 190,
+      "thrust": 250,
+      "maxSpeed": 360,
+      "mass": 15,
+      "radius": 20,
+      "abilities": [
+        {"id": "plasma_cannon", "name": "Plasma Cannon", "type": "projectile", "energyCost": 2, "damage": 2, "speed": 700, "lifetime": 1.0, "radius": 4, "look": "plasma", "holdCharge": {"maxTime": 1.5, "drainPerSecond": 6, "maxMultiplier": 4}, "affectedByGravity": false},
+        {"id": "chaff_decoy", "name": "Chaff Decoy", "type": "summon", "drone": "decoy", "energyCost": 6, "count": 1, "maxActive": 2, "droneCrew": 1, "droneLifetime": 4, "speed": 120}
+      ]
+    },
+    {
+      "id": "teardrop_probe",
+      "name": "Teardrop Probe",
+      "inspiredBy": "The Three-Body Problem (Trisolaran probe)",
+      "role": "Unstoppable needle",
+      "score": 20,
+      "description": "A mirror-perfect drop of strong-interaction matter. Nothing stops it, and nothing it fires stops either.",
+      "crew": 16,
+      "crewMax": 16,
+      "energyMax": 24,
+      "energyRegen": 3,
+      "turnRate": 150,
+      "thrust": 200,
+      "maxSpeed": 340,
+      "mass": 25,
+      "radius": 18,
+      "abilities": [
+        {"id": "needle", "name": "Needle", "type": "projectile", "energyCost": 2, "damage": 2, "speed": 900, "lifetime": 1.0, "radius": 2.5, "mass": 1, "pierces": true, "look": "needle", "affectedByGravity": true},
+        {"id": "strong_interaction_dive", "name": "Strong-Interaction Dive", "type": "blink", "energyCost": 9, "distance": 360, "invulnerableTime": 0.3, "pathDamage": 5}
+      ]
+    },
+    {
+      "id": "formic_breaker",
+      "name": "Formic Breaker",
+      "inspiredBy": "Ender's Game (fleet monitor)",
+      "role": "Chain-reaction siege",
+      "score": 19,
+      "description": "Built around a molecular disruptor: in a rock field one shot sets off a chain reaction. Its flash rifle locks the helm.",
+      "crew": 28,
+      "crewMax": 28,
+      "energyMax": 30,
+      "energyRegen": 2.5,
+      "turnRate": 80,
+      "thrust": 100,
+      "maxSpeed": 230,
+      "mass": 65,
+      "radius": 38,
+      "abilities": [
+        {"id": "flash_rifle", "name": "Flash Rifle", "type": "beam", "energyCost": 3, "damage": 1, "range": 400, "status": {"kind": "freeze", "duration": 1.5}},
+        {"id": "molecular_disruptor", "name": "Molecular Disruptor", "type": "projectile", "energyCost": 14, "damage": 0, "speed": 450, "lifetime": 2, "radius": 6, "look": "disruptor", "explode": {"radius": 70, "damage": 5, "push": 0, "chain": {"radiusPerSize": 5}}, "affectedByGravity": false}
+      ]
+    },
+    {
+      "id": "nova_ascendant",
+      "name": "Nova Ascendant",
+      "inspiredBy": "Andromeda (sentient warship)",
+      "role": "Fortress with a doomsday bomb",
+      "score": 26,
+      "description": "A thinking warship. Point-defense lasers swat down anything coming in, and its nova bomb is bad for everyone.",
+      "crew": 30,
+      "crewMax": 30,
+      "energyMax": 40,
+      "energyRegen": 2.5,
+      "turnRate": 60,
+      "thrust": 80,
+      "maxSpeed": 210,
+      "mass": 100,
+      "radius": 48,
+      "abilities": [
+        {"id": "point_defense", "name": "Point-Defense Lasers", "type": "beam", "energyCost": 2, "damage": 1, "range": 320, "autoAim": true},
+        {"id": "nova_bomb", "name": "Nova Bomb", "type": "projectile", "energyCost": 20, "damage": 0, "speed": 220, "lifetime": 2.5, "radius": 9, "mass": 4, "look": "nova", "shootable": true, "explode": {"radius": 240, "damage": 9, "push": 300, "hurtsOwner": true}, "affectedByGravity": true}
+      ]
+    },
+    {
+      "id": "grid_lightjet",
+      "name": "Grid Light-Jet",
+      "inspiredBy": "Tron (light jet)",
+      "role": "Wall racer",
+      "score": 15,
+      "description": "A neon racer that throws a disc that bounces and comes back, and walls off the sky behind it.",
+      "crew": 16,
+      "crewMax": 16,
+      "energyMax": 22,
+      "energyRegen": 3.5,
+      "turnRate": 170,
+      "thrust": 240,
+      "maxSpeed": 370,
+      "mass": 16,
+      "radius": 20,
+      "aiPreferredRange": 320,
+      "abilities": [
+        {"id": "identity_disc", "name": "Identity Disc", "type": "projectile", "energyCost": 4, "damage": 4, "speed": 600, "lifetime": 4, "radius": 7, "maxActive": 1, "look": "disc", "bounces": 3, "returns": {"after": 0.6, "refund": 3, "turnRate": 300}, "affectedByGravity": false},
+        {"id": "light_wall", "name": "Light Wall", "type": "channel", "energyCost": 0, "drainPerSecond": 5, "range": 0, "pullForce": 0, "trail": {"duration": 4, "damage": 3, "spacing": 14}}
+      ]
     }
   ]
 }

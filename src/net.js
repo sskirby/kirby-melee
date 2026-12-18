@@ -15,7 +15,7 @@
 import { saveWorld, loadWorld, hashWorld } from './netstate.js';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 4; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest
+export const PROTOCOL_VERSION = 5; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots
 
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;

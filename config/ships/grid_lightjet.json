@@ -1,0 +1,64 @@
+{
+  "id": "grid_lightjet",
+  "name": "Grid Light-Jet",
+  "inspiration": "Tron (light jet)",
+  "role": "Wall racer",
+  "description": "A neon racer that throws a disc that bounces and comes back, and walls off the sky behind it.",
+  "score": 15,
+  "crew": 16,
+  "crewMax": 16,
+  "energy": {
+    "max": 22,
+    "regenPerSecond": 3.5
+  },
+  "mass": 16,
+  "radius": 20,
+  "thrust": 240,
+  "maxSpeed": 370,
+  "turnRate": 170,
+  "model": {
+    "type": "lightjet",
+    "color": "#14181e",
+    "accent": "#20e8ff",
+    "engine": "#20e8ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Identity Disc",
+    "type": "projectile",
+    "energyCost": 4,
+    "color": "#20e8ff",
+    "speed": 600,
+    "inheritVelocity": true,
+    "damage": 4,
+    "lifetime": 4,
+    "radius": 7,
+    "mass": 0,
+    "gravity": false,
+    "look": "disc",
+    "maxActive": 1,
+    "returns": {
+      "after": 0.6,
+      "refund": 3,
+      "turnRate": 300
+    },
+    "bounces": 3
+  },
+  "secondary": {
+    "name": "Light Wall",
+    "type": "channel",
+    "energyCost": 0,
+    "color": "#20e8ff",
+    "drainPerSecond": 5,
+    "range": 0,
+    "pullForce": 0,
+    "trail": {
+      "duration": 4,
+      "damage": 3,
+      "spacing": 14
+    }
+  },
+  "ai": {
+    "preferredRange": 320
+  }
+}

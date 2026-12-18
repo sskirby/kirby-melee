@@ -1,0 +1,58 @@
+{
+  "id": "variable_kestrel",
+  "name": "Variable Kestrel",
+  "inspiration": "Macross / Robotech (transforming fighter)",
+  "role": "Transforming dogfighter",
+  "description": "A fast jet that unfolds into a nimble gun platform: speed to get there, guardian mode to fight.",
+  "score": 18,
+  "crew": 16,
+  "crewMax": 16,
+  "energy": {
+    "max": 20,
+    "regenPerSecond": 3.5
+  },
+  "mass": 16,
+  "radius": 20,
+  "thrust": 260,
+  "maxSpeed": 380,
+  "turnRate": 130,
+  "model": {
+    "type": "valkyrie",
+    "color": "#e8e8ee",
+    "accent": "#2a5ad8",
+    "engine": "#7fc0ff",
+    "scale": 1
+  },
+  "primary": {
+    "name": "Gunpod",
+    "type": "projectile",
+    "energyCost": 1,
+    "color": "#ffd070",
+    "speed": 800,
+    "inheritVelocity": true,
+    "damage": 1,
+    "lifetime": 0.8,
+    "radius": 2.5,
+    "mass": 0.4,
+    "gravity": true,
+    "look": "slug",
+    "jitter": 3
+  },
+  "secondary": {
+    "name": "Variable Transform",
+    "type": "transform",
+    "energyCost": 3,
+    "color": "#7fc0ff",
+    "modes": [
+      "Fighter",
+      "Guardian"
+    ],
+    "thrustMultiplier": 0.45,
+    "maxSpeedMultiplier": 0.55,
+    "turnMultiplier": 2.4,
+    "damageMultiplier": 2
+  },
+  "ai": {
+    "preferredRange": 384
+  }
+}
