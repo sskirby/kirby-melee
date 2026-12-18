@@ -520,6 +520,12 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   }
   assert.ok(top > s.cfg.maxSpeed * 1.2, `inside the zone thrust reached only ${top}`);
   assert.ok(top <= s.cfg.maxSpeed * zone.maxSpeedMultiplier + 1e-6);
+  // The cap rises in a straight line from 1x at the zone's edge to the full multiplier at the surface.
+  const at = (radii: number) => w.slingshotMultiplier({ x: w.planet.x + w.planet.r * radii, y: w.planet.y });
+  assert.equal(at(zone.radius), 1);
+  assert.equal(at(zone.radius + 1), 1);
+  assert.ok(Math.abs(at(1) - zone.maxSpeedMultiplier) < 1e-9);
+  assert.ok(Math.abs(at((zone.radius + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
 });
 
 test('every ship can climb out of the heaviest planet from a standstill', () => {

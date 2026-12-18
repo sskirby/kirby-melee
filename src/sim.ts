@@ -231,6 +231,19 @@ export class World {
     return !!z && z.radius > 0 && this.dist(p, this.planet) < this.planet.r * z.radius;
   }
 
+  /**
+   * How far past its top speed thrust may push a ship here: 1 at the edge of
+   * the slingshot zone, rising in a straight line to maxSpeedMultiplier at the
+   * planet's surface, so the closer you dare to dive, the faster you leave.
+   */
+  slingshotMultiplier(p: Point): number {
+    const z = this.game.planet.slingshot;
+    if (!z || z.radius <= 1) return 1;
+    const d = this.dist(p, this.planet) / this.planet.r; // in planet radii
+    const t = Math.min(1, Math.max(0, (z.radius - d) / (z.radius - 1)));
+    return 1 + (z.maxSpeedMultiplier - 1) * t;
+  }
+
   gravityAt(x: number, y: number): [number, number] {
     const g = this.game.physics;
     const dx = wrapDelta(this.planet.x - x, this.W);
@@ -360,7 +373,7 @@ export class World {
       // dive, burn and climb out of a heavy planet's pull.
       const after = Math.hypot(s.vx, s.vy);
       let limit = Math.max(Math.min(before, c.maxSpeed * 2.5), maxSpeed);
-      if (this.inSlingshotZone(s)) limit = Math.max(limit, maxSpeed * this.game.planet.slingshot!.maxSpeedMultiplier);
+      limit = Math.max(limit, maxSpeed * this.slingshotMultiplier(s));
       if (after > limit) { s.vx *= limit / after; s.vy *= limit / after; }
     }
     this.integrate(s, !buff?.ignoreGravity);
