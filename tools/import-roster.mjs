@@ -84,7 +84,7 @@ function ability(a, color) {
     case 'toggle': // the roster's only toggle is a cloak
       return { ...base, type: 'cloak', duration: a.duration, firstShotMultiplier: a.firstShotMultiplier ?? 1 };
     case 'maneuver':
-      return { ...base, rotate: a.rotateDeg, keepMomentum: a.keepMomentum !== false };
+      return { ...base, rotate: a.rotateDeg, velocity: a.velocity ?? (a.keepMomentum === false ? 'stop' : 'keep') };
     case 'teleport':
       return { ...base, spoolTime: a.spoolTime, minDistanceFromEnemy: a.minDistanceFromEnemy };
     case 'blink':

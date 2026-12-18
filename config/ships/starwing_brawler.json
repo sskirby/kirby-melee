@@ -3,7 +3,7 @@
   "name": "Starwing Brawler",
   "inspiration": "Babylon 5 (Earth Force fighter)",
   "role": "Dogfighter",
-  "description": "Flips end-for-end without losing momentum, so it can retreat while firing.",
+  "description": "Flips end-for-end and reverses course in an instant, guns still blazing.",
   "score": 16,
   "crew": 14,
   "crewMax": 14,
@@ -43,7 +43,7 @@
     "energyCost": 3,
     "color": "#ffffff",
     "rotate": 180,
-    "keepMomentum": true
+    "velocity": "rotate"
   },
   "ai": {
     "preferredRange": 378

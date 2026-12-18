@@ -88,7 +88,7 @@ are what limit how long a ship can keep firing. Defaults for every field are in 
 | `buff` | Temporary modifiers | `duration`, `thrustMultiplier`, `maxSpeedMultiplier`, `zeroVelocity`, `ignoreGravity` |
 | `area` | Radial push around the ship | `radius`, `push`, `destroysEnergyProjectiles` |
 | `cloak` | Invisible until it attacks, is hit, presses again or runs out | `duration`, `firstShotMultiplier` |
-| `maneuver` | Instant turn | `rotate` (degrees), `keepMomentum` |
+| `maneuver` | Instant turn | `rotate` (degrees), `velocity`: `keep` (keep drifting the same way), `rotate` (velocity turns with the ship, so a 180 flip reverses course) or `stop` |
 | `blink` | Short forward teleport | `distance`, `invulnerableTime` |
 | `teleport` | Random jump after a delay | `spoolTime`, `minDistanceFromEnemy` |
 

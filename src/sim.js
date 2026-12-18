@@ -421,11 +421,19 @@ export class World {
         s.cloak = ab.duration;
         this.emit({ type: 'cloak', id: s.id, x: s.x, y: s.y, color: ab.color });
         break;
-      case 'maneuver':
-        s.angle = normAngle(s.angle + (ab.rotate ?? 180) * DEG);
-        if (!ab.keepMomentum) { s.vx = 0; s.vy = 0; }
+      case 'maneuver': {
+        const turn = (ab.rotate ?? 180) * DEG;
+        s.angle = normAngle(s.angle + turn);
+        // velocity: "keep" (drift on as before), "rotate" (turn the velocity with
+        // the ship, so a 180 flip reverses course) or "stop".
+        if (ab.velocity === 'stop') { s.vx = 0; s.vy = 0; }
+        else if (ab.velocity === 'rotate') {
+          const c = Math.cos(turn), sn = Math.sin(turn);
+          [s.vx, s.vy] = [s.vx * c - s.vy * sn, s.vx * sn + s.vy * c];
+        }
         this.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
         break;
+      }
       case 'teleport':
         s.spool = { ab, t: ab.spoolTime ?? 0 };
         this.emit({ type: 'spool', id: s.id, x: s.x, y: s.y, time: ab.spoolTime ?? 0, color: ab.color });
