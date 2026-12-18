@@ -155,7 +155,7 @@ Everything about one ability type is in `src/abilities/<type>.ts`: its config sh
 defaults, a description of each field (the type checker insists every field has one)
 and how the stat card words it. The reference is generated from those files
 (`mise run docs`; a test fails while it is out of date). The simulation in
-`src/sim.ts` carries the abilities out, and `want()` in `src/ai.ts` decides when the
+`useAbility()` in `src/sim/abilities.ts` carries them out, and `want()` in `src/ai.ts` decides when the
 computer pilot uses them.
 
 ### The roster
@@ -309,7 +309,7 @@ page into a video (needs Playwright and ffmpeg).
 
 | File | Role |
 |---|---|
-| `src/sim.ts` | Simulation: physics, gravity, abilities, collisions. No DOM, runs in Node |
+| `src/sim.ts`, `src/sim/` | Simulation, no DOM, runs in Node. `sim.ts` is the World (state, gravity, the order of a step); `src/sim/` holds what happens in a step, one file per topic: `ships`, `abilities`, `projectiles`, `beams`, `drones`, `fields`, `damage`, `collisions` |
 | `src/theme.ts` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts` + `src/hulls2.ts`, `src/hulls3.ts`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects), procedural ship meshes (more hulls in `hulls2.ts` and `hulls3.ts`), asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |

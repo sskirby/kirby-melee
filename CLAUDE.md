@@ -27,7 +27,10 @@ a field there when you add one to `config/`), except abilities: each ability typ
 shape, defaults, field descriptions and stat-card wording live together in
 `src/abilities/<type>.ts` (every field needs a description; run `mise run docs`
 after changing one, and describe new ship fields in `src/ship-fields.ts`); the simulation's ships, shots,
-drones and events are in `src/entities.ts`. In tests, `ability(cfg, slot,
+drones and events are in `src/entities.ts`. The `World` class (`src/sim.ts`)
+holds the state and the order of a step; what happens in a step is in
+`src/sim/<topic>.ts` as plain functions taking the world first
+(`updateProjectile(world, p)`), so add simulation code to the file for its topic. In tests, `ability(cfg, slot,
 type)` from `test/helpers.ts` gets an ability as its exact type.
 
 ## Tests

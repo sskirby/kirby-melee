@@ -1,7 +1,7 @@
 // What every ability type module (src/abilities/<type>.ts) provides, so that all
 // there is to know about one ability type lives in one file: its config shape,
 // its defaults, what each field does, and how the ship's stat card words it.
-// The simulation (src/sim.ts) still carries out what the abilities do.
+// The simulation carries out what they do (useAbility in src/sim/abilities.ts).
 
 import type { AbilityBase, StatusConfig } from '../types.ts';
 
