@@ -89,6 +89,8 @@ export interface BeamAbility extends AbilityBase {
   status?: StatusConfig;
   chain?: { jumps: number; range: number };
   autoAim?: boolean;
+  /** How the beam is drawn (src/fx/beams.ts LOOKS, e.g. 'phaser', 'lightning', 'tendril'); 'laser' if unset. */
+  look?: string;
 }
 
 export interface ChannelAbility extends AbilityBase {
@@ -100,6 +102,8 @@ export interface ChannelAbility extends AbilityBase {
   damagePerSecond: number;
   width: number;
   trail?: { duration: number; damage: number; spacing: number };
+  /** How the held beam is drawn (src/fx/beams.ts HELD_LOOKS: 'tractor', 'web' or 'projector'). */
+  look?: string;
 }
 
 export interface ShieldAbility extends AbilityBase { type: 'shield'; duration: number }

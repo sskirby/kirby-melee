@@ -31,7 +31,8 @@
     "range": 300,
     "damage": 2,
     "width": 3.4,
-    "duration": 0.12
+    "duration": 0.12,
+    "look": "pulsar"
   },
   "secondary": {
     "name": "Holo-field",

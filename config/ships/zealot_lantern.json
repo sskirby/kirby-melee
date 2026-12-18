@@ -51,7 +51,8 @@
     "range": 420,
     "pullForce": 0,
     "damagePerSecond": 5,
-    "width": 6
+    "width": 6,
+    "look": "projector"
   },
   "ai": {
     "preferredRange": 450

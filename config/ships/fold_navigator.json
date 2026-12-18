@@ -32,7 +32,8 @@
     "damage": 2,
     "width": 3.4,
     "duration": 0.12,
-    "pierces": true
+    "pierces": true,
+    "look": "laser"
   },
   "secondary": {
     "name": "Fold Space",

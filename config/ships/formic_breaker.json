@@ -35,7 +35,8 @@
     "status": {
       "kind": "freeze",
       "duration": 1.5
-    }
+    },
+    "look": "frost"
   },
   "secondary": {
     "name": "Molecular Disruptor",

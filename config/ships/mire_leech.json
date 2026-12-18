@@ -32,7 +32,8 @@
     "damage": 2,
     "width": 3.4,
     "duration": 0.12,
-    "crewStolen": 1
+    "crewStolen": 1,
+    "look": "tendril"
   },
   "secondary": {
     "name": "Spore Mine",

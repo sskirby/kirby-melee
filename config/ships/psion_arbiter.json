@@ -35,7 +35,8 @@
     "chain": {
       "jumps": 3,
       "range": 220
-    }
+    },
+    "look": "lightning"
   },
   "secondary": {
     "name": "Psionic Storm",

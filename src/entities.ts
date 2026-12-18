@@ -225,7 +225,7 @@ export type SimEvent =
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
-  | { type: 'beam'; x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean }
+  | { type: 'beam'; x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
   | { type: 'decloak' | 'tether' | 'snap' | 'deflect' | 'ram'; id: number; x: number; y: number }
   | { type: 'hit'; id: number; x: number; y: number; amount: number }
   | { type: 'bump'; x: number; y: number; speed: number; rocks?: boolean }
