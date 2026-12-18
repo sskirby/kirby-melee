@@ -15,7 +15,7 @@
 import { saveWorld, loadWorld, hashWorld } from './netstate.js';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const BITS = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 

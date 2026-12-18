@@ -10,6 +10,8 @@ import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.js';
 import { drawTeam, teamScore, TeamMatch } from './teams.js';
 
 const $ = (sel) => document.querySelector(sel);
+/** The duel picker's "Random" choice: a different ship is drawn at the start of every fight. */
+const RANDOM_SHIP = 'random';
 
 let PLAYER_COLORS = ['#4fd1ff', '#ff7a59'];
 
@@ -106,18 +108,25 @@ class Game {
           <ol class="team-list"></ol>
         </div>`;
       const list = col.querySelector('.ships');
+      const choose = (id) => {
+        if (this.online && i !== this.online.me) return; // the other player picks their own ship
+        pick.ship = id;
+        if (this.online) { pick.ready = false; this.sendPick(); }
+        this.refreshMenu();
+      };
+      const rnd = document.createElement('li');
+      rnd.dataset.id = RANDOM_SHIP;
+      rnd.className = 'ship-card random';
+      rnd.innerHTML = randomCardHtml();
+      rnd.addEventListener('click', () => choose(RANDOM_SHIP));
+      list.appendChild(rnd);
       for (const s of ships) {
         const li = document.createElement('li');
         li.dataset.id = s.id;
         li.dataset.tipShip = s.id;
         li.className = 'ship-card';
         li.innerHTML = shipCardHtml(s);
-        li.addEventListener('click', () => {
-          if (this.online && i !== this.online.me) return; // the other player picks their own ship
-          pick.ship = s.id;
-          if (this.online) { pick.ready = false; this.sendPick(); }
-          this.refreshMenu();
-        });
+        li.addEventListener('click', () => choose(s.id));
         list.appendChild(li);
       }
       col.querySelectorAll('.toggle button').forEach((b) => b.addEventListener('click', () => { pick.human = b.dataset.human === '1'; this.refreshMenu(); }));
@@ -236,8 +245,8 @@ class Game {
       const k = controls.players[i];
       if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
       else {
-        const idx = ships.findIndex((s) => s.id === pick.ship);
-        const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
+        const ids = this.duelChoices(), idx = ids.indexOf(pick.ship);
+        const move = (d) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
         if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
         if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
       }
@@ -280,6 +289,16 @@ class Game {
 
   shipById(id) { return this.config.ships.find((s) => s.id === id); }
 
+  /** The duel picker's choices, top to bottom: Random, then every ship. */
+  duelChoices() { return [RANDOM_SHIP, ...this.config.ships.map((s) => s.id)]; }
+
+  /** A duel pick as a real ship id: Random draws a ship anew each time it is asked. */
+  resolveShip(id) {
+    if (id !== RANDOM_SHIP) return id;
+    const ships = this.config.ships;
+    return ships[Math.floor(Math.random() * ships.length)].id;
+  }
+
   newWorld(shipCfgs, humans, seed, start = {}) {
     this.renderer.reset();
     this.world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy });
@@ -316,7 +335,7 @@ class Game {
       return;
     }
     this.teamMatch = null;
-    this.newWorld(this.picks.map((p) => this.shipById(p.ship)), this.picks.map((p) => p.human), seed);
+    this.newWorld(this.picks.map((p) => this.shipById(this.resolveShip(p.ship))), this.picks.map((p) => p.human), seed);
     this.beginPlaying();
   }
 
@@ -712,7 +731,7 @@ class Game {
       case 'pong': o.rtt = performance.now() - msg.ts; break;
       case 'pick': {
         const pick = this.picks[them];
-        if (this.shipById(msg.ship)) pick.ship = msg.ship;
+        if (msg.ship === RANDOM_SHIP || this.shipById(msg.ship)) pick.ship = msg.ship;
         if (Number.isFinite(msg.budget)) pick.budget = msg.budget;
         if (Array.isArray(msg.team) && msg.team.length && msg.team.every((id) => this.shipById(id))) pick.team = msg.team;
         pick.ready = !!msg.ready;
@@ -741,8 +760,8 @@ class Game {
     for (const k of controls.players) {
       if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
       else {
-        const idx = ships.findIndex((s) => s.id === pick.ship);
-        const move = (d) => { pick.ship = ships[(idx + d + ships.length) % ships.length].id; pick.ready = false; changed = true; };
+        const ids = this.duelChoices(), idx = ids.indexOf(pick.ship);
+        const move = (d) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
         if (this.keys.consume(k.thrust) || this.keys.consume(k.left)) move(-1);
         if ((k.down && this.keys.consume(k.down)) || this.keys.consume(k.right)) move(1);
       }
@@ -775,7 +794,7 @@ class Game {
       type: 'start',
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
       mode: this.mode,
-      ships: this.picks.map((p) => p.ship),
+      ships: this.picks.map((p) => this.resolveShip(p.ship)), // the host draws Random picks for both
       teams: this.mode === 'team' ? this.picks.map((p) => p.team) : null,
       delayTicks: Math.round(this.config.net.inputDelayMs / 1000 / this.config.game.physics.timestep),
     };
@@ -785,7 +804,7 @@ class Game {
 
   beginOnlineMatch({ seed, mode, ships, teams, delayTicks }) {
     const o = this.online;
-    ships.forEach((id, i) => { this.picks[i].ship = id; this.picks[i].human = true; });
+    ships.forEach((id, i) => { if (this.picks[i].ship !== RANDOM_SHIP) this.picks[i].ship = id; this.picks[i].human = true; });
     for (const p of this.picks) p.ready = false;
     o.start = { seed, delayTicks };
     this.mode = mode === 'team' && teams ? 'team' : 'duel';
@@ -945,6 +964,14 @@ function shipCardHtml(s) {
     <div class="row"><span class="name">${esc(s.name)}${s.role ? ` <span class="role">${esc(s.role)}</span>` : ''}</span><span class="score" title="Balance score">${s.score}</span></div>
     <div class="stats">Crew ${s.crew} &middot; Energy ${s.energy.max} (+${s.energy.regenPerSecond}/s) &middot; Turn ${s.turnRate}&deg;/s &middot; Thrust ${s.thrust}</div>
     <div class="abilities">${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div>`;
+}
+
+/** The duel picker's Random card, shaped like a ship card. */
+function randomCardHtml() {
+  return `
+    <div class="row"><span class="name">Random <span class="role">surprise me</span></span><span class="score" title="Balance score">?</span></div>
+    <div class="stats">A different ship is drawn for every fight, rematches too</div>
+    <div class="abilities">? &middot; ?</div>`;
 }
 
 /** The full stat sheet of a ship, for the team-battle hover card. */
