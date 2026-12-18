@@ -1,21 +1,20 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
 import { loadConfig, browserReadJson } from './config.ts';
-import { TweakStore, tweakedReadJson, checkTweakFiles } from './tweaks.ts';
-import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
+import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
 import { AIPilot } from './ai.ts';
 import { Renderer } from './render.ts';
 import { Keyboard } from './input.ts';
 import { Sound } from './audio.ts';
-import { NetLink, Lockstep, PROTOCOL_VERSION, hashText } from './net.ts';
-import { drawTeam, TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
+import { OnlineLobby, OnlineSession } from './online.ts';
+import { drawTeam, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
+import type { NetLink } from './net.ts';
 import type { DuelResult } from './teams.ts';
-import type { NetMessage } from './net.ts';
-import type { Color, Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { Color, Config, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /** The one element matching `sel`; the page always has it (index.html). */
 function $<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -37,28 +36,6 @@ export interface PlayerPick {
   team: string[];
   ready?: boolean;
 }
-
-/** The host / join dialog. */
-export interface OnlineUi { code: string | null; link: string; joinCode: string; status: string; error: boolean }
-
-/** A live connection to the other browser. */
-export interface Online {
-  link: NetLink;
-  me: number;              // 0 = host (left column), 1 = guest
-  code: string;
-  lock: Lockstep | null;   // the running match, if any
-  rtt: number | null;
-  heard: number;           // performance.now() of the last message
-  stalled: number;         // seconds spent waiting on the other side mid-match
-  configHash: string;
-  hostTweaks?: number;
-  start?: { seed: number; delayTicks: number };
-  next?: { me: boolean; them: boolean } | null;
-  duelSent?: boolean;
-}
-
-/** What the host sends to start a match (checked by the guest in checkStart). */
-interface StartInfo { seed: number; mode: Mode; ships: string[]; teams: string[][] | null; delayTicks: number }
 
 /** Saved config tweaks in use this visit. */
 export interface TweakInfo { files?: TweakFiles; tweaked?: number; tweaksOff?: boolean; saved?: number }
@@ -93,7 +70,7 @@ async function boot() {
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   // A shared link (?join=CODE) drops straight into that online game.
   const join = new URLSearchParams(location.search).get('join');
-  if (join) game.openOnline(join);
+  if (join) game.lobby.open(join);
 }
 
 /** Resolves once the browser has painted what's on the page now. */
@@ -131,9 +108,10 @@ export class Game {
   teamMatch: TeamMatch | null;
   teamSeed?: number;
   overlay: Overlay;
-  onlineUi: OnlineUi;
-  online: Online | null = null;
-  pendingLink: NetLink | null = null;
+  /** The host / join dialog. */
+  lobby: OnlineLobby;
+  /** The connection to the other browser, while playing online. */
+  online: OnlineSession | null = null;
   /** The highlighted pause-menu button: 0 Resume, 1 Quit to menu (or Leave online game). */
   pauseChoice = 0;
   ui: Ui;
@@ -143,7 +121,6 @@ export class Game {
   rendering = true;
   betweenTimer = 0;
   live?: string;
-  pingTimer?: ReturnType<typeof setInterval>;
   toastText: string | null = null;
   toastTimer?: ReturnType<typeof setTimeout>;
 
@@ -169,7 +146,7 @@ export class Game {
     this.teamMatch = null;
     for (const p of this.picks) this.rollTeam(p);
     this.overlay = 'menu'; // which overlay is up
-    this.onlineUi = { code: null, link: '', joinCode: '', status: '', error: false }; // the host / join dialog
+    this.lobby = new OnlineLobby(this);
     this.ui = mountUi($('#ui'), this);
     this.setupEditor();
     this.sound.onChange = () => this.render();
@@ -187,14 +164,12 @@ export class Game {
 
   // ---------------------------------------------------------------- menu
 
-  // ---------------------------------------------------------------- team setup
-
   setMode(mode: unknown, { fromNet = false } = {}): void {
     if (mode !== 'duel' && mode !== 'team') return;
     if (mode !== this.mode) {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
-      if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.sendPick(); }
+      if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
     }
     this.render();
   }
@@ -205,7 +180,7 @@ export class Game {
   choose(i: number, id: string): void {
     if (this.online && i !== this.online.me) return; // the other player picks their own ship
     this.picks[i].ship = id;
-    if (this.online) { this.picks[i].ready = false; this.sendPick(); }
+    if (this.online) { this.picks[i].ready = false; this.online.sendPick(); }
     this.render();
   }
 
@@ -242,7 +217,7 @@ export class Game {
   /** A player changed their pick in the menu: they are no longer ready, and the other side hears about it online. */
   pickChanged(pick: PlayerPick): void {
     pick.ready = false;
-    if (this.online) this.sendPick();
+    this.online?.sendPick();
     this.render();
   }
 
@@ -252,7 +227,7 @@ export class Game {
     let changed = false;
     this.picks.forEach((pick, i) => {
       // Online, this browser drives only its own column, with either set of keys.
-      if (this.online) { if (i === this.online.me) changed = this.onlineMenuKeys(pick) || changed; return; }
+      if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick) || changed; return; }
       const k = controls.players[i];
       if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
       else {
@@ -265,7 +240,7 @@ export class Game {
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
     });
     if (changed) this.render();
-    if (this.online) { if (changed) this.sendPick(); return; }
+    if (this.online) { if (changed) this.online.sendPick(); return; }
     // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
     const humans = this.picks.filter((p) => p.human);
     if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
@@ -284,7 +259,7 @@ export class Game {
   showMenu() {
     this.teamMatch = null;
     for (const p of this.picks) p.ready = false;
-    if (this.online) { this.online.lock = null; this.sendPick(); }
+    if (this.online) { this.online.lock = null; this.online.sendPick(); }
     this.setOverlay('menu');
     this.startDemo();
   }
@@ -373,7 +348,7 @@ export class Game {
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
   startMatch({ ships, teams, humans, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; seed?: number } = {}): void {
     // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
-    if (this.online && !ships && !teams) { this.setOnlineReady(); return; }
+    if (this.online && !ships && !teams) { this.online.setReady(); return; }
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
     for (const p of this.picks) p.ready = false;
@@ -419,7 +394,7 @@ export class Game {
   /** Enter / Next battle, or the intermission running out. */
   nextDuelPressed() {
     if (this.state !== 'between') return;
-    if (this.online) { this.sendNextReady(); return; }
+    if (this.online) { this.online.sendNextReady(); return; }
     this.startDuel();
   }
 
@@ -538,7 +513,7 @@ export class Game {
     const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between';
     const lock = this.online?.lock;
     if (lock && this.state === 'playing') {
-      this.stepOnline(lock, dt);
+      this.online!.step(lock, dt);
     } else if (running && this.world) {
       this.acc += dt;
       let steps = 0;
@@ -573,360 +548,21 @@ export class Game {
     return !!this.online && this.state === 'playing' && this.online.stalled > this.config.net.waitingNoticeSeconds;
   }
 
-  // ---------------------------------------------------------------- online
+  // ---------------------------------------------------------------- online (see online.ts)
 
-  /** Show the host / join dialog (optionally joining a code straight away). */
-  openOnline(code?: string): void {
-    this.leaveOnline({ quiet: true });
-    this.onlineUi = { code: null, link: '', joinCode: code ?? '', status: '', error: false };
-    this.setOverlay('online');
-    if (code) this.joinOnline(code);
-  }
-
-  setJoinCode(code: string): void {
-    this.onlineUi.joinCode = code;
-    this.render();
-  }
-
-  netStatus(text: string, isError = false): void {
-    Object.assign(this.onlineUi, { status: text, error: isError });
-    this.render();
-  }
-
-  async hostOnline() {
-    const link = this.newLink();
-    this.netStatus('Contacting the matchmaking server...');
-    try {
-      const code = await link.host(() => this.onlineConnected(link, 0, code));
-      if (this.pendingLink !== link) return;
-      const url = new URL(location.href);
-      url.search = `?join=${code}`;
-      url.hash = '';
-      Object.assign(this.onlineUi, { code, link: url.href });
-      this.netStatus('Waiting for your opponent to join...');
-    } catch (err) {
-      this.linkFailed(link, err);
-    }
-  }
-
-  async joinOnline(raw: string): Promise<void> {
-    const link = this.newLink();
-    this.netStatus('Connecting...');
-    try {
-      const code = await link.join(raw);
-      if (this.pendingLink !== link) return;
-      this.onlineConnected(link, 1, code);
-    } catch (err) {
-      this.linkFailed(link, err);
-    }
-  }
-
-  newLink() {
-    this.pendingLink?.close();
-    const link = new NetLink(this.config.net);
-    this.pendingLink = link;
-    return link;
-  }
-
-  linkFailed(link: NetLink, err: unknown): void {
-    if (this.pendingLink !== link) return;
-    console.error(err);
-    link.close();
-    this.pendingLink = null;
-    const e = err as { type?: string; message?: string } | null;
-    const msg = e?.type === 'browser-incompatible' ? 'This browser cannot do peer-to-peer connections.'
-      : /Failed to fetch|import/i.test(String(e?.message)) ? 'Could not load the online play library. Are you online?'
-        : String(e?.message ?? err);
-    this.netStatus(msg, true);
-  }
-
-  /** Both browsers are connected: say hello, then go to the shared ship picker. */
-  onlineConnected(link: NetLink, me: number, code: string): void {
-    this.pendingLink = null;
-    const { game, ships, teams } = this.config;
-    const online: Online = { link, me, code, lock: null, rtt: null, heard: performance.now(), stalled: 0, configHash: hashText(JSON.stringify({ game, ships, teams })) };
-    this.online = online;
-    link.onMessage = (msg) => this.onNetMessage(msg);
-    link.onClose = () => this.leaveOnline({ reason: 'Your opponent left the game.' });
-    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: online.configHash });
-    // Host is always player 1 (left column), the guest player 2.
-    this.picks.forEach((p) => { p.human = true; p.ready = false; });
-    // Both sides start in the host's mode.
-    if (me === 0) link.send({ type: 'mode', mode: this.mode });
-    this.pingTimer = setInterval(() => {
-      if (!this.online) return;
-      link.send({ type: 'ping', ts: performance.now() });
-      if (performance.now() - this.online.heard > Math.max(5000, this.config.net.connectTimeoutSeconds * 500)) {
-        this.leaveOnline({ reason: 'Lost the connection to your opponent.' });
-      }
-    }, this.config.net.pingSeconds * 1000);
+  /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. */
+  connectOnline(link: NetLink, me: number, code: string): void {
+    this.online = new OnlineSession(this, link, me, code);
+    this.online.begin();
     this.showMenu();
-  }
-
-  onNetMessage(msg: NetMessage): void {
-    const o = this.online;
-    if (!o || !msg || typeof msg !== 'object') return;
-    o.heard = performance.now();
-    if (o.lock?.receive(msg)) return;
-    const them = 1 - o.me;
-    switch (msg.type) {
-      case 'hello':
-        if (msg.v === PROTOCOL_VERSION && msg.config !== o.configHash) {
-          // Different config: the host sends its tweaks and the guest plays with them for this session.
-          if (o.me === 0) o.link.send({ type: 'tweaks', files: this.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: o.configHash });
-          break;
-        }
-        if (msg.v !== PROTOCOL_VERSION) {
-          this.leaveOnline({ reason: 'You and your opponent are running different versions of the game. Both reload the page and try again.' });
-        }
-        break;
-      case 'tweaks': if (o.me === 1) this.useHostTweaks(msg); break;
-      case 'ping': o.link.send({ type: 'pong', ts: msg.ts }); break;
-      case 'pong': o.rtt = performance.now() - msg.ts; break;
-      case 'pick': {
-        const pick = this.picks[them];
-        const t = this.config.teams;
-        const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || this.shipById(msg.ship)) ? msg.ship : pick.ship;
-        const budget = Number.isFinite(msg.budget) ? Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget))) : pick.budget;
-        const sent = checkTeam(msg.team, (id) => !!this.shipById(id));
-        // A team worth more than its budget (or breaking the repeat rules) can only come from a
-        // modified game: keep the last team shown and don't let them be ready.
-        const fits = !!sent && teamFits(sent, budget, this.config.ships, t);
-        const team = fits ? sent : pick.team;
-        // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
-        const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
-        Object.assign(pick, { ship, budget, team, ready: !!msg.ready && (fits || this.mode !== 'team') });
-        const mine = this.picks[o.me];
-        if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
-        this.render();
-        this.maybeStartOnline();
-        break;
-      }
-      case 'start': {
-        const start = o.me === 1 && this.checkStart(msg);
-        if (start) this.beginOnlineMatch(start);
-        break;
-      }
-      case 'mode': if (this.state === 'menu' || this.state === 'over') this.setMode(msg.mode, { fromNet: true }); break;
-      // Team battles: the host's word on how each duel ended, so both screens agree.
-      case 'duel': {
-        if (o.me !== 1 || !this.teamMatch || msg.k !== this.teamMatch.duels.length) break;
-        if (!this.world) break;
-        const limits = this.world.ships.map((s) => ({ crewMax: s.crewMax, energyMax: s.cfg.energy.max }));
-        const result = checkDuelResult(msg, limits);
-        if (result) this.onlineDuelOver(result);
-        break;
-      }
-      case 'next':
-        o.next = { me: o.next?.me ?? false, them: true };
-        this.render();
-        this.maybeNextOnlineDuel();
-        break;
-      case 'bye': this.leaveOnline({ reason: 'Your opponent left the game.' }); break;
-      default: break;
-    }
-  }
-
-  /** Guest: load the game with the host's tweaks (on top of this site's files) and play with that. */
-  async useHostTweaks({ files, configVersion, config }: NetMessage): Promise<void> {
-    const o = this.online;
-    let loaded: Config | undefined;
-    try {
-      // Treat the host's tweaks like an imported file: checked shape, then loaded through the
-      // same type checks as any config (loadConfig). They are only kept in memory, never saved.
-      checkTweakFiles(files);
-      if (configVersion !== undefined && !Number.isInteger(configVersion)) throw new Error('bad configVersion');
-      // A host on an older build may send tweaks in an older format: update them the same way saved ones are.
-      const m = migrateTweaks(files, configVersion ?? 1);
-      if (m.newer) throw new Error('tweaks from a newer build');
-      files = m.files;
-      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
-    } catch (err) {
-      console.error(err);
-    }
-    if (this.online !== o) return; // left while loading
-    const hash = loaded ? hashText(JSON.stringify({ game: loaded.game, ships: loaded.ships, teams: loaded.teams })) : '';
-    if (!loaded || hash !== config) {
-      this.leaveOnline({ reason: !loaded ? 'Your opponent\'s config tweaks could not be used, so you left their game.' : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
-      return;
-    }
-    this.useGameConfig(loaded);
-    o!.configHash = hash;
-    o!.hostTweaks = Object.keys(files).length;
-    this.showMenu();
-  }
-
-  onlineMenuKeys(pick: PlayerPick): boolean {
-    const { controls } = this.config;
-    let changed = false;
-    for (const k of controls.players) {
-      if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
-      else {
-        const ids = this.duelChoices(), idx = ids.indexOf(pick.ship);
-        const move = (d: number) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
-        if (this.keys.consumeRepeating(k.thrust) || this.keys.consumeRepeating(k.left)) move(-1);
-        if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
-      }
-      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
-      this.keys.consume(k.secondary); // no human/computer switch online
-    }
-    return changed;
-  }
-
-  sendPick() {
-    if (!this.online) return;
-    const p = this.picks[this.online.me];
-    this.online.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team });
-  }
-
-  setOnlineReady(): void {
-    if (!this.online) return;
-    const p = this.picks[this.online.me];
-    p.ready = true;
-    this.sendPick();
-    this.render();
-    this.maybeStartOnline();
-  }
-
-  /** Host: once both players are ready, pick a seed and start the same match on both screens. */
-  maybeStartOnline() {
-    const o = this.online;
-    if (!o || o.me !== 0 || !this.picks.every((p) => p.ready)) return;
-    // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
-    if (this.mode === 'team' && !this.picks.every((p) => p.team && teamFits(p.team, p.budget, this.config.ships, this.config.teams))) return;
-    const start: StartInfo & { type: 'start' } = {
-      type: 'start',
-      seed: crypto.getRandomValues(new Uint32Array(1))[0],
-      mode: this.mode,
-      ships: this.picks.map((p) => this.resolveShip(p.ship)), // the host draws Random picks for both
-      teams: this.mode === 'team' ? this.picks.map((p) => p.team) : null,
-      delayTicks: Math.round(this.config.net.inputDelayMs / 1000 / this.config.game.physics.timestep),
-    };
-    o.link.send(start);
-    this.beginOnlineMatch(start);
-  }
-
-  /** Guest: the host's start message, checked; null to ignore it. */
-  checkStart(msg: NetMessage): StartInfo | null {
-    const isShip = (id: string) => !!this.shipById(id);
-    const ships = checkTeam(msg.ships, isShip, 2);
-    if (!ships || ships.length !== 2) return null;
-    if (!Number.isInteger(msg.seed) || msg.seed < 0 || msg.seed > 0xffffffff) return null;
-    if (!Number.isInteger(msg.delayTicks) || msg.delayTicks < 1 || msg.delayTicks > 600) return null;
-    let teams: string[][] | null = null;
-    if (msg.mode === 'team') {
-      if (!Array.isArray(msg.teams) || msg.teams.length !== 2) return null;
-      teams = msg.teams.map((t: unknown) => checkTeam(t, isShip)).filter((t: string[] | null): t is string[] => !!t);
-      if (teams.length !== 2) return null;
-    }
-    return { seed: msg.seed, mode: teams ? 'team' : 'duel', ships, teams, delayTicks: msg.delayTicks };
-  }
-
-  beginOnlineMatch({ seed, mode, ships, teams, delayTicks }: StartInfo): void {
-    const o = this.online!;
-    ships.forEach((id, i) => { if (this.picks[i].ship !== RANDOM_SHIP) this.picks[i].ship = id; this.picks[i].human = true; });
-    for (const p of this.picks) p.ready = false;
-    o.start = { seed, delayTicks };
-    this.mode = mode === 'team' && teams ? 'team' : 'duel';
-    if (this.mode === 'team' && teams) {
-      teams.forEach((t, i) => { this.picks[i].team = t.slice(); });
-      this.teamMatch = new TeamMatch(teams, this.config.teams);
-      this.beginOnlineDuel();
-      return;
-    }
-    this.teamMatch = null;
-    this.newWorld(ships.map((id) => this.ship(id)), [true, true], seed);
-    this.beginLockstep();
-  }
-
-  /** Team battle online: the next duel, from the shared seed, on both screens. */
-  beginOnlineDuel() {
-    const o = this.online!, tm = this.teamMatch!;
-    const { ids, crew, energy } = tm.nextDuel();
-    o.next = null;
-    o.duelSent = false;
-    this.newWorld(ids.map((id) => this.ship(id)), [true, true], (o.start!.seed + tm.duels.length * 7919) >>> 0, { crew, energy });
-    this.beginLockstep();
-  }
-
-  beginLockstep(): void {
-    const o = this.online!, world = this.world!;
-    const delayTicks = o.start!.delayTicks;
-    o.lock = new Lockstep({
-      world,
-      me: o.me,
-      delayTicks,
-      hashEvery: Math.round(this.config.net.hashCheckSeconds / world.dt),
-      send: (m) => o.link.send(m),
-    });
-    o.lock.onPause = () => { this.pauseChoice = 0; this.sound.reset(); this.render(); };
-    o.stalled = 0;
-    this.state = 'playing';
-    this.setOverlay(null);
-    this.keys.clearPressed();
-  }
-
-  /** Online: either set of keys flies your ship. */
-  localInput(): Input {
-    const a = this.keys.player(0), b = this.keys.player(1);
-    return { thrust: a.thrust || b.thrust, left: a.left || b.left, right: a.right || b.right, primary: a.primary || b.primary, secondary: a.secondary || b.secondary };
-  }
-
-  stepOnline(lock: Lockstep, dt: number): void {
-    const online = this.online!, world = this.world!;
-    // Don't bank more than a quarter second while waiting, or we'd fast-forward in a burst.
-    this.acc = Math.min(this.acc + dt, 0.25);
-    let steps = 0, waiting = false;
-    while (this.acc >= world.dt && steps < 30) {
-      if (!lock.advance(this.localInput())) { waiting = true; break; }
-      this.acc -= world.dt;
-      steps++;
-    }
-    lock.flush();
-    online.stalled = waiting && !steps ? online.stalled + dt : 0;
-    if (!world.over) return;
-    if (!this.teamMatch) { this.showResult(); return; }
-    // Team battle: the host says how the duel ended (the guest's world could be a hair off).
-    if (online.me === 0 && !online.duelSent) {
-      online.duelSent = true;
-      const r = TeamMatch.resultOf(world);
-      online.link.send({ type: 'duel', k: this.teamMatch.duels.length, crew: r.crew, energy: r.energy });
-      this.onlineDuelOver(r);
-    }
-  }
-
-  onlineDuelOver({ crew, energy }: DuelResult): void {
-    if (this.online) this.online.lock = null; // this duel's lockstep is done; ships drift until the next one
-    this.endDuel({ crew, energy });
-  }
-
-  /** Online between duels: say we're ready; the next duel starts once both are. */
-  sendNextReady(): void {
-    const o = this.online;
-    if (!o || !this.teamMatch || o.next?.me) return;
-    o.next = { me: true, them: o.next?.them ?? false };
-    o.link.send({ type: 'next', k: this.teamMatch.duels.length });
-    this.render();
-    this.maybeNextOnlineDuel();
-  }
-
-  maybeNextOnlineDuel() {
-    const o = this.online;
-    if (this.state !== 'between' || !o?.next?.me || !o.next.them) return;
-    this.beginOnlineDuel();
   }
 
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. */
   leaveOnline({ reason, quiet }: { reason?: string; quiet?: boolean } = {}): void {
-    this.pendingLink?.close();
-    this.pendingLink = null;
-    clearInterval(this.pingTimer);
+    this.lobby.cancel();
     const o = this.online;
     this.online = null;
-    if (o) {
-      o.link.send({ type: 'bye' });
-      setTimeout(() => o.link.close(), 200);
-    }
+    o?.close();
     // A guest who played with the host's config goes back to their own.
     if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
     if (quiet) { this.render(); return; }
