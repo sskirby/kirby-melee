@@ -30,6 +30,7 @@
     "pulse": "pulse",
     "spool": "spool",
     "heal": "heal",
+    "dock": "heal",
     "hit": "hit",
     "deflect": "deflect",
     "impact": "impact",

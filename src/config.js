@@ -37,7 +37,7 @@ const ABILITY_DEFAULTS = {
   // Jump back to where the ship was `seconds` ago (place, speed, heading).
   rewind: { energyCost: 10, cooldown: 0, seconds: 3, invulnerableTime: 0, color: '#ffffff' },
   // Launch drones: "fighter" circles and shoots, "leech" latches on and drains energy, "swarmer" rams and bursts for `damage`.
-  summon: { energyCost: 10, cooldown: 0, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, color: '#ffd27a' },
+  summon: { energyCost: 10, cooldown: 0, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, crewFromShip: false, color: '#ffd27a' },
   // Temporary modifiers: thrustMultiplier, maxSpeedMultiplier, zeroVelocity, ignoreGravity,
   // ramDamage (next hard collision with a ship deals this, the rammer takes none, buff ends),
   // evadeChance (each enemy shot or beam hit has this chance to pass through harmlessly).

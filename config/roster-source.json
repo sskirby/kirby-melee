@@ -33,7 +33,7 @@
       "name": "Bastion Carrier",
       "inspiredBy": "Battlestar Galactica (battlestar)",
       "role": "Carrier / area denial",
-      "score": 28,
+      "score": 25,
       "description": "Big, slow and surrounded by flak; its fighters do the chasing.",
       "crew": 36,
       "crewMax": 36,
@@ -46,7 +46,7 @@
       "radius": 55,
       "abilities": [
         {"id": "flak_screen", "name": "Flak Screen", "type": "projectile", "energyCost": 4, "damage": 1, "radius": 14, "count": 6, "spreadDeg": 360, "speed": 500, "lifetime": 0.5, "affectedByGravity": true, "destroysProjectiles": true},
-        {"id": "launch_fighters", "name": "Launch Strike Fighters", "type": "summon", "energyCost": 14, "count": 2, "droneCrew": 2, "droneDamage": 1, "droneLifetime": 15, "maxActive": 4}
+        {"id": "launch_fighters", "name": "Launch Strike Fighters", "type": "summon", "energyCost": 14, "count": 2, "droneCrew": 2, "droneDamage": 1, "droneLifetime": 15, "maxActive": 4, "crewFromShip": true}
       ]
     },
     {
