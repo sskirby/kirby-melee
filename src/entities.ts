@@ -4,7 +4,7 @@
 
 import type {
   Ability, BeamAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
-  StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input,
+  StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PulseLook,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -219,7 +219,8 @@ export type SimEvent =
   | ({ type: 'blink'; fromX: number; fromY: number } & ShipAt)
   | ({ type: 'impact'; id?: number } & At)
   | ({ type: 'subvert' | 'collapse' } & At)
-  | ({ type: 'zone' | 'well' | 'pulse'; radius: number } & At)
+  | ({ type: 'zone' | 'well'; radius: number } & At)
+  | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
   | { type: 'beam'; x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean }

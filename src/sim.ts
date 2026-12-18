@@ -1399,7 +1399,8 @@ export class World {
   }
 
   pulse(s: Ship, ab: AreaAbility): void {
-    this.emit({ type: 'pulse', x: s.x, y: s.y, radius: ab.radius, color: ab.color });
+    const look = ab.look ?? (ab.subvert ? 'glyphs' : ab.status?.kind === 'shutdown' ? 'emp' : ab.destroysEnergyProjectiles ? 'deflector' : 'plain');
+    this.emit({ type: 'pulse', x: s.x, y: s.y, radius: ab.radius, color: ab.color, look });
     const push = (e: Body, k = 1) => {
       const dx = this.dx(s, e), dy = this.dy(s, e);
       const d = Math.hypot(dx, dy);
