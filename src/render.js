@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildShipModel } from './models.js';
+import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.js';
 import { planetTextures, atmosphereMaterial, nebulaTexture, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.js';
 import { makeRng, normAngle, wrapDelta } from './util.js';
 
@@ -87,14 +88,8 @@ export class Renderer {
     this.effects = [];         // short-lived meshes (beams, flashes)
     this.geo = {
       bolt: new THREE.SphereGeometry(1, 8, 6),
-      slug: new THREE.IcosahedronGeometry(1, 1),
-      missile: new THREE.ConeGeometry(0.6, 3, 6).rotateZ(-Math.PI / 2),
       beam: new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0),
       flash: new THREE.SphereGeometry(1, 16, 10),
-      mine: new THREE.IcosahedronGeometry(1, 0),
-      shard: new THREE.OctahedronGeometry(1, 0),
-      drone: new THREE.ConeGeometry(0.8, 2.2, 3).rotateZ(-Math.PI / 2),
-      leech: new THREE.SphereGeometry(1, 8, 6),
       ring: new THREE.RingGeometry(0.92, 1, 64),
     };
     this.matCache = new Map();
@@ -446,55 +441,27 @@ export class Renderer {
     }
     if (e.kind === 'asteroid') {
       const rng = makeRng(e.id * 7919);
-      const g = new THREE.IcosahedronGeometry(1, 1);
-      const pos = g.attributes.position;
-      // Lumpy rock: push each vertex in or out, keeping shared vertices together.
-      const seen = new Map();
-      for (let i = 0; i < pos.count; i++) {
-        const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
-        if (!seen.has(key)) seen.set(key, 0.75 + rng() * 0.45);
-        const k = seen.get(key);
-        pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
-      }
-      g.computeVertexNormals();
-      const shade = 0.75 + rng() * 0.4;
-      const color = new THREE.Color(this.game.asteroids.color ?? '#888').multiplyScalar(shade);
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 1 }));
+      const color = new THREE.Color(this.game.asteroids.color ?? '#888').multiplyScalar(0.75 + rng() * 0.4);
+      const m = buildAsteroid(e.id * 7919 + 1, color, e.r);
       m.scale.setScalar(e.r);
       this.root.add(m);
       return { obj: m, baseColor: color.clone(), spin: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), spinRate: 0.3 + rng() * 1.2 };
     }
     if (e.kind === 'drone') {
-      const m = e.type === 'leech'
-        ? new THREE.Mesh(this.geo.leech, this.material(e.color, 'solid'))
-        : new THREE.Mesh(this.geo.drone, this.material(e.color, 'solid'));
-      m.scale.setScalar(e.r);
-      this.root.add(m);
-      return { obj: m };
+      const { obj, anim } = buildDrone(e.type, e.color, e.owner?.cfg?.model);
+      obj.scale.setScalar(e.r);
+      this.root.add(obj);
+      return { obj, anim };
     }
-    // Projectile
-    let m;
-    if (e.look === 'mine') {
-      m = new THREE.Mesh(this.geo.mine, this.material(e.color, 'solid'));
-      m.scale.setScalar(e.r);
-    } else if (e.look === 'shard') {
-      m = new THREE.Mesh(this.geo.shard, this.material(e.color, 'glow'));
-      m.scale.set(e.r * 2, e.r * 0.8, e.r * 0.8);
-    } else if (e.look === 'missile') {
-      m = new THREE.Group();
-      const body = new THREE.Mesh(this.geo.missile, this.material(e.color, 'solid'));
-      const tail = new THREE.Mesh(this.geo.bolt, this.material('#ffb060', 'glow'));
-      tail.position.x = -1.8;
-      tail.scale.set(1.2, 0.6, 0.6);
-      m.add(body, tail);
-      m.scale.setScalar(e.r * 0.9);
-    } else if (e.look === 'slug') {
-      m = new THREE.Mesh(this.geo.slug, this.material(e.color, 'solid'));
-      m.scale.setScalar(e.r);
-    } else {
-      m = new THREE.Mesh(this.geo.bolt, this.material(e.color, 'glow'));
-      m.scale.set(e.r * 3, e.r, e.r);
+    // Projectile: a detailed model where the look has one, else a glowing bolt.
+    const prop = buildProjectile(e.look, e.color, e.owner?.cfg?.model);
+    if (prop) {
+      prop.obj.scale.setScalar(e.r * (PROJECTILE_SCALE[e.look] ?? 1));
+      this.root.add(prop.obj);
+      return prop;
     }
+    const m = new THREE.Mesh(this.geo.bolt, this.material(e.color, 'glow'));
+    m.scale.set(e.r * 3, e.r, e.r);
     this.root.add(m);
     return { obj: m };
   }
@@ -579,6 +546,7 @@ export class Renderer {
       } else {
         rec.obj.rotation.set(0, 0, e.angle);
       }
+      if (rec.anim) animateParts(rec.anim, world.time, frameDt, e.id);
     }
     for (const [id, rec] of this.meshes) {
       if (!live.has(id)) {

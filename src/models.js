@@ -175,18 +175,21 @@ function plating() {
 }
 
 const skinTextures = {};
-/** Organic detail normal maps: `flesh` (wrinkled, pitted) and `chitin` (ridged shell). */
+/** Natural detail normal maps: `flesh` (wrinkled), `chitin` (ridged shell) and
+ *  `rock` (pitted, gritty stone). */
 function skin(kind) {
   if (skinTextures[kind]) return skinTextures[kind];
   const N = 512;
   const h = new Float32Array(N * N);
-  const a = tileNoise(kind === 'flesh' ? 21 : 33, kind === 'flesh' ? 14 : 10, 3, true);
-  const b = tileNoise(kind === 'flesh' ? 22 : 34, 32, 2);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const u = i / N, v = j / N;
-    h[j * N + i] = kind === 'flesh' ? a(u, v) * 0.6 + b(u, v) * 0.4 : Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15;
-  }
-  skinTextures[kind] = normalTexture(h, N, kind === 'flesh' ? 3 : 4);
+  const fns = {
+    flesh: () => { const a = tileNoise(21, 14, 3, true), b = tileNoise(22, 32, 2); return (u, v) => a(u, v) * 0.6 + b(u, v) * 0.4; },
+    chitin: () => { const a = tileNoise(33, 10, 3, true), b = tileNoise(34, 32, 2); return (u, v) => Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15; },
+    // Pits are the inverted ridges of one noise; grit is fine noise on top.
+    rock: () => { const a = tileNoise(45, 6, 3), p = tileNoise(46, 12, 2, true), b = tileNoise(47, 48, 2); return (u, v) => a(u, v) * 0.5 - Math.pow(Math.max(0, p(u, v)), 4) * 0.5 + b(u, v) * 0.25; },
+  };
+  const f = fns[kind]();
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = f(i / N, j / N);
+  skinTextures[kind] = normalTexture(h, N, { flesh: 3, chitin: 4, rock: 9 }[kind]);
   return skinTextures[kind];
 }
 
@@ -833,6 +836,9 @@ const builders = {
 };
 
 export const MODEL_TYPES = Object.keys(builders);
+
+/** Shared building blocks for other procedural meshes (asteroids, drones, projectiles: see props.js). */
+export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh, boxUV, makeNoise, mergeVertices };
 
 /** World units covered by one repeat of the plating texture. */
 const PLATING_TILE = 150;

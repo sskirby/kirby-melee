@@ -6,7 +6,8 @@
   <!-- Every ship model side by side, lit like the game, for working on hulls.
        Serve the repo root over HTTP and open /tools/ship-gallery.html.
        ?view=top looks straight down like the game; ?spin=0 stops the turntable;
-       ?only=dominion_wedge,iron_swarm shows just those ships, bigger. -->
+       ?only=dominion_wedge,iron_swarm shows just those ships, bigger;
+       ?props shows asteroids, drones and projectiles instead. -->
   <script type="importmap">
     {
       "imports": {
@@ -31,6 +32,7 @@
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     import { buildShipModel } from '../src/models.js';
+    import { buildAsteroid, buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.js';
 
     const params = new URLSearchParams(location.search);
     const top = params.get('view') === 'top';
@@ -38,6 +40,7 @@
     const index = await (await fetch('../config/ships/index.json')).json();
     if (params.get('only')) index.ships = params.get('only').split(',');
     const ships = await Promise.all(index.ships.map(async (id) => (await fetch(`../config/ships/${id}.json`)).json()));
+    const game = await (await fetch('../config/game.json')).json();
 
     const gl = new THREE.WebGLRenderer({ antialias: true });
     gl.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -58,21 +61,48 @@
     scene.environment = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.25;
 
-    const COLS = Math.min(4, index.ships.length), CELL = 190, SIZE = 55;
-    const rows = Math.ceil(ships.length / COLS);
-    const models = ships.map((cfg, i) => {
-      // Same size for every ship so details are comparable; true sizes are in the game.
-      const model = buildShipModel({ ...cfg, radius: SIZE });
+    // Everything to show: a name, an object at unit size and how to animate it.
+    const SIZE = 55;
+    let items;
+    if (params.has('props')) {
+      const owner = (id) => ships.find((s) => s.id === id) ?? ships[0];
+      const shot = (look, id, slot = 'primary') => {
+        const cfg = owner(id), ab = cfg[slot];
+        const p = buildProjectile(look, ab.color, cfg.model);
+        return { name: `${look} (${cfg.name})`, root: p.obj, update: (t, dt) => animateParts(p.anim, t, dt, 1) };
+      };
+      items = [
+        ...[1, 2, 3].map((i) => ({ name: `asteroid ${i}`, root: buildAsteroid(i * 7919 + 1, new THREE.Color(game.asteroids.color ?? '#888'), 30), update() {} })),
+        ...DRONE_TYPES.map((type) => {
+          const cfg = ships.find((s) => s.secondary?.drone === type) ?? ships[0];
+          const d = buildDrone(type, cfg.secondary.color, cfg.model);
+          return { name: `${type} drone (${cfg.name})`, root: d.obj, update: (t, dt) => animateParts(d.anim, t, dt, 1) };
+        }),
+        shot('slug', 'bastion_carrier'), shot('missile', 'talon_interceptor', 'secondary'), shot('crystal', 'shard_lattice'),
+        shot('mine', 'mire_leech', 'secondary'), shot('shard', 'shard_lattice'),
+      ];
+      for (const it of items) it.root.scale.setScalar(SIZE * 0.8);
+    } else {
+      items = ships.map((cfg) => {
+        // Same size for every ship so details are comparable; true sizes are in the game.
+        const model = buildShipModel({ ...cfg, radius: SIZE });
+        for (const f of model.flames) f.scale.set(1, 0.45, 1);
+        return { name: cfg.name, root: model.root, update: (t) => model.update(t) };
+      });
+    }
+
+    const COLS = Math.min(4, items.length), CELL = 190;
+    const rows = Math.ceil(items.length / COLS);
+    const models = items.map((item, i) => {
       const x = ((i % COLS) - (COLS - 1) / 2) * CELL, y = ((rows - 1) / 2 - Math.floor(i / COLS)) * CELL;
       const holder = new THREE.Group();
       holder.position.set(x, y, 0);
-      holder.add(model.root);
+      holder.add(item.root);
       scene.add(holder);
-      for (const f of model.flames) f.scale.set(1, 0.45, 1);
       const label = document.createElement('div');
-      label.textContent = cfg.name;
+      label.textContent = item.name;
       document.querySelector('#labels').appendChild(label);
-      return { model, holder, label, cfg };
+      return { item, holder, label };
     });
 
     const camera = new THREE.PerspectiveCamera(32, 1, 10, 5000);
@@ -97,9 +127,11 @@
 
     const v = new THREE.Vector3();
     function draw(t) {
+      const dt = Math.min(0.1, t - (draw.last ?? t));
+      draw.last = t;
       for (const [i, m] of models.entries()) {
-        m.model.root.rotation.z = top ? Math.PI / 2 : t * spin + i * 0.5;
-        m.model.update(t);
+        m.item.root.rotation.z = top ? Math.PI / 2 : t * spin + i * 0.5;
+        m.item.update(t, dt);
         v.set(m.holder.position.x, m.holder.position.y - CELL * 0.45, 0).project(camera);
         m.label.style.left = `${(v.x * 0.5 + 0.5) * innerWidth}px`;
         m.label.style.top = `${(-v.y * 0.5 + 0.5) * innerHeight}px`;

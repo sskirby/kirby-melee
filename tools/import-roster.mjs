@@ -48,7 +48,7 @@ function ability(a, color) {
         radius: a.radius ?? (mine ? 7 : Math.round((2 + a.damage * 0.6) * 10) / 10),
         mass: gravity ? Math.round(a.damage * 0.4 * 10) / 10 : 0,
         gravity,
-        look: mine ? 'mine' : a.homingTurnRate ? 'missile' : gravity ? 'slug' : 'bolt',
+        look: mine ? 'mine' : a.burstOnRelease ? 'crystal' : a.homingTurnRate ? 'missile' : gravity ? 'slug' : 'bolt',
       };
       if (a.count) out.count = a.count;
       if (a.spreadDeg) out.spread = a.spreadDeg;
