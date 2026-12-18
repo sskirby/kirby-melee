@@ -143,7 +143,7 @@ class Game {
       const pick = this.picks[i];
       col.querySelectorAll('.ships li').forEach((li) => li.classList.toggle('sel', li.dataset.id === pick.ship));
       col.querySelector('.budget .val').textContent = pick.budget;
-      col.querySelector('.budget .pts').textContent = `${teamScore(pick.team, (id) => this.shipById(id))} pts in ${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
+      col.querySelector('.budget .pts').innerHTML = `${teamScore(pick.team, (id) => this.shipById(id))} pts spent<br>${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
       col.querySelector('.team-list').innerHTML = pick.team.map((id) => {
         const s = this.shipById(id);
         return `<li title="${esc([s.role, s.description].filter(Boolean).join(' | '))}"><div><div class="name">${esc(s.name)}</div><div class="stats">Crew ${s.crew} &middot; ${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div></div><span class="score">${s.score}</span></li>`;
