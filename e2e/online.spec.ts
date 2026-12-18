@@ -158,8 +158,9 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   await expect(g.locator('#players .ship-card .name').filter({ hasText: XSS }).first()).toBeVisible();
 
   // HTML where the game expects a number or a color is refused outright: the guest leaves.
+  // Leaving switches the guest back to its own config before the toast shows, so allow for that.
   await g.evaluate((xss) => window.kirbyMelee.onNetMessage({ type: 'tweaks', files: { 'config/ships/talon_interceptor.json': { score: xss } }, config: 'x' }), XSS);
-  await expect(g.locator('#toast')).toHaveText(/could not be used/);
+  await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // ...and so is a file outside config/.
   await connect(host, guest).catch(() => {});
