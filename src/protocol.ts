@@ -9,7 +9,7 @@ import type { WorldState } from './netstate.ts';
 import type { TweakFiles } from './types.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 6; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause
+export const PROTOCOL_VERSION = 7; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators
 
 export type MatchMode = 'duel' | 'team';
 
@@ -22,7 +22,12 @@ export type LockstepMessage =
   /** Guest: our worlds differ, send me yours. */
   | { type: 'resync' }
   /** Host: the world at tick n, and whether the match is paused. */
-  | { type: 'snap'; n: number; s: WorldState; p: boolean };
+  | { type: 'snap'; n: number; s: WorldState; p: boolean }
+  /** Host to spectators: both players' packed inputs for ticks t, t+1..., as pairs [p1, p2, p1, p2...]. */
+  | { type: 'feed'; t: number; b: number[] };
+
+/** One player's choice in the picker, as the host shows it to spectators. */
+export interface PickView { ship: string; ready: boolean; budget: number; team: string[] }
 
 /** The session around matches (online.ts). */
 export type SessionMessage =
@@ -35,7 +40,7 @@ export type SessionMessage =
   /** A player's choice in the picker. */
   | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[] }
   /** Host: both are ready, start this match. */
-  | { type: 'start'; seed: number; mode: MatchMode; ships: string[]; teams: string[][] | null; delayTicks: number }
+  | ({ type: 'start' } & StartInfo)
   /** Host: the menu switched between duel and team battle. */
   | { type: 'mode'; mode: MatchMode }
   /** Host, team battles: how duel k ended. */
@@ -43,8 +48,25 @@ export type SessionMessage =
   /** Team battles: ready for the duel after duel k. */
   | { type: 'next'; k: number }
   | { type: 'bye' }
-  /** A host turning away a third player. */
-  | { type: 'full' };
+  /** A host turning away someone when there is no room left, not even to watch. */
+  | { type: 'full' }
+  /** Host, first thing on a new connection: are you the other player, or a spectator? */
+  | { type: 'welcome'; role: 'play' | 'watch' }
+  /** Host: how many spectators are watching. */
+  | { type: 'watchers'; n: number }
+  /** Spectator: my config matches the host's now, start showing me the game. */
+  | { type: 'watch' }
+  /** Host to spectators: the picker as it stands, and whether the host is in it (not on the result screen). */
+  | { type: 'view'; mode: MatchMode; menu: boolean; picks: PickView[] }
+  /**
+   * Host to spectators: a match or team-battle duel is running. `start` is what
+   * the guest got, `duels` the team battle's results so far, and `s` the world
+   * at tick `n` (left out at tick 0, when it is freshly built from the seed).
+   */
+  | { type: 'match'; start: StartInfo; duels: { crew: number[]; energy: (number | null)[] }[]; n: number; s?: WorldState; p: boolean };
+
+/** What the host sends to start a match. */
+export interface StartInfo { seed: number; mode: MatchMode; ships: string[]; teams: string[][] | null; delayTicks: number }
 
 export type NetMessage = LockstepMessage | SessionMessage;
 
@@ -53,7 +75,7 @@ export type Received = NetMessage extends infer M ? M extends NetMessage
   ? { type: M['type'] } & { [K in Exclude<keyof M, 'type'>]?: unknown }
   : never : never;
 
-const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'duel', 'next', 'bye', 'full'] satisfies NetMessage['type'][]);
+const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match'] satisfies NetMessage['type'][]);
 
 /** Is this data from the other browser a message we know? */
 export function isReceived(data: unknown): data is Received {

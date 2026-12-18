@@ -12,7 +12,7 @@ import { OnlineLobby, OnlineSession } from './online.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
-import type { NetLink } from './net.ts';
+import type { Channel } from './net.ts';
 import type { DuelResult } from './teams.ts';
 import type { Color, Config, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
@@ -398,14 +398,18 @@ export class Game {
     this.startDuel();
   }
 
+  /** Online, only watching: someone who joined after the other player. */
+  get spectating(): boolean { return !!this.online?.watching; }
+
   playerName(p: number): string {
-    if (!this.online) return `Player ${p + 1}`;
+    if (!this.online || this.online.watching) return `Player ${p + 1}`;
     return p === this.online.me ? 'You' : 'Your opponent';
   }
 
   togglePause() {
     this.pauseChoice = 0;
     if (this.online) {
+      if (this.online.watching) return; // spectators can't pause
       // Both players stop on the same tick: the request goes out with this player's input (see Lockstep).
       const lock = this.online.lock;
       if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
@@ -550,8 +554,8 @@ export class Game {
 
   // ---------------------------------------------------------------- online (see online.ts)
 
-  /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. */
-  connectOnline(link: NetLink, me: number, code: string): void {
+  /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. `me` is 0 host, 1 guest, 2 spectator. */
+  connectOnline(link: Channel, me: number, code: string): void {
     this.online = new OnlineSession(this, link, me, code);
     this.online.begin();
     this.showMenu();

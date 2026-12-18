@@ -217,6 +217,7 @@ export interface NetConfig {
   waitingNoticeSeconds: number;
   connectTimeoutSeconds: number;
   pingSeconds: number;
+  maxSpectators: number;
 }
 
 export interface TeamsConfig {

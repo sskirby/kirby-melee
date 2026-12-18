@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
-import { Lockstep, packInput, unpackInput } from '../src/net.ts';
+import { Lockstep, SPECTATOR, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import type { NetMessage } from '../src/protocol.ts';
@@ -187,4 +187,68 @@ test('either player pauses and resumes both worlds on the same tick', () => {
   assert.notDeepEqual(saveWorld(h.world), frozen);
   assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
   assert.equal(g.resyncs, 0);
+});
+
+/**
+ * A spectator joining a running match: the host's world as it is now, then both
+ * players' inputs as the host plays them, and the host's fingerprints, all
+ * `latency` frames late. Its resync requests are answered the way OnlineSession does.
+ */
+function watch(host: Lockstep, at: () => number, latency: number) {
+  const inbox: { at: number; m: NetMessage }[] = [];
+  const deliver = (m: NetMessage) => inbox.push({ at: at() + latency, m: JSON.parse(JSON.stringify(m)) });
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  loadWorld(world, JSON.parse(JSON.stringify(saveWorld(host.world))));
+  const spectator = new Lockstep({ world, me: SPECTATOR, delayTicks: host.delayTicks, hashEvery: host.hashEvery, send: (m) => {
+    if (m.type === 'resync') deliver({ type: 'snap', n: host.tick, s: saveWorld(host.world), p: host.paused });
+  } });
+  spectator.startAt(host.tick, host.paused);
+  host.onTick = (t, a, b) => deliver({ type: 'feed', t, b: [a, b] });
+  const send = host.send;
+  host.send = (m) => { send(m); if (m.type === 'hash') deliver(m); };
+  const step = () => {
+    while (inbox.length && inbox[0].at <= at()) spectator.receive(inbox.shift()!.m);
+    while (spectator.advance({ thrust: true, left: true, right: false, primary: true, secondary: true })) { /* its own keys never count */ }
+  };
+  return { spectator, step };
+}
+
+test('a spectator who joins mid-match sees the same fight, and is corrected if it drifts', () => {
+  let frame = 0;
+  const { sides, run } = pair({ latency: 3 });
+  run(150);
+  frame = 150;
+  const [h, g] = sides;
+  const { spectator, step } = watch(h, () => frame, 4);
+  const go = (frames: number) => { for (let f = 0; f < frames; f++, frame++) { run(1); step(); } };
+  go(300);
+  assert.ok(spectator.tick > h.tick - 30, 'keeps up with the host');
+  assert.equal(spectator.resyncs, 0);
+  spectator.world.ships[1].y += 0.001; // a floating-point difference on the spectator's browser
+  go(300);
+  assert.equal(spectator.resyncs, 1);
+  catchUp(h, g);
+  frame += 100; // everything sent has arrived
+  step();
+  assert.equal(spectator.tick, h.tick);
+  assert.equal(hashWorld(spectator.world), hashWorld(h.world));
+  assert.deepEqual(saveWorld(spectator.world), saveWorld(h.world));
+});
+
+test('a spectator ignores player inputs, and takes no feed when it is a player', () => {
+  const { sides, run } = pair();
+  run(50);
+  const [h] = sides;
+  const crews = h.world.ships.map((s) => s.crew);
+  const before = h.inputs[1].size;
+  h.receive({ type: 'feed', t: h.tick, b: [31, 31] });
+  assert.equal(h.inputs[1].size, before, 'a player ignores a feed');
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const s = new Lockstep({ world, me: SPECTATOR, delayTicks: 12, hashEvery: 60, send: () => {} });
+  s.receive({ type: 'in', t: 0, b: [31, 31, 31], at: 3 });
+  assert.equal(s.advance({ thrust: true, left: false, right: false, primary: true, secondary: false }), false, 'waits for the host, whatever its own keys');
+  assert.equal(s.tick, 0);
+  s.receive({ type: 'feed', t: 0, b: [1, 0, 1] }); // odd length: not pairs
+  assert.equal(s.fed, 0);
+  assert.deepEqual(h.world.ships.map((x) => x.crew), crews);
 });
