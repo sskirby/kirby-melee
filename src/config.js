@@ -18,6 +18,7 @@ const SHIP_DEFAULTS = {
 
 const ABILITY_DEFAULTS = {
   // Fire-and-forget shots. Optional: count/spread, homing, burst, triggerRadius (mine), shootable, destroysProjectiles.
+  // burstOnRelease (with burst): one shot per key press, held until release, then it bursts.
   projectile: { energyCost: 1, cooldown: 0, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
   // Instant hit-scan. Optional: chargeTime, pierces, sweepArc + sweepTime, crewStolen.
   beam: { energyCost: 2, cooldown: 0, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0 },
