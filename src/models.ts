@@ -13,6 +13,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from './util.ts';
 import { makeNoise, context2d } from './textures.ts';
+import { PLATING_SIZE, SKIN_SIZE, SKIN_KINDS, type SkinKind } from './surfacegen.ts';
+import { runJob } from './texture-jobs.ts';
 import { builders2 } from './hulls2.ts';
 import { builders3 } from './hulls3.ts';
 import type { Color, ModelConfig, ShipConfig } from './types.ts';
@@ -50,31 +52,8 @@ const PI = Math.PI;
 //
 // Each surface is drawn once as a seamless height field, which becomes a
 // normal map (so seams, rivets, hatches and wrinkles catch the light) and,
-// for plating, a matching color map. Generated lazily on first use.
-
-/** Turn a seamless height field (0..1, N x N) into a tangent-space normal map. */
-function normalTexture(h: Float32Array, N: number, strength: number): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const g = context2d(c);
-  const img = g.createImageData(N, N);
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const dx = h[y * N + ((x + 1) % N)] - h[y * N + ((x + N - 1) % N)];
-      const dy = h[((y + 1) % N) * N + x] - h[((y + N - 1) % N) * N + x];
-      // Canvas rows run down while texture v runs up, hence +dy.
-      let nx = -dx * strength, ny = dy * strength, nz = 1;
-      const l = Math.hypot(nx, ny, nz);
-      const i = (y * N + x) * 4;
-      img.data[i] = (nx / l * 0.5 + 0.5) * 255;
-      img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255;
-      img.data[i + 2] = (nz / l * 0.5 + 0.5) * 255;
-      img.data[i + 3] = 255;
-    }
-  }
-  g.putImageData(img, 0, 0);
-  return texture(c, THREE.NoColorSpace);
-}
+// for plating, a matching color map. The pixels come from src/surfacegen.ts,
+// made in the texture workers; prepareSurfaces() starts them early.
 
 function texture(canvas: HTMLCanvasElement, colorSpace: THREE.ColorSpace): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(canvas);
@@ -84,144 +63,51 @@ function texture(canvas: HTMLCanvasElement, colorSpace: THREE.ColorSpace): THREE
   return t;
 }
 
-/** Soften a height field with a wrapping 3x3 box blur. */
-function blur(h: Float32Array, N: number): Float32Array {
-  const out = new Float32Array(N * N);
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      let sum = 0;
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) sum += h[((y + j + N) % N) * N + ((x + i + N) % N)];
-      out[y * N + x] = sum / 9;
-    }
-  }
-  return out;
+/** A texture of size x size pixels that shows one flat color until fill() gives it its real pixels. */
+function placeholder(size: number, rgb: [number, number, number], colorSpace: THREE.ColorSpace): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = context2d(c);
+  g.fillStyle = `rgb(${rgb.join(',')})`;
+  g.fillRect(0, 0, size, size);
+  return texture(c, colorSpace);
 }
 
-/** Seamless fractal noise over the unit square (blends four offset copies). */
-function tileNoise(seed: number, freq: number, octaves: number, ridged = false): (u: number, v: number) => number {
-  const n = makeNoise(seed);
-  const f = (x: number, y: number) => {
-    let sum = 0, amp = 0.5, k = freq;
-    for (let o = 0; o < octaves; o++) {
-      const v = n.noise(x * k, y * k, o * 17.3);
-      sum += amp * (ridged ? 1 - Math.abs(v) * 2 : v);
-      k *= 2; amp *= 0.5;
-    }
-    return sum;
-  };
-  return (u: number, v: number) => f(u, v) * (1 - u) * (1 - v) + f(u - 1, v) * u * (1 - v) + f(u, v - 1) * (1 - u) * v + f(u - 1, v - 1) * u * v;
+/** Draw pixels made by a texture worker into a placeholder() texture (same size). */
+function fill(t: THREE.CanvasTexture, pixels: Uint8ClampedArray): void {
+  const c = t.image as HTMLCanvasElement;
+  context2d(c).putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, c.width, c.height), 0, 0);
+  t.needsUpdate = true;
 }
+
+const FLAT_NORMAL: [number, number, number] = [128, 128, 255];
 
 let platingTextures: { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } | null = null;
-/** Hull plating: panels at slightly different heights split by recessed seams,
- *  with raised hatches, rivet rows, vent grilles and access ports. */
+/** Hull plating (see platingPixels in src/surfacegen.ts). Made in a worker:
+ *  plain grey and flat until it arrives, which is usually before the first ship. */
 function plating(): { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } {
   if (platingTextures) return platingTextures;
-  const N = 1024;
-  const h = new Float32Array(N * N).fill(0.5);
-  const tone = new Float32Array(N * N).fill(0.9);
-  const rng = makeRng(1701);
-  const rect = (x: number, y: number, w: number, hh: number, height: number, shade: number | null, add = false) => {
-    for (let j = Math.max(0, y); j < Math.min(N, y + hh); j++) {
-      for (let i = Math.max(0, x); i < Math.min(N, x + w); i++) {
-        const k = j * N + i;
-        h[k] = add ? h[k] + height : height;
-        if (shade !== null) tone[k] = add ? tone[k] * shade : shade;
-      }
-    }
-  };
-  const dot = (cx: number, cy: number, r: number, height: number) => {
-    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
-      const d = Math.hypot(i, j);
-      if (d <= r) { const k = ((cy + j + N) % N) * N + ((cx + i + N) % N); h[k] += height * Math.sqrt(1 - (d / r) ** 2); }
-    }
-  };
-  const panel = (x: number, y: number, w: number, hh: number) => {
-    const base = 0.45 + rng() * 0.12;
-    rect(x, y, w, hh, base, 0.8 + rng() * 0.18);
-    const r = rng();
-    if (r < 0.3 && w > 60 && hh > 60) {
-      // Raised hatch with an inset border.
-      const m = 12 + Math.floor(rng() * 10);
-      rect(x + m, y + m, w - 2 * m, hh - 2 * m, 0.07, 1.03, true);
-      rect(x + m + 6, y + m + 6, w - 2 * m - 12, hh - 2 * m - 12, -0.03, null, true);
-    } else if (r < 0.4 && w > 40 && hh > 40 && w * hh < 160 * 160) {
-      // Vent grille.
-      const vertical = w < hh;
-      for (let t = 14; t < (vertical ? hh : w) - 14; t += 14) {
-        if (vertical) rect(x + 14, y + t, w - 28, 7, -0.12, 0.7, true);
-        else rect(x + t, y + 14, 7, hh - 28, -0.12, 0.7, true);
-      }
-    } else if (r < 0.5 && w > 50 && hh > 50) {
-      // Round access port.
-      const cx = x + (w >> 1), cy = y + (hh >> 1), rad = Math.min(w, hh) * 0.28;
-      for (let j = -rad; j <= rad; j++) for (let i = -rad; i <= rad; i++) {
-        const d = Math.hypot(i, j);
-        if (d <= rad) { const k = Math.round(cy + j) * N + Math.round(cx + i); h[k] += d > rad - 4 ? 0.06 : -0.04; tone[k] *= d > rad - 4 ? 1 : 0.85; }
-      }
-    }
-    // Rivets along some edges.
-    if (rng() < 0.5) {
-      for (let t = 12; t < w - 8; t += 20) { dot(x + t, y + 9, 3, 0.07); dot(x + t, y + hh - 9, 3, 0.07); }
-    }
-    if (rng() < 0.3) {
-      for (let t = 12; t < hh - 8; t += 20) { dot(x + 9, y + t, 3, 0.07); dot(x + w - 9, y + t, 3, 0.07); }
-    }
-    // Recessed seam around the panel (wrapping, so the tile is seamless).
-    rect(x, y, w, 5, 0.2, 0.45);
-    rect(x, y, 5, hh, 0.2, 0.45);
-  };
-  const split = (x: number, y: number, w: number, hh: number, depth: number): void => {
-    if (depth > 6 || (depth > 2 && rng() < 0.3) || w < 64 || hh < 64) { panel(x, y, w, hh); return; }
-    if (w > hh ? rng() < 0.75 : rng() < 0.25) {
-      const s = Math.round(w * (0.3 + rng() * 0.4));
-      split(x, y, s, hh, depth + 1); split(x + s, y, w - s, hh, depth + 1);
-    } else {
-      const s = Math.round(hh * (0.3 + rng() * 0.4));
-      split(x, y, w, s, depth + 1); split(x, y + s, w, hh - s, depth + 1);
-    }
-  };
-  split(0, 0, N, N, 0);
-  // Grime so big panels aren't one flat shade.
-  const grain = tileNoise(9, 24, 3);
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
-    const g = grain(i / N, j / N);
-    tone[j * N + i] *= 0.94 + g * 0.12;
-  }
-  const c = document.createElement('canvas');
-  c.width = c.height = N;
-  const ctx = context2d(c);
-  const img = ctx.createImageData(N, N);
-  for (let k = 0; k < N * N; k++) {
-    const v = Math.max(0, Math.min(255, tone[k] * 255));
-    img.data[k * 4] = img.data[k * 4 + 1] = img.data[k * 4 + 2] = v;
-    img.data[k * 4 + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-  platingTextures = { map: texture(c, THREE.SRGBColorSpace), normal: normalTexture(blur(h, N), N, 6) };
-  return platingTextures;
+  const t = { map: placeholder(PLATING_SIZE, [217, 217, 217], THREE.SRGBColorSpace), normal: placeholder(PLATING_SIZE, FLAT_NORMAL, THREE.NoColorSpace) };
+  platingTextures = t;
+  runJob({ kind: 'plating' }).then((px) => { fill(t.map, px.map); fill(t.normal, px.normal); }, (err) => console.error('Could not make the plating texture', err));
+  return t;
 }
 
-type SkinKind = 'flesh' | 'chitin' | 'rock';
 const skinTextures: Partial<Record<SkinKind, THREE.CanvasTexture>> = {};
-/** Natural detail normal maps: `flesh` (wrinkled), `chitin` (ridged shell) and
- *  `rock` (pitted, gritty stone). */
+/** A natural detail normal map (see skinPixels in src/surfacegen.ts), made in a worker: flat until it arrives. */
 function skin(kind: SkinKind): THREE.CanvasTexture {
   const done = skinTextures[kind];
   if (done) return done;
-  const N = 512;
-  const h = new Float32Array(N * N);
-  const fns: Record<SkinKind, () => (u: number, v: number) => number> = {
-    flesh: () => { const a = tileNoise(21, 14, 3, true), b = tileNoise(22, 32, 2); return (u, v) => a(u, v) * 0.6 + b(u, v) * 0.4; },
-    chitin: () => { const a = tileNoise(33, 10, 3, true), b = tileNoise(34, 32, 2); return (u, v) => Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15; },
-    // Pits are the inverted ridges of one noise; grit is fine noise on top.
-    rock: () => { const a = tileNoise(45, 6, 3), p = tileNoise(46, 12, 2, true), b = tileNoise(47, 48, 2); return (u, v) => a(u, v) * 0.5 - Math.pow(Math.max(0, p(u, v)), 4) * 0.5 + b(u, v) * 0.25; },
-  };
-  const f = fns[kind]();
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = f(i / N, j / N);
-  const t = normalTexture(h, N, { flesh: 3, chitin: 4, rock: 9 }[kind]);
+  const t = placeholder(SKIN_SIZE, FLAT_NORMAL, THREE.NoColorSpace);
   skinTextures[kind] = t;
+  runJob({ kind: 'skin', skin: kind }).then((px) => fill(t, px), (err) => console.error(`Could not make the ${kind} texture`, err));
   return t;
+}
+
+/** Start making every surface texture now (in the workers), so they're ready by the time the first ships are built. */
+export function prepareSurfaces(): void {
+  plating();
+  for (const kind of SKIN_KINDS) skin(kind);
 }
 
 /** Box-projected UVs so plating has the same density on every part. */

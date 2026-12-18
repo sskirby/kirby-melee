@@ -8,6 +8,7 @@ import { Color } from 'three';
 import { makeRng } from './util.ts';
 import type { Theme } from './theme.ts';
 import type { Color as ColorString } from './types.ts';
+import { platingPixels, skinPixels, type PlatingPixels, type SkinKind } from './surfacegen.ts';
 
 /** Seeded noise: noise() in [-1, 1], fbm() a fractal sum of it. */
 export interface Noise {
@@ -256,16 +257,30 @@ export function nebulaPixels(palette: ColorString[], seed = 3, size = 512): Uint
 /** One texture (or part of one) to make. */
 export type TextureJob =
   | { kind: 'planet'; spec: Partial<Theme['planet']>; seed: number; y0: number; y1: number }
-  | { kind: 'nebula'; palette: ColorString[]; seed: number; size: number };
+  | { kind: 'nebula'; palette: ColorString[]; seed: number; size: number }
+  | { kind: 'plating' }
+  | { kind: 'skin'; skin: SkinKind };
 
-/** What a job makes: a planet's rows, or a nebula's pixels. */
-export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : Uint8ClampedArray;
+/** What a job makes: a planet's rows, plating's color and normal maps, or one texture's pixels. */
+export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : Uint8ClampedArray;
+type AnyResult = PlanetPixels | PlatingPixels | Uint8ClampedArray;
 
 /** Messages to and from src/texture-worker.ts. */
 export interface JobRequest { id: number; job: TextureJob }
-export type JobReply = { id: number; result: PlanetPixels | Uint8ClampedArray } | { id: number; error: string };
+export type JobReply = { id: number; result: AnyResult } | { id: number; error: string };
 
 /** Make a texture's pixels (src/texture-worker.ts calls this; so does src/texture-jobs.ts without workers). */
-export function runHere(job: TextureJob): PlanetPixels | Uint8ClampedArray {
-  return job.kind === 'planet' ? planetPixels(job.spec, job.seed, job.y0, job.y1) : nebulaPixels(job.palette, job.seed, job.size);
+export function runHere(job: TextureJob): AnyResult {
+  switch (job.kind) {
+    case 'planet': return planetPixels(job.spec, job.seed, job.y0, job.y1);
+    case 'nebula': return nebulaPixels(job.palette, job.seed, job.size);
+    case 'plating': return platingPixels();
+    case 'skin': return skinPixels(job.skin);
+  }
+}
+
+/** The pixel buffers in a job's result, to hand over to the other thread instead of copying. */
+export function resultBuffers(result: AnyResult): ArrayBuffer[] {
+  const arrays = result instanceof Uint8ClampedArray ? [result] : Object.values(result).filter((v) => v instanceof Uint8ClampedArray);
+  return arrays.map((a) => a.buffer as ArrayBuffer);
 }

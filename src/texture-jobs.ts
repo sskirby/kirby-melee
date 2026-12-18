@@ -3,11 +3,11 @@
 // page stays responsive. Where workers can't start, the same code runs here
 // on the main thread instead: slower, same pixels.
 
-import { runHere, type JobReply, type JobRequest, type JobResult, type PlanetPixels, type TextureJob } from './texgen.ts';
+import { runHere, type JobReply, type JobRequest, type JobResult, type TextureJob } from './texgen.ts';
 
 export type { TextureJob, JobResult };
 
-interface Pending { job: TextureJob; resolve: (r: PlanetPixels | Uint8ClampedArray) => void; reject: (e: Error) => void }
+interface Pending { job: TextureJob; resolve: (r: ReturnType<typeof runHere>) => void; reject: (e: Error) => void }
 
 /** Enough workers to use most cores, leaving one for the page. */
 const POOL_SIZE = Math.max(1, Math.min(8, (globalThis.navigator?.hardwareConcurrency ?? 4) - 1));
