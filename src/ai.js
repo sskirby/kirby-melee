@@ -140,6 +140,8 @@ export class AIPilot {
           // Hold while our crystal flies; let go when it is next to the enemy.
           const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
           if (mine) return !!enemy && w.dist(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
+          // Our crystal is gone but the key is still down: let go so the next press fires.
+          if (s.heldShot[slot]) return false;
         }
         if (!enemy || !affordable) return false;
         if (ab.triggerRadius) return dist < 450;

@@ -63,6 +63,7 @@ export class World {
       channel: null,       // ability currently channelled (tractor beam)
       tractorTarget: null,
       prev: EMPTY_INPUT,
+      heldShot: { primary: false, secondary: false },
       planetHitCooldown: 0, thrusting: false, alive: true, muzzleIndex: 0,
     };
     if (this.game.match.startOrbiting) {
@@ -239,9 +240,12 @@ export class World {
       const held = !!input[slot], was = !!s.prev[slot];
       if (ab.type === 'channel') {
         this.channel(s, ab, slot, held);
-      } else if (held) {
-        this.useAbility(s, slot, !was);
+      } else if (held && !s.heldShot[slot]) {
+        // A crystal that bursts on release is one shot per press: holding the
+        // key keeps that one crystal flying instead of auto-repeating.
+        if (this.useAbility(s, slot, !was) && ab.burstOnRelease) s.heldShot[slot] = true;
       }
+      if (!held) s.heldShot[slot] = false;
       if (!held && was) this.release(s, slot);
     }
     s.prev = { ...input };

@@ -153,6 +153,20 @@ test('burst crystal shatters into shards on release', () => {
   assert.equal(w.projectiles.filter((p) => p.look === 'shard').length, s.cfg.primary.burst.count);
 });
 
+test('holding the burst crystal key keeps one crystal until release', () => {
+  const { w, s } = duel('shard_lattice', 'iron_swarm');
+  s.angle = Math.PI / 2;
+  const crystals = () => w.projectiles.filter((p) => p.alive && p.owner === s && p.ability === s.cfg.primary);
+  for (let i = 0; i < 0.5 / w.dt; i++) w.step([{ primary: true }]);
+  assert.equal(crystals().length, 1);
+  // Still held after the crystal expires: no new crystal until the key is pressed again.
+  for (let i = 0; i < (s.cfg.primary.lifetime + 0.5) / w.dt; i++) w.step([{ primary: true }]);
+  assert.equal(crystals().length, 0);
+  w.step([{}]);
+  w.step([{ primary: true }]);
+  assert.equal(crystals().length, 1);
+});
+
 test('charged lance fires after its charge time and pierces', () => {
   const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
   w.step([{ primary: true }]);
