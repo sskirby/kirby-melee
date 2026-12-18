@@ -3,6 +3,7 @@
    classes use, the base element styles, and the config editor's CSS. */
 @import "tailwindcss" source(none);
 @source "./src/ui.tsx";
+@source "./src/ui-kit.tsx";
 @source "./index.html";
 /* Words in the code that only look like class names. */
 @source not inline("visible container transform invert hidden");
