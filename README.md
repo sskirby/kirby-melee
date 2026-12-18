@@ -220,26 +220,41 @@ plays at `menuVolume` times the `masterVolume`.
     engine burns (silent while cloaked), `tractor` while a tractor beam or stasis web
     is held and `channelBeam` while a held beam burns.
 - `master` shapes everything: `lowpass` (Hz) tames harsh highs, `bassBoost` (dB below
-  200 Hz) adds body, `compressor` keeps stacked explosions from clipping.
+  200 Hz) adds body, `compressor` keeps stacked explosions from clipping, and `reverb`
+  gives every sound a tail in a big, dark space: `seconds` long, `damping` (Hz, lower is
+  darker), `volume` of the reverb, and `send`, how much of each sound goes into it unless
+  the recipe says otherwise (`false` turns it off).
 
 The speaker button in the bottom-right corner shows whether sound is on, muted, or
 waiting for a key press, and toggles mute when clicked.
+
+Preview every recipe at `/tools/sound-board.html` (dev server, `mise run serve`): it plays
+each sound, draws its waveform and can play the same sound from `main` to compare.
 
 - `sounds` holds the recipes. Fields:
 
 | Field | Meaning |
 |---|---|
-| `wave` | `sine`, `square`, `sawtooth`, `triangle` or `noise` |
+| `wave` | `sine`, `square`, `sawtooth`, `triangle`, or noise: `noise` (white, hissy), `pink` (fuller) or `brown` (deep rumble) |
 | `freq` | Pitch in Hz, or `[start, end]` for a sweep |
 | `duration` | Seconds, or `"time"` to last as long as a charge-up or jump spool |
-| `attack`, `volume` | Fade-in seconds and peak volume (0 to 1) |
+| `attack`, `hold`, `volume` | Fade-in seconds, seconds held at full volume before the fade-out, and peak volume (0 to 1) |
+| `delay` | Seconds after the sound starts before this layer starts |
+| `unison`, `spread`, `width` | Play `unison` copies detuned across `spread` cents (default 15) and spread across the stereo field by `width` (0 to 1, default 0.5): thick, chorused tones |
+| `fm` | `{ "ratio": 2, "depth": Hz or [start, end] }`: a second oscillator at `ratio` x the pitch (or at `"freq"`) bends the pitch by up to `depth` Hz. Whole ratios sound bright, odd ones (1.41, 2.76) metallic; sweep `depth` to 0 for a bell or clang |
 | `filter` | `{ "type": "lowpass"/"highpass"/"bandpass", "freq": Hz or [start, end], "q": 1 }` |
+| `drive` | Saturation: 0 is clean, around 0.5 gritty, more is fuzz |
 | `vibrato` | `{ "rate": Hz, "depth": Hz }` pitch wobble |
+| `tremolo` | `{ "rate": Hz, "depth": 0 to 1 }` volume wobble |
+| `pan` | Stereo offset of a layer, -1 (left) to 1 (right) |
+| `repeat` | `{ "count": 12, "every": 0.04, "jitter": 0.7, "decay": 0.9, "detune": 600 }`: play the layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off: crackles, debris, rattles |
+| `reverb` | How much of the sound goes into the space reverb, 0 to 1 (default `master.reverb.send`) |
 | `layers` | List of recipes played together (e.g. a boom plus a crackle) |
 | `sequence`, `step` | List of recipes played one after another, `step` seconds apart |
 | `detune` | Random pitch variation in cents, so repeats don't sound identical |
 | `minInterval` | Minimum seconds between plays of this sound |
-| `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out |
+| `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out. Loops can have `layers` too |
+| `sizePitch` | Loops: the pitch follows the ship's size, (30 / radius) ^ `sizePitch`, so small ships' engines whine and big ones rumble |
 | `positional` | `false` to keep it centred instead of panned toward its source |
 
 ## Team battles
@@ -334,4 +349,5 @@ page into a video (needs Playwright and ffmpeg).
 | `tools/import-roster.ts` | Roster to ship config converter |
 | `tools/record-reel.ts` | Demo reel recorder |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
+| `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |
 | `test/` | `npm test` |
