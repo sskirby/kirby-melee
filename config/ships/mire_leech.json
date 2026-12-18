@@ -56,7 +56,7 @@
     "look": "mine",
     "shootable": true,
     "triggerRadius": 80,
-    "maxActive": 3
+    "maxActive": 5
   },
   "ai": {
     "preferredRange": 160
