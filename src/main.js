@@ -109,11 +109,9 @@ class Game {
       for (const s of ships) {
         const li = document.createElement('li');
         li.dataset.id = s.id;
-        li.innerHTML = `
-          <div class="row"><span class="name">${esc(s.name)}${s.role ? ` <span class="role">${esc(s.role)}</span>` : ''}</span><span class="score" title="Balance score">${s.score}</span></div>
-          <div class="stats">Crew ${s.crew} &middot; Energy ${s.energy.max} (+${s.energy.regenPerSecond}/s) &middot; Turn ${s.turnRate}&deg;/s &middot; Thrust ${s.thrust}</div>
-          <div class="abilities">${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div>`;
-        li.title = [s.role, s.inspiration, s.description].filter(Boolean).join(' | ');
+        li.dataset.tipShip = s.id;
+        li.className = 'ship-card';
+        li.innerHTML = shipCardHtml(s);
         li.addEventListener('click', () => {
           if (this.online && i !== this.online.me) return; // the other player picks their own ship
           pick.ship = s.id;
@@ -147,7 +145,7 @@ class Game {
       col.querySelector('.budget .pts').innerHTML = `${teamScore(pick.team, (id) => this.shipById(id))} pts spent<br>${pick.team.length} ship${pick.team.length === 1 ? '' : 's'}`;
       col.querySelector('.team-list').innerHTML = pick.team.map((id) => {
         const s = this.shipById(id);
-        return `<li data-tip-ship="${esc(s.id)}"><div><div class="name">${esc(s.name)}</div><div class="stats">Crew ${s.crew} &middot; ${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div></div><span class="score">${s.score}</span></li>`;
+        return `<li class="ship-card" data-tip-ship="${esc(s.id)}">${shipCardHtml(s)}</li>`;
       }).join('');
       col.querySelectorAll('.toggle button').forEach((b) => b.classList.toggle('sel', (b.dataset.human === '1') === pick.human));
       col.querySelector('.keys.fly').style.visibility = pick.human ? 'visible' : 'hidden';
@@ -191,10 +189,13 @@ class Game {
       if (!el) { tip.hidden = true; return; }
       tip.innerHTML = shipSheetHtml(this.shipById(el.dataset.tipShip));
       tip.hidden = false;
-      // Beside the row, on whichever side has room, kept on screen.
+      // On the outer side of the player's column (left for Player 1, right for Player 2), so it
+      // never covers the other team. On a narrow screen it slides over its own column instead.
       const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+      const box = (el.closest('.player, .side') ?? el).getBoundingClientRect();
       const gap = 12, vw = window.innerWidth, vh = window.innerHeight;
-      const x = r.right + gap + t.width <= vw ? r.right + gap : Math.max(gap, r.left - gap - t.width);
+      const outerIsLeft = box.left + box.width / 2 < vw / 2;
+      const x = outerIsLeft ? Math.max(gap, box.left - gap - t.width) : Math.min(box.right + gap, vw - gap - t.width);
       const y = Math.min(Math.max(gap, r.top + r.height / 2 - t.height / 2), vh - t.height - gap);
       tip.style.left = `${x}px`;
       tip.style.top = `${y}px`;
@@ -937,6 +938,14 @@ const ABILITY_STATS = {
   cloak: [['duration', 'Duration', 's'], ['firstShotMultiplier', 'First shot ×']],
   maneuver: [['rotate', 'Turns', '°'], ['velocity', 'Velocity']],
 };
+
+/** A ship's row in the duel picker and the team lists: the same card in both modes. */
+function shipCardHtml(s) {
+  return `
+    <div class="row"><span class="name">${esc(s.name)}${s.role ? ` <span class="role">${esc(s.role)}</span>` : ''}</span><span class="score" title="Balance score">${s.score}</span></div>
+    <div class="stats">Crew ${s.crew} &middot; Energy ${s.energy.max} (+${s.energy.regenPerSecond}/s) &middot; Turn ${s.turnRate}&deg;/s &middot; Thrust ${s.thrust}</div>
+    <div class="abilities">${esc(s.primary?.name ?? '-')} &middot; ${esc(s.secondary?.name ?? '-')}</div>`;
+}
 
 /** The full stat sheet of a ship, for the team-battle hover card. */
 function shipSheetHtml(s) {
