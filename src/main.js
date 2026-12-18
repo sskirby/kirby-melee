@@ -171,6 +171,7 @@ class Game {
   newWorld(shipCfgs, humans, seed) {
     this.renderer.reset();
     this.world = new World(this.config.game, shipCfgs, { seed });
+    this.renderer.setTheme(this.world.theme);
     this.sound.reset();
     this.world.onEvent = (ev, world) => {
       if (ev.type === 'over' && this.state !== 'playing') return; // no fanfare for the menu demo

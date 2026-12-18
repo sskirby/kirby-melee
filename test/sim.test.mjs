@@ -5,9 +5,12 @@ import { loadConfig, normalizeShip } from '../src/config.js';
 import { World } from '../src/sim.js';
 import { AIPilot } from '../src/ai.js';
 import { wrapDelta, wrapCoord } from '../src/util.js';
+import { rollTheme } from '../src/theme.js';
 
 const readJson = async (p) => JSON.parse(await readFile(new URL(`../${p}`, import.meta.url), 'utf8'));
-const { game, ships } = await loadConfig(readJson);
+const { game: config, ships } = await loadConfig(readJson);
+// Most tests want the planet and asteroids exactly as configured, not a random match look.
+const game = { ...config, variety: { ...config.variety, enabled: false } };
 const quiet = { ...game, asteroids: { ...game.asteroids, count: 0 } };
 
 test('wraparound helpers', () => {
@@ -437,4 +440,33 @@ test('drones die on the planet and bounce off asteroids', () => {
   assert.ok(d2.alive);
   assert.ok(d2.vx < 0, `drone should bounce back, vx=${d2.vx}`);
   assert.ok(a.alive);
+});
+
+// ---------------------------------------------------------------- match looks
+
+test('each match rolls its planet and asteroids from the seed', () => {
+  const v = config.variety;
+  const looks = new Set();
+  for (let seed = 1; seed <= 200; seed++) {
+    const a = rollTheme(config, seed), b = rollTheme(config, seed);
+    assert.deepEqual(a, b, 'same seed, same look');
+    const p = a.planet;
+    looks.add(p.type);
+    assert.ok(p.size >= v.planetSize[0] && p.size <= v.planetSize[1], `size ${p.size}`);
+    assert.ok(Math.abs(p.radius - config.planet.radius * p.size) < 1e-9);
+    assert.ok(Math.abs(p.mass - config.planet.mass * p.size ** v.massExponent) < 1e-3);
+    assert.ok(a.asteroidCount >= v.asteroidCount[0] && a.asteroidCount <= v.asteroidCount[1]);
+  }
+  assert.deepEqual([...looks].sort(), v.planetTypes.map((t) => t.type).sort());
+});
+
+test('the world uses the rolled planet: size, gravity and asteroid count', () => {
+  const w = new World(config, [ships[0], ships[1]], { seed: 12345 });
+  const t = rollTheme(config, 12345);
+  assert.equal(w.planet.r, t.planet.radius);
+  assert.equal(w.GM, config.physics.gravitationalConstant * t.planet.mass);
+  assert.equal(w.asteroids.length, t.asteroidCount);
+  const fixed = new World(game, [ships[0], ships[1]], { seed: 12345 });
+  assert.equal(fixed.planet.r, game.planet.radius);
+  assert.equal(fixed.asteroids.length, game.asteroids.count);
 });

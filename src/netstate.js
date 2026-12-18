@@ -61,6 +61,10 @@ export function saveWorld(world) {
   const state = {};
   for (const k of STATE_KEYS) state[k] = ENTITY_LISTS.includes(k) ? world[k].map(encEntity) : enc(world[k]);
   state.rng = world.rng.state;
+  // The match's planet size and gravity come from its seed; carry them so a
+  // snapshot is complete on its own.
+  state.theme = JSON.parse(JSON.stringify(world.theme));
+  state.planet = { r: world.planet.r, mass: world.planet.mass, GM: world.GM };
   state.orphans = [...orphans.values()];
   return state;
 }
@@ -94,6 +98,8 @@ export function loadWorld(world, state) {
   for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) obj[k] = dec(x);
   for (const k of STATE_KEYS) world[k] = ENTITY_LISTS.includes(k) ? state[k].map((raw) => byId.get(raw.id)) : dec(state[k]);
   world.rng.state = state.rng;
+  if (state.theme) world.theme = state.theme;
+  if (state.planet) { world.planet.r = state.planet.r; world.planet.mass = state.planet.mass; world.GM = state.planet.GM; }
 }
 
 /** A 32-bit fingerprint of the world, sensitive to the last bit of every position and speed. */

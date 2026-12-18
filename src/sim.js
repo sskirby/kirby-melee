@@ -5,6 +5,7 @@
 // The arena is a torus: leaving one edge brings you in at the opposite edge.
 
 import { wrapDelta, wrapCoord, normAngle, makeRng, DEG } from './util.js';
+import { rollTheme } from './theme.js';
 
 const EMPTY_INPUT = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
 const SLOTS = ['primary', 'secondary'];
@@ -14,7 +15,7 @@ export class World {
   /**
    * @param {object} game     contents of config/game.json (with defaults applied)
    * @param {object[]} ships  one ship config per player
-   * @param {object} [opts]   { seed }
+   * @param {object} [opts]   { seed, theme } (theme defaults to one rolled from the seed)
    */
   constructor(game, ships, opts = {}) {
     this.game = game;
@@ -24,7 +25,10 @@ export class World {
     // Holding a key repeats an ability at one shared rate for every ship;
     // energy is the real limit. (Abilities may still set their own cooldown.)
     this.repeatInterval = 1 / (game.combat?.repeatsPerSecond ?? 8);
-    this.rng = makeRng(opts.seed ?? (Math.random() * 2 ** 32));
+    this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
+    this.rng = makeRng(this.seed);
+    // This match's planet, asteroids and sky (see src/theme.js).
+    this.theme = opts.theme ?? rollTheme(game, this.seed);
     this.time = 0;
     this.nextId = 1;
     this.events = [];
@@ -38,12 +42,12 @@ export class World {
     this.winner = null; // player index, or -1 for a draw
     this.endTimer = null;
 
-    const p = game.planet;
-    this.planet = { kind: 'planet', x: p.x, y: p.y, vx: 0, vy: 0, r: p.radius, mass: p.mass };
-    this.GM = game.physics.gravitationalConstant * p.mass;
+    const p = game.planet, tp = this.theme.planet;
+    this.planet = { kind: 'planet', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
+    this.GM = game.physics.gravitationalConstant * tp.mass;
 
     ships.forEach((cfg, i) => this.ships.push(this.makeShip(cfg, i)));
-    for (let i = 0; i < game.asteroids.count; i++) this.spawnAsteroid();
+    for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid();
   }
 
   // ---------------------------------------------------------------- spawning
@@ -931,11 +935,11 @@ export class World {
     const cfg = this.game.asteroids;
     if (cfg.respawn === false) return;
     const pending = this.asteroidRespawnTimers.length;
-    for (let i = this.asteroids.length + pending; i < cfg.count; i++) this.asteroidRespawnTimers.push(cfg.respawnDelay);
+    for (let i = this.asteroids.length + pending; i < this.theme.asteroidCount; i++) this.asteroidRespawnTimers.push(cfg.respawnDelay);
     this.asteroidRespawnTimers = this.asteroidRespawnTimers.map((t) => t - this.dt);
     while (this.asteroidRespawnTimers.length && this.asteroidRespawnTimers[0] <= 0) {
       this.asteroidRespawnTimers.shift();
-      if (this.asteroids.length < cfg.count) this.spawnAsteroid();
+      if (this.asteroids.length < this.theme.asteroidCount) this.spawnAsteroid();
     }
   }
 

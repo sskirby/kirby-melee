@@ -1,6 +1,7 @@
 // Procedural textures: planet surface and clouds (seamless, sampled on the
 // sphere in 3D so there are no seams or pinched poles), nebulas, galaxies and
-// soft particle sprites. Everything is generated once at startup.
+// soft particle sprites. Planet and sky textures are made at the start of each
+// match, from that match's theme (src/theme.js).
 
 import * as THREE from 'three';
 import { makeRng } from './util.js';
@@ -65,20 +66,45 @@ function toTexture(c, srgb = true) {
 /**
  * Equirectangular planet surface. Each pixel samples noise at its point on
  * the unit sphere, so the left/right edges and the poles join seamlessly.
- * colors: [ocean, land, highland, ice]
+ *
+ * spec: { look, colors, clouds, land, glow, seed }
+ *   look   terran (oceans, continents, ice caps), water (mostly ocean, a few
+ *          islands), ice (cracked glaciers), magma (dark crust, glowing lava
+ *          rivers and seas) or gas (banded giant with storms, no surface)
+ *   colors [low, mid, high, accent]: ocean/land/highland/ice, glacier shades,
+ *          basalt/crust/lava/hot lava, or the gas bands and storm color
+ *   clouds 0-1 cloud cover (0 = no cloud layer)
+ *   land   shifts the coastline (terran and water)
+ *   iceCaps sine of the latitude where polar ice starts (terran and water; 1 = none)
+ * Returns { surface, clouds (or null), emissive (lava glow, or null) }.
  */
-export function planetTextures(colors, seed = 42) {
+export function planetTextures(spec, seed = spec.seed ?? 42) {
   const W = 1024, H = 512;
+  const look = spec.look ?? 'terran';
+  const colors = spec.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'];
   const { fbm } = makeNoise(seed);
-  const ocean = hex(colors[0]), land = hex(colors[1] ?? colors[0]), high = hex(colors[2] ?? colors[1]), ice = hex(colors[3] ?? '#ffffff');
-  const deep = ocean.clone().multiplyScalar(0.45);
-  const shallow = ocean.clone().lerp(new THREE.Color('#7fd8e8'), 0.35);
-  const beach = high.clone().lerp(new THREE.Color('#ffffff'), 0.2);
+  const c0 = hex(colors[0]), c1 = hex(colors[1] ?? colors[0]), c2 = hex(colors[2] ?? colors[1]), c3 = hex(colors[3] ?? '#ffffff');
+  const deep = c0.clone().multiplyScalar(0.45);
+  const shallow = c0.clone().lerp(new THREE.Color('#7fd8e8'), 0.35);
+  const beach = c2.clone().lerp(new THREE.Color('#ffffff'), 0.2);
+  const crack = c0.clone().multiplyScalar(0.55);
+  const cloudAmount = spec.clouds ?? 0.75;
+  const land = spec.land ?? (look === 'water' ? -0.3 : 0.02);
+  const iceCaps = spec.iceCaps ?? 0.72;
 
-  const surf = canvas(W, H), cloud = canvas(W, H);
-  const sctx = surf.getContext('2d'), cctx = cloud.getContext('2d');
-  const simg = sctx.createImageData(W, H), cimg = cctx.createImageData(W, H);
+  // A few big storms on gas giants: latitude, longitude, size.
+  const srng = makeRng(seed + 3);
+  const storms = look === 'gas' ? Array.from({ length: 1 + Math.floor(srng() * 3) }, () => {
+    const lat = (srng() - 0.5) * 1.6, lon = srng() * Math.PI * 2;
+    return { x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: Math.cos(lat) * Math.sin(lon), size: 0.12 + srng() * 0.16 };
+  }) : [];
+  const bands = 5 + srng() * 5;
+
+  const surf = canvas(W, H), cloud = canvas(W, H), glow = look === 'magma' ? canvas(W, H) : null;
+  const sctx = surf.getContext('2d'), cctx = cloud.getContext('2d'), gctx = glow?.getContext('2d');
+  const simg = sctx.createImageData(W, H), cimg = cctx.createImageData(W, H), gimg = gctx?.createImageData(W, H);
   const cn = makeNoise(seed + 7);
+  const C = (c) => ({ r: c[0], g: c[1], b: c[2] });
 
   for (let y = 0; y < H; y++) {
     const lat = (0.5 - (y + 0.5) / H) * Math.PI;
@@ -86,37 +112,85 @@ export function planetTextures(colors, seed = 42) {
     for (let x = 0; x < W; x++) {
       const lon = ((x + 0.5) / W) * Math.PI * 2;
       const px = cl * Math.cos(lon), py = sl, pz = cl * Math.sin(lon);
-      // Domain-warped height for more natural coastlines.
-      const wx = fbm(px * 1.5 + 11, py * 1.5, pz * 1.5, 3) * 0.6;
-      const h = fbm(px * 2.2 + wx, py * 2.2 + wx, pz * 2.2 - wx, 6) + 0.02;
-      const detail = fbm(px * 9, py * 9, pz * 9, 3) * 0.5;
-      let c;
-      if (h < 0) {
-        c = mix(deep, shallow, smooth(-0.35, 0, h));
-      } else if (h < 0.025) {
-        c = mix(beach, land, smooth(0, 0.025, h));
-      } else {
-        c = mix(land, high, smooth(0.04, 0.28, h + detail * 0.3));
-        const shade = 0.85 + detail * 0.5;
-        c = [c[0] * shade, c[1] * shade, c[2] * shade];
-      }
-      // Ice caps with ragged edges, and snow on the highest peaks.
-      const iceAmt = Math.max(smooth(0.72, 0.8, Math.abs(sl) + fbm(px * 4, py * 4, pz * 4, 3) * 0.12), h > 0.3 ? smooth(0.3, 0.38, h) : 0);
-      c = mix({ r: c[0], g: c[1], b: c[2] }, ice, iceAmt);
       const i = (y * W + x) * 4;
+      let c, e = null;
+      if (look === 'gas') {
+        // Latitude bands, bent by turbulence, with finer streaks and a few oval storms.
+        const warp = fbm(px * 2, py * 5, pz * 2, 4) * 0.35;
+        const b1 = 0.5 + 0.5 * Math.sin((py * bands + warp * 3) * Math.PI);
+        const b2 = 0.5 + 0.5 * Math.sin((py * bands * 2.7 + warp * 5 + 1.3) * Math.PI);
+        const streak = fbm(px * 3, py * 24 + warp * 6, pz * 3, 4) * 0.5;
+        c = mix(c0, c1, b1);
+        c = mix(C(c), c2, smooth(0.55, 1, b2) * 0.6);
+        const shade = 0.9 + streak * 0.5;
+        c = [c[0] * shade, c[1] * shade, c[2] * shade];
+        for (const st of storms) {
+          // Stretch storms along the bands; swirl them with noise.
+          const dx = px - st.x, dy = (py - st.y) * 2.2, dz = pz - st.z;
+          const d = Math.sqrt(dx * dx + dy * dy + dz * dz) / st.size + fbm(px * 8, py * 8, pz * 8, 3) * 0.4;
+          if (d < 1.2) {
+            const ring = smooth(1.2, 0.85, d) * (1 - smooth(0.85, 0.55, d) * 0.5);
+            c = mix(C(c), c3, ring * 0.8);
+            c = mix(C(c), c2, smooth(0.5, 0, d) * 0.7);
+          }
+        }
+      } else {
+        const wx = fbm(px * 1.5 + 11, py * 1.5, pz * 1.5, 3) * 0.6;
+        const h = fbm(px * 2.2 + wx, py * 2.2 + wx, pz * 2.2 - wx, 6);
+        const detail = fbm(px * 9, py * 9, pz * 9, 3) * 0.5;
+        if (look === 'ice') {
+          // Glacier shades by height, a web of dark cracks, bright snowfields.
+          c = mix(c0, c1, smooth(-0.35, 0.15, h));
+          c = mix(C(c), c2, smooth(0.0, 0.35, h + detail * 0.4));
+          const r = Math.abs(fbm(px * 4 + wx, py * 4, pz * 4 - wx, 4));
+          c = mix(C(c), crack, (1 - smooth(0.0, 0.03, r)) * 0.75);
+          c = mix(C(c), c3, smooth(0.6, 0.85, Math.abs(sl) + detail * 0.3));
+        } else if (look === 'magma') {
+          // Cooled crust, cut by glowing rivers along noise ridges and pooling in the lowlands.
+          const crust = mix(c0, c1, smooth(-0.2, 0.35, h + detail * 0.4));
+          const r = Math.abs(fbm(px * 3 + wx, py * 3 - wx, pz * 3, 5));
+          const river = 1 - smooth(0.0, 0.025, r);
+          const sea = smooth(-0.27, -0.36, h);
+          const lava = Math.min(1, Math.max(river * (0.7 + detail), sea));
+          const heat = smooth(0.5, 1.2, lava + detail * 0.4);
+          const hot = mix(c2, c3, heat);
+          c = mix(C(crust), C(hot), lava * 0.85);
+          e = [hot[0] * lava, hot[1] * lava, hot[2] * lava];
+        } else {
+          // terran and water: oceans, beaches, land, highlands and ice caps.
+          const hh = h + land;
+          if (hh < 0) {
+            // Depth shading follows the sea floor, so ocean worlds aren't all abyss.
+            c = mix(deep, shallow, smooth(-0.35, 0, hh - land * 0.7));
+          } else if (hh < 0.025) {
+            c = mix(beach, c1, smooth(0, 0.025, hh));
+          } else {
+            c = mix(c1, c2, smooth(0.04, 0.28, hh + detail * 0.3));
+            const shade = 0.85 + detail * 0.5;
+            c = [c[0] * shade, c[1] * shade, c[2] * shade];
+          }
+          // Ice caps with ragged edges, and snow on the highest peaks.
+          const iceAmt = Math.max(smooth(iceCaps, iceCaps + 0.08, Math.abs(sl) + fbm(px * 4, py * 4, pz * 4, 3) * 0.12), hh > 0.3 ? smooth(0.3, 0.38, hh) : 0);
+          c = mix(C(c), c3, iceAmt);
+        }
+      }
       simg.data[i] = c[0] * 255; simg.data[i + 1] = c[1] * 255; simg.data[i + 2] = c[2] * 255; simg.data[i + 3] = 255;
+      if (gimg) { gimg.data[i] = e[0] * 255; gimg.data[i + 1] = e[1] * 255; gimg.data[i + 2] = e[2] * 255; gimg.data[i + 3] = 255; }
 
-      // Clouds: stretched along latitude bands like weather systems.
-      const cw = cn.fbm(px * 2 + 3, py * 5, pz * 2, 3) * 1.2;
-      const cv = cn.fbm(px * 3 + cw, py * 6, pz * 3 - cw, 5);
-      const a = smooth(0.1, 0.38, cv) * 0.75;
-      cimg.data[i] = cimg.data[i + 1] = cimg.data[i + 2] = 255;
-      cimg.data[i + 3] = a * 255;
+      if (cloudAmount > 0) {
+        // Clouds: stretched along latitude bands like weather systems.
+        const cw = cn.fbm(px * 2 + 3, py * 5, pz * 2, 3) * 1.2;
+        const cv = cn.fbm(px * 3 + cw, py * 6, pz * 3 - cw, 5);
+        const a = smooth(0.1 + Math.max(0, 0.75 - cloudAmount) * 0.3, 0.38, cv) * Math.min(1, cloudAmount);
+        cimg.data[i] = cimg.data[i + 1] = cimg.data[i + 2] = 255;
+        cimg.data[i + 3] = a * 255;
+      }
     }
   }
   sctx.putImageData(simg, 0, 0);
-  cctx.putImageData(cimg, 0, 0);
-  return { surface: toTexture(surf), clouds: toTexture(cloud) };
+  if (gimg) gctx.putImageData(gimg, 0, 0);
+  if (cloudAmount > 0) cctx.putImageData(cimg, 0, 0);
+  return { surface: toTexture(surf), clouds: cloudAmount > 0 ? toTexture(cloud) : null, emissive: glow ? toTexture(glow) : null };
 }
 
 /**
@@ -164,6 +238,29 @@ export function atmosphereMaterial(color, { halo = false, strength = 1, power = 
 
 // ---------------------------------------------------------------- space
 
+/** Cloud density (0-1) and color position (0-1) of a nebula at texture point (u, v). */
+function nebulaSample(fbm, u, v, seed) {
+  // Fade out toward the edges so the plane has no visible border.
+  const dx = u - 0.5, dy = v - 0.5;
+  const edge = 1 - smooth(0.25, 0.5, Math.sqrt(dx * dx + dy * dy));
+  const warp = fbm(u * 3, v * 3, seed, 3) * 1.5;
+  const n = fbm(u * 2.5 + warp, v * 2.5 - warp, seed * 0.37, 6);
+  const filaments = Math.abs(fbm(u * 6 + warp, v * 6, seed + 1, 4));
+  const density = Math.max(0, smooth(-0.05, 0.45, n) * 0.85 + (0.12 - filaments) * 1.4) * edge;
+  return [density, Math.min(1, Math.max(0, n * 1.6 + 0.5))];
+}
+
+/**
+ * How much cloud a nebula seed makes, as a fraction of the brightest seeds
+ * (some seeds come out almost empty). Cheap: samples a coarse grid.
+ */
+export function nebulaFullness(seed, grid = 40) {
+  const { fbm } = makeNoise(seed);
+  let sum = 0;
+  for (let y = 0; y < grid; y++) for (let x = 0; x < grid; x++) sum += nebulaSample(fbm, (x + 0.5) / grid, (y + 0.5) / grid, seed)[0];
+  return sum / (grid * grid) / 0.12; // ~0.12 mean density is a rich, full cloud
+}
+
 /** Wispy colored nebula clouds with transparent gaps, for additive blending. */
 export function nebulaTexture(palette, seed = 3, size = 512) {
   const { fbm } = makeNoise(seed);
@@ -173,15 +270,7 @@ export function nebulaTexture(palette, seed = 3, size = 512) {
   const cols = palette.map(hex);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const u = x / size, v = y / size;
-      // Fade out toward the edges so the plane has no visible border.
-      const dx = u - 0.5, dy = v - 0.5;
-      const edge = 1 - smooth(0.25, 0.5, Math.sqrt(dx * dx + dy * dy));
-      const warp = fbm(u * 3, v * 3, seed, 3) * 1.5;
-      const n = fbm(u * 2.5 + warp, v * 2.5 - warp, seed * 0.37, 6);
-      const filaments = Math.abs(fbm(u * 6 + warp, v * 6, seed + 1, 4));
-      const density = Math.max(0, smooth(-0.05, 0.45, n) * 0.85 + (0.12 - filaments) * 1.4) * edge;
-      const t = Math.min(1, Math.max(0, n * 1.6 + 0.5));
+      const [density, t] = nebulaSample(fbm, x / size, y / size, seed);
       const k = t * (cols.length - 1);
       const i0 = Math.floor(k), i1 = Math.min(cols.length - 1, i0 + 1);
       const col = mix(cols[i0], cols[i1], k - i0);
