@@ -4,7 +4,7 @@
   "inspiration": "Tron (light jet)",
   "role": "Wall racer",
   "description": "A neon racer that throws a disc that bounces and comes back, and walls off the sky behind it.",
-  "score": 15,
+  "score": 22,
   "crew": 16,
   "crewMax": 16,
   "energy": {
@@ -36,7 +36,7 @@
     "mass": 0,
     "gravity": false,
     "look": "disc",
-    "maxActive": 1,
+    "maxActive": 3,
     "returns": {
       "after": 0.6,
       "refund": 3,
