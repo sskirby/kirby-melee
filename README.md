@@ -76,13 +76,17 @@ once (ghosting); if one player's keys stop responding, try different bindings.
 
 ### Touch screens
 
-On a phone or tablet, a flight pad sits under your left thumb and the two
-ability buttons under your right; the II button at the top pauses. The pad
-presses the same keys a keyboard player has, nothing finer: up thrusts, left
-and right turn, the upper diagonals thrust and turn at once, and resting your
-thumb in the middle (or lifting it) coasts. Slide between them without lifting.
-Holding an ability button repeats it like holding its key. The pad flies the
-first human player (online: your ship), so one phone is one player.
+On a phone or tablet, your left thumb flies with an aiming stick and your
+right thumb has the two ability buttons; the II button at the top pauses.
+Touch anywhere in the lower left and drag: the ship turns toward where you
+point, at its own turn rate, and stops when it faces that way. Push past the
+dashed inner ring to thrust as well; lift your thumb to coast. The stick only
+ever presses the same turn and thrust keys a keyboard player has (one tick at
+a time, like the computer pilot), so it can't turn a ship faster, and online
+play and replays are unchanged; what it adds is exact aim, to make up for a
+small screen and thumbs covering it. Holding an ability button repeats it like
+holding its key. The stick flies the first human player (online: your ship),
+so one phone is one player.
 
 Play with the phone held sideways. The first tap asks for full screen where
 the browser allows it (Android); on an iPhone, Share → Add to Home Screen opens

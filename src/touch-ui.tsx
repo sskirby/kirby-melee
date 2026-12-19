@@ -1,29 +1,29 @@
-// The on-screen controls for playing on a phone or tablet: a flight pad under
-// the left thumb, the two ability buttons under the right one, and a pause
-// button. They hold the same inputs as the player's keys (Keyboard.touch), so
+// The on-screen controls for playing on a phone or tablet: an aiming stick
+// under the left thumb, the two ability buttons under the right one, and a
+// pause button. They hold the same inputs as the player's keys (Keyboard.touch), so
 // the simulation, the AI and online play can't tell a thumb from a key.
 
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { padInput, PAD_WEDGES } from './touch.ts';
+import { stickInput } from './touch.ts';
+import type { Stick } from './touch.ts';
 import { cx, playerColor } from './ui-kit.tsx';
 import type { Game } from './main.ts';
 import type { Input } from './types.ts';
 
-/** The pad's drawn radius in px; a thumb anywhere in the left part of the screen still counts. */
-const PAD_R = 78;
-/** Resting the thumb this close to the middle holds nothing (coasting). */
-const DEADZONE = PAD_R * 0.28;
-
-const ARROWS: Record<number, string> = { [-90]: '←', [-45]: '↖', 0: '↑', 45: '↗', 90: '→' };
+/** The stick's ring: the farthest the knob goes, and where thrust starts. */
+const RING_R = 80;
+const THRUST_AT = 46;
+/** A thumb resting this close to where it landed asks for nothing. */
+const DEADZONE = 10;
 
 /** No text selection, no long-press menu, no page scrolling or zooming under a thumb. */
 const NO_GESTURES = 'touch-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none]';
 
 export function TouchControls({ g, p }: { g: Game; p: number }) {
-  const [held, setHeld] = useState<Partial<Input>>({});
+  const [held, setHeld] = useState<Partial<Input> & Partial<Stick>>({});
   const heldRef = useRef(held);
-  const hold = (change: Partial<Input>) => {
+  const hold = (change: Partial<Input> & Partial<Stick>) => {
     const next = { ...heldRef.current, ...change };
     heldRef.current = next;
     g.keys.touch[p] = next;
@@ -37,7 +37,7 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
   return (
     <div id="touch-controls" className={cx('pointer-events-none absolute inset-0 z-10', NO_GESTURES)} style={playerColor(g.colors[p])}
          onContextMenu={(e) => e.preventDefault()}>
-      <FlightPad held={held} hold={hold} />
+      <AimStick thrust={!!held.thrust} hold={hold} />
       <div className="absolute right-[max(20px,env(safe-area-inset-right))] bottom-5 flex items-end gap-4">
         <FireButton id="touch-secondary" size="size-[72px]" on={!!held.secondary} set={(on) => hold({ secondary: on })}>{name('secondary')}</FireButton>
         <FireButton id="touch-primary" size="size-[92px] mb-10" on={!!held.primary} set={(on) => hold({ primary: on })}>{name('primary')}</FireButton>
@@ -49,42 +49,54 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
 }
 
 /**
- * The flight pad. Its touch area is the lower left of the screen, so a thumb
- * doesn't have to land exactly on it; where the thumb is from the drawn pad's
- * centre picks the keys (padInput). Sliding the thumb changes them without lifting.
+ * The aiming stick. It floats: it centres where the thumb lands in the lower
+ * left of the screen, and follows a thumb that drags past its ring. Pointing
+ * sets the heading to turn to (stickInput); past the inner ring it thrusts.
  */
-function FlightPad({ held, hold }: { held: Partial<Input>; hold: (change: Partial<Input>) => void }) {
-  const pad = useRef<HTMLDivElement>(null);
+function AimStick({ thrust, hold }: { thrust: boolean; hold: (change: Partial<Stick>) => void }) {
+  const area = useRef<HTMLDivElement>(null);
   const finger = useRef<number | null>(null);
-  const steer = (e: ReactPointerEvent) => {
-    const r = pad.current!.getBoundingClientRect();
-    hold(padInput(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2), DEADZONE));
+  const [stick, setStick] = useState<{ ox: number; oy: number; x: number; y: number } | null>(null);
+  const at = (e: ReactPointerEvent) => {
+    const r = area.current!.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const steer = (st: { ox: number; oy: number; x: number; y: number }) => {
+    let { ox, oy } = st;
+    const d = Math.hypot(st.x - ox, st.y - oy);
+    if (d > RING_R) { ox = st.x - ((st.x - ox) * RING_R) / d; oy = st.y - ((st.y - oy) * RING_R) / d; } // drag the ring along
+    setStick({ ...st, ox, oy });
+    hold(stickInput(st.x - ox, st.y - oy, DEADZONE, THRUST_AT));
   };
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (finger.current !== null) return; // one thumb flies
     finger.current = e.pointerId;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    steer(e);
+    const p = at(e);
+    steer({ ox: p.x, oy: p.y, ...p });
   };
-  const move = (e: ReactPointerEvent) => { if (e.pointerId === finger.current) steer(e); };
+  const move = (e: ReactPointerEvent) => { if (e.pointerId === finger.current && stick) steer({ ...stick, ...at(e) }); };
   const up = (e: ReactPointerEvent) => {
     if (e.pointerId !== finger.current) return;
     finger.current = null;
-    hold({ thrust: false, left: false, right: false });
+    setStick(null);
+    hold({ aim: null, thrust: false });
   };
+  const ring = (x: number, y: number, r: number, className: string) => (
+    <div className={cx('absolute -translate-1/2 rounded-full', className)} style={{ left: x, top: y, width: r * 2, height: r * 2 }} />);
   return (
-    <div id="touch-pad" className="pointer-events-auto absolute bottom-0 left-0 h-[70%] w-[45%]"
+    <div id="touch-stick" ref={area} className="pointer-events-auto absolute bottom-0 left-0 h-[75%] w-1/2"
          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-      <div ref={pad} className="absolute bottom-5 left-[max(20px,env(safe-area-inset-left))] rounded-full border-2 border-(--pc)/60 bg-space/35"
-           style={{ width: PAD_R * 2, height: PAD_R * 2 }}>
-        {PAD_WEDGES.map(({ deg, flight }) => {
-          const lit = flight.thrust === !!held.thrust && flight.left === !!held.left && flight.right === !!held.right;
-          const rad = (deg * Math.PI) / 180, d = PAD_R * 0.66;
-          return (
-            <span key={deg} className={cx('pad-arrow absolute -translate-1/2 text-2xl font-bold transition-opacity', lit ? 'lit text-(--pc) opacity-100' : 'opacity-45')}
-                  style={{ left: PAD_R + d * Math.sin(rad), top: PAD_R - d * Math.cos(rad) }}>{ARROWS[deg]}</span>);
-        })}
-      </div>
+      {stick
+        ? <>
+            {ring(stick.ox, stick.oy, RING_R, 'border-2 border-(--pc)/60 bg-space/30')}
+            {ring(stick.ox, stick.oy, THRUST_AT, 'border border-dashed border-(--pc)/50')}
+            {ring(stick.x, stick.y, 22, cx('knob border-2 border-(--pc)', thrust ? 'thrusting bg-(--pc)/60' : 'bg-space/60'))}
+          </>
+        : <div className="absolute bottom-6 left-[max(24px,env(safe-area-inset-left))] flex flex-col items-center gap-1 opacity-60">
+            <div className="rounded-full border-2 border-dashed border-(--pc)/60" style={{ width: RING_R * 2, height: RING_R * 2 }} />
+            <span className="text-2xs">Drag to aim · farther to thrust</span>
+          </div>}
     </div>);
 }
 

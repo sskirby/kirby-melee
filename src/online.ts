@@ -586,7 +586,10 @@ export class OnlineSession {
   localInput(): Input {
     const keys = this.game.keys;
     const a = keys.player(0), b = keys.player(1);
-    return { thrust: a.thrust || b.thrust, left: a.left || b.left, right: a.right || b.right, primary: a.primary || b.primary, secondary: a.secondary || b.secondary };
+    const both = { thrust: a.thrust || b.thrust, left: a.left || b.left, right: a.right || b.right, primary: a.primary || b.primary, secondary: a.secondary || b.secondary };
+    // The touch stick drives player 0's slot (Game.touchPlayer) but steers our own ship.
+    if (this.watching) return both; // a spectator's input goes nowhere
+    return this.game.humanInput(0, both, this.me, this.lock?.queuedTurns() ?? 0);
   }
 
   /** Run the match for one frame: as many ticks as both players' inputs allow. */

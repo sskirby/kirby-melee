@@ -7,6 +7,9 @@ import { World } from './sim.ts';
 import { AIPilot } from './ai.ts';
 import { Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
+import { steerToward } from './touch.ts';
+import { statMultiplier } from './sim/ships.ts';
+import { DEG } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
@@ -14,7 +17,7 @@ import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
 import type { DuelResult } from './teams.ts';
-import type { Color, Config, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { Color, Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /** The one element matching `sel`; the page always has it (index.html). */
 function $<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -414,6 +417,20 @@ export class Game {
     return c && 'human' in c ? c.human : null;
   }
 
+  /**
+   * Player i's keys for the next tick, with the touch stick's heading turned
+   * into left / right for ship i (see src/touch.ts). `turnsQueued`: online,
+   * the input applies a few ticks from now, after turns already sent
+   * (left = +1, right = -1 each), so steer from where those leave the ship.
+   */
+  humanInput(i: number, keys = this.keys.player(i), ship = i, turnsQueued = 0): Input {
+    const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
+    if (aim == null || !world || !s) return keys;
+    const step = s.cfg.turnRate * statMultiplier(world, s, 'turnMultiplier') * DEG * world.dt;
+    const turn = steerToward(s.angle + turnsQueued * step, aim, step);
+    return { ...keys, left: keys.left || turn.left, right: keys.right || turn.right };
+  }
+
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
 
@@ -549,7 +566,7 @@ export class Game {
       let steps = 0;
       while (this.acc >= this.world.dt && steps++ < 30) {
         // After an online match ends the ships just drift; nobody steers them any more.
-        const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.keys.player(c.human)));
+        const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
         this.world.step(inputs);
         this.acc -= this.world.dt;
       }

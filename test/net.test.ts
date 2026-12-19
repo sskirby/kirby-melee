@@ -8,6 +8,8 @@ import { World } from '../src/sim.ts';
 import { Lockstep, SPECTATOR, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
+import { steerToward } from '../src/touch.ts';
+import { normAngle } from '../src/util.ts';
 import type { NetMessage } from '../src/protocol.ts';
 import type { ReplayResult } from './replay-worker.ts';
 
@@ -251,4 +253,20 @@ test('a spectator ignores player inputs, and takes no feed when it is a player',
   s.receive({ type: 'feed', t: 0, b: [1, 0, 1] }); // odd length: not pairs
   assert.equal(s.fed, 0);
   assert.deepEqual(h.world.ships.map((x) => x.crew), crews);
+});
+
+test('the touch stick settles on its heading online too, despite the input delay', () => {
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const lock = new Lockstep({ world, me: 0, delayTicks: 6, hashEvery: 60, send: () => {} });
+  const s = world.ships[0], step = s.cfg.turnRate * Math.PI / 180 * world.dt;
+  const aim = normAngle(s.angle + 2.5);
+  let late = 0;
+  for (let t = 0; t < 400; t++) {
+    lock.inputs[1].set(lock.tick + lock.delayTicks, 0); // the other player does nothing
+    // As Game.humanInput does online: steer from where the turns already sent will leave the ship.
+    const k = steerToward(s.angle + lock.queuedTurns() * step, aim, step);
+    assert.ok(lock.advance({ thrust: false, primary: false, secondary: false, ...k }));
+    if (t > 300) late = Math.max(late, Math.abs(normAngle(aim - s.angle)));
+  }
+  assert.ok(late <= step / 2 + 1e-9, `holds the heading instead of swinging past it (off by ${late})`);
 });

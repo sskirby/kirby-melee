@@ -9,8 +9,11 @@ export class Keyboard {
   pressed = new Set<string>();
   /** Keys pressed or auto-repeated by the OS (held down) since last poll, for menu lists. */
   typed = new Set<string>();
-  /** What each player is holding on the touch screen (src/touch.ts), added to their keys. */
-  touch: (Partial<Input> | undefined)[] = [];
+  /**
+   * What each player is holding on the touch screen (src/touch.ts), added to
+   * their keys. `aim` is the heading the stick points at: Game.humanInput turns it into left / right.
+   */
+  touch: ((Partial<Input> & { aim?: number | null }) | undefined)[] = [];
 
   constructor(controls: ControlsConfig) {
     this.controls = controls;

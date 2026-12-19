@@ -1,4 +1,4 @@
-// Touch controls (src/touch-ui.tsx): the flight pad and ability buttons hold the player's keys.
+// Touch controls (src/touch-ui.tsx): the aiming stick and ability buttons drive the player's ship.
 import { test, expect, openGame } from './fixtures.ts';
 import type { CDPSession, Page } from '@playwright/test';
 
@@ -24,34 +24,50 @@ async function centre(page: Page, sel: string) {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
-test('the pad and buttons fly the ship with the keyboard\'s inputs, no finer', async ({ page }) => {
+test('the stick turns the ship to where it points and thrusts when pushed far; buttons fire', async ({ page }) => {
   await openGame(page);
   await page.locator('#btn-fight').tap();
   await tick(page);
   await expect(page.locator('#touch-controls')).toBeVisible();
 
   const cdp = await page.context().newCDPSession(page);
-  const pad = await centre(page, '#touch-pad > div');
-  const thumb = (dx: number, dy: number): Point => ({ x: pad.x + dx, y: pad.y + dy, id: 1 });
+  const box = (await page.locator('#touch-stick').boundingBox())!;
+  const o = { x: box.x + 150, y: box.y + box.height - 120 };
+  const thumb = (dx: number, dy: number): Point => ({ x: o.x + dx, y: o.y + dy, id: 1 });
+  const aimed = () => page.evaluate(() => {
+    const k = window.kirbyMelee, s = k.world!.ships[0];
+    const off = Math.atan2(Math.sin(k.keys.touch[0]!.aim! - s.angle), Math.cos(k.keys.touch[0]!.aim! - s.angle));
+    return { off: Math.abs(off), step: s.cfg.turnRate * Math.PI / 180 * k.world!.dt, input: k.humanInput(0) };
+  });
 
-  await touch(cdp, 'touchStart', [thumb(0, -60)]);
-  await expect.poll(() => held(page)).toMatchObject({ thrust: true, left: false, right: false });
-  await touch(cdp, 'touchMove', [thumb(45, -45)]); // slide to the upper right: thrust and turn together
-  await expect.poll(() => held(page)).toMatchObject({ thrust: true, left: false, right: true });
-  await expect(page.locator('#touch-pad .pad-arrow.lit')).toHaveText('↗');
-  await touch(cdp, 'touchMove', [thumb(-60, 5)]);
-  await expect.poll(() => held(page)).toMatchObject({ thrust: false, left: true, right: false });
+  await touch(cdp, 'touchStart', [thumb(0, 0)]);
+  await touch(cdp, 'touchMove', [thumb(-30, 0)]); // left, inside the inner ring: aim only
+  // Wait for the move itself (it lands with the next frame): until then the thumb rests in the dead zone.
+  await expect.poll(() => page.evaluate(() => Math.abs(window.kirbyMelee.keys.touch[0]?.aim ?? 0))).toBeCloseTo(Math.PI); // ±π: straight left
+  expect(await held(page)).toMatchObject({ thrust: false });
+  await tick(page, 240);
+  let a = await aimed();
+  expect(a.off).toBeLessThanOrEqual(a.step / 2 + 1e-9); // facing it...
+  expect(a.input).toMatchObject({ left: false, right: false, thrust: false }); // ...and holding still
+
+  await touch(cdp, 'touchMove', [thumb(0, -70)]); // up, past the inner ring: aim and thrust
+  await expect.poll(() => held(page)).toMatchObject({ thrust: true });
+  await expect(page.locator('#touch-stick .knob.thrusting')).toBeVisible();
+  await tick(page, 240);
+  a = await aimed();
+  expect(a.off).toBeLessThanOrEqual(a.step / 2 + 1e-9);
 
   // A second thumb fires while the first keeps turning.
   const fire = await centre(page, '#touch-primary');
-  await touch(cdp, 'touchStart', [thumb(-60, 5), { ...fire, id: 2 }]);
-  await expect.poll(() => held(page)).toMatchObject({ left: true, primary: true, secondary: false });
+  await touch(cdp, 'touchStart', [thumb(0, -70), { ...fire, id: 2 }]);
+  await expect.poll(() => held(page)).toMatchObject({ thrust: true, primary: true, secondary: false });
   await tick(page, 5);
   expect(await page.evaluate(() => window.kirbyMelee.world!.ships[0].energy)).toBeLessThan(
     await page.evaluate(() => window.kirbyMelee.world!.ships[0].cfg.energy.max));
 
   await touch(cdp, 'touchEnd', []);
   await expect.poll(() => held(page)).toEqual({ thrust: false, left: false, right: false, primary: false, secondary: false });
+  expect(await page.evaluate(() => window.kirbyMelee.keys.touch[0]?.aim ?? null)).toBeNull();
 
   // The pause button pauses, and the controls get out of the way.
   await page.locator('#touch-pause').tap();

@@ -1,42 +1,46 @@
-// The touch flight pad holds only what a keyboard player can hold.
+// The touch aiming stick: where a thumb points, and how that becomes the keyboard's turn keys.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { padInput, PAD_WEDGES } from '../src/touch.ts';
+import { stickInput, steerToward } from '../src/touch.ts';
+import { normAngle } from '../src/util.ts';
 
-const at = (deg: number, dist = 50) => {
-  const r = (deg * Math.PI) / 180;
-  return padInput(dist * Math.sin(r), -dist * Math.cos(r), 20);
-};
+const DEG = Math.PI / 180;
 
-test('up thrusts, the sides turn, the upper diagonals do both', () => {
-  assert.deepEqual(at(0), { thrust: true, left: false, right: false });
-  assert.deepEqual(at(45), { thrust: true, left: false, right: true });
-  assert.deepEqual(at(-45), { thrust: true, left: true, right: false });
-  assert.deepEqual(at(90), { thrust: false, left: false, right: true });
-  assert.deepEqual(at(-90), { thrust: false, left: true, right: false });
-  assert.deepEqual(at(135), { thrust: false, left: false, right: true }); // lower diagonals only turn
+test('the stick points where the thumb is (screen y down, arena y up) and thrusts past the inner ring', () => {
+  assert.deepEqual(stickInput(3, 4, 10, 40), { aim: null, thrust: false }); // resting thumb
+  const right = stickInput(30, 0, 10, 40);
+  assert.ok(Math.abs(right.aim!) < 1e-9);
+  assert.equal(right.thrust, false);
+  const up = stickInput(0, -60, 10, 40);
+  assert.ok(Math.abs(up.aim! - Math.PI / 2) < 1e-9);
+  assert.equal(up.thrust, true);
+  assert.ok(Math.abs(stickInput(-50, 50, 10, 40).aim! - -3 * Math.PI / 4) < 1e-9);
 });
 
-test('the middle and straight down hold nothing', () => {
-  assert.deepEqual(at(30, 10), { thrust: false, left: false, right: false });
-  assert.deepEqual(at(180), { thrust: false, left: false, right: false });
-  assert.deepEqual(at(-170), { thrust: false, left: false, right: false });
-});
-
-test('every spot on the pad is one of the keyboard\'s combinations, never both turns', () => {
-  const seen = new Set<string>();
-  for (let deg = -180; deg < 180; deg += 1) {
-    for (const dist of [5, 30, 200]) {
-      const f = at(deg, dist);
-      assert.ok(!(f.left && f.right));
-      seen.add(JSON.stringify(f));
+test('steering takes the short way round and settles on the heading without rocking', () => {
+  assert.deepEqual(steerToward(0, 1, 0.05), { left: true, right: false });
+  assert.deepEqual(steerToward(0, -1, 0.05), { left: false, right: true });
+  assert.deepEqual(steerToward(3, -3, 0.05), { left: true, right: false }); // across ±π
+  for (const [from, to, rate] of [[0, 2, 240], [1, -2.5, 55], [-3, 3, 120]]) {
+    const step = rate * DEG / 60;
+    let a = from, turns = 0;
+    for (let t = 0; t < 600; t++) {
+      const k = steerToward(a, to, step);
+      a = normAngle(a + ((k.left ? 1 : 0) - (k.right ? 1 : 0)) * step);
+      if (t > 300) turns += +(k.left || k.right);
     }
+    assert.ok(Math.abs(normAngle(to - a)) <= step / 2 + 1e-9, 'ends facing the heading');
+    assert.equal(turns, 0, 'and stays there');
   }
-  assert.equal(seen.size, 6); // nothing, thrust, left, right, thrust+left, thrust+right
 });
 
-test('the drawn arrows match the wedges they sit in', () => {
-  assert.deepEqual(PAD_WEDGES.map((w) => w.deg), [-90, -45, 0, 45, 90]);
-  assert.deepEqual(PAD_WEDGES[2].flight, { thrust: true, left: false, right: false });
-  assert.deepEqual(PAD_WEDGES[0].flight, { thrust: false, left: true, right: false });
+test('it turns no faster than holding the key would', () => {
+  const step = 90 * DEG / 60;
+  let a = 0, ticks = 0;
+  while (Math.abs(normAngle(Math.PI / 2 - a)) > step / 2) {
+    const k = steerToward(a, Math.PI / 2, step);
+    a += ((k.left ? 1 : 0) - (k.right ? 1 : 0)) * step;
+    ticks++;
+  }
+  assert.equal(ticks, 60); // 90° at 90°/s: one second
 });
