@@ -23,7 +23,7 @@ export const monitor: HullBuilder = (m, k) => {
   k.windows(g, [-0.5, -0.08, 0.38], [-0.5, 0.08, 0.38], 5, 0.016);
   for (const side of [1, -1]) {
     const boom = k.mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 6), k.dark(), [0.35, side * 0.55, 0.02], g);
-    boom.rotation.z = side * 0.4;
+    boom.rotation.z = -side * 0.4; // outer end at the light
     k.mesh(new THREE.SphereGeometry(0.03, 8, 6), k.glow('#bfe8ff', 1.8), [0.45, side * 0.78, 0.02], g);
     k.windows(g, [0.55, side * 0.42, 0.06], [-0.8, side * 0.48, 0.06], 12, 0.016, '#ffd88a');
     k.navLight(g, [-0.92, side * 0.45, 0.05], NAV(side), side > 0 ? 0 : 0.5);

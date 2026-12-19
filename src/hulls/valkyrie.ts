@@ -10,7 +10,7 @@ export const valkyrie: HullBuilder = (m, k) => {
   const g = new THREE.Group();
   const H = k.hull(m.color, { roughness: 0.45 });
   const A = k.hull(m.accent, { roughness: 0.45 });
-  k.mesh(k.lathe([[-0.85, 0.12], [-0.5, 0.17], [0.2, 0.15], [0.75, 0.07], [1.15, 0]], 16), H, [0, 0, 0], g).scale.z = 0.75;
+  k.mesh(k.lathe([[-0.86, 0], [-0.85, 0.12], [-0.5, 0.17], [0.2, 0.15], [0.75, 0.07], [1.15, 0]], 16), H, [0, 0, 0], g).scale.z = 0.75;
   const canopy = k.mesh(new THREE.SphereGeometry(0.1, 14, 10), k.glass(), [0.42, 0, 0.09], g);
   canopy.scale.set(2.2, 0.8, 0.7);
   // Intakes and the twin tail fins.
@@ -41,8 +41,10 @@ export const valkyrie: HullBuilder = (m, k) => {
     k.mesh(k.rbox(0.14, 0.13, 0.06, 0.02), A, [-0.34, 0, -0.02], leg);
     return leg;
   });
+  // Slung along the lower right flank in fighter mode; moves out to the side,
+  // still pointing forward, in guardian mode.
   const arm = new THREE.Group();
-  arm.position.set(0.05, -0.24, -0.06);
+  arm.position.set(0.05, -0.16, -0.07);
   g.add(arm);
   k.mesh(k.rbox(0.24, 0.06, 0.06, 0.02), H, [0.1, 0, 0], arm);
   k.mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.4, 8).rotateZ(PI / 2), k.dark(), [0.32, 0, 0], arm);
@@ -56,8 +58,7 @@ export const valkyrie: HullBuilder = (m, k) => {
       f = ease(f, ship?.mode ? 1 : 0);
       for (const { w, side } of wings) w.rotation.z = side * (-0.55 + f * 0.75);
       for (const leg of legs) { leg.rotation.y = f * -1.2; leg.scale.setScalar(0.4 + f * 0.6); }
-      arm.rotation.z = (1 - f) * -0.5;
-      arm.position.y = -0.18 - f * 0.12;
+      arm.position.set(0.05, -0.16 - f * 0.14, -0.07 + f * 0.01);
       canopy.material.emissiveIntensity = f;
     },
   };

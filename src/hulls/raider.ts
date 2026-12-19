@@ -25,7 +25,10 @@ export const raider: HullBuilder = (m, k) => {
     blade.scale.y = side;
     const line = k.mesh(new THREE.BoxGeometry(0.8, 0.012, 0.012), k.glow(m.accent, 1.4, 0.8), [0, side * 0.62, 0.035], pivot);
     line.rotation.z = -side * Math.atan2(0.72, 0.82);
-    k.mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 8), k.dark(), [0.4, side * 0.6, -0.03], pivot).rotation.z = PI / 2;
+    // Wing gun: a pod slung under the blade, its barrel reaching forward
+    // past the leading edge (which crosses y = 0.6 at x = 0.06).
+    k.mesh(k.rbox(0.26, 0.07, 0.06, 0.02), C, [-0.04, side * 0.6, -0.04], pivot);
+    k.mesh(new THREE.CylinderGeometry(0.02, 0.024, 0.36, 8), k.dark(), [0.24, side * 0.6, -0.04], pivot).rotation.z = PI / 2;
   }
   k.greebles(g, 6, [-0.55, -0.1], [0.05, 0.18], 0.08, 0.05, true, C);
   const engines = [k.nozzle(g, -0.68, 0.11, 0, 0.07, 0.08), k.nozzle(g, -0.68, -0.11, 0, 0.07, 0.08)];

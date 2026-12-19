@@ -9,7 +9,7 @@ export const dart: HullBuilder = (m, k) => {
   const g = new THREE.Group();
   const H = k.hull(m.color);
   const A = k.hull(m.accent);
-  k.mesh(k.lathe([[-0.85, 0.11], [-0.45, 0.16], [0.15, 0.13], [0.8, 0.05], [1.08, 0]], 16), H, [0, 0, 0], g).scale.z = 0.7;
+  k.mesh(k.lathe([[-0.87, 0], [-0.86, 0.08], [-0.85, 0.11], [-0.45, 0.16], [0.15, 0.13], [0.8, 0.05], [1.08, 0]], 16), H, [0, 0, 0], g).scale.z = 0.7;
   const canopy = k.mesh(new THREE.SphereGeometry(0.09, 16, 10), k.glass(), [0.18, 0, 0.08], g);
   canopy.scale.set(2.2, 0.8, 0.7);
   k.mesh(new THREE.BoxGeometry(0.45, 0.04, 0.01), A, [0.55, 0, 0.075], g);
@@ -22,7 +22,7 @@ export const dart: HullBuilder = (m, k) => {
     wing.scale.y = side;
     const stripe = k.mesh(new THREE.BoxGeometry(0.5, 0.05, 0.04), A, [-0.3, side * 0.5, 0], pivot);
     stripe.rotation.z = -side * 1.0;
-    k.mesh(k.lathe([[-0.82, 0.075], [-0.4, 0.085], [-0.2, 0.06], [-0.12, 0]], 16), H, [0, side * 0.34, 0], pivot);
+    k.mesh(k.lathe([[-0.82, 0], [-0.82, 0.075], [-0.4, 0.085], [-0.2, 0.06], [-0.12, 0]], 16), H, [0, side * 0.34, 0], pivot);
     engines.push(k.nozzle(pivot, -0.82, side * 0.34, 0, 0.065, 0.08));
     const gun = k.mesh(new THREE.CylinderGeometry(0.026, 0.032, 1.05, 8), k.dark(), [-0.12, side * 0.86, 0], pivot);
     gun.rotation.z = PI / 2;
