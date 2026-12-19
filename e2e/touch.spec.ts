@@ -26,9 +26,15 @@ async function centre(page: Page, sel: string) {
 
 test('the stick turns the ship to where it points and thrusts when pushed far; buttons fire', async ({ page }) => {
   await openGame(page);
-  await page.locator('#btn-fight').tap();
+  // A fixed fight (ships, arena and AI all from the seed), so eight seconds of flying ends the same way every run.
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 });
+  });
   await tick(page);
   await expect(page.locator('#touch-controls')).toBeVisible();
+  // Ticks for this ship to turn half a circle, the farthest it ever has to.
+  const halfTurn = await page.evaluate(() => { const k = window.kirbyMelee; return Math.ceil(180 / (k.world!.ships[0].cfg.turnRate * k.world!.dt)) + 2; });
 
   const cdp = await page.context().newCDPSession(page);
   const box = (await page.locator('#touch-stick').boundingBox())!;
@@ -42,7 +48,7 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   // Wait for the move itself (it lands with the next frame): until then the thumb rests in the dead zone.
   await expect.poll(() => page.evaluate(() => Math.abs(window.kirbyMelee.keys.touch[0]?.aim ?? 0))).toBeCloseTo(Math.PI); // ±π: straight left
   expect(await held(page)).toMatchObject({ thrust: false });
-  await tick(page, 240);
+  await tick(page, halfTurn);
   let a = await aimed();
   expect(Math.abs(a.off)).toBeLessThanOrEqual(a.step / 2 + 1e-9); // facing it...
   expect(a.input).toMatchObject({ left: false, right: false, thrust: false }); // ...and holding still
@@ -50,7 +56,7 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   await touch(cdp, 'touchMove', [thumb(0, -70)]); // up, past the inner ring: aim and thrust
   await expect.poll(() => held(page)).toMatchObject({ thrust: true });
   await expect(page.locator('#touch-stick .knob.thrusting')).toBeVisible();
-  await tick(page, 240);
+  await tick(page, halfTurn);
   a = await aimed();
   expect(Math.abs(a.off)).toBeLessThanOrEqual(a.step / 2 + 1e-9);
 
@@ -58,9 +64,11 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   const fire = await centre(page, '#touch-primary');
   await touch(cdp, 'touchStart', [thumb(0, -70), { ...fire, id: 2 }]);
   await expect.poll(() => held(page)).toMatchObject({ thrust: true, primary: true, secondary: false });
+  const ship = () => page.evaluate(() => { const s = window.kirbyMelee.world!.ships[0]; return { alive: s.alive, energy: s.energy }; });
+  const before = await ship();
+  expect(before.alive).toBe(true);
   await tick(page, 5);
-  expect(await page.evaluate(() => window.kirbyMelee.world!.ships[0].energy)).toBeLessThan(
-    await page.evaluate(() => window.kirbyMelee.world!.ships[0].cfg.energy.max));
+  expect((await ship()).energy).toBeLessThan(before.energy); // it fired
 
   await touch(cdp, 'touchEnd', []);
   await expect.poll(() => held(page)).toEqual({ thrust: false, left: false, right: false, primary: false, secondary: false });
