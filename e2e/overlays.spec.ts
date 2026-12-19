@@ -162,3 +162,21 @@ test('every ship\'s stat card is written out in words', async ({ page }) => {
     expect(text, id).not.toMatch(/\[object|undefined|NaN/);
   }
 });
+
+test('the mute key works on the Play online screen, but not while typing a room code', async ({ page }) => {
+  await openGame(page);
+  await page.getByRole('button', { name: 'Play online' }).click();
+  await expect(page.locator('#join-code')).toBeVisible();
+  const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+  const before = await muted();
+  const key = await page.evaluate(() => window.kirbyMelee.config.controls.mute!);
+  await page.locator('#join-code').press(key);
+  await tick(page);
+  expect(await muted()).toBe(before);
+
+  await page.locator('#join-code').blur();
+  await page.keyboard.press(key);
+  await tick(page);
+  expect(await muted()).toBe(!before);
+  await expect(page.locator('#join-code')).toBeVisible(); // the dialog stays open
+});

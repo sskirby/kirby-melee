@@ -489,8 +489,10 @@ export class Game {
       this.keys.clearPressed();
     }
     if (this.overlay === 'online') {
-      // The host / join dialog owns the keyboard: Esc closes it, nothing else reaches the picker.
+      // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
+      // nothing else reaches the picker. (Typing in the room-code field never gets here.)
       if (this.keys.consume(this.config.controls.pause)) this.leaveOnline();
+      if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
       this.keys.clearPressed();
     }
     if (this.keys.consume(this.config.controls.pause)) {
