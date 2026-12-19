@@ -9,6 +9,7 @@
 // ever see the keyboard's inputs. Nothing in here touches the DOM, so it also
 // runs under Node for the tests.
 
+import { normAngle } from './util.ts';
 import type { Input } from './types.ts';
 
 /** What the stick holds: a heading to turn to (radians, world angles; null = keep turning keys off) and thrust. */
@@ -47,8 +48,18 @@ export function readStick({ centre, thumb }: StickPosition, size = STICK): Stick
 }
 
 /**
+ * How far a ship at `angle` is from the heading `aim` (radians, anticlockwise
+ * positive, the short way round). Online, `turnsQueued` turns of `step` each
+ * (left +1, right -1) are already sent but not yet played: this input lands
+ * after them, so it measures from where they will leave the ship.
+ */
+export function headingOff(aim: number, angle: number, step: number, turnsQueued = 0): number {
+  return normAngle(aim - (angle + turnsQueued * step));
+}
+
+/**
  * The turn key to hold this tick when the ship is `off` radians short of the
- * stick's heading (anticlockwise positive, as normAngle(target - angle) gives)
+ * stick's heading (as headingOff gives it)
  * and one tick turns it by `step`: none once it is within half a step, so it
  * settles on the heading instead of rocking across it.
  */

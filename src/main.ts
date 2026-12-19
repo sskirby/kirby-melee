@@ -7,9 +7,9 @@ import { World } from './sim.ts';
 import { AIPilot } from './ai.ts';
 import { Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
-import { steerToward } from './touch.ts';
+import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
-import { DEG, normAngle } from './util.ts';
+import { DEG } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
@@ -439,7 +439,7 @@ export class Game {
     const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
     if (aim == null || !world || !s) return null;
     const step = s.cfg.turnRate * statMultiplier(world, s, 'turnMultiplier') * DEG * world.dt;
-    return { off: normAngle(aim - (s.angle + turnsQueued * step)), step };
+    return { off: headingOff(aim, s.angle, step, turnsQueued), step };
   }
 
   /** Online, only watching: someone who joined after the other player. */
