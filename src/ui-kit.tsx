@@ -67,7 +67,8 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
 export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
   return (
     <button {...props} aria-pressed={pressed}
-            className={cx('flex-1 rounded-none first:rounded-l-md last:rounded-r-md',
+            // Rounded outer corners by type, not position: a text hint can follow the pair (the mode switch).
+            className={cx('flex-1 rounded-none first-of-type:rounded-l-md last-of-type:rounded-r-md',
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
 
