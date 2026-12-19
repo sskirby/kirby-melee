@@ -534,6 +534,7 @@ export class OnlineSession {
     this.start = start;
     this.results = results.slice();
     g.mode = mode === 'team' && teams ? 'team' : 'duel';
+    if (!results.length) g.trackMatch();
     if (g.mode === 'team' && teams) {
       teams.forEach((t, i) => { g.picks[i].team = t.slice(); });
       g.teamMatch = new TeamMatch(teams, g.config.teams);

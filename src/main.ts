@@ -12,6 +12,7 @@ import { statMultiplier } from './sim/ships.ts';
 import { DEG } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
+import { MatchStats, countEvent, loadErrorReporting, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
@@ -52,6 +53,7 @@ declare global {
 }
 
 async function boot() {
+  startTelemetry(); // visitor count now; error reporting once the menu is up (src/telemetry.ts)
   // Saved config tweaks apply on top of the files in config/. ?notweaks skips them for one visit.
   const store = new TweakStore();
   const tweaksOff = new URLSearchParams(location.search).has('notweaks');
@@ -61,6 +63,8 @@ async function boot() {
     config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
   } catch (err) {
     showFatal(err, Object.keys(tweaks).length ? store : null);
+    reportError(err, { where: 'config', tweaked: Object.keys(tweaks).length ? 'yes' : 'no' });
+    void loadErrorReporting(drawQuality());
     return;
   }
   const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
@@ -71,9 +75,15 @@ async function boot() {
   await afterPaint();
   game.start();
   window.kirbyMelee = game; // handy for console tinkering and automated tests
+  void loadErrorReporting(game.renderer.lowPower ? 'low' : 'high');
   // A shared link (?join=CODE) drops straight into that online game.
   const join = new URLSearchParams(location.search).get('join');
   if (join) game.lobby.open(join);
+}
+
+/** The draw quality this device gets (see drawSettings in render.ts), for reports made before the renderer exists. */
+function drawQuality(): string {
+  return new URLSearchParams(location.search).get('quality') ?? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
 }
 
 /** Resolves once the browser has painted what's on the page now. */
@@ -130,6 +140,8 @@ export class Game {
   touchUi = false;
   /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
   fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
+  /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
+  matchStats: MatchStats | null = null;
 
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
@@ -266,6 +278,7 @@ export class Game {
   }
 
   showMenu() {
+    this.endTracking('quit');
     this.teamMatch = null;
     for (const p of this.picks) p.ready = false;
     if (this.online) { this.online.lock = null; this.online.sendPick(); }
@@ -361,6 +374,7 @@ export class Game {
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
     for (const p of this.picks) p.ready = false;
+    this.trackMatch();
     if (this.mode === 'team') {
       this.teamMatch = new TeamMatch(this.picks.map((p) => p.team), this.config.teams);
       this.teamSeed = seed;
@@ -370,6 +384,27 @@ export class Game {
     this.teamMatch = null;
     this.newWorld(this.picks.map((p) => this.ship(this.resolveShip(p.ship))), this.picks.map((p) => p.human), seed);
     this.beginPlaying();
+  }
+
+  /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
+  trackMatch(): void {
+    if (this.matchStats) reportMatch(this.matchStats, 'quit');
+    const humans = this.picks.filter((p) => p.human).length;
+    const who = this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
+    const quality = this.renderer.lowPower ? 'low' : 'high';
+    countEvent(`match/${this.mode}/${who}`);
+    this.matchStats = new MatchStats({
+      mode: this.mode,
+      players: who,
+      quality,
+      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => p.ship).join(' vs ') } : {}),
+    });
+  }
+
+  /** The match being measured is over: send its numbers. */
+  endTracking(how: 'finished' | 'quit'): void {
+    if (this.matchStats) reportMatch(this.matchStats, how);
+    this.matchStats = null;
   }
 
   beginPlaying() {
@@ -489,6 +524,7 @@ export class Game {
   }
 
   showResult() {
+    this.endTracking('finished');
     this.state = 'over';
     this.setOverlay('over');
   }
@@ -513,6 +549,7 @@ export class Game {
   // ---------------------------------------------------------------- loop
 
   frame(now: number): void {
+    if (this.matchStats && this.state === 'playing' && !this.onlinePaused) this.matchStats.frame(now - this.last);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const f = this.fps;
