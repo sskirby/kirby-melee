@@ -1,6 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#050a14"/>
-  <circle cx="380" cy="140" r="64" fill="#1f3b66"/>
-  <path d="M256 70 L330 360 L256 318 L182 360 Z" fill="#4fd1ff"/>
-  <path d="M232 380 L256 450 L280 380 Z" fill="#ffd27a"/>
+  <!-- The tab icon: the home-screen icon (tools/icon.html) cut down to shapes
+       that still read at 16px: the Talon Interceptor climbing to the upper
+       left, its two engines firing, and the orange ringed planet. -->
+  <rect width="512" height="512" rx="96" fill="#060c1c"/>
+  <clipPath id="planet"><circle cx="384" cy="132" r="78"/></clipPath>
+  <g transform="rotate(-22 384 132)">
+    <path d="M258 132 a126 28 0 0 1 252 0" fill="none" stroke="#ffe4bc" stroke-width="16"/>
+  </g>
+  <circle cx="384" cy="132" r="78" fill="#e0742f"/>
+  <circle cx="430" cy="172" r="84" fill="#7a2f12" clip-path="url(#planet)"/>
+  <g transform="rotate(-22 384 132)">
+    <path d="M258 132 a126 28 0 0 0 252 0" fill="none" stroke="#ffe4bc" stroke-width="16"/>
+  </g>
+  <g transform="rotate(-26 236 290)">
+    <!-- engine flames -->
+    <path d="M196 380 L214 380 L205 476 Z" fill="#9fd4ff"/>
+    <path d="M258 380 L276 380 L267 476 Z" fill="#9fd4ff"/>
+    <!-- wings -->
+    <path d="M236 230 L344 340 L344 362 L236 344 L128 362 L128 340 Z" fill="#b9bec9"/>
+    <!-- engine nacelles -->
+    <rect x="192" y="292" width="26" height="92" rx="12" fill="#d7dbe3"/>
+    <rect x="254" y="292" width="26" height="92" rx="12" fill="#d7dbe3"/>
+    <!-- fuselage, stripe and canopy -->
+    <path d="M236 70 L256 250 L252 372 L220 372 L216 250 Z" fill="#eef1f6"/>
+    <path d="M236 110 L242 190 L230 190 Z" fill="#2f6fd0"/>
+    <ellipse cx="236" cy="236" rx="12" ry="26" fill="#0b1a30"/>
+  </g>
 </svg>
