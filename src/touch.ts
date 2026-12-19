@@ -9,7 +9,6 @@
 // ever see the keyboard's inputs. Nothing in here touches the DOM, so it also
 // runs under Node for the tests.
 
-import { normAngle } from './util.ts';
 import type { Input } from './types.ts';
 
 /** What the stick holds: a heading to turn to (radians, world angles; null = keep turning keys off) and thrust. */
@@ -27,12 +26,12 @@ export function stickInput(dx: number, dy: number, deadzone: number, thrustAt: n
 }
 
 /**
- * The turn key to hold this tick to bring `angle` round to `target`, when one
- * tick turns the ship by `step` radians: none once it is within half a step,
- * so it settles on the heading instead of rocking across it.
+ * The turn key to hold this tick when the ship is `off` radians short of the
+ * stick's heading (anticlockwise positive, as normAngle(target - angle) gives)
+ * and one tick turns it by `step`: none once it is within half a step, so it
+ * settles on the heading instead of rocking across it.
  */
-export function steerToward(angle: number, target: number, step: number): Pick<Input, 'left' | 'right'> {
-  const d = normAngle(target - angle); // left turns the angle up (anticlockwise)
-  if (Math.abs(d) <= step / 2) return { left: false, right: false };
-  return d > 0 ? { left: true, right: false } : { left: false, right: true };
+export function steerToward(off: number, step: number): Pick<Input, 'left' | 'right'> {
+  if (Math.abs(off) <= step / 2) return { left: false, right: false };
+  return off > 0 ? { left: true, right: false } : { left: false, right: true }; // left turns anticlockwise
 }

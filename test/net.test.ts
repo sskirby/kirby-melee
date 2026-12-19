@@ -263,8 +263,8 @@ test('the touch stick settles on its heading online too, despite the input delay
   let late = 0;
   for (let t = 0; t < 400; t++) {
     lock.inputs[1].set(lock.tick + lock.delayTicks, 0); // the other player does nothing
-    // As Game.humanInput does online: steer from where the turns already sent will leave the ship.
-    const k = steerToward(s.angle + lock.queuedTurns() * step, aim, step);
+    // As Game.touchAim does online: steer from where the turns already sent will leave the ship.
+    const k = steerToward(normAngle(aim - (s.angle + lock.queuedTurns() * step)), step);
     assert.ok(lock.advance({ thrust: false, primary: false, secondary: false, ...k }));
     if (t > 300) late = Math.max(late, Math.abs(normAngle(aim - s.angle)));
   }

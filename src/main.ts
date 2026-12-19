@@ -9,7 +9,7 @@ import { Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
 import { steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
-import { DEG } from './util.ts';
+import { DEG, normAngle } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
@@ -419,16 +419,27 @@ export class Game {
 
   /**
    * Player i's keys for the next tick, with the touch stick's heading turned
-   * into left / right for ship i (see src/touch.ts). `turnsQueued`: online,
+   * into left / right for ship `ship` (see src/touch.ts). `turnsQueued`: online,
    * the input applies a few ticks from now, after turns already sent
    * (left = +1, right = -1 each), so steer from where those leave the ship.
    */
   humanInput(i: number, keys = this.keys.player(i), ship = i, turnsQueued = 0): Input {
-    const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
-    if (aim == null || !world || !s) return keys;
-    const step = s.cfg.turnRate * statMultiplier(world, s, 'turnMultiplier') * DEG * world.dt;
-    const turn = steerToward(s.angle + turnsQueued * step, aim, step);
+    const aim = this.touchAim(i, ship, turnsQueued);
+    if (!aim) return keys;
+    const turn = steerToward(aim.off, aim.step);
     return { ...keys, left: keys.left || turn.left, right: keys.right || turn.right };
+  }
+
+  /**
+   * How far ship `ship` is from player i's touch-stick heading (radians,
+   * anticlockwise positive), after `turnsQueued` turns still to come, and how
+   * far one tick turns it. Null while the stick points nowhere.
+   */
+  touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
+    const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
+    if (aim == null || !world || !s) return null;
+    const step = s.cfg.turnRate * statMultiplier(world, s, 'turnMultiplier') * DEG * world.dt;
+    return { off: normAngle(aim - (s.angle + turnsQueued * step)), step };
   }
 
   /** Online, only watching: someone who joined after the other player. */

@@ -34,11 +34,8 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   const box = (await page.locator('#touch-stick').boundingBox())!;
   const o = { x: box.x + 150, y: box.y + box.height - 120 };
   const thumb = (dx: number, dy: number): Point => ({ x: o.x + dx, y: o.y + dy, id: 1 });
-  const aimed = () => page.evaluate(() => {
-    const k = window.kirbyMelee, s = k.world!.ships[0];
-    const off = Math.atan2(Math.sin(k.keys.touch[0]!.aim! - s.angle), Math.cos(k.keys.touch[0]!.aim! - s.angle));
-    return { off: Math.abs(off), step: s.cfg.turnRate * Math.PI / 180 * k.world!.dt, input: k.humanInput(0) };
-  });
+  // How far the ship is from the stick's heading (Game.touchAim, unit-tested with steerToward), and the keys it holds.
+  const aimed = () => page.evaluate(() => ({ ...window.kirbyMelee.touchAim(0)!, input: window.kirbyMelee.humanInput(0) }));
 
   await touch(cdp, 'touchStart', [thumb(0, 0)]);
   await touch(cdp, 'touchMove', [thumb(-30, 0)]); // left, inside the inner ring: aim only
@@ -47,7 +44,7 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   expect(await held(page)).toMatchObject({ thrust: false });
   await tick(page, 240);
   let a = await aimed();
-  expect(a.off).toBeLessThanOrEqual(a.step / 2 + 1e-9); // facing it...
+  expect(Math.abs(a.off)).toBeLessThanOrEqual(a.step / 2 + 1e-9); // facing it...
   expect(a.input).toMatchObject({ left: false, right: false, thrust: false }); // ...and holding still
 
   await touch(cdp, 'touchMove', [thumb(0, -70)]); // up, past the inner ring: aim and thrust
@@ -55,7 +52,7 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   await expect(page.locator('#touch-stick .knob.thrusting')).toBeVisible();
   await tick(page, 240);
   a = await aimed();
-  expect(a.off).toBeLessThanOrEqual(a.step / 2 + 1e-9);
+  expect(Math.abs(a.off)).toBeLessThanOrEqual(a.step / 2 + 1e-9);
 
   // A second thumb fires while the first keeps turning.
   const fire = await centre(page, '#touch-primary');
