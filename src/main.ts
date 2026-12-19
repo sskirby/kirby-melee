@@ -174,6 +174,7 @@ export class Game {
 
   setMode(mode: unknown, { fromNet = false } = {}): void {
     if (mode !== 'duel' && mode !== 'team') return;
+    if (this.spectating && !fromNet) return; // only the players choose the mode
     if (mode !== this.mode) {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
