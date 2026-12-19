@@ -1,39 +1,52 @@
 #!/usr/bin/env node
-// Draw the PNG icons: the tab icon from public/icon.svg, for browsers that
-// won't show an SVG one (some Safari versions), and the home-screen and
-// splash-screen icons from public/icon-large.svg, the same picture with more
-// detail (apple-touch-icon on iOS, the manifest's icons on Android).
+// Draw the PNG icons in public/:
+// - icon-32.png, the tab icon for browsers that won't show the SVG one
+//   (some Safari versions), drawn from public/icon.svg;
+// - icon-180/192/512.png, the home-screen and splash-screen icons
+//   (apple-touch-icon on iOS, the manifest's icons on Android): the Talon
+//   Interceptor's own model over a starfield, rendered by tools/icon.html.
 //
 //   node tools/make-icons.ts
 //
-// Run it after changing either SVG, and bump the ?v= on the icon links in index.html so
-// browsers that cached the old icon fetch the new one.
+// Run it after changing icon.svg, tools/icon.html, tools/icon-backdrop.svg or
+// the Talon's model, and bump the ?v= on the icon links in index.html so
+// browsers that cached the old icons fetch the new ones.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
+import { createServer } from 'vite';
 
-const PUBLIC = fileURLToPath(new URL('../public/', import.meta.url));
-// The tab icon keeps icon.svg's rounded corners. icon-large.svg is square and
-// filled to the edge: iOS and Android round the home-screen icons themselves.
-const ICONS = [
-  { name: 'icon-32.png', size: 32, svg: 'icon.svg' },
-  { name: 'icon-180.png', size: 180, svg: 'icon-large.svg' },
-  { name: 'icon-192.png', size: 192, svg: 'icon-large.svg' },
-  { name: 'icon-512.png', size: 512, svg: 'icon-large.svg' },
-];
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const PUBLIC = ROOT + 'public/';
+const LARGE = [180, 192, 512];
 
-const browser = await chromium.launch();
+const server = await createServer({ root: ROOT, logLevel: 'warn', server: { port: 0, host: '127.0.0.1' } });
+await server.listen();
+const base = server.resolvedUrls!.local[0];
+// Software WebGL, so it renders the same with or without a GPU.
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 try {
-  for (const { name, size, svg } of ICONS) {
+  const tab = await browser.newPage({ viewport: { width: 32, height: 32 } });
+  await tab.setContent(
+    `<style>html,body{margin:0;background:transparent}svg{display:block;width:32px;height:32px}</style>${readFileSync(PUBLIC + 'icon.svg', 'utf8')}`,
+  );
+  save('icon-32.png', await tab.screenshot({ omitBackground: true }));
+
+  for (const size of LARGE) {
     const page = await browser.newPage({ viewport: { width: size, height: size } });
-    await page.setContent(
-      `<style>html,body{margin:0;background:transparent}svg{display:block;width:${size}px;height:${size}px}</style>${readFileSync(PUBLIC + svg, 'utf8')}`,
-    );
-    writeFileSync(PUBLIC + name, await page.screenshot({ omitBackground: true }));
+    page.on('pageerror', (e) => { throw e; });
+    await page.goto(`${base}tools/icon.html?size=${size}`);
+    await page.waitForFunction(() => (window as { iconReady?: boolean }).iconReady, null, { timeout: 30_000 });
+    save(`icon-${size}.png`, await page.locator('canvas').screenshot());
     await page.close();
-    console.log(`public/${name}`);
   }
 } finally {
   await browser.close();
+  await server.close();
+}
+
+function save(name: string, png: Buffer) {
+  writeFileSync(PUBLIC + name, png);
+  console.log(`public/${name}`);
 }
