@@ -177,8 +177,8 @@ export interface GameConfig {
     showPlayerRings?: boolean;
     camera?: Partial<CameraConfig>;
     bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
-    /** Lighter drawing for phones and tablets (Renderer.lite). */
-    lowPower?: Partial<LowPowerConfig>;
+    /** How to draw on desktops (high) and on phones and tablets (low); see Renderer drawSettings. */
+    quality: { high: QualityConfig; low: QualityConfig };
     galaxyCount?: number;
     distantGalaxyCount?: number;
     nebulaPalettes?: Color[][];
@@ -186,13 +186,13 @@ export interface GameConfig {
   };
 }
 
-/** game.json render.lowPower: how phones and tablets draw. */
-export interface LowPowerConfig {
-  /** Most screen pixels per CSS pixel (desktops use up to 2). */
+/** game.json render.quality.high / .low: how the arena is drawn. */
+export interface QualityConfig {
+  /** Most screen pixels drawn per page (CSS) pixel. */
   maxPixelRatio: number;
-  /** Keep the bloom glow (a few full-screen blurs every frame). */
+  /** The bloom glow (a few full-screen blurs every frame). */
   bloom: boolean;
-  /** Keep the 4x multisampled HDR buffer the bloom draws from. */
+  /** Draw into a 4x multisampled HDR buffer, for smooth edges. */
   multisample: boolean;
 }
 

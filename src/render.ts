@@ -21,7 +21,7 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, normAngle, wrapDelta, type Rng } from './util.ts';
 import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wall } from './sim.ts';
-import type { CameraConfig, Color, GameConfig, LowPowerConfig, StatusKind } from './types.ts';
+import type { CameraConfig, Color, GameConfig, QualityConfig, StatusKind } from './types.ts';
 
 /** Halo colors for status effects on a ship, most serious first. */
 const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
@@ -71,17 +71,15 @@ function disposeTree(obj: THREE.Object3D): void {
 }
 
 /**
- * How to draw on this device. Desktops: up to 2 screen pixels per page pixel,
- * bloom and a multisampled HDR buffer. Phones and tablets use game.json
- * render.lowPower instead: their GPUs can't fill a high-density screen through
- * bloom and multisampling at a steady frame rate. ?quality=low or
+ * How to draw on this device: game.json render.quality.low on phones and
+ * tablets, whose GPUs can't fill a high-density screen through bloom and
+ * multisampling at a steady frame rate, and .high elsewhere. ?quality=low or
  * ?quality=high in the address forces either.
  */
-function drawSettings(game: GameConfig): LowPowerConfig & { lowPower: boolean } {
+function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
   const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
-  if (!lowPower) return { lowPower, maxPixelRatio: 2, bloom: true, multisample: true };
-  return { lowPower, maxPixelRatio: 2, bloom: false, multisample: false, ...(game.render?.lowPower ?? {}) }; // unset fields: as config/game.json ships them
+  return { lowPower, ...game.render.quality[lowPower ? 'low' : 'high'] };
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
@@ -123,7 +121,7 @@ export class Renderer {
   root = new THREE.Group();
   composer: EffectComposer;
   bloomPass: UnrealBloomPass;
-  /** Drawing lighter for a phone or tablet (game.json render.lowPower). */
+  /** Drawing with game.json render.quality.low (a phone or tablet). */
   lowPower: boolean;
   explosions: Explosions;
   /** Ability looks on and around ships (src/fx/auras.ts). */
