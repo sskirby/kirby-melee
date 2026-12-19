@@ -20,7 +20,7 @@ jobs:
         run: npm test
 
   # The online protocol's TLA+ model (spec/), checked by TLC.
-  model:
+  tla:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
