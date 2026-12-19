@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Kirby Melee sound review</title>
+  <!-- Compare every sound in config/sound.json with the candidate redesigns in
+       tools/sound-options.json, pick one per sound, and try the picks in the game.
+       Run `mise run serve` and open /tools/sound-review.html (dev server only).
+       "Try picks in game" saves them as a config tweak (the same as Tweak config on the
+       menu), so they play in a game on this server; "Remove from game" takes them out.
+       Picks are remembered in this browser. -->
+  <style>
+    html, body { margin: 0; background: #020309; color: #cfd8ea; font: 13px system-ui, sans-serif; }
+    header { position: sticky; top: 0; background: #0a0f1ee6; backdrop-filter: blur(4px); padding: 10px 16px; border-bottom: 1px solid #23304d; z-index: 1; }
+    .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    h1 { font-size: 16px; margin: 0 12px 0 0; color: #f2c14e; }
+    h2 { font-size: 13px; color: #f2c14e; margin: 18px 16px 6px; text-transform: uppercase; letter-spacing: 0.08em; }
+    button { background: #15203a; color: #cfd8ea; border: 1px solid #2c3d63; border-radius: 4px; padding: 4px 10px; cursor: pointer; font: inherit; }
+    button:hover { border-color: #f2c14e; }
+    a { color: #8fb4ff; }
+    .styles { display: flex; gap: 16px; margin-top: 8px; color: #9aa8c6; font-size: 12px; flex-wrap: wrap; }
+    .styles b { color: #e8eefc; }
+    table { border-collapse: collapse; margin: 0 16px 16px; }
+    td { padding: 4px 6px; border-bottom: 1px solid #141d33; vertical-align: middle; }
+    td.name { font-weight: 600; color: #e8eefc; min-width: 130px; }
+    td.uses { color: #7d8db0; font-size: 11px; max-width: 260px; overflow-wrap: anywhere; }
+    .opt { display: inline-flex; border: 1px solid #2c3d63; border-radius: 4px; overflow: hidden; }
+    .opt button { border: 0; border-radius: 0; }
+    .opt button.pick { border-left: 1px solid #2c3d63; color: #7d8db0; padding: 4px 7px; }
+    .opt.picked { border-color: #f2c14e; box-shadow: 0 0 0 1px #f2c14e; }
+    .opt.picked button.pick { color: #f2c14e; }
+    .opt.playing button.play { background: #3a3014; }
+    .muted { color: #7d8db0; }
+    #status { margin-left: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="bar">
+      <h1>Sound review</h1>
+      <span class="muted">Pick all:</span>
+      <button data-all="current">Current</button>
+      <button data-all="A">A</button>
+      <button data-all="B">B</button>
+      <button data-all="C">C</button>
+      <button id="copy">Copy my picks</button>
+      <button id="try">Try picks in game</button>
+      <button id="untry">Remove from game</button>
+      <a href="../" target="_blank">Open the game</a>
+      <span id="status" class="muted"></span>
+    </div>
+    <div class="styles" id="styles"></div>
+  </header>
+  <main id="board"></main>
+  <script type="module">
+    import { Sound } from '../src/audio.ts';
+    import { TweakStore, diffPatch, mergePatch } from '../src/tweaks.ts';
+
+    const PICKS_KEY = 'kirby-melee.sound-picks';
+    const META = ['minInterval', 'positional', 'loop', 'fade', 'sizePitch', 'step'];
+    const LETTERS = ['A', 'B', 'C'];
+    const GROUPS = [
+      ['Hits and impacts', ['hit', 'hitKinetic', 'hitBeam', 'deflect', 'impact', 'impactKinetic', 'fizzle', 'bump', 'klawHit', 'ram']],
+      ['Weapons', ['blaster', 'railgun', 'missile', 'mine', 'shard', 'knife', 'laser', 'charge', 'spit', 'plasmaTorpedo', 'singularityLaunch', 'disc', 'flame', 'klaw', 'transporter']],
+      ['Explosions', ['explosion', 'shipExplosion', 'rockBreak', 'pulse']],
+      ['Abilities', ['shield', 'boost', 'launch', 'flip', 'blink', 'cloak', 'decloak', 'spool', 'heal', 'phase', 'drain', 'snap', 'wellOpen', 'wellCollapse', 'transform', 'improbable', 'status']],
+      ['Held loops', ['engine', 'tractorHum', 'projectorHum', 'lightWallHum']],
+      ['Interface', ['blip', 'victory']],
+    ];
+
+    const status = document.getElementById('status');
+    const board = document.getElementById('board');
+    const fetchJson = async (url) => (await fetch(url, { cache: 'no-store' })).json();
+    const base = await fetchJson('../config/sound.json');
+    const opts = await fetchJson('./sound-options.json');
+    let picks = JSON.parse(localStorage.getItem(PICKS_KEY) ?? '{}');
+
+    /** An option as a full recipe: what it leaves out of META comes from the current one. */
+    function recipe(name, letter) {
+      const cur = base.sounds[name];
+      if (letter === 'current') return cur;
+      const out = structuredClone(opts.options[name][letter]);
+      for (const k of META) if (cur && k in cur && !(k in out)) out[k] = cur[k];
+      return out;
+    }
+    const sounds = {};
+    const names = Object.keys(opts.options);
+    for (const name of names) {
+      if (base.sounds[name]) sounds[name] = base.sounds[name];
+      for (const l of LETTERS) sounds[`${name}~${l}`] = recipe(name, l);
+    }
+    const sound = new Sound({ ...base, sounds, enabled: false });
+
+    for (const [l, s] of Object.entries(opts.styles)) {
+      const div = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = `${l} ${s.name}: `;
+      div.append(b, s.about);
+      document.getElementById('styles').append(div);
+    }
+
+    let ctx = null, current = null;
+    async function play(key, el) {
+      ctx ??= new AudioContext();
+      await ctx.resume();
+      if (!sounds[key]) { status.textContent = `${key.split('~')[0]} is new: there is no current version`; return; }
+      const buf = await sound.render(key, { seconds: 1.5, time: 1 });
+      current?.stop();
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const g = ctx.createGain();
+      g.gain.value = base.masterVolume ?? 0.5;
+      src.connect(g).connect(ctx.destination);
+      src.start();
+      current = src;
+      el?.classList.add('playing');
+      return new Promise((done) => { src.onended = () => { el?.classList.remove('playing'); done(); }; });
+    }
+
+    const savePicks = () => { localStorage.setItem(PICKS_KEY, JSON.stringify(picks)); };
+    const pickOf = (name) => picks[name] ?? 'current';
+
+    function build() {
+      board.textContent = '';
+      const uses = {};
+      for (const [ev, n] of Object.entries(base.events)) if (n) (uses[n] ??= []).push(ev);
+      uses.hitKinetic ??= ['hit.kinetic (new)'];
+      uses.hitBeam ??= ['hit.beam (new)'];
+      uses.impactKinetic ??= ['impact.kinetic (new)'];
+      const grouped = new Set(GROUPS.flatMap(([, n]) => n));
+      const groups = [...GROUPS, ['Other', names.filter((n) => !grouped.has(n))]];
+      for (const [title, list] of groups) {
+        const present = list.filter((n) => opts.options[n]);
+        if (!present.length) continue;
+        const h = document.createElement('h2');
+        h.textContent = title;
+        const table = document.createElement('table');
+        for (const name of present) {
+          const tr = document.createElement('tr');
+          tr.dataset.name = name;
+          const tdName = document.createElement('td');
+          tdName.className = 'name';
+          tdName.textContent = name;
+          const tdUses = document.createElement('td');
+          tdUses.className = 'uses';
+          tdUses.textContent = (uses[name] ?? []).join(', ');
+          tr.append(tdName);
+          const cells = [];
+          for (const which of ['current', ...LETTERS]) {
+            const td = document.createElement('td');
+            const box = document.createElement('span');
+            box.className = 'opt';
+            box.dataset.which = which;
+            const p = document.createElement('button');
+            p.className = 'play';
+            p.textContent = which === 'current' ? (base.sounds[name] ? 'Current' : '(new)') : which;
+            p.addEventListener('click', () => play(which === 'current' ? name : `${name}~${which}`, box));
+            const pick = document.createElement('button');
+            pick.className = 'pick';
+            pick.title = 'Pick this one';
+            pick.textContent = '✓';
+            pick.addEventListener('click', () => { picks[name] = which; savePicks(); mark(tr, name); });
+            box.append(p, pick);
+            td.append(box);
+            cells.push(td);
+          }
+          const tdAll = document.createElement('td');
+          const all = document.createElement('button');
+          all.textContent = 'Play all four';
+          all.addEventListener('click', async () => {
+            for (const box of tr.querySelectorAll('.opt')) {
+              const w = box.dataset.which;
+              if (w === 'current' && !base.sounds[name]) continue;
+              await play(w === 'current' ? name : `${name}~${w}`, box);
+              await new Promise((r) => setTimeout(r, 250));
+            }
+          });
+          tdAll.append(all);
+          tr.append(...cells, tdAll, tdUses);
+          table.append(tr);
+          mark(tr, name);
+        }
+        board.append(h, table);
+      }
+      count();
+    }
+
+    function mark(tr, name) {
+      for (const box of tr.querySelectorAll('.opt')) box.classList.toggle('picked', box.dataset.which === pickOf(name));
+      count();
+    }
+    function count() {
+      const n = names.filter((x) => pickOf(x) !== 'current').length;
+      status.textContent = `${names.length} sounds, ${n} changed in your picks`;
+    }
+
+    for (const b of document.querySelectorAll('[data-all]')) {
+      b.addEventListener('click', () => {
+        for (const name of names) picks[name] = b.dataset.all === 'current' && !base.sounds[name] ? 'A' : b.dataset.all;
+        savePicks();
+        build();
+      });
+    }
+
+    function summary() {
+      const by = {};
+      for (const name of names) (by[pickOf(name)] ??= []).push(name);
+      return Object.entries(by).map(([w, list]) => `${w === 'current' ? 'Keep current' : w}: ${list.join(', ')}`).join('\n');
+    }
+    document.getElementById('copy').addEventListener('click', async () => {
+      const text = summary();
+      try { await navigator.clipboard.writeText(text); status.textContent = 'Picks copied: paste them in the chat'; }
+      catch { prompt('Copy your picks:', text); }
+    });
+
+    // Picks as a config tweak on config/sound.json, so the game plays them.
+    const store = new TweakStore();
+    const FILE = 'config/sound.json';
+    document.getElementById('try').addEventListener('click', () => {
+      const files = store.load();
+      const edited = structuredClone(base);
+      for (const name of names) {
+        const w = pickOf(name);
+        if (w !== 'current') edited.sounds[name] = recipe(name, w);
+      }
+      // Keep tweaks to other parts of sound.json; our sounds replace whatever was tweaked before.
+      const old = structuredClone(files[FILE] ?? {});
+      if (old.sounds) for (const name of names) delete old.sounds[name];
+      const ours = diffPatch(base, edited) ?? {};
+      files[FILE] = mergePatch(old, ours);
+      if (!Object.keys(files[FILE]).length) delete files[FILE];
+      store.save(files);
+      status.textContent = 'Saved: start a game (reload it if it is open) to hear your picks';
+    });
+    document.getElementById('untry').addEventListener('click', () => {
+      const files = store.load();
+      const t = files[FILE];
+      if (t?.sounds) for (const name of names) delete t.sounds[name];
+      if (t?.sounds && !Object.keys(t.sounds).length) delete t.sounds;
+      if (t && !Object.keys(t).length) delete files[FILE];
+      store.save(files);
+      status.textContent = 'Removed: the game plays config/sound.json again';
+    });
+
+    build();
+
+    // For scripted checks (tools/match-loudness.ts): loudest 100 ms of every current sound and option.
+    window.soundReview = {
+      async levels() {
+        const out = {};
+        for (const key of Object.keys(sounds)) out[key] = loudness(await sound.render(key, { seconds: 1.5, time: 1 }));
+        return out;
+      },
+    };
+    function loudness(buf) {
+      const win = Math.floor(buf.sampleRate * 0.1);
+      let loud = 0;
+      for (let i0 = 0; i0 + win <= buf.length; i0 += win / 2) {
+        let e = 0;
+        for (let ch = 0; ch < buf.numberOfChannels; ch++) { const d = buf.getChannelData(ch); for (let i = i0; i < i0 + win; i++) e += d[i] * d[i]; }
+        loud = Math.max(loud, Math.sqrt(e / (win * buf.numberOfChannels)));
+      }
+      return loud;
+    }
+  </script>
+</body>
+</html>

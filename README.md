@@ -203,7 +203,13 @@ plays at `menuVolume` times the `masterVolume`.
     this with `"sound": "<name>"`, or `"sound": false` for silence. Abilities whose noise
     comes later than the button press (beams that charge up, jump drives that spool)
     are covered by the world events below instead.
-  - World events: `hit`, `deflect`, `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
+  - Being struck: `hit` (crew lost), `deflect` (a shield or invulnerability took it) and
+    `impact` (a shot hitting a rock, a drone or another shot) can each be split by weapon.
+    The most specific one listed plays: `hit.<look>` for a kind of shot (`hit.claw`),
+    `hit.beam` or `hit.blast` (explosions), then `hit.kinetic` for shots with mass or
+    `hit.energy` for massless ones, then plain `hit`. A shot's hit is louder the more damage
+    it does: full volume at `hitMaxVolumeDamage`, `hitMinVolume` for a scratch.
+  - Other world events: `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
     `phase` (a shot passing through a holo-field), `drain`, `tether` / `snap` (grapple
     hooks and lets go), `ram`, `well` / `collapse` (gravity well opens and closes),
     `explosion` (or by what blew up: `explosion.ship`, `explosion.drone`,
@@ -224,6 +230,10 @@ waiting for a key press, and toggles mute when clicked.
 
 Preview every recipe at `/tools/sound-board.html` (dev server, `mise run serve`): it plays
 each sound, draws its waveform and can play the same sound from `main` to compare.
+`/tools/sound-review.html` compares each sound with the candidate redesigns in
+`tools/sound-options.json`, lets you pick one per sound and try your picks in a game
+(saved as a config tweak). `node tools/match-loudness.ts` levels those candidates to the
+sounds they would replace.
 
 - `sounds` holds the recipes. Fields:
 
