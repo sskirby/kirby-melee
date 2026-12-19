@@ -48,6 +48,25 @@ const DIAMONDS = `
   float flick = 0.8 + 0.2 * noise(vec2(uTime * 50.0, t * 6.0));
   c = vec4(mix(uColor * 1.3, vec3(2.2, 2.0, 1.8), dia), core * (0.5 + 1.8 * dia) * (1.0 - t * 0.8) * flick);`;
 
+const INVERT = `
+  // Controls reversed (Point-of-View Gun): a right arrow above the ship and a left
+  // arrow below, streaming opposite ways, like a swap sign. Kept screen-aligned,
+  // and with no ring of its own so it can't be taken for the player-colour ring.
+  float total = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float d = i == 0 ? 1.0 : -1.0;          // which way this arrow points
+    float run = fract(uTime * 1.4 + float(i) * 0.5);
+    float xc = d * (run - 0.5) * 0.5;        // slides along the way it points
+    vec2 q = vec2((p.x - xc) * d, p.y - d * 0.8);
+    float L = 0.3;
+    float shaft = exp(-pow(q.y / 0.04, 2.0)) * smoothstep(-L - 0.02, -L + 0.04, q.x) * step(q.x, L - 0.04);
+    float back = L - q.x;
+    float head = exp(-pow((back - abs(q.y)) / 0.045, 2.0)) * step(-0.03, back) * step(abs(q.y), 0.17);
+    float fade = sin(run * 3.14159);         // appears, slides, fades: a steady stream
+    total += max(shaft * (0.45 + 0.55 * smoothstep(-L, L, q.x)), head * 1.3) * fade;
+  }
+  c = vec4(mix(uColor, vec3(1.8), total * 0.25), min(1.6, total * 1.4));`;
+
 const HALT = `
   // A gravity bubble: a crisp rim with clamps, ripples falling inward.
   float rim = exp(-pow((r - 0.86) * 26.0, 2.0)) * 0.8;
@@ -159,6 +178,9 @@ interface Aura {
 
 /** A one-off effect: removed when t reaches dur. */
 interface Transient { obj: THREE.Object3D; parent: THREE.Object3D; mats: FxMaterial[]; t: number; dur: number; tick: (k: number, dt: number) => void }
+
+/** The colour of the reversed-controls arrows (the renderer's status colour for invert). */
+export const INVERT_COLOR: Color = '#ff7ad8';
 
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
@@ -461,7 +483,8 @@ export class AbilityFx {
   /**
    * Draw a ship's auras. Call after the renderer has posed the model and set
    * its flames. Returns true when this module drew the ship's buff, so the
-   * renderer's halo is only for what it doesn't know.
+   * renderer's halo is only for what it doesn't know. Reversed controls are
+   * always drawn here (the swap arrows), never with the halo.
    */
   ship(model: AuraModel, e: Ship, world: World, dt: number): boolean {
     let aura = this.auras.get(e.id);
@@ -564,6 +587,23 @@ export class AbilityFx {
       mat.uniforms.uAlpha.value = haltLevel;
       halt.obj.scale.setScalar(1.75 * (0.85 + 0.15 * haltLevel));
       halt.obj.rotation.z = -e.angle; // keep the clamps still while the ship turns inside
+    }
+
+    // Controls reversed: swap arrows above and below the ship while the status lasts.
+    const inverted = this.lit(aura, 'invert', alive && (e.status?.invert ?? 0) > 0, dt, 14, () => {
+      const m = plane(INVERT, INVERT_COLOR);
+      m.position.z = 1.1;
+      m.scale.setScalar(2.6); // arrows clear of the player-colour ring
+      model.root.add(m);
+      return { obj: m, mats: [m.material] };
+    });
+    if (inverted) {
+      const mat = inverted.mats[0];
+      mat.uniforms.uTime.value = t;
+      // Flicker for the last half second, so the pilot sees it ending.
+      const left = e.status?.invert ?? 0;
+      mat.uniforms.uAlpha.value = inverted.level * (left > 0 && left < 0.5 && Math.sin(t * 40) < 0 ? 0.35 : 1);
+      inverted.obj.rotation.z = -e.angle; // arrows stay level on screen however the ship turns
     }
 
     // Jump drive and fold space spool-ups.

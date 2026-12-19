@@ -810,7 +810,8 @@ export class Renderer {
         // Buffs, spool-ups, shields and cloaks have their own looks; a status effect
         // (or a buff those don't cover) gets a pulsing halo.
         const drawn = this.abilityFx.ship(m, e, world, frameDt);
-        const status = STATUS_ORDER.find((k) => (e.status?.[k] ?? 0) > 0);
+        // Reversed controls get the swap arrows from src/fx/auras.ts instead.
+        const status = STATUS_ORDER.find((k) => k !== 'invert' && (e.status?.[k] ?? 0) > 0);
         const halo: { color?: Color } | null | undefined = e.buff && !drawn ? e.buff.ab : status ? { color: STATUS_COLORS[status] } : null;
         if (status === 'shutdown' && this.rng() < 0.3) this.spawnParticles(e.x + (this.rng() - 0.5) * e.r, e.y + (this.rng() - 0.5) * e.r, 1, '#9fd8ff', 120, 0.2);
         m.halo.visible = !!halo;
