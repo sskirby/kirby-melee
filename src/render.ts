@@ -21,7 +21,7 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, normAngle, wrapDelta, type Rng } from './util.ts';
 import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wall } from './sim.ts';
-import type { CameraConfig, Color, GameConfig, StatusKind } from './types.ts';
+import type { CameraConfig, Color, GameConfig, LowPowerConfig, StatusKind } from './types.ts';
 
 /** Halo colors for status effects on a ship, most serious first. */
 const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
@@ -71,13 +71,17 @@ function disposeTree(obj: THREE.Object3D): void {
 }
 
 /**
- * Draw lighter (game.json render.lowPower)? Phones and tablets do: their GPUs
- * can't fill a high-density screen through bloom and a multisampled HDR buffer
- * at a steady frame rate. ?quality=low or ?quality=high in the address forces either.
+ * How to draw on this device. Desktops: up to 2 screen pixels per page pixel,
+ * bloom and a multisampled HDR buffer. Phones and tablets use game.json
+ * render.lowPower instead: their GPUs can't fill a high-density screen through
+ * bloom and multisampling at a steady frame rate. ?quality=low or
+ * ?quality=high in the address forces either.
  */
-function wantsLowPower(): boolean {
+function drawSettings(game: GameConfig): LowPowerConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
-  return q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
+  const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
+  if (!lowPower) return { lowPower, maxPixelRatio: 2, bloom: true, multisample: true };
+  return { lowPower, maxPixelRatio: 2, bloom: false, multisample: false, ...(game.render?.lowPower ?? {}) }; // unset fields: as config/game.json ships them
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
@@ -163,8 +167,8 @@ export class Renderer {
     this.canvas = canvas;
 
     this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
-    const low = wantsLowPower() ? { maxPixelRatio: 2, bloom: false, multisample: false, ...(game.render?.lowPower ?? {}) } : null;
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, low?.maxPixelRatio ?? 2));
+    const draw = drawSettings(game);
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));
     this.gl.autoClear = false;
     this.gl.setClearColor('#020309');
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
@@ -194,13 +198,11 @@ export class Renderer {
     this.scene.environmentIntensity = 0.25;
 
     const bloom = { strength: 0.75, radius: 0.5, threshold: 0.82, ...(game.render?.bloom ?? {}) };
-    const useBloom = bloom.strength > 0 && (low?.bloom ?? true);
-    const samples = low && !low.multisample ? 0 : 4;
-    this.lowPower = !!low;
-    this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples }));
+    this.lowPower = draw.lowPower;
+    this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: draw.multisample ? 4 : 0 }));
     this.composer.addPass(new WrapWorldPass(this));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), bloom.strength, bloom.radius, bloom.threshold);
-    if (useBloom) this.composer.addPass(this.bloomPass);
+    if (draw.bloom && bloom.strength > 0) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
