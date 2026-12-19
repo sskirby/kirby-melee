@@ -164,7 +164,7 @@ export class Renderer {
     this.canvas = canvas;
 
     this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
-    const low = wantsLowPower() ? { maxPixelRatio: 1.25, bloom: false, multisample: false, ...(game.render?.lowPower ?? {}) } : null;
+    const low = wantsLowPower() ? { maxPixelRatio: 2, bloom: false, multisample: false, ...(game.render?.lowPower ?? {}) } : null;
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, low?.maxPixelRatio ?? 2));
     this.gl.autoClear = false;
     this.gl.setClearColor('#020309');

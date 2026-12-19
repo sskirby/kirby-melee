@@ -368,7 +368,7 @@
     },
     "lowPower": {
       "_doc": "How phones and tablets (touch screens) draw, since their GPUs are much slower: at most maxPixelRatio screen pixels per page pixel, and the bloom glow and the multisampled HDR buffer only if turned on here. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate.",
-      "maxPixelRatio": 1.25,
+      "maxPixelRatio": 2,
       "bloom": false,
       "multisample": false
     },

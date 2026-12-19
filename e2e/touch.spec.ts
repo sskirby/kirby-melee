@@ -74,7 +74,7 @@ test('a phone held upright is asked to turn sideways', async ({ page }) => {
 
 test('phones draw lighter unless asked not to, and ?fps shows the frame rate', async ({ page }) => {
   await openGame(page, { query: '?fps' });
-  expect(await page.evaluate(() => [window.kirbyMelee.renderer.lowPower, window.kirbyMelee.renderer.gl.getPixelRatio() <= 1.25])).toEqual([true, true]);
+  expect(await page.evaluate(() => [window.kirbyMelee.renderer.lowPower, window.kirbyMelee.renderer.gl.getPixelRatio() <= 2])).toEqual([true, true]);
   await page.evaluate(() => { window.kirbyMelee.setManual(false); });
   await expect(page.locator('#fps')).toHaveText(/^\d+ fps$/);
   await page.evaluate(() => window.kirbyMelee.setManual(true));

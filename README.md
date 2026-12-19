@@ -130,7 +130,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   are filled in; add your own lines, or set `enabled` to `false`).
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
   star count; `render.lowPower` is the lighter drawing phones and tablets get (pixel
-  ratio cap, bloom and multisampling off; `?quality=high` / `?quality=low` forces either,
+  bloom and multisampling off, a pixel ratio cap; `?quality=high` / `?quality=low` forces either,
   `?fps` shows the frame rate); `planet.colors` and `planet.seed` shape the procedurally generated planet.
   `planet.slingshot` is the dashed ring around the planet: inside `radius` planet radii,
   thrust may push a ship past its top speed, by 1x at the ring rising in a straight line
