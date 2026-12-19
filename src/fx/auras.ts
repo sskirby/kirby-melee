@@ -1,6 +1,7 @@
 // Ability looks that sit on or around a ship: buff auras (ramming prow,
 // afterburner, holo-field, gravitic halt), jump spool-ups, the shield bubble,
-// the cloak shimmer, and the one-off moments of blinks, rewinds, flips,
+// the cloak shimmer, status effects (swap arrows, frost, power-out static),
+// and the one-off moments of blinks, rewinds, flips,
 // transformations and improbability. The renderer calls handleEvents() with the
 // frame's sim events, ship() for each ship each frame and update() once a frame.
 //
@@ -179,8 +180,10 @@ interface Aura {
 /** A one-off effect: removed when t reaches dur. */
 interface Transient { obj: THREE.Object3D; parent: THREE.Object3D; mats: FxMaterial[]; t: number; dur: number; tick: (k: number, dt: number) => void }
 
-/** The colour of the reversed-controls arrows (the renderer's status colour for invert). */
+/** Status-effect colours (the renderer's sparks use the same ones). */
 export const INVERT_COLOR: Color = '#ff7ad8';
+export const FREEZE_COLOR: Color = '#d8f4ff';
+export const SHUTDOWN_COLOR: Color = '#9fd8ff';
 
 const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
@@ -483,8 +486,8 @@ export class AbilityFx {
   /**
    * Draw a ship's auras. Call after the renderer has posed the model and set
    * its flames. Returns true when this module drew the ship's buff, so the
-   * renderer's halo is only for what it doesn't know. Reversed controls are
-   * always drawn here (the swap arrows), never with the halo.
+   * renderer's halo is only for what it doesn't know. Status effects (reversed
+   * controls, freeze, shutdown) are always drawn here, never with the halo.
    */
   ship(model: AuraModel, e: Ship, world: World, dt: number): boolean {
     let aura = this.auras.get(e.id);
@@ -604,6 +607,40 @@ export class AbilityFx {
       const left = e.status?.invert ?? 0;
       mat.uniforms.uAlpha.value = inverted.level * (left > 0 && left < 0.5 && Math.sin(t * 40) < 0 ? 0.35 : 1);
       inverted.obj.rotation.z = -e.angle; // arrows stay level on screen however the ship turns
+    }
+
+    // Frozen: frost creeps over the hull and glints, then melts off.
+    const freeze = this.lit(aura, 'freeze', alive && (e.status?.freeze ?? 0) > 0, dt, 7, () => {
+      const mat = hullMaterial('frost', FREEZE_COLOR);
+      const g = this.hullCopy(model, mat, false);
+      g.scale.setScalar(1.05);
+      model.root.add(g);
+      return { obj: g, mats: [mat] };
+    });
+    if (freeze) {
+      const mat = freeze.mats[0];
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uK.value = freeze.level; // the frost grows in as the layer fades in, and shrinks as it fades out
+      mat.uniforms.uAlpha.value = Math.min(1, freeze.level * 1.5);
+      if ((e.status?.freeze ?? 0) > 0 && Math.random() < 0.25) {
+        // A little ice dust shed into space.
+        const r = model.root.scale.x, a = Math.random() * Math.PI * 2;
+        this.spawn(e.x + Math.cos(a) * r * 0.8, e.y + Math.sin(a) * r * 0.8, 1, FREEZE_COLOR, 25, 0.5, e.vx, e.vy);
+      }
+    }
+
+    // Shut down: the hull's lights stutter under rolling static (the renderer adds the sparks).
+    const shutdown = this.lit(aura, 'shutdown', alive && (e.status?.shutdown ?? 0) > 0, dt, 18, () => {
+      const mat = hullMaterial('static', SHUTDOWN_COLOR);
+      const g = this.hullCopy(model, mat, false);
+      g.scale.setScalar(1.04);
+      model.root.add(g);
+      return { obj: g, mats: [mat] };
+    });
+    if (shutdown) {
+      const mat = shutdown.mats[0];
+      mat.uniforms.uTime.value = t;
+      mat.uniforms.uAlpha.value = shutdown.level;
     }
 
     // Jump drive and fold space spool-ups.
