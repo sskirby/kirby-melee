@@ -46,21 +46,3 @@ The sizes are small (a few ticks, a two-tick input delay) so a check takes
 seconds; the bugs it finds come from orderings, which small models already
 have. When you change how the lockstep messages are sent, received or acted
 on, change the model to match.
-
-## What it found
-
-The first run found two ways a spectator could get stuck, both after its tab
-was hidden for a while (fixed, with unit tests in `test/net.test.ts`):
-
-1. Hidden for more than 40 seconds, the host's inputs ran more than
-   `4 x HISTORY_TICKS` ahead of it and were dropped, so it froze at that gap for
-   the rest of the match. It now asks for the host's world and jumps to it.
-2. Hidden for more than 10 seconds, a spectator whose world had drifted
-   asked for a resync while catching up, then refused the answer (a snapshot
-   more than `HISTORY_TICKS` ahead of it) and never asked again, so it showed
-   the wrong fight for the rest of the match. A spectator now takes a
-   snapshot however far ahead it is.
-
-It also showed that the snapshot window only works while the input delay stays
-below `HISTORY_TICKS - 1`; the host now keeps it within `MAX_DELAY_TICKS`, the
-limit the guest already enforced.
