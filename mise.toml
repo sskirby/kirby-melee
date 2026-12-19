@@ -40,6 +40,11 @@ description = "Build, then run the browser UI tests on the build (needs `npx pla
 depends = ["install"]
 run = "npx playwright test"
 
+[tasks.tla]
+description = "Model-check the online protocol (spec/Lockstep.tla) with TLC, the TLA+ model checker"
+tools = { java = "temurin-21" } # only this task needs Java
+run = "node tools/tla.ts"
+
 [tasks.record-replays]
 description = "Re-record test/golden/replays.json after a change that is meant to change how fights play out"
 run = "RECORD_REPLAYS=1 node --test test/net.test.ts"

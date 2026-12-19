@@ -15,7 +15,7 @@
 import { loadConfig, browserReadJson } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, Lockstep, SPECTATOR, hashText, type Channel } from './net.ts';
+import { NetLink, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, type Channel } from './net.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
@@ -501,7 +501,8 @@ export class OnlineSession {
       mode: g.mode,
       ships: g.picks.map((p) => g.resolveShip(p.ship)), // the host draws Random picks for both
       teams: g.mode === 'team' ? g.picks.map((p) => p.team) : null,
-      delayTicks: Math.round(g.config.net.inputDelayMs / 1000 / g.config.game.physics.timestep),
+      // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
+      delayTicks: Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(g.config.net.inputDelayMs / 1000 / g.config.game.physics.timestep))),
     };
     this.link.send({ type: 'start', ...start });
     this.beginMatch(start);
@@ -514,7 +515,7 @@ export class OnlineSession {
     if (!ships || ships.length !== 2) return null;
     const { seed, delayTicks } = msg;
     if (!isInt(seed) || seed < 0 || seed > 0xffffffff) return null;
-    if (!isInt(delayTicks) || delayTicks < 1 || delayTicks > 600) return null;
+    if (!isInt(delayTicks) || delayTicks < 1 || delayTicks > MAX_DELAY_TICKS) return null;
     let teams: string[][] | null = null;
     if (msg.mode === 'team') {
       if (!Array.isArray(msg.teams) || msg.teams.length !== 2) return null;

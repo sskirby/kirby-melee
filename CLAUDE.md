@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `typecheck`, `simulate`, `e2e`, `record-replays`, `docs` (the ones that need packages run `npm ci`
+`preview`, `test`, `typecheck`, `simulate`, `e2e`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -51,7 +51,13 @@ an ability as its exact type.
   changes any fight fails. When a change is meant to change how fights go (a
   rule, the AI, a ship's stats), run `mise run record-replays` and commit the
   new file with it.
-- GitHub Actions runs all three on every PR (`.github/workflows/test.yml`). When you
+- `mise run tla`: model-checks the online protocol. `spec/Lockstep.tla` is a
+  TLA+ model of the lockstep in `src/net.ts` and the spectator feed in
+  `src/online.ts`; each `spec/*.cfg` is one model to check (about 40 seconds in
+  all). When you change how those messages are sent, received or acted on,
+  change the model to match and run it; a failure prints the steps that lead
+  there. The task installs Java through mise.
+- GitHub Actions runs all four on every PR (`.github/workflows/test.yml`). When you
   change UI behaviour, add or update a spec in `e2e/` rather than checking by
   hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
   `openGame` stops it before the first frame, so nothing is drawn (no
