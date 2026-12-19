@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The home-screen and splash-screen icon: the tab icon (icon.svg) with
+       detail that only shows at 180px and up. Square and filled to the edge,
+       with the ship inside the middle 80% circle, so Android can crop it to
+       any shape ("maskable"). -->
+  <defs>
+    <radialGradient id="space" cx="50%" cy="45%" r="75%">
+      <stop offset="0" stop-color="#0b1730"/>
+      <stop offset="1" stop-color="#03060d"/>
+    </radialGradient>
+    <radialGradient id="planet" cx="30%" cy="28%" r="80%">
+      <stop offset="0" stop-color="#5b8fd6"/>
+      <stop offset="0.45" stop-color="#2a4f86"/>
+      <stop offset="1" stop-color="#0c1a33"/>
+    </radialGradient>
+    <radialGradient id="atmosphere" r="50%">
+      <stop offset="0.82" stop-color="#7fd4ff" stop-opacity="0"/>
+      <stop offset="0.9" stop-color="#7fd4ff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7fd4ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hullLeft" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#1c8fbf"/>
+      <stop offset="1" stop-color="#4fd1ff"/>
+    </linearGradient>
+    <linearGradient id="hullRight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a6ecff"/>
+      <stop offset="1" stop-color="#5fd8ff"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff4d6"/>
+      <stop offset="0.35" stop-color="#ffd27a"/>
+      <stop offset="1" stop-color="#ff7a3d" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="glow" r="50%">
+      <stop offset="0" stop-color="#ffd27a" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
+    <radialGradient id="cockpit" cx="40%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#2a6f9a"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" fill="url(#space)"/>
+
+  <!-- Stars -->
+  <g fill="#ffffff">
+    <circle cx="52" cy="64" r="2.2" opacity="0.9"/>
+    <circle cx="118" cy="132" r="1.4" opacity="0.6"/>
+    <circle cx="186" cy="40" r="1.8" opacity="0.8"/>
+    <circle cx="84" cy="226" r="1.2" opacity="0.5"/>
+    <circle cx="40" cy="330" r="2" opacity="0.7"/>
+    <circle cx="140" cy="398" r="1.5" opacity="0.6"/>
+    <circle cx="66" cy="466" r="1.8" opacity="0.8"/>
+    <circle cx="220" cy="478" r="1.2" opacity="0.5"/>
+    <circle cx="330" cy="452" r="2.2" opacity="0.8"/>
+    <circle cx="438" cy="404" r="1.4" opacity="0.6"/>
+    <circle cx="478" cy="300" r="1.8" opacity="0.7"/>
+    <circle cx="300" cy="28" r="1.3" opacity="0.6"/>
+    <circle cx="470" cy="34" r="1.6" opacity="0.7"/>
+    <circle cx="396" cy="252" r="1.1" opacity="0.5"/>
+  </g>
+  <path d="M52 56 v16 M44 64 h16" stroke="#ffffff" stroke-width="1" opacity="0.6"/>
+  <path d="M330 444 v16 M322 452 h16" stroke="#ffffff" stroke-width="1" opacity="0.6"/>
+
+  <!-- Planet with a ring: its back half, the planet, then its front half -->
+  <g transform="rotate(-22 372 150)">
+    <path d="M250 150 A122 30 0 0 1 494 150" fill="none" stroke="#9fdcff" stroke-width="7" opacity="0.35"/>
+  </g>
+  <circle cx="372" cy="150" r="92" fill="url(#atmosphere)"/>
+  <circle cx="372" cy="150" r="76" fill="url(#planet)"/>
+  <clipPath id="planetClip"><circle cx="372" cy="150" r="76"/></clipPath>
+  <g clip-path="url(#planetClip)">
+    <path d="M296 126 q40 -14 140 8 M296 160 q50 -10 150 14 M300 196 q50 -8 140 10" fill="none" stroke="#8fb7ee" stroke-width="4" opacity="0.22"/>
+    <circle cx="430" cy="206" r="96" fill="#03060d" opacity="0.6" filter="url(#soft)"/>
+  </g>
+  <g transform="rotate(-22 372 150)">
+    <path d="M250 150 A122 30 0 0 0 494 150" fill="none" stroke="#c4ecff" stroke-width="7" opacity="0.75"/>
+  </g>
+
+  <!-- Engine glow and flame -->
+  <circle cx="256" cy="392" r="70" fill="url(#glow)"/>
+  <path d="M232 366 Q256 520 280 366 Z" fill="url(#flame)"/>
+  <path d="M244 366 Q256 446 268 366 Z" fill="#fffaf0" opacity="0.85"/>
+
+  <!-- Ship: lit right half, shaded left half, panel lines -->
+  <path d="M256 84 L256 330 L170 382 Z" fill="url(#hullLeft)"/>
+  <path d="M256 84 L342 382 L256 330 Z" fill="url(#hullRight)"/>
+  <path d="M256 84 L170 382 L256 330 L342 382 Z" fill="none" stroke="#dff8ff" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M256 150 L256 320" stroke="#0e4a66" stroke-width="2.5" opacity="0.6"/>
+  <path d="M216 268 L256 248 L296 268 M200 322 L256 294 L312 322" fill="none" stroke="#0e4a66" stroke-width="2.5" opacity="0.55"/>
+  <circle cx="176" cy="376" r="6" fill="#ff5a6a"/>
+  <circle cx="336" cy="376" r="6" fill="#5aff9a"/>
+  <path d="M240 340 L272 340 L280 366 L232 366 Z" fill="#20445c" stroke="#9fdcff" stroke-width="2" stroke-linejoin="round"/>
+  <ellipse cx="256" cy="200" rx="13" ry="30" fill="url(#cockpit)" stroke="#dff8ff" stroke-width="2"/>
+</svg>
