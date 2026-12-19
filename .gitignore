@@ -4,4 +4,4 @@ node_modules/
 test-results/
 playwright-report/
 dist/
-spec/*_TTrace_*
+tla/*_TTrace_*

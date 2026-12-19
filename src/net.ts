@@ -30,7 +30,7 @@ const HISTORY_TICKS = 1200;
 /**
  * The most input delay a match can have. The guest can be up to delayTicks + 1 ticks
  * ahead of the host, and a snapshot from the host must still be within its input
- * history, so this must stay below HISTORY_TICKS - 1 (spec/Lockstep.tla checks the protocol).
+ * history, so this must stay below HISTORY_TICKS - 1 (tla/Lockstep.tla checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
 

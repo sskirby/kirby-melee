@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Model-check the online protocol with TLC, the TLA+ model checker.
 //
-// spec/Lockstep.tla models the lockstep in src/net.ts (and the spectator feed
+// tla/Lockstep.tla models the lockstep in src/net.ts (and the spectator feed
 // in src/online.ts): host, guest and a spectator, messages delayed for any
 // length of time, tabs that stop running, worlds that drift apart. Each
-// spec/*.cfg is one model to check: its sizes and which properties must hold.
+// tla/*.cfg is one model to check: its sizes and which properties must hold.
 //
-//   node tools/tla.ts               # check every spec/*.cfg
-//   node tools/tla.ts Spectator     # just spec/Spectator.cfg
+//   node tools/tla.ts               # check every tla/*.cfg
+//   node tools/tla.ts Spectator     # just tla/Spectator.cfg
 //
 // TLC needs Java (`mise run tla` brings it). Its jar is downloaded once, at a
 // pinned version checked by hash, into node_modules/.cache/tla/.
@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const SPEC = join(ROOT, 'spec');
+const SPEC = join(ROOT, 'tla');
 const TLA_VERSION = '1.7.4';
 const JAR_URL = `https://github.com/tlaplus/tlaplus/releases/download/v${TLA_VERSION}/tla2tools.jar`;
 const JAR_SHA256 = '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88';
@@ -50,7 +50,7 @@ if (java.error) {
 const only = process.argv.slice(2);
 const models = readdirSync(SPEC).filter((f) => f.endsWith('.cfg')).map((f) => f.slice(0, -4))
   .filter((m) => !only.length || only.includes(m)).sort();
-if (!models.length) { console.error(`No model ${only.join(', ')} in spec/.`); process.exit(1); }
+if (!models.length) { console.error(`No model ${only.join(', ')} in tla/.`); process.exit(1); }
 
 const tools = await jar();
 let failed = 0;

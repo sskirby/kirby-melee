@@ -51,9 +51,9 @@ an ability as its exact type.
   changes any fight fails. When a change is meant to change how fights go (a
   rule, the AI, a ship's stats), run `mise run record-replays` and commit the
   new file with it.
-- `mise run tla`: model-checks the online protocol. `spec/Lockstep.tla` is a
+- `mise run tla`: model-checks the online protocol. `tla/Lockstep.tla` is a
   TLA+ model of the lockstep in `src/net.ts` and the spectator feed in
-  `src/online.ts`; each `spec/*.cfg` is one model to check (about 40 seconds in
+  `src/online.ts`; each `tla/*.cfg` is one model to check (about 40 seconds in
   all). When you change how those messages are sent, received or acted on,
   change the model to match and run it; a failure prints the steps that lead
   there. The task installs Java through mise.

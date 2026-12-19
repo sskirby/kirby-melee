@@ -239,7 +239,7 @@ test('a spectator who joins mid-match sees the same fight, and is corrected if i
   assert.deepEqual(saveWorld(spectator.world), saveWorld(h.world));
 });
 
-// Found by the TLA+ model (spec/Lockstep.tla): a hidden tab stops playing but keeps receiving.
+// Found by the TLA+ model (tla/Lockstep.tla): a hidden tab stops playing but keeps receiving.
 test('a spectator whose tab was hidden for a long time jumps back to the match', () => {
   let frame = 0;
   const { sides, run } = pair({ latency: 3 });

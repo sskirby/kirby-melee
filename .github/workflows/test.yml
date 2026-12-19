@@ -19,7 +19,7 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # The online protocol's TLA+ model (spec/), checked by TLC.
+  # The online protocol's TLA+ model (tla/), checked by TLC.
   tla:
     runs-on: ubuntu-latest
     timeout-minutes: 10
