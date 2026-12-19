@@ -64,24 +64,27 @@ async function check(page: Page, name: string, want: (typeof CASES)[number][1]):
   });
 }
 
-test('reversed controls show swap arrows, not the plain halo ring', async ({ page }) => {
-  await openGame(page);
-  const seen = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    const ids = k.config.ships.map((s) => s.id);
-    k.startMatch({ ships: [ids[0], ids[1]], humans: [true, true], seed: 2 });
-    k.setRendering(true);
-    const s = k.world!.ships[1];
-    s.status.invert = 2.5; // as a Point-of-View Gun hit leaves it
-    k.tick(1 / 20);
-    const look = () => ({
-      arrows: !!k.renderer.abilityFx.auras.get(s.id)?.layers.get('invert')?.obj.visible,
-      halo: (k.renderer.meshes.get(s.id) as unknown as { model: { halo: { visible: boolean } } }).model.halo.visible,
-    });
-    const during = look();
-    for (let i = 0; i < 70; i++) k.tick(1 / 20); // runs out, then the arrows fade
-    return { during, after: look() };
+// Status effects: reversed controls (Point-of-View Gun), freeze (Flash Rifle), shutdown (Shutdown Field).
+for (const kind of ['invert', 'freeze', 'shutdown'] as const) {
+  test(`${kind} status draws its own look, not the plain halo ring`, async ({ page }) => {
+    await openGame(page);
+    const seen = await page.evaluate((kind) => {
+      const k = window.kirbyMelee;
+      const ids = k.config.ships.map((s) => s.id);
+      k.startMatch({ ships: [ids[0], ids[1]], humans: [true, true], seed: 2 });
+      k.setRendering(true);
+      const s = k.world!.ships[1];
+      s.status[kind] = 2.5;
+      k.tick(1 / 20);
+      const look = () => ({
+        drawn: !!k.renderer.abilityFx.auras.get(s.id)?.layers.get(kind)?.obj.visible,
+        halo: (k.renderer.meshes.get(s.id) as unknown as { model: { halo: { visible: boolean } } }).model.halo.visible,
+      });
+      const during = look();
+      for (let i = 0; i < 70; i++) k.tick(1 / 20); // runs out, then the look fades
+      return { during, after: look() };
+    }, kind);
+    expect(seen.during).toEqual({ drawn: true, halo: false });
+    expect(seen.after).toEqual({ drawn: false, halo: false });
   });
-  expect(seen.during).toEqual({ arrows: true, halo: false });
-  expect(seen.after).toEqual({ arrows: false, halo: false });
-});
+}

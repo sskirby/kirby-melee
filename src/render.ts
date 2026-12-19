@@ -23,7 +23,6 @@ import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wa
 import type { CameraConfig, Color, GameConfig, StatusKind } from './types.ts';
 
 /** Halo colors for status effects on a ship, most serious first. */
-const STATUS_ORDER: StatusKind[] = ['shutdown', 'freeze', 'invert'];
 const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
 
 type GlowMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -807,13 +806,11 @@ export class Renderer {
           m.charge.material.color.copy(hot(e.holdCharge.ab.color, 3));
           m.charge.scale.setScalar((0.15 + k * 0.4) * (k >= 1 ? 1 + 0.12 * Math.sin(world.time * 40) : 1));
         }
-        // Buffs, spool-ups, shields and cloaks have their own looks; a status effect
-        // (or a buff those don't cover) gets a pulsing halo.
+        // Buffs, spool-ups, shields, cloaks and status effects have their own looks
+        // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
         const drawn = this.abilityFx.ship(m, e, world, frameDt);
-        // Reversed controls get the swap arrows from src/fx/auras.ts instead.
-        const status = STATUS_ORDER.find((k) => k !== 'invert' && (e.status?.[k] ?? 0) > 0);
-        const halo: { color?: Color } | null | undefined = e.buff && !drawn ? e.buff.ab : status ? { color: STATUS_COLORS[status] } : null;
-        if (status === 'shutdown' && this.rng() < 0.3) this.spawnParticles(e.x + (this.rng() - 0.5) * e.r, e.y + (this.rng() - 0.5) * e.r, 1, '#9fd8ff', 120, 0.2);
+        const halo = e.buff && !drawn ? e.buff.ab : null;
+        if ((e.status?.shutdown ?? 0) > 0 && this.rng() < 0.3) this.spawnParticles(e.x + (this.rng() - 0.5) * e.r, e.y + (this.rng() - 0.5) * e.r, 1, STATUS_COLORS.shutdown, 120, 0.2);
         m.halo.visible = !!halo;
         if (halo) {
           m.halo.material.color.set(halo.color ?? '#ffffff');

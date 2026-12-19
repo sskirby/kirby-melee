@@ -94,6 +94,21 @@ const HULL_BODIES = {
   shell: `c = vec4(uColor * (0.5 + 2.5 * pow(f, 1.5)), 0.2 + 0.8 * f);`,
   /** A rim-lit shell with rainbow bands running over it. */
   rainbow: `c = vec4(hue(fract(q.x * 1.5 + q.y + uTime * 1.5)) * (0.6 + 2.4 * f), 0.3 + 0.7 * f);`,
+  /** Frost creeping over the hull (uK 0 -> 1 = bare -> covered): pale facets, glinting. */
+  frost: `
+    float nz = fbm(q.xy * 9.0 + q.z * 4.0);
+    float cover = smoothstep(0.0, 0.12, uK * 1.25 - nz);
+    float facet = 1.0 - smoothstep(0.0, 0.12, abs(fract(nz * 7.0) - 0.5));
+    float glint = pow(noise(q.xy * 45.0 + floor(uTime * 6.0) * 7.0), 14.0) * 5.0;
+    vec3 ice = mix(uColor * 0.8, vec3(1.6), facet * 0.4 + glint * 0.4);
+    c = vec4(ice * (0.35 + 1.1 * f), cover * (0.12 + 0.55 * facet + 0.35 * f + glint));`,
+  /** Power out: dim static bands rolling over the hull, the whole thing stuttering. */
+  static: `
+    float row = floor(q.y * 18.0 + q.x * 3.0);
+    float band = step(0.62, noise(vec2(row, floor(uTime * 14.0))));
+    float snow = noise(q.xy * 70.0 + vec2(uTime * 90.0, uTime * 37.0));
+    float stutter = 0.35 + 0.65 * step(0.35, noise(vec2(uTime * 11.0, 3.7)));
+    c = vec4(uColor * (0.6 + 1.8 * f), (0.12 + 0.8 * band * snow + 0.45 * f) * stutter);`,
 } as const;
 export type HullLook = keyof typeof HULL_BODIES;
 
