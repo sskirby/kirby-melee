@@ -40,6 +40,8 @@ export default defineConfig({
     // The editor's save-and-reload rereads config/ through fetch; never serve it from cache.
     headers: { 'Cache-Control': 'no-store' },
   },
+  // The commit this build is made from, which error reports name (src/telemetry.ts).
+  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev') },
   // Tailwind writes the CSS for the utility classes the UI uses (styles.css imports it).
   plugins: [tailwindcss(), copyConfig()],
 });

@@ -1,0 +1,170 @@
+// Visitor counts (GoatCounter), error reports and speed (Sentry) from the live
+// site. Neither sets cookies or collects names or addresses: GoatCounter counts
+// a page view or an event by path, and Sentry gets the error, the browser and
+// the stack trace.
+//
+// Only the copy at sskirby.github.io reports, so local servers, branch
+// previews and the browser tests stay out of the numbers. ?telemetry in the
+// address turns reporting on anywhere (to try it), ?notelemetry turns it off.
+//
+// The build stamps the commit it was made from (GITHUB_SHA in CI, see
+// vite.config.ts) as Sentry's release, so an error names the version it came
+// from. Source maps ship with the site, which Sentry reads to show the
+// TypeScript lines in a stack trace.
+//
+// Sentry's library is loaded after the menu is up, in its own file, so it
+// costs the first paint nothing; errors thrown before it arrives are kept and
+// sent once it has.
+
+/** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
+const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
+/** Where Sentry sends reports. Public by design: it only lets a page send events, not read them. */
+const SENTRY_DSN = 'https://1d350dc6dd422f2d404684c8e31017c0@o4512629913550848.ingest.us.sentry.io/4512629979807744';
+declare const __RELEASE__: string;
+
+/** The live site: the only host that reports unless ?telemetry says otherwise. */
+const LIVE_HOST = 'sskirby.github.io';
+
+/** Whether this page reports at all. */
+export function telemetryOn(loc: { hostname: string; search: string } = location, automated = navigator.webdriver): boolean {
+  const q = new URLSearchParams(loc.search);
+  if (q.has('notelemetry')) return false;
+  if (q.has('telemetry')) return true;
+  return loc.hostname === LIVE_HOST && !automated;
+}
+
+const on = typeof location !== 'undefined' && telemetryOn();
+
+type Sentry = typeof import('@sentry/browser');
+let sentry: Sentry | null = null;
+/** Errors thrown before Sentry loaded, sent once it has. */
+const early: unknown[] = [];
+
+function keepEarly(e: ErrorEvent) { early.push(e.error ?? e.message); }
+function keepEarlyRejection(e: PromiseRejectionEvent) { early.push(e.reason); }
+
+/** Start reporting: count the page view now, then load Sentry once the page is idle. */
+export function startTelemetry(): void {
+  if (!on) return;
+  pageView();
+  if (!SENTRY_DSN) return;
+  window.addEventListener('error', keepEarly);
+  window.addEventListener('unhandledrejection', keepEarlyRejection);
+}
+
+/** Load Sentry (call once the menu is showing). Its own handlers take over from ours. `quality`: the device's draw quality, high or low. */
+export async function loadErrorReporting(quality: string): Promise<void> {
+  if (!on || !SENTRY_DSN || sentry) return;
+  try {
+    const s = await import('@sentry/browser');
+    s.init({
+      dsn: SENTRY_DSN,
+      release: typeof __RELEASE__ === 'string' ? __RELEASE__ : undefined,
+      environment: location.hostname === LIVE_HOST ? 'production' : 'dev',
+      integrations: [s.browserTracingIntegration()],
+      tracesSampleRate: 1, // a small game: keep every page load and match
+      dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
+    });
+    s.setTag('quality', quality);
+    s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
+    sentry = s;
+  } catch (err) {
+    console.warn('Error reporting did not load', err);
+    return;
+  } finally {
+    window.removeEventListener('error', keepEarly);
+    window.removeEventListener('unhandledrejection', keepEarlyRejection);
+  }
+  for (const err of early.splice(0)) sentry.captureException(err);
+}
+
+/** Report an error the game caught itself (and so the global handlers never see). */
+export function reportError(err: unknown, context: Record<string, string> = {}): void {
+  if (!on) return;
+  if (sentry) sentry.captureException(err, { tags: context });
+  else if (SENTRY_DSN) early.push(err);
+}
+
+/** Count a page view (GoatCounter). */
+function pageView(): void {
+  send({ p: location.pathname, t: document.title, r: document.referrer });
+}
+
+/** Count something that happened, by name: shows up as an event in GoatCounter ("match/duel", "match/online"...). */
+export function countEvent(name: string): void {
+  if (!on) return;
+  send({ p: name, t: name, e: 'true' });
+}
+
+function send(params: Record<string, string>): void {
+  const q = new URLSearchParams({
+    ...params,
+    s: `${screen.width},${screen.height},${devicePixelRatio}`,
+    rnd: Math.random().toString(36).slice(2),
+  });
+  // An image request, as GoatCounter's own script makes: no script to load, works with any CORS setup.
+  const img = new Image();
+  img.referrerPolicy = 'no-referrer-when-downgrade';
+  img.src = `${GOATCOUNTER}?${q}`;
+}
+
+/**
+ * How smoothly one match drew: frames, playing time and the frames that took
+ * too long. Time with the tab hidden or the game paused is left out (the
+ * browser stops drawing a hidden tab, which would look like one huge stall).
+ */
+export class MatchStats {
+  readonly started = Date.now();
+  frames = 0;
+  /** Seconds of play that were drawn. */
+  seconds = 0;
+  /** Frames that took over 1/30 s: what a player sees as stutter. */
+  slow = 0;
+  /** The longest frame, in milliseconds. */
+  worst = 0;
+
+  /** What was played: mode, ships, online or not, draw quality. */
+  readonly info: Record<string, string>;
+
+  constructor(info: Record<string, string>) { this.info = info; }
+
+  /** One drawn frame of play that took `ms` milliseconds. */
+  frame(ms: number): void {
+    if (ms <= 0 || ms > 1000) return; // a hidden tab or a pause, not a frame
+    this.frames++;
+    this.seconds += ms / 1000;
+    if (ms > 1000 / 30) this.slow++;
+    this.worst = Math.max(this.worst, ms);
+  }
+
+  get fps(): number { return this.seconds ? this.frames / this.seconds : 0; }
+  get slowShare(): number { return this.frames ? this.slow / this.frames : 0; }
+}
+
+/**
+ * A match ended (`how`: finished or quit): send how well it drew to Sentry,
+ * as metrics (match.fps, match.slow_frame_share, match.worst_frame_ms: chart
+ * them by quality, mode or players) and as a "match" span in the traces.
+ */
+export function reportMatch(stats: MatchStats, how: 'finished' | 'quit'): void {
+  if (!on || !sentry || stats.frames < 30) return;
+  const attributes = { ...stats.info, how };
+  sentry.metrics.distribution('match.fps', stats.fps, { attributes });
+  sentry.metrics.distribution('match.slow_frame_share', stats.slowShare, { unit: 'ratio', attributes });
+  sentry.metrics.distribution('match.worst_frame_ms', stats.worst, { unit: 'millisecond', attributes });
+  sentry.metrics.distribution('match.play_seconds', stats.seconds, { unit: 'second', attributes });
+  const span = sentry.startInactiveSpan({
+    name: `match ${stats.info.mode ?? ''}`.trim(),
+    op: 'game.match',
+    startTime: stats.started / 1000,
+    forceTransaction: true,
+    attributes: {
+      ...attributes,
+      fps: Math.round(stats.fps * 10) / 10,
+      slow_frame_share: Math.round(stats.slowShare * 1000) / 1000,
+      worst_frame_ms: Math.round(stats.worst),
+      play_seconds: Math.round(stats.seconds),
+    },
+  });
+  span.end();
+}
