@@ -67,3 +67,18 @@ test('holding a picker key repeats it, as the OS repeats the key', async ({ page
   const min = await page.evaluate(() => window.kirbyMelee.config.teams.minBudget);
   expect(await page.evaluate(() => window.kirbyMelee.picks[1].budget)).toBe(Math.max(min, budget - 2 * step2));
 });
+
+test('every tab and home-screen icon the page names loads as an image', async ({ page, request }) => {
+  await page.goto('./');
+  const icons = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"], link[rel="apple-touch-icon"]')].map((l) => l.href));
+  const manifestUrl = await page.locator('link[rel="manifest"]').evaluate((l: HTMLLinkElement) => l.href);
+  const manifest = await (await request.get(manifestUrl)).json() as { icons: { src: string }[] };
+  const all = [...icons, ...manifest.icons.map((i) => new URL(i.src, manifestUrl).href)];
+  expect(icons.length).toBeGreaterThanOrEqual(2); // SVG plus a PNG for browsers without SVG icons
+  for (const url of all) {
+    const res = await request.get(url);
+    expect(res.status(), url).toBe(200);
+    expect(res.headers()['content-type'], url).toMatch(/^image\/(svg\+xml|png)/);
+  }
+});
