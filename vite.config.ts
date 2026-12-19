@@ -30,7 +30,7 @@ export default defineConfig({
   // A missing file is a 404, as on GitHub Pages, not index.html: the game
   // tells a missing config file apart from a bad one.
   appType: 'mpa',
-  publicDir: false, // nothing to copy besides config/, handled above
+  publicDir: 'public', // the home-screen app's manifest and icon, copied as they are
   build: {
     outDir: 'dist',
     sourcemap: true,

@@ -18,10 +18,13 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
 
 // ---------------------------------------------------------------- screens
 
-/** A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more. */
+/**
+ * A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more.
+ * On a short screen (a phone held sideways) it scrolls, and its top never goes out of reach.
+ */
 export function Overlay({ id, dim = 'light', children }: Children & { id: string; dim?: 'light' | 'dark' }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
-  return <div id={id} className={cx('absolute inset-0 flex flex-col items-center justify-center gap-3.5 backdrop-blur-[1px]', veil)}>{children}</div>;
+  return <div id={id} className={cx('absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto py-3 backdrop-blur-[1px]', veil)}>{children}</div>;
 }
 
 /** The game's name, glowing. */
@@ -64,7 +67,8 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
 export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
   return (
     <button {...props} aria-pressed={pressed}
-            className={cx('flex-1 rounded-none first:rounded-l-md last:rounded-r-md',
+            // Rounded outer corners by type, not position: a text hint can follow the pair (the mode switch).
+            className={cx('flex-1 rounded-none first-of-type:rounded-l-md last-of-type:rounded-r-md',
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
 

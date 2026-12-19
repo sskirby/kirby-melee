@@ -34,7 +34,9 @@ mise run serve      # dev server; or: npm start, or: node tools/serve.ts
 can run its own copy at the same time (8000, 8001, 8002, ...). It prints the
 branch with the URL so you can tell them apart. Pass a port to pin one
 (`node tools/serve.ts 8005`). Caching is off, so a plain reload picks up
-new commits after a `git pull`.
+new commits after a `git pull`. To try it on a phone on the same Wi-Fi,
+`mise run serve --lan` also listens on the local network and prints the
+address to open (anyone on that network can reach it while it runs).
 
 `mise run build` writes the finished site to `dist/`: the page, one bundled
 script (three.js included; PeerJS in its own file, fetched the first time you go
@@ -71,6 +73,25 @@ Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
+
+### Touch screens
+
+On a phone or tablet, your left thumb flies with an aiming stick and your
+right thumb has the two ability buttons; the II button at the top pauses.
+Touch anywhere in the lower left and drag: the ship turns toward where you
+point, at its own turn rate, and stops when it faces that way. Push past the
+dashed inner ring to thrust as well; lift your thumb to coast. The stick only
+ever presses the same turn and thrust keys a keyboard player has (one tick at
+a time, like the computer pilot), so it can't turn a ship faster, and online
+play and replays are unchanged; what it adds is exact aim, to make up for a
+small screen and thumbs covering it. Holding an ability button repeats it like
+holding its key. The stick flies the first human player (online: your ship),
+so one phone is one player.
+
+Play with the phone held sideways. The first tap asks for full screen where
+the browser allows it (Android); on an iPhone, Share → Add to Home Screen opens
+it full screen. The controls show after a touch and hide again when a key is
+pressed, so a laptop with a touch screen keeps the keyboard.
 
 ## Modding
 
@@ -112,7 +133,10 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   the planet or an asteroid at `topSpeedFraction` of its top speed or faster ({ship}, {planet} and {speed}
   are filled in; add your own lines, or set `enabled` to `false`).
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
-  star count; `planet.colors` and `planet.seed` shape the procedurally generated planet.
+  star count; `render.quality` sets how desktops (`high`) and phones and tablets
+  (`low`) draw: pixel ratio, bloom, multisampling (`?quality=high` / `?quality=low`
+  forces either, `?fps` shows the frame rate); `planet.colors` and `planet.seed`
+  shape the procedurally generated planet.
   `planet.slingshot` is the dashed ring around the planet: inside `radius` planet radii,
   thrust may push a ship past its top speed, by 1x at the ring rising in a straight line
   to `maxSpeedMultiplier` times at the planet's surface (elsewhere thrust stops at top
@@ -316,6 +340,8 @@ page into a video (needs Playwright and ffmpeg).
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts` and one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`); asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
+| `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
+| `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/ship-fields.ts`, `src/config-docs.ts`, `src/jsonpath.ts` | What each ship field does; the field help in the config editor and `docs/config-reference.md` |
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |

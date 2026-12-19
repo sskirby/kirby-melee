@@ -6,7 +6,10 @@ import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
 import { AIPilot } from './ai.ts';
 import { Renderer } from './render.ts';
-import { Keyboard } from './input.ts';
+import { Keyboard, watchTouch } from './input.ts';
+import { headingOff, steerToward } from './touch.ts';
+import { statMultiplier } from './sim/ships.ts';
+import { DEG } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
@@ -14,7 +17,7 @@ import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
 import type { DuelResult } from './teams.ts';
-import type { Color, Config, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { Color, Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /** The one element matching `sel`; the page always has it (index.html). */
 function $<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -123,6 +126,10 @@ export class Game {
   live?: string;
   toastText: string | null = null;
   toastTimer?: ReturnType<typeof setTimeout>;
+  /** Playing by touch: show the on-screen flight pad and ability buttons (src/touch.ts). */
+  touchUi = false;
+  /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
+  fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
 
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
@@ -131,6 +138,7 @@ export class Game {
     this.colors = config.game.render?.playerColors ?? DEFAULT_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
+    this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
     this.sound = new Sound(config.sound);
     this.state = 'menu'; // 'between': a team battle, between duels
     this.world = null;
@@ -398,6 +406,42 @@ export class Game {
     this.startDuel();
   }
 
+  /**
+   * Which player the touch controls fly: online your own ship (either set of
+   * keys does), offline the first human. Null when nobody here is flying.
+   */
+  touchPlayer(): number | null {
+    if (this.state !== 'playing' || this.spectating) return null;
+    if (this.online) return 0; // OnlineSession.localInput reads both players' keys
+    const c = this.controllers.find((c) => 'human' in c);
+    return c && 'human' in c ? c.human : null;
+  }
+
+  /**
+   * Player i's keys for the next tick, with the touch stick's heading turned
+   * into left / right for ship `ship` (see src/touch.ts). `turnsQueued`: online,
+   * the input applies a few ticks from now, after turns already sent
+   * (left = +1, right = -1 each), so steer from where those leave the ship.
+   */
+  humanInput(i: number, keys = this.keys.player(i), ship = i, turnsQueued = 0): Input {
+    const aim = this.touchAim(i, ship, turnsQueued);
+    if (!aim) return keys;
+    const turn = steerToward(aim.off, aim.step);
+    return { ...keys, left: keys.left || turn.left, right: keys.right || turn.right };
+  }
+
+  /**
+   * How far ship `ship` is from player i's touch-stick heading (radians,
+   * anticlockwise positive), after `turnsQueued` turns still to come, and how
+   * far one tick turns it. Null while the stick points nowhere.
+   */
+  touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
+    const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
+    if (aim == null || !world || !s) return null;
+    const step = s.cfg.turnRate * statMultiplier(world, s, 'turnMultiplier') * DEG * world.dt;
+    return { off: headingOff(aim, s.angle, step, turnsQueued), step };
+  }
+
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
 
@@ -451,6 +495,7 @@ export class Game {
   // ---------------------------------------------------------------- HUD
 
   updateHud() {
+    if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
@@ -469,6 +514,13 @@ export class Game {
   frame(now: number): void {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    const f = this.fps;
+    if (f.on) f.frames++;
+    if (f.on && now - f.since >= 500) {
+      f.text = `${Math.round((f.frames * 1000) / (now - f.since))} fps`;
+      f.frames = 0;
+      f.since = now;
+    }
     if (!this.manual) this.tick(dt);
     requestAnimationFrame((t) => this.frame(t));
   }
@@ -525,7 +577,7 @@ export class Game {
       let steps = 0;
       while (this.acc >= this.world.dt && steps++ < 30) {
         // After an online match ends the ships just drift; nobody steers them any more.
-        const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.keys.player(c.human)));
+        const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
         this.world.step(inputs);
         this.acc -= this.world.dt;
       }

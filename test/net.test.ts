@@ -8,7 +8,10 @@ import { World } from '../src/sim.ts';
 import { Lockstep, SPECTATOR, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
+import { headingOff, steerToward } from '../src/touch.ts';
+import { normAngle } from '../src/util.ts';
 import type { NetMessage } from '../src/protocol.ts';
+import type { Input } from '../src/types.ts';
 import type { ReplayResult } from './replay-worker.ts';
 
 const GOLDEN = new URL('./golden/replays.json', import.meta.url);
@@ -251,4 +254,45 @@ test('a spectator ignores player inputs, and takes no feed when it is a player',
   s.receive({ type: 'feed', t: 0, b: [1, 0, 1] }); // odd length: not pairs
   assert.equal(s.fed, 0);
   assert.deepEqual(h.world.ships.map((x) => x.crew), crews);
+});
+
+test('Lockstep.queuedTurns counts the turns this player has sent that are not played yet', () => {
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const lock = new Lockstep({ world, me: 0, delayTicks: 4, hashEvery: 60, send: () => {} });
+  const keys = (k: Partial<Input>): Input => ({ thrust: false, left: false, right: false, primary: false, secondary: false, ...k });
+  assert.equal(lock.queuedTurns(), 0); // the first 4 ticks start out empty, for both players
+  // Each advance sends our input for 4 ticks ahead, then plays the current tick.
+  lock.advance(keys({ left: true })); // plays tick 0; ticks 1-4 still to play: -, -, -, left
+  assert.equal(lock.queuedTurns(), 1);
+  lock.advance(keys({ left: true })); // plays 1; 2-5: -, -, left, left
+  assert.equal(lock.queuedTurns(), 2);
+  lock.advance(keys({ right: true, thrust: true })); // plays 2; 3-6: -, left, left, right
+  assert.equal(lock.queuedTurns(), 1);
+  lock.advance(keys({})); // plays 3; 4-7: left, left, right, -
+  assert.equal(lock.queuedTurns(), 1);
+  lock.inputs[1].set(4, 0); // the other player's preset empty ticks ran out: their tick 4 arrives
+  lock.advance(keys({})); // plays 4: that left is spent; 5-8: left, right, -, -
+  assert.equal(lock.queuedTurns(), 0);
+});
+
+test('steering from where queued turns leave the ship settles on the stick\'s heading online; ignoring them swings past it', () => {
+  // Fly ship 0 toward a heading 2.5 radians away for 400 ticks, 12 ticks of input delay (100 ms),
+  // and return how far off the heading it is over the last 100.
+  const fly = (countQueued: boolean) => {
+    const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+    const lock = new Lockstep({ world, me: 0, delayTicks: 12, hashEvery: 60, send: () => {} });
+    const ship = world.ships[0], step = ship.cfg.turnRate * Math.PI / 180 * world.dt;
+    const aim = normAngle(ship.angle + 2.5);
+    let worst = 0;
+    for (let t = 0; t < 400; t++) {
+      lock.inputs[1].set(lock.tick + lock.delayTicks, 0); // the other player does nothing
+      const off = headingOff(aim, ship.angle, step, countQueued ? lock.queuedTurns() : 0); // as Game.touchAim
+      assert.ok(lock.advance({ thrust: false, primary: false, secondary: false, ...steerToward(off, step) }));
+      if (t >= 300) worst = Math.max(worst, Math.abs(normAngle(aim - ship.angle)));
+    }
+    return { worst, step };
+  };
+  const counted = fly(true), ignored = fly(false);
+  assert.ok(counted.worst <= counted.step / 2 + 1e-9, `settles within half a tick's turn (off by ${counted.worst})`);
+  assert.ok(ignored.worst > 5 * ignored.step, `without it, it keeps overshooting (off by ${ignored.worst})`);
 });

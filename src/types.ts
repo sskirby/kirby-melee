@@ -177,11 +177,23 @@ export interface GameConfig {
     showPlayerRings?: boolean;
     camera?: Partial<CameraConfig>;
     bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
+    /** How to draw on desktops (high) and on phones and tablets (low); see Renderer drawSettings. */
+    quality: { high: QualityConfig; low: QualityConfig };
     galaxyCount?: number;
     distantGalaxyCount?: number;
     nebulaPalettes?: Color[][];
     explosion?: Partial<ExplosionConfig>;
   };
+}
+
+/** game.json render.quality.high / .low: how the arena is drawn. */
+export interface QualityConfig {
+  /** Most screen pixels drawn per page (CSS) pixel. */
+  maxPixelRatio: number;
+  /** The bloom glow (a few full-screen blurs every frame). */
+  bloom: boolean;
+  /** Draw into a 4x multisampled HDR buffer, for smooth edges. */
+  multisample: boolean;
 }
 
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */

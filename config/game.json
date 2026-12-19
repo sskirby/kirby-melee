@@ -366,6 +366,11 @@
       "radius": 0.5,
       "threshold": 0.82
     },
+    "quality": {
+      "_doc": "How the arena is drawn. high: desktops and laptops. low: phones and tablets (touch screens), whose GPUs are much slower. maxPixelRatio: most screen pixels drawn per page pixel. bloom: the glow (a few full-screen blurs every frame; strength and look in render.bloom). multisample: a 4x multisampled HDR buffer for smooth edges. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate.",
+      "high": { "maxPixelRatio": 2, "bloom": true, "multisample": true },
+      "low": { "maxPixelRatio": 2, "bloom": false, "multisample": false }
+    },
     "galaxyCount": 8,
     "nebulaPalettes": [
       [

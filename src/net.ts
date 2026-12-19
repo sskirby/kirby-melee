@@ -167,6 +167,19 @@ export class Lockstep {
     }
   }
 
+  /** This player's turns already scheduled but not yet played: left counts +1, right -1. */
+  queuedTurns(): number {
+    if (this.watching) return 0;
+    let n = 0;
+    for (let t = this.tick; t < this.tick + this.delayTicks; t++) {
+      const b = this.inputs[this.me].get(t);
+      if (b === undefined) continue;
+      const i = unpackInput(b);
+      n += (i.left ? 1 : 0) - (i.right ? 1 : 0);
+    }
+    return n;
+  }
+
   /** Send the inputs scheduled since the last flush. Call once per frame. */
   flush(): void {
     if (!this.outbox.length) return;

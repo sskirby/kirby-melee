@@ -7,12 +7,14 @@
 //   node tools/serve.ts          # Vite dev server, first free port from 8000
 //   node tools/serve.ts 8005     # exactly this port
 //   node tools/serve.ts --built  # build dist/ first and serve that instead
+//   node tools/serve.ts --lan    # also on the local network, to try it on a phone
 //
 // The dev server sends everything with caching off and rebuilds modules on
 // request, so a plain reload always shows the files currently on disk.
 
 import { execFileSync } from 'node:child_process';
 import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { build, createServer, preview } from 'vite';
 
@@ -22,6 +24,7 @@ const PORTS_TO_TRY = 100;
 
 const args = process.argv.slice(2);
 const built = args.includes('--built');
+const lan = args.includes('--lan');
 const pinned = args.find((a) => !a.startsWith('--')) ?? process.env.PORT;
 
 function branchName() {
@@ -65,8 +68,9 @@ async function pickPort(): Promise<number> {
 }
 
 const port = await pickPort();
-// Only this machine: the old static server never listened on the network either.
-const options = { port, strictPort: true, host: '127.0.0.1' };
+// Only this machine, unless asked: --lan lets a phone on the same Wi-Fi open it
+// (and anyone else on that network, so use it at home, not on public Wi-Fi).
+const options = { port, strictPort: true, host: lan ? '0.0.0.0' : '127.0.0.1' };
 if (built) {
   await build({ root: ROOT, logLevel: 'warn' });
   await preview({ root: ROOT, preview: options });
@@ -75,3 +79,8 @@ if (built) {
   await server.listen();
 }
 console.log(`Kirby Melee (${branchName()}${built ? ', built' : ''}) at http://localhost:${port}/`);
+if (lan) {
+  const addresses = Object.values(networkInterfaces()).flat()
+    .filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a!.address);
+  for (const a of addresses) console.log(`  on the local network: http://${a}:${port}/`);
+}

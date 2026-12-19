@@ -4,11 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kirby Melee</title>
+  <!-- Added to a phone's home screen, the game opens full screen and sideways. -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <div id="stage" class="fixed inset-0 flex items-center justify-center">
-    <canvas id="view" class="block"></canvas>
+    <canvas id="view" class="block touch-none"></canvas>
     <div id="ui" class="contents"></div> <!-- menus, overlays and HUD: drawn by src/ui.tsx -->
     <div id="tweaks" hidden></div>
   </div>
