@@ -108,8 +108,8 @@ function Menu({ g }: GameProps) {
       <Logo />
       <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
         {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
-          <SwitchButton key={mode} pressed={g.mode === mode} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
-        <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi ? `${keyLabel(controls.mode)} switches` : ''}</span>
+          <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
+        <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi && !g.spectating ? `${keyLabel(controls.mode)} switches` : ''}</span>
       </div>
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. */}
       <p className="m-0 h-14 w-[620px] text-center text-sm opacity-75">{team
