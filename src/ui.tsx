@@ -18,6 +18,7 @@ import { teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
+import { placeShipTip } from './ui-layout.ts';
 import type { Game } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -591,16 +592,16 @@ function ShipTip({ g }: GameProps) {
       document.documentElement.removeEventListener('mouseleave', hide);
     };
   }, []);
-  // On the outer side of the player's column (left for Player 1, right for Player 2), so it
-  // never covers the other team. On a narrow screen it slides over its own column instead.
+  // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
-    const { el } = hover, t = tip.current.getBoundingClientRect(), r = el.getBoundingClientRect();
-    const box = (el.closest('.player, .side') ?? el).getBoundingClientRect();
-    const gap = 12, vw = window.innerWidth, vh = window.innerHeight;
-    const outerIsLeft = box.left + box.width / 2 < vw / 2;
-    tip.current.style.left = `${outerIsLeft ? Math.max(gap, box.left - gap - t.width) : Math.min(box.right + gap, vw - gap - t.width)}px`;
-    tip.current.style.top = `${Math.min(Math.max(gap, r.top + r.height / 2 - t.height / 2), vh - t.height - gap)}px`;
+    const { left, top } = placeShipTip({
+      card: tip.current.getBoundingClientRect(),
+      row: hover.el.getBoundingClientRect(),
+      column: (hover.el.closest('.player, .side') ?? hover.el).getBoundingClientRect(),
+      screen: { width: window.innerWidth, height: window.innerHeight },
+    });
+    Object.assign(tip.current.style, { left: `${left}px`, top: `${top}px` });
   }, [hover]);
   const s = hover && g.shipById(hover.id);
   if (!s) return null;

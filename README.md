@@ -340,7 +340,8 @@ page into a video (needs Playwright and ffmpeg).
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts` and one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`); asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
-| `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: which keys a thumb on the flight pad holds; the on-screen pad and buttons |
+| `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
+| `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/ship-fields.ts`, `src/config-docs.ts`, `src/jsonpath.ts` | What each ship field does; the field help in the config editor and `docs/config-reference.md` |
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |

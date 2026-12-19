@@ -14,15 +14,36 @@ import type { Input } from './types.ts';
 /** What the stick holds: a heading to turn to (radians, world angles; null = keep turning keys off) and thrust. */
 export interface Stick { aim: number | null; thrust: boolean }
 
+/** A point in screen pixels (y grows downwards), within the stick's touch area. */
+export interface Point { x: number; y: number }
+
+/** Where the stick is: the centre of its ring (where the thumb landed, or dragged along) and the thumb. */
+export interface StickPosition { centre: Point; thumb: Point }
+
+/** The stick's size in px: its ring, the inner ring past which it thrusts, and the dead zone in the middle. */
+export const STICK = { ringRadius: 80, thrustRadius: 46, deadzone: 10 };
+
+/** A thumb landing: the stick centres under it. */
+export function pressStick(at: Point): StickPosition {
+  return { centre: at, thumb: at };
+}
+
+/** The thumb moving to `to`. Past the ring, the ring follows it, so the thumb never has to come back to find it. */
+export function dragStick(pos: StickPosition, to: Point, ringRadius = STICK.ringRadius): StickPosition {
+  const dx = to.x - pos.centre.x, dy = to.y - pos.centre.y, d = Math.hypot(dx, dy);
+  if (d <= ringRadius) return { centre: pos.centre, thumb: to };
+  return { centre: { x: to.x - (dx * ringRadius) / d, y: to.y - (dy * ringRadius) / d }, thumb: to };
+}
+
 /**
- * The stick for a thumb at (dx, dy) screen pixels from where it landed (y grows
- * downwards; the arena's y grows upwards). Inside `deadzone` it asks for
- * nothing, so a resting thumb neither turns nor thrusts; past `thrustAt` it thrusts.
+ * What the stick asks for: the heading from its centre to the thumb (the
+ * arena's y grows upwards, the screen's down), and thrust past the inner ring.
+ * Inside the dead zone it asks for nothing, so a resting thumb neither turns nor thrusts.
  */
-export function stickInput(dx: number, dy: number, deadzone: number, thrustAt: number): Stick {
-  const d = Math.hypot(dx, dy);
-  if (d < deadzone) return { aim: null, thrust: false };
-  return { aim: Math.atan2(-dy, dx), thrust: d >= thrustAt };
+export function readStick({ centre, thumb }: StickPosition, size = STICK): Stick {
+  const dx = thumb.x - centre.x, dy = thumb.y - centre.y, d = Math.hypot(dx, dy);
+  if (d < size.deadzone) return { aim: null, thrust: false };
+  return { aim: Math.atan2(-dy, dx), thrust: d >= size.thrustRadius };
 }
 
 /**

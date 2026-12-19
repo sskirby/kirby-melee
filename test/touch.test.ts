@@ -1,22 +1,41 @@
 // The touch aiming stick: where a thumb points, and how that becomes the keyboard's turn keys.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stickInput, steerToward } from '../src/touch.ts';
+import { dragStick, pressStick, readStick, steerToward } from '../src/touch.ts';
 import { normAngle } from '../src/util.ts';
 
 const DEG = Math.PI / 180;
 /** Steer a ship at `angle` toward `target`, measuring how far off it is as Game.touchAim does. */
 const steer = (angle: number, target: number, step: number) => steerToward(normAngle(target - angle), step);
 
+const size = { ringRadius: 80, thrustRadius: 40, deadzone: 10 };
+const thumbAt = (dx: number, dy: number) => readStick({ centre: { x: 100, y: 100 }, thumb: { x: 100 + dx, y: 100 + dy } }, size);
+
 test('the stick points where the thumb is (screen y down, arena y up) and thrusts past the inner ring', () => {
-  assert.deepEqual(stickInput(3, 4, 10, 40), { aim: null, thrust: false }); // resting thumb
-  const right = stickInput(30, 0, 10, 40);
+  assert.deepEqual(thumbAt(3, 4), { aim: null, thrust: false }); // resting thumb
+  const right = thumbAt(30, 0);
   assert.ok(Math.abs(right.aim!) < 1e-9);
   assert.equal(right.thrust, false);
-  const up = stickInput(0, -60, 10, 40);
+  const up = thumbAt(0, -60);
   assert.ok(Math.abs(up.aim! - Math.PI / 2) < 1e-9);
   assert.equal(up.thrust, true);
-  assert.ok(Math.abs(stickInput(-50, 50, 10, 40).aim! - -3 * Math.PI / 4) < 1e-9);
+  assert.ok(Math.abs(thumbAt(-50, 50).aim! - -3 * Math.PI / 4) < 1e-9);
+});
+
+test('the stick centres where the thumb lands, and its ring follows a thumb dragged past it', () => {
+  const pressed = pressStick({ x: 50, y: 60 });
+  assert.deepEqual(pressed, { centre: { x: 50, y: 60 }, thumb: { x: 50, y: 60 } });
+  assert.deepEqual(readStick(pressed, size), { aim: null, thrust: false });
+
+  const inside = dragStick(pressed, { x: 50, y: 0 }, 80); // 60 up: within the ring, which stays put
+  assert.deepEqual(inside.centre, { x: 50, y: 60 });
+
+  const past = dragStick(inside, { x: 50, y: -100 }, 80); // 160 up: the ring is pulled along to 80 behind the thumb
+  assert.deepEqual(past, { centre: { x: 50, y: -20 }, thumb: { x: 50, y: -100 } });
+  assert.deepEqual(readStick(past, size), { aim: Math.PI / 2, thrust: true });
+
+  const back = dragStick(past, { x: 50, y: -20 }, 80); // back to the (new) centre: coasting
+  assert.deepEqual(readStick(back, size), { aim: null, thrust: false });
 });
 
 test('steering takes the short way round and settles on the heading without rocking', () => {

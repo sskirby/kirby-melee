@@ -1,0 +1,23 @@
+// Where the ship stat card goes (src/ui-layout.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { placeShipTip } from '../src/ui-layout.ts';
+
+const screen = { width: 1400, height: 900 }, card = { width: 300, height: 400 };
+const row = (top: number) => ({ left: 0, top, width: 380, height: 80 });
+
+test('the stat card sits on the outer side of the column, level with the row', () => {
+  // Player 1's column on the left half: the card goes to its left.
+  assert.deepEqual(placeShipTip({ card, row: row(300), column: { left: 330, top: 100, width: 380, height: 700 }, screen }), { left: 18, top: 140 });
+  // Player 2's column on the right half: to its right.
+  assert.deepEqual(placeShipTip({ card, row: row(300), column: { left: 740, top: 100, width: 380, height: 700 }, screen }), { left: 1088, top: 140 });
+});
+
+test('it stays on screen: over its own column when there is no room beside it, and clear of the edges', () => {
+  const narrow = { width: 915, height: 411 };
+  const p1 = placeShipTip({ card, row: row(380), column: { left: 40, top: 0, width: 380, height: 400 }, screen: narrow });
+  assert.deepEqual(p1, { left: 12, top: 411 - 400 - 12 }); // pushed in from the left edge, and up from the bottom
+  const p2 = placeShipTip({ card, row: row(-50), column: { left: 495, top: 0, width: 380, height: 400 }, screen: narrow });
+  assert.equal(p2.left, 915 - 12 - 300); // pulled in from the right edge
+  assert.equal(p2.top, -1); // a card taller than the room keeps its bottom on screen
+});

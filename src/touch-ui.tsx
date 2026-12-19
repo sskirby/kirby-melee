@@ -5,17 +5,11 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
-import { stickInput } from './touch.ts';
-import type { Stick } from './touch.ts';
+import { dragStick, pressStick, readStick, STICK } from './touch.ts';
+import type { Point, Stick, StickPosition } from './touch.ts';
 import { cx, playerColor } from './ui-kit.tsx';
 import type { Game } from './main.ts';
 import type { Input } from './types.ts';
-
-/** The stick's ring: the farthest the knob goes, and where thrust starts. */
-const RING_R = 80;
-const THRUST_AT = 46;
-/** A thumb resting this close to where it landed asks for nothing. */
-const DEADZONE = 10;
 
 /** No text selection, no long-press menu, no page scrolling or zooming under a thumb. */
 const NO_GESTURES = 'touch-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none]';
@@ -51,54 +45,51 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
 /**
  * The aiming stick. It floats: it centres where the thumb lands in the lower
  * left of the screen, and follows a thumb that drags past its ring. Pointing
- * sets the heading to turn to (stickInput); past the inner ring it thrusts.
+ * sets the heading to turn to; past the inner ring it thrusts (src/touch.ts does the geometry).
  */
 function AimStick({ thrust, hold }: { thrust: boolean; hold: (change: Partial<Stick>) => void }) {
   const area = useRef<HTMLDivElement>(null);
   const finger = useRef<number | null>(null);
-  const [stick, setStick] = useState<{ ox: number; oy: number; x: number; y: number } | null>(null);
-  const at = (e: ReactPointerEvent) => {
+  const [pos, setPos] = useState<StickPosition | null>(null);
+  const at = (e: ReactPointerEvent): Point => {
     const r = area.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const steer = (st: { ox: number; oy: number; x: number; y: number }) => {
-    let { ox, oy } = st;
-    const d = Math.hypot(st.x - ox, st.y - oy);
-    if (d > RING_R) { ox = st.x - ((st.x - ox) * RING_R) / d; oy = st.y - ((st.y - oy) * RING_R) / d; } // drag the ring along
-    setStick({ ...st, ox, oy });
-    hold(stickInput(st.x - ox, st.y - oy, DEADZONE, THRUST_AT));
+  const place = (next: StickPosition | null) => {
+    setPos(next);
+    hold(next ? readStick(next) : { aim: null, thrust: false });
   };
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (finger.current !== null) return; // one thumb flies
     finger.current = e.pointerId;
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    const p = at(e);
-    steer({ ox: p.x, oy: p.y, ...p });
+    place(pressStick(at(e)));
   };
-  const move = (e: ReactPointerEvent) => { if (e.pointerId === finger.current && stick) steer({ ...stick, ...at(e) }); };
+  const move = (e: ReactPointerEvent) => { if (e.pointerId === finger.current && pos) place(dragStick(pos, at(e))); };
   const up = (e: ReactPointerEvent) => {
     if (e.pointerId !== finger.current) return;
     finger.current = null;
-    setStick(null);
-    hold({ aim: null, thrust: false });
+    place(null);
   };
-  const ring = (x: number, y: number, r: number, className: string) => (
-    <div className={cx('absolute -translate-1/2 rounded-full', className)} style={{ left: x, top: y, width: r * 2, height: r * 2 }} />);
   return (
     <div id="touch-stick" ref={area} className="pointer-events-auto absolute bottom-0 left-0 h-[75%] w-1/2"
          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-      {stick
+      {pos
         ? <>
-            {ring(stick.ox, stick.oy, RING_R, 'border-2 border-(--pc)/60 bg-space/30')}
-            {ring(stick.ox, stick.oy, THRUST_AT, 'border border-dashed border-(--pc)/50')}
-            {ring(stick.x, stick.y, 22, cx('knob border-2 border-(--pc)', thrust ? 'thrusting bg-(--pc)/60' : 'bg-space/60'))}
+            <Ring at={pos.centre} r={STICK.ringRadius} className="border-2 border-(--pc)/60 bg-space/30" />
+            <Ring at={pos.centre} r={STICK.thrustRadius} className="border border-dashed border-(--pc)/50" />
+            <Ring at={pos.thumb} r={22} className={cx('knob border-2 border-(--pc)', thrust ? 'thrusting bg-(--pc)/60' : 'bg-space/60')} />
           </>
         : <div className="absolute bottom-6 left-[max(24px,env(safe-area-inset-left))] flex flex-col items-center gap-1 opacity-60">
-            <div className="rounded-full border-2 border-dashed border-(--pc)/60" style={{ width: RING_R * 2, height: RING_R * 2 }} />
+            <div className="rounded-full border-2 border-dashed border-(--pc)/60" style={{ width: STICK.ringRadius * 2, height: STICK.ringRadius * 2 }} />
             <span className="text-2xs">Drag to aim · farther to thrust</span>
           </div>}
     </div>);
 }
+
+/** A circle of radius `r` centred on `at`. */
+const Ring = ({ at, r, className }: { at: Point; r: number; className: string }) => (
+  <div className={cx('absolute -translate-1/2 rounded-full', className)} style={{ left: at.x, top: at.y, width: r * 2, height: r * 2 }} />);
 
 function FireButton({ id, size, on, set, children }: { id: string; size: string; on: boolean; set: (on: boolean) => void; children: ReactNode }) {
   const end = () => set(false);
