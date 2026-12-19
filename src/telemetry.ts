@@ -7,6 +7,11 @@
 // previews and the browser tests stay out of the numbers. ?telemetry in the
 // address turns reporting on anywhere (to try it), ?notelemetry turns it off.
 //
+// The build stamps the commit it was made from (GITHUB_SHA in CI, see
+// vite.config.ts) as Sentry's release, so an error names the version it came
+// from. Source maps ship with the site, which Sentry reads to show the
+// TypeScript lines in a stack trace.
+//
 // Sentry's library is loaded after the menu is up, in its own file, so it
 // costs the first paint nothing; errors thrown before it arrives are kept and
 // sent once it has.
@@ -14,7 +19,9 @@
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
 const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
 /** Where Sentry sends reports. Public by design: it only lets a page send events, not read them. */
-const SENTRY_DSN = '';
+const SENTRY_DSN = 'https://1d350dc6dd422f2d404684c8e31017c0@o4512629913550848.ingest.us.sentry.io/4512629979807744';
+declare const __RELEASE__: string;
+
 /** The live site: the only host that reports unless ?telemetry says otherwise. */
 const LIVE_HOST = 'sskirby.github.io';
 
@@ -52,9 +59,11 @@ export async function loadErrorReporting(quality: string): Promise<void> {
     const s = await import('@sentry/browser');
     s.init({
       dsn: SENTRY_DSN,
+      release: typeof __RELEASE__ === 'string' ? __RELEASE__ : undefined,
       environment: location.hostname === LIVE_HOST ? 'production' : 'dev',
       integrations: [s.browserTracingIntegration()],
       tracesSampleRate: 1, // a small game: keep every page load and match
+      dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
     });
     s.setTag('quality', quality);
     s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
@@ -132,17 +141,25 @@ export class MatchStats {
   get slowShare(): number { return this.frames ? this.slow / this.frames : 0; }
 }
 
-/** A match ended (`how`: finished or quit): send how well it drew to Sentry as a "match" span. */
+/**
+ * A match ended (`how`: finished or quit): send how well it drew to Sentry,
+ * as metrics (match.fps, match.slow_frame_share, match.worst_frame_ms: chart
+ * them by quality, mode or players) and as a "match" span in the traces.
+ */
 export function reportMatch(stats: MatchStats, how: 'finished' | 'quit'): void {
   if (!on || !sentry || stats.frames < 30) return;
+  const attributes = { ...stats.info, how };
+  sentry.metrics.distribution('match.fps', stats.fps, { attributes });
+  sentry.metrics.distribution('match.slow_frame_share', stats.slowShare, { unit: 'ratio', attributes });
+  sentry.metrics.distribution('match.worst_frame_ms', stats.worst, { unit: 'millisecond', attributes });
+  sentry.metrics.distribution('match.play_seconds', stats.seconds, { unit: 'second', attributes });
   const span = sentry.startInactiveSpan({
     name: `match ${stats.info.mode ?? ''}`.trim(),
     op: 'game.match',
     startTime: stats.started / 1000,
     forceTransaction: true,
     attributes: {
-      ...stats.info,
-      how,
+      ...attributes,
       fps: Math.round(stats.fps * 10) / 10,
       slow_frame_share: Math.round(stats.slowShare * 1000) / 1000,
       worst_frame_ms: Math.round(stats.worst),

@@ -7,6 +7,8 @@ test('counts the page view and each match started, only when reporting is on', a
     hits.push(new URL(route.request().url()));
     return route.fulfill({ status: 200, contentType: 'image/gif', body: '' });
   });
+  // Keep the test's page loads out of the real Sentry project.
+  await page.route('https://*.sentry.io/**', (route) => route.fulfill({ status: 200, body: '{}' }));
 
   await openGame(page);
   await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.startMatch(); });
