@@ -4,7 +4,12 @@ import { wrapCoord } from '../util.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import type { World } from '../sim.ts';
-import type { Asteroid, Ship, Target } from '../entities.ts';
+import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
+
+/** A shot, as the sound tells hits apart. */
+export const shotBy = (p: Projectile): HitBy => ({ look: p.look, kinetic: p.mass > 0 });
+export const BEAM: HitBy = { look: 'beam', kinetic: false };
+export const BLAST: HitBy = { look: 'blast', kinetic: true };
 
 /** Holo-field: a ship with an evading buff shrugs off world hit by chance. */
 export function evades(world: World, t: Ship, x: number, y: number): boolean {
@@ -15,22 +20,25 @@ export function evades(world: World, t: Ship, x: number, y: number): boolean {
 }
 
 /** Damage a ship or drone. */
-export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship): void {
+export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship, by?: HitBy): void {
   if (t.kind === 'drone') {
     t.crew -= amount;
-    world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff' });
+    world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
     if (t.crew <= 0) killDrone(world, t, true);
   } else {
-    damageShip(world, t, amount, x, y);
+    damageShip(world, t, amount, x, y, null, by);
   }
 }
 
-/** `crash`: set when the damage is from flying into something, so a fatal crash can be roasted. */
-export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null): void {
+/**
+ * `crash`: set when the damage is from flying into something, so a fatal crash can be roasted.
+ * `by`: the weapon, so the hit sounds like it.
+ */
+export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy): void {
   if (!s.alive || amount <= 0) return;
-  if (s.shield > 0 || s.invuln > 0) { world.emit({ type: 'deflect', id: s.id, x, y }); return; }
+  if (s.shield > 0 || s.invuln > 0) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
   s.crew = Math.max(0, s.crew - Math.round(amount));
-  world.emit({ type: 'hit', id: s.id, x, y, amount });
+  world.emit({ type: 'hit', id: s.id, x, y, amount, by });
   if (s.cloak > 0) decloak(world, s);
   if (s.crew <= 0) {
     s.alive = false;

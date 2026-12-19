@@ -110,3 +110,11 @@ test('a light wall burns a ship that flies through it and stops shots', () => {
   run(w, 0.6);
   assert.equal(t.crew, crew - ability(s.cfg, 'secondary', 'channel').trail!.damage);
 });
+
+test('a beam hit is marked as a beam, so it can sound like one', () => {
+  const { w } = duel('mire_leech', 'dominion_wedge');
+  let by: unknown;
+  w.onEvent = (e: SimEvent) => { if (e.type === 'hit') by = e.by; };
+  w.step([{ primary: true }]);
+  assert.deepEqual(by, { look: 'beam', kinetic: false });
+});

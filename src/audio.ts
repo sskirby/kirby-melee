@@ -5,6 +5,7 @@
 // add sounds by editing JSON.
 
 import type { World, Ship, SimEvent } from './sim.ts';
+import type { HitBy } from './entities.ts';
 import type { Ability, SoundConfig } from './types.ts';
 
 /** A frequency in Hz, or [start, end] for a sweep. */
@@ -69,6 +70,9 @@ interface SoundSettings {
   events: Record<string, string | null | undefined>;
   sounds: Record<string, Recipe>;
   bumpMaxVolumeSpeed: number;
+  /** A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume. */
+  hitMaxVolumeDamage: number;
+  hitMinVolume: number;
   master: MasterSettings;
 }
 interface ReverbSettings { seconds?: number; damping?: number; send?: number; volume?: number }
@@ -84,7 +88,7 @@ interface Loop { sources: AudioScheduledSourceNode[]; gain: GainNode; pan: Stere
 
 const DEFAULTS: SoundSettings = {
   enabled: true, masterVolume: 0.5, menuVolume: 0.25, stereoWidth: 0.8,
-  events: {}, sounds: {}, bumpMaxVolumeSpeed: 300,
+  events: {}, sounds: {}, bumpMaxVolumeSpeed: 300, hitMaxVolumeDamage: 4, hitMinVolume: 0.6,
   master: { lowpass: 7000, bassBoost: 4, compressor: true },
 };
 
@@ -482,6 +486,15 @@ export class Sound {
         this.play(ev2sound.beam, ev.x);
         return;
       }
+      case 'hit': case 'impact': case 'deflect': {
+        // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".
+        let x: number | undefined = ev.x;
+        if (x === undefined && ev.type !== 'impact') x = world.ships.find((s) => s.id === ev.id)?.x;
+        const shot = ev.type === 'hit' && ev.by && ev.by.look !== 'beam';
+        const k = shot ? Math.min(1, this.cfg.hitMinVolume + (1 - this.cfg.hitMinVolume) * ev.amount / this.cfg.hitMaxVolumeDamage) : 1;
+        this.play(this.weaponSound(ev.type, ev.by), x, { intensity: k });
+        return;
+      }
       default: {
         const e = ev as Partial<{ x: number; id: number; time: number }>;
         let x = e.x;
@@ -489,6 +502,13 @@ export class Sound {
         this.play(ev2sound[ev.type], x, e);
       }
     }
+  }
+
+  /** The sound for being struck by a weapon: the most specific of "<type>.<look>", "<type>.kinetic|energy", "<type>" in events. */
+  weaponSound(type: string, by?: HitBy): string | false | null | undefined {
+    const map = this.cfg.events;
+    if (by) for (const key of [`${type}.${by.look}`, `${type}.${by.kinetic ? 'kinetic' : 'energy'}`]) if (key in map) return map[key];
+    return map[type];
   }
 
   /** Sound for using an ability: its own "sound" field, else events "ability.<type>.<look>" or "ability.<type>". */

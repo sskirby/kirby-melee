@@ -208,6 +208,8 @@ type At = Point & { color: Color };
 /** What blew up. */
 export type ExplosionKind = 'mine' | 'blast' | 'drone' | 'ship' | 'asteroid';
 type ShipAt = At & { id: number };
+/** What struck something, so the sound can tell weapons apart: a shot's look and whether it has mass, or a beam or a blast. */
+export type HitBy = { look: string; kinetic: boolean };
 
 export type SimEvent =
   | { type: 'ability'; id: number; slot: Slot; ability: Ability['type']; look?: string; charge?: number }
@@ -220,15 +222,16 @@ export type SimEvent =
   | ({ type: 'spool'; time: number } & ShipAt)
   | ({ type: 'improbable'; kind: ImprobableEffect } & ShipAt)
   | ({ type: 'blink'; fromX: number; fromY: number } & ShipAt)
-  | ({ type: 'impact'; id?: number } & At)
+  | ({ type: 'impact'; id?: number; by?: HitBy } & At)
   | ({ type: 'subvert' | 'collapse' } & At)
   | ({ type: 'zone' | 'well'; radius: number } & At)
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
   | { type: 'beam'; x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
-  | { type: 'decloak' | 'tether' | 'snap' | 'deflect' | 'ram'; id: number; x: number; y: number }
-  | { type: 'hit'; id: number; x: number; y: number; amount: number }
+  | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }
+  | { type: 'deflect'; id: number; x: number; y: number; by?: HitBy }
+  | { type: 'hit'; id: number; x: number; y: number; amount: number; by?: HitBy }
   | { type: 'bump'; x: number; y: number; speed: number; rocks?: boolean }
   | { type: 'over'; winner: number | null };
 
