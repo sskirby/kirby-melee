@@ -6,7 +6,7 @@ import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
 import { AIPilot } from './ai.ts';
 import { Renderer } from './render.ts';
-import { Keyboard } from './input.ts';
+import { Keyboard, watchTouch } from './input.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
@@ -123,6 +123,8 @@ export class Game {
   live?: string;
   toastText: string | null = null;
   toastTimer?: ReturnType<typeof setTimeout>;
+  /** Playing by touch: show the on-screen flight pad and ability buttons (src/touch.ts). */
+  touchUi = false;
 
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
@@ -131,6 +133,7 @@ export class Game {
     this.colors = config.game.render?.playerColors ?? DEFAULT_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls);
+    this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
     this.sound = new Sound(config.sound);
     this.state = 'menu'; // 'between': a team battle, between duels
     this.world = null;
@@ -396,6 +399,17 @@ export class Game {
     if (this.state !== 'between') return;
     if (this.online) { this.online.sendNextReady(); return; }
     this.startDuel();
+  }
+
+  /**
+   * Which player the touch controls fly: online your own ship (either set of
+   * keys does), offline the first human. Null when nobody here is flying.
+   */
+  touchPlayer(): number | null {
+    if (this.state !== 'playing' || this.spectating) return null;
+    if (this.online) return 0; // OnlineSession.localInput reads both players' keys
+    const c = this.controllers.find((c) => 'human' in c);
+    return c && 'human' in c ? c.human : null;
   }
 
   /** Online, only watching: someone who joined after the other player. */

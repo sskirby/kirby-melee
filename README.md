@@ -34,7 +34,9 @@ mise run serve      # dev server; or: npm start, or: node tools/serve.ts
 can run its own copy at the same time (8000, 8001, 8002, ...). It prints the
 branch with the URL so you can tell them apart. Pass a port to pin one
 (`node tools/serve.ts 8005`). Caching is off, so a plain reload picks up
-new commits after a `git pull`.
+new commits after a `git pull`. To try it on a phone on the same Wi-Fi,
+`mise run serve --lan` also listens on the local network and prints the
+address to open (anyone on that network can reach it while it runs).
 
 `mise run build` writes the finished site to `dist/`: the page, one bundled
 script (three.js included; PeerJS in its own file, fetched the first time you go
@@ -71,6 +73,21 @@ Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
+
+### Touch screens
+
+On a phone or tablet, a flight pad sits under your left thumb and the two
+ability buttons under your right; the II button at the top pauses. The pad
+presses the same keys a keyboard player has, nothing finer: up thrusts, left
+and right turn, the upper diagonals thrust and turn at once, and resting your
+thumb in the middle (or lifting it) coasts. Slide between them without lifting.
+Holding an ability button repeats it like holding its key. The pad flies the
+first human player (online: your ship), so one phone is one player.
+
+Play with the phone held sideways. The first tap asks for full screen where
+the browser allows it (Android); on an iPhone, Share → Add to Home Screen opens
+it full screen. The controls show after a touch and hide again when a key is
+pressed, so a laptop with a touch screen keeps the keyboard.
 
 ## Modding
 
@@ -316,6 +333,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts` and one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`); asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
+| `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: which keys a thumb on the flight pad holds; the on-screen pad and buttons |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/ship-fields.ts`, `src/config-docs.ts`, `src/jsonpath.ts` | What each ship field does; the field help in the config editor and `docs/config-reference.md` |
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |

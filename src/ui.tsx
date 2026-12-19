@@ -17,6 +17,7 @@ import { keyLabel } from './input.ts';
 import { teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
+import { RotateNote, TouchControls } from './touch-ui.tsx';
 import type { Game } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -65,6 +66,7 @@ export function renderFatal(container: HTMLElement, { message, store, onNoTweaks
 function App({ g }: GameProps) {
   const ov = g.overlay;
   const hud = ov !== 'menu' && ov !== 'online' && ov !== 'tweaks';
+  const touchP = g.touchUi ? g.touchPlayer() : null;
   return (
     <>
       <Hud g={g} hidden={!hud} />
@@ -78,6 +80,8 @@ function App({ g }: GameProps) {
       {g.netWaiting() && <NetWait g={g} />}
       {g.toastText && <Float id="toast" at="top" className="max-w-[560px] border-danger bg-toast px-3.5 py-2">{g.toastText}</Float>}
       <ShipTip g={g} />
+      {touchP !== null && !g.onlinePaused && <TouchControls key={touchP} g={g} p={touchP} />}
+      <RotateNote />
     </>
   );
 }
@@ -482,7 +486,7 @@ const shortName = (name: string) => String(name).split(/\s+/)[0];
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
   const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
-  const label = st === 'muted' ? `Muted${key ? ` (${key})` : ''}` : st === 'locked' ? 'Press any key for sound' : '';
+  const label = st === 'muted' ? `Muted${key ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
   const click = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     g.sound.unlock();

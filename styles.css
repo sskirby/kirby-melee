@@ -4,6 +4,7 @@
 @import "tailwindcss" source(none);
 @source "./src/ui.tsx";
 @source "./src/ui-kit.tsx";
+@source "./src/touch-ui.tsx";
 @source "./index.html";
 /* Words in the code that only look like class names. */
 @source not inline("visible container transform invert hidden");
@@ -55,7 +56,8 @@
 
 @layer base {
   /* The page's text is 14px, but rem stays 16px, so Tailwind's spacing scale keeps its 4px steps. */
-  html, body { height: 100%; background: #000; overflow: hidden; }
+  /* touch-action: no double-tap zoom on the menus (and no tap delay). */
+  html, body { height: 100%; background: #000; overflow: hidden; touch-action: manipulation; }
   body { color: var(--color-ink); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   h1, h2, h3, h4 { font-weight: 700; }
   button { font: inherit; cursor: pointer; border: 1px solid var(--color-edge); background: var(--color-btn); color: var(--color-ink); padding: 6px 14px; border-radius: 6px; }

@@ -9,6 +9,8 @@ export class Keyboard {
   pressed = new Set<string>();
   /** Keys pressed or auto-repeated by the OS (held down) since last poll, for menu lists. */
   typed = new Set<string>();
+  /** What each player is holding on the touch screen (src/touch.ts), added to their keys. */
+  touch: (Partial<Input> | undefined)[] = [];
 
   constructor(controls: ControlsConfig) {
     this.controls = controls;
@@ -23,14 +25,17 @@ export class Keyboard {
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
-    window.addEventListener('blur', () => this.down.clear());
+    window.addEventListener('blur', () => { this.down.clear(); this.touch = []; });
   }
 
   /** The input object the simulation expects, for player `i`. */
   player(i: number): Input {
     const k = this.controls.players[i];
-    const d = this.down;
-    return { thrust: d.has(k.thrust), left: d.has(k.left), right: d.has(k.right), primary: d.has(k.primary), secondary: d.has(k.secondary) };
+    const d = this.down, t = this.touch[i] ?? {};
+    return {
+      thrust: d.has(k.thrust) || !!t.thrust, left: d.has(k.left) || !!t.left, right: d.has(k.right) || !!t.right,
+      primary: d.has(k.primary) || !!t.primary, secondary: d.has(k.secondary) || !!t.secondary,
+    };
   }
 
   /** Was this key pressed since the last clearPressed()? Takes the press, so only one caller sees it. An unbound key (undefined) never is. */
@@ -69,4 +74,31 @@ export function keyLabel(code: string): string {
     .replace('Semicolon', ';')
     .replace('Minus', '-')
     .replace('Equal', '=');
+}
+
+/**
+ * Calls `onChange(true)` when the player starts using a touch screen and
+ * `onChange(false)` when they press a key, so the on-screen controls show only
+ * for someone playing by touch (a laptop with a touch screen keeps the keyboard).
+ * Returns whether touch is the likely input to begin with: a phone or tablet.
+ */
+export function watchTouch(onChange: (touch: boolean) => void): boolean {
+  let touch = window.matchMedia('(pointer: coarse)').matches;
+  const set = (on: boolean) => { if (on !== touch) { touch = on; onChange(on); } };
+  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') set(true); }, { capture: true });
+  window.addEventListener('keydown', () => set(false), { capture: true });
+  // The first touch also asks for the whole screen, held sideways, where the
+  // browser allows it (Android; iPhones get it by adding the game to the home screen).
+  let asked = false; // once: a player who leaves full screen stays out
+  const fullscreen = () => {
+    if (asked) return;
+    asked = true;
+    const el = document.documentElement;
+    if (!document.fullscreenEnabled || document.fullscreenElement || !el.requestFullscreen) return;
+    el.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
+      .catch(() => {}); // refused or unsupported: play in the page as it is
+  };
+  window.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') fullscreen(); }, { capture: true });
+  return touch;
 }
