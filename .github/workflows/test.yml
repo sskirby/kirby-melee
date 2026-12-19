@@ -6,7 +6,7 @@ on:
     branches: [main]
 
 jobs:
-  # Two jobs side by side, so the wait is the slower of the two rather than both.
+  # Jobs side by side, so the wait is the slowest of them rather than all.
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -18,6 +18,16 @@ jobs:
         run: npx tsc -p .
       - name: Unit tests
         run: npm test
+
+  # The online protocol's TLA+ model (tla/), checked by TLC.
+  tla:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node from mise.toml; the tla task adds Java
+      - name: Model-check the online protocol
+        run: mise run tla
 
   ui:
     runs-on: ubuntu-latest

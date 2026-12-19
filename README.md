@@ -50,8 +50,9 @@ and are bundled into the build, so the game never loads code from a CDN.
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
 `mise run e2e` builds the game and runs the browser UI tests on that build with
 Playwright (run `npx playwright install chromium` once first). `mise run
-typecheck` (or `npm run typecheck`) checks the TypeScript. GitHub Actions runs
-all three on every PR, and deploys `main` to GitHub Pages.
+typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run tla`
+model-checks the online protocol (see `tla/README.md`). GitHub Actions runs
+all four on every PR, and deploys `main` to GitHub Pages.
 
 The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
 `.ts` files directly (tests and tools) and Vite bundles them for the browser,
@@ -349,6 +350,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
+| `tla/`, `tools/tla.ts` | TLA+ model of the online lockstep, checked by TLC (`mise run tla`) |
 | `tools/simulate.ts` | Balance simulator |
 | `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |

@@ -27,6 +27,12 @@ type Snapshot = { n: number; s: WorldState; p?: unknown };
 
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
+/**
+ * The most input delay a match can have. The guest can be up to delayTicks + 1 ticks
+ * ahead of the host, and a snapshot from the host must still be within its input
+ * history, so this must stay below HISTORY_TICKS - 1 (tla/Lockstep.tla checks the protocol).
+ */
+export const MAX_DELAY_TICKS = 600;
 
 const BITS: Record<keyof Input, number> = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
@@ -208,7 +214,14 @@ export class Lockstep {
         // Spectators only: both players' inputs, in pairs, for ticks we haven't been fed yet.
         const { t, b } = msg;
         if (!this.watching || !isInt(t) || !Array.isArray(b) || b.length % 2) return true;
-        if (t < this.tick - HISTORY_TICKS || t + b.length / 2 > this.tick + 4 * HISTORY_TICKS) return true;
+        if (t < this.tick - HISTORY_TICKS) return true;
+        if (t + b.length / 2 > this.tick + 4 * HISTORY_TICKS) {
+          // Too far ahead to keep: we have fallen far behind (a hidden tab stops playing but keeps
+          // receiving). Dropping these would leave a gap we could never play past, so ask for the
+          // host's world instead and jump to it.
+          this.askForSnapshot();
+          return true;
+        }
         for (let i = 0; i < b.length / 2; i++) {
           const bits = [b[2 * i], b[2 * i + 1]];
           bits.forEach((v: unknown, p) => this.inputs[p].set(t + i, isInt(v) ? v & ALL_BITS : 0));
@@ -225,12 +238,19 @@ export class Lockstep {
       case 'resync':
         if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused }); }
         return true;
-      case 'snap':
+      case 'snap': {
         // Only the guest (or a spectator) takes a snapshot, and only the one it asked for after a mismatch.
-        if (this.me === 0 || !this.awaitingSnapshot || this.pendingSnapshot || !this.nearTick(msg.n) || !msg.s || typeof msg.s !== 'object') return true;
-        if (msg.n <= this.tick) this.applySnapshot(msg as Snapshot);
-        else this.pendingSnapshot = msg as Snapshot; // its state is checked as it loads (netstate.ts)
+        const { n } = msg;
+        if (this.me === 0 || !this.awaitingSnapshot || this.pendingSnapshot || !msg.s || typeof msg.s !== 'object') return true;
+        // Never older than our input history, which the replay on top of it needs.
+        if (!isInt(n) || n < this.tick - HISTORY_TICKS + 1) return true;
+        // Its state is checked as it loads (netstate.ts). A spectator schedules no input of its own,
+        // so it jumps straight to a snapshot ahead of it, however far behind it has fallen; a guest
+        // plays on to that tick first (it is never more than the input delay behind the host).
+        if (n <= this.tick || this.watching) this.applySnapshot(msg as Snapshot);
+        else if (n <= this.tick + HISTORY_TICKS) this.pendingSnapshot = msg as Snapshot;
         return true;
+      }
       default:
         return false;
     }
@@ -247,13 +267,20 @@ export class Lockstep {
     this.myHashes.delete(t); this.hostHashes.delete(t);
     for (const k of this.myHashes.keys()) if (k < t) this.myHashes.delete(k);
     for (const k of this.hostHashes.keys()) if (k < t) this.hostHashes.delete(k);
-    if (!same && !this.awaitingSnapshot) {
-      this.awaitingSnapshot = true;
-      this.send({ type: 'resync' });
-    }
+    if (!same) this.askForSnapshot();
   }
 
-  /** Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently. */
+  /** Guest or spectator: ask the host for its world (once, until it arrives). */
+  askForSnapshot(): void {
+    if (this.awaitingSnapshot) return;
+    this.awaitingSnapshot = true;
+    this.send({ type: 'resync' });
+  }
+
+  /**
+   * Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently.
+   * A spectator also jumps forward this way, to a tick it hasn't reached yet.
+   */
   applySnapshot({ n, s, p }: Snapshot): void {
     this.pendingSnapshot = null;
     this.awaitingSnapshot = false;
@@ -267,6 +294,11 @@ export class Lockstep {
     const wasPaused = this.paused;
     this.paused = p === true;
     this.tick = n;
+    if (n > now) {
+      // Jumping ahead (a spectator): inputs before the snapshot will never be played.
+      this.fed = Math.max(this.fed, n);
+      for (const m of this.inputs) for (const k of m.keys()) if (k < n) m.delete(k);
+    }
     this.replaying = true;
     while (this.tick < now) this.stepOnce();
     this.replaying = false;
