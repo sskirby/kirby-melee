@@ -1,8 +1,9 @@
 // three.js view of a World. The simulation never knows this exists: each frame
 // we mirror entities into meshes by id and turn sim events into effects.
 //
-// Wraparound is drawn by rendering the world nine times, shifted by one arena
-// width/height in each direction, so ships crossing an edge appear on both sides.
+// Wraparound is drawn by rendering the world up to nine times, shifted by one arena
+// width/height in each direction, so ships crossing an edge appear on both sides;
+// copies too far from the view to show anything are skipped.
 
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -70,10 +71,23 @@ function disposeTree(obj: THREE.Object3D): void {
   });
 }
 
+/**
+ * Draw lighter (game.json render.lowPower)? Phones and tablets do: their GPUs
+ * can't fill a high-density screen through bloom and a multisampled HDR buffer
+ * at a steady frame rate. ?quality=low or ?quality=high in the address forces either.
+ */
+function wantsLowPower(): boolean {
+  const q = new URLSearchParams(location.search).get('quality');
+  return q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
+const WRAP_MARGIN = 1300;
+
 /** What one renderer hands the next: see Renderer.handOver. */
 interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture | null }
 
-/** Composer pass that draws the background, then the world nine times for wraparound. */
+/** Composer pass that draws the background, then the world once per copy in view, for wraparound. */
 class WrapWorldPass extends Pass {
   view: Renderer;
   constructor(view: Renderer) { super(); this.view = view; this.needsSwap = false; }
@@ -106,6 +120,8 @@ export class Renderer {
   root = new THREE.Group();
   composer: EffectComposer;
   bloomPass: UnrealBloomPass;
+  /** Drawing lighter for a phone or tablet (game.json render.lowPower). */
+  lowPower: boolean;
   explosions: Explosions;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
@@ -148,7 +164,8 @@ export class Renderer {
     this.canvas = canvas;
 
     this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const low = wantsLowPower() ? { maxPixelRatio: 1.25, bloom: false, multisample: false, ...(game.render?.lowPower ?? {}) } : null;
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, low?.maxPixelRatio ?? 2));
     this.gl.autoClear = false;
     this.gl.setClearColor('#020309');
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
@@ -178,10 +195,13 @@ export class Renderer {
     this.scene.environmentIntensity = 0.25;
 
     const bloom = { strength: 0.75, radius: 0.5, threshold: 0.82, ...(game.render?.bloom ?? {}) };
-    this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    const useBloom = bloom.strength > 0 && (low?.bloom ?? true);
+    const samples = low && !low.multisample ? 0 : 4;
+    this.lowPower = !!low;
+    this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples }));
     this.composer.addPass(new WrapWorldPass(this));
     this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), bloom.strength, bloom.radius, bloom.threshold);
-    if (bloom.strength > 0) this.composer.addPass(this.bloomPass);
+    if (useBloom) this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
@@ -976,11 +996,14 @@ export class Renderer {
     this.composer.render(frameDt);
   }
 
-  /** Called by the composer's first pass. */
+  /** The sky, then each copy of the arena (for wraparound) that reaches into view. Called by the composer's first pass. */
   drawScenes(): void {
     this.gl.render(this.bgScene, this.bgCamera);
+    const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
     for (const ox of [-this.W, 0, this.W]) {
+      if (Math.abs(ox - this.view.x) > this.W / 2 + hw + WRAP_MARGIN) continue;
       for (const oy of [-this.H, 0, this.H]) {
+        if (Math.abs(oy - this.view.y) > this.H / 2 + hh + WRAP_MARGIN) continue;
         this.root.position.set(ox, oy, 0);
         this.gl.render(this.scene, this.camera);
       }

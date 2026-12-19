@@ -177,11 +177,23 @@ export interface GameConfig {
     showPlayerRings?: boolean;
     camera?: Partial<CameraConfig>;
     bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
+    /** Lighter drawing for phones and tablets (Renderer.lite). */
+    lowPower?: Partial<LowPowerConfig>;
     galaxyCount?: number;
     distantGalaxyCount?: number;
     nebulaPalettes?: Color[][];
     explosion?: Partial<ExplosionConfig>;
   };
+}
+
+/** game.json render.lowPower: how phones and tablets draw. */
+export interface LowPowerConfig {
+  /** Most screen pixels per CSS pixel (desktops use up to 2). */
+  maxPixelRatio: number;
+  /** Keep the bloom glow (a few full-screen blurs every frame). */
+  bloom: boolean;
+  /** Keep the 4x multisampled HDR buffer the bloom draws from. */
+  multisample: boolean;
 }
 
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */

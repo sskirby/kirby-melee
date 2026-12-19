@@ -82,6 +82,7 @@ function App({ g }: GameProps) {
       <ShipTip g={g} />
       {touchP !== null && !g.onlinePaused && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
+      {g.fps.on && <div id="fps" className="pointer-events-none fixed bottom-1 left-1/2 z-30 -translate-x-1/2 font-mono text-xs text-gold [text-shadow:0_0_4px_#000]"></div>}
     </>
   );
 }

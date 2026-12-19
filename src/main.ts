@@ -125,6 +125,8 @@ export class Game {
   toastTimer?: ReturnType<typeof setTimeout>;
   /** Playing by touch: show the on-screen flight pad and ability buttons (src/touch.ts). */
   touchUi = false;
+  /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
+  fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
 
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
@@ -465,6 +467,7 @@ export class Game {
   // ---------------------------------------------------------------- HUD
 
   updateHud() {
+    if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
@@ -483,6 +486,13 @@ export class Game {
   frame(now: number): void {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
+    const f = this.fps;
+    if (f.on) f.frames++;
+    if (f.on && now - f.since >= 500) {
+      f.text = `${Math.round((f.frames * 1000) / (now - f.since))} fps`;
+      f.frames = 0;
+      f.since = now;
+    }
     if (!this.manual) this.tick(dt);
     requestAnimationFrame((t) => this.frame(t));
   }
