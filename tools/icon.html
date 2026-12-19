@@ -22,22 +22,25 @@
 
     const SHIP = 'talon_interceptor';
     const size = Number(new URLSearchParams(location.search).get('size') ?? 512);
+    // Drawn at 4x and scaled down, on top of 4x multisampling: the bloom's
+    // render targets don't get the canvas's own anti-aliasing, so without
+    // this the ship's edges come out stair-stepped next to the backdrop.
+    const SUPER = 4, big = size * SUPER;
     const cfg = await (await fetch(`../config/ships/${SHIP}.json`)).json();
 
     const gl = new THREE.WebGLRenderer({ antialias: true });
     gl.setPixelRatio(1);
-    gl.setSize(size, size);
+    gl.setSize(big, big);
     gl.toneMapping = THREE.ACESFilmicToneMapping;
     gl.toneMappingExposure = 0.9;
-    document.body.appendChild(gl.domElement);
 
     // The backdrop is drawn as the scene's background, so the bloom glows over it.
     const img = new Image();
     img.src = new URL('icon-backdrop.svg', import.meta.url).href;
     await img.decode();
     const back = document.createElement('canvas');
-    back.width = back.height = size;
-    back.getContext('2d').drawImage(img, 0, 0, size, size);
+    back.width = back.height = big;
+    back.getContext('2d').drawImage(img, 0, 0, big, big);
     const scene = new THREE.Scene();
     scene.background = new THREE.CanvasTexture(back);
     scene.background.colorSpace = THREE.SRGBColorSpace;
@@ -66,13 +69,25 @@
     camera.position.set(0, 0, 1000);
     camera.lookAt(0, 0, 0);
 
-    const composer = new EffectComposer(gl);
+    const composer = new EffectComposer(gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     composer.setPixelRatio(1);
-    composer.setSize(size, size);
+    composer.setSize(big, big);
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(size, size), 0.75, 0.5, 0.82));
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(big, big), 0.75, 0.5, 0.82));
     composer.addPass(new OutputPass());
     composer.render();
+
+    // Halve the size a step at a time: one big jump would skip pixels.
+    let src = gl.domElement;
+    for (let s = big / 2; s >= size; s /= 2) {
+      const c = document.createElement('canvas');
+      c.width = c.height = s;
+      const g = c.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(src, 0, 0, s, s);
+      src = c;
+    }
+    document.body.appendChild(src);
     window.iconReady = true;
   </script>
 </body>
