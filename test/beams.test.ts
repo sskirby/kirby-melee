@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { still, byId, duel, run } from './arena.ts';
+import { still, byId, duel, run, withAbility } from './arena.ts';
+import { beamReach } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
 
 test('tractor beam pulls the enemy closer', () => {
@@ -22,6 +23,24 @@ test('siphon beam steals crew', () => {
   w.step([{ primary: true }]);
   assert.ok(t.crew < t.cfg.crew);
   assert.equal(s.crew, 11);
+});
+
+test('a siphon tendril hits what its writhing band touches, not just its centre line', () => {
+  const beam = ability(byId('mire_leech'), 'primary', 'beam');
+  const reach = beamReach(beam.look, beam.width, 120, beam.range);
+  assert.ok(reach > 20, `reach ${reach}`);
+  for (const [off, hit] of [[reach - 4, true], [reach + 8, false]] as const) {
+    const { w, s, t } = duel('mire_leech', 'dominion_wedge');
+    t.x = s.r + 120; t.y = 400 + t.r + off;
+    w.step([{ primary: true }]);
+    assert.equal(t.crew < t.cfg.crew, hit, `${off} beside the line`);
+  }
+  // A plain beam of the same width still needs its line on the target.
+  const laser = withAbility('mire_leech', 'primary', { look: 'laser' });
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge', { aCfg: laser });
+  t.x = s.r + 120; t.y = 400 + t.r + 10;
+  w.step([{ primary: true }]);
+  assert.equal(t.crew, t.cfg.crew);
 });
 
 test('the grabba klaw hooks the enemy and reels it in', () => {

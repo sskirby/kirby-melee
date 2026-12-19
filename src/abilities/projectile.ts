@@ -11,6 +11,7 @@ export interface ProjectileAbility extends AbilityBase {
   type: 'projectile';
   speed: number;
   inheritVelocity: boolean;
+  inheritFraction?: number;
   damage: number;
   lifetime: number;
   radius: number;
@@ -28,6 +29,7 @@ export interface ProjectileAbility extends AbilityBase {
   spawnOffset?: number;
   range?: number;
   homing?: { turnRate: number; acceleration: number; maxSpeed: number };
+  drift?: { acceleration: number; maxSpeed: number };
   shootable?: boolean;
   destroysProjectiles?: boolean;
   triggerRadius?: number;
@@ -64,10 +66,17 @@ export const projectile = defineAbility<ProjectileAbility>({
     damage: { doc: 'Crew each shot kills on a hit.', label: 'Damage' },
     count: { doc: 'Shots per use, fanned out over `spread` or side by side `spacing` apart.', label: 'Shots' },
     speed: { doc: 'Launch speed, added to the ship\'s own velocity when inheritVelocity is on.', label: 'Speed' },
-    lifetime: { doc: 'Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone).', label: 'Lifetime', unit: 's' },
+    lifetime: {
+      doc: 'Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone). 0 = it lasts until something destroys it.',
+      card: (t) => [t ? ['Lifetime', t, 's'] : ['Lifetime', 'forever']],
+    },
     homing: {
       doc: 'Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }.',
       card: (h) => [['Homing', `turns ${h.turnRate}°/s`]],
+    },
+    drift: {
+      doc: 'Pulled gently toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed.',
+      card: () => [['Drifts toward', 'the enemy']],
     },
     gravity: { doc: 'The planet\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },
     pierces: { doc: 'Passes through everything it hits, hitting each thing once.', label: 'Pierces' },
@@ -119,6 +128,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (h) => [['Hold to charge', `up to ×${h.maxMultiplier} in ${h.maxTime}s`]],
     },
     inheritVelocity: { doc: 'Shots start with the ship\'s velocity added to their own.' },
+    inheritFraction: { doc: 'With inheritVelocity, how much of the ship\'s velocity: 1 = all of it, 0.8 = 80%.' },
     radius: { doc: 'Size of each shot, for hits and drawing.' },
     mass: { doc: 'Mass of each shot: how hard it shoves what it hits, and the recoil it gives.' },
     look: { doc: 'How the shot is drawn: bolt, slug, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame.' },

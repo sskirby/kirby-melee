@@ -1,6 +1,7 @@
 // Hit-scan beams: what a beam hits along its line, chain arcs, and auto-aim.
 
 import { isCloaked, type BeamSpec, type BeamTarget } from './common.ts';
+import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid } from './damage.ts';
@@ -26,14 +27,17 @@ export function fireBeam(
   let stopT = ab.range;
   const targets: BeamTarget[] = [world.planet, ...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => (p.shootable || allShots) && p.owner.player !== s.player)];
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
+  const drawn = width ?? ab.width ?? 3;
   for (const t of targets) {
     if (t.kind !== 'planet' && !t.alive) continue;
     const rx = world.dx(origin, t), ry = world.dy(origin, t);
     const along = rx * dirx + ry * diry;
-    if (along < -t.r || along > ab.range + t.r) continue;
+    // A wide beam (a writhing tendril) hurts whatever its drawn band touches; only its line stops on the planet.
+    const r = t.r + (t.kind === 'planet' ? 0 : beamReach(ab.look, drawn, along, ab.range));
+    if (along < -r || along > ab.range + r) continue;
     const perp = Math.abs(rx * diry - ry * dirx);
-    if (perp > t.r) continue;
-    hits.push({ t, at: Math.max(0, along - Math.sqrt(t.r * t.r - perp * perp)) });
+    if (perp > r) continue;
+    hits.push({ t, at: Math.max(0, along - Math.sqrt(r * r - perp * perp)) });
   }
   hits.sort((a, b) => a.at - b.at);
   const dmg = ab.damage * mult;
@@ -67,7 +71,7 @@ export function fireBeam(
     }
     if (!ab.pierces) break;
   }
-  if (emit) world.emit({ type: 'beam', x: ox, y: oy, angle, length: stopT, color: ab.color, width: width ?? ab.width ?? 3, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
+  if (emit) world.emit({ type: 'beam', x: ox, y: oy, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet);
   return stopT;
 }

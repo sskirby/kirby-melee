@@ -38,7 +38,7 @@ export const beam = defineAbility<BeamAbility>({
     status: STATUS_FIELD,
     chain: { doc: 'Arcs on from what it hits to more targets: { jumps, range }.', card: (c) => [['Arcs on', `${c.jumps} times`]] },
     duration: { doc: 'Seconds the beam stays on screen (it hits only once).' },
-    width: { doc: 'How thick the beam is drawn.' },
+    width: { doc: 'How thick the beam is drawn. Most beams hit only along their centre line; a "tendril" look hits anything its whole writhing band touches, which is much wider.' },
     sweepTime: { doc: 'With sweepArc: seconds the sweep takes.' },
     scalesWithEnergy: { doc: 'Pours the whole battery in: damage × (energy spent / energyCost).' },
     look: { doc: 'How it is drawn: laser (default), phaser, pulsar, ion, frost, helix, gauss, tracer, lightning, tendril or slice.' },

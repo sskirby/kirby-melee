@@ -14,7 +14,7 @@ import type { Body, Planet, Projectile, Ship } from '../entities.ts';
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
   p.age += dt;
-  if (p.age >= p.lifetime) {
+  if (p.lifetime && p.age >= p.lifetime) { // a lifetime of 0 lasts until something destroys it
     p.alive = false;
     if (p.burst) burst(world, p);
     else if (p.well) openWell(world, p);
@@ -55,6 +55,18 @@ export function updateProjectile(world: World, p: Projectile): void {
     sp = Math.min(p.homing.maxSpeed, sp + p.homing.acceleration * dt);
     p.vx = Math.cos(heading) * sp;
     p.vy = Math.sin(heading) * sp;
+  }
+  if (p.drift) {
+    // Pulled gently toward the enemy, keeping whatever speed it already had.
+    const target = lureOf(world, p.owner);
+    if (target && !isCloaked(target)) {
+      const d = Math.max(1e-6, world.dist(p, target));
+      const before = Math.hypot(p.vx, p.vy);
+      p.vx += (world.dx(p, target) / d) * p.drift.acceleration * dt;
+      p.vy += (world.dy(p, target) / d) * p.drift.acceleration * dt;
+      const cap = Math.max(before, p.drift.maxSpeed), sp = Math.hypot(p.vx, p.vy);
+      if (sp > cap) { p.vx *= cap / sp; p.vy *= cap / sp; }
+    }
   }
   world.integrate(p, p.gravity);
   if (p.vx || p.vy) p.angle = Math.atan2(p.vy, p.vx);
@@ -106,7 +118,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     vx: Math.cos(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vx ?? 0),
     vy: Math.sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
-    age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null,
+    age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
     shootable: !!ab.shootable, destroysProjectiles: !!ab.destroysProjectiles,
     triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
     tether: ab.tether ?? null, well: ab.well ?? null,
@@ -157,7 +169,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
         spawnProjectile(world, s, {
           x: s.x + mx * cos - my * sin + Math.cos(a) * startR,
           y: s.y + mx * sin + my * cos + Math.sin(a) * startR,
-          angle: a, vx: ab.inheritVelocity ? s.vx : 0, vy: ab.inheritVelocity ? s.vy : 0,
+          angle: a, vx: ab.inheritVelocity ? s.vx * (ab.inheritFraction ?? 1) : 0, vy: ab.inheritVelocity ? s.vy * (ab.inheritFraction ?? 1) : 0,
           ab, ability: ab, mult, size,
         });
         kickX += Math.cos(a); kickY += Math.sin(a);
