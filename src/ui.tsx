@@ -21,7 +21,7 @@ import { RotateNote, TouchControls } from './touch-ui.tsx';
 import type { Game } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
-import type { Ability, Color, ShipConfig } from './types.ts';
+import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
   Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, Sub, SwitchButton, TextInput, Title,
 } from './ui-kit.tsx';
@@ -269,7 +269,41 @@ function Pause({ g }: GameProps) {
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
+      {!g.touchUi && <PauseKeys g={g} />}
     </Overlay>);
+}
+
+/** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
+function PauseKeys({ g }: GameProps) {
+  const { controls } = g.config;
+  const ships = g.world?.ships ?? [];
+  const o = g.online;
+  // Online, either set of keys flies your own ship; offline, each human has their own set.
+  const shown = ships.map((s, i) => ({ s, i })).filter(({ i }) => (o ? !o.watching && i === o.me : g.picks[i]?.human));
+  if (!shown.length) return null;
+  const sets = (i: number) => (o ? controls.players : [controls.players[i]]);
+  const keys = (i: number, action: keyof PlayerKeys) =>
+    sets(i).map((k) => k[action]).filter((c): c is string => !!c).map(keyLabel).join(' or ');
+  const muteKey = g.sound.status !== 'off' && controls.mute;
+  return (
+    <div id="pause-keys" className="mt-2 flex flex-col items-center gap-2">
+      <div className="flex gap-4">
+        {shown.map(({ s, i }) => (
+          <Panel key={i} color={g.colors[i]} className={cx('keys', `p${i}`, 'w-64 px-3.5 py-2.5')}>
+            <h2 className="m-0 mb-1.5 text-base text-(--pc)">Player {i + 1}{o && ' (you)'} <Role>{s.cfg.name}</Role></h2>
+            <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+              {([
+                ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
+                ['Thrust', keys(i, 'thrust')],
+                [s.cfg.primary?.name ?? 'Primary', keys(i, 'primary')],
+                [s.cfg.secondary?.name ?? 'Special', keys(i, 'secondary')],
+              ] as const).map(([what, key]) => (
+                <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
+            </dl>
+          </Panel>))}
+      </div>
+      {muteKey && <Hint><Key code={muteKey} /> toggles sound.</Hint>}
+    </div>);
 }
 
 function Over({ g }: GameProps) {

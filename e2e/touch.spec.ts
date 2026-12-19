@@ -72,6 +72,7 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   // The pause button pauses, and the controls get out of the way.
   await page.locator('#touch-pause').tap();
   await expect(page.locator('#pause')).toBeVisible();
+  await expect(page.locator('#pause-keys')).toHaveCount(0); // no keyboard keys to show
   await expect(page.locator('#touch-controls')).toBeHidden();
   await page.locator('#btn-resume').tap();
   await expect(page.locator('#touch-controls')).toBeVisible();

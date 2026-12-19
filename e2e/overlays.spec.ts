@@ -58,6 +58,15 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await page.keyboard.press('Escape');
   await tick(page);
   await expect(page.locator('#pause h1')).toHaveText('Paused');
+  // The human's battle keys, with their ship's ability names; none for the computer player.
+  const ship = await page.evaluate(() => window.kirbyMelee.config.ships[0]);
+  const keys = page.locator('#pause-keys .p0');
+  await expect(keys).toContainText(ship.name);
+  await expect(keys).toContainText(`F${ship.primary!.name}`);
+  await expect(keys).toContainText(`G${ship.secondary!.name}`);
+  await expect(keys).toContainText('A  DTurn');
+  await expect(keys).toContainText('WThrust');
+  await expect(page.locator('#pause-keys .p1')).toHaveCount(0);
   await page.getByRole('button', { name: /Resume/ }).click();
   await expect(page.locator('#pause')).toHaveCount(0);
 
@@ -81,6 +90,7 @@ test('either player quits a paused duel from the keyboard', async ({ page }) => 
     await page.keyboard.press('Escape');
     await tick(page);
     await expect(page.locator('#btn-resume')).toHaveClass(/sel/);
+    await expect(page.locator('#pause-keys .p1')).toContainText('←  →Turn');
     await page.keyboard.press(down);
     await tick(page);
     await expect(page.locator('#btn-quit')).toHaveClass(/sel/);

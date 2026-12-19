@@ -133,6 +133,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await run(host, guest, 30, spectator);
   await expect(s.locator('#pause')).toContainText('Player 2 paused');
   await expect(s.locator('#btn-resume')).toHaveCount(0);
+  await expect(s.locator('#pause-keys')).toHaveCount(0);
   await guest.page.keyboard.press('Enter');
   await run(host, guest, 30, spectator);
   await expect(s.locator('#pause')).toHaveCount(0);
@@ -326,6 +327,10 @@ test('either player pauses an online match for both, and either resumes it', asy
   await run(host, guest, 20);
   await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
   await expect(guest.page.locator('#pause')).toContainText(/You paused/);
+  // Each sees the keys for their own ship only: either set flies it online.
+  await expect(guest.page.locator('#pause-keys .p1')).toContainText('W or ↑Thrust');
+  await expect(guest.page.locator('#pause-keys .p0')).toHaveCount(0);
+  await expect(host.page.locator('#pause-keys .p0')).toContainText('Player 1 (you)');
   const frozen = await shipX(host);
   await run(host, guest, 20);
   expect(await shipX(host)).toEqual(frozen);
