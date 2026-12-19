@@ -6,7 +6,7 @@ import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { countActive } from './abilities.ts';
 import { lureOf } from './drones.ts';
-import { damage, damageShip, damageAsteroid, destroyAsteroid } from './damage.ts';
+import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Body, Planet, Projectile, Ship } from '../entities.ts';
@@ -185,7 +185,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
 
 export function burst(world: World, p: Projectile): void {
   const b = p.burst!;
-  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
+  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   for (let i = 0; i < b.count; i++) {
     const a = (i * Math.PI * 2) / b.count + p.angle;
     spawnProjectile(world, p.owner, {
@@ -201,7 +201,7 @@ export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
   if (!p.alive) return;
   if (p.explode) { detonate(world, p); return; }
   p.alive = false;
-  world.emit({ type: 'impact', x, y, color: p.color });
+  world.emit({ type: 'impact', x, y, color: p.color, by: shotBy(p) });
 }
 
 /** Transporter: the shot appears right next to the enemy, drifting along with it. */
@@ -245,10 +245,10 @@ export function detonate(world: World, p: Projectile): void {
       if (t.player === owner.player && !(ex.hurtsOwner && t === owner)) continue;
       done.add(t.id);
       shove(t);
-      damageShip(world, t, dmg, t.x, t.y);
+      damageShip(world, t, dmg, t.x, t.y, null, BLAST);
     }
     for (const d of world.drones) {
-      if (d.alive && !done.has(d.id) && d.owner.player !== owner.player && inBlast(d)) { done.add(d.id); damage(world, d, dmg, d.x, d.y, owner); }
+      if (d.alive && !done.has(d.id) && d.owner.player !== owner.player && inBlast(d)) { done.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
     }
     for (const q of world.projectiles) {
       if (q.alive && q !== p && q.owner.player !== owner.player && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
@@ -302,7 +302,7 @@ export function afflict(world: World, s: Ship, p: Projectile): void {
 export function stopShot(world: World, p: Projectile): void {
   if (p.explode) { detonate(world, p); return; }
   p.alive = false;
-  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
+  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   if (p.well) openWell(world, p);
   else if (p.zone) openZone(world, p);
 }
@@ -317,7 +317,7 @@ export function ricochet(world: World, p: Projectile, body: Body | Planet): void
   const out = body.r + p.r + 1 - d;
   if (out > 0) { p.x = wrapCoord(p.x + nx * out, world.W); p.y = wrapCoord(p.y + ny * out, world.H); }
   if (p.bounces > 0) p.bounces--;
-  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
+  world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
 }
 
 /** Momentum transfer from a kinetic projectile (mass 0 = energy weapon, no push). */
