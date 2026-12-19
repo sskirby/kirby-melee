@@ -108,7 +108,7 @@ function Menu({ g }: GameProps) {
       <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
         {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
           <SwitchButton key={mode} pressed={g.mode === mode} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
-        <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode ? `${keyLabel(controls.mode)} switches` : ''}</span>
+        <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi ? `${keyLabel(controls.mode)} switches` : ''}</span>
       </div>
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. */}
       <p className="m-0 h-14 w-[620px] text-center text-sm opacity-75">{team
@@ -116,7 +116,7 @@ function Menu({ g }: GameProps) {
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>
       <div id="players" className="flex max-w-[96vw] gap-7">{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
-        {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <small>(Enter)</small></Button>}
+        {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
         {!g.online && (
           <>
             <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>
@@ -127,7 +127,9 @@ function Menu({ g }: GameProps) {
       {g.spectating
         ? <Hint className="spectating">You're watching this game. The match starts when both players are ready.</Hint>
         : g.online
-        ? <Hint>Online: pick with either set of keys, then press ready. The match starts when you both are.</Hint>
+        ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
+        : g.touchUi
+        ? <Hint className="hint main">Tap a ship to pick it and see its stats. <b>Tweak config</b> changes ships and rules.</Hint>
         : <Hint className="hint main">Esc pauses. <b>Tweak config</b> changes ships and rules.{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}
     </Overlay>);
 }
@@ -143,6 +145,9 @@ function tweaksNote(g: Game): string {
 }
 
 const Key = ({ code }: { code: string }) => <b>{keyLabel(code)}</b>;
+
+/** A button's keyboard shortcut, "(Enter)". Not on a touch screen, where there are no keys. */
+const Shortcut = ({ g, children }: GameProps & { children: ReactNode }) => (g.touchUi ? null : <small>({children})</small>);
 
 /** One player's column of the picker: human or computer, then a ship (duel) or a budget and team (team battle). */
 function PlayerColumn({ g, i }: PlayerProps) {
@@ -162,13 +167,13 @@ function PlayerColumn({ g, i }: PlayerProps) {
             <SwitchButton pressed={pick.human} onClick={() => g.setHuman(i, true)}>Human</SwitchButton>
             <SwitchButton pressed={!pick.human} onClick={() => g.setHuman(i, false)}>Computer</SwitchButton>
           </div>
-          {g.mode === 'team'
+          {g.touchUi ? null : g.mode === 'team'
             ? <p className={help}>Budget: <Key code={k.thrust} /> more, <Key code={down} /> less · <Key code={k.left} />/<Key code={k.right} /> new team · <Key code={k.secondary} /> human/computer · <Key code={k.primary} /> ready</p>
             : <p className={help}>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down · <Key code={k.secondary} /> human/computer · <Key code={k.primary} /> ready</p>}
         </>)}
-      <p className={cx('keys fly', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
+      {!g.touchUi && <p className={cx('keys fly', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
         In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
-      </p>
+      </p>}
       <ReadyTag shown={!!pick.ready} />
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
@@ -261,9 +266,9 @@ function Pause({ g }: GameProps) {
       {g.online?.lock && (g.spectating
         ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
         : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
-      {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onClick={() => g.togglePause()}>Resume <small>(Esc)</small></Button>}
+      {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-      {!g.spectating && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
+      {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
     </Overlay>);
 }
 
@@ -282,8 +287,8 @@ function Over({ g }: GameProps) {
       <Note>{net}</Note>
       {!g.spectating && (
         <>
-          <Button id="btn-rematch" big onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <small>(Enter)</small></Button>
-          <Button id="btn-menu" onClick={() => g.showMenu()}>{g.mode === 'team' ? 'Change teams' : 'Change ships'} <small>(Esc)</small></Button>
+          <Button id="btn-rematch" big onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>
+          <Button id="btn-menu" onClick={() => g.showMenu()}>{g.mode === 'team' ? 'Change teams' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
         </>)}
     </Overlay>);
 }
@@ -335,8 +340,10 @@ function Between({ g }: GameProps) {
       <Teams g={g} />
       <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>
       <Note>{!o ? '' : o.watching ? 'Waiting for the players...' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</Note>
-      {!o?.watching && <Button id="btn-next" big onClick={() => g.nextDuelPressed()}>Next battle <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small></Button>}
-      <Button id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <small>(Esc)</small></Button>
+      {!o?.watching && <Button id="btn-next" big onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
+        ? !o?.next?.me && <small>({left}s)</small>
+        : <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small>}</Button>}
+      <Button id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <Shortcut g={g}>Esc</Shortcut></Button>
     </Overlay>);
 }
 
@@ -402,7 +409,7 @@ function Online({ g }: GameProps) {
             </form>
           </div>)}
       <p className={cx('m-0 min-h-5 max-w-[520px] text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
-      <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <small>(Esc)</small></Button>
+      <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
     </Overlay>);
 }
 
@@ -487,7 +494,7 @@ const shortName = (name: string) => String(name).split(/\s+/)[0];
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
   const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
-  const label = st === 'muted' ? `Muted${key ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
+  const label = st === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
   const click = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     g.sound.unlock();
@@ -510,13 +517,26 @@ function SoundToggle({ g }: GameProps) {
 
 // ---------------------------------------------------------------- ship stat card
 
-/** Hovering any ship in a list shows its full stat sheet beside the list. */
+/**
+ * Hovering any ship in a list shows its full stat sheet beside the list. On a
+ * touch screen there is no hover: tapping a ship shows it, and the next tap
+ * anywhere else (the card itself too) closes it.
+ */
 function ShipTip({ g }: GameProps) {
   const [hover, setHover] = useState<{ id: string; el: HTMLElement } | null>(null);
   const tip = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let shown: HTMLElement | null = null;
+    let touch = false; // the last pointer was a finger: a tap also fires mouseover, which must not open the card
+    const pointer = (e: PointerEvent) => { touch = e.pointerType === 'touch'; };
+    const tap = (e: MouseEvent) => {
+      if (!touch) return;
+      const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
+      shown = el === shown ? null : el;
+      setHover(shown && { id: shown.dataset.tipShip ?? '', el: shown });
+    };
     const over = (e: MouseEvent) => {
+      if (touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       if (el === shown) return;
       shown = el;
@@ -524,10 +544,14 @@ function ShipTip({ g }: GameProps) {
     };
     // A list redraw (new team, budget change) can remove the hovered row.
     const hide = () => { shown = null; setHover(null); };
+    document.addEventListener('pointerdown', pointer, true);
+    document.addEventListener('click', tap, true);
     document.addEventListener('mouseover', over);
     document.addEventListener('keydown', hide);
     document.documentElement.addEventListener('mouseleave', hide);
     return () => {
+      document.removeEventListener('pointerdown', pointer, true);
+      document.removeEventListener('click', tap, true);
       document.removeEventListener('mouseover', over);
       document.removeEventListener('keydown', hide);
       document.documentElement.removeEventListener('mouseleave', hide);
@@ -548,7 +572,9 @@ function ShipTip({ g }: GameProps) {
   if (!s) return null;
   return (
     <div id="ship-tip" ref={tip}
-         className="pointer-events-none fixed z-20 w-[300px] rounded-lg border border-edge bg-sheet/96 px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]">
+         className={cx('fixed z-20 max-h-[calc(100dvh-24px)] w-[300px] overflow-y-auto rounded-lg border border-edge bg-sheet/96 px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]',
+           !g.touchUi && 'pointer-events-none' /* by touch, a tap on the card closes it rather than reaching what's under it */)}>
+      {g.touchUi && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
       <ShipSheet s={s} />
     </div>);
 }

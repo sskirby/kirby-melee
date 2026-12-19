@@ -81,3 +81,27 @@ test('phones draw lighter unless asked not to, and ?fps shows the frame rate', a
   await openGame(page, { query: '?quality=high' });
   expect(await page.evaluate(() => window.kirbyMelee.renderer.lowPower)).toBe(false);
 });
+
+test('by touch the menus show no keys, and a tapped ship\'s stat card closes with another tap', async ({ page }) => {
+  await openGame(page);
+  const menu = page.locator('#menu');
+  await expect(menu).toBeVisible();
+  await expect(menu).not.toContainText('(Enter)');
+  await expect(menu).not.toContainText('Esc pauses');
+  await expect(page.locator('.keys.fly')).toHaveCount(0);
+
+  const p1 = page.locator('#players .player').first();
+  const id = await page.evaluate(() => window.kirbyMelee.config.ships[2].id);
+  await p1.locator(`.ships li[data-id="${id}"]`).tap();
+  expect(await page.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe(id); // the tap still picks it
+  const tip = page.locator('#ship-tip');
+  await expect(tip).toBeVisible();
+  await tip.tap(); // closes, and doesn't pick whatever is under the card
+  await expect(tip).toHaveCount(0);
+  expect(await page.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe(id);
+
+  await p1.locator(`.ships li[data-id="${id}"]`).tap();
+  await expect(tip).toBeVisible();
+  await page.locator('#menu h1').tap(); // anywhere else closes it too
+  await expect(tip).toHaveCount(0);
+});
