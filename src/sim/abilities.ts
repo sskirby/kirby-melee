@@ -273,34 +273,33 @@ export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
 
 export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   const from = { x: s.x, y: s.y };
-  let d = ab.distance;
-  if (ab.pathDamage) dive(world, s, ab);
   // Never land inside the planet: keep going until clear of it.
-  for (let i = 0; i < 20; i++) {
-    const landing = world.arena.pointFrom(s, s.angle, d);
-    if (world.arena.distance(landing, world.planet) > world.planet.r + s.r + 10) {
-      s.x = landing.x; s.y = landing.y;
-      break;
-    }
-    d += 40;
+  let d = ab.distance, landing: Point | null = null;
+  for (let i = 0; i < 20 && !landing; i++) {
+    const spot = world.arena.pointFrom(s, s.angle, d);
+    if (world.arena.distance(spot, world.planet) > world.planet.r + s.r + 10) landing = spot;
+    else d += 40;
   }
+  if (ab.pathDamage) dive(world, s, ab, landing ? d : 0);
+  if (landing) { s.x = landing.x; s.y = landing.y; }
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
 }
 
 /**
  * A dive (blink with pathDamage): everything the ship passes through on the
- * way, within its own width, takes pathDamage. Enemy shots in the way are destroyed.
+ * way, within its own width, takes pathDamage, from where it sets off to
+ * where it lands `distance` on, including what it overlaps at either end.
+ * Enemy shots in the way are destroyed.
  */
-export function dive(world: World, s: Ship, ab: BlinkAbility): void {
+export function dive(world: World, s: Ship, ab: BlinkAbility, distance: number): void {
   const path = new Ray(world.arena, s.x, s.y, s.angle);
   const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => p.owner.player !== s.player)];
   for (const t of pool) {
     if (!t.alive) continue;
-    const along = path.along(t);
-    if (along < 0 || along > ab.distance) continue;
-    if (path.aside(t) > t.r + s.r * 0.7) continue;
-    const { x: hx, y: hy } = path.pointAt(along);
+    const entry = path.entry(t, t.r + s.r * 0.7, distance);
+    if (entry === null) continue;
+    const { x: hx, y: hy } = path.pointAt(entry);
     if (t.kind === 'projectile') shootDown(world, t, hx, hy);
     else if (t.kind === 'asteroid') damageAsteroid(world, t, ab.pathDamage);
     else damage(world, t, ab.pathDamage, hx, hy, s);
