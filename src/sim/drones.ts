@@ -1,6 +1,7 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { wrapCoord, DEG } from '../util.ts';
+import { wrapCoord } from '../util.ts';
+import { angleOf, turnIn } from '../angles.ts';
 import { courseOf, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
@@ -53,7 +54,7 @@ export function updateDrone(world: World, d: Drone): void {
       d.attached = null;
       d.returning = true;
       // Push off the hull so it doesn't latch straight back on.
-      const a = Math.atan2(d.offY!, d.offX!);
+      const a = angleOf(d.offX!, d.offY!);
       d.x = wrapCoord(t.x + Math.cos(a) * (t.r + d.r + 6), world.W);
       d.y = wrapCoord(t.y + Math.sin(a) * (t.r + d.r + 6), world.H);
     }
@@ -82,12 +83,12 @@ export function updateDrone(world: World, d: Drone): void {
       const orbit = 110 + target.r;
       if (dist < orbit * 1.5) { const s = d.side; const nx = -ty * s, ny = tx * s; tx = nx; ty = ny; }
     }
-    heading = turnToward(heading, Math.atan2(ty, tx), d.ab.turnRate * DEG * dt);
+    heading = turnToward(heading, angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
 
     if (d.type === 'fighter') {
       d.fireCd -= dt;
       const ax = world.dx(d, target), ay = world.dy(d, target);
-      const aim = Math.atan2(ay, ax);
+      const aim = angleOf(ax, ay);
       if (d.fireCd <= 0 && Math.hypot(ax, ay) < 320) {
         d.fireCd = d.ab.fireCooldown;
         spawnProjectile(world, d.owner, {
@@ -108,7 +109,7 @@ export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
   const tx = world.dx(d, home), ty = world.dy(d, home);
   if (Math.hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
-  const heading = turnToward(courseOf(d), Math.atan2(ty, tx), d.ab.turnRate * DEG * dt);
+  const heading = turnToward(courseOf(d), angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
   setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * 1.3));
   d.angle = heading;

@@ -6,6 +6,7 @@ import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { ships, still, byId, duel, hold } from './arena.ts';
 import type { Drone } from '../src/sim.ts';
+import { radians } from '../src/angles.ts';
 
 test('summoned fighters appear and respect maxActive', () => {
   const { w, s } = duel('bastion_carrier', 'iron_swarm');
@@ -28,7 +29,7 @@ function carrierWorld() {
   const other = ships.find((s) => s.id !== 'bastion_carrier')!;
   const w = new World(still, [carrier, other], { seed: 3 });
   const [c, o] = w.ships;
-  c.x = -1200; c.y = 800; c.vx = c.vy = 0; c.angle = 0;
+  c.x = -1200; c.y = 800; c.vx = c.vy = 0; c.angle = radians(0);
   o.x = 1200; o.y = -800; o.vx = o.vy = 0;
   c.energy = 99;
   return { w, c, o };

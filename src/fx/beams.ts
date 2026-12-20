@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
+import { angleOf } from '../angles.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -396,7 +397,7 @@ export class HeldBeam {
       const t = s.tractorTarget;
       if (t) {
         const dx = wrap(t.x - s.x, this.host.W), dy = wrap(t.y - s.y, this.host.H);
-        len = Math.hypot(dx, dy); ang = Math.atan2(dy, dx);
+        len = Math.hypot(dx, dy); ang = angleOf(dx, dy);
       } else len = ch.range;
       this.tip.visible = !!t;
       near = look === 'web' ? 10 : 6;

@@ -1,7 +1,8 @@
 // Each ship's step: timers, energy, status effects, steering and thrust, the
 // abilities it is using, and grapple lines.
 
-import { wrapCoord, normAngle, DEG } from '../util.ts';
+import { wrapCoord } from '../util.ts';
+import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
 import { limitSpeed, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
@@ -45,7 +46,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   const mult = (k: keyof StatMultipliers) => statMultiplier(world, s, k);
 
   const turn = s.status.freeze > 0 ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
-  s.angle = normAngle(s.angle + turn * c.turnRate * mult('turnMultiplier') * DEG * dt);
+  s.angle = normAngle(s.angle + turnIn(times(times(c.turnRate, turn), mult('turnMultiplier')), dt));
 
   s.thrusting = !!input.thrust;
   if (s.thrusting) {
@@ -138,7 +139,7 @@ export function updateOngoing(world: World, s: Ship): void {
     const sw = s.sweep;
     sw.t += dt;
     const k = Math.min(1, sw.t / sw.ab.sweepTime);
-    const angle = s.angle + (sw.ab.sweepArc / 2 - sw.ab.sweepArc * k) * DEG;
+    const angle = turned(s.angle, toRadians(degrees(sw.ab.sweepArc / 2 - sw.ab.sweepArc * k)));
     fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5 });
     if (k >= 1) s.sweep = null;
   }

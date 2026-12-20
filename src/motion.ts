@@ -2,17 +2,18 @@
 // pieces the simulation's steps are written with. Pure numbers in, numbers out
 // (or one body changed in place); nothing here allocates.
 
-import { clamp, normAngle } from './util.ts';
+import { clamp } from './util.ts';
+import { angleOf, normAngle, radians, type Radians } from './angles.ts';
 import type { Moving } from './entities.ts';
 
 /** How fast a body is going. */
 export function speedOf(e: Moving): number { return Math.hypot(e.vx, e.vy); }
 
 /** The direction a body is travelling in (not where its nose points). */
-export function courseOf(e: Moving): number { return Math.atan2(e.vy, e.vx); }
+export function courseOf(e: Moving): Radians { return angleOf(e.vx, e.vy); }
 
 /** Send a body off in `heading` at `speed`, replacing whatever velocity it had. */
-export function setCourse(e: Moving, heading: number, speed: number): void {
+export function setCourse(e: Moving, heading: Radians, speed: number): void {
   e.vx = Math.cos(heading) * speed;
   e.vy = Math.sin(heading) * speed;
 }
@@ -24,8 +25,8 @@ export function limitSpeed(e: Moving, cap: number): void {
 }
 
 /** `heading` turned toward `want` the short way round, by at most `maxTurn`. */
-export function turnToward(heading: number, want: number, maxTurn: number): number {
-  return heading + clamp(normAngle(want - heading), -maxTurn, maxTurn);
+export function turnToward(heading: Radians, want: Radians, maxTurn: Radians): Radians {
+  return radians(heading + clamp(normAngle(want - heading), -maxTurn, maxTurn));
 }
 
 /**

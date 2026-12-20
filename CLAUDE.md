@@ -27,7 +27,12 @@ a field there when you add one to `config/`), except abilities: each ability typ
 shape, defaults, field descriptions and stat-card wording live together in
 `src/abilities/<type>.ts` (every field needs a description; run `mise run docs`
 after changing one, and describe new ship fields in `src/ship-fields.ts`); the simulation's ships, shots,
-drones and events are in `src/entities.ts`. The `World` class (`src/sim.ts`)
+drones and events are in `src/entities.ts`. Angles carry their unit in their type (`src/angles.ts`): `Radians` in the
+simulation, `Degrees` in config fields, and the checker refuses one for the
+other or a bare number. Convert with `toRadians`, and do angle arithmetic with
+the helpers there (`turned`, `times`, `turnIn`, `normAngle`, `angleOf`) rather than `as Radians`; the moving-body maths (`speedOf`, `courseOf`,
+`turnToward`, `limitSpeed`...) is in `src/motion.ts`. Keep the order of
+floating-point operations when you move simulation maths into a helper, or the saved fights change. The `World` class (`src/sim.ts`)
 holds the state and the order of a step; what happens in a step is in
 `src/sim/<topic>.ts` as plain functions taking the world first
 (`updateProjectile(world, p)`), so add simulation code to the file for its topic. A ship's

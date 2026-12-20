@@ -1,8 +1,6 @@
 // Small math helpers shared by the simulation, AI and renderer.
 // Nothing in here touches the DOM or three.js, so it also runs under Node.
 
-export const DEG = Math.PI / 180;
-
 /** Wrap a delta into [-size/2, size/2): the shortest way across a torus. */
 export function wrapDelta(d: number, size: number): number {
   return d - size * Math.round(d / size);
@@ -12,13 +10,6 @@ export function wrapDelta(d: number, size: number): number {
 export function wrapCoord(c: number, size: number): number {
   const half = size / 2;
   return ((((c + half) % size) + size) % size) - half;
-}
-
-/** Normalize an angle into (-PI, PI]. */
-export function normAngle(a: number): number {
-  a = (a + Math.PI) % (2 * Math.PI);
-  if (a < 0) a += 2 * Math.PI;
-  return a - Math.PI;
 }
 
 export function clamp(v: number, lo: number, hi: number): number {

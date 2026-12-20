@@ -1,7 +1,9 @@
 // Using abilities: what pressing, holding and releasing a key does for each
 // ability type. What the abilities are and their settings: src/abilities/.
 
-import { wrapDelta, wrapCoord, normAngle, DEG } from '../util.ts';
+import { wrapDelta, wrapCoord } from '../util.ts';
+import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../angles.ts';
+import { courseOf } from '../motion.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { TRAIL_STEP, isCloaked, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak } from './ships.ts';
@@ -94,7 +96,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     case 'beam':
       if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set() };
-      else if (aim) fireBeam(world, s, ab, Math.atan2(world.dy(s, aim), world.dx(s, aim)), { mult, allShots: true });
+      else if (aim) fireBeam(world, s, ab, world.bearing(s, aim), { mult, allShots: true });
       else fireBeam(world, s, ab, s.angle, { mult });
       break;
     case 'shield':
@@ -113,7 +115,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       world.emit({ type: 'cloak', id: s.id, x: s.x, y: s.y, color: ab.color });
       break;
     case 'maneuver': {
-      const turn = (ab.rotate ?? 180) * DEG;
+      const turn = toRadians(ab.rotate ?? degrees(180));
       s.angle = normAngle(s.angle + turn);
       // velocity: "keep" (drift on as before), "rotate" (turn the velocity with
       // the ship, so a 180 flip reverses course) or "stop".
@@ -227,7 +229,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       break;
     case 'whale': {
       const sp = Math.hypot(t!.vx, t!.vy);
-      const dir = sp > 30 ? Math.atan2(t!.vy, t!.vx) : t!.angle;
+      const dir = sp > 30 ? courseOf(t!) : t!.angle;
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
       const at = { x: wrapCoord(t!.x + Math.cos(dir) * d, world.W), y: wrapCoord(t!.y + Math.sin(dir) * d, world.H) };
       if (world.dist(at, world.planet) < world.planet.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
@@ -348,7 +350,7 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
   for (let i = 0; i < (ab.count ?? 1); i++) {
     const side = i % 2 === 0 ? 1 : -1;
-    const a = s.angle + side * (0.6 + i * 0.2);
+    const a = radians(s.angle + side * (0.6 + i * 0.2));
     const d: Drone = {
       id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, side,
       x: wrapCoord(s.x + Math.cos(a) * (s.r + 12), world.W),
@@ -404,7 +406,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   p.returning = false; p.returns = null;
   const t = world.enemyOf(s);
   const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
-  const a = t ? Math.atan2(world.dy(p, t), world.dx(p, t)) : Math.atan2(p.vy, p.vx) + Math.PI;
+  const a = t ? world.bearing(p, t) : turned(courseOf(p), HALF_TURN);
   p.vx = s.vx + Math.cos(a) * sp; p.vy = s.vy + Math.sin(a) * sp;
   p.angle = a;
   p.color = ab.color;

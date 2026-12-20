@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dragStick, pressStick, readStick, steerToward } from '../src/touch.ts';
-import { normAngle } from '../src/util.ts';
+import { normAngle } from '../src/angles.ts';
 
 const DEG = Math.PI / 180;
 /** Steer a ship at `angle` toward `target`, measuring how far off it is as Game.touchAim does. */

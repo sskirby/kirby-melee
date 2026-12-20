@@ -1,5 +1,6 @@
 // Instant hit-scan beams: lasers, lances, sweeping blades, chain lightning.
 
+import { degrees, type Degrees } from '../angles.ts';
 import { defineAbility, STATUS_FIELD } from './kind.ts';
 import type { AbilityBase, StatusConfig } from '../types.ts';
 
@@ -10,7 +11,7 @@ export interface BeamAbility extends AbilityBase {
   duration: number;
   width: number;
   chargeTime: number;
-  sweepArc: number;
+  sweepArc: Degrees;
   sweepTime: number;
   pierces: boolean;
   crewStolen: number;
@@ -25,7 +26,7 @@ export interface BeamAbility extends AbilityBase {
 export const beam = defineAbility<BeamAbility>({
   type: 'beam',
   doc: 'An instant beam along the ship\'s nose that hits the first thing in its way (or everything, if it pierces).',
-  defaults: { energyCost: 2, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: 0, sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
+  defaults: { energyCost: 2, range: 250, damage: 1, duration: 0.1, width: 3, color: '#ffffff', chargeTime: 0, sweepArc: degrees(0), sweepTime: 0.5, pierces: false, crewStolen: 0, energyDrain: 0, scalesWithEnergy: false },
   fields: {
     damage: { doc: 'Crew it kills on a hit.', label: 'Damage' },
     range: { doc: 'How far it reaches.', label: 'Range' },

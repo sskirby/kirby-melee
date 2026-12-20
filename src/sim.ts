@@ -4,7 +4,8 @@
 // Coordinates: x to the right, y up, angles in radians (0 = +x, CCW positive).
 // The arena is a torus: leaving one edge brings you in at the opposite edge.
 
-import { wrapDelta, wrapCoord, makeRng, DEG, type Rng } from './util.ts';
+import { wrapDelta, wrapCoord, makeRng, type Rng } from './util.ts';
+import { angleOf, degrees, toRadians, type Radians } from './angles.ts';
 import { limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { abilityOfType } from './abilities/index.ts';
@@ -103,7 +104,7 @@ export class World {
     const ship: Ship = {
       id: this.nextId++, kind: 'ship', player, cfg,
       x: start.x, y: start.y, vx: 0, vy: 0,
-      angle: (start.angle ?? 0) * DEG,
+      angle: toRadians(start.angle ?? degrees(0)),
       r: cfg.radius, mass: cfg.mass,
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
       cd: { primary: 0, secondary: 0 },
@@ -194,7 +195,7 @@ export class World {
   dy(a: Point, b: Point): number { return wrapDelta(b.y - a.y, this.H); }
   dist(a: Point, b: Point): number { return Math.hypot(this.dx(a, b), this.dy(a, b)); }
   /** The direction from a to b, the short way across the wrap. */
-  bearing(a: Point, b: Point): number { return Math.atan2(this.dy(a, b), this.dx(a, b)); }
+  bearing(a: Point, b: Point): Radians { return angleOf(this.dx(a, b), this.dy(a, b)); }
 
   /** Whether a point is close enough to the planet for thrust to pass top speed. */
   inSlingshotZone(p: Point): boolean {
@@ -313,7 +314,7 @@ export class World {
   // damage.ts and collisions.ts. These are the ones used from outside (the AI, the tests).
 
   useAbility(s: Ship, slot: Slot, pressed = true): boolean { return useAbility(this, s, slot, pressed); }
-  fireBeam(s: Ship, ab: BeamSpec, angle: number, opts?: Parameters<typeof fireBeam>[4]): number { return fireBeam(this, s, ab, angle, opts); }
+  fireBeam(s: Ship, ab: BeamSpec, angle: Radians, opts?: Parameters<typeof fireBeam>[4]): number { return fireBeam(this, s, ab, angle, opts); }
   autoTarget(s: Ship, ab: BeamAbility): Projectile | Drone | Ship | null { return autoTarget(this, s, ab); }
   lureOf(owner: Ship): Target | null { return lureOf(this, owner); }
   damage(t: Target, amount: number, x?: number, y?: number, source?: Ship): void { damage(this, t, amount, x, y, source); }

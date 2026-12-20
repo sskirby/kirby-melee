@@ -3,6 +3,7 @@
 // these types describe what the game expects, not what it is guaranteed to get:
 // src/schema.ts checks loaded values against the defaults before the game uses them.
 
+import type { Degrees } from './angles.ts';
 import type { ExplosionConfig } from './explosions.ts';
 
 export type Color = string;
@@ -85,7 +86,7 @@ export interface ShipConfig {
   radius: number;
   thrust: number;
   maxSpeed: number;
-  turnRate: number;
+  turnRate: Degrees;
   model: ModelConfig;
   ai: { preferredRange: number };
   primary?: Ability;
@@ -112,7 +113,7 @@ export interface PlanetType {
 
 export interface CameraConfig { minViewHeight: number; margin: number; followSpeed: number }
 
-export interface StartPosition { x: number; y: number; angle: number }
+export interface StartPosition { x: number; y: number; angle: Degrees }
 
 export interface GameConfig {
   physics: { timestep: number; gravitationalConstant: number; gravitySoftening: number; absoluteMaxSpeed: number };
@@ -162,7 +163,7 @@ export interface GameConfig {
   combat: { friendlyFire?: boolean; projectileArmTime: number; respawnInvulnerability?: number; repeatsPerSecond?: number };
   match: { startPositions: StartPosition[]; startOrbiting?: boolean; endDelay: number };
   ai: {
-    aimErrorDegrees: number;
+    aimErrorDegrees: Degrees;
     reactionTime: number;
     planetSafetyMargin: number;
     lookAheadTime: number;

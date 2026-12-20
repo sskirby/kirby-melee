@@ -1,5 +1,6 @@
 // A beam's afterglow stays attached to the ship that fired it, even when the ship slides sideways.
 import { test, expect, openGame } from './fixtures.ts';
+import type { Radians } from '../src/angles.ts';
 
 // Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
@@ -13,7 +14,7 @@ test('a beam moves with the ship that fired it', async ({ page }) => {
     const [s, foe] = w.ships;
     // Park the enemy far away and fly sideways to where we point, fast.
     foe.x = s.x + 1500; foe.y = s.y + 900; foe.vx = foe.vy = 0;
-    s.angle = 0; s.vx = 0; s.vy = 400;
+    s.angle = 0 as Radians; s.vx = 0; s.vy = 400;
     k.tick(1 / 60);
     w.useAbility(s, 'primary');
     k.tick(1 / 60);
@@ -41,7 +42,7 @@ test('each beam, held beam and cable draws and is cleared', async ({ page }) => 
       k.startMatch({ ships: [ship, 'formic_breaker'], humans: [true, true], seed: 1 });
       const w = k.world!;
       const [s, foe] = w.ships;
-      foe.x = s.x + 250; foe.y = s.y; foe.vx = foe.vy = s.vx = s.vy = 0; s.angle = 0;
+      foe.x = s.x + 250; foe.y = s.y; foe.vx = foe.vy = s.vx = s.vy = 0; s.angle = 0 as Radians;
       s.energy = s.cfg.energy.max;
       const input = { ...none, [slot]: true };
       k.keys.player = (h: number) => (h === 0 ? input : none);

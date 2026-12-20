@@ -9,11 +9,11 @@
 // ever see the keyboard's inputs. Nothing in here touches the DOM, so it also
 // runs under Node for the tests.
 
-import { normAngle } from './util.ts';
+import { angleOf, normAngle, type Radians } from './angles.ts';
 import type { Input } from './types.ts';
 
 /** What the stick holds: a heading to turn to (radians, world angles; null = keep turning keys off) and thrust. */
-export interface Stick { aim: number | null; thrust: boolean }
+export interface Stick { aim: Radians | null; thrust: boolean }
 
 /** A point in screen pixels (y grows downwards), within the stick's touch area. */
 export interface Point { x: number; y: number }
@@ -44,7 +44,7 @@ export function dragStick(pos: StickPosition, to: Point, ringRadius = STICK.ring
 export function readStick({ centre, thumb }: StickPosition, size = STICK): Stick {
   const dx = thumb.x - centre.x, dy = thumb.y - centre.y, d = Math.hypot(dx, dy);
   if (d < size.deadzone) return { aim: null, thrust: false };
-  return { aim: Math.atan2(-dy, dx), thrust: d >= size.thrustRadius };
+  return { aim: angleOf(dx, -dy), thrust: d >= size.thrustRadius };
 }
 
 /**
@@ -53,7 +53,7 @@ export function readStick({ centre, thumb }: StickPosition, size = STICK): Stick
  * (left +1, right -1) are already sent but not yet played: this input lands
  * after them, so it measures from where they will leave the ship.
  */
-export function headingOff(aim: number, angle: number, step: number, turnsQueued = 0): number {
+export function headingOff(aim: Radians, angle: Radians, step: Radians, turnsQueued = 0): Radians {
   return normAngle(aim - (angle + turnsQueued * step));
 }
 

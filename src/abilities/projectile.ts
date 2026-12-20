@@ -1,6 +1,7 @@
 // Fire-and-forget shots: bolts, missiles, mines, bombs, crystals, discs...
 // Most of what makes one shot unlike another is an optional setting below.
 
+import type { Degrees } from '../angles.ts';
 import { defineAbility, STATUS_FIELD, type CardRow } from './kind.ts';
 import type { AbilityBase, StatusConfig } from '../types.ts';
 
@@ -19,16 +20,16 @@ export interface ProjectileAbility extends AbilityBase {
   gravity: boolean;
   look: string;
   count?: number;
-  spread?: number;
+  spread?: Degrees;
   spacing?: number;
-  sides?: number[];
-  jitter?: number;
+  sides?: Degrees[];
+  jitter?: Degrees;
   recoil?: number;
   muzzles?: { x: number; y: number }[];
   alternateMuzzles?: boolean;
   spawnOffset?: number;
   range?: number;
-  homing?: { turnRate: number; acceleration: number; maxSpeed: number };
+  homing?: { turnRate: Degrees; acceleration: number; maxSpeed: number };
   drift?: { acceleration: number; maxSpeed: number };
   shootable?: boolean;
   destroysProjectiles?: boolean;
@@ -45,8 +46,8 @@ export interface ProjectileAbility extends AbilityBase {
   corrode?: { damage: number; ticks: number; interval: number };
   status?: StatusConfig;
   pierces?: boolean;
-  orbit?: { radius: number; degPerSecond: number; strikeRange: number; strikeTime?: number };
-  returns?: { after: number; refund: number; turnRate: number };
+  orbit?: { radius: number; degPerSecond: Degrees; strikeRange: number; strikeTime?: number };
+  returns?: { after: number; refund: number; turnRate: Degrees };
   bounces?: number;
   holdCharge?: { maxTime: number; drainPerSecond: number; maxMultiplier: number };
 }

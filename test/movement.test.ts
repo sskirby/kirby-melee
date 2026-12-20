@@ -8,6 +8,7 @@ import { wrapDelta } from '../src/util.ts';
 import { ability } from './helpers.ts';
 import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
+import { radians } from '../src/angles.ts';
 
 test('cloak hides the ship and attacking reveals it', () => {
   const { w, s } = duel('kharr_raptor', 'iron_swarm');
@@ -24,7 +25,7 @@ test('a velocity-rotating flip turns the ship and reverses its course', () => {
   assert.equal(ability(brawler, 'secondary', 'maneuver').velocity, 'rotate');
   const w = new World(still, [brawler], { seed: 1 });
   const s = w.ships[0];
-  s.x = 1000; s.y = 600; s.angle = 0; s.vx = 200; s.vy = 50; s.energy = 99;
+  s.x = 1000; s.y = 600; s.angle = radians(0); s.vx = 200; s.vy = 50; s.energy = 99;
   w.useAbility(s, 'secondary');
   assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 1e-9);
   assert.ok(Math.abs(s.vx + 200) < 1e-9 && Math.abs(s.vy + 50) < 1e-9);
@@ -36,7 +37,7 @@ test('a holo-field lets some shots pass through', () => {
   t.buff = { ab: ability(t.cfg, 'secondary', 'buff'), t: 99 };
   let phased = 0, hits = 0;
   for (let i = 0; i < 400; i++) {
-    t.x = 250; t.y = 400; t.vx = t.vy = 0; s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = 0; t.crew = 99;
+    t.x = 250; t.y = 400; t.vx = t.vy = 0; s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = radians(0); t.crew = 99;
     w.step([{ primary: true }]);
     const ev = w.drainEvents();
     phased += ev.filter((e) => e.type === 'phase').length;
@@ -49,7 +50,7 @@ test('a holo-field lets some shots pass through', () => {
 
 test('folding space lands behind the enemy on its course', () => {
   const { w, s, t } = duel('fold_navigator', 'iron_swarm');
-  t.x = 1200; t.y = -600; t.angle = 0; t.vx = 100;
+  t.x = 1200; t.y = -600; t.angle = radians(0); t.vx = 100;
   w.step([{ secondary: true }]);
   const fold = ability(s.cfg, 'secondary', 'teleport');
   for (let i = 0; i < fold.spoolTime / w.dt + 2; i++) w.step([{}]);
@@ -81,7 +82,7 @@ test('a transformation flips once per press and changes how the ship flies and h
   const a0 = s.angle;
   w.step([{ left: true }]);
   assert.ok(Math.abs(s.angle - a0 - s.cfg.turnRate * ab.turnMultiplier * Math.PI / 180 * w.dt) < 1e-9);
-  s.angle = 0;
+  s.angle = radians(0);
   const crew = t.crew;
   hold(w, 0.4, [{ primary: true }], s, t);
   assert.equal((crew - t.crew) % (gun.damage * ab.damageMultiplier), 0);

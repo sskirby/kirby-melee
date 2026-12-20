@@ -7,11 +7,12 @@ import { ability } from './helpers.ts';
 import { byId, duel, run, hold } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
 import type { Ability } from '../src/types.ts';
+import { radians } from '../src/angles.ts';
 
 test('a singularity opens a gravity well that pulls ships in', () => {
   const { w, s, t } = duel('singularity_frigate', 'dominion_wedge');
   t.x = 2000; t.y = 900; // well out of the way
-  s.angle = Math.PI / 2;
+  s.angle = radians(Math.PI / 2);
   w.step([{ secondary: true }]);
   for (let i = 0; i < 1.2 / w.dt && !w.wells.length; i++) w.step([{}]);
   assert.equal(w.wells.length, 1);
@@ -61,7 +62,7 @@ test('a shutdown field leaves the enemy drifting with no controls', () => {
 
 test('the effector turns enemy missiles and drones on their owner', () => {
   const { w, s, t } = duel('polite_disagreement', 'talon_interceptor');
-  t.x = 600; t.angle = Math.PI;
+  t.x = 600; t.angle = radians(Math.PI);
   w.step([{}, { secondary: true }]);
   const torp = w.projectiles[0];
   for (let i = 0; i < 2 / w.dt && w.dist(torp, s) > 150; i++) w.step([{}]);

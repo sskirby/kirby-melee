@@ -1,7 +1,8 @@
 // Shots: launching volleys, flying (homing, orbiting, returning), and what
 // they do when they burst, explode, stop or hit.
 
-import { wrapCoord, normAngle, DEG } from '../util.ts';
+import { wrapCoord } from '../util.ts';
+import { angleOf, degrees, normAngle, radians, times, toRadians, turnIn } from '../angles.ts';
 import { courseOf, limitSpeed, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
@@ -38,14 +39,14 @@ export function updateProjectile(world: World, p: Projectile): void {
       world.emit({ type: 'catch', id: o.id, x: p.x, y: p.y, color: p.color });
       return;
     }
-    const maxTurn = (p.returns!.turnRate ?? 360) * DEG * dt;
-    const heading = turnToward(courseOf(p), Math.atan2(ty, tx), maxTurn);
+    const maxTurn = turnIn(p.returns!.turnRate ?? degrees(360), dt);
+    const heading = turnToward(courseOf(p), angleOf(tx, ty), maxTurn);
     setCourse(p, heading, Math.max(p.speed, speedOf(o) * 1.3));
   }
   if (p.homing) {
     const target = lureOf(world, p.owner);
     let heading = courseOf(p);
-    if (target && !isCloaked(target)) heading = turnToward(heading, world.bearing(p, target), p.homing.turnRate * DEG * dt);
+    if (target && !isCloaked(target)) heading = turnToward(heading, world.bearing(p, target), turnIn(p.homing.turnRate, dt));
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
@@ -84,18 +85,18 @@ export function updateProjectile(world: World, p: Projectile): void {
 export function orbitProjectile(world: World, p: Projectile): void {
   const o = p.owner, ob = p.orbit!;
   if (!o.alive) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); return; }
-  p.theta = normAngle(p.theta + ob.degPerSecond * DEG * world.dt);
-  const w = ob.degPerSecond * DEG;
+  p.theta = normAngle(p.theta + turnIn(ob.degPerSecond, world.dt));
+  const w = toRadians(ob.degPerSecond);
   p.x = wrapCoord(o.x + Math.cos(p.theta) * ob.radius, world.W);
   p.y = wrapCoord(o.y + Math.sin(p.theta) * ob.radius, world.H);
   p.vx = o.vx - Math.sin(p.theta) * ob.radius * w;
   p.vy = o.vy + Math.cos(p.theta) * ob.radius * w;
-  p.angle = Math.atan2(p.vy - o.vy, p.vx - o.vx);
+  p.angle = angleOf(p.vx - o.vx, p.vy - o.vy);
   const t = lureOf(world, o);
   if (!t || isCloaked(t) || world.dist(p, t) > ob.strikeRange) return;
   p.launched = true;
   if (ob.strikeTime) p.age = Math.max(0, p.lifetime - ob.strikeTime); // it has world long to find its mark
-  const a = Math.atan2(world.dy(p, t), world.dx(p, t));
+  const a = world.bearing(p, t);
   p.vx = o.vx + Math.cos(a) * p.speed; p.vy = o.vy + Math.sin(a) * p.speed;
   p.angle = a;
   world.emit({ type: 'launch', id: o.id, x: p.x, y: p.y, color: p.color });
@@ -117,7 +118,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     explode: ab.explode ?? null, fuse: !!ab.fuse, zone: ab.zone ?? null,
     corrode: ab.corrode ?? null, status: ab.status ?? null,
     pierces: !!ab.pierces, hits: ab.pierces ? new Set() : null,
-    orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? 0,
+    orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
     returns: ab.returns ?? null, returning: false, bounces: ab.bounces ?? 0,
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
@@ -131,17 +132,17 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   if (ab.orbit) {
     // Knife missiles take up evenly spaced places around the ship.
     const n = countActive(world, s, ab);
-    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: s.angle + Math.PI + (n * Math.PI * 2) / (ab.maxActive || 6) });
+    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: radians(s.angle + Math.PI + (n * Math.PI * 2) / (ab.maxActive || 6)) });
     return;
   }
   const cos = Math.cos(s.angle), sin = Math.sin(s.angle);
   const count = ab.count ?? 1;
-  const spread = (ab.spread ?? 0) * DEG;
+  const spread = toRadians(ab.spread ?? degrees(0));
   const ring = spread >= Math.PI * 2 - 1e-6;
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
-  for (const sideDeg of ab.sides?.length ? ab.sides : [0]) {
-    const side = sideDeg * DEG, fc = Math.cos(side), fs = Math.sin(side);
+  for (const sideDegrees of ab.sides?.length ? ab.sides : [degrees(0)]) {
+    const side = toRadians(sideDegrees), fc = Math.cos(side), fs = Math.sin(side);
     let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r * fc, y: s.r * fs }];
     if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
     for (const m of muzzles) {
@@ -152,10 +153,10 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
           else if (spread > 0) off = -spread / 2 + (spread * i) / (count - 1);
           else lateral = (i - (count - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
         }
-        if (ab.jitter) off += (world.rng() * 2 - 1) * ab.jitter * DEG;
+        if (ab.jitter) off += toRadians(times(ab.jitter, world.rng() * 2 - 1));
         // Side-by-side shots line up across the firing direction.
         const mx = ring ? 0 : m.x - fs * lateral, my = m.y + fc * lateral;
-        const a = s.angle + side + off;
+        const a = radians(s.angle + side + off);
         const startR = ring ? s.r + ab.radius + 2 : 0;
         spawnProjectile(world, s, {
           x: s.x + mx * cos - my * sin + Math.cos(a) * startR,
@@ -178,7 +179,7 @@ export function burst(world: World, p: Projectile): void {
   const b = p.burst!;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
   for (let i = 0; i < b.count; i++) {
-    const a = (i * Math.PI * 2) / b.count + p.angle;
+    const a = radians((i * Math.PI * 2) / b.count + p.angle);
     spawnProjectile(world, p.owner, {
       x: p.x, y: p.y, angle: a, speed: b.speed, vx: p.vx, vy: p.vy,
       ab: { damage: b.damage, radius: 2.5, lifetime: b.lifetime, color: p.color, look: 'shard', gravity: p.gravity, mass: 0.1 },
@@ -199,7 +200,7 @@ export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
 export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: number): void {
   const t = world.enemyOf(s);
   if (!t) return;
-  const a = world.rng() * Math.PI * 2;
+  const a = radians(world.rng() * Math.PI * 2);
   const off = t.r + ab.radius + (ab.spawnOffset ?? 10);
   const p = spawnProjectile(world, s, {
     x: t.x + Math.cos(a) * off, y: t.y + Math.sin(a) * off, angle: a, speed: 0,
