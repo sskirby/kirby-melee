@@ -7,7 +7,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
-import { rollTheme } from '../src/theme.ts';
+import { rollTheme, samePower } from '../src/theme.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel } from './arena.ts';
@@ -168,6 +168,24 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   assert.equal(at(zone.radius + 1), 1);
   assert.ok(Math.abs(at(1) - zone.maxSpeedMultiplier) < 1e-9);
   assert.ok(Math.abs(at((zone.radius + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
+});
+
+test('a planet\'s mass is worked out the same way on every engine', () => {
+  // Multiplication gives one answer everywhere; Math.pow may not.
+  for (const size of [0.7, 0.8317, 1, 1.1, 1.2345678, 1.4]) {
+    assert.equal(samePower(size, 3), size * size * size);
+    assert.equal(samePower(size, 2), size * size);
+    assert.equal(samePower(size, 1), size);
+    assert.equal(samePower(size, 0), 1);
+    // Not a whole number: rounded to single precision, where engines agree.
+    const rough = samePower(size, 2.5);
+    assert.equal(rough, Math.fround(rough));
+    assert.ok(Math.abs(rough - size ** 2.5) < 1e-6 * rough);
+  }
+  for (let seed = 1; seed <= 50; seed++) {
+    const { size, mass } = rollTheme(config, seed).planet;
+    assert.equal(mass, config.planet.mass * (size * size * size));
+  }
 });
 
 test('every ship can climb out of the heaviest planet from a standstill', () => {
