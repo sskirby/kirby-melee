@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { NetLink, JoinError, joinError, NO_GAME, type BrokerState, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
+import { withoutInviteCode } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
 
 /** PeerJS's emitter ignores an 'error' nobody listens for; Node's would throw. */
@@ -51,8 +52,12 @@ class FakePeer extends Emitter {
     this.emit('close');
   }
   reconnect(): void { this.disconnected = false; this.reconnects++; }
-  /** The link to the matchmaking server drops. */
-  drop(): void { this.disconnected = true; this.emit('disconnected'); }
+  /** The link to the matchmaking server drops: PeerJS reports a network error, then disconnects. */
+  drop(): void {
+    this.emit('error', { type: 'network', message: 'Lost connection to server.' });
+    this.disconnected = true;
+    this.emit('disconnected');
+  }
 }
 
 const NET: NetConfig = {
@@ -182,6 +187,7 @@ test('the host gets its room back after the matchmaking server drops, and says w
   assert.equal(peer.reconnects, 1, 'tries to get the code back at once');
   peer.emit('open');
   assert.deepEqual(states, ['lost', 'back']);
+  assert.equal(peer.destroyed, false, 'the connection to the other player would go with it');
 
   peer.drop();
   await tick();
@@ -231,9 +237,37 @@ test('the host hears about a caller who could not get through, and the seat stay
   link.close();
 });
 
+test('a joiner who tries again while their first knock is still opening gets the seat, not "full"', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  let joined = 0;
+  FakePeer.made = [];
+  await link.host(() => joined++);
+  const peer = FakePeer.made.at(-1)!;
+  const first = new FakeConn(), second = new FakeConn();
+  peer.emit('connection', first);
+  peer.emit('connection', second);
+  second.opens();
+  await tick();
+  assert.deepEqual([joined, second.sent], [1, [{ type: 'welcome', role: 'play' }]]);
+  first.opens(); // the abandoned try gets through after all: it doesn't take over
+  await tick();
+  assert.deepEqual([joined, first.sent, failed], [1, [], []]);
+  assert.equal(link.conn, second as unknown);
+  link.close();
+});
+
 test('anything else PeerJS throws keeps its own words', () => {
   const e = joinError('server', { type: 'invalid-key', message: 'API KEY "x" is invalid' });
   assert.deepEqual([e.stage, e.kind], ['server', 'invalid-key']);
   assert.match(e.message, /API KEY/);
   assert.equal(joinError('connect', new Error('boom')).kind, 'error');
+});
+
+test('invite codes stay out of addresses sent in reports', () => {
+  assert.equal(withoutInviteCode('https://x/kirby-melee/?join=ABCDE'), 'https://x/kirby-melee/');
+  assert.equal(withoutInviteCode('https://x/?join=ABCDE&telemetry'), 'https://x/?telemetry');
+  assert.equal(withoutInviteCode('https://x/?a=1&join=AB&b=2#h'), 'https://x/?a=1&b=2#h');
+  assert.equal(withoutInviteCode('https://x/?quality=low'), 'https://x/?quality=low');
 });

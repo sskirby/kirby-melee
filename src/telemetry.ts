@@ -79,6 +79,10 @@ async function loadSentry(): Promise<void> {
       integrations: [s.browserTracingIntegration()],
       tracesSampleRate: 1, // a small game: keep every page load and match
       dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
+      // Nor which game: an invite link's room code (?join=) stays out of reports.
+      beforeSend: (event) => withoutInviteCodes(event),
+      beforeSendTransaction: (event) => withoutInviteCodes(event),
+      beforeBreadcrumb: (crumb) => withoutInviteCodes(crumb),
     });
     s.setTag('quality', deviceQuality());
     s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
@@ -91,6 +95,20 @@ async function loadSentry(): Promise<void> {
     window.removeEventListener('unhandledrejection', keepEarlyRejection);
   }
   for (const { err, tags } of early.splice(0)) sentry.captureException(err, { tags });
+}
+
+/** An address with any invite code (?join=CODE) taken out. */
+export function withoutInviteCode(url: string): string {
+  return url.replace(/([?&])join=[^&#]*&?/g, '$1').replace(/[?&](#|$)/, '$1');
+}
+
+/** A Sentry event or breadcrumb with invite codes taken out of every address in it (page address, navigation, requests). */
+function withoutInviteCodes<T>(value: T): T {
+  try {
+    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' && v.includes('join=') ? withoutInviteCode(v) : v)) as T;
+  } catch {
+    return value; // not plain data (nothing Sentry builds itself): leave it
+  }
 }
 
 /** Report an error the game caught itself (and so the global handlers never see). */

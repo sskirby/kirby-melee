@@ -43,12 +43,11 @@ interface Spectator {
 }
 
 /** What the dialog says while each step of hosting or joining is under way. */
-const STAGE_TEXT: Record<JoinStage, string> = {
+const STAGE_TEXT: Partial<Record<JoinStage, string>> = {
   library: 'Loading online play...',
   server: 'Contacting the matchmaking server...',
   connect: 'Connecting to the host...',
   answer: 'Connected. Waiting for the host to answer...',
-  hello: 'Connected. Checking you both have the same game...',
 };
 const WAITING = 'Waiting for your opponent to join...';
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
@@ -123,12 +122,14 @@ export class OnlineLobby {
     }
   }
 
-  /** Drop a connection still being made. */
-  cancel(): void {
+  /**
+   * Drop a connection still being made. `gaveUp`: the player closed the dialog or left while a join
+   * was still trying, which is a join that didn't work: count it (not as an error, they chose to).
+   */
+  cancel(gaveUp = true): void {
     const link = this.pending;
     if (!link) return;
-    // A joiner who gives up while it is still trying is a join that didn't work: count it (not as an error, they chose to).
-    if (this.role === 'join' && this.stage) countEvent(`online/gave-up/join/${this.stage}`);
+    if (gaveUp && this.role === 'join' && this.stage) countEvent(`online/gave-up/join/${this.stage}`);
     this.pending = null;
     this.stage = null;
     clearTimeout(this.slowTimer);
@@ -136,7 +137,7 @@ export class OnlineLobby {
   }
 
   newLink(role: 'host' | 'join'): NetLink {
-    this.cancel();
+    this.cancel(false); // trying again is not giving up
     const link = new NetLink(this.game.config.net);
     Object.assign(this, { pending: link, role, stage: null });
     link.onStage = (stage) => this.stageBegun(link, stage);
@@ -150,7 +151,7 @@ export class OnlineLobby {
     if (this.pending !== link) return;
     this.stage = stage;
     clearTimeout(this.slowTimer);
-    this.setStatus(STAGE_TEXT[stage]);
+    this.setStatus(STAGE_TEXT[stage] ?? '');
     if (stage !== 'connect') return;
     this.slowTimer = setTimeout(() => {
       if (this.pending !== link || this.stage !== 'connect') return;
@@ -166,12 +167,16 @@ export class OnlineLobby {
     else this.failed(link, new JoinError('server', 'lost', 'Lost touch with the matchmaking server, so your room code stopped working. Check your internet connection, then host again.'));
   }
 
-  /** Host: someone tried to take the seat, but their connection never opened. We keep waiting. */
+  /**
+   * Host: someone tried to take the seat, but their connection never opened. We keep waiting. Only
+   * counted, not reported as an error: from here a network that blocks it looks the same as a
+   * joiner who gave up (their own report says which).
+   */
   knockFailed(link: NetLink, err: JoinError): void {
     if (this.pending !== link) return;
-    reportJoinFailure('host', err);
-    this.setStatus('Someone tried to join, but the connection could not get through. Some networks block direct connections: '
-      + 'they can try again, or try another network such as a phone hotspot. Still waiting for your opponent...', true);
+    countEvent(`online/knock-failed/${err.kind}`);
+    this.setStatus('Someone tried to join, but their connection never opened: they may have given up, or their network blocks direct connections '
+      + '(another network, such as a phone hotspot, can help). Still waiting for your opponent...', true);
   }
 
   connected(link: NetLink, me: number, code: string): void {
@@ -288,7 +293,8 @@ export class OnlineSession {
     const mineOlder = isInt(v) && v > PROTOCOL_VERSION;
     const theirsOlder = isInt(v) && v < PROTOCOL_VERSION;
     const reason = mineOlder ? `Your copy of the game is older than ${them}'s. Reload the page for the latest version, then ${this.me === 0 ? 'host' : 'join'} again.`
-      : theirsOlder ? `${this.me === 0 ? 'Your opponent' : 'The host'}'s copy of the game is older than yours. Ask them to reload the page${this.me === 0 ? ', then host again' : ' and host again'}.`
+      : theirsOlder ? (this.me === 0 ? 'Your opponent\'s copy of the game is older than yours. Ask them to reload the page, then host again and send them the new code.'
+        : 'The host\'s copy of the game is older than yours. Ask them to reload the page and host again.')
         : `You and ${them} are running different versions of the game. Both reload the page, then host and join again.`;
     reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
     this.game.leaveOnline({ reason, reload: !theirsOlder });
@@ -536,8 +542,9 @@ export class OnlineSession {
       return;
     }
     if (!loaded || hash !== config) {
-      const reason = !loaded ? 'Your opponent\'s config tweaks could not be used, so you left their game.'
-        : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page, then host and join again.';
+      const them = this.watching ? 'the host' : 'your opponent';
+      const reason = !loaded ? `The host's config tweaks could not be used, so you left their game.`
+        : `You and ${them} are running different versions of the game (or of its config files). Both reload the page, then the host hosts again and you join.`;
       reportJoinFailure(this.role, new JoinError('hello', loaded ? 'config' : 'tweaks', reason));
       g.leaveOnline({ reason, reload: !!loaded });
       return;

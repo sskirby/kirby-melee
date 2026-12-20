@@ -467,9 +467,11 @@ export class NetLink implements Channel {
       }
       this.keepRoom(this.peer);
       this.peer.on('connection', (conn: DataConnection) => {
-        // Everyone after the first caller watches. The first takes the seat as soon as they
-        // knock, not when their connection finishes opening, so two quick joiners can't both get in.
-        if (this.conn || this.seat) {
+        // Everyone after the first caller watches. A caller takes the seat as soon as they knock,
+        // not when their connection finishes opening, so two quick joiners can't both get in. A
+        // knock that hasn't opened yet gives the seat up to the next one, though: a joiner who gave
+        // up and tried again sends no word that the first try is over, and would be told "full".
+        if (this.conn) {
           conn.on('open', () => {
             if (this.onSpectator?.(new PeerChannel(conn))) return;
             conn.send({ type: 'full' });
@@ -477,12 +479,14 @@ export class NetLink implements Channel {
           });
           return;
         }
+        const before = this.seat;
         this.seat = conn;
-        conn.on('open', () => conn.send({ type: 'welcome', role: 'play' }));
+        try { before?.close(); } catch { /* already gone */ }
+        conn.on('open', () => { if (this.seat === conn) conn.send({ type: 'welcome', role: 'play' }); });
         this.attach(conn, false).then(() => onConnected(), (err) => {
-          if (this.seat !== conn) return;
-          this.seat = null; // free for the next caller
           try { conn.close(); } catch { /* already gone */ }
+          if (this.seat !== conn) return; // someone knocked after them, and has the seat
+          this.seat = null; // free for the next caller
           this.onKnockFailed(joinError('connect', err));
         });
       });
@@ -521,7 +525,11 @@ export class NetLink implements Channel {
     // Someone else took our code while we were away: it won't come back.
     peer.on('error', (err) => { if (lost !== undefined && err?.type === 'unavailable-id' && live()) this.onBroker('gone'); });
     // PeerJS gave up on this peer altogether.
-    peer.on('close', () => { if (this.peer === peer) this.onBroker('gone'); });
+    peer.on('close', () => {
+      clearTimeout(lost);
+      clearTimeout(retry);
+      if (this.peer === peer) this.onBroker('gone');
+    });
   }
 
   /** Connect to the host with this room code. Resolves once the host says whether we play or watch. */
@@ -554,12 +562,15 @@ export class NetLink implements Channel {
         peer.destroy();
         reject(new JoinError('server', 'timeout', 'The matchmaking server did not answer. Check your internet connection and try again.'));
       }, this.net.connectTimeoutSeconds * 1000);
-      peer.once('open', () => { clearTimeout(timer); resolve(peer); });
-      peer.once('error', (err) => {
+      // Only until it opens: later errors (the server link dropping) must not destroy the peer,
+      // which would close the connection to the other player and the host's room code with it.
+      const failed = (err: PeerError<string>) => {
         clearTimeout(timer);
         peer.destroy();
         reject(err?.type === 'unavailable-id' ? err : joinError('server', err));
-      });
+      };
+      peer.once('open', () => { clearTimeout(timer); peer.off('error', failed); resolve(peer); });
+      peer.once('error', failed);
     });
   }
 
@@ -584,6 +595,7 @@ export class NetLink implements Channel {
       if (guest) peer.on('error', onPeerError);
       conn.on('open', () => {
         if (settled) return;
+        if (!guest && this.seat !== conn) { done(new JoinError('connect', 'replaced', 'Someone else knocked after them.')); return; }
         this.conn = conn;
         done();
       });
@@ -603,7 +615,7 @@ export class NetLink implements Channel {
       });
       conn.on('close', () => {
         if (this.conn === conn) { this.conn = null; this.onClose(); }
-        else done(new JoinError('connect', 'closed', NO_DIRECT)); // closed before it ever opened
+        else done(new JoinError('connect', 'closed', NO_DIRECT)); // closed before it ever opened (PeerJS 1.5 doesn't say so today: the timeout catches that)
       });
       // Before it opens, an error is why it won't (ICE failed: no route between the two networks).
       conn.on('error', (err) => { if (!settled) done(err); });
