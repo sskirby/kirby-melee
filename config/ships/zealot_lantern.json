@@ -36,6 +36,7 @@
     "mass": 0,
     "gravity": false,
     "look": "plasma",
+    "shootable": true,
     "homing": {
       "turnRate": 120,
       "acceleration": 150,

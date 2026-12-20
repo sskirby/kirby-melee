@@ -36,6 +36,7 @@
     "mass": 0,
     "gravity": false,
     "look": "knife",
+    "shootable": true,
     "homing": {
       "turnRate": 220,
       "acceleration": 150,
