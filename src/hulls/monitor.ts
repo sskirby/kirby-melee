@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const monitor: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -31,5 +32,5 @@ export const monitor: HullBuilder = (m, k) => {
   k.greebles(g, 10, [-0.85, 0.4], [0.18, 0.3], 0.18, 0.05);
   const engines = [];
   for (const y of [0.3, 0.1, -0.1, -0.3]) engines.push(k.nozzle(g, -0.95, y, 0, 0.08, 0.1));
-  return { group: g, engines, update(t) { charge.material.opacity = 0.5 + 0.4 * Math.sin(t * 4); } };
+  return { group: g, engines, update(t) { charge.material.opacity = 0.5 + 0.4 * wave(t, 4); } };
 };

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { V3, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const lightjet: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -59,5 +60,5 @@ export const lightjet: HullBuilder = (m, k) => {
   k.mesh(k.rbox(0.12, 0.2, 0.1), k.dark(), [-0.74, 0, 0.02], g);
   k.mesh(new THREE.TorusGeometry(0.075, 0.012, 6, 24), k.glow(m.engine, 2.2), [-0.8, 0, 0.02], g).rotation.y = PI / 2;
   const engines = [[-0.81, 0, 0.02, 0.07]];
-  return { group: g, engines, update(t) { for (const n of neon) n.opacity = 0.8 + 0.15 * Math.sin(t * 9); } };
+  return { group: g, engines, update(t) { for (const n of neon) n.opacity = 0.8 + 0.15 * wave(t, 9); } };
 };

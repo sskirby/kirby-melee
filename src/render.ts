@@ -21,9 +21,10 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { normAngle } from './angles.ts';
+import { FULL_TURN, normAngle } from './angles.ts';
 import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wall } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig, StatusKind } from './types.ts';
+import { rampUp, wave, drain, shareClosed } from './curves.ts';
 
 /** Halo colors for status effects on a ship, most serious first. */
 const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
@@ -274,7 +275,7 @@ export class Renderer {
       const needH = Math.max(maxY - minY + 2 * c.margin, (maxX - minX + 2 * c.margin) / this.aspect);
       th = Math.min(this.maxViewHeight(), Math.max(c.minViewHeight, needH));
     }
-    const k = snap ? 1 : 1 - Math.exp(-c.followSpeed * dt);
+    const k = snap ? 1 : shareClosed(c.followSpeed, dt);
     this.view.x += this.arena.shortX(tx - this.view.x) * k;
     this.view.y += this.arena.shortY(ty - this.view.y) * k;
     this.view.h += (th - this.view.h) * k;
@@ -355,7 +356,7 @@ export class Renderer {
         this.fadeIns.push({ material, opacity: pl.o * Math.min(1, 0.7 / full), t: 0 });
       }, (err) => console.error('Could not make a nebula texture', err));
       m.position.set(pl.x + (rng() - 0.5) * 400, pl.y + (rng() - 0.5) * 300, pl.z);
-      m.rotation.z = rng() * Math.PI * 2;
+      m.rotation.z = rng() * FULL_TURN;
       bgGroup.add(m);
     });
 
@@ -391,7 +392,7 @@ export class Renderer {
       const c = new THREE.Color(temps[Math.floor(rng() * temps.length)]).multiplyScalar(0.5 + rng() * 0.6);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
       size[i] = rng() < 0.03 ? 5 + rng() * 4 : 1.2 + Math.pow(rng(), 3) * 3;
-      phase[i] = rng() * Math.PI * 2;
+      phase[i] = rng() * FULL_TURN;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -462,7 +463,7 @@ export class Renderer {
     if (sling) {
       const ring = new THREE.Group();
       const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });
-      const dash = (Math.PI * 2) / dashes;
+      const dash = FULL_TURN / dashes;
       for (let i = 0; i < dashes; i++) {
         ring.add(new THREE.Mesh(new THREE.RingGeometry(r - 1.2, r + 1.2, 6, 1, i * dash, dash * 0.55), mat));
       }
@@ -512,7 +513,7 @@ export class Renderer {
     for (let i = 0; i < count; i++) {
       const idx = this.pNext++ % MAX_PARTICLES;
       const d = this.pData[idx];
-      const a = this.rng() * Math.PI * 2;
+      const a = this.rng() * FULL_TURN;
       const s = speed * (0.2 + this.rng() * 0.8);
       d.vx = baseVx + Math.cos(a) * s;
       d.vy = baseVy + Math.sin(a) * s;
@@ -812,9 +813,9 @@ export class Renderer {
         m.update(world.time, e);
         const cloaked = e.cloak > 0;
         // A holo-field makes the ship shimmer in and out of view.
-        const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && Math.sin(world.time * 53 + e.id) > 0.55;
+        const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
         m.body.visible = !cloaked && !phasing;
-        if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * Math.sin(world.time * 12) : 0.55;
+        if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * wave(world.time, 12) : 0.55;
         // Charging beam or held charge shot: a glow at the nose that grows until it fires.
         m.charge.visible = !!(e.charging || e.holdCharge);
         if (e.charging) {
@@ -824,7 +825,7 @@ export class Renderer {
         } else if (e.holdCharge) {
           const k = e.holdCharge.t / e.holdCharge.ab.holdCharge!.maxTime;
           m.charge.material.color.copy(hot(e.holdCharge.ab.color, 3));
-          m.charge.scale.setScalar((0.15 + k * 0.4) * (k >= 1 ? 1 + 0.12 * Math.sin(world.time * 40) : 1));
+          m.charge.scale.setScalar((0.15 + k * 0.4) * (k >= 1 ? 1 + 0.12 * wave(world.time, 40) : 1));
         }
         // Buffs, spool-ups, shields, cloaks and status effects have their own looks
         // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
@@ -834,7 +835,7 @@ export class Renderer {
         m.halo.visible = !!halo;
         if (halo) {
           m.halo.material.color.set(halo.color ?? '#ffffff');
-          m.halo.scale.setScalar(1.04 + 0.04 * Math.sin(world.time * 10));
+          m.halo.scale.setScalar(1.04 + 0.04 * wave(world.time, 10));
         }
         // Held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts.
         rec.held.update(e, world.time);
@@ -852,7 +853,7 @@ export class Renderer {
           this.spawnParticles(e.x, e.y, 6 + 3 * (rec.lastHp - e.hp), '#b8a890', 70, 0.5);
         }
         rec.lastHp = e.hp;
-        rec.flash = Math.max(0, (rec.flash ?? 0) - frameDt);
+        rec.flash = drain(rec.flash ?? 0, frameDt);
         const health = Math.max(0, e.hp / (e.maxHp ?? e.hp));
         const mat = rec.obj.material;
         mat.color.copy(rec.baseColor).multiplyScalar(0.55 + 0.45 * health);
@@ -863,7 +864,7 @@ export class Renderer {
         (found as FieldRecord).view.update(world.time, 1 - Math.max(0, e.t / e.duration));
         // Matter spiralling in from the edge of its pull.
         for (let n = 0; n < 2; n++) {
-          const a = this.rng() * Math.PI * 2, d = e.radius * (0.35 + 0.4 * this.rng());
+          const a = this.rng() * FULL_TURN, d = e.radius * (0.35 + 0.4 * this.rng());
           const v = 90 + 60 * this.rng();
           this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 1, e.color, 5, d / v, -Math.cos(a) * v - Math.sin(a) * v * 0.6, -Math.sin(a) * v + Math.cos(a) * v * 0.6);
         }
@@ -876,10 +877,10 @@ export class Renderer {
         rec.obj.rotation.set(0, 0, e.angle);
         decoy.update(world.time);
         for (const f of decoy.flames) f.scale.set(1, 0.6 + this.rng() * 0.3, 1);
-        rec.obj.visible = Math.sin(world.time * 31 + e.id) > -0.85; // a faint flicker gives it away
+        rec.obj.visible = wave(world.time, 31, e.id) > -0.85; // a faint flicker gives it away
       } else if (e.kind === 'projectile' && e.look === 'mine') {
         rec.obj.rotation.z += frameDt * 2;
-        rec.obj.scale.setScalar(e.r * (1 + 0.15 * Math.sin(world.time * 8 + e.id)));
+        rec.obj.scale.setScalar(e.r * (1 + 0.15 * wave(world.time, 8, e.id)));
       } else {
         rec.obj.rotation.set(0, 0, e.angle);
       }
@@ -919,7 +920,7 @@ export class Renderer {
     this.pulses.update(dt);
     this.effects = this.effects.filter((fx) => {
       fx.t += dt;
-      const k = Math.min(1, fx.t / fx.duration);
+      const k = rampUp(fx.t, fx.duration);
       fx.update(k);
       if (k >= 1) { this.root.remove(fx.obj); if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose(); return false; }
       return true;

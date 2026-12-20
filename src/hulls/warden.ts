@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const warden: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -43,5 +44,5 @@ export const warden: HullBuilder = (m, k) => {
   emitter.rotation.y = PI / 2;
   const engines = [];
   for (const [y, z, r] of [[0, 0, 0.1], [0.17, 0, 0.07], [-0.17, 0, 0.07]]) engines.push(k.nozzle(g, -0.8, y, z, r, r * 1.1));
-  return { group: g, engines, update(t) { emitter.rotation.x = t * 2; emitter.material.opacity = 0.7 + 0.25 * Math.sin(t * 5); } };
+  return { group: g, engines, update(t) { emitter.rotation.x = t * 2; emitter.material.opacity = 0.7 + 0.25 * wave(t, 5); } };
 };

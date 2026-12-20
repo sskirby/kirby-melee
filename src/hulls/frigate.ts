@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV, V3 } from './kit.ts';
 import type { Engine, HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const frigate: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -40,6 +41,6 @@ export const frigate: HullBuilder = (m, k) => {
     group: g,
     // The side nozzles sit in their tilted pivots: carry the flames along.
     engines: [...engines.map(([x, y, z, r], i) => { const p = V3(x, y, z).applyEuler(pivots[i].rotation); return [p.x, p.y, p.z, r] as Engine; }), k.nozzle(g, -0.72, 0, 0, 0.07, 0.07)],
-    update(t) { core.scale.setScalar(1 + 0.2 * Math.sin(t * 5)); },
+    update(t) { core.scale.setScalar(1 + 0.2 * wave(t, 5)); },
   };
 };

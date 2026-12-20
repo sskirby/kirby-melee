@@ -6,6 +6,8 @@
 
 import { makeRng } from './util.ts';
 import { makeNoise } from './texgen.ts';
+import { FULL_TURN } from './angles.ts';
+import { rampUp } from './curves.ts';
 
 /** Plating is PLATING_SIZE pixels square, skins SKIN_SIZE. */
 export const PLATING_SIZE = 1024, SKIN_SIZE = 512;
@@ -221,8 +223,8 @@ function nacreHeight(N: number): Float32Array {
       if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
     }
     const edge = f2 - f1;
-    const t = Math.min(1, edge / 0.03), rim = t * t * (3 - 2 * t);
-    const streak = Math.sin((v * 3 + flow(u, v) * 0.6) * 2 * Math.PI * 9);
+    const t = rampUp(edge, 0.03), rim = t * t * (3 - 2 * t);
+    const streak = Math.sin((v * 3 + flow(u, v) * 0.6) * FULL_TURN * 9);
     h[y * N + x] = rim * 0.35 - f1 * f1 * 1.5 + streak * 0.006 + fine(u, v) * 0.01;
   }
   return h;

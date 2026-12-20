@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const reaver: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -31,5 +32,5 @@ export const reaver: HullBuilder = (m, k) => {
   for (let i = 0; i < 4; i++) k.mesh(new THREE.BoxGeometry(0.04, 0.36, 0.22), rust, [-0.6 - i * 0.1, 0, 0.03], g);
   const engines = [];
   for (const y of [0.12, -0.12]) engines.push(k.nozzle(g, -0.8, y, 0, 0.12, 0.16));
-  return { group: g, engines, update(t) { heat.material.opacity = 0.6 + 0.35 * Math.abs(Math.sin(t * 17) * Math.sin(t * 5.3)); } };
+  return { group: g, engines, update(t) { heat.material.opacity = 0.6 + 0.35 * Math.abs(wave(t, 17) * wave(t, 5.3)); } };
 };

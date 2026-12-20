@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const asgard: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -27,5 +28,5 @@ export const asgard: HullBuilder = (m, k) => {
   k.greebles(g, 10, [-0.85, -0.55], [0.15, 0.55], 0.08, 0.05, true, D);
   const engines = [];
   for (const y of [0.3, 0, -0.3]) engines.push(k.nozzle(g, -0.95, y, 0, 0.1, 0.12));
-  return { group: g, engines, update(t) { emitter.material.opacity = 0.7 + 0.25 * Math.sin(t * 3); } };
+  return { group: g, engines, update(t) { emitter.material.opacity = 0.7 + 0.25 * wave(t, 3); } };
 };

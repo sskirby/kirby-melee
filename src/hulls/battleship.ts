@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV, barrel } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const battleship: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -58,9 +59,9 @@ export const battleship: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      muzzle.material.opacity = 0.5 + 0.3 * Math.sin(t * 2.5);
-      turrets[0].rotation.z = 0.15 * Math.sin(t * 0.7);
-      turrets[1].rotation.z = -0.15 * Math.sin(t * 0.6);
+      muzzle.material.opacity = 0.5 + 0.3 * wave(t, 2.5);
+      turrets[0].rotation.z = 0.15 * wave(t, 0.7);
+      turrets[1].rotation.z = -0.15 * wave(t, 0.6);
     },
   };
 };

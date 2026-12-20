@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { makeNoise, context2d } from './textures.ts';
 import { makeRng, type Rng } from './util.ts';
 import type { Color, GameConfig, Range } from './types.ts';
+import { FULL_TURN } from './angles.ts';
+import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
 
 /** render.explosion in config/game.json. */
 export interface ExplosionConfig {
@@ -73,7 +75,7 @@ function puffTextures(count = 3, N = 256) {
         const r = Math.hypot(dx, dy);
         const n = noise.fbm(dx * 2.2 + v * 9, dy * 2.2, v * 3.1, 5);
         // Billowy edge: the noise pushes the outline in and out.
-        const edge = 1 - Math.min(1, Math.max(0, (r - 0.55 - n * 0.35) / 0.3));
+        const edge = 1 - clamp01((r - 0.55 - n * 0.35) / 0.3);
         const a = edge * Math.max(0, 1 - r) ** 0.5 * (0.75 + n * 0.5);
         const lum = 0.75 + n * 0.5;
         const i = (y * N + x) * 4;
@@ -111,14 +113,13 @@ function flameColor(k: number, out: THREE.Color): THREE.Color {
     if (k <= FLAME[i][0]) {
       const [t0, r0, g0, b0] = FLAME[i - 1], [t1, r1, g1, b1] = FLAME[i];
       const f = (k - t0) / (t1 - t0);
-      return out.setRGB(r0 + (r1 - r0) * f, g0 + (g1 - g0) * f, b0 + (b1 - b0) * f);
+      return out.setRGB(lerp(r0, r1, f), lerp(g0, g1, f), lerp(b0, b1, f));
     }
   }
   const [, r, g, b] = FLAME[FLAME.length - 1];
   return out.setRGB(r, g, b);
 }
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const range = (rng: Rng, [a, b]: Range) => a + rng() * (b - a);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
 
@@ -194,7 +195,7 @@ export class Explosions {
     this.fireball(x, y, size * 0.32, c.fireballPuffs, vx * 0.3, vy * 0.3, 0);
     this.fireball(x, y, size * 0.2, 4, vx * 0.3, vy * 0.3, 0, color);
     for (let i = 0; i < c.secondaryBlasts; i++) {
-      const a = rng() * Math.PI * 2, d = size * (0.15 + rng() * 0.35);
+      const a = rng() * FULL_TURN, d = size * (0.15 + rng() * 0.35);
       this.pending.push({ t: 0.15 + rng() * 0.9, x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, size: size * (0.1 + rng() * 0.1), vx, vy });
     }
     this.sparkBurst(x, y, c.sparks, size * 3, vx, vy);
@@ -213,7 +214,7 @@ export class Explosions {
   fireball(x: number, y: number, radius: number, count: number, vx: number, vy: number, delay: number, tint: Color | null = null): void {
     const rng = this.rng;
     for (let i = 0; i < count; i++) {
-      const a = rng() * Math.PI * 2, d = radius * rng() * 0.6;
+      const a = rng() * FULL_TURN, d = radius * rng() * 0.6;
       const out = radius * (0.6 + rng() * 1.4);
       this.puff({
         x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, z: 8 + rng() * 4,
@@ -236,7 +237,7 @@ export class Explosions {
       map: this.puffs[Math.floor(this.rng() * this.puffs.length)],
       transparent: true, depthWrite: false, opacity: 0,
       blending: p.flame ? THREE.AdditiveBlending : THREE.NormalBlending,
-      rotation: this.rng() * Math.PI * 2,
+      rotation: this.rng() * FULL_TURN,
     });
     const s = new THREE.Sprite(mat);
     s.position.set(p.x, p.y, p.z);
@@ -248,7 +249,7 @@ export class Explosions {
   sparkBurst(x: number, y: number, count: number, speed: number, vx: number, vy: number): void {
     for (let i = 0; i < count; i++) {
       const d = this.sData[this.sNext++ % MAX_SPARKS];
-      const a = this.rng() * Math.PI * 2, s = speed * (0.25 + this.rng() * 0.75);
+      const a = this.rng() * FULL_TURN, s = speed * (0.25 + this.rng() * 0.75);
       d.x = x; d.y = y;
       d.vx = vx + Math.cos(a) * s; d.vy = vy + Math.sin(a) * s;
       d.max = d.life = 0.35 + this.rng() * 0.6;
@@ -307,7 +308,7 @@ export class Explosions {
     const c = this.cfg, rng = this.rng;
     let dx = piece.position.x - x, dy = piece.position.y - y;
     const len = Math.hypot(dx, dy);
-    if (len < 1e-3) { const a = rng() * Math.PI * 2; dx = Math.cos(a); dy = Math.sin(a); } else { dx /= len; dy /= len; }
+    if (len < 1e-3) { const a = rng() * FULL_TURN; dx = Math.cos(a); dy = Math.sin(a); } else { dx /= len; dy /= len; }
     // Smaller parts fly faster.
     const speed = range(rng, c.debrisSpeed) * (0.6 + rng() * 0.8);
     const mat = piece.material;
@@ -351,10 +352,10 @@ export class Explosions {
       if (p.flame) {
         flameColor(k, s.material.color);
         if (p.tint) s.material.color.lerp(this.tmp.set(p.tint).multiplyScalar(1.5), 0.35 * (1 - k));
-        s.material.opacity = Math.min(1, p.t / 0.05) * (1 - k * k);
+        s.material.opacity = rampUp(p.t, 0.05) * (1 - k * k);
       } else {
         s.material.color.setRGB(0.09, 0.08, 0.08);
-        s.material.opacity = 0.55 * Math.min(1, p.t / 0.3) * (1 - k);
+        s.material.opacity = 0.55 * rampUp(p.t, 0.3) * (1 - k);
       }
       return true;
     });
@@ -367,9 +368,9 @@ export class Explosions {
       o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
       o.rotateOnWorldAxis(d.axis, d.spin * dt);
       const mat = o.material;
-      const flicker = 0.75 + 0.25 * Math.sin(d.t * 23 + d.spin * 7) * Math.sin(d.t * 11);
+      const flicker = 0.75 + 0.25 * wave(d.t, 23, d.spin * 7) * wave(d.t, 11);
       // White-hot for a moment, then a flickering ember glow.
-      const heat = Math.max(0, 1 - d.t / 0.6);
+      const heat = rampDown(d.t, 0.6);
       mat.emissiveIntensity = (heat * 0.9 + d.burn * 0.22 * (1 - k)) * flicker;
       mat.color.copy(mat.userData.baseColor).multiplyScalar(lerp(0.75, 0.25, k));
       const shrink = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;

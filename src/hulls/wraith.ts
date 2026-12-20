@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { V3, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const wraith: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -45,5 +46,5 @@ export const wraith: HullBuilder = (m, k) => {
   k.mesh(new THREE.ShapeGeometry(sh, 12), k.plain(m.accent, { transparent: true, opacity: 0.45, side: THREE.DoubleSide, emissive: m.accent, emissiveIntensity: 0.35, depthWrite: false, roughness: 0.4 }), [0, 0, 0], rig);
   const gem = k.mesh(new THREE.OctahedronGeometry(0.05, 0), k.glow('#c8a0ff', 2.2), [0.55, 0, 0.05], g);
   const engines = [[-0.8, 0, 0, 0.06]];
-  return { group: g, engines, update(t) { sail.rotation.x = 0.15 * Math.sin(t * 1.4); gem.rotation.z = t * 2; } };
+  return { group: g, engines, update(t) { sail.rotation.x = 0.15 * wave(t, 1.4); gem.rotation.z = t * 2; } };
 };

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { V3, NAV, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const protoss: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -63,5 +64,5 @@ export const protoss: HullBuilder = (m, k) => {
 
   const engines = [];
   for (const y of [0.18, -0.18]) engines.push(k.nozzle(g, -0.55, y, 0.02, 0.08, 0.1));
-  return { group: g, engines, update(t) { crystal.rotation.z = t * 0.8; crystal.position.z = 0.32 + 0.03 * Math.sin(t * 2); glowCore.position.z = crystal.position.z; } };
+  return { group: g, engines, update(t) { crystal.rotation.z = t * 0.8; crystal.position.z = 0.32 + 0.03 * wave(t, 2); glowCore.position.z = crystal.position.z; } };
 };

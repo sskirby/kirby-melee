@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const marlin: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -26,5 +27,5 @@ export const marlin: HullBuilder = (m, k) => {
   k.mesh(new THREE.TorusGeometry(0.2, 0.045, 8, 24), k.dark(), [0, 0, 0], ring).rotation.y = PI / 2;
   for (let i = 0; i < 4; i++) k.mesh(new THREE.BoxGeometry(0.03, 0.18, 0.03), W, [0, 0, 0], ring).rotation.x = i * PI / 4;
   const engines = [[-0.75, 0, 0, 0.16]];
-  return { group: g, engines, update(t) { ring.rotation.x = t * 3; muzzle.material.opacity = 0.6 + 0.3 * Math.sin(t * 6); } };
+  return { group: g, engines, update(t) { ring.rotation.x = t * 3; muzzle.material.opacity = 0.6 + 0.3 * wave(t, 6); } };
 };

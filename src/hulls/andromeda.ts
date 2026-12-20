@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const andromeda: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -28,5 +29,5 @@ export const andromeda: HullBuilder = (m, k) => {
   pod.scale.set(1.6, 1, 0.6);
   const engines = [];
   for (const y of [0.12, -0.12]) engines.push(k.nozzle(g, -1.0, y, 0, 0.09, 0.12));
-  return { group: g, engines, update(t) { pod.material.opacity = 0.5 + 0.3 * Math.sin(t * 2.2); } };
+  return { group: g, engines, update(t) { pod.material.opacity = 0.5 + 0.3 * wave(t, 2.2); } };
 };

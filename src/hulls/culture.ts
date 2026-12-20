@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { V3, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const culture: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -18,5 +19,5 @@ export const culture: HullBuilder = (m, k) => {
   const ring = k.mesh(new THREE.TorusGeometry(0.22, 0.03, 8, 32), k.glow(m.engine, 1.8), [-0.98, 0, 0], g);
   ring.rotation.y = PI / 2;
   const engines = [[-1.0, 0, 0, 0.12]];
-  return { group: g, engines, update(t) { ring.material.opacity = 0.6 + 0.3 * Math.sin(t * 1.3); } };
+  return { group: g, engines, update(t) { ring.material.opacity = 0.6 + 0.3 * wave(t, 1.3); } };
 };

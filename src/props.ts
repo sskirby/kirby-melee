@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { kit } from './models.ts';
 import { makeRng } from './util.ts';
 import type { Color, DroneType, ModelConfig } from './types.ts';
+import { wave } from './curves.ts';
 
 /** How a moving part of a drone or projectile animates (see animateParts). */
 export type PartAnim =
@@ -465,9 +466,9 @@ export function animateParts(parts: THREE.Object3D[], time: number, dt: number, 
     switch (a.type) {
       case 'spin': o.rotation.x += a.speed * dt; break;
       case 'orbit': o.rotation.z += a.speed * dt; break;
-      case 'flicker': o.scale.x = a.base + a.amount * Math.sin(time * 47 + seed * 3.1) * Math.sin(time * 31 + seed); break;
-      case 'blink': o.visible = Math.sin(time * a.speed + seed) > 0.3; break;
-      case 'twitch': o.rotation[a.axis] = a.sign * a.amp * Math.sin(time * a.speed + a.phase + seed); break;
+      case 'flicker': o.scale.x = a.base + a.amount * wave(time, 47, seed * 3.1) * wave(time, 31, seed); break;
+      case 'blink': o.visible = wave(time, a.speed, seed) > 0.3; break;
+      case 'twitch': o.rotation[a.axis] = a.sign * a.amp * wave(time, a.speed, a.phase + seed); break;
     }
   }
 }

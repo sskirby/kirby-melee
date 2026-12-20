@@ -11,6 +11,7 @@ import { PLANET_W, PLANET_H, type PlanetPixels } from './texgen.ts';
 import { runJob, PLANET_BANDS } from './texture-jobs.ts';
 import type { Theme } from './theme.ts';
 import type { Color } from './types.ts';
+import { FULL_TURN } from './angles.ts';
 
 export { makeNoise, nebulaFullness, type Noise } from './texgen.ts';
 
@@ -131,7 +132,7 @@ export function galaxyTexture(seed = 1, tint: Color = '#bcd4ff', type: GalaxyTyp
   const rgba = (r: number, g: number, b: number, a: number) => `rgba(${Math.round(255 * Math.min(1, r))},${Math.round(255 * Math.min(1, g))},${Math.round(255 * Math.min(1, b))},${a})`;
   // Older stars are warm, star-forming regions are blue-white.
   const starColor = (t: number, a: number) => rgba(col.r + (1 - t) * 0.4, col.g + (1 - t) * 0.25, col.b + t * 0.1, a);
-  const dot = (x: number, y: number, r: number, style: string) => { ctx.fillStyle = style; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+  const dot = (x: number, y: number, r: number, style: string) => { ctx.fillStyle = style; ctx.beginPath(); ctx.arc(x, y, r, 0, FULL_TURN); ctx.fill(); };
   const glow = (x: number, y: number, r: number, inner: string, a: number, sx = 1, sy = 1, rot = 0) => {
     ctx.save();
     ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sx, sy);
@@ -156,7 +157,7 @@ export function galaxyTexture(seed = 1, tint: Color = '#bcd4ff', type: GalaxyTyp
       const arm = i % arms;
       const t = Math.pow(rng(), 0.75);
       const r = barLen + t * (cx * 0.9 - barLen);
-      const a = (arm / arms) * Math.PI * 2 + t * twist * Math.PI + (rng() - 0.5) * spread * (0.4 + t);
+      const a = (arm / arms) * FULL_TURN + t * twist * Math.PI + (rng() - 0.5) * spread * (0.4 + t);
       dot(cx + Math.cos(a) * r, cx + Math.sin(a) * r, rng() < 0.03 ? 2.2 : 1.1, starColor(t, (1 - t) * 0.18 + 0.06));
       // Bright blue star-forming knots along the arms.
       if (rng() < 0.012) glow(cx + Math.cos(a) * r, cx + Math.sin(a) * r, 5 + rng() * 5, blueKnot, 0.35);
@@ -208,7 +209,7 @@ export function galaxyTexture(seed = 1, tint: Color = '#bcd4ff', type: GalaxyTyp
         glow(cx + ox * i / blobs + (rng() - 0.5) * cx, cx + oy * i / blobs + (rng() - 0.5) * cx * 0.8, cx * (0.15 + rng() * 0.3), i % 2 ? blueKnot : tinted, 0.35, 1, 0.6 + rng() * 0.6, rng() * 3);
       }
       for (let i = 0; i < 700; i++) {
-        const a = rng() * Math.PI * 2, r = cx * 0.7 * Math.sqrt(rng()) * (0.7 + 0.3 * Math.sin(a * 3 + seed));
+        const a = rng() * FULL_TURN, r = cx * 0.7 * Math.sqrt(rng()) * (0.7 + 0.3 * Math.sin(a * 3 + seed));
         dot(cx + ox * 0.5 + Math.cos(a) * r, cx + oy * 0.5 + Math.sin(a) * r * 0.8, 1, starColor(rng(), 0.2));
       }
       break;
@@ -217,7 +218,7 @@ export function galaxyTexture(seed = 1, tint: Color = '#bcd4ff', type: GalaxyTyp
       // A bright core inside a clean ring of young stars, with a gap between.
       const rr = cx * (0.55 + rng() * 0.2);
       for (let i = 0; i < 1800; i++) {
-        const a = rng() * Math.PI * 2, r = rr + (rng() - 0.5) * cx * 0.12;
+        const a = rng() * FULL_TURN, r = rr + (rng() - 0.5) * cx * 0.12;
         dot(cx + Math.cos(a) * r, cx + Math.sin(a) * r, 1.1, rgba(0.7, 0.8, 1, 0.12));
       }
       glow(cx, cx, cx * 0.25, warmCore, 0.95);

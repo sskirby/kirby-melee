@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV, barrel } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const cathedral: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -59,5 +60,5 @@ export const cathedral: HullBuilder = (m, k) => {
   const engines = [];
   k.mesh(k.rbox(0.1, 0.52, 0.22, 0.03), k.dark(), [-0.96, 0, 0], g);
   for (const [y, z, r] of [[0.13, 0.05, 0.09], [-0.13, 0.05, 0.09], [0.13, -0.07, 0.07], [-0.13, -0.07, 0.07], [0, 0, 0.06]]) engines.push(k.nozzle(g, -1.0, y, z, r, r * 1.1));
-  return { group: g, engines, update(t) { rose.material.opacity = 0.75 + 0.2 * Math.sin(t * 1.5); } };
+  return { group: g, engines, update(t) { rose.material.opacity = 0.75 + 0.2 * wave(t, 1.5); } };
 };

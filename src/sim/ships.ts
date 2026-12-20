@@ -11,6 +11,7 @@ import { damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Color, Input, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Ship, Target } from '../entities.ts';
+import { rampUp } from '../curves.ts';
 
 export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>>): void {
   const dt = world.dt;
@@ -136,7 +137,7 @@ export function updateOngoing(world: World, s: Ship): void {
   if (s.sweep) {
     const sw = s.sweep;
     sw.t += dt;
-    const k = Math.min(1, sw.t / sw.ab.sweepTime);
+    const k = rampUp(sw.t, sw.ab.sweepTime);
     const angle = turned(s.angle, toRadians(degrees(sw.ab.sweepArc / 2 - sw.ab.sweepArc * k)));
     fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5 });
     if (k >= 1) s.sweep = null;

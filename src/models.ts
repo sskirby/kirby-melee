@@ -17,6 +17,7 @@ import { runJob } from './texture-jobs.ts';
 import { HULLS } from './hulls/index.ts';
 import type { Color, ModelConfig, ShipConfig } from './types.ts';
 import type { Ship } from './sim.ts';
+import { lerp } from './curves.ts';
 
 /** A point in model space. */
 export type XYZ = [number, number, number];
@@ -197,7 +198,7 @@ function taperTube(points: THREE.Vector3[], r0: number, r1: number, tubular = 24
   const p = g.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3();
   for (let i = 0; i <= tubular; i++) {
     curve.getPointAt(i / tubular, c);
-    const r = r0 + (r1 - r0) * (i / tubular);
+    const r = lerp(r0, r1, i / tubular);
     for (let j = 0; j <= radial; j++) {
       const idx = i * (radial + 1) + j;
       v.fromBufferAttribute(p, idx).sub(c).multiplyScalar(r).add(c);
@@ -254,7 +255,7 @@ function toolkit(m: ModelConfig, seed: number) {
       const geo = new THREE.BoxGeometry(size, size, size);
       for (let i = 0; i < n; i++) {
         const t = n === 1 ? 0.5 : i / (n - 1);
-        mesh(geo, mat, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], g);
+        mesh(geo, mat, [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)], g);
       }
     },
     /** A blinking navigation light. */

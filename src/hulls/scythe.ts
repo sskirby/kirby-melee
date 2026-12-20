@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { V3, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const scythe: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -45,8 +46,8 @@ export const scythe: HullBuilder = (m, k) => {
     group: g, engines,
     update(t) {
       core.rotation.set(t * 0.7, t * 1.1, t * 0.5);
-      core.position.z = 0.32 + 0.02 * Math.sin(t * 2);
-      eye.material.opacity = 0.7 + 0.25 * Math.sin(t * 3.1);
+      core.position.z = 0.32 + 0.02 * wave(t, 2);
+      eye.material.opacity = 0.7 + 0.25 * wave(t, 3.1);
     },
   };
 };

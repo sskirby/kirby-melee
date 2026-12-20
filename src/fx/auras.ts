@@ -16,6 +16,8 @@ import type { World, SimEvent, Ship } from '../sim.ts';
 import type { Ability, BuffAbility, Color, TeleportAbility } from '../types.ts';
 import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
+import { FULL_TURN } from '../angles.ts';
+import { rampUp, wave, approach, drain } from '../curves.ts';
 
 type SpawnParticles = (x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number) => void;
 type BlinkEvent = Extract<SimEvent, { type: 'blink' }>;
@@ -185,7 +187,6 @@ export const INVERT_COLOR: Color = '#ff7ad8';
 export const FREEZE_COLOR: Color = '#d8f4ff';
 export const SHUTDOWN_COLOR: Color = '#9fd8ff';
 
-const ease = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
 export class AbilityFx {
   root: THREE.Object3D;
@@ -476,7 +477,7 @@ export class AbilityFx {
       l = { ...make(), level: 0 };
       aura.layers.set(key, l);
     }
-    l.level = ease(l.level, on ? 1 : 0, rate, dt);
+    l.level = approach(l.level, on ? 1 : 0, rate, dt);
     if (!on && l.level < 0.02) l.level = 0;
     l.obj.visible = l.level > 0;
     return l.level > 0 ? l : null;
@@ -518,7 +519,7 @@ export class AbilityFx {
       const mat = ram.mats[0];
       mat.uniforms.uTime.value = t;
       mat.uniforms.uColor.value.copy(hot(color, 1.2));
-      mat.uniforms.uAlpha.value = ram.level * (0.7 + 0.3 * Math.min(1, speed / 300));
+      mat.uniforms.uAlpha.value = ram.level * (0.7 + 0.3 * rampUp(speed, 300));
       if (look === 'ram' && Math.random() < 0.6) {
         const r = model.root.scale.x, c = Math.cos(e.angle), sn = Math.sin(e.angle), side = Math.random() < 0.5 ? 1 : -1;
         this.spawn(e.x + (c * 1.0 - sn * 0.8 * side) * r, e.y + (sn * 1.0 + c * 0.8 * side) * r, 1, color, 40, 0.35, e.vx - c * 120 - sn * side * 60, e.vy - sn * 120 + c * side * 60);
@@ -564,12 +565,12 @@ export class AbilityFx {
         const ph = i * 2.1 + e.id;
         // Two copies either side, one ahead or behind, all wandering.
         const side = i === 0 ? -1.7 : i === 1 ? 1.7 : 0;
-        g.position.set((i === 2 ? 1.2 : 0.3) * Math.sin(t * 2.3 + ph), side + 0.35 * Math.sin(t * 1.7 + ph * 1.3), 0.1);
+        g.position.set((i === 2 ? 1.2 : 0.3) * wave(t, 2.3, ph), side + 0.35 * wave(t, 1.7, ph * 1.3), 0.1);
         const mat = holo.mats[i];
         mat.uniforms.uTime.value = t;
         mat.uniforms.uColor.value.copy(hot(color, 1.5));
         // Each copy blinks out now and then, so it is never clear which one is real.
-        mat.uniforms.uAlpha.value = holoLevel * (Math.sin(t * 7 + ph * 3) > -0.7 ? 0.8 : 0.1);
+        mat.uniforms.uAlpha.value = holoLevel * (wave(t, 7, ph * 3) > -0.7 ? 0.8 : 0.1);
       });
     }
 
@@ -604,7 +605,7 @@ export class AbilityFx {
       mat.uniforms.uTime.value = t;
       // Flicker for the last half second, so the pilot sees it ending.
       const left = e.status?.invert ?? 0;
-      mat.uniforms.uAlpha.value = inverted.level * (left > 0 && left < 0.5 && Math.sin(t * 40) < 0 ? 0.35 : 1);
+      mat.uniforms.uAlpha.value = inverted.level * (left > 0 && left < 0.5 && wave(t, 40) < 0 ? 0.35 : 1);
       inverted.obj.rotation.z = -e.angle; // arrows stay level on screen however the ship turns
     }
 
@@ -623,7 +624,7 @@ export class AbilityFx {
       mat.uniforms.uAlpha.value = Math.min(1, freeze.level * 1.5);
       if ((e.status?.freeze ?? 0) > 0 && Math.random() < 0.25) {
         // A little ice dust shed into space.
-        const r = model.root.scale.x, a = Math.random() * Math.PI * 2;
+        const r = model.root.scale.x, a = Math.random() * FULL_TURN;
         this.spawn(e.x + Math.cos(a) * r * 0.8, e.y + Math.sin(a) * r * 0.8, 1, FREEZE_COLOR, 25, 0.5, e.vx, e.vy);
       }
     }
@@ -665,7 +666,7 @@ export class AbilityFx {
     }
     if (spool && Math.random() < 0.4 + progress) {
       // Light drawn in toward the ship.
-      const a = Math.random() * Math.PI * 2, d = model.root.scale.x * (2 + Math.random());
+      const a = Math.random() * FULL_TURN, d = model.root.scale.x * (2 + Math.random());
       const v = d / 0.35;
       this.spawn(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 1, spool.ab.color, 5, 0.3, e.vx - Math.cos(a) * v, e.vy - Math.sin(a) * v);
     }
@@ -684,8 +685,8 @@ export class AbilityFx {
       const shieldLevel = shield.level;
       const mat = shield.mats[0];
       mat.uniforms.uTime.value = t;
-      mat.uniforms.uHit.value = Math.max(0, mat.uniforms.uHit.value - dt * 5);
-      const dying = up && e.shield < 0.4 && Math.sin(t * 50) < 0;
+      mat.uniforms.uHit.value = drain(mat.uniforms.uHit.value, dt * 5);
+      const dying = up && e.shield < 0.4 && wave(t, 50) < 0;
       mat.uniforms.uAlpha.value = shieldLevel * (dying ? 0.35 : 1);
       shield.obj.scale.setScalar(0.7 + 0.3 * shieldLevel + 0.05 * mat.uniforms.uHit.value);
       shield.obj.rotation.z = -e.angle;
@@ -703,14 +704,14 @@ export class AbilityFx {
       const hazeLevel = haze.level;
       const mat = haze.mats[0];
       mat.uniforms.uTime.value = t;
-      mat.uniforms.uAlpha.value = hazeLevel * (0.05 + 0.1 * Math.min(1, speed / 400)) * (0.7 + 0.3 * Math.sin(t * 9 + e.id));
-      haze.obj.scale.setScalar(1 + 0.03 * Math.sin(t * 13));
+      mat.uniforms.uAlpha.value = hazeLevel * (0.05 + 0.1 * rampUp(speed, 400)) * (0.7 + 0.3 * wave(t, 9, e.id));
+      haze.obj.scale.setScalar(1 + 0.03 * wave(t, 13));
     }
 
     // A hull flash (transform, decloak, jump arrival) fading out.
     if (aura.shell) {
       aura.shell.t += dt;
-      const k = Math.min(1, aura.shell.t / aura.shell.dur);
+      const k = rampUp(aura.shell.t, aura.shell.dur);
       const mat = aura.shell.mat;
       mat.uniforms.uTime.value = t;
       mat.uniforms.uK.value = aura.shell.look === 'dissolve' ? k : 0;
@@ -724,7 +725,7 @@ export class AbilityFx {
     this.frame++;
     this.transients = this.transients.filter((tr) => {
       tr.t += dt;
-      const k = Math.min(1, tr.t / tr.dur);
+      const k = rampUp(tr.t, tr.dur);
       tr.tick(k, dt);
       if (k < 1) return true;
       tr.parent.remove(tr.obj);

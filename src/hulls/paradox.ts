@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PI } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const paradox: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -47,9 +48,9 @@ export const paradox: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      for (const r of rings) { r.torus.rotation.z = t * r.speed; r.ring.rotation.y = 0.3 * Math.sin(t * 0.5 + r.speed); }
-      lamp.material.opacity = 0.5 + 0.5 * Math.max(0, Math.sin(t * 3));
-      box.rotation.z = 0.04 * Math.sin(t * 0.8);
+      for (const r of rings) { r.torus.rotation.z = t * r.speed; r.ring.rotation.y = 0.3 * wave(t, 0.5, r.speed); }
+      lamp.material.opacity = 0.5 + 0.5 * Math.max(0, wave(t, 3));
+      box.rotation.z = 0.04 * wave(t, 0.8);
     },
   };
 };

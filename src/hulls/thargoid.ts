@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { V3, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const thargoid: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -29,8 +30,8 @@ export const thargoid: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      petals.forEach((p, i) => { p.rotation.y = -0.12 - 0.1 * Math.sin(t * 1.8 + i * 0.8); });
-      core.scale.setScalar(1 + 0.08 * Math.sin(t * 3.1));
+      petals.forEach((p, i) => { p.rotation.y = -0.12 - 0.1 * wave(t, 1.8, i * 0.8); });
+      core.scale.setScalar(1 + 0.08 * wave(t, 3.1));
     },
   };
 };
