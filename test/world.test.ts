@@ -184,13 +184,16 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
 test('the belt stays off the arena edges and out of the slingshot ring, and ships start clear of it', () => {
   const belt = config.asteroids.layouts!.belt!;
   const [, hi] = config.variety!.planetSize!;
-  for (const radius of [belt.radius[0], (belt.radius[0] + belt.radius[1]) / 2, 750, 800, 850, belt.radius[1]]) {
-    const theme = structuredClone(rollTheme(config, 1));
+  const radii = Array.from({ length: 13 }, (_, i) => belt.radius[0] + ((belt.radius[1] - belt.radius[0]) * i) / 12);
+  // Big and small hulls together, on small and big planets.
+  for (const [radius, pair, seed] of radii.flatMap((r) => [[r, ['basilica_dreadnought', 'iron_swarm'], 1], [r, ['iron_swarm', 'dominion_wedge'], 2], [r, ['iron_swarm', 'iron_swarm'], 3]] as const)) {
+    const theme = structuredClone(rollTheme(config, seed));
     theme.asteroidField = { layout: 'belt', turn: 1, radius };
-    const w = new World(config, [byId('basilica_dreadnought'), ships[1]], { seed: 1, theme });
+    const w = new World(config, pair.map(byId), { seed, theme });
     const reach = beltReach(w)!;
     assert.ok(reach.outer > radius + belt.width / 2 && reach.inner < radius - belt.width / 2);
-    assert.ok(reach.outer < Math.min(config.arena.width, config.arena.height) / 2, `a belt at ${radius} reaches the arena edge (${reach.outer})`);
+    // A real margin to the edges, so a bump doesn't send a rock over the seam.
+    assert.ok(reach.outer + 100 < Math.min(config.arena.width, config.arena.height) / 2, `a belt at ${radius} comes near the arena edge (${reach.outer})`);
     config.match.startPositions.forEach((p, i) => {
       const s = w.ships[i];
       const d = w.arena.distance(w.planet, s);
@@ -198,12 +201,13 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
       assert.ok(d > w.planet.r * 3, `belt at ${radius}: ship ${i} starts ${d} from the planet, too close`);
       // On the same line from the planet as its configured spot.
       assert.ok(Math.abs(normAngle(w.arena.bearing(w.planet, s) - w.arena.bearing(w.planet, p))) < 1e-9);
-      // The ship isn't moved when the belt leaves its configured spot clear.
-      const pd = Math.hypot(p.x, p.y);
-      if (pd - s.r > reach.outer + 100 || pd + s.r < reach.inner - 100) assert.ok(Math.abs(s.x - p.x) < 1e-9 && Math.abs(s.y - p.y) < 1e-9);
+      // The ship isn't moved when the belt leaves its configured spot clear (by the biggest hull's size).
+      const pd = Math.hypot(p.x, p.y), big = Math.max(...w.ships.map((x) => x.r));
+      if (pd - big >= reach.outer + 100 || pd + big <= reach.inner - 100) assert.ok(Math.abs(s.x - p.x) < 1e-9 && Math.abs(s.y - p.y) < 1e-9);
     });
-    // The two ships are nearer each other through the middle than round the arena's edges.
+    // Both on the same side of the belt, nearer each other through the middle than round the arena's edges.
     const [a, b] = w.ships;
+    assert.equal(w.arena.distance(w.planet, a) < reach.inner, w.arena.distance(w.planet, b) < reach.inner, `belt at ${radius}: ships start on opposite sides of it`);
     assert.ok(Math.hypot(a.x - b.x, a.y - b.y) <= w.arena.distance(a, b) + 1e-6, `belt at ${radius}: ships start nearer round the edges`);
   }
   // The ring itself starts outside the biggest planet's slingshot ring.

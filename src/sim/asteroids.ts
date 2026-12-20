@@ -48,8 +48,11 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   return { x, y, vx: (-dy / d) * v * field.turn, vy: (dx / d) * v * field.turn };
 }
 
-/** How far out the other side of an orbit at `f` times circular speed from distance `r` goes (inward when f < 1). */
-const otherApsis = (r: number, f: number): number => r * ((f * f) / (2 - f * f));
+/**
+ * How far out the other side of an orbit at `f` times circular speed from
+ * distance `r` goes (inward when f < 1; without limit from √2, escape speed).
+ */
+const otherApsis = (r: number, f: number): number => (f * f >= 2 ? Infinity : r * ((f * f) / (2 - f * f)));
 
 /**
  * How near and how far from the planet's centre the match's belt can reach:
@@ -60,18 +63,20 @@ export function beltReach(world: World): { inner: number; outer: number } | null
   const field = world.theme.asteroidField, belt = world.game.asteroids.layouts?.belt;
   if (field.layout !== 'belt' || !belt) return null;
   const half = belt.width / 2 + world.game.asteroids.maxRadius;
+  const rIn = field.radius - half, rOut = field.radius + half, [f0, f1] = belt.orbitalFraction;
   return {
-    inner: otherApsis(field.radius - half, belt.orbitalFraction[0]),
-    outer: otherApsis(field.radius + half, belt.orbitalFraction[1]),
+    inner: Math.min(rIn, otherApsis(rIn, f0), otherApsis(rIn, f1)),
+    outer: Math.max(rOut, otherApsis(rOut, f0), otherApsis(rOut, f1)),
   };
 }
 
 /**
- * Where a ship of radius `r` starts: its configured spot, unless the belt
- * reaches it. Then it moves along the same line from the planet to just inside
- * or just outside the belt, whichever is nearer its spot and fits: inside means
- * not too close to the planet, and outside means still nearer the other ship
- * through the middle than round the arena's edges.
+ * Where a ship starts: its configured spot, unless the belt reaches it. Then
+ * it moves along the same line from the planet to just inside or just outside
+ * the belt, whichever is nearer its spot and fits: inside means not too close
+ * to the planet, and outside means still nearer the other ship through the
+ * middle than round the arena's edges. `r` is the biggest hull in the match,
+ * so every ship is placed the same way, on the same side of the belt.
  */
 export function startClearOfBelt(world: World, p: Point, r: number): Point {
   const reach = beltReach(world);
@@ -84,7 +89,9 @@ export function startClearOfBelt(world: World, p: Point, r: number): Point {
     { at: inside, fits: inside >= planet.r * START_MIN_PLANET_RADII + r },
     { at: outside, fits: outside <= arena.toEdge(planet, bearing) / 2 },
   ].filter((c) => c.fits).sort((a, b) => Math.abs(a.at - d) - Math.abs(b.at - d));
-  return arena.pointFrom(planet, bearing, choices[0]?.at ?? outside);
+  // Neither fits (only in a tweaked config): inside if that is clear of the planet, else where configured.
+  const at = choices[0]?.at ?? (inside > planet.r + r ? inside : d);
+  return arena.pointFrom(planet, bearing, at);
 }
 
 /** Whether a new rock here would be clear of the ships and of the other rocks. */

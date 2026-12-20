@@ -87,8 +87,10 @@ export class World {
     this.planet = { kind: 'planet', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
     this.GM = game.physics.gravitationalConstant * tp.mass;
 
+    // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
+    const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
     ships.forEach((cfg, i) => {
-      const s = this.makeShip(cfg, i);
+      const s = this.makeShip(cfg, i, biggestHull);
       const crew = opts.crew?.[i], energy = opts.energy?.[i];
       if (crew != null) s.crew = Math.max(1, Math.min(s.crewMax, crew));
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
@@ -99,10 +101,10 @@ export class World {
 
   // ---------------------------------------------------------------- spawning
 
-  makeShip(cfg: ShipConfig, player: number): Ship {
+  makeShip(cfg: ShipConfig, player: number, biggestHull = cfg.radius): Ship {
     const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
-    // Moved out past the belt if it would start inside it.
-    const at = startClearOfBelt(this, start, cfg.radius);
+    // Moved just inside or outside the belt if it would start in it.
+    const at = startClearOfBelt(this, start, biggestHull);
     const ship: Ship = {
       id: this.nextId++, kind: 'ship', player, cfg,
       x: at.x, y: at.y, vx: 0, vy: 0,
