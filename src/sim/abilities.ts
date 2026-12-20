@@ -2,7 +2,7 @@
 // ability type. What the abilities are and their settings: src/abilities/.
 
 import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../angles.ts';
-import { courseOf } from '../motion.ts';
+import { courseOf, kick } from '../motion.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { TRAIL_STEP, isCloaked, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak } from './ships.ts';
@@ -190,13 +190,10 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
     t.vx *= k; t.vy *= k;
   }
   if (!ab.pullForce) return;
-  const a = ab.pullForce / t.mass;
-  t.vx += (dx / d) * a * world.dt;
-  t.vy += (dy / d) * a * world.dt;
-  // Newton's third law: the puller is tugged too.
-  const b = ab.pullForce / s.mass;
-  s.vx -= (dx / d) * b * world.dt;
-  s.vy -= (dy / d) * b * world.dt;
+  // (dx, dy) points from the target to the ship: the target is drawn along it,
+  // and by Newton's third law the puller is tugged the other way.
+  kick(t, dx / d, dy / d, (ab.pullForce / t.mass) * world.dt);
+  kick(s, dx / d, dy / d, -(ab.pullForce / s.mass) * world.dt);
 }
 
 /**
@@ -374,8 +371,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
     const dx = world.arena.dx(s, e), dy = world.arena.dy(s, e);
     const d = Math.hypot(dx, dy);
     if (d === 0 || d > ab.radius + e.r) return false;
-    e.vx += (dx / d) * ab.push * k;
-    e.vy += (dy / d) * ab.push * k;
+    kick(e, dx / d, dy / d, ab.push * k);
     return true;
   };
   for (const t of world.ships) if (t !== s && t.alive && push(t) && t.player !== s.player) applyStatus(world, t, ab.status, ab.color);

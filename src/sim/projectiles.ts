@@ -2,7 +2,7 @@
 // they do when they burst, explode, stop or hit.
 
 import { angleOf, degrees, normAngle, radians, times, toRadians, turnIn } from '../angles.ts';
-import { courseOf, limitSpeed, setCourse, speedOf, turnToward } from '../motion.ts';
+import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { countActive } from './abilities.ts';
@@ -54,8 +54,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));
       const before = speedOf(p);
-      p.vx += (world.arena.dx(p, target) / d) * p.drift.acceleration * dt;
-      p.vy += (world.arena.dy(p, target) / d) * p.drift.acceleration * dt;
+      kick(p, world.arena.dx(p, target) / d, world.arena.dy(p, target) / d, p.drift.acceleration * dt);
       limitSpeed(p, Math.max(before, p.drift.maxSpeed));
     }
   }
@@ -169,7 +168,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   if (ab.recoil && ab.mass) {
     // Momentum goes both ways: the shot's push shoves the ship backwards.
     const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
-    s.vx -= kickX * k; s.vy -= kickY * k;
+    kick(s, kickX, kickY, -k);
   }
 }
 
@@ -228,7 +227,7 @@ export function detonate(world: World, p: Projectile): void {
       if (!ex.push) return;
       const dx = world.arena.dx(at, e), dy = world.arena.dy(at, e), d = Math.hypot(dx, dy) || 1;
       const f = ex.push * k * Math.max(0, 1 - d / (b.radius + e.r));
-      e.vx += (dx / d) * f; e.vy += (dy / d) * f;
+      kick(e, dx / d, dy / d, f);
     };
     for (const t of world.ships) {
       if (!t.alive || done.has(t.id) || !inBlast(t)) continue;
@@ -301,9 +300,8 @@ export function stopShot(world: World, p: Projectile): void {
 export function ricochet(world: World, p: Projectile, body: Body | Planet): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
   const d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
-  const rvx = p.vx - body.vx, rvy = p.vy - body.vy;
-  const vn = rvx * nx + rvy * ny;
-  if (vn < 0) { p.vx -= 2 * vn * nx; p.vy -= 2 * vn * ny; }
+  const away = speedAlong(p, body, nx, ny); // negative while it is still heading in
+  if (away < 0) kick(p, nx, ny, -2 * away);
   const out = body.r + p.r + 1 - d;
   if (out > 0) world.arena.shift(p, nx * out, ny * out);
   if (p.bounces > 0) p.bounces--;
@@ -314,6 +312,5 @@ export function ricochet(world: World, p: Projectile, body: Body | Planet): void
 export function push(world: World, target: Body, p: Projectile): void {
   if (!p.mass || !target.mass) return;
   const k = p.mass / target.mass;
-  target.vx += (p.vx - target.vx) * k;
-  target.vy += (p.vy - target.vy) * k;
+  kick(target, p.vx - target.vx, p.vy - target.vy, k);
 }

@@ -1,5 +1,6 @@
 // Bodies bumping into each other, and shots hitting things.
 
+import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { LATCHING } from './common.ts';
 import { attachTether } from './ships.ts';
 import { shootDown, detonate, openZone, openWell, afflict, stopShot, ricochet, push } from './projectiles.ts';
@@ -20,19 +21,17 @@ export function bounce(world: World, a: Body, b: Body | Planet, restitution: num
   const d = Math.hypot(dx, dy);
   if (d >= minD || d === 0) return 0;
   const nx = dx / d, ny = dy / d;
-  const ima = a.mass > 0 && Number.isFinite(a.mass) ? 1 / a.mass : 0;
-  const imb = b.mass > 0 && Number.isFinite(b.mass) && b.kind !== 'planet' ? 1 / b.mass : 0;
+  const ima = inverseMass(a), imb = b.kind === 'planet' ? 0 : inverseMass(b);
   const total = ima + imb;
   if (total === 0) return 0;
-  // Push apart so they no longer overlap.
-  const overlap = minD - d;
-  world.arena.shift(a, -nx * overlap * (ima / total), -ny * overlap * (ima / total));
-  world.arena.shift(b, nx * overlap * (imb / total), ny * overlap * (imb / total));
-  const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+  // Push apart so they no longer overlap, the lighter one further.
+  moveApart(world.arena, a, b, nx, ny, minD - d, ima / total, imb / total);
+  const closing = speedAlong(a, b, nx, ny);
   if (closing <= 0) return 0;
-  const j = ((1 + restitution) * closing) / total;
-  a.vx -= j * ima * nx; a.vy -= j * ima * ny;
-  b.vx += j * imb * nx; b.vy += j * imb * ny;
+  // Then each bounces back along the line between them, the lighter one faster.
+  const impulse = ((1 + restitution) * closing) / total;
+  kick(a, nx, ny, -impulse * ima);
+  kick(b, nx, ny, impulse * imb);
   return closing;
 }
 

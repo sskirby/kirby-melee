@@ -7,7 +7,7 @@
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { degrees, toRadians, type Radians } from './angles.ts';
-import { limitSpeed, pullPerDistance } from './motion.ts';
+import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { abilityOfType } from './abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
@@ -222,8 +222,7 @@ export class World {
       const k = pullPerDistance(w.GM, r2, w.softening);
       ax += wx * k; ay += wy * k;
     }
-    e.vx += ax * this.dt;
-    e.vy += ay * this.dt;
+    kick(e, ax, ay, this.dt);
   }
 
   integrate(e: Moving, gravity: boolean): void {
