@@ -64,6 +64,10 @@ interface Recipe extends Voice {
   minInterval?: number;
   positional?: boolean;
   loop?: boolean;
+  /** Loops played for a held trigger (an ability's sound): keep going this long after the last shot (default 0.3 s). */
+  holdFor?: number;
+  /** Loops: a one-shot sound to play when the loop starts (a whoosh before a roar). */
+  start?: string;
   /** How much goes to the space reverb, 0 to 1 (default master.reverb.send). */
   reverb?: number;
   /** Per-play randomness (default: the file's top-level `vary`); false for none. */
@@ -462,6 +466,8 @@ export class Sound {
   lastPlayed = new Map<string, number>();
   /** `${loopName}:${shipId}` -> running loop nodes. */
   loops = new Map<string, Loop>();
+  /** Looped ability sounds being held down: `${soundName}:${shipId}` -> until when (ctx time) it keeps going. */
+  held = new Map<string, { name: string; ship: number; until: number }>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** True while the demo plays behind the menu. */
   ambient = false;
@@ -533,6 +539,7 @@ export class Sound {
 
   /** Stop every running loop (new match, menu). */
   reset(): void {
+    this.held.clear();
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
   }
 
@@ -547,7 +554,14 @@ export class Sound {
         const ship = world.ships.find((s) => s.id === ev.id);
         const ab = ship?.cfg[ev.slot];
         if (!ab) return;
-        this.play(this.abilitySound(ab), ship!.x);
+        const name = this.abilitySound(ab);
+        const r = name ? this.cfg.sounds[name] : undefined;
+        if (r?.loop && this.ctx) {
+          // A looped sound for an ability (a flamethrower's roar) runs while the trigger keeps firing.
+          this.held.set(`${name}:${ship!.id}`, { name: name as string, ship: ship!.id, until: this.ctx.currentTime + (r.holdFor ?? 0.3) });
+          return;
+        }
+        this.play(name, ship!.x);
         return;
       }
       case 'explosion': {
@@ -615,6 +629,12 @@ export class Sound {
       if (s.thrusting && !hidden) want.add(this.loop('thrust', s));
       if (s.channel) want.add(this.loop(s.channel.trail ? 'lightWall' : s.channel.damagePerSecond > 0 ? 'channelBeam' : 'tractor', s));
     }
+    const now = this.ctx?.currentTime ?? 0;
+    for (const [key, h] of this.held) {
+      const ship = world.ships.find((s) => s.id === h.ship);
+      if (!ship?.alive || now > h.until) { this.held.delete(key); continue; }
+      want.add(this.loopSound(h.name, ship));
+    }
     for (const key of [...this.loops.keys()]) if (!want.has(key)) this.stopLoop(key);
   }
 
@@ -645,8 +665,12 @@ export class Sound {
 
   /** Start (or keep) a looped sound for a ship; returns its key. */
   loop(name: string, ship: Ship): string {
-    const key = `${name}:${ship.id}`;
-    const r = this.cfg.sounds[this.cfg.events[name] ?? ''];
+    return this.loopSound(this.cfg.events[name] ?? '', ship, `${name}:${ship.id}`);
+  }
+
+  /** Start (or keep) a looped recipe by its sound name for a ship; returns its key. */
+  loopSound(sound: string, ship: Ship, key = `${sound}:${ship.id}`): string {
+    const r = this.cfg.sounds[sound];
     const ctx = this.ctx;
     if (!r || !ctx || !this.synth) return key;
     let l = this.loops.get(key);
@@ -656,6 +680,7 @@ export class Sound {
       const { node, sources, pan } = this.synth.startLoop(r, now, pitch);
       l = { sources, gain: node, pan, r };
       this.loops.set(key, l);
+      if (r.start) this.play(r.start, ship.x);
     }
     // Loops are keyed per ship so both players' engines can be heard at once.
     l.gain.gain.setTargetAtTime(1, now, (r.fade ?? 0.08) / 3);

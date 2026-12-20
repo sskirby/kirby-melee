@@ -66,3 +66,22 @@ test('sweep, resonate, ring, crush, filter wobble and vary all render, and vary 
   expect(result.peak).toBeLessThan(1);
   expect(result.diff, 'two plays with vary sound the same').toBeGreaterThan(0.001);
 });
+
+test('a looped ability sound (the flamethrower) runs while the trigger keeps firing, then stops', async ({ page }) => {
+  await openGame(page);
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  const result = await page.evaluate(() => {
+    const s = window.kirbyMelee.sound;
+    if (s.muted) s.toggleMute();
+    const ship = { id: 1, alive: true, x: 0, cloak: 0, thrusting: false, channel: null, cfg: { radius: 30, primary: { type: 'projectile', look: 'flame' } } };
+    const world = { ships: [ship], W: 2000 } as unknown as Parameters<typeof s.update>[0];
+    s.onEvent({ type: 'ability', id: 1, slot: 'primary', ability: 'projectile', look: 'flame' }, world!);
+    s.update(world);
+    const running = [...s.loops.keys()];
+    for (const h of s.held.values()) h.until = 0; // the trigger was let go
+    s.update(world);
+    return { running, after: s.loops.size };
+  });
+  expect(result).toEqual({ running: ['flameRoar:1'], after: 0 });
+});

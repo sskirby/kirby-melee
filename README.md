@@ -263,6 +263,7 @@ sounds they would replace.
 | `vary` | `{ "pitch": 0.06, "filter": 0.1, "volume": 0.08 }`: each play picks a factor within ± these fractions, so rapid fire doesn't sound robotic. The top-level `vary` is the default for every one-shot; a recipe's own replaces it, and `false` turns it off (chimes, jingles) |
 | `minInterval` | Minimum seconds between plays of this sound |
 | `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out. Loops can have `layers` too |
+| `holdFor`, `start` | A loop can be an ability's sound (the Ravager's flamethrower, `flameRoar`): it then runs while the trigger keeps firing and stops `holdFor` seconds (default 0.3) after the last shot. `start` names a one-shot to play as any loop starts (`flameIgnite`) |
 | `sizePitch` | Loops: the pitch follows the ship's size, (30 / radius) ^ `sizePitch`, so small ships' engines whine and big ones rumble |
 | `positional` | `false` to keep it centred instead of panned toward its source |
 

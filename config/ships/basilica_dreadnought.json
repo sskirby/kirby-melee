@@ -46,6 +46,7 @@
   "secondary": {
     "name": "Ramming Prow",
     "type": "buff",
+    "sound": "afterburner",
     "energyCost": 10,
     "color": "#ffe0a0",
     "duration": 2.5,

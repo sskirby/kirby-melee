@@ -21,6 +21,9 @@ const TARGETS: Record<string, [string, number]> = {
   hitKinetic: ['hit', 0],
   hitBeam: ['hit', -5],
   impactKinetic: ['impact', 0],
+  flameRoar: ['projectorHum', 0],
+  flameIgnite: ['flame', 4],
+  afterburner: ['boost', 2],
 };
 const PASSES = 3;
 
