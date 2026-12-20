@@ -4,7 +4,7 @@ import { test, expect, openGame } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
-import type { NetMessage } from '../src/protocol.ts';
+import { PROTOCOL_VERSION, type NetMessage } from '../src/protocol.ts';
 import type { TweakFiles } from '../src/types.ts';
 
 /** The stand-in for a NetLink: messages go through the test (window.__relay) to the other page's deliver(). */
@@ -257,9 +257,22 @@ test('players on different game versions are turned away', async ({ browser }) =
   const host = await player(browser);
   const guest = await player(browser);
   await connect(host, guest);
+  // The host's build is older (protocol versions only go up): the guest can't fix that by reloading.
   await guest.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hello', v: 1, config: 'x' }));
-  await expect(guest.page.locator('#toast')).toHaveText(/different versions of the game/);
+  await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours. Ask them to reload/);
+  await expect(guest.page.locator('#btn-toast-action')).toHaveCount(0);
   expect(await guest.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
+
+  // The guest's build is older: it is offered a reload, which drops the old invite code.
+  await connect(host, guest);
+  await guest.page.evaluate(() => history.replaceState(null, '', '/?join=ABCDE&notelemetry'));
+  await guest.page.evaluate((v) => window.kirbyMelee.online!.receive({ type: 'hello', v, config: 'x' }), PROTOCOL_VERSION + 1);
+  await expect(guest.page.locator('#toast')).toHaveText(/Your copy of the game is older than your opponent's. Reload the page/);
+  const reloaded = guest.page.waitForEvent('load');
+  await guest.page.click('#btn-toast-action');
+  await reloaded;
+  const params = new URL(guest.page.url()).searchParams;
+  expect([params.has('join'), params.has('notelemetry')], 'the invite code goes, the rest stays').toEqual([false, true]);
   await host.context.close();
   await guest.context.close();
 });

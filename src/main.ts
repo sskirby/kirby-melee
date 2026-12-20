@@ -132,6 +132,8 @@ export class Game {
   betweenTimer = 0;
   live?: string;
   toastText: string | null = null;
+  /** A button on the toast, if it offers one. */
+  toastAction: { label: string; run: () => void } | null = null;
   toastTimer?: ReturnType<typeof setTimeout>;
   /** Playing by touch: show the on-screen flight pad and ability buttons (src/touch.ts). */
   touchUi = false;
@@ -693,7 +695,7 @@ export class Game {
   }
 
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. */
-  leaveOnline({ reason, quiet }: { reason?: string; quiet?: boolean } = {}): void {
+  leaveOnline({ reason, quiet, reload }: { reason?: string; quiet?: boolean; reload?: boolean } = {}): void {
     this.lobby.cancel();
     const o = this.online;
     this.online = null;
@@ -703,15 +705,25 @@ export class Game {
     if (quiet) { this.render(); return; }
     this.picks[1].human = false;
     this.showMenu();
-    if (reason) this.toast(reason);
+    // A reason that asks for a reload (two versions of the game) offers one, and stays up long enough to read and press.
+    if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: reloadLatest } : null);
   }
 
-  toast(text: string, ms = 6000): void {
+  toast(text: string, ms = 6000, action: Game['toastAction'] = null): void {
     this.toastText = text;
+    this.toastAction = action;
     this.render();
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => { this.toastText = null; this.render(); }, ms);
+    this.toastTimer = setTimeout(() => { this.toastText = null; this.toastAction = null; this.render(); }, ms);
   }
+}
+
+/** Load the page afresh, for the latest version of the game: without an invite code, whose room is gone by now. */
+function reloadLatest(): void {
+  const url = new URL(location.href);
+  url.searchParams.delete('join');
+  history.replaceState(history.state, '', url.href);
+  location.reload();
 }
 
 boot();
