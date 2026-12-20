@@ -531,8 +531,7 @@ test('the host changes its tweaks after the others joined: the guest and spectat
   await expect(h.locator('#net-info')).toContainText('2 watching');
   expect(reloaded).toBe(false);
 
-  for (const p of [host, guest, watcher, late]) {
-    expect(p.errors).toEqual([]);
-    await p.context.close();
-  }
+  // Check every page before closing any: once one is closed, messages still on their way to it fail on the others.
+  for (const p of [host, guest, watcher, late]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest, watcher, late]) await p.context.close();
 });
