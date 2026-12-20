@@ -3,6 +3,7 @@
 // hull (holograms, dissolves, glowing shells).
 
 import * as THREE from 'three';
+import { markShared } from '../dispose.ts';
 import type { Color } from '../types.ts';
 
 /** Value noise and fbm, shared by every effect shader. */
@@ -39,7 +40,7 @@ function uniforms(color: Color, extra: Record<string, THREE.IUniform> = {}): FxU
   return { uTime: { value: 0 }, uK: { value: 0 }, uAlpha: { value: 1 }, uColor: { value: hot(color, 1) }, ...extra };
 }
 
-const quad = new THREE.PlaneGeometry(2, 2);
+const quad = markShared(new THREE.PlaneGeometry(2, 2));
 
 /**
  * A flat quad whose fragment `body` sets `vec4 c` (rgb, a) from `p` (-1..1),

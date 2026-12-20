@@ -18,9 +18,9 @@ export interface EntityView<E> {
   update(e: E, world: World, frameDt: number): void;
   /**
    * Stop and free what would otherwise live on: effects the view runs and
-   * GPU buffers nothing else will release. The renderer has already taken
-   * `obj` out of the scene. Shared shapes and cached materials are not the
-   * view's to free.
+   * GPU buffers nothing else will release (`freeTree`). The renderer has
+   * already taken `obj` out of the scene. Shared shapes and cached materials
+   * are not the view's to free: they are marked with `markShared`.
    */
   dispose(): void;
 }

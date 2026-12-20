@@ -16,6 +16,7 @@
 import * as THREE from 'three';
 import { makeRng, type Rng } from '../util.ts';
 import { boltGeometry, boltMaterial } from './lightning.ts';
+import { freeTree } from '../dispose.ts';
 import type { PulseLook } from '../types.ts';
 import { FULL_TURN } from '../angles.ts';
 import { rampUp, rampDown, drain } from '../curves.ts';
@@ -52,14 +53,6 @@ export interface FieldView {
   /** time: seconds since the match began; life: 0 at creation, 1 at the end. */
   update: (time: number, life: number) => void;
   dispose: () => void;
-}
-
-function disposeAll(obj: THREE.Object3D): void {
-  obj.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    o.geometry.dispose();
-    (o.material as THREE.Material).dispose();
-  });
 }
 
 // ------------------------------------------------------------------ well
@@ -127,7 +120,7 @@ export function wellView(color: THREE.ColorRepresentation, radius: number): Fiel
       const s = Math.min(1, 0.35 + 0.65 * open) * (0.4 + 0.6 * close);
       g.scale.setScalar(extent * s);
     },
-    dispose: () => disposeAll(g),
+    dispose: () => freeTree(g),
   };
 }
 
@@ -208,7 +201,7 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
         if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); bolts.splice(i, 1); }
       }
     },
-    dispose: () => disposeAll(g),
+    dispose: () => freeTree(g),
   };
 }
 
@@ -311,7 +304,7 @@ export class Pulses {
         b.mesh.material.opacity = rampDown(b.t, b.life);
         if (b.t >= b.life) { p.obj.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); p.bolts.splice(j, 1); }
       }
-      if (k >= 1) { this.root.remove(p.obj); disposeAll(p.obj); this.list.splice(i, 1); }
+      if (k >= 1) { this.root.remove(p.obj); freeTree(p.obj); this.list.splice(i, 1); }
     }
   }
 
@@ -328,7 +321,7 @@ export class Pulses {
   }
 
   clear(): void {
-    for (const p of this.list) { this.root.remove(p.obj); disposeAll(p.obj); }
+    for (const p of this.list) { this.root.remove(p.obj); freeTree(p.obj); }
     this.list = [];
   }
 }

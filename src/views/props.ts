@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { buildShipModel, type ShipModel } from '../models.ts';
 import { buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from '../props.ts';
 import { wave } from '../curves.ts';
+import { freeTree } from '../dispose.ts';
 import type { Drone, Projectile, World } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
 
@@ -38,7 +39,7 @@ export class DecoyView implements EntityView<Drone> {
     this.obj.visible = wave(world.time, 31, e.id) > -0.85; // a faint flicker gives it away
   }
 
-  dispose(): void {}
+  dispose(): void { freeTree(this.obj); }
 }
 
 /** Any other drone, or a shot: it points the way it is heading, and its moving parts move. */
@@ -79,5 +80,6 @@ export class PropView implements EntityView<Drone | Projectile> {
     if (this.moving) animateParts(this.moving, world.time, frameDt, e.id);
   }
 
-  dispose(): void {}
+  /** Frees nothing as things stand: a model's parts are its cached original's, and a bolt's are the renderer's. */
+  dispose(): void { freeTree(this.obj); }
 }
