@@ -11,6 +11,7 @@ import { makeNoise, context2d } from './textures.ts';
 import { makeRng, type Rng } from './util.ts';
 import type { Color, GameConfig, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
+import { markShared } from './dispose.ts';
 import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
 
 /** render.explosion in config/game.json. */
@@ -57,6 +58,9 @@ export const EXPLOSION_DEFAULTS: ExplosionConfig = {
   sparks: 120,
   smoke: true,
 };
+
+/** The shape of every extra shard: each is scaled and turned its own way. */
+const SHARD = markShared(new THREE.TetrahedronGeometry(1, 0));
 
 const MAX_SPARKS = 1500;
 const MAX_SMOKE = 1200;
@@ -293,8 +297,7 @@ export class Explosions {
     if (hullMat) {
       box.setFromObject(body);
       for (let i = 0; i < c.extraShards; i++) {
-        const g = new THREE.TetrahedronGeometry(1, 0);
-        const piece = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(g, hullMat.clone());
+        const piece = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(SHARD, hullMat.clone());
         const k = size * (0.03 + rng() * 0.05);
         piece.scale.set(k * (0.6 + rng()), k * (0.4 + rng() * 0.5), k * (0.2 + rng() * 0.3));
         piece.position.set(lerp(box.min.x, box.max.x, rng()), lerp(box.min.y, box.max.y, rng()), 0);

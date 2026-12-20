@@ -15,27 +15,40 @@ const FIGHTS: [string, string][] = [
 test('geometries and textures stay level over many fights', async ({ page }) => {
   test.setTimeout(120_000);
   await openGame(page);
-  const counts = await page.evaluate((fights) => {
+  const rounds = await page.evaluate((fights) => {
     const k = window.kirbyMelee;
-    const out: { geometries: number; textures: number }[] = [];
+    const out: { geometries: number; textures: number; deaths: number; removed: number }[] = [];
     for (let round = 0; round < 3; round++) {
+      let deaths = 0, removed = 0;
       for (const ships of fights) {
         k.startMatch({ ships, humans: [false, false], seed: 5 });
-        k.setRendering(true);
-        // A long stretch of fighting, drawing every fourth step.
+        let seen = new Set<number>();
+        // A long stretch of fighting, drawing every fourth step. Halfway, one
+        // ship is left with a single crew, so it dies and breaks up.
         for (let i = 0; i < 240; i++) {
+          if (i === 120) k.world!.ships[1].crew = 1;
           k.setRendering(i % 4 === 0);
           k.tick(1 / 30);
+          const now = new Set([...k.world!.drones, ...k.world!.projectiles].map((e) => e.id));
+          for (const id of seen) if (!now.has(id)) removed++;
+          seen = now;
         }
-        // Everything removed during the fight is gone by now: count before the next.
-        k.setRendering(true);
-        k.tick(1 / 30);
+        deaths += k.world!.ships.filter((s) => !s.alive).length;
       }
+      // Count with only a fresh match on screen, so nothing from the fights is still meant to be there.
+      k.startMatch({ ships: fights[0], humans: [false, false], seed: 5 });
+      k.setRendering(true);
+      k.tick(1 / 30);
       const { geometries, textures } = k.renderer.gl.info.memory;
-      out.push({ geometries, textures });
+      out.push({ geometries, textures, deaths, removed });
     }
     return out;
   }, FIGHTS);
+  const counts = rounds.map(({ geometries, textures }) => ({ geometries, textures }));
+  for (const r of rounds) {
+    expect(r.deaths, 'ships died and broke up').toBeGreaterThan(0);
+    expect(r.removed, 'drones and shots came and went').toBeGreaterThan(10);
+  }
   // The first round builds what is kept for good (cached shots and drones,
   // the planet, shared shapes); the same fights again add nothing.
   expect(counts[2], JSON.stringify(counts)).toEqual(counts[1]);

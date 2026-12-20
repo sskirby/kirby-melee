@@ -737,6 +737,11 @@ export class Renderer {
     this.particles.geometry.attributes.color.needsUpdate = true;
   }
 
+  dropEffect(fx: Effect): void {
+    this.root.remove(fx.obj);
+    if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose();
+  }
+
   updateEffects(dt: number): void {
     this.explosions.update(dt);
     this.abilityFx.update(dt);
@@ -745,7 +750,7 @@ export class Renderer {
       fx.t += dt;
       const k = rampUp(fx.t, fx.duration);
       fx.update(k);
-      if (k >= 1) { this.root.remove(fx.obj); if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose(); return false; }
+      if (k >= 1) { this.dropEffect(fx); return false; }
       return true;
     });
   }
@@ -754,7 +759,7 @@ export class Renderer {
   reset(): void {
     for (const view of this.views.values()) this.dropView(view);
     this.views.clear();
-    for (const fx of this.effects) this.root.remove(fx.obj);
+    for (const fx of this.effects) this.dropEffect(fx);
     this.effects = [];
     this.explosions.clear();
     this.abilityFx.clear();
