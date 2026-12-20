@@ -342,10 +342,12 @@
     "endDelay": 2.5
   },
   "ai": {
+    "_doc": "The computer pilot. aimErrorDegrees: how far off its aim wanders, re-rolled every reactionTime seconds (which is also how often it re-plans). planetSafetyMargin: how much room beyond the planet's surface it wants. lookAheadTime: how many seconds ahead it looks for a crash. minimumAimDegrees: the least its aim may be off and still fire, per kind of weapon (shot: a plain shot; chargedShot: letting go of a held charge; beam; burn: a held close-range burn; dive: a damaging blink). A big or close target already allows more than this; raise a number and the pilot fires more loosely at small or distant targets, lower it and it holds fire until it is lined up.",
     "aimErrorDegrees": 6,
     "reactionTime": 0.12,
     "planetSafetyMargin": 90,
-    "lookAheadTime": 1.2
+    "lookAheadTime": 1.2,
+    "minimumAimDegrees": { "shot": 6, "chargedShot": 4, "beam": 5, "burn": 5, "dive": 5 }
   },
   "render": {
     "cameraFov": 32,

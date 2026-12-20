@@ -169,6 +169,12 @@ export interface GameConfig {
     lookAheadTime: number;
     /** How full the battery must be before a battery-draining beam fires (default 0.8). */
     superweaponCharge?: number;
+    /**
+     * The least the pilot's aim may be off and still fire, per kind of
+     * weapon. A big or close target allows more; this is the floor for a
+     * small or distant one. Defaults: shot 6, chargedShot 4, beam 5, burn 5, dive 5.
+     */
+    minimumAimDegrees?: { shot?: Degrees; chargedShot?: Degrees; beam?: Degrees; burn?: Degrees; dive?: Degrees };
   };
   render: {
     cameraFov: number;

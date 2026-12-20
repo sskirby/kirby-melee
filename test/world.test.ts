@@ -265,6 +265,25 @@ test('angular radius: how far off-centre you can aim and still be pointing at so
   assert.ok(!within(fromDegrees(20), fromDegrees(15)));
 });
 
+test('how far off the computer pilot may aim and still fire is a setting', () => {
+  /** Does Iron Swarm's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
+  const fires = (off: number, minimumAimDegrees?: { shot: number }) => {
+    const ai = { ...still.ai, aimErrorDegrees: 0, minimumAimDegrees };
+    const w = new World({ ...still, ai } as typeof still, [byId('iron_swarm'), byId('talon_interceptor')], { seed: 2 });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = fromDegrees(off);
+    t.x = 400; t.y = 400; t.vx = t.vy = 0;
+    return new AIPilot(w, s).update().primary;
+  };
+  // Without the setting the floor is the 6 degrees it always was.
+  assert.equal(fires(4), true);
+  assert.equal(fires(9), false);
+  assert.equal(fires(9, { shot: 12 }), true, 'a looser floor fires');
+  assert.equal(fires(4, { shot: 2 }), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
+  // The stock file spells out the defaults, so the editor shows them.
+  assert.deepEqual(config.ai.minimumAimDegrees, { shot: 6, chargedShot: 4, beam: 5, burn: 5, dive: 5 });
+});
+
 test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {
   const { w, s, t } = duel('formic_breaker', 'iron_swarm'); // Iron Swarm's gun fires one plain shot
   const pilot = new AIPilot(w, s);
