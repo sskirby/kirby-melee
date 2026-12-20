@@ -62,7 +62,8 @@
 
     const PICKS_KEY = 'kirby-melee.sound-picks';
     const META = ['minInterval', 'positional', 'loop', 'fade', 'sizePitch', 'step'];
-    const LETTERS = ['A', 'B', 'C', 'D'];
+    /** A sound's option letters (A-D, and E-H when a second round was asked for). */
+    const letters = (name) => Object.keys(opts.options[name] ?? {});
     const GROUPS = [
       ['Hits and impacts', ['hit', 'hitKinetic', 'hitBeam', 'deflect', 'impact', 'impactKinetic', 'fizzle', 'bump', 'klawHit', 'ram']],
       ['Weapons', ['blaster', 'railgun', 'missile', 'mine', 'shard', 'knife', 'laser', 'charge', 'spit', 'plasmaTorpedo', 'singularityLaunch', 'disc', 'flame', 'klaw', 'transporter']],
@@ -92,7 +93,7 @@
     const names = Object.keys(opts.options);
     for (const name of names) {
       if (base.sounds[name]) sounds[name] = base.sounds[name];
-      for (const l of LETTERS) sounds[`${name}~${l}`] = recipe(name, l);
+      for (const l of letters(name)) sounds[`${name}~${l}`] = recipe(name, l);
     }
     const sound = new Sound({ ...base, sounds, enabled: false });
 
@@ -165,7 +166,7 @@
           head.append(nm, us, all);
           const grid = document.createElement('div');
           grid.className = 'opts';
-          for (const which of ['current', ...LETTERS]) {
+          for (const which of ['current', ...letters(name)]) {
             const box = document.createElement('div');
             box.className = 'opt';
             box.dataset.which = which;

@@ -78,6 +78,26 @@
       "D": {"about": "Glassy shimmer: a strike ringing through high, glass-like resonances", "reverb": 0.4, "layers": [
         {"wave": "noise", "duration": 0.45, "volume": 0.0637, "resonate": {"freqs": [1500, 2380, 3100], "q": 80}},
         {"wave": "sine", "freq": [260, 180], "duration": 0.1, "volume": 0.102}
+      ]},
+      "E": {"about": "Soaked up: a soft thump and a hiss that the shield swallows as its filter closes", "reverb": 0.25, "layers": [
+        {"wave": "sine", "freq": [180, 70], "sweep": 0.08, "duration": 0.22, "volume": 0.0395},
+        {"wave": "pink", "duration": 0.25, "attack": 0.005, "volume": 0.0263, "filter": {"type": "lowpass", "freq": [5000, 150], "sweep": 0.18, "q": 3}},
+        {"wave": "sawtooth", "freq": [140, 90], "duration": 0.3, "attack": 0.02, "volume": 0.00989, "filter": {"type": "bandpass", "freq": [900, 200], "q": 4}, "tremolo": {"rate": 22, "depth": 0.6}}
+      ]},
+      "F": {"about": "Glancing ricochet: a tick and a whining \"pt-cheeew\" that slides off to one side", "reverb": 0.2, "layers": [
+        {"wave": "noise", "duration": 0.03, "volume": 0.0399, "resonate": {"freqs": [1250, 2870, 4310], "q": 30}},
+        {"wave": "triangle", "freq": [3200, 900], "sweep": 0.3, "delay": 0.01, "duration": 0.34, "attack": 0.005, "volume": 0.0399, "vibrato": {"rate": 30, "depth": 60}, "pan": 0.5},
+        {"wave": "sine", "freq": [2400, 700], "sweep": 0.25, "delay": 0.015, "duration": 0.28, "volume": 0.0166, "fm": {"ratio": 1.41, "depth": [400, 0]}, "pan": -0.3}
+      ]},
+      "G": {"about": "Energy drunk in: a buzz pulled down into a wobbling field and cut off with a soft \"fwump\"", "reverb": 0.3, "layers": [
+        {"wave": "sawtooth", "freq": [600, 120], "sweep": 0.16, "duration": 0.24, "attack": 0.003, "volume": 0.0157, "unison": 3, "spread": 25, "filter": {"type": "bandpass", "freq": [2500, 300], "sweep": 0.16, "q": 3, "lfo": {"rate": 18, "depth": 600}}},
+        {"wave": "sine", "freq": [90, 55], "duration": 0.3, "attack": 0.03, "volume": 0.0314, "ring": {"freq": 14, "mix": 0.6}},
+        {"wave": "noise", "duration": 0.12, "attack": 0.08, "volume": 0.0125, "filter": {"type": "highpass", "freq": [6000, 1500]}}
+      ]},
+      "H": {"about": "Deflector spark: a crackle of sparks where it struck and a bright zing bouncing away over a field hum", "reverb": 0.25, "layers": [
+        {"wave": "noise", "duration": 0.015, "volume": 0.0408, "filter": {"type": "highpass", "freq": 3000}, "repeat": {"count": 7, "every": 0.025, "jitter": 0.7, "decay": 0.75, "detune": 900}},
+        {"wave": "sine", "freq": [1900, 650], "sweep": 0.2, "duration": 0.25, "attack": 0.004, "volume": 0.0408, "ring": {"ratio": 1.5, "mix": 0.4}, "pan": 0.4},
+        {"wave": "sawtooth", "freq": 95, "duration": 0.3, "attack": 0.01, "volume": 0.0244, "filter": {"type": "lowpass", "freq": [1400, 250], "lfo": {"rate": 9, "depth": 500}}}
       ]}
     },
     "impact": {
@@ -238,6 +258,30 @@
         {"wave": "sine", "freq": [30, 160], "duration": 0.3, "attack": 0.02, "hold": 0.2, "volume": 0.0296},
         {"wave": "noise", "delay": 0.22, "duration": 0.04, "volume": 0.0474, "drive": 0.8, "filter": {"type": "bandpass", "freq": 1500, "q": 0.6}},
         {"wave": "sine", "freq": [70, 22], "delay": 0.22, "sweep": 0.1, "duration": 0.35, "volume": 0.0593}
+      ]},
+      "E": {"about": "Coil hum: a mains buzz that climbs as the slug speeds up, then a sharp crack and thump", "detune": 40, "reverb": 0.05, "layers": [
+        {"wave": "sawtooth", "freq": [55, 330], "sweep": 0.17, "duration": 0.2, "attack": 0.02, "hold": 0.15, "volume": 0.0331, "unison": 3, "spread": 12, "drive": 0.5, "filter": {"type": "lowpass", "freq": [300, 3000], "sweep": 0.17, "q": 5}, "ring": {"freq": 60, "mix": 0.4}},
+        {"wave": "square", "freq": [110, 660], "sweep": 0.17, "duration": 0.2, "attack": 0.02, "hold": 0.15, "volume": 0.0114, "filter": {"type": "bandpass", "freq": [800, 3500], "q": 3}},
+        {"wave": "noise", "delay": 0.17, "duration": 0.06, "volume": 0.0662, "filter": {"type": "highpass", "freq": [5000, 1500]}},
+        {"wave": "sine", "freq": [140, 35], "delay": 0.17, "duration": 0.2, "volume": 0.114}
+      ]},
+      "F": {"about": "Stepped coils: buzzing pulses that speed up as the slug passes each coil, then a whip-crack", "detune": 40, "reverb": 0.06, "layers": [
+        {"wave": "sawtooth", "freq": [80, 480], "sweep": 0.18, "duration": 0.2, "attack": 0.01, "hold": 0.16, "volume": 0.215, "drive": 0.6, "filter": {"type": "bandpass", "freq": [500, 3000], "sweep": 0.18, "q": 2}, "tremolo": {"rate": 45, "depth": 0.9}},
+        {"wave": "sine", "freq": [300, 2400], "sweep": 0.18, "duration": 0.19, "attack": 0.05, "hold": 0.12, "volume": 0.0805},
+        {"wave": "noise", "delay": 0.18, "duration": 0.05, "volume": 0.43, "filter": {"type": "bandpass", "freq": [7000, 2000], "q": 1.5}},
+        {"wave": "brown", "delay": 0.18, "duration": 0.2, "volume": 0.268, "filter": {"type": "lowpass", "freq": [1200, 200]}}
+      ]},
+      "G": {"about": "Magnetic whine: a humming buzz under a whine that shoots up in pitch, then a heavy thunk", "detune": 40, "reverb": 0.05, "layers": [
+        {"wave": "square", "freq": [50, 100], "duration": 0.2, "attack": 0.02, "hold": 0.15, "volume": 0.021, "drive": 0.4, "filter": {"type": "lowpass", "freq": 900, "q": 2}},
+        {"wave": "sine", "freq": [250, 4000], "sweep": 0.17, "duration": 0.19, "attack": 0.04, "hold": 0.13, "volume": 0.0314, "vibrato": {"rate": 25, "depth": 30}},
+        {"wave": "sine", "freq": [100, 30], "delay": 0.17, "duration": 0.25, "volume": 0.147},
+        {"wave": "pink", "delay": 0.17, "duration": 0.15, "volume": 0.0525, "filter": {"type": "lowpass", "freq": [4000, 400]}}
+      ]},
+      "H": {"about": "Arcing rail: a thick electric drone with crackling arcs, rising into a cracking discharge", "detune": 40, "reverb": 0.08, "layers": [
+        {"wave": "sawtooth", "freq": [45, 360], "sweep": 0.18, "duration": 0.2, "attack": 0.01, "hold": 0.16, "volume": 0.0267, "unison": 4, "spread": 30, "drive": 0.7, "filter": {"type": "lowpass", "freq": [200, 2500], "sweep": 0.18, "q": 6, "lfo": {"rate": 30, "depth": 700}}},
+        {"wave": "noise", "duration": 0.01, "volume": 0.0357, "filter": {"type": "highpass", "freq": 4000}, "repeat": {"count": 8, "every": 0.022, "jitter": 0.8, "decay": 1, "detune": 500}},
+        {"wave": "noise", "delay": 0.18, "duration": 0.08, "volume": 0.0624, "crush": 5, "filter": {"type": "highpass", "freq": [3000, 800]}},
+        {"wave": "sine", "freq": [120, 30], "delay": 0.18, "duration": 0.22, "volume": 0.106}
       ]}
     },
     "missile": {
