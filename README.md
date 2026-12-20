@@ -203,7 +203,13 @@ plays at `menuVolume` times the `masterVolume`.
     this with `"sound": "<name>"`, or `"sound": false` for silence. Abilities whose noise
     comes later than the button press (beams that charge up, jump drives that spool)
     are covered by the world events below instead.
-  - World events: `hit`, `deflect`, `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
+  - Being struck: `hit` (crew lost), `deflect` (a shield or invulnerability took it) and
+    `impact` (a shot hitting a rock, a drone or another shot) can each be split by weapon.
+    The most specific one listed plays: `hit.<look>` for a kind of shot (`hit.claw`),
+    `hit.beam` or `hit.blast` (explosions), then `hit.kinetic` for shots with mass or
+    `hit.energy` for massless ones, then plain `hit`. A shot's hit is louder the more damage
+    it does: full volume at `hitMaxVolumeDamage`, `hitMinVolume` for a scratch.
+  - Other world events: `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
     `phase` (a shot passing through a holo-field), `drain`, `tether` / `snap` (grapple
     hooks and lets go), `ram`, `well` / `collapse` (gravity well opens and closes),
     `explosion` (or by what blew up: `explosion.ship`, `explosion.drone`,
@@ -230,13 +236,17 @@ each sound, draws its waveform and can play the same sound from `main` to compar
 | Field | Meaning |
 |---|---|
 | `wave` | `sine`, `square`, `sawtooth`, `triangle`, or noise: `noise` (white, hissy), `pink` (fuller) or `brown` (deep rumble) |
-| `freq` | Pitch in Hz, or `[start, end]` for a sweep |
+| `freq` | Pitch in Hz, or `[start, end]` for a sweep (exponential, like the filter's) |
+| `sweep` | Seconds the `freq` sweep takes, then it holds (default: the whole layer). A fast drop (0.03 to 0.08) makes a "pew" |
 | `duration` | Seconds, or `"time"` to last as long as a charge-up or jump spool |
 | `attack`, `hold`, `volume` | Fade-in seconds, seconds held at full volume before the fade-out, and peak volume (0 to 1) |
 | `delay` | Seconds after the sound starts before this layer starts |
 | `unison`, `spread`, `width` | Play `unison` copies detuned across `spread` cents (default 15) and spread across the stereo field by `width` (0 to 1, default 0.5): thick, chorused tones |
 | `fm` | `{ "ratio": 2, "depth": Hz or [start, end] }`: a second oscillator at `ratio` x the pitch (or at `"freq"`) bends the pitch by up to `depth` Hz. Whole ratios sound bright, odd ones (1.41, 2.76) metallic; sweep `depth` to 0 for a bell or clang |
-| `filter` | `{ "type": "lowpass"/"highpass"/"bandpass", "freq": Hz or [start, end], "q": 1 }` |
+| `filter` | `{ "type": "lowpass"/"highpass"/"bandpass", "freq": Hz or [start, end], "q": 1 }`, plus `sweep` (seconds the cutoff sweep takes) and `lfo: { "rate": Hz, "depth": cents }` to wobble the cutoff (wah, pulsing force fields) |
+| `resonate` | `{ "freqs": [Hz, ...], "q": 40 }`: narrow filters that ring at those frequencies. Run a short noise layer through odd-spaced ones (420, 1130, 1870) for struck metal, glass or stone |
+| `ring` | `{ "freq": Hz or [start, end], "ratio": 1.5, "mix": 1 }`: ring modulation, multiplying the layer by an oscillator at `freq` (or `ratio` x the pitch). Metallic, robotic, bell-like; a few Hz gives a throb |
+| `crush` | Bitcrush: round the wave to this many bits (2 harsh, 4 retro, 6 light grit) |
 | `drive` | Saturation: 0 is clean, around 0.5 gritty, more is fuzz |
 | `vibrato` | `{ "rate": Hz, "depth": Hz }` pitch wobble |
 | `tremolo` | `{ "rate": Hz, "depth": 0 to 1 }` volume wobble |
@@ -246,8 +256,10 @@ each sound, draws its waveform and can play the same sound from `main` to compar
 | `layers` | List of recipes played together (e.g. a boom plus a crackle) |
 | `sequence`, `step` | List of recipes played one after another, `step` seconds apart |
 | `detune` | Random pitch variation in cents, so repeats don't sound identical |
+| `vary` | `{ "pitch": 0.06, "filter": 0.1, "volume": 0.08 }`: each play picks a factor within ± these fractions, so rapid fire doesn't sound robotic. The top-level `vary` is the default for every one-shot; a recipe's own replaces it, and `false` turns it off (chimes, jingles) |
 | `minInterval` | Minimum seconds between plays of this sound |
 | `loop`, `fade` | Marks a recipe for a held state; `fade` is the seconds it takes to fade in and out. Loops can have `layers` too |
+| `holdFor`, `start` | A loop can be an ability's sound (the Ravager's flamethrower, `flameRoar`): it then runs while the trigger keeps firing and stops `holdFor` seconds (default 0.3) after the last shot. `start` names a one-shot to play as any loop starts (`flameIgnite`) |
 | `sizePitch` | Loops: the pitch follows the ship's size, (30 / radius) ^ `sizePitch`, so small ships' engines whine and big ones rumble |
 | `positional` | `false` to keep it centred instead of panned toward its source |
 

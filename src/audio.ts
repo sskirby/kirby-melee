@@ -5,6 +5,7 @@
 // add sounds by editing JSON.
 
 import type { World, Ship, SimEvent } from './sim.ts';
+import type { HitBy } from './entities.ts';
 import type { Ability, SoundConfig } from './types.ts';
 import type { Arena } from './arena.ts';
 
@@ -36,7 +37,16 @@ interface Voice {
   tremolo?: { rate?: number; depth?: number };
   /** Saturation: 0 is clean, 1 is gritty, more is fuzz. */
   drive?: number;
-  filter?: { type?: BiquadFilterType; freq?: Freq; q?: number };
+  /** Seconds the `freq` sweep takes (default: the whole layer), then it holds: a fast "pew" drop. */
+  sweep?: number;
+  /** `sweep`: seconds the cutoff sweep takes; `lfo`: cutoff wobble, `depth` in cents (1200 = an octave each way). */
+  filter?: { type?: BiquadFilterType; freq?: Freq; q?: number; sweep?: number; lfo?: { rate?: number; depth?: number } };
+  /** Ring modulation: multiply by an oscillator at `freq` (or `ratio` x the pitch); `mix` 0 to 1. Metallic, robotic, bell-like. */
+  ring?: { freq?: Freq; ratio?: number; mix?: number; wave?: OscillatorType };
+  /** Bitcrush: round the wave to this many bits (2 is harsh, 6 is a light grit). */
+  crush?: number;
+  /** Struck-metal body: narrow band-pass filters ringing at these frequencies (Hz), `q` how narrow (default 40). */
+  resonate?: { freqs: number[]; q?: number };
   /** Stereo offset of this layer, -1 (left) to 1 (right). */
   pan?: number;
   /** Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off. */
@@ -54,11 +64,20 @@ interface Recipe extends Voice {
   minInterval?: number;
   positional?: boolean;
   loop?: boolean;
+  /** Loops played for a held trigger (an ability's sound): keep going this long after the last shot (default 0.3 s). */
+  holdFor?: number;
+  /** Loops: a one-shot sound to play when the loop starts (a whoosh before a roar). */
+  start?: string;
   /** How much goes to the space reverb, 0 to 1 (default master.reverb.send). */
   reverb?: number;
+  /** Per-play randomness (default: the file's top-level `vary`); false for none. */
+  vary?: Vary | false;
   /** Loops: pitch follows ship size, (30 / radius) ^ sizePitch, so small ships whine and big ones rumble. */
   sizePitch?: number;
 }
+
+/** Each play picks a factor within ± these fractions: 0.08 = ±8%. */
+interface Vary { pitch?: number; filter?: number; volume?: number }
 
 /** config/sound.json with defaults filled in. */
 interface SoundSettings {
@@ -70,13 +89,18 @@ interface SoundSettings {
   events: Record<string, string | null | undefined>;
   sounds: Record<string, Recipe>;
   bumpMaxVolumeSpeed: number;
+  /** Per-play randomness for every one-shot that doesn't set its own. */
+  vary: Vary;
+  /** A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume. */
+  hitMaxVolumeDamage: number;
+  hitMinVolume: number;
   master: MasterSettings;
 }
 interface ReverbSettings { seconds?: number; damping?: number; send?: number; volume?: number }
 interface MasterSettings { lowpass?: number; bassBoost?: number; compressor?: boolean; reverb?: ReverbSettings | false }
 
 /** Event fields a recipe can use: `time` for charge-ups, `intensity` scales the volume. */
-type SoundContext = { time?: number; intensity?: number };
+type SoundContext = { time?: number; intensity?: number; /** Per-play filter factor (vary). */ filterK?: number };
 
 /** A source to start and stop, with where to start reading a noise buffer. */
 type Started = { node: AudioScheduledSourceNode; offset?: number };
@@ -85,7 +109,7 @@ interface Loop { sources: AudioScheduledSourceNode[]; gain: GainNode; pan: Stere
 
 const DEFAULTS: SoundSettings = {
   enabled: true, masterVolume: 0.5, menuVolume: 0.25, stereoWidth: 0.8,
-  events: {}, sounds: {}, bumpMaxVolumeSpeed: 300,
+  events: {}, sounds: {}, bumpMaxVolumeSpeed: 300, vary: {}, hitMaxVolumeDamage: 4, hitMinVolume: 0.6,
   master: { lowpass: 7000, bassBoost: 4, compressor: true },
 };
 
@@ -142,9 +166,12 @@ export class Synth {
   }
 
   /** Play a one-shot recipe at t0. Returns the output node and when it ends. */
-  oneShot(r: Recipe, t0: number, panValue: number, ev: SoundContext): { out: StereoPannerNode; end: number } {
+  oneShot(r: Recipe, t0: number, panValue: number, ev: SoundContext, vary: Vary = {}): { out: StereoPannerNode; end: number } {
     const out = this.output(r, panValue);
-    const detune = r.detune ? (Math.random() * 2 - 1) * r.detune : 0;
+    const v = r.vary === false ? {} : r.vary ?? vary;
+    const rnd = (x = 0) => 1 + (Math.random() * 2 - 1) * x;
+    const detune = (r.detune ? (Math.random() * 2 - 1) * r.detune : 0) + 1200 * Math.log2(rnd(v.pitch));
+    ev = { ...ev, intensity: (ev.intensity ?? 1) * rnd(v.volume), filterK: rnd(v.filter) };
     let end = t0;
     if (r.sequence) {
       r.sequence.forEach((part, i) => { end = Math.max(end, this.voice(part, out, t0 + i * (r.step ?? 0.15), detune, ev)); });
@@ -167,18 +194,18 @@ export class Synth {
       if (i > 0) start += (rep!.every ?? 0.05) * (1 + (rep!.jitter ?? 0) * (Math.random() * 2 - 1));
       const k = i === 0 ? 1 : (rep!.decay ?? 1) ** i;
       const cents = i === 0 ? 0 : (rep!.detune ?? 0) * (Math.random() * 2 - 1);
-      end = Math.max(end, this.note(v, out, start, dur, vol * k, detune + cents));
+      end = Math.max(end, this.note(v, out, start, dur, vol * k, detune + cents, ev.filterK ?? 1));
     }
     return end;
   }
 
   /** One note of a layer with its volume envelope. Returns its end time. */
-  note(v: Voice, out: AudioNode, t0: number, dur: number, vol: number, detune: number): number {
+  note(v: Voice, out: AudioNode, t0: number, dur: number, vol: number, detune: number, fk = 1): number {
     const ctx = this.ctx;
     const attack = Math.min(v.attack ?? 0.005, dur / 2);
     const hold = Math.min(Math.max(0, v.hold ?? 0), dur - attack - 0.01);
     const t1 = t0 + dur;
-    const { node, sources } = this.build(v, t0, t1, detune, 1);
+    const { node, sources } = this.build(v, t0, t1, detune, 1, fk);
     const g = ctx.createGain();
     const peak = Math.max(0.0002, vol);
     g.gain.setValueAtTime(0.0001, t0);
@@ -202,9 +229,9 @@ export class Synth {
   /**
    * The sources of a layer and what shapes them: unison copies, drive,
    * filter and tremolo. `t1` undefined means it runs until stopped (loops);
-   * `pitch` scales every frequency.
+   * `pitch` scales every frequency, `fk` the filter cutoffs (vary).
    */
-  build(v: Voice, t0: number, t1: number | undefined, detune: number, pitch: number): { node: AudioNode; sources: Started[] } {
+  build(v: Voice, t0: number, t1: number | undefined, detune: number, pitch: number, fk = 1): { node: AudioNode; sources: Started[] } {
     const ctx = this.ctx;
     const sources: Started[] = [];
     const n = Math.max(1, Math.min(MAX_UNISON, Math.round(v.unison ?? 1)));
@@ -230,7 +257,28 @@ export class Synth {
       ws.oversample = '2x';
       node = node.connect(ws);
     }
-    if (v.filter) node = this.filter(v.filter, node, t0, t1, pitch);
+    if (v.crush) {
+      const ws = ctx.createWaveShaper();
+      ws.curve = this.crusher(v.crush);
+      node = node.connect(ws);
+    }
+    if (v.ring) node = this.ring(v, node, t0, t1, detune, pitch, sources);
+    if (v.resonate?.freqs?.length) {
+      const q = v.resonate.q ?? 40;
+      const sum = ctx.createGain();
+      // A narrow band passes little energy: make up for it so `volume` stays meaningful.
+      sum.gain.value = Math.sqrt(q / v.resonate.freqs.length);
+      const k = pitch * 2 ** (detune / 1200);
+      for (const f of v.resonate.freqs) {
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = f * k;
+        bp.Q.value = q;
+        node.connect(bp).connect(sum);
+      }
+      node = sum;
+    }
+    if (v.filter) node = this.filter(v.filter, node, t0, t1, pitch * fk, sources);
     if (v.tremolo) {
       const depth = Math.max(0, Math.min(1, v.tremolo.depth ?? 0.5));
       const g = ctx.createGain();
@@ -263,7 +311,8 @@ export class Synth {
     const osc = ctx.createOscillator();
     osc.type = v.wave ?? 'sine';
     const [f0, f1] = pair(v.freq ?? 440);
-    ramp(osc.frequency, f0 * pitch, f1 * pitch, t0, t1);
+    const te = sweepEnd(t0, t1, v.sweep);
+    ramp(osc.frequency, f0 * pitch, f1 * pitch, t0, te);
     osc.detune.value = detune;
     sources.push({ node: osc });
     const vib = v.vibrato;
@@ -281,7 +330,7 @@ export class Synth {
       mod.type = fm.wave ?? 'sine';
       const ratio = fm.ratio ?? 1;
       const [m0, m1] = fm.freq !== undefined ? pair(fm.freq) : [f0 * ratio, f1 * ratio];
-      ramp(mod.frequency, m0 * pitch, m1 * pitch, t0, t1);
+      ramp(mod.frequency, m0 * pitch, m1 * pitch, t0, te);
       mod.detune.value = detune;
       const [d0, d1] = pair(fm.depth ?? f0);
       const depth = ctx.createGain();
@@ -293,14 +342,56 @@ export class Synth {
     return osc;
   }
 
-  filter(f: NonNullable<Voice['filter']>, input: AudioNode, t0: number, t1: number | undefined, pitch: number): BiquadFilterNode {
+  filter(f: NonNullable<Voice['filter']>, input: AudioNode, t0: number, t1: number | undefined, pitch: number, sources: Started[]): BiquadFilterNode {
     const biquad = this.ctx.createBiquadFilter();
     biquad.type = f.type ?? 'lowpass';
     biquad.Q.value = f.q ?? 1;
     const [f0, f1] = pair(f.freq ?? 1000);
-    ramp(biquad.frequency, f0 * pitch, f1 * pitch, t0, t1);
+    ramp(biquad.frequency, Math.min(20000, f0 * pitch), Math.min(20000, f1 * pitch), t0, sweepEnd(t0, t1, f.sweep));
+    if (f.lfo) {
+      const lfo = this.ctx.createOscillator();
+      lfo.frequency.value = f.lfo.rate ?? 4;
+      const depth = this.ctx.createGain();
+      depth.gain.value = f.lfo.depth ?? 600;
+      lfo.connect(depth).connect(biquad.detune);
+      sources.push({ node: lfo });
+    }
     input.connect(biquad);
     return biquad;
+  }
+
+  /** Ring modulation: the layer times an oscillator, blended with the dry layer by `mix`. */
+  ring(v: Voice, input: AudioNode, t0: number, t1: number | undefined, detune: number, pitch: number, sources: Started[]): AudioNode {
+    const ctx = this.ctx;
+    const r = v.ring!;
+    const mix = Math.max(0, Math.min(1, r.mix ?? 1));
+    const g = ctx.createGain();
+    g.gain.value = 1 - mix;
+    const mod = ctx.createOscillator();
+    mod.type = r.wave ?? 'sine';
+    const [b0, b1] = pair(v.freq ?? 440);
+    const [m0, m1] = r.freq !== undefined ? pair(r.freq) : [b0 * (r.ratio ?? 1.5), b1 * (r.ratio ?? 1.5)];
+    ramp(mod.frequency, m0 * pitch, m1 * pitch, t0, sweepEnd(t0, t1, v.sweep));
+    mod.detune.value = detune;
+    const depth = ctx.createGain();
+    depth.gain.value = mix;
+    mod.connect(depth).connect(g.gain);
+    sources.push({ node: mod });
+    return input.connect(g);
+  }
+
+  /** A staircase curve: the wave rounded to `bits` bits. */
+  crusher(bits: number): Float32Array<ArrayBuffer> {
+    const b = Math.max(1, Math.min(12, Math.round(bits)));
+    const key = -b; // shares the shaper cache with drive curves (keys >= 0)
+    let curve = this.shapers.get(key);
+    if (!curve) {
+      const n = 4096, steps = 2 ** (b - 1);
+      curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) curve[i] = Math.round(((i / (n - 1)) * 2 - 1) * steps) / steps;
+      this.shapers.set(key, curve);
+    }
+    return curve;
   }
 
   /** A soft-clipping curve; stronger `drive` pushes harder into it. */
@@ -375,6 +466,8 @@ export class Sound {
   lastPlayed = new Map<string, number>();
   /** `${loopName}:${shipId}` -> running loop nodes. */
   loops = new Map<string, Loop>();
+  /** Looped ability sounds being held down: `${soundName}:${shipId}` -> until when (ctx time) it keeps going. */
+  held = new Map<string, { name: string; ship: number; until: number }>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** True while the demo plays behind the menu. */
   ambient = false;
@@ -446,6 +539,7 @@ export class Sound {
 
   /** Stop every running loop (new match, menu). */
   reset(): void {
+    this.held.clear();
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
   }
 
@@ -460,7 +554,14 @@ export class Sound {
         const ship = world.ships.find((s) => s.id === ev.id);
         const ab = ship?.cfg[ev.slot];
         if (!ab) return;
-        this.play(this.abilitySound(ab), ship!.x);
+        const name = this.abilitySound(ab);
+        const r = name ? this.cfg.sounds[name] : undefined;
+        if (r?.loop && this.ctx) {
+          // A looped sound for an ability (a flamethrower's roar) runs while the trigger keeps firing.
+          this.held.set(`${name}:${ship!.id}`, { name: name as string, ship: ship!.id, until: this.ctx.currentTime + (r.holdFor ?? 0.3) });
+          return;
+        }
+        this.play(name, ship!.x);
         return;
       }
       case 'explosion': {
@@ -483,6 +584,15 @@ export class Sound {
         this.play(ev2sound.beam, ev.x);
         return;
       }
+      case 'hit': case 'impact': case 'deflect': {
+        // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".
+        let x: number | undefined = ev.x;
+        if (x === undefined && ev.type !== 'impact') x = world.ships.find((s) => s.id === ev.id)?.x;
+        const shot = ev.type === 'hit' && ev.by && ev.by.look !== 'beam';
+        const k = shot ? Math.min(1, this.cfg.hitMinVolume + (1 - this.cfg.hitMinVolume) * ev.amount / this.cfg.hitMaxVolumeDamage) : 1;
+        this.play(this.weaponSound(ev.type, ev.by), x, { intensity: k });
+        return;
+      }
       default: {
         const e = ev as Partial<{ x: number; id: number; time: number }>;
         let x = e.x;
@@ -490,6 +600,13 @@ export class Sound {
         this.play(ev2sound[ev.type], x, e);
       }
     }
+  }
+
+  /** The sound for being struck by a weapon: the most specific of "<type>.<look>", "<type>.kinetic|energy", "<type>" in events. */
+  weaponSound(type: string, by?: HitBy): string | false | null | undefined {
+    const map = this.cfg.events;
+    if (by) for (const key of [`${type}.${by.look}`, `${type}.${by.kinetic ? 'kinetic' : 'energy'}`]) if (key in map) return map[key];
+    return map[type];
   }
 
   /** Sound for using an ability: its own "sound" field, else events "ability.<type>.<look>" or "ability.<type>". */
@@ -511,6 +628,12 @@ export class Sound {
       const hidden = s.cloak > 0; // cloaked ships run silent
       if (s.thrusting && !hidden) want.add(this.loop('thrust', s));
       if (s.channel) want.add(this.loop(s.channel.trail ? 'lightWall' : s.channel.damagePerSecond > 0 ? 'channelBeam' : 'tractor', s));
+    }
+    const now = this.ctx?.currentTime ?? 0;
+    for (const [key, h] of this.held) {
+      const ship = world.ships.find((s) => s.id === h.ship);
+      if (!ship?.alive || now > h.until) { this.held.delete(key); continue; }
+      want.add(this.loopSound(h.name, ship));
     }
     for (const key of [...this.loops.keys()]) if (!want.has(key)) this.stopLoop(key);
   }
@@ -536,14 +659,18 @@ export class Sound {
     const now = this.ctx.currentTime;
     if (recipe.minInterval && now - (this.lastPlayed.get(name) ?? -1) < recipe.minInterval) return;
     this.lastPlayed.set(name, now);
-    const { out, end } = this.synth.oneShot(recipe, now, recipe.positional === false ? 0 : this.pan(x), ev);
+    const { out, end } = this.synth.oneShot(recipe, now, recipe.positional === false ? 0 : this.pan(x), ev, this.cfg.vary);
     setTimeout(() => out.disconnect(), (end - now + 0.2) * 1000);
   }
 
   /** Start (or keep) a looped sound for a ship; returns its key. */
   loop(name: string, ship: Ship): string {
-    const key = `${name}:${ship.id}`;
-    const r = this.cfg.sounds[this.cfg.events[name] ?? ''];
+    return this.loopSound(this.cfg.events[name] ?? '', ship, `${name}:${ship.id}`);
+  }
+
+  /** Start (or keep) a looped recipe by its sound name for a ship; returns its key. */
+  loopSound(sound: string, ship: Ship, key = `${sound}:${ship.id}`): string {
+    const r = this.cfg.sounds[sound];
     const ctx = this.ctx;
     if (!r || !ctx || !this.synth) return key;
     let l = this.loops.get(key);
@@ -553,6 +680,7 @@ export class Sound {
       const { node, sources, pan } = this.synth.startLoop(r, now, pitch);
       l = { sources, gain: node, pan, r };
       this.loops.set(key, l);
+      if (r.start) this.play(r.start, ship.x);
     }
     // Loops are keyed per ship so both players' engines can be heard at once.
     l.gain.gain.setTargetAtTime(1, now, (r.fade ?? 0.08) / 3);
@@ -591,7 +719,7 @@ export class Sound {
       node.gain.setTargetAtTime(0, len - fade, fade / 3);
       for (const s of sources) s.stop(len);
     } else {
-      synth.oneShot(r, 0, 0, { time, intensity });
+      synth.oneShot(r, 0, 0, { time, intensity }, this.cfg.vary);
     }
     return ctx.startRendering();
   }
@@ -615,6 +743,11 @@ function begin(s: Started, t0: number): void {
 }
 
 function pair(v: Freq): [number, number] { return Array.isArray(v) ? [v[0], v[1] ?? v[0]] : [v, v]; }
+
+/** When a sweep of `sweep` seconds starting at t0 ends: never after the layer does. */
+function sweepEnd(t0: number, t1: number | undefined, sweep: number | undefined): number | undefined {
+  return sweep && t1 !== undefined ? Math.min(t1, t0 + Math.max(0.005, sweep)) : t1;
+}
 
 /** Set a value at t0 and, if it changes and has an end, sweep it exponentially to t1. */
 function ramp(p: AudioParam, a: number, b: number, t0: number, t1: number | undefined): void {

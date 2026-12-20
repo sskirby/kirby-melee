@@ -40,6 +40,7 @@
   "secondary": {
     "name": "Afterburner",
     "type": "buff",
+    "sound": "afterburner",
     "energyCost": 5,
     "color": "#ffcf3a",
     "duration": 1.5,

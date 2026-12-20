@@ -4,7 +4,7 @@ import { isCloaked, type BeamSpec, type BeamTarget } from './common.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
-import { evades, damage, damageAsteroid } from './damage.ts';
+import { evades, damage, damageAsteroid, BEAM } from './damage.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility } from '../types.ts';
@@ -57,7 +57,7 @@ export function fireBeam(
     else if (h.t.kind === 'asteroid') { damageAsteroid(world, h.t, dmg); first ??= h.t; }
     else {
       first ??= h.t;
-      damage(world, h.t, dmg, hx, hy, s);
+      damage(world, h.t, dmg, hx, hy, s, BEAM);
       applyStatus(world, h.t, ab.status, ab.color);
       if (h.t.kind === 'ship') {
         if (ab.crewStolen && s.crew < s.crewMax) {
@@ -100,7 +100,7 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     if (next.kind === 'projectile') shootDown(world, next, next.x, next.y);
     else if (next.kind === 'asteroid') damageAsteroid(world, next, dmg);
-    else { damage(world, next, dmg, next.x, next.y, s); applyStatus(world, next, ab.status, ab.color); }
+    else { damage(world, next, dmg, next.x, next.y, s, BEAM); applyStatus(world, next, ab.status, ab.color); }
     last = next;
   }
 }

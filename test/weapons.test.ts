@@ -245,3 +245,15 @@ test('a mine that has crept up to the enemy goes off', () => {
   assert.equal(mine.alive, false);
   assert.equal(t.crew, crew - ab.damage);
 });
+
+test('a hit says what struck the ship, so it can sound like it', () => {
+  const struck = (shooter: string) => {
+    const { w } = duel(shooter, 'iron_swarm');
+    const hits: SimEvent[] = [];
+    w.onEvent = (e: SimEvent) => { if (e.type === 'hit' || e.type === 'deflect') hits.push(e); };
+    run(w, 1, [{ primary: true }]);
+    return hits[0]?.type === 'hit' ? hits[0].by : undefined;
+  };
+  assert.deepEqual(struck('chrome_raider'), { look: 'slug', kinetic: true });
+  assert.deepEqual(struck('talon_interceptor'), { look: 'bolt', kinetic: false });
+});
