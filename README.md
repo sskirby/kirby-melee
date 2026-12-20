@@ -230,10 +230,6 @@ waiting for a key press, and toggles mute when clicked.
 
 Preview every recipe at `/tools/sound-board.html` (dev server, `mise run serve`): it plays
 each sound, draws its waveform and can play the same sound from `main` to compare.
-`/tools/sound-review.html` compares each sound with the candidate redesigns in
-`tools/sound-options.json`, lets you pick one per sound and try your picks in a game
-(saved as a config tweak); ×5 plays one five times in a row to hear its `vary`. `node tools/match-loudness.ts` levels those candidates to the
-sounds they would replace.
 
 - `sounds` holds the recipes. Fields:
 
