@@ -36,7 +36,7 @@
     "look": "terran"
   },
   "asteroids": {
-    "_doc": "count: how many rocks a match starts with, a [min, max] range rolled per match ([n, n] for exactly n). respawn: whether destroyed rocks come back, respawnDelay seconds later. layout: how they are laid out, one of layouts or \"random\" to roll one per match by weight. belt: a ring round the planet, width wide, its middle a distance from the planet's centre rolled per match in radius, all orbiting the same way (orbitalFraction: speed as a share of a circular orbit's). shower: rocks streaking across the arena all roughly the same way, starting at least spawnMinDistanceFromPlanet from the planet, at a speed in its range, each straying up to spread degrees from the shower's heading; one that reaches the far edge shrinks away as a new one grows in at the upwind edge; shot rocks come back there too, following respawn and respawnDelay.",
+    "_doc": "count: how many rocks a match starts with, a [min, max] range rolled per match ([n, n] for exactly n). respawn: whether destroyed rocks come back, respawnDelay seconds later. layout: how they are laid out, one of layouts or \"random\" to roll one per match by weight. belt: a ring round the planet, width wide, its middle a distance from the planet's centre rolled per match in radius, all orbiting the same way (orbitalFraction: speed as a share of a circular orbit's); ships whose start position the belt would reach start just inside or just outside it instead (whichever is nearer and fits), on the same line from the planet. shower: rocks streaking across the arena all roughly the same way, starting at least spawnMinDistanceFromPlanet from the planet, at a speed in its range, each straying up to spread degrees from the shower's heading; one that reaches the far edge shrinks away as a new one grows in at the upwind edge; shot rocks come back there too, following respawn and respawnDelay.",
     "count": [
       10,
       20
@@ -57,7 +57,7 @@
         "weight": 1,
         "radius": [
           600,
-          680
+          900
         ],
         "width": 160,
         "orbitalFraction": [

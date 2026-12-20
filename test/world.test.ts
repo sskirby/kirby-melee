@@ -8,6 +8,7 @@ import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
 import { rollTheme, samePower } from '../src/theme.ts';
+import { beltReach } from '../src/sim/asteroids.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel, run } from './arena.ts';
@@ -180,22 +181,34 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
   assert.equal(radii.size, 3, 'the belt radius is rolled per match');
 });
 
-test('the widest belt stays clear of the ships\' starting orbits and of the arena edges', () => {
+test('the belt stays off the arena edges and out of the slingshot ring, and ships start clear of it', () => {
   const belt = config.asteroids.layouts!.belt!;
-  const [lo, hi] = config.variety!.planetSize!;
-  const outer = belt.radius[1] + belt.width / 2 + config.asteroids.maxRadius;
-  // Room for the swing of a slightly-too-fast orbit (speed f x circular: farthest point r * f^2 / (2 - f^2)).
-  const f = belt.orbitalFraction[1], swing = (f * f) / (2 - f * f);
-  for (const p of config.match.startPositions) {
-    const startDistance = Math.hypot(p.x - config.planet.x, p.y - config.planet.y);
-    const biggestShip = Math.max(...ships.map((s) => s.radius));
-    assert.ok(outer * swing < startDistance - biggestShip, `belt reaches ${outer * swing}, ships start at ${startDistance}`);
+  const [, hi] = config.variety!.planetSize!;
+  for (const radius of [belt.radius[0], (belt.radius[0] + belt.radius[1]) / 2, 750, 800, 850, belt.radius[1]]) {
+    const theme = structuredClone(rollTheme(config, 1));
+    theme.asteroidField = { layout: 'belt', turn: 1, radius };
+    const w = new World(config, [byId('basilica_dreadnought'), ships[1]], { seed: 1, theme });
+    const reach = beltReach(w)!;
+    assert.ok(reach.outer > radius + belt.width / 2 && reach.inner < radius - belt.width / 2);
+    assert.ok(reach.outer < Math.min(config.arena.width, config.arena.height) / 2, `a belt at ${radius} reaches the arena edge (${reach.outer})`);
+    config.match.startPositions.forEach((p, i) => {
+      const s = w.ships[i];
+      const d = w.arena.distance(w.planet, s);
+      assert.ok(d - s.r > reach.outer || d + s.r < reach.inner, `belt at ${radius}: ship ${i} starts ${d} from the planet, in the belt's reach ${reach.inner}-${reach.outer}`);
+      assert.ok(d > w.planet.r * 3, `belt at ${radius}: ship ${i} starts ${d} from the planet, too close`);
+      // On the same line from the planet as its configured spot.
+      assert.ok(Math.abs(normAngle(w.arena.bearing(w.planet, s) - w.arena.bearing(w.planet, p))) < 1e-9);
+      // The ship isn't moved when the belt leaves its configured spot clear.
+      const pd = Math.hypot(p.x, p.y);
+      if (pd - s.r > reach.outer + 100 || pd + s.r < reach.inner - 100) assert.ok(Math.abs(s.x - p.x) < 1e-9 && Math.abs(s.y - p.y) < 1e-9);
+    });
+    // The two ships are nearer each other through the middle than round the arena's edges.
+    const [a, b] = w.ships;
+    assert.ok(Math.hypot(a.x - b.x, a.y - b.y) <= w.arena.distance(a, b) + 1e-6, `belt at ${radius}: ships start nearer round the edges`);
   }
-  assert.ok(outer * swing < Math.min(config.arena.width, config.arena.height) / 2, 'belt reaches the arena edge');
-  // And the ring itself starts outside the biggest planet's slingshot ring.
+  // The ring itself starts outside the biggest planet's slingshot ring.
   const inner = belt.radius[0] - belt.width / 2;
   assert.ok(inner > config.planet.radius * hi * config.planet.slingshot!.radius, `belt inner edge ${inner} inside the slingshot ring`);
-  assert.ok(lo > 0);
 });
 
 test('with the belt taken out of the config, every match is a shower', () => {

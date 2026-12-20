@@ -13,7 +13,8 @@ fight around a planet in a frictionless arena that wraps at the edges.
   thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
-  planet at a distance rolled per match, all orbiting the same way) or a
+  planet at a distance rolled per match, all orbiting the same way; ships that would start
+  in it start just inside or outside it instead) or a
   **meteor shower** (rocks streaking across the arena, all roughly the same way, with a new
   one coming in at the edge as each leaves; shot ones come back there too).
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant),

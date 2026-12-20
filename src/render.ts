@@ -12,6 +12,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prepareSurfaces } from './models.ts';
 import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
@@ -131,7 +132,7 @@ export class Renderer {
   /** Whether prepare() has run. */
   prepared = false;
   /** The dashed ring marking the planet's slingshot zone (turns slowly). */
-  slingRing: THREE.Group | null = null;
+  slingRing: THREE.Mesh | null = null;
   // Particles: positions, colors and state, MAX_PARTICLES of each.
   pPos!: Float32Array;
   pCol!: Float32Array;
@@ -443,12 +444,13 @@ export class Renderer {
     const sling = at.slingshot && at.slingshot.radius > 0 ? at.slingshot.radius : 0;
     this.slingRing = null;
     if (sling) {
-      const ring = new THREE.Group();
       const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });
       const dash = FULL_TURN / dashes;
-      for (let i = 0; i < dashes; i++) {
-        ring.add(new THREE.Mesh(new THREE.RingGeometry(r - 1.2, r + 1.2, 6, 1, i * dash, dash * 0.55), mat));
-      }
+      // One shape for all the dashes: one draw, and it reaches the GPU whole
+      // (as separate meshes, each dash was uploaded only once it came into view).
+      const parts = Array.from({ length: dashes }, (_, i) => new THREE.RingGeometry(r - 1.2, r + 1.2, 6, 1, i * dash, dash * 0.55));
+      const ring = new THREE.Mesh(mergeGeometries(parts), mat);
+      for (const g of parts) g.dispose();
       ring.position.z = -p.radius;
       holder.add(ring);
       this.slingRing = ring;

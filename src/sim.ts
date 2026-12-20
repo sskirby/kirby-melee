@@ -15,7 +15,7 @@ import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
-import { moveAsteroids, placeAsteroid, updateAsteroidSupply } from './sim/asteroids.ts';
+import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { updateProjectile } from './sim/projectiles.ts';
@@ -101,9 +101,11 @@ export class World {
 
   makeShip(cfg: ShipConfig, player: number): Ship {
     const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
+    // Moved out past the belt if it would start inside it.
+    const at = startClearOfBelt(this, start, cfg.radius);
     const ship: Ship = {
       id: this.nextId++, kind: 'ship', player, cfg,
-      x: start.x, y: start.y, vx: 0, vy: 0,
+      x: at.x, y: at.y, vx: 0, vy: 0,
       angle: toRadians(start.angle ?? degrees(0)),
       r: cfg.radius, mass: cfg.mass,
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,

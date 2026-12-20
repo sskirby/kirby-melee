@@ -14,6 +14,10 @@ const SHIP_CLEARANCE = 160;
 const ROCK_CLEARANCE = 20;
 /** Seconds a new rock takes to grow in, or a shower rock to shrink away after crossing the far edge. */
 const FADE = 0.4;
+/** At the start, a ship keeps at least this far from the belt's reach. */
+const START_CLEARANCE = 100;
+/** A ship that starts inside the belt is at least this many planet radii from the planet's centre. */
+const START_MIN_PLANET_RADII = 3;
 /** Tries at finding a clear spot before taking the last one. */
 const PLACE_TRIES = 30;
 
@@ -42,6 +46,45 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   const d = Math.hypot(dx, dy);
   const v = Math.sqrt(world.GM / d) * rng.range(belt.orbitalFraction[0], belt.orbitalFraction[1]);
   return { x, y, vx: (-dy / d) * v * field.turn, vy: (dx / d) * v * field.turn };
+}
+
+/** How far out the other side of an orbit at `f` times circular speed from distance `r` goes (inward when f < 1). */
+const otherApsis = (r: number, f: number): number => r * ((f * f) / (2 - f * f));
+
+/**
+ * How near and how far from the planet's centre the match's belt can reach:
+ * its edges and biggest rocks, swung in or out by its slowest and fastest
+ * orbits. Null for a shower.
+ */
+export function beltReach(world: World): { inner: number; outer: number } | null {
+  const field = world.theme.asteroidField, belt = world.game.asteroids.layouts?.belt;
+  if (field.layout !== 'belt' || !belt) return null;
+  const half = belt.width / 2 + world.game.asteroids.maxRadius;
+  return {
+    inner: otherApsis(field.radius - half, belt.orbitalFraction[0]),
+    outer: otherApsis(field.radius + half, belt.orbitalFraction[1]),
+  };
+}
+
+/**
+ * Where a ship of radius `r` starts: its configured spot, unless the belt
+ * reaches it. Then it moves along the same line from the planet to just inside
+ * or just outside the belt, whichever is nearer its spot and fits: inside means
+ * not too close to the planet, and outside means still nearer the other ship
+ * through the middle than round the arena's edges.
+ */
+export function startClearOfBelt(world: World, p: Point, r: number): Point {
+  const reach = beltReach(world);
+  if (!reach) return p;
+  const { arena, planet } = world;
+  const d = arena.distance(planet, p), bearing = arena.bearing(planet, p);
+  if (d - r >= reach.outer + START_CLEARANCE || d + r <= reach.inner - START_CLEARANCE) return p;
+  const inside = reach.inner - START_CLEARANCE - r, outside = reach.outer + START_CLEARANCE + r;
+  const choices = [
+    { at: inside, fits: inside >= planet.r * START_MIN_PLANET_RADII + r },
+    { at: outside, fits: outside <= arena.toEdge(planet, bearing) / 2 },
+  ].filter((c) => c.fits).sort((a, b) => Math.abs(a.at - d) - Math.abs(b.at - d));
+  return arena.pointFrom(planet, bearing, choices[0]?.at ?? outside);
 }
 
 /** Whether a new rock here would be clear of the ships and of the other rocks. */

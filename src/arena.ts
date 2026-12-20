@@ -102,6 +102,14 @@ export class Arena {
     return { x: (along - 0.5) * this.width, y: vy > 0 ? -this.height / 2 + inset : this.height / 2 - inset };
   }
 
+  /** How far it is from `from` (inside the arena) to the arena's edge in the direction `angle`. */
+  toEdge(from: Point, angle: Radians): number {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const toX = c > 0 ? (this.width / 2 - from.x) / c : c < 0 ? (-this.width / 2 - from.x) / c : Infinity;
+    const toY = s > 0 ? (this.height / 2 - from.y) / s : s < 0 ? (-this.height / 2 - from.y) / s : Infinity;
+    return Math.min(toX, toY);
+  }
+
   /** The point `distance` away from `from` in the direction `angle` (behind it when negative). */
   pointFrom(from: Point, angle: Radians, distance: number): Point {
     return { x: this.wrapX(from.x + Math.cos(angle) * distance), y: this.wrapY(from.y + Math.sin(angle) * distance) };
