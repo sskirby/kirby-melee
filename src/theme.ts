@@ -35,6 +35,25 @@ export interface Theme {
 
 const pick = <T>(rng: Rng, list: T[]): T => list[Math.floor(rng() * list.length)];
 
+/**
+ * `base` to the power `exponent`, without leaning on `Math.pow`, whose last
+ * bit differs from one engine version to the next (Node 22 and Node 26
+ * disagree), so the same seed could give two online players planets a hair
+ * apart. A multiplication is rounded the same way everywhere, so a whole
+ * exponent is multiplied out. Any other exponent is rounded to single
+ * precision, which hides a last-bit difference unless the two engines'
+ * answers fall either side of a rounding boundary (about one chance in 500
+ * million).
+ */
+export function samePower(base: number, exponent: number): number {
+  if (Number.isInteger(exponent) && exponent >= 0 && exponent <= 64) {
+    let power = 1;
+    for (let i = 0; i < exponent; i++) power *= base;
+    return power;
+  }
+  return Math.fround(Math.pow(base, exponent));
+}
+
 /** The planet and asteroids exactly as config/game.json describes them, with no variation. */
 export function fixedTheme(game: GameConfig): Theme {
   const p = game.planet;
@@ -70,7 +89,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   const [lo, hi] = v.planetSize ?? [1, 1];
   const size = lo + (hi - lo) * rng();
   // Same density at every size: mass grows with volume, so a bigger planet pulls harder.
-  const mass = game.planet.mass * Math.pow(size, v.massExponent ?? 3);
+  const mass = game.planet.mass * samePower(size, v.massExponent ?? 3);
 
   const [cLo, cHi] = v.asteroidCount ?? [base.asteroidCount, base.asteroidCount];
   const palettes = game.render?.nebulaPalettes ?? [];
