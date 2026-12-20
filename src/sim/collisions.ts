@@ -40,6 +40,22 @@ export function collisionDamage(world: World, speed: number): number {
   return speed < c.minDamageSpeed ? 0 : Math.max(1, Math.round(speed * c.damagePerSpeed));
 }
 
+/** `collisions.asteroidDamagePerImpulse` when the config leaves it out. */
+const ASTEROID_DAMAGE_PER_IMPULSE = 0.00046;
+
+/**
+ * A ship hitting a rock: the harder the knock (closing speed times the pair's
+ * reduced mass), the more it hurts, so a light ship glancing off a pebble is
+ * barely scratched while a dreadnought ploughing into a boulder feels it.
+ */
+export function rockDamage(world: World, s: Ship, a: Asteroid, speed: number): number {
+  const c = world.game.collisions;
+  if (speed < c.minDamageSpeed) return 0;
+  const ims = inverseMass(s), ima = inverseMass(a);
+  const reducedMass = ims + ima > 0 ? 1 / (ims + ima) : 0;
+  return Math.max(1, Math.round(speed * reducedMass * (c.asteroidDamagePerImpulse ?? ASTEROID_DAMAGE_PER_IMPULSE)));
+}
+
 /** Everything touching everything else, once per step, in this order. */
 export function collide(world: World): void {
   const ships = world.ships.filter((s) => s.alive);
@@ -101,7 +117,7 @@ function rocksBump(world: World, ships: Ship[], rocks: Asteroid[]): void {
       if (!a.alive) continue;
       const sp = bounce(world, s, a, world.game.collisions.restitution);
       if (sp > 0) world.emit({ type: 'bump', x: s.x, y: s.y, speed: sp });
-      const dmg = collisionDamage(world, sp);
+      const dmg = rockDamage(world, s, a, sp);
       const ram = s.buff?.ab.ramDamage;
       if (ram && sp >= world.game.collisions.minDamageSpeed) damageAsteroid(world, a, ram + dmg); // a ramming prow smashes rocks unharmed
       else if (dmg) { damageShip(world, s, dmg, s.x, s.y, { what: 'asteroid', speed: sp }); damageAsteroid(world, a, dmg); }

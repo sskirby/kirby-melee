@@ -324,3 +324,20 @@ test('the computer brawler reverses course when rushing into a close enemy, not 
   s.vx = -300; // drawing away
   assert.equal(pilot.think().secondary, false);
 });
+
+test('an asteroid hurts by the force of the knock: light ships and small rocks less', () => {
+  /** Crew lost when `id` flies at 300 straight into a still rock of radius `r`. */
+  const crash = (id: string, r: number) => {
+    const w = new World(calm, [byId(id), byId('talon_interceptor')], { seed: 1 });
+    const s = w.ships[0];
+    s.x = 600; s.y = 0; s.vx = 300; s.vy = 0;
+    w.spawnAsteroid({ x: 600 + s.r + r - 1, y: 0, vx: 0, vy: 0, r });
+    const before = s.crew;
+    w.step([]);
+    return before - s.crew;
+  };
+  const light = crash('iron_swarm', 34), heavy = crash('dominion_wedge', 34);
+  assert.ok(light >= 1, 'every hard knock costs some crew');
+  assert.ok(light < heavy, `a light ship is hurt less (${light} vs ${heavy})`);
+  assert.ok(crash('dominion_wedge', 12) < heavy, 'a small rock hurts less than a big one');
+});
