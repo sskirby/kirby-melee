@@ -390,7 +390,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   for (const a of world.asteroids) push(a, 0.5);
   for (const p of world.projectiles) {
     if (p.owner.player === s.player) continue;
-    if (world.arena.distance(s, p) > ab.radius) continue;
+    if (world.arena.distance(s, p) > ab.radius + p.r) continue;
     if (ab.subvert) subvertShot(world, s, p, ab);
     else if (ab.destroysEnergyProjectiles && !p.gravity) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); }
     else push(p);
