@@ -119,7 +119,10 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - **Export tweaks** downloads them as one JSON file; **Import tweaks** replaces yours with such a file.
 - Online, the host's config wins: when you join a game, the host's tweaks are sent
   to you and you play with them until you leave (your own saved tweaks are not
-  changed). Your controls and sound settings stay your own.
+  changed). Your controls and sound settings stay your own. Only the host has
+  **Tweak config** online: there it reads **Save & apply**, which keeps the game
+  going and sends the new tweaks to the other player and anyone watching, in time
+  for the next match.
 - Saved and exported tweaks record the config format version. When an update
   renames or moves config fields, old tweaks are carried over automatically
   (`src/migrations.ts`); any that no longer have a place are dropped with a

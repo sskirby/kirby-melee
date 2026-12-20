@@ -118,11 +118,9 @@ function Menu({ g }: GameProps) {
       <div id="players" className="flex max-w-[96vw] gap-7">{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
         {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
-        {!g.online && (
-          <>
-            <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>
-            <Button id="btn-tweaks" onClick={() => g.openEditor()}>Tweak config</Button>
-          </>)}
+        {!g.online && <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>}
+        {/* Online, the host's tweaks are everyone's: only the host changes them. */}
+        {(!g.online || g.online.me === 0) && <Button id="btn-tweaks" onClick={() => g.openEditor()}>Tweak config</Button>}
       </div>
       {note && <Note id="tweaks-note" className="opacity-90">{note}</Note>}
       {g.spectating

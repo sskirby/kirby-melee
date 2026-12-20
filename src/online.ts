@@ -11,6 +11,12 @@
 // snapshot), and both players' inputs as they are played ('feed'). Their own
 // copy of the match runs from those, checked against the host's fingerprints
 // like the guest's. They never send input, so they can't change the game.
+//
+// Config: the host's tweaks are the session's. Whoever's config differs gets
+// them on arrival ('tweaks'), and everyone gets them again whenever the host
+// saves new ones in the picker. Each side says which config it plays with
+// ('hello', again after loading the host's), and the host starts a match, or
+// shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
@@ -29,6 +35,8 @@ interface Spectator {
   ch: Channel;
   /** Their config matches ours (after loading our tweaks, if needed), so they get the game. */
   ready: boolean;
+  /** The config they last said they play with (their hello). */
+  config: string;
   /** performance.now() of their last message. */
   heard: number;
 }
@@ -140,8 +148,16 @@ export class OnlineSession {
   stalled = 0;
   /** Hash of the game, ship and team config in use: both sides must match. */
   configHash: string;
+  /** Host: the config the guest last said it plays with (its hello); a match starts only once it is ours. */
+  guestConfig = '';
   /** Guest playing with the host's tweaks: how many files they change. */
   hostTweaks?: number;
+  /** Guest and spectators: host tweaks received so far; only the latest is loaded. */
+  tweaksSeen = 0;
+  /** Guest and spectators: playing with the host's config (theirs matched, or its tweaks are loaded). */
+  settled = false;
+  /** Guest: a start that came while the host's tweaks for it were still loading. */
+  waitingStart: { start: StartInfo; config: string } | null = null;
   /** The running match, as the host started it. */
   start?: StartInfo;
   /** Team battles: how each duel of this match ended so far. */
@@ -216,7 +232,7 @@ export class OnlineSession {
   /** Host: someone joined after the other player. False turns them away (the room is full). */
   addSpectator(ch: Channel): boolean {
     if (this.game.online !== this || this.spectators.length >= this.game.config.net.maxSpectators) return false;
-    const sp: Spectator = { ch, ready: false, heard: performance.now() };
+    const sp: Spectator = { ch, ready: false, config: '', heard: performance.now() };
     this.spectators.push(sp);
     ch.onMessage = (msg) => this.fromSpectator(sp, msg);
     ch.onClose = () => this.dropSpectator(sp);
@@ -240,10 +256,12 @@ export class OnlineSession {
     switch (msg.type) {
       case 'hello':
         // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
-        if (msg.v === PROTOCOL_VERSION && msg.config !== this.configHash) sp.ch.send({ type: 'tweaks', files: g.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash });
+        sp.config = typeof msg.config === 'string' ? msg.config : '';
+        if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) sp.ch.send(this.tweaksMessage());
         break;
       case 'watch':
-        if (sp.ready) break;
+        // A watch from before our latest tweaks reached them waits for the hello that follows them.
+        if (sp.ready || sp.config !== this.configHash) break;
         this.flushFeed(); // what's in it predates them
         sp.ready = true;
         sp.ch.send(this.view());
@@ -265,6 +283,32 @@ export class OnlineSession {
   /** Host: send to every spectator who is watching. */
   broadcast(msg: NetMessage): void {
     for (const sp of this.spectators) if (sp.ready) sp.ch.send(msg);
+  }
+
+  /** Host: our tweaks, for someone whose config differs. */
+  tweaksMessage(): NetMessage {
+    return { type: 'tweaks', files: this.game.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash };
+  }
+
+  /**
+   * Host: we saved new tweaks in the picker (Game.applyTweaks). Nobody is ready for a match under
+   * rules they haven't seen: the guest and spectators get the tweaks, and the guest's next "ready"
+   * counts once it says it plays with them.
+   */
+  configChanged(): void {
+    const g = this.game;
+    if (this.me !== 0 || g.online !== this || configHash(g.config) === this.configHash) return; // nothing changed for the game
+    this.configHash = configHash(g.config);
+    this.guestConfig = ''; // only a hello sent after these tweaks counts
+    for (const p of g.picks) p.ready = false;
+    this.link.send(this.tweaksMessage());
+    this.sendPick();
+    for (const sp of this.spectators) {
+      sp.ready = false; // until they say they have them, as when they arrived
+      sp.config = '';
+      sp.ch.send(this.tweaksMessage());
+    }
+    this.sendWatchers();
   }
 
   /** Host: tell the guest and the spectators how many are watching. */
@@ -304,14 +348,19 @@ export class OnlineSession {
     const them = 1 - this.me;
     switch (msg.type) {
       case 'hello':
+        if (this.me === 0) this.guestConfig = typeof msg.config === 'string' ? msg.config : '';
         if (msg.v === PROTOCOL_VERSION && msg.config !== this.configHash) {
           // Different config: the host sends its tweaks and the guest plays with them for this session.
-          if (this.me === 0) this.link.send({ type: 'tweaks', files: g.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash });
+          // (Also when the guest has just loaded tweaks we have changed since: it gets the newer ones.)
+          if (this.me === 0) this.link.send(this.tweaksMessage());
           break;
         }
         if (msg.v !== PROTOCOL_VERSION) {
           g.leaveOnline({ reason: `You and ${this.watching ? 'the host' : 'your opponent'} are running different versions of the game. Both reload the page and try again.` });
-        } else if (this.watching) this.link.send({ type: 'watch' });
+        } else {
+          this.settled = true;
+          if (this.watching) this.link.send({ type: 'watch' });
+        }
         break;
       case 'tweaks': if (this.me !== 0) this.useHostTweaks(msg); break;
       case 'watchers': if (this.me !== 0 && isInt(msg.n) && msg.n >= 0) { this.watchers = msg.n; g.render(); } break;
@@ -333,7 +382,9 @@ export class OnlineSession {
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
-        Object.assign(pick, { ship, budget, team, ready: !!msg.ready && (fits || g.mode !== 'team') });
+        // A "ready" from before the guest had our latest tweaks was for another game.
+        const current = this.guestConfig === this.configHash;
+        Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
         g.render();
@@ -343,7 +394,10 @@ export class OnlineSession {
       }
       case 'start': {
         const start = this.me === 1 && this.checkStart(msg);
-        if (start) this.beginMatch(start);
+        if (!start) break;
+        // Under the host's config only: if its latest tweaks are still loading here, start once they are.
+        if (msg.config === this.configHash) this.beginMatch(start);
+        else this.waitingStart = { start, config: String(msg.config) };
         break;
       }
       case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
@@ -367,9 +421,14 @@ export class OnlineSession {
     }
   }
 
-  /** Guest: load the game with the host's tweaks (on top of this site's files) and play with that. */
+  /**
+   * Guest or spectator: load the game with the host's tweaks (on top of this site's files) and play
+   * with that, on joining or whenever the host changes them. Then say so, and go to the picker.
+   */
   async useHostTweaks({ files: sent, configVersion, config }: Extract<Received, { type: 'tweaks' }>): Promise<void> {
     const g = this.game;
+    const n = ++this.tweaksSeen;
+    const changed = this.settled; // the host changed them after we joined
     let loaded: Config | undefined;
     let files: TweakFiles = {};
     try {
@@ -385,8 +444,14 @@ export class OnlineSession {
     } catch (err) {
       console.error(err);
     }
-    if (g.online !== this) return; // left while loading
+    if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
+    if (loaded && hash === this.configHash && this.settled) {
+      // Tweaks we already play with (the host sent them again, or saved the same config): just say so.
+      this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash });
+      if (this.watching) this.link.send({ type: 'watch' });
+      return;
+    }
     if (!loaded || hash !== config) {
       g.leaveOnline({ reason: !loaded ? 'Your opponent\'s config tweaks could not be used, so you left their game.' : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
       return;
@@ -394,8 +459,14 @@ export class OnlineSession {
     g.useGameConfig(loaded);
     this.configHash = hash;
     this.hostTweaks = Object.keys(files).length;
+    this.settled = true;
+    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash }); // before our pick (showMenu), so the host counts it
+    const waiting = this.waitingStart;
+    this.waitingStart = null;
+    if (waiting?.config === hash) { this.beginMatch(waiting.start); return; }
     g.showMenu();
     if (this.watching) this.link.send({ type: 'watch' });
+    if (changed) g.toast('The host changed the config tweaks.');
   }
 
   // ------------------------------------------------------------ spectator
@@ -499,7 +570,8 @@ export class OnlineSession {
   /** Host: once both players are ready, pick a seed and start the same match on both screens. */
   maybeStart(): void {
     const g = this.game;
-    if (this.me !== 0 || !g.picks.every((p) => p.ready)) return;
+    if (this.me !== 0 || !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash) return;
+    if (g.overlay === 'tweaks') return; // the host is changing the config (see Game.openEditor)
     // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
     if (g.mode === 'team' && !g.picks.every((p) => p.team && teamFits(p.team, p.budget, g.config.ships, g.config.teams))) return;
     const start: StartInfo = {
@@ -510,7 +582,7 @@ export class OnlineSession {
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
       delayTicks: Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(g.config.net.inputDelayMs / 1000 / g.config.game.physics.timestep))),
     };
-    this.link.send({ type: 'start', ...start });
+    this.link.send({ type: 'start', ...start, config: this.configHash });
     this.beginMatch(start);
   }
 

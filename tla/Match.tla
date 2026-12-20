@@ -14,17 +14,23 @@
 (*                                                                         *)
 (* Covered: picking and readying (toggles in the menu, Rematch), starting  *)
 (* a match, drift and resync, how a duel or match ends (the host's word),  *)
-(* team battles' duel results and the Next handshake between duels.        *)
-(* Left out: spectators, leaving, pausing, config tweaks.                  *)
+(* team battles' duel results and the Next handshake between duels, and   *)
+(* the host changing its config tweaks in the editor between matches: no   *)
+(* match starts while it edits, the guest loads the tweaks (taking time;   *)
+(* only the latest counts) and says hello with the config it now has, the  *)
+(* host starts only once that is its own, and a start names its config, so *)
+(* a guest still loading waits for it.                                     *)
+(* Left out: spectators, leaving, pausing.                                 *)
 (***************************************************************************)
-EXTENDS Naturals, Sequences, TLC
+EXTENDS Integers, Sequences, TLC
 
 CONSTANTS
   Team,        \* a team battle (TRUE) or a duel
   Duels,       \* duels in a team battle
   MaxMatches,  \* matches in the model (the first, then rematches)
   MaxToggles,  \* ready toggles in the picker, in all
-  MaxDrift     \* times the guest's world may drift, in all
+  MaxDrift,    \* times the guest's world may drift, in all
+  MaxTweaks    \* times the host saves new tweaks, in all
 
 H == 0
 G == 1
@@ -32,22 +38,34 @@ Ps == {H, G}
 Other(p) == 1 - p
 Winners == {"p1", "p2", "both"}
 None == "none"
+NoCfg == -1                                   \* acked, loading: none
+NoStart == [type |-> "none", m |-> 0, cfg |-> NoCfg]   \* waiting: none
 Rounds == (1 .. MaxMatches) \X (0 .. (IF Team THEN Duels - 1 ELSE 0))
 Out(p) == IF p = H THEN "HG" ELSE "GH"
 In(p) == IF p = H THEN "GH" ELSE "HG"
 
 VARIABLES st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
-          fate, result, grace, toggles, chan, stale
+          fate, result, grace, toggles, chan, stale,
+          hcfg,    \* the host's config: 0 or 1
+          gcfg,    \* the config the guest plays with
+          acked,   \* the config the guest last said it has (its hello), as the host knows it
+          tweaks,  \* times the host saved tweaks
+          mixed,   \* a match began on the guest's screen under another config than the host's
+          editing, \* the host has the config editor open
+          opens,   \* times the host opened it
+          loading, \* guest: the latest tweaks it is loading
+          waiting  \* guest: a start that came while its tweaks were loading
 
+cfgVars == <<hcfg, gcfg, acked, tweaks, mixed, editing, opens, loading, waiting>>
 vars == <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
-          fate, result, grace, toggles, chan, stale>>
+          fate, result, grace, toggles, chan, stale, cfgVars>>
 
 Init ==
   /\ st = [p \in Ps |-> "menu"]
   /\ m = [p \in Ps |-> 0]
   /\ k = [p \in Ps |-> 0]
   /\ ready = [p \in Ps |-> FALSE]
-  /\ seen = [p \in Ps |-> [r |-> FALSE, round |-> 0]]
+  /\ seen = [p \in Ps |-> [r |-> FALSE, round |-> 0, cfg |-> 0]]
   /\ nextMe = [p \in Ps |-> FALSE]
   /\ nextThem = [p \in Ps |-> FALSE]
   /\ wover = [p \in Ps |-> FALSE]
@@ -59,6 +77,8 @@ Init ==
   /\ toggles = 0
   /\ chan = [c \in {"HG", "GH"} |-> <<>>]
   /\ stale = FALSE
+  /\ hcfg = 0 /\ gcfg = 0 /\ acked = 0 /\ tweaks = 0 /\ mixed = FALSE
+  /\ editing = FALSE /\ opens = 0 /\ loading = NoCfg /\ waiting = NoStart
 
 Running(p) == st[p] = "playing"
 SameDuel == m[H] = m[G] /\ k[H] = k[G]
@@ -66,21 +86,22 @@ LastDuel(p) == ~Team \/ k[p] = Duels - 1
 Round(p) == <<m[p], k[p]>>
 Push(c, p, msg) == [c EXCEPT ![Out(p)] = Append(@, msg)]
 
-(* Host, OnlineSession.maybeStart: with both players ready, start the next match on both screens.
-   `c` is the queues as they stand; `sn` is the guest's pick as the host last took it. *)
+(* Host, OnlineSession.maybeStart: with both players ready, and the guest on our config, start the
+   next match on both screens. `c` is the queues as they stand; `sn` is the guest's pick as the host
+   last took it (`cfg` is a ghost: the config the guest had when it sent it). *)
 HostMaybe(rdy, sn, c) ==
-  IF rdy /\ sn.r /\ m[H] < MaxMatches
+  IF rdy /\ sn.r /\ acked = hcfg /\ ~editing /\ m[H] < MaxMatches
   THEN /\ st' = [st EXCEPT ![H] = "playing"]
        /\ m' = [m EXCEPT ![H] = @ + 1]
        /\ k' = [k EXCEPT ![H] = 0]
        /\ ready' = [ready EXCEPT ![H] = FALSE]
-       /\ seen' = [seen EXCEPT ![H] = [r |-> FALSE, round |-> sn.round]]
+       /\ seen' = [seen EXCEPT ![H] = [sn EXCEPT !.r = FALSE]]
        /\ wover' = [wover EXCEPT ![H] = FALSE]
        /\ nextMe' = [nextMe EXCEPT ![H] = FALSE]
        /\ nextThem' = [nextThem EXCEPT ![H] = FALSE]
        /\ grace' = [grace EXCEPT ![H] = FALSE]
-       /\ stale' = (stale \/ sn.round # m[H])
-       /\ chan' = Push(c, H, [type |-> "start", m |-> m[H] + 1])
+       /\ stale' = (stale \/ sn.round # m[H] \/ sn.cfg # hcfg)
+       /\ chan' = Push(c, H, [type |-> "start", m |-> m[H] + 1, cfg |-> hcfg])
   ELSE /\ ready' = [ready EXCEPT ![H] = rdy]
        /\ seen' = [seen EXCEPT ![H] = sn]
        /\ chan' = c
@@ -88,7 +109,7 @@ HostMaybe(rdy, sn, c) ==
 
 (* A player says ready or not: a toggle in the menu, or Rematch on the result screen (setReady). *)
 SetReady(p, r) ==
-  LET c == Push(chan, p, [type |-> "pick", ready |-> r, round |-> m[p]]) IN
+  LET c == Push(chan, p, [type |-> "pick", ready |-> r, round |-> m[p], cfg |-> IF p = H THEN hcfg ELSE gcfg]) IN
   IF p = H THEN HostMaybe(r, seen[H], c) /\ UNCHANGED <<drift>>
   ELSE /\ ready' = [ready EXCEPT ![G] = r]
        /\ chan' = c
@@ -98,23 +119,23 @@ Toggle(p) ==
   /\ st[p] = "menu" /\ toggles < MaxToggles
   /\ toggles' = toggles + 1
   /\ SetReady(p, ~ready[p])
-  /\ UNCHANGED <<drifts, fate, result>>
+  /\ UNCHANGED <<drifts, fate, result, cfgVars>>
 
 Rematch(p) ==
   /\ st[p] = "over" /\ ~ready[p] /\ m[p] < MaxMatches
   /\ SetReady(p, TRUE)
-  /\ UNCHANGED <<toggles, drifts, fate, result>>
+  /\ UNCHANGED <<toggles, drifts, fate, result, cfgVars>>
 
 (* The guest's world drifts from the host's; a resync fixes it, but only while the host still steps. *)
 Drift ==
   /\ Running(G) /\ ~drift /\ drifts < MaxDrift /\ ~wover[G]
   /\ drift' = TRUE /\ drifts' = drifts + 1
-  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, fate, result, grace, toggles, chan, stale>>
+  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, fate, result, grace, toggles, chan, stale, cfgVars>>
 
 Resync ==
   /\ drift /\ Running(G) /\ Running(H) /\ SameDuel /\ ~wover[G]
   /\ drift' = FALSE
-  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drifts, fate, result, grace, toggles, chan, stale>>
+  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drifts, fate, result, grace, toggles, chan, stale, cfgVars>>
 
 (* p stops stepping this duel. In lockstep the other side gets only as far as the inputs p already
    sent: with identical worlds that is exactly where its world ends too; a drifted guest's world
@@ -124,6 +145,7 @@ Stopping(p) ==
 
 (* p's own world reaches its end: while the other still steps the same duel, or within what it has. *)
 WorldEnd(p) ==
+  /\ UNCHANGED cfgVars
   /\ Running(p) /\ ~wover[p]
   /\ (Running(Other(p)) /\ SameDuel) \/ grace[p]
   /\ \E w \in (IF p = G /\ drift THEN Winners ELSE {fate[Round(p)]}) :
@@ -158,7 +180,72 @@ NextReady(p) ==
   /\ IF nextThem[p] THEN BeginDuel(p)
      ELSE /\ nextMe' = [nextMe EXCEPT ![p] = TRUE]
           /\ UNCHANGED <<st, k, nextThem, wover, grace, drift>>
-  /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale>>
+  /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale, cfgVars>>
+
+(* Host: Tweak config, from the picker (or the result screen, by way of the picker). Its "ready" is
+   off while it edits (Game.openEditor), and maybeStart starts nothing meanwhile. *)
+OpenEditor ==
+  /\ st[H] \in {"menu", "over"} /\ ~editing /\ opens < MaxTweaks
+  /\ editing' = TRUE /\ opens' = opens + 1
+  /\ st' = [st EXCEPT ![H] = "menu"]
+  /\ ready' = [ready EXCEPT ![H] = FALSE]
+  /\ chan' = Push(chan, H, [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> hcfg])
+  /\ UNCHANGED <<m, k, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                 hcfg, gcfg, acked, tweaks, mixed, loading, waiting>>
+
+(* Save & apply (Game.applyTweaks, OnlineSession.configChanged): nobody is ready any more, only a
+   hello sent after these tweaks counts, and the guest gets them. *)
+HostTweak ==
+  /\ editing /\ tweaks < MaxTweaks
+  /\ tweaks' = tweaks + 1
+  /\ hcfg' = 1 - hcfg   \* two configs, so the host can also go back to the one before
+  /\ acked' = NoCfg
+  /\ seen' = [seen EXCEPT ![H].r = FALSE]
+  /\ chan' = Push(Push(chan, H, [type |-> "tweaks", cfg |-> 1 - hcfg]), H,
+                  [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> 1 - hcfg])
+  /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                 gcfg, mixed, editing, opens, loading, waiting>>
+
+(* Closing the editor: back in the picker, still not ready. *)
+CloseEditor ==
+  /\ editing /\ editing' = FALSE
+  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, chan, stale,
+                 hcfg, gcfg, acked, tweaks, mixed, opens, loading, waiting>>
+
+(* The guest begins match `msg`: beginMatch, whatever it was doing. *)
+GuestBegin(msg) ==
+  /\ st' = [st EXCEPT ![G] = "playing"]
+  /\ m' = [m EXCEPT ![G] = msg.m]
+  /\ k' = [k EXCEPT ![G] = 0]
+  /\ ready' = [ready EXCEPT ![G] = FALSE]
+  /\ wover' = [wover EXCEPT ![G] = FALSE]
+  /\ nextMe' = [nextMe EXCEPT ![G] = FALSE]
+  /\ nextThem' = [nextThem EXCEPT ![G] = FALSE]
+  /\ grace' = [grace EXCEPT ![G] = FALSE]
+  /\ drift' = FALSE
+  /\ mixed' = (mixed \/ gcfg' # msg.cfg)
+  /\ waiting' = NoStart
+
+(* Guest: the latest tweaks it got have loaded (useHostTweaks). It says hello with them; if they are
+   what it plays with already, that is all. Otherwise it switches, and starts a match that waited for
+   them, or goes back to the picker (unready). *)
+GuestLoaded ==
+  /\ loading # NoCfg
+  /\ loading' = NoCfg
+  /\ IF loading = gcfg
+     THEN /\ chan' = Push(chan, G, [type |-> "hello", cfg |-> gcfg])
+          /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, grace, drift, gcfg, mixed, waiting>>
+     ELSE /\ gcfg' = loading
+          /\ IF waiting.type = "start" /\ waiting.cfg = loading
+             THEN /\ chan' = Push(chan, G, [type |-> "hello", cfg |-> loading])
+                  /\ GuestBegin(waiting)
+             ELSE /\ chan' = Push(Push(chan, G, [type |-> "hello", cfg |-> loading]), G,
+                                  [type |-> "pick", ready |-> FALSE, round |-> m[G], cfg |-> loading])
+                  /\ st' = [st EXCEPT ![G] = "menu"]
+                  /\ ready' = [ready EXCEPT ![G] = FALSE]
+                  /\ waiting' = NoStart
+                  /\ UNCHANGED <<m, k, nextMe, nextThem, wover, grace, drift, mixed>>
+  /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens>>
 
 Receive(p) ==
   /\ chan[In(p)] # <<>>
@@ -167,24 +254,20 @@ Receive(p) ==
      IN CASE msg.type = "pick" /\ p = H ->
                /\ IF msg.round # m[H]
                   THEN chan' = c1 /\ UNCHANGED <<st, m, k, ready, seen, wover, nextMe, nextThem, grace, stale>>
-                  ELSE HostMaybe(ready[H], [r |-> msg.ready, round |-> msg.round], c1)
-               /\ UNCHANGED <<drift, drifts, fate, result, toggles>>
+                  \* A "ready" from before the guest had our latest tweaks is not taken.
+                  ELSE HostMaybe(ready[H], [r |-> msg.ready /\ acked = hcfg, round |-> msg.round, cfg |-> msg.cfg], c1)
+               /\ UNCHANGED <<drift, drifts, fate, result, toggles, cfgVars>>
           [] msg.type = "pick" /\ p = G ->
                /\ chan' = c1
-               /\ seen' = [seen EXCEPT ![G] = [r |-> msg.ready, round |-> msg.round]]
-               /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale>>
-          [] msg.type = "start" ->   \* guest: beginMatch, whatever it was doing
+               /\ seen' = [seen EXCEPT ![G] = [r |-> msg.ready, round |-> msg.round, cfg |-> msg.cfg]]
+               /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale, cfgVars>>
+          [] msg.type = "start" ->   \* guest: begin, under the config the start names (or wait for it to load)
                /\ chan' = c1
-               /\ st' = [st EXCEPT ![G] = "playing"]
-               /\ m' = [m EXCEPT ![G] = msg.m]
-               /\ k' = [k EXCEPT ![G] = 0]
-               /\ ready' = [ready EXCEPT ![G] = FALSE]
-               /\ wover' = [wover EXCEPT ![G] = FALSE]
-               /\ nextMe' = [nextMe EXCEPT ![G] = FALSE]
-               /\ nextThem' = [nextThem EXCEPT ![G] = FALSE]
-               /\ grace' = [grace EXCEPT ![G] = FALSE]
-               /\ drift' = FALSE
-               /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale>>
+               /\ IF msg.cfg = gcfg
+                  THEN UNCHANGED gcfg /\ GuestBegin(msg)
+                  ELSE /\ waiting' = msg
+                       /\ UNCHANGED <<st, m, k, ready, wover, nextMe, nextThem, grace, drift, gcfg, mixed>>
+               /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, loading>>
           [] msg.type \in {"duel", "over"} ->  \* guest: the host's word on how the duel or match ended
                /\ chan' = c1
                /\ IF st[G] = "playing" /\ msg.m = m[G] /\ (msg.type = "over" \/ msg.k = k[G])
@@ -192,23 +275,34 @@ Receive(p) ==
                        /\ st' = [st EXCEPT ![G] = IF LastDuel(G) THEN "over" ELSE "between"]
                        /\ nextMe' = [nextMe EXCEPT ![G] = FALSE]
                   ELSE UNCHANGED <<result, st, nextMe>>
-               /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, stale>>
+               /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars>>
           [] msg.type = "next" ->
                /\ chan' = c1
                /\ IF st[p] = "between" /\ nextMe[p]
                   THEN BeginDuel(p)
                   ELSE /\ nextThem' = [nextThem EXCEPT ![p] = TRUE]
                        /\ UNCHANGED <<st, k, nextMe, wover, grace, drift>>
-               /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale>>
+               /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale, cfgVars>>
+          [] msg.type = "tweaks" ->  \* guest: starts loading them; an older load still under way is dropped
+               /\ chan' = c1
+               /\ loading' = msg.cfg
+               /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                              hcfg, gcfg, acked, tweaks, mixed, editing, opens, waiting>>
+          [] msg.type = "hello" ->   \* host: the guest's config; tweaks again if it isn't ours (newer ones came since)
+               /\ acked' = msg.cfg
+               /\ chan' = IF msg.cfg # hcfg THEN Push(c1, H, [type |-> "tweaks", cfg |-> hcfg]) ELSE c1
+               /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                              hcfg, gcfg, tweaks, mixed, editing, opens, loading, waiting>>
 
 (* Nothing left to do: neither side is in a match and no message is on its way. *)
 Done ==
   /\ \A p \in Ps : st[p] \in {"menu", "over"}
   /\ chan["HG"] = <<>> /\ chan["GH"] = <<>>
+  /\ loading = NoCfg /\ waiting = NoStart   \* (a start left waiting is a guest that never plays it)
 
 Next ==
   \/ \E p \in Ps : Toggle(p) \/ Rematch(p) \/ WorldEnd(p) \/ NextReady(p) \/ Receive(p)
-  \/ Drift \/ Resync
+  \/ Drift \/ Resync \/ OpenEditor \/ HostTweak \/ CloseEditor \/ GuestLoaded
   \/ Done /\ UNCHANGED vars
 
 Spec == Init /\ [][Next]_vars
@@ -217,6 +311,9 @@ Spec == Init /\ [][Next]_vars
 ResultsAgree ==
   \A r \in Rounds : result[H][r] # None /\ result[G][r] # None => result[H][r] = result[G][r]
 
-(* A match starts only on a "ready" the guest gave after the last match began. *)
+(* A match starts only on a "ready" the guest gave after the last match began, with the host's config. *)
 FreshReady == ~stale
+
+(* Both screens play every match under the same config. *)
+SameConfig == ~mixed
 =============================================================================
