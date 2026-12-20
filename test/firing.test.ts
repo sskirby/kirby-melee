@@ -8,6 +8,7 @@ import { ability } from './helpers.ts';
 import { ships, calm, duel } from './arena.ts';
 import type { Ship } from '../src/sim.ts';
 import type { Input, Slot } from '../src/types.ts';
+import { radians } from '../src/angles.ts';
 
 test('energy is spent by abilities and regenerates', () => {
   const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
@@ -34,7 +35,7 @@ test('holding fire repeats at the shared rate for every ship', () => {
 
 test('energy, not a cooldown, limits firing', () => {
   const { w, s } = duel('chrome_raider', 'iron_swarm');
-  s.angle = Math.PI / 2;
+  s.angle = radians(Math.PI / 2);
   s.energy = 3;
   let fired = 0;
   for (let i = 0; i < 120; i++) { w.step([{ primary: true }]); fired += w.events.filter((e) => e.type === 'ability' && e.id === s.id).length; w.events.length = 0; }
@@ -44,7 +45,7 @@ test('energy, not a cooldown, limits firing', () => {
 
 test('burst crystal shatters into shards on release', () => {
   const { w, s } = duel('shard_lattice', 'iron_swarm');
-  s.angle = Math.PI / 2;
+  s.angle = radians(Math.PI / 2);
   w.step([{ primary: true }]);
   for (let i = 0; i < 10; i++) w.step([{ primary: true }]);
   w.step([{}]);
@@ -53,7 +54,7 @@ test('burst crystal shatters into shards on release', () => {
 
 test('holding the burst crystal key keeps one crystal until release', () => {
   const { w, s } = duel('shard_lattice', 'iron_swarm');
-  s.angle = Math.PI / 2;
+  s.angle = radians(Math.PI / 2);
   const crystals = () => w.projectiles.filter((p) => p.alive && p.owner === s && p.ability === s.cfg.primary);
   for (let i = 0; i < 0.5 / w.dt; i++) w.step([{ primary: true }]);
   assert.equal(crystals().length, 1);

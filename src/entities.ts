@@ -2,6 +2,7 @@
 // They are plain objects, not classes: online play copies them field by field
 // (src/netstate.ts), and the renderer keeps its meshes keyed by `id`.
 
+import type { Radians } from './angles.ts';
 import type {
   Ability, BeamAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
   StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PulseLook,
@@ -35,7 +36,7 @@ export interface Ship extends Body {
   kind: 'ship';
   player: number;
   cfg: ShipConfig;
-  angle: number;
+  angle: Radians;
   crew: number;
   crewMax: number;
   energy: number;
@@ -73,7 +74,7 @@ export interface Ship extends Body {
   wallLast: [number, number] | null;
   wallHitCooldown: number;
   /** Recent [x, y, vx, vy, angle] samples, kept only by ships that can rewind time. */
-  trail: [number, number, number, number, number][] | null;
+  trail: [number, number, number, number, Radians][] | null;
   trailTimer: number;
   trailMax: number;
   prev: Readonly<Partial<Input>>;
@@ -94,7 +95,7 @@ export interface Drone extends Body {
   ab: SummonAbility;
   /** Which way a fighter circles its target. */
   side: number;
-  angle: number;
+  angle: Radians;
   crew: number;
   life: number;
   fireCd: number;
@@ -117,7 +118,7 @@ export interface Projectile extends Body {
   owner: Ship;
   /** The ability that fired it (null for burst shards and drone bolts). */
   ability: ProjectileAbility | null;
-  angle: number;
+  angle: Radians;
   damage: number;
   age: number;
   lifetime: number;
@@ -141,7 +142,7 @@ export interface Projectile extends Body {
   hits: Set<number> | null;
   orbit: ProjectileAbility['orbit'] | null;
   launched: boolean;
-  theta: number;
+  theta: Radians;
   returns: ProjectileAbility['returns'] | null;
   returning: boolean;
   bounces: number;
@@ -226,7 +227,7 @@ export type SimEvent =
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
-  | { type: 'beam'; x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
+  | { type: 'beam'; x: number; y: number; angle: Radians; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
   | { type: 'decloak' | 'tether' | 'snap' | 'deflect' | 'ram'; id: number; x: number; y: number }
   | { type: 'hit'; id: number; x: number; y: number; amount: number }
   | { type: 'bump'; x: number; y: number; speed: number; rocks?: boolean }

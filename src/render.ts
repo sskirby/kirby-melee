@@ -19,7 +19,8 @@ import { instantBeam, HeldBeam, KlawChain, WallSegment, type FxHost } from './fx
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
-import { makeRng, normAngle, wrapDelta, type Rng } from './util.ts';
+import { makeRng, wrapDelta, type Rng } from './util.ts';
+import { normAngle } from './angles.ts';
 import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wall } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig, StatusKind } from './types.ts';
 

@@ -1,5 +1,6 @@
 // Drones: fighters, leeches, swarmers, boarders and decoys.
 
+import { degrees, type Degrees } from '../angles.ts';
 import { defineAbility } from './kind.ts';
 import type { AbilityBase } from '../types.ts';
 
@@ -14,7 +15,7 @@ export interface SummonAbility extends AbilityBase {
   droneLifetime: number;
   droneRadius: number;
   speed: number;
-  turnRate: number;
+  turnRate: Degrees;
   damage: number;
   fireCooldown: number;
   drainPerSecond: number;
@@ -27,7 +28,7 @@ export interface SummonAbility extends AbilityBase {
 export const summon = defineAbility<SummonAbility>({
   type: 'summon',
   doc: 'Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship and lures enemy seekers. Drones can be shot down, die on the planet and bounce off asteroids.',
-  defaults: { energyCost: 10, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: 180, damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, crewPerSecond: 1, boardTime: 4, crewFromShip: false, color: '#ffd27a' },
+  defaults: { energyCost: 10, drone: 'fighter', count: 1, maxActive: 4, droneCrew: 2, droneLifetime: 15, droneRadius: 7, speed: 260, turnRate: degrees(180), damage: 1, fireCooldown: 0.7, drainPerSecond: 4, drainTime: 6, crewPerSecond: 1, boardTime: 4, crewFromShip: false, color: '#ffd27a' },
   fields: {
     drone: { doc: 'Which drone: fighter, leech, swarmer, boarder or decoy.', label: 'Drone' },
     count: { doc: 'Drones per launch.', label: 'Per launch' },

@@ -1,6 +1,8 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { wrapCoord, normAngle, DEG } from '../util.ts';
+import { wrapCoord } from '../util.ts';
+import { angleOf, turnIn } from '../angles.ts';
+import { courseOf, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip } from './damage.ts';
@@ -52,7 +54,7 @@ export function updateDrone(world: World, d: Drone): void {
       d.attached = null;
       d.returning = true;
       // Push off the hull so it doesn't latch straight back on.
-      const a = Math.atan2(d.offY!, d.offX!);
+      const a = angleOf(d.offX!, d.offY!);
       d.x = wrapCoord(t.x + Math.cos(a) * (t.r + d.r + 6), world.W);
       d.y = wrapCoord(t.y + Math.sin(a) * (t.r + d.r + 6), world.H);
     }
@@ -72,7 +74,7 @@ export function updateDrone(world: World, d: Drone): void {
   }
 
   const target = d.type === 'leech' || d.type === 'boarder' ? world.enemyOf(d.owner) : lureOf(world, d.owner);
-  let heading = Math.atan2(d.vy, d.vx);
+  let heading = courseOf(d);
   if (target && !isCloaked(target)) {
     let tx = world.dx(d, target), ty = world.dy(d, target);
     if (d.type === 'fighter') {
@@ -81,14 +83,12 @@ export function updateDrone(world: World, d: Drone): void {
       const orbit = 110 + target.r;
       if (dist < orbit * 1.5) { const s = d.side; const nx = -ty * s, ny = tx * s; tx = nx; ty = ny; }
     }
-    const want = Math.atan2(ty, tx);
-    const maxTurn = d.ab.turnRate * DEG * dt;
-    heading += Math.max(-maxTurn, Math.min(maxTurn, normAngle(want - heading)));
+    heading = turnToward(heading, angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
 
     if (d.type === 'fighter') {
       d.fireCd -= dt;
       const ax = world.dx(d, target), ay = world.dy(d, target);
-      const aim = Math.atan2(ay, ax);
+      const aim = angleOf(ax, ay);
       if (d.fireCd <= 0 && Math.hypot(ax, ay) < 320) {
         d.fireCd = d.ab.fireCooldown;
         spawnProjectile(world, d.owner, {
@@ -99,8 +99,7 @@ export function updateDrone(world: World, d: Drone): void {
       }
     }
   }
-  d.vx = Math.cos(heading) * d.ab.speed;
-  d.vy = Math.sin(heading) * d.ab.speed;
+  setCourse(d, heading, d.ab.speed);
   d.angle = heading;
   world.integrate(d, false);
 }
@@ -110,13 +109,9 @@ export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
   const tx = world.dx(d, home), ty = world.dy(d, home);
   if (Math.hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
-  let heading = Math.atan2(d.vy, d.vx);
-  const maxTurn = d.ab.turnRate * DEG * dt;
-  heading += Math.max(-maxTurn, Math.min(maxTurn, normAngle(Math.atan2(ty, tx) - heading)));
+  const heading = turnToward(courseOf(d), angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
-  const speed = Math.max(d.ab.speed, Math.hypot(home.vx, home.vy) * 1.3);
-  d.vx = Math.cos(heading) * speed;
-  d.vy = Math.sin(heading) * speed;
+  setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * 1.3));
   d.angle = heading;
   world.integrate(d, false);
 }

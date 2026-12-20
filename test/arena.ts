@@ -4,6 +4,7 @@ import { World } from '../src/sim.ts';
 import { readJson, shipById } from './helpers.ts';
 import type { Entity } from '../src/sim.ts';
 import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
+import { radians } from '../src/angles.ts';
 
 export const { game: config, ships } = await loadConfig(readJson);
 /** Most tests want the planet and asteroids exactly as configured, not a random match look. */
@@ -19,8 +20,8 @@ export const byId = (id: string) => shipById(ships, id);
 export function duel(a: string, b: string, { aCfg = byId(a), bCfg = byId(b) }: { aCfg?: ShipConfig; bCfg?: ShipConfig } = {}) {
   const w = new World(still, [aCfg, bCfg], { seed: 2 });
   const [s, t] = w.ships;
-  s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = 0;
-  t.x = 250; t.y = 400; t.vx = t.vy = 0; t.angle = 0;
+  s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = radians(0);
+  t.x = 250; t.y = 400; t.vx = t.vy = 0; t.angle = radians(0);
   return { w, s, t };
 }
 

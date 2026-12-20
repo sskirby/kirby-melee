@@ -9,7 +9,7 @@ import { Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
-import { DEG } from './util.ts';
+import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
@@ -489,7 +489,7 @@ export class Game {
   touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
     const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
     if (aim == null || !world || !s) return null;
-    const step = s.cfg.turnRate * statMultiplier(world, s, 'turnMultiplier') * DEG * world.dt;
+    const step = turnIn(times(s.cfg.turnRate, statMultiplier(world, s, 'turnMultiplier')), world.dt);
     return { off: headingOff(aim, s.angle, step, turnsQueued), step };
   }
 

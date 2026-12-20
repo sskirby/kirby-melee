@@ -1,6 +1,7 @@
 // Keyboard state for any number of players sharing one keyboard.
 
 import type { ControlsConfig, Input } from './types.ts';
+import type { Radians } from './angles.ts';
 
 export class Keyboard {
   controls: ControlsConfig;
@@ -13,7 +14,7 @@ export class Keyboard {
    * What each player is holding on the touch screen (src/touch.ts), added to
    * their keys. `aim` is the heading the stick points at: Game.humanInput turns it into left / right.
    */
-  touch: ((Partial<Input> & { aim?: number | null }) | undefined)[] = [];
+  touch: ((Partial<Input> & { aim?: Radians | null }) | undefined)[] = [];
 
   constructor(controls: ControlsConfig) {
     this.controls = controls;

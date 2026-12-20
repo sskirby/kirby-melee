@@ -1,5 +1,6 @@
 // Small pieces shared by the simulation's systems (src/sim/*.ts).
 
+import type { Radians } from '../angles.ts';
 import type { BeamAbility, DroneType, Input, ProjectileAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Drone, Planet, Projectile, Ship, ShotSpec } from '../entities.ts';
 
@@ -12,7 +13,7 @@ export const LATCHING = new Set<DroneType>(['leech', 'swarmer', 'boarder']); // 
 export interface ShotLaunch {
   x: number;
   y: number;
-  angle: number;
+  angle: Radians;
   ab: ShotSpec;
   ability?: ProjectileAbility;
   speed?: number;
@@ -21,7 +22,7 @@ export interface ShotLaunch {
   size?: number;
   damage?: number;
   mult?: number;
-  theta?: number;
+  theta?: Radians;
   noFriendly?: boolean;
 }
 

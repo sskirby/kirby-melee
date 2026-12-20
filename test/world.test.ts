@@ -11,6 +11,7 @@ import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel } from './arena.ts';
 import type { Projectile } from '../src/sim.ts';
+import { radians } from '../src/angles.ts';
 
 test('wraparound helpers', () => {
   assert.equal(wrapDelta(900, 1600), -700);
@@ -129,7 +130,7 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   // Outside the zone, thrust stops at top speed.
   const far = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
   const f = far.ships[0];
-  f.x = far.planet.x + 1000; f.y = far.planet.y; f.vx = f.vy = 0; f.angle = Math.PI / 2;
+  f.x = far.planet.x + 1000; f.y = far.planet.y; f.vx = f.vy = 0; f.angle = radians(Math.PI / 2);
   let farTop = 0;
   for (let i = 0; i < 3 / far.dt; i++) { far.step([{ thrust: true }]); farTop = Math.max(farTop, Math.hypot(f.vx, f.vy)); }
   assert.ok(farTop <= f.cfg.maxSpeed + 1e-6, `outside: ${farTop} > ${f.cfg.maxSpeed}`);
@@ -138,7 +139,7 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   const s = w.ships[0];
   const x = w.planet.r + s.r + 10, edge = w.planet.r * zone.radius;
   s.x = w.planet.x - x; s.y = w.planet.y - Math.sqrt(edge * edge - x * x) * 0.95;
-  s.vx = s.vy = 0; s.angle = Math.PI / 2;
+  s.vx = s.vy = 0; s.angle = radians(Math.PI / 2);
   assert.ok(w.inSlingshotZone(s));
   let top = 0;
   while (w.inSlingshotZone(s) || s.y < w.planet.y) {
@@ -167,7 +168,7 @@ test('every ship can climb out of the heaviest planet from a standstill', () => 
   for (const cfg of ships) {
     const w = new World(config, [cfg], { seed: 1, theme });
     const s = w.ships[0];
-    s.x = w.planet.x + w.planet.r + s.r + 1; s.y = w.planet.y; s.vx = s.vy = 0; s.angle = 0;
+    s.x = w.planet.x + w.planet.r + s.r + 1; s.y = w.planet.y; s.vx = s.vy = 0; s.angle = radians(0);
     let escaped = false;
     for (let i = 0; i < 30 / w.dt && !escaped; i++) {
       const dx = s.x - w.planet.x, dy = s.y - w.planet.y;

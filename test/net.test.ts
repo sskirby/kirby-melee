@@ -9,7 +9,7 @@ import { Lockstep, SPECTATOR, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import { headingOff, steerToward } from '../src/touch.ts';
-import { normAngle } from '../src/util.ts';
+import { normAngle, turnIn } from '../src/angles.ts';
 import type { NetMessage } from '../src/protocol.ts';
 import type { Input } from '../src/types.ts';
 import type { ReplayResult } from './replay-worker.ts';
@@ -324,7 +324,7 @@ test('steering from where queued turns leave the ship settles on the stick\'s he
   const fly = (countQueued: boolean) => {
     const world = new World(game, [ships[2], ships[5]], { seed: 77 });
     const lock = new Lockstep({ world, me: 0, delayTicks: 12, hashEvery: 60, send: () => {} });
-    const ship = world.ships[0], step = ship.cfg.turnRate * Math.PI / 180 * world.dt;
+    const ship = world.ships[0], step = turnIn(ship.cfg.turnRate, world.dt);
     const aim = normAngle(ship.angle + 2.5);
     let worst = 0;
     for (let t = 0; t < 400; t++) {

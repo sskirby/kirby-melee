@@ -7,6 +7,7 @@ import { ability } from './helpers.ts';
 import { still, byId, duel, run, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
+import { radians } from '../src/angles.ts';
 
 test('tractor beam pulls the enemy closer', () => {
   const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
@@ -68,7 +69,7 @@ test('a held energy projector burns crew over time and costs energy', () => {
 test('beams hit enemy drones and stop on them', () => {
   const w = new World(still, [byId('concord_explorer'), byId('bastion_carrier')], { seed: 3 });
   const [g, c] = w.ships;
-  g.x = -1200; g.y = 800; g.vx = g.vy = 0; g.angle = 0;
+  g.x = -1200; g.y = 800; g.vx = g.vy = 0; g.angle = radians(0);
   c.x = 1200; c.y = -800; c.vx = c.vy = 0; c.energy = 99;
   const beam = ability(g.cfg, 'primary', 'beam');
   w.useAbility(c, 'secondary');
@@ -100,7 +101,7 @@ test('a light wall burns a ship that flies through it and stops shots', () => {
   assert.ok(w.walls.length > 10);
   const crew = t.crew;
   // The enemy fires up through the wall, then flies through it.
-  t.x = s.x - 150; t.y = 450; t.angle = Math.PI / 2; t.vx = 0; t.vy = 0;
+  t.x = s.x - 150; t.y = 450; t.angle = radians(Math.PI / 2); t.vx = 0; t.vy = 0;
   w.step([{}, { primary: true }]);
   const shot = w.projectiles.find((p) => p.owner === t);
   run(w, 0.4);

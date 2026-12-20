@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { byId, duel, run, hold } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
+import { radians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
   const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
@@ -34,7 +35,7 @@ test('the gauss flayer drains energy as well as crew', () => {
 
 test('the keel railgun kicks the ship backwards', () => {
   const { w, s } = duel('torch_corvette', 'iron_swarm');
-  s.angle = Math.PI / 2;
+  s.angle = radians(Math.PI / 2);
   w.step([{ secondary: true }]);
   const ab = ability(s.cfg, 'secondary', 'projectile');
   assert.ok(s.vy < -0.9 * (ab.mass * ab.speed) / s.mass, `vy ${s.vy}`);
@@ -131,8 +132,8 @@ test('a held plasma cannon charges up and hits harder the longer it charged', ()
 
 test('a decoy draws an enemy torpedo away from the ship', () => {
   const { w, s, t } = duel('red_marlin', 'talon_interceptor');
-  t.x = 1300; t.angle = Math.PI;
-  s.angle = Math.PI / 2; // the decoy flies off sideways
+  t.x = 1300; t.angle = radians(Math.PI);
+  s.angle = radians(Math.PI / 2); // the decoy flies off sideways
   w.step([{ secondary: true }, { secondary: true }]);
   assert.equal(w.drones.length, 1);
   const decoy = w.drones[0];
@@ -167,8 +168,8 @@ test('a molecular disruptor sets off a chain reaction through the rocks', () => 
 
 test('point-defense lasers shoot down an incoming missile before the ship', () => {
   const { w, s, t } = duel('nova_ascendant', 'talon_interceptor');
-  t.x = 500; t.angle = Math.PI;
-  s.angle = Math.PI / 2; // facing away: the lasers aim themselves
+  t.x = 500; t.angle = radians(Math.PI);
+  s.angle = radians(Math.PI / 2); // facing away: the lasers aim themselves
   w.step([{}, { secondary: true }]);
   const torp = w.projectiles[0];
   const range = ability(s.cfg, 'primary', 'beam').range;
@@ -180,7 +181,7 @@ test('point-defense lasers shoot down an incoming missile before the ship', () =
 test('a nova bomb hurts everyone in the blast, its owner too', () => {
   const { w, s, t } = duel('nova_ascendant', 'dominion_wedge');
   const ab = ability(s.cfg, 'secondary', 'projectile');
-  s.angle = Math.PI; t.x = 160; // the bomb goes off on the planet side, both ships inside
+  s.angle = radians(Math.PI); t.x = 160; // the bomb goes off on the planet side, both ships inside
   const cfgFuse = { ...ab, lifetime: 0.05 };
   s.cfg = { ...s.cfg, secondary: cfgFuse };
   w.step([{ secondary: true }]);
@@ -206,7 +207,7 @@ test('an identity disc comes back to be caught and refunds energy', () => {
 
 test('an identity disc bounces off the planet', () => {
   const { w, s } = duel('grid_lightjet', 'dominion_wedge');
-  s.angle = -Math.PI / 2; // straight down at the planet
+  s.angle = radians(-Math.PI / 2); // straight down at the planet
   w.step([{ primary: true }]);
   const disc = w.projectiles[0];
   run(w, 0.5);

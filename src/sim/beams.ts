@@ -5,6 +5,7 @@ import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid } from './damage.ts';
+import { angleOf, type Radians } from '../angles.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility } from '../types.ts';
 import type { Asteroid, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
@@ -16,7 +17,7 @@ import type { Asteroid, Drone, Point, Projectile, Ship, Target } from '../entiti
  */
 export function fireBeam(
   world: World,
-  s: Ship, ab: BeamSpec, angle: number,
+  s: Ship, ab: BeamSpec, angle: Radians,
   { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, allShots = false }:
     { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
 ): number {
@@ -96,7 +97,7 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     done.add(next.id);
     hitSet?.add(next.id);
     const dx = world.dx(last, next), dy = world.dy(last, next);
-    world.emit({ type: 'beam', x: last.x, y: last.y, angle: Math.atan2(dy, dx), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
+    world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     if (next.kind === 'projectile') shootDown(world, next, next.x, next.y);
     else if (next.kind === 'asteroid') damageAsteroid(world, next, dmg);
     else { damage(world, next, dmg, next.x, next.y, s); applyStatus(world, next, ab.status, ab.color); }
