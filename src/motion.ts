@@ -85,3 +85,29 @@ export function moveApart(arena: Arena, a: Moving, b: Moving, nx: number, ny: nu
   arena.shift(a, -nx * distance * shareA, -ny * distance * shareA);
   arena.shift(b, nx * distance * shareB, ny * distance * shareB);
 }
+
+/**
+ * How fast something moving at (vx, vy) is getting closer to a point that lies
+ * (dx, dy) away, `distance` being the length of that arrow. Negative when it
+ * is moving away.
+ */
+export function speedToward(vx: number, vy: number, dx: number, dy: number, distance: number): number {
+  return (vx * dx + vy * dy) / distance;
+}
+
+/**
+ * Seconds until two things pass closest to each other, if both keep going
+ * straight: (dx, dy) is the arrow from the first to the second and (rvx, rvy)
+ * the second's velocity relative to the first. Negative when they have already
+ * passed; Infinity when they are hardly moving relative to each other.
+ */
+export function timeOfClosestApproach(dx: number, dy: number, rvx: number, rvy: number): number {
+  const relativeSpeedSquared = rvx * rvx + rvy * rvy;
+  if (relativeSpeedSquared < 1) return Infinity;
+  return -(dx * rvx + dy * rvy) / relativeSpeedSquared;
+}
+
+/** How far apart those two things will be `seconds` from now. */
+export function separationAfter(dx: number, dy: number, rvx: number, rvy: number, seconds: number): number {
+  return Math.hypot(dx + rvx * seconds, dy + rvy * seconds);
+}

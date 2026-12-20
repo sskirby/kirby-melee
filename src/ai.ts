@@ -4,24 +4,105 @@
 // Priorities, in order: don't hit the planet, don't hit an asteroid, then fight.
 
 import { type Rng } from './util.ts';
-import { angleOf, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, type Degrees, type Radians } from './angles.ts';
+import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship } from './sim.ts';
 import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
+import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 
-/** What think() worked out, shared with want(). */
-interface Situation {
+// Distances are in arena units, times in seconds.
+/** A cloaked enemy is noticed only when this close (plus its own radius). */
+const CLOAK_SPOTTING_RANGE = 160;
+/** Leaving the planet: this far to the side of straight away from it. */
+const PLANET_ESCAPE_ANGLE = fromDegrees(50);
+/** How far ahead to look for an asteroid in the way. */
+const ASTEROID_LOOK_AHEAD = 0.6;
+/** Count it as a hit if we'd pass this close to an asteroid's surface. */
+const ASTEROID_CLEARANCE = 8;
+/** Shoot an asteroid in the way if it is this close to dead ahead. */
+const ASTEROID_SHOT_ANGLE = fromDegrees(15);
+/** Fighting distance for a ship whose config doesn't give one. */
+const DEFAULT_PREFERRED_RANGE = 250;
+/** Close in only while pointing this near the aim, and slower than this share of top speed. */
+const CLOSE_IN_AIM = fromDegrees(40);
+const CLOSE_IN_SPEED = 0.7;
+/** Too close, nearly stopped and facing away: thrust off to make room. */
+const BREAK_AWAY_RANGE = 0.5;
+const BREAK_AWAY_SPEED = 0.3;
+const BREAK_AWAY_AIM = fromDegrees(120);
+/** With nobody to fight, cruise at this share of the speed of a circular orbit. */
+const CRUISE_ORBIT_SPEED = 0.9;
+/** Don't bother turning for less than this. */
+const STEERING_DEAD_ZONE = fromDegrees(3);
+/** Thrust only when pointing this near the way we want to go. */
+const THRUST_CONE = fromDegrees(70);
+
+/** Where the pilot wants to point, and whether it wants the engine on. */
+interface Steering {
+  heading: Radians | null;
+  thrust: boolean;
+}
+
+/**
+ * What the pilot has worked out about this moment. think() fills it in as it
+ * goes down its priorities, and want() reads it to decide on each ability.
+ */
+class Situation {
+  /** The enemy ship, or null when there is none we can see. */
   enemy: Ship | null;
-  danger: boolean;
-  /** Distance to the planet, and the distance that counts as too close. */
-  pd: number;
-  safe: number;
-  dist: number;
-  aimDiff: Radians;
-  noseDiff?: Radians;
-  asteroid?: boolean;
-  thrustOverride?: boolean;
-  ramming?: boolean;
+  /** About to hit the planet or an asteroid: getting clear comes before fighting. */
+  danger = false;
+  /** The danger is an asteroid, not the planet. */
+  asteroid = false;
+  /** The arrow from us to the planet, and its length. */
+  planetDx: number;
+  planetDy: number;
+  planetDistance: number;
+  /** Closer to the planet's centre than this is too close. */
+  planetSafeDistance: number;
+  /** Distance to what we are aiming at (the enemy or its decoy); Infinity with no enemy. */
+  distance = Infinity;
+  /** How far we'd have to turn to bring our weapon onto the aim point (which leads a moving target). */
+  aimOff: Radians = HALF_TURN;
+  /** How far we'd have to turn to point our nose straight at the target; unset with no enemy. */
+  noseOff?: Radians;
+  /** An ability wants the engine on whatever else is going on. */
+  thrustOverride = false;
+  /** An ability wants our prow pointed straight at the enemy. */
+  ramming = false;
+
+  constructor(enemy: Ship | null, planetDx: number, planetDy: number, planetSafeDistance: number) {
+    this.enemy = enemy;
+    this.planetDx = planetDx;
+    this.planetDy = planetDy;
+    this.planetDistance = Math.hypot(planetDx, planetDy);
+    this.planetSafeDistance = planetSafeDistance;
+  }
+
+  /** Is our weapon within `tolerance` of the aim point? */
+  aimedWithin(tolerance: number): boolean { return within(this.aimOff, tolerance); }
+
+  /** Is our nose within `tolerance` of pointing straight at the target? */
+  noseWithin(tolerance: number): boolean { return within(this.noseOff ?? radians(0), tolerance); }
+
+  /** Would we have to turn more than `angle` to bring our weapon onto the aim point? */
+  aimedBeyond(angle: number): boolean { return Math.abs(this.aimOff) > angle; }
+
+  /** Is the target more than `angle` away from dead ahead? */
+  noseBeyond(angle: number): boolean { return Math.abs(this.noseOff ?? 0) > angle; }
+
+  /**
+   * How far off the aim can be and still hit something of `radius` at the
+   * target's distance, but never less than `least`.
+   */
+  hitTolerance(least: Radians, radius: number): number {
+    return Math.max(least, angularRadius(radius, this.distance));
+  }
+
+  /** The planet danger (not an asteroid), with us inside `share` of the safe distance. */
+  fallingIntoPlanet(share: number): boolean {
+    return this.danger && !this.asteroid && this.planetDistance < this.planetSafeDistance * share;
+  }
 }
 
 export class AIPilot {
@@ -55,235 +136,287 @@ export class AIPilot {
   }
 
   think(): Input {
-    const w = this.world, s = this.ship, c = s.cfg;
+    const w = this.world, s = this.ship;
     const out: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
     if (!s.alive) return out;
 
-    let enemy = w.enemyOf(s);
-    // A cloaked enemy is only noticed up close.
-    if (enemy && enemy.cloak > 0 && w.arena.distance(s, enemy) > 160 + enemy.r) enemy = null;
+    const enemy = this.visibleEnemy();
+    const sit = new Situation(enemy, w.arena.dx(s, w.planet), w.arena.dy(s, w.planet), w.planet.r + s.r + this.cfg.planetSafetyMargin);
+    const steer: Steering = { heading: null, thrust: false };
 
-    let desired: Radians | null = null;  // heading we want
-    let wantThrust = false;
-    let danger = false;
+    this.avoidPlanet(sit, steer);
+    if (!sit.danger) out.primary = this.avoidAsteroids(sit, steer);
+    if (enemy) this.fight(sit, steer, enemy);
+    else if (!sit.danger) this.cruise(sit, steer);
 
-    // 1. Planet avoidance: project our path forward and see if it dips into the planet.
-    const px = w.arena.dx(s, w.planet), py = w.arena.dy(s, w.planet);
-    const pd = Math.hypot(px, py);
-    const safe = w.planet.r + s.r + this.cfg.planetSafetyMargin;
-    const approach = (s.vx * px + s.vy * py) / pd; // >0 when moving toward the planet
-    const timeToSurface = approach > 0 ? (pd - safe) / approach : Infinity;
-    if (pd < safe || timeToSurface < this.cfg.lookAheadTime) {
-      danger = true;
-      // Head out sideways (tangent), on whichever side we're already drifting toward.
-      const away = angleOf(-px, -py);
-      const cross = px * s.vy - py * s.vx;
-      desired = turned(away, fromDegrees((cross > 0 ? -1 : 1) * 50));
-      wantThrust = true;
-    }
-    const ctx: Situation = { enemy, danger, pd, safe, dist: Infinity, aimDiff: HALF_TURN };
+    out.primary = out.primary || this.want('primary', sit);
+    out.secondary = this.want('secondary', sit);
+    if (sit.thrustOverride) steer.thrust = true;
+    if (sit.ramming && enemy) steer.heading = w.arena.bearing(s, enemy); // point the prow at them
 
-    // 2. Asteroid avoidance: anything we'd hit within ~half a second.
-    if (!danger) {
-      for (const a of w.asteroids) {
-        const ax = w.arena.dx(s, a), ay = w.arena.dy(s, a);
-        const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
-        const rv2 = rvx * rvx + rvy * rvy;
-        if (rv2 < 1) continue;
-        const t = -(ax * rvx + ay * rvy) / rv2;
-        if (t < 0 || t > 0.6) continue;
-        const cx = ax + rvx * t, cy = ay + rvy * t;
-        if (Math.hypot(cx, cy) < a.r + s.r + 8) {
-          danger = ctx.danger = true;
-          ctx.asteroid = true;
-          desired = turned(angleOf(ax, ay), QUARTER_TURN);
-          wantThrust = true;
-          if (Math.abs(normAngle(angleOf(ax, ay) - s.angle)) < fromDegrees(15) && isWeapon(c.primary)) out.primary = true;
-          break;
-        }
-      }
-    }
-
-    // 3. Fight. A decoy that looks closer than the real ship draws our aim.
-    const lure = enemy && w.lureOf(s);
-    if (enemy) {
-      const tgt = lure?.kind === 'drone' ? lure : enemy;
-      const ex = w.arena.dx(s, tgt), ey = w.arena.dy(s, tgt);
-      const dist = Math.hypot(ex, ey);
-      const weapon = isWeapon(c.primary) ? c.primary : c.secondary;
-      let aimX = ex, aimY = ey;
-      if (weapon?.type === 'projectile' && weapon.speed > 0) {
-        // Lead the target: where will it be when our shot gets there?
-        const relVx = tgt.vx - (weapon.inheritVelocity ? s.vx : 0);
-        const relVy = tgt.vy - (weapon.inheritVelocity ? s.vy : 0);
-        const t = Math.min(dist / weapon.speed, weapon.lifetime);
-        aimX += relVx * t;
-        aimY += relVy * t;
-      }
-      let aimAngle = turned(angleOf(aimX, aimY), this.aimError);
-      if (weapon?.type === 'projectile' && weapon.sides?.length) {
-        // Broadsides: turn whichever gun deck needs the least turning toward the target.
-        const turn = (side: Degrees) => Math.abs(normAngle(aimAngle - toRadians(side) - s.angle));
-        aimAngle = radians(aimAngle - toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
-      }
-      const aimDiff = normAngle(aimAngle - s.angle);
-      Object.assign(ctx, { dist, aimDiff, noseDiff: normAngle(angleOf(ex, ey) - s.angle) });
-      const preferred = c.ai?.preferredRange ?? 250;
-
-      if (!danger) {
-        desired = aimAngle;
-        const speed = Math.hypot(s.vx, s.vy);
-        const closingSpeed = (s.vx * ex + s.vy * ey) / Math.max(dist, 1);
-        if (dist > preferred && Math.abs(aimDiff) < fromDegrees(40) && closingSpeed < c.maxSpeed * 0.7) wantThrust = true;
-        if (dist < preferred * 0.5 && speed < c.maxSpeed * 0.3 && Math.abs(aimDiff) > fromDegrees(120)) wantThrust = true;
-      }
-    } else if (!danger) {
-      // Nobody to fight (or they're cloaked): cruise in a loose orbit.
-      desired = radians(angleOf(px, py) - QUARTER_TURN);
-      wantThrust = Math.hypot(s.vx, s.vy) < Math.sqrt(w.GM / Math.max(pd, 1)) * 0.9;
-    }
-
-    out.primary = out.primary || this.want('primary', ctx);
-    out.secondary = this.want('secondary', ctx);
-    if (ctx.thrustOverride) wantThrust = true;
-    if (ctx.ramming && enemy) desired = w.arena.bearing(s, enemy); // point the prow at them
-
-    if (desired !== null) {
-      const diff = normAngle(desired - s.angle);
-      const dead = fromDegrees(3);
-      if (diff > dead) out.left = true;
-      else if (diff < -dead) out.right = true;
-      out.thrust = wantThrust && Math.abs(diff) < fromDegrees(70);
+    if (steer.heading !== null) {
+      const turn = normAngle(steer.heading - s.angle);
+      if (turn > STEERING_DEAD_ZONE) out.left = true;
+      else if (turn < -STEERING_DEAD_ZONE) out.right = true;
+      out.thrust = steer.thrust && within(turn, THRUST_CONE);
     }
     return out;
   }
 
-  /** Should we press (or keep holding) this ability's key right now? */
-  want(slot: Slot, ctx: Situation): boolean {
+  /** The enemy ship, unless it is cloaked and too far off to notice. */
+  visibleEnemy(): Ship | null {
     const w = this.world, s = this.ship;
+    const enemy = w.enemyOf(s);
+    if (enemy && enemy.cloak > 0 && w.arena.distance(s, enemy) > CLOAK_SPOTTING_RANGE + enemy.r) return null;
+    return enemy;
+  }
+
+  /** Priority 1: if we are too close to the planet, or soon will be, head out sideways. */
+  avoidPlanet(sit: Situation, steer: Steering): void {
+    const s = this.ship;
+    const { planetDx, planetDy, planetDistance, planetSafeDistance } = sit;
+    const approach = speedToward(s.vx, s.vy, planetDx, planetDy, planetDistance);
+    const timeToSurface = approach > 0 ? (planetDistance - planetSafeDistance) / approach : Infinity;
+    if (!(planetDistance < planetSafeDistance || timeToSurface < this.cfg.lookAheadTime)) return;
+    sit.danger = true;
+    // Leave at a slant, on whichever side we're already drifting toward.
+    const away = angleOf(-planetDx, -planetDy);
+    const driftingLeft = planetDx * s.vy - planetDy * s.vx > 0;
+    steer.heading = turned(away, times(PLANET_ESCAPE_ANGLE, driftingLeft ? -1 : 1));
+    steer.thrust = true;
+  }
+
+  /**
+   * Priority 2: turn aside from an asteroid we would hit within the look-ahead
+   * time. Returns whether to fire the main weapon at it.
+   */
+  avoidAsteroids(sit: Situation, steer: Steering): boolean {
+    const w = this.world, s = this.ship;
+    for (const a of w.asteroids) {
+      const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
+      const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
+      const t = timeOfClosestApproach(dx, dy, rvx, rvy);
+      if (t < 0 || t > ASTEROID_LOOK_AHEAD) continue;
+      if (!(separationAfter(dx, dy, rvx, rvy, t) < a.r + s.r + ASTEROID_CLEARANCE)) continue;
+      sit.danger = sit.asteroid = true;
+      const toAsteroid = angleOf(dx, dy);
+      steer.heading = turned(toAsteroid, QUARTER_TURN);
+      steer.thrust = true;
+      return within(normAngle(toAsteroid - s.angle), ASTEROID_SHOT_ANGLE) && isWeapon(s.cfg.primary);
+    }
+    return false;
+  }
+
+  /**
+   * Priority 3: work out where to aim, and (unless we are busy avoiding
+   * something) turn there and keep to our preferred range.
+   */
+  fight(sit: Situation, steer: Steering, enemy: Ship): void {
+    const w = this.world, s = this.ship, c = s.cfg;
+    // A decoy that looks closer than the real ship draws our aim.
+    const lure = w.lureOf(s);
+    const target = lure?.kind === 'drone' ? lure : enemy;
+    const dx = w.arena.dx(s, target), dy = w.arena.dy(s, target);
+    const distance = Math.hypot(dx, dy);
+    const weapon = isWeapon(c.primary) ? c.primary : c.secondary;
+
+    let aimX = dx, aimY = dy;
+    if (weapon?.type === 'projectile' && weapon.speed > 0) {
+      // Lead the target: where will it be when our shot gets there?
+      const rvx = target.vx - (weapon.inheritVelocity ? s.vx : 0);
+      const rvy = target.vy - (weapon.inheritVelocity ? s.vy : 0);
+      const flightTime = Math.min(distance / weapon.speed, weapon.lifetime);
+      aimX += rvx * flightTime;
+      aimY += rvy * flightTime;
+    }
+    let aim = turned(angleOf(aimX, aimY), this.aimError);
+    if (weapon?.type === 'projectile' && weapon.sides?.length) {
+      // Broadsides: turn whichever gun deck needs the least turning toward the target.
+      const turn = (side: Degrees) => Math.abs(normAngle(aim - toRadians(side) - s.angle));
+      aim = radians(aim - toRadians(weapon.sides.reduce((a, b) => (turn(b) < turn(a) ? b : a))));
+    }
+    sit.distance = distance;
+    sit.aimOff = normAngle(aim - s.angle);
+    sit.noseOff = normAngle(angleOf(dx, dy) - s.angle);
+    if (sit.danger) return;
+
+    steer.heading = aim;
+    const preferred = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
+    const speed = speedOf(s);
+    const closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
+    if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
+    if (distance < preferred * BREAK_AWAY_RANGE && speed < c.maxSpeed * BREAK_AWAY_SPEED && sit.aimedBeyond(BREAK_AWAY_AIM)) steer.thrust = true;
+  }
+
+  /** Nobody to fight (or they're cloaked): cruise in a loose orbit round the planet. */
+  cruise(sit: Situation, steer: Steering): void {
+    const w = this.world;
+    steer.heading = radians(angleOf(sit.planetDx, sit.planetDy) - QUARTER_TURN);
+    const orbitSpeed = Math.sqrt(w.GM / Math.max(sit.planetDistance, 1));
+    steer.thrust = speedOf(this.ship) < orbitSpeed * CRUISE_ORBIT_SPEED;
+  }
+
+  /** Should we press (or keep holding) this ability's key right now? */
+  want(slot: Slot, sit: Situation): boolean {
+    const s = this.ship;
     const ab = s.cfg[slot];
     if (!ab) return false;
-    const { enemy, dist, aimDiff, danger } = ctx;
+    const { enemy, distance, danger } = sit;
     const other = s.cfg[slot === 'primary' ? 'secondary' : 'primary'];
+    // A second ability leaves enough energy for a shot and a half of the main weapon.
     const reserve = slot === 'secondary' && isWeapon(other) ? other.energyCost * 1.5 : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
-    const range = abilityRange(ab);
 
     switch (ab.type) {
-      case 'projectile': {
-        if (ab.holdCharge) {
-          const ch = s.holdCharge;
-          if (ch?.slot === slot) {
-            // Keep charging until it's worth it, then let go once lined up.
-            if (!enemy) return false;
-            const k = ch.t / ab.holdCharge.maxTime;
-            const tol = Math.max(fromDegrees(4), Math.atan2(enemy.r, dist));
-            return !(k >= 0.6 && Math.abs(aimDiff) < tol && dist < range);
-          }
-          if (s.heldShot[slot]) return false;
-          return affordable && !!enemy && dist < range * 1.3 && Math.abs(aimDiff) < fromDegrees(60);
-        }
-        if (ab.spawnAt === 'enemy') return affordable && !!enemy && dist < (ab.range ?? 0);
-        if (ab.orbit) return affordable && !!enemy && dist < 1100;
-        if (ab.explode?.hurtsOwner && enemy && dist < ab.explode.radius + s.r + 60) return false; // too close to throw a nova
-        if (ab.burstOnRelease) {
-          // Hold while our crystal flies; let go when it is next to the enemy.
-          const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
-          if (mine) return !!enemy && w.arena.distance(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
-          // Our crystal is gone but the key is still down: let go so the next press fires.
-          if (s.heldShot[slot]) return false;
-        }
-        if (!enemy || !affordable) return false;
-        if (ab.tether && s.tether) return false; // already hooked: save the energy
-        if (ab.triggerRadius) return dist < 450;
-        if ((ab.spread ?? 0) >= 180) {
-          const threats = w.projectiles.some((p) => p.owner.player !== s.player && w.arena.distance(s, p) < range + 40)
-            || w.drones.some((d) => d.owner.player !== s.player && w.arena.distance(s, d) < range + 40);
-          return threats || dist < range + enemy.r;
-        }
-        const tol = ab.homing ? fromDegrees(50) : Math.max(fromDegrees(6), Math.atan2(enemy.r, dist)) + toRadians(ab.spread ?? degrees(0)) * 0.4;
-        return dist < range && Math.abs(aimDiff) < tol;
-      }
-      case 'beam': {
-        if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
-        if (!enemy || !affordable) return false;
-        // A battery-draining superweapon waits for a full-ish battery.
-        if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
-        const reach = beamReach(ab.look, ab.width ?? 3, dist - s.r, ab.range); // a tendril's writhing band is wider than its line
-        const tol = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : Math.max(fromDegrees(5), Math.atan2(enemy.r + reach, dist));
-        return dist < range + enemy.r && Math.abs(aimDiff) < tol;
-      }
+      case 'projectile':
+        return this.wantShot(slot, ab, sit, affordable);
+      case 'beam':
+        return this.wantBeam(ab, sit, affordable);
       case 'channel':
-        if (!enemy || s.energy <= 4) return false;
-        // A light wall goes up when the enemy is behind us.
-        if (ab.trail) return dist < 650 && Math.abs(ctx.noseDiff ?? 0) > fromDegrees(100);
-        if (ab.damagePerSecond > 0) return dist < ab.range + enemy.r && Math.abs(aimDiff) < Math.max(fromDegrees(5), Math.atan2(enemy.r, dist));
-        if (!ab.pullForce) return dist < ab.range; // a web just needs the enemy in range
-        return dist < ab.range && dist > s.r + enemy.r + 60;
+        return this.wantChannel(ab, sit);
       case 'shield':
         if (!affordable || !enemy) return false;
-        return this.incoming(0.3) || this.beamOnMe(enemy, dist);
+        return this.incoming(0.3) || this.beamOnMe(enemy, distance);
       case 'blink':
         if (!affordable) return false;
         // A damaging dive goes straight through an enemy dead ahead.
-        if (ab.pathDamage && enemy && !danger && dist < ab.distance - enemy.r && Math.abs(ctx.noseDiff ?? 0) < Math.max(fromDegrees(5), Math.atan2(enemy.r * 0.8, dist))) return true;
-        if (danger && !ctx.asteroid) return Math.abs(normAngle(angleOf(-w.arena.dx(s, w.planet), -w.arena.dy(s, w.planet)) - s.angle)) < fromDegrees(60);
+        if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(fromDegrees(5), enemy.r * 0.8))) return true;
+        // In danger from the planet: jump if we are pointing roughly away from it.
+        if (danger && !sit.asteroid) return within(normAngle(angleOf(-sit.planetDx, -sit.planetDy) - s.angle), fromDegrees(60));
         if (!enemy) return false;
         if (this.incoming(0.2)) return true;
-        return dist > ab.distance + 120 && Math.abs(aimDiff) < fromDegrees(10) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
+        return distance > ab.distance + 120 && sit.aimedWithin(fromDegrees(10)) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
       case 'teleport':
         if (!affordable) return false;
-        if (ab.destination === 'behindEnemy') return !!enemy && !danger && dist > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
-        if (ctx.pd < ctx.safe * 0.7) return true;
-        return !!enemy && s.crew < s.crewMax * 0.35 && dist < 320;
+        if (ab.destination === 'behindEnemy') return !!enemy && !danger && distance > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
+        if (sit.planetDistance < sit.planetSafeDistance * 0.7) return true;
+        return !!enemy && s.crew < s.crewMax * 0.35 && distance < 320;
       case 'summon':
-        if (ab.drone === 'decoy') {
-          if (!affordable) return false;
-          const seekers = w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.arena.distance(s, p) < 500)
-            || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.arena.distance(s, d) < 450);
-          return seekers || (!!enemy && dist < 280);
-        }
-        return affordable && !!enemy && dist < 1000;
+        if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < 280));
+        return affordable && !!enemy && distance < 1000;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
-        const want = enemy && !danger && dist < (s.cfg.ai?.preferredRange ?? 250) * 1.5 ? 1 : 0;
+        const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * 1.5 ? 1 : 0;
         return affordable && s.mode !== want;
       }
       case 'improbability':
         if (!affordable || !enemy) return false;
-        return this.incoming(0.3) || (dist < 650 && s.energy >= s.cfg.energy.max * 0.85);
+        return this.incoming(0.3) || (distance < 650 && s.energy >= s.cfg.energy.max * 0.85);
       case 'rewind':
         if (!affordable) return false;
-        return this.incoming(0.2) || (danger && !ctx.asteroid && ctx.pd < ctx.safe * 0.8);
+        return this.incoming(0.2) || sit.fallingIntoPlanet(0.8);
       case 'buff':
         if (!affordable) return false;
         if (ab.ramDamage) {
-          if (s.buff?.ab === ab) { ctx.thrustOverride = ctx.ramming = true; return false; }
+          if (s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
           // Line up the prow first (only when there's energy to spare), then charge.
-          if (!enemy || danger || dist > 520) return false;
-          if (s.energy >= ab.energyCost + 4) ctx.ramming = true;
-          return Math.abs(ctx.noseDiff ?? 0) < fromDegrees(12);
+          if (!enemy || danger || distance > 520) return false;
+          if (s.energy >= ab.energyCost + 4) sit.ramming = true;
+          return sit.noseWithin(fromDegrees(12));
         }
-        if (ab.evadeChance) return this.incoming(0.4) || this.beamOnMe(enemy, dist);
-        if (ab.zeroVelocity) return danger && !ctx.asteroid && ctx.pd < ctx.safe;
-        if (danger) { ctx.thrustOverride = true; return true; }
-        return !!enemy && dist > 600 && Math.abs(aimDiff) < fromDegrees(20);
+        if (ab.evadeChance) return this.incoming(0.4) || this.beamOnMe(enemy, distance);
+        if (ab.zeroVelocity) return sit.fallingIntoPlanet(1);
+        if (danger) { sit.thrustOverride = true; return true; }
+        return !!enemy && distance > 600 && sit.aimedWithin(fromDegrees(20));
       case 'area': {
         if (!affordable) return false;
-        if (ab.status) return !!enemy && dist < ab.radius * 0.9 + enemy.r;
-        let threats = 0;
-        for (const p of w.projectiles) if (p.owner.player !== s.player && w.arena.distance(s, p) < ab.radius) threats++;
-        for (const d of w.drones) if (d.owner.player !== s.player && w.arena.distance(s, d) < ab.radius) threats += 2;
+        if (ab.status) return !!enemy && distance < ab.radius * 0.9 + enemy.r;
+        const threats = this.threatsWithin(ab.radius);
         if (ab.subvert) return threats >= 2;
-        return threats >= 2 || (!!enemy && dist < ab.radius * 0.8 + enemy.r);
+        return threats >= 2 || (!!enemy && distance < ab.radius * 0.8 + enemy.r);
       }
       case 'cloak':
-        return s.cloak <= 0 && affordable && !!enemy && dist > 380;
+        return s.cloak <= 0 && affordable && !!enemy && distance > 380;
       case 'maneuver':
-        return affordable && !!enemy && Math.abs(aimDiff) > fromDegrees(140) && dist < 450;
+        return affordable && !!enemy && sit.aimedBeyond(fromDegrees(140)) && distance < 450;
       default:
         return false;
     }
+  }
+
+  /** Fire (or keep holding) a projectile weapon? */
+  wantShot(slot: Slot, ab: ProjectileAbility, sit: Situation, affordable: boolean): boolean {
+    const w = this.world, s = this.ship;
+    const { enemy, distance } = sit;
+    const range = abilityRange(ab);
+    if (ab.holdCharge) {
+      const charge = s.holdCharge;
+      if (charge?.slot === slot) {
+        // Keep charging until it's worth it, then let go once lined up.
+        if (!enemy) return false;
+        const charged = charge.t / ab.holdCharge.maxTime;
+        return !(charged >= 0.6 && sit.aimedWithin(sit.hitTolerance(fromDegrees(4), enemy.r)) && distance < range);
+      }
+      if (s.heldShot[slot]) return false;
+      return affordable && !!enemy && distance < range * 1.3 && sit.aimedWithin(fromDegrees(60));
+    }
+    if (ab.spawnAt === 'enemy') return affordable && !!enemy && distance < (ab.range ?? 0);
+    if (ab.orbit) return affordable && !!enemy && distance < 1100;
+    if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + 60) return false; // too close to throw a nova
+    if (ab.burstOnRelease) {
+      // Hold while our crystal flies; let go when it is next to the enemy.
+      const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
+      if (mine) return !!enemy && w.arena.distance(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
+      // Our crystal is gone but the key is still down: let go so the next press fires.
+      if (s.heldShot[slot]) return false;
+    }
+    if (!enemy || !affordable) return false;
+    if (ab.tether && s.tether) return false; // already hooked: save the energy
+    if (ab.triggerRadius) return distance < 450;
+    if ((ab.spread ?? 0) >= 180) {
+      // An all-round burst: fire when anything hostile is inside it.
+      return this.hostileWithin(range + 40) || distance < range + enemy.r;
+    }
+    const tolerance = ab.homing ? fromDegrees(50) : sit.hitTolerance(fromDegrees(6), enemy.r) + toRadians(ab.spread ?? degrees(0)) * 0.4;
+    return distance < range && sit.aimedWithin(tolerance);
+  }
+
+  /** Fire a beam? */
+  wantBeam(ab: BeamAbility, sit: Situation, affordable: boolean): boolean {
+    const w = this.world, s = this.ship;
+    const { enemy, distance } = sit;
+    if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
+    if (!enemy || !affordable) return false;
+    // A battery-draining superweapon waits for a full-ish battery.
+    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
+    const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
+    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(fromDegrees(5), enemy.r + reach);
+    return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);
+  }
+
+  /** Hold a channelled ability (light wall, burn, web or tractor)? */
+  wantChannel(ab: ChannelAbility, sit: Situation): boolean {
+    const s = this.ship;
+    const { enemy, distance } = sit;
+    if (!enemy || s.energy <= 4) return false;
+    // A light wall goes up when the enemy is behind us.
+    if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
+    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(fromDegrees(5), enemy.r));
+    if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
+    return distance < ab.range && distance > s.r + enemy.r + 60;
+  }
+
+  /** Is any enemy shot or drone within `range` of us? */
+  hostileWithin(range: number): boolean {
+    const w = this.world, s = this.ship;
+    return w.projectiles.some((p) => p.owner.player !== s.player && w.arena.distance(s, p) < range)
+      || w.drones.some((d) => d.owner.player !== s.player && w.arena.distance(s, d) < range);
+  }
+
+  /** Is something that hunts us (a homing or orbiting shot, or a drone) close enough for a decoy to help? */
+  beingSought(): boolean {
+    const w = this.world, s = this.ship;
+    return w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.arena.distance(s, p) < 500)
+      || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.arena.distance(s, d) < 450);
+  }
+
+  /** How much is coming at us within `radius`: one for each enemy shot, two for each drone. */
+  threatsWithin(radius: number): number {
+    const w = this.world, s = this.ship;
+    let threats = 0;
+    for (const p of w.projectiles) if (p.owner.player !== s.player && w.arena.distance(s, p) < radius) threats++;
+    for (const d of w.drones) if (d.owner.player !== s.player && w.arena.distance(s, d) < radius) threats += 2;
+    return threats;
   }
 
   /** Is the enemy's beam pointed at us and in range? */
@@ -294,7 +427,7 @@ export class AIPilot {
     if (!beam || dist > beam.range + s.r) return false;
     if (beam.type === 'beam' && !enemy.charging && enemy.cd.primary > 0.05 && enemy.cd.secondary > 0.05) return false;
     const toMe = w.arena.bearing(enemy, s);
-    return Math.abs(normAngle(toMe - enemy.angle)) < fromDegrees(10);
+    return within(normAngle(toMe - enemy.angle), fromDegrees(10));
   }
 
   /** Is an enemy shot about to hit us within `t` seconds? */
@@ -302,11 +435,11 @@ export class AIPilot {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
       if (p.owner.player === s.player) continue;
-      const px = w.arena.dx(s, p), py = w.arena.dy(s, p);
-      const d = Math.hypot(px, py);
-      const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
-      const approach = -(px * rvx + py * rvy) / Math.max(d, 1);
-      if (approach > 0 && (d - s.r) / approach < t) return true;
+      const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
+      const distance = Math.hypot(dx, dy);
+      // Our velocity as the shot sees it: how fast the gap between us is closing.
+      const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
+      if (closingSpeed > 0 && (distance - s.r) / closingSpeed < t) return true;
     }
     return false;
   }
