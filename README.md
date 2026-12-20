@@ -350,7 +350,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
-| `tla/`, `tools/tla.ts` | TLA+ model of the online lockstep, checked by TLC (`mise run tla`) |
+| `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |
 | `tools/simulate.ts` | Balance simulator |
 | `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |

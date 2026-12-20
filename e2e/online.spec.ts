@@ -294,7 +294,7 @@ test('the host refuses a guest team over its budget, and unreadies when the gues
   await h.evaluate(() => window.kirbyMelee.setMode('team'));
   await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
   const theirs = await h.evaluate(() => { const p = window.kirbyMelee.picks[1]; return { ship: p.ship, budget: p.budget, team: p.team }; });
-  const pick = (m: object) => h.evaluate((msg) => window.kirbyMelee.online!.receive({ type: 'pick', ...msg }), m);
+  const pick = (m: object) => h.evaluate((msg) => window.kirbyMelee.online!.receive({ type: 'pick', round: 0, ...msg }), m);
   const hostState = () => h.evaluate(() => {
     const k = window.kirbyMelee;
     return { state: k.state, ready: k.picks.map((p) => !!p.ready), team: k.picks[1].team };
@@ -353,6 +353,75 @@ test('either player pauses an online match for both, and either resumes it', asy
 
   expect(host.errors).toEqual([]);
   expect(guest.errors).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+// How a match ends, checked by the TLA+ model in tla/Match.tla.
+
+/** Host and guest in a duel that has just begun, with fingerprint checks off: a drift now is never resynced. */
+async function duelUnderway(browser: Browser) {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 30);
+  for (const p of [host, guest]) await p.page.evaluate(() => { window.kirbyMelee.online!.lock!.hashEvery = 1e9; });
+  return { host, guest };
+}
+
+/** Destroy ship i in this browser's copy of the match, and skip the wait before the match ends. */
+const destroy = (p: Player, i: number) => p.page.evaluate((i) => { const w = window.kirbyMelee.world!; w.ships[i].alive = false; w.endTimer = w.dt; }, i);
+const ending = (p: Player) => p.page.evaluate(() => {
+  const g = window.kirbyMelee;
+  return { state: g.state, winner: g.world!.winner, crew: g.world!.ships.map((s) => s.crew) };
+});
+
+test('a duel ends with the host\'s result on both screens, even when the guest\'s world drifted at the end', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  // Too late for a resync, the two worlds disagree on who died.
+  await destroy(host, 1);
+  await destroy(guest, 0);
+  await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  const h = await ending(host);
+  expect(h.winner).toBe(0);
+  expect(await ending(guest)).toEqual(h);
+  await expect(host.page.locator('#over')).toContainText('You win!');
+  await expect(guest.page.locator('#over')).toContainText('You lose');
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a guest whose world drifted so its duel never ends still gets the host\'s ending', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await destroy(host, 0); // only on the host: the guest's world plays on
+  await expect.poll(async () => { await run(host, guest, 10); return (await state(guest)).state; }, { timeout: 60_000 }).toBe('over');
+  expect(await ending(guest)).toEqual(await ending(host));
+  expect((await ending(guest)).winner).toBe(1);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a "ready" the guest sent before the match began does not start the rematch', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  // The guest toggled ready off and on just as the host started: that pick arrives during the match.
+  await host.page.evaluate(() => {
+    const p = window.kirbyMelee.picks[1];
+    window.kirbyMelee.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0 });
+  });
+  await destroy(host, 1);
+  await destroy(guest, 1);
+  await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  // The host asks for a rematch: it waits for the guest, who hasn't asked.
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  expect((await state(host)).state).toBe('over');
+  expect((await state(guest)).state).toBe('over');
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  expect([(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
   await host.context.close();
   await guest.context.close();
 });

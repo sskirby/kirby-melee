@@ -153,6 +153,10 @@ export class OnlineSession {
   /** Host: inputs played since the last feed to spectators, in pairs, from tick feedStart. */
   feed: number[] = [];
   feedStart = 0;
+  /** Matches begun this session (every pick says how many its sender had begun). */
+  matches = 0;
+  /** Guest and spectators, duel matches: how the host's match ended, until this screen reaches that tick. */
+  final: { n: number; s: object } | null = null;
   /** Team battles, between duels: who is ready for the next one. */
   next: { me: boolean; them: boolean } | null = null;
   /** Host, team battles: this duel's result has been sent. */
@@ -316,7 +320,8 @@ export class OnlineSession {
       case 'ping': if (isNum(msg.ts)) this.link.send({ type: 'pong', ts: msg.ts }); break;
       case 'pong': if (isNum(msg.ts)) this.rtt = performance.now() - msg.ts; break;
       case 'pick': {
-        if (this.watching) break;
+        // A pick sent before the latest start belongs to the match that has begun since: its "ready" is spent.
+        if (this.watching || msg.round !== this.matches) break;
         const pick = g.picks[them];
         const t = g.config.teams;
         const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || g.shipById(msg.ship)) ? msg.ship : pick.ship;
@@ -356,6 +361,7 @@ export class OnlineSession {
         g.render();
         this.maybeNextDuel();
         break;
+      case 'over': if (this.me !== 0 && !g.teamMatch) this.hostEnded(msg); break;
       case 'bye': g.leaveOnline({ reason: this.watching ? 'The players left, so the game is over.' : 'Your opponent left the game.' }); break;
       default: break;
     }
@@ -472,7 +478,7 @@ export class OnlineSession {
   sendPick(): void {
     if (this.watching) return;
     const p = this.game.picks[this.me];
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team });
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches });
     this.syncView();
   }
 
@@ -532,6 +538,8 @@ export class OnlineSession {
     const g = this.game;
     ships.forEach((id, i) => { if (g.picks[i].ship !== RANDOM_SHIP) g.picks[i].ship = id; g.picks[i].human = true; });
     for (const p of g.picks) p.ready = false;
+    this.matches++;
+    this.final = null;
     this.start = start;
     this.results = results.slice();
     g.mode = mode === 'team' && teams ? 'team' : 'duel';
@@ -611,8 +619,18 @@ export class OnlineSession {
     lock.flush();
     this.flushFeed();
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
+    if (!g.teamMatch) {
+      // Duel: the host says how it ended. The others' worlds could be a hair off (a drift in the
+      // last second, too late for a resync), and would show another winner or never end at all.
+      if (this.me !== 0) { this.reachFinal(); return; }
+      if (!world.over) return;
+      this.link.send({ type: 'over', n: lock.tick, s: saveWorld(world) });
+      this.flushFeed(); // spectators play every tick up to the end first
+      this.broadcast({ type: 'over', n: lock.tick, s: saveWorld(world) });
+      g.showResult();
+      return;
+    }
     if (!world.over) return;
-    if (!g.teamMatch) { g.showResult(); return; }
     // Team battle: the host says how the duel ended (the guest's world could be a hair off).
     if (this.me === 0 && !this.duelSent) {
       this.duelSent = true;
@@ -623,6 +641,28 @@ export class OnlineSession {
       this.broadcast(duel);
       this.duelOver(r);
     }
+  }
+
+  /** Guest or spectator, duel matches: the host's match ended at tick n with world s. */
+  hostEnded({ n, s }: Extract<Received, { type: 'over' }>): void {
+    if (!this.lock || this.game.state !== 'playing' || !isInt(n) || n < 0 || !s || typeof s !== 'object') return;
+    this.final = { n, s };
+    this.reachFinal();
+  }
+
+  /** Guest or spectator: once this screen has played up to the host's last tick, show the host's ending. */
+  reachFinal(): void {
+    const g = this.game, f = this.final;
+    if (!f || !this.lock || this.lock.tick < f.n) return;
+    this.final = null;
+    try {
+      loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
+    } catch (err) {
+      console.error(err);
+      g.leaveOnline({ reason: 'Could not load the end of the match from the host.' });
+      return;
+    }
+    g.showResult();
   }
 
   duelOver(result: DuelResult): void {
