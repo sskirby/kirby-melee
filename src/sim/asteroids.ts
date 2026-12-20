@@ -10,10 +10,10 @@ import type { Moving, Point } from '../entities.ts';
 
 /** Keep a new rock at least this far from a ship's hull. */
 const SHIP_CLEARANCE = 160;
-/** Keep a rock coming into a shower this far from the others already there. */
+/** Keep a new rock this far from the others already there. */
 const ROCK_CLEARANCE = 20;
-/** Seconds a shower rock takes to grow in at an edge, or shrink away after crossing one. */
-const SHOWER_FADE = 0.4;
+/** Seconds a new rock takes to grow in, or a shower rock to shrink away after crossing the far edge. */
+const FADE = 0.4;
 /** Tries at finding a clear spot before taking the last one. */
 const PLACE_TRIES = 30;
 
@@ -36,7 +36,7 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
     const th = rng() * FULL_TURN;
     x = world.planet.x + Math.cos(th) * dist;
     y = world.planet.y + Math.sin(th) * dist;
-    if (clearOfShips(world, { x, y })) break;
+    if (clearSpot(world, { x, y, r })) break;
   }
   // On a rough orbit: a belt all one way round, scattered rocks either way.
   const dx = x - world.planet.x, dy = y - world.planet.y;
@@ -47,8 +47,10 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   return { x, y, vx: (-dy / d) * v * dir, vy: (dx / d) * v * dir };
 }
 
-function clearOfShips(world: World, p: Point): boolean {
-  return world.ships.every((s) => !s.alive || world.arena.distance(s, p) > SHIP_CLEARANCE + s.r);
+/** Whether a new rock here would be clear of the ships and of the other rocks. */
+function clearSpot(world: World, rock: Point & { r: number }): boolean {
+  return world.ships.every((s) => !s.alive || world.arena.distance(s, rock) > SHIP_CLEARANCE + s.r)
+    && world.asteroids.every((a) => !a.alive || !world.arena.touching(rock, a, ROCK_CLEARANCE));
 }
 
 /** A shower rock's velocity: the shower's heading, strayed by up to its spread, at a speed in its range. */
@@ -69,7 +71,7 @@ function showerStart(world: World, r: number): Moving {
   let p: Point = { x: 0, y: 0 };
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     p = world.arena.pointAt(world.rng(), world.rng());
-    if (world.arena.distance(p, world.planet) > minDist && clearOfShips(world, p)) break;
+    if (world.arena.distance(p, world.planet) > minDist && clearSpot(world, { ...p, r })) break;
   }
   return { ...p, ...showerVelocity(world) };
 }
@@ -81,7 +83,7 @@ function showerEntry(world: World, r: number): Moving {
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     p = world.arena.entryPoint(v.vx, v.vy, world.rng(), world.rng());
     const rock = { ...p, r };
-    if (clearOfShips(world, p) && !world.arena.touching(rock, world.planet) && world.asteroids.every((a) => !a.alive || !world.arena.touching(rock, a, ROCK_CLEARANCE))) break;
+    if (!world.arena.touching(rock, world.planet) && clearSpot(world, rock)) break;
   }
   return { ...p, ...v };
 }
@@ -93,13 +95,14 @@ function showerEntry(world: World, r: number): Moving {
  */
 export function moveAsteroids(world: World): void {
   const shower = world.theme.asteroidField.layout === 'shower';
-  const fade = world.dt / SHOWER_FADE;
+  const fade = world.dt / FADE;
   let arriving = 0;
   for (const a of world.asteroids) {
     const before = { x: a.x, y: a.y };
     world.integrate(a, true);
-    if (!shower) continue;
-    if (!a.leaving && world.arena.crossedEdge(before, a)) {
+    // One destroyed earlier in this step is not passing through: it respawns (or not) as any destroyed rock.
+    if (!a.alive) continue;
+    if (shower && !a.leaving && world.arena.crossedEdge(before, a)) {
       a.leaving = true;
       arriving++;
     }
@@ -118,10 +121,9 @@ export function moveAsteroids(world: World): void {
 /** Rocks that count toward the match's number: alive and not on their way out of a shower. */
 const inPlay = (world: World): number => world.asteroids.filter((a) => a.alive && !a.leaving).length;
 
-/** A new rock where the field puts one; in a shower it grows in at the upwind edge. */
+/** A new rock where the field puts one (a shower's at the upwind edge), growing in rather than popping up. */
 function arrive(world: World): void {
-  const a = world.spawnAsteroid();
-  if (world.theme.asteroidField.layout === 'shower') a.presence = 0;
+  world.spawnAsteroid().presence = 0;
 }
 
 /**

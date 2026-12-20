@@ -11,7 +11,7 @@ import { rollTheme, samePower } from '../src/theme.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel, run } from './arena.ts';
-import type { Projectile } from '../src/sim.ts';
+import type { Asteroid, Projectile } from '../src/sim.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
 import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
@@ -213,9 +213,24 @@ test('destroyed rocks respawn after the delay, by default and in a shower too', 
     assert.equal(short, w.theme.asteroidCount - 1, `${layout}: the shot rock is gone`);
     run(w, game.asteroids.respawnDelay - 0.5);
     assert.ok(w.asteroids.filter((a) => !a.leaving).length <= w.theme.asteroidCount - 1, `${layout}: back too soon`);
-    run(w, 1);
-    assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount, `${layout}: not back after the delay`);
+    const full = () => w.asteroids.filter((a) => !a.leaving).length === w.theme.asteroidCount;
+    for (let i = 0; i < 1 / w.dt && !full(); i++) w.step([]);
+    assert.ok(full(), `${layout}: not back after the delay`);
+    const back: Asteroid = w.asteroids.at(-1)!; // the newest rock
+    assert.ok((back.presence ?? 1) < 0.1, `${layout}: popped up at full size`);
+    for (const a of w.asteroids) if (a !== back && a.alive) assert.ok(!w.arena.touching(back, a), `${layout}: came back on top of another rock`);
   }
+});
+
+test('a shower rock shot as it crosses the far edge is not counted as passing through', () => {
+  const w = field('shower', 8, { respawn: false });
+  const a = w.asteroids[0];
+  // Just short of the edge it is heading for, then shot.
+  w.arena.place(a, a.vx > 0 ? w.arena.width / 2 - 0.1 : -w.arena.width / 2 + 0.1, a.y);
+  a.vy = 0;
+  w.damageAsteroid(a, 999);
+  w.step([]);
+  assert.equal(w.asteroids.filter((r) => !r.leaving).length, w.theme.asteroidCount - 1, 'no replacement for a shot rock with respawn off');
 });
 
 test('a meteor shower comes in at the upwind edge', () => {

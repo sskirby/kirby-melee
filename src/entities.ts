@@ -28,8 +28,8 @@ export interface Asteroid extends Body {
   hp: number;
   maxHp: number;
   /**
-   * How much of a shower rock is there, 0 to 1 (missing = all of it): it grows
-   * in as it comes in at an edge and shrinks away once it has crossed the far one.
+   * How much of a rock is there, 0 to 1 (missing = all of it): a new rock grows
+   * in, and a shower rock shrinks away once it has crossed the far edge.
    */
   presence?: number;
   /** A shower rock on its way out: shrinking, and no longer counted as one of the match's rocks. */
