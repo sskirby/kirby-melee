@@ -6,7 +6,16 @@
 // Pure data: no three.js, so the headless simulator can use it too.
 
 import { makeRng, type Rng } from './util.ts';
-import type { Color, GameConfig } from './types.ts';
+import { FULL_TURN, radians, type Radians } from './angles.ts';
+import type { AsteroidLayout, Color, GameConfig } from './types.ts';
+
+/** How one match's asteroids are laid out (see config asteroids.layouts). */
+export type AsteroidField =
+  | { layout: 'scattered' }
+  /** turn: 1 = all orbit counter-clockwise, -1 = clockwise. */
+  | { layout: 'belt'; turn: 1 | -1 }
+  /** heading: the way the whole shower flies. */
+  | { layout: 'shower'; heading: Radians };
 
 /** One match's planet, asteroids and sky. */
 export interface Theme {
@@ -28,6 +37,7 @@ export interface Theme {
     seed: number;
   };
   asteroidCount: number;
+  asteroidField: AsteroidField;
   asteroidColor: Color;
   /** Indexes into render.nebulaPalettes (null = all of them). */
   background: { seed: number; palettes: number[] | null };
@@ -63,19 +73,47 @@ export function fixedTheme(game: GameConfig): Theme {
       colors: p.colors, atmosphereColor: p.atmosphereColor, clouds: p.clouds ?? 0.75,
       rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1,
     },
-    asteroidCount: game.asteroids.count,
+    asteroidCount: typeof game.asteroids.count === 'number' ? game.asteroids.count : game.asteroids.count[0],
+    asteroidField: fieldOf(game.asteroids.layout === 'random' ? undefined : game.asteroids.layout, () => 0),
     asteroidColor: game.asteroids.color ?? '#888888',
     background: { seed: 7, palettes: null },
   };
 }
 
+function fieldOf(layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
+  if (layout === 'belt') return { layout, turn: roll() < 0.5 ? 1 : -1 };
+  if (layout === 'shower') return { layout, heading: radians(roll() * FULL_TURN) };
+  return { layout: 'scattered' };
+}
+
+/**
+ * How many asteroids a match has and how they are laid out, rolled from its
+ * seed (with its own generator, so the planet and sky rolls stay put).
+ */
+export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'asteroidCount' | 'asteroidField'> {
+  const rng = makeRng((seed ^ 0x2545f491) >>> 0);
+  const a = game.asteroids;
+  const [lo, hi] = typeof a.count === 'number' ? [a.count, a.count] : a.count;
+  const asteroidCount = lo + Math.floor(rng() * (hi - lo + 1));
+  let layout = a.layout === 'random' ? undefined : a.layout;
+  if (!layout) {
+    const choices = (Object.entries(a.layouts ?? {}) as [AsteroidLayout, { weight?: number } | undefined][])
+      .filter(([, l]) => l && (l.weight ?? 1) > 0);
+    const total = choices.reduce((sum, [, l]) => sum + (l!.weight ?? 1), 0);
+    let roll = rng() * total;
+    for (const [name, l] of choices) { roll -= l!.weight ?? 1; layout = name; if (roll < 0) break; }
+  }
+  return { asteroidCount, asteroidField: fieldOf(layout, rng) };
+}
+
 /**
  * Roll a match's look from its seed. With `game.variety` missing or switched
- * off this is just the configured planet and asteroids.
+ * off this is the configured planet and sky, with only the asteroids rolled
+ * (their count and layout can be ranges and "random" in their own right).
  */
 export function rollTheme(game: GameConfig, seed: number): Theme {
   const v = game.variety;
-  const base = fixedTheme(game);
+  const base = { ...fixedTheme(game), ...rollAsteroids(game, seed) };
   if (!v || v.enabled === false || !v.planetTypes?.length) return base;
 
   // A separate stream from the simulation's, so turning variety on or off
@@ -91,7 +129,6 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   // Same density at every size: mass grows with volume, so a bigger planet pulls harder.
   const mass = game.planet.mass * samePower(size, v.massExponent ?? 3);
 
-  const [cLo, cHi] = v.asteroidCount ?? [base.asteroidCount, base.asteroidCount];
   const palettes = game.render?.nebulaPalettes ?? [];
   const nPal = Math.min(palettes.length, v.nebulaPalettes ?? 3);
   const order = palettes.map((_, i) => i);
@@ -119,7 +156,8 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
       rotationSpeed: type.rotationSpeed ?? base.planet.rotationSpeed,
       seed: Math.floor(rng() * 1e6),
     },
-    asteroidCount: cLo + Math.floor(rng() * (cHi - cLo + 1)),
+    asteroidCount: base.asteroidCount,
+    asteroidField: base.asteroidField,
     asteroidColor: type.asteroidColors?.length ? pick(rng, type.asteroidColors) : base.asteroidColor,
     background: { seed: Math.floor(rng() * 1e6), palettes: nPal ? order.slice(0, nPal) : null },
   };

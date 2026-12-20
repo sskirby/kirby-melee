@@ -10,9 +10,9 @@ import { Ray } from '../src/ray.ts';
 import { rollTheme, samePower } from '../src/theme.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
-import { config, ships, game, calm, still, byId, duel } from './arena.ts';
+import { config, ships, game, calm, still, byId, duel, run } from './arena.ts';
 import type { Projectile } from '../src/sim.ts';
-import { angularRadius, degrees, fromDegrees, radians, within, type Degrees } from '../src/angles.ts';
+import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
 import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
 test('the arena wraps: the short way between points, and positions folded back in', () => {
@@ -110,8 +110,11 @@ test('a ramming prow deals its ram damage and takes none', () => {
 });
 
 test('each match rolls its planet and asteroids from the seed', () => {
-  const { planetSize, massExponent, asteroidCount, planetTypes } = config.variety ?? {};
-  assert.ok(planetSize && massExponent && asteroidCount && planetTypes, 'game.json sets every variety field');
+  const { planetSize, massExponent, planetTypes } = config.variety ?? {};
+  assert.ok(planetSize && massExponent && planetTypes, 'game.json sets every variety field');
+  const count = config.asteroids.count;
+  assert.ok(Array.isArray(count), 'game.json rolls the asteroid count from a range');
+  const counts = new Set<number>(), layouts = new Set<string>();
   const looks = new Set<string | undefined>();
   for (let seed = 1; seed <= 200; seed++) {
     const a = rollTheme(config, seed), b = rollTheme(config, seed);
@@ -121,9 +124,13 @@ test('each match rolls its planet and asteroids from the seed', () => {
     assert.ok(p.size >= planetSize[0] && p.size <= planetSize[1], `size ${p.size}`);
     assert.ok(Math.abs(p.radius - config.planet.radius * p.size) < 1e-9);
     assert.ok(Math.abs(p.mass - config.planet.mass * p.size ** massExponent) < 1e-3);
-    assert.ok(a.asteroidCount >= asteroidCount[0] && a.asteroidCount <= asteroidCount[1]);
+    assert.ok(a.asteroidCount >= count[0] && a.asteroidCount <= count[1]);
+    counts.add(a.asteroidCount);
+    layouts.add(a.asteroidField.layout);
   }
   assert.deepEqual([...looks].sort(), planetTypes.map((t) => t.type).sort());
+  assert.equal(counts.size, count[1] - count[0] + 1, 'every count in the range comes up');
+  assert.deepEqual([...layouts].sort(), ['belt', 'scattered', 'shower']);
 });
 
 test('the world uses the rolled planet: size, gravity and asteroid count', () => {
@@ -134,7 +141,86 @@ test('the world uses the rolled planet: size, gravity and asteroid count', () =>
   assert.equal(w.asteroids.length, t.asteroidCount);
   const fixed = new World(game, [ships[0], ships[1]], { seed: 12345 });
   assert.equal(fixed.planet.r, game.planet.radius);
-  assert.equal(fixed.asteroids.length, game.asteroids.count);
+  assert.equal(fixed.asteroids.length, rollTheme(game, 12345).asteroidCount, 'variety off still rolls the asteroid count');
+  const exact = new World({ ...game, asteroids: { ...game.asteroids, count: 7 } }, [ships[0], ships[1]], { seed: 12345 });
+  assert.equal(exact.asteroids.length, 7, 'a plain number is an exact count');
+});
+
+/** A world with the given asteroid layout and nothing else going on. */
+function field(layout: 'belt' | 'shower', seed: number, count = 20) {
+  const w = new World({ ...game, asteroids: { ...game.asteroids, layout, count, splitMinRadius: 999 } }, [ships[0], ships[1]], { seed });
+  for (const s of w.ships) { s.alive = false; s.x = 5000; }
+  return w;
+}
+
+test('an asteroid belt is a ring round the planet, all orbiting the same way, and stays one', () => {
+  const belt = game.asteroids.layouts!.belt!;
+  for (const seed of [1, 2, 3]) {
+    const w = field('belt', seed);
+    const f = w.theme.asteroidField;
+    assert.equal(f.layout, 'belt');
+    const check = (slack: number) => {
+      for (const a of w.asteroids) {
+        const d = w.arena.distance(a, w.planet);
+        assert.ok(Math.abs(d - belt.radius) <= belt.width / 2 + slack, `seed ${seed}: rock ${d} from the planet`);
+        // Which way round it goes: the sign of the cross product of position and velocity.
+        const turn = Math.sign(w.arena.dx(w.planet, a) * a.vy - w.arena.dy(w.planet, a) * a.vx);
+        assert.equal(turn, f.layout === 'belt' ? f.turn : 0, `seed ${seed}: a rock going the wrong way round`);
+      }
+    };
+    check(0);
+    run(w, 20);
+    assert.ok(w.asteroids.length >= 15, `seed ${seed}: only ${w.asteroids.length} rocks left`);
+    check(120); // collisions nudge a few, but the ring holds
+  }
+});
+
+test('a meteor shower streaks one way, and rocks that leave or break are replaced at the upwind edge', () => {
+  const shower = game.asteroids.layouts!.shower!;
+  const w = field('shower', 5);
+  const f = w.theme.asteroidField;
+  assert.equal(f.layout, 'shower');
+  const heading = f.layout === 'shower' ? f.heading : radians(0);
+  const offCourse = (a: { vx: number; vy: number }) => Math.abs(normAngle(angleOf(a.vx, a.vy) - heading));
+  for (const a of w.asteroids) {
+    assert.ok(offCourse(a) <= toRadians(shower.spread) + 1e-9);
+    const speed = Math.hypot(a.vx, a.vy);
+    assert.ok(speed >= shower.speed[0] && speed <= shower.speed[1]);
+  }
+  const first = new Set(w.asteroids.map((a) => a.id));
+  // Long enough for every rock to cross the arena: they are all new ones by then.
+  // Even the ones that hit the planet are replaced: the shower never lets up.
+  for (let i = 0; i < 30 / w.dt; i++) {
+    w.step([]);
+    assert.equal(w.asteroids.length, w.theme.asteroidCount);
+  }
+  assert.ok(w.asteroids.every((a) => !first.has(a.id)), 'the first rocks have all passed through');
+  // Most are still flying roughly the shower's way (the planet bends a few).
+  const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread) + 0.5).length;
+  assert.ok(onCourse >= w.asteroids.length * 0.7, `only ${onCourse} of ${w.asteroids.length} on course`);
+});
+
+test('a meteor shower comes in at the upwind edge', () => {
+  const w = field('shower', 6);
+  const f = w.theme.asteroidField;
+  const heading = f.layout === 'shower' ? f.heading : radians(0);
+  const seen = new Set(w.asteroids.map((a) => a.id));
+  let arrivals = 0;
+  for (let i = 0; i < 10 / w.dt; i++) {
+    w.step([]);
+    for (const a of w.asteroids) {
+      if (seen.has(a.id)) continue;
+      seen.add(a.id);
+      arrivals++;
+      const atSide = Math.abs(Math.abs(a.x) - w.arena.width / 2) < 10, atEnd = Math.abs(Math.abs(a.y) - w.arena.height / 2) < 10;
+      assert.ok(atSide || atEnd, `arrived at ${a.x}, ${a.y}, not at an edge`);
+      // Upwind: moving into the arena from that edge.
+      if (atSide) assert.equal(Math.sign(a.vx), -Math.sign(a.x));
+      else assert.equal(Math.sign(a.vy), -Math.sign(a.y));
+      assert.ok(Math.cos(angleOf(a.vx, a.vy) - heading) > 0.9, 'flying the shower\'s way');
+    }
+  }
+  assert.ok(arrivals > 5, `only ${arrivals} new rocks in 10 s`);
 });
 
 test('thrust passes top speed only inside the slingshot zone', () => {

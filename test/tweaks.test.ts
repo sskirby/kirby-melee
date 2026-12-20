@@ -137,6 +137,15 @@ test('migration 3: ability cooldowns are dropped with a warning, the rest of the
   assert.match(r.warnings[0], /primary\.cooldown in config\/ships\/red_marlin\.json: .*energy/);
 });
 
+test('migration 4: a tweaked variety.asteroidCount range becomes asteroids.count', () => {
+  const r = migrateTweaks({ 'config/game.json': { variety: { asteroidCount: [5, 8], planetSize: [1, 2] }, asteroids: { count: 30, minRadius: 10 } } }, 3);
+  assert.equal(r.version, CONFIG_VERSION);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { planetSize: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } });
+  assert.equal(r.warnings.length, 0);
+  // A plain number for asteroids.count still works: it is left alone.
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { asteroids: { count: 30 } } }, 3).files, { 'config/game.json': { asteroids: { count: 30 } } });
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);

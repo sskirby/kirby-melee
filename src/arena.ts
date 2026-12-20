@@ -78,6 +78,30 @@ export class Arena {
     p.x = x;
   }
 
+  /** Whether a move from `from` to `to` went over an edge (and so came back in at the opposite one). */
+  crossedEdge(from: Point, to: Point): boolean {
+    return Math.abs(to.x - from.x) > this.width / 2 || Math.abs(to.y - from.y) > this.height / 2;
+  }
+
+  /** The point a share `u` of the way across the arena and `v` of the way up (each 0 to 1). */
+  pointAt(u: number, v: number): Point {
+    return { x: (u - 0.5) * this.width, y: (v - 0.5) * this.height };
+  }
+
+  /**
+   * A point just inside the edge that something moving at (vx, vy) comes in
+   * through. `pick` (0 to 1) chooses a side or the top or bottom, in proportion
+   * to how much of the traffic each takes, and `along` (0 to 1) where on it.
+   */
+  entryPoint(vx: number, vy: number, pick: number, along: number): Point {
+    const across = Math.abs(vx) * this.height, upDown = Math.abs(vy) * this.width;
+    const inset = 1;
+    if (pick * (across + upDown) < across) {
+      return { x: vx > 0 ? -this.width / 2 + inset : this.width / 2 - inset, y: (along - 0.5) * this.height };
+    }
+    return { x: (along - 0.5) * this.width, y: vy > 0 ? -this.height / 2 + inset : this.height / 2 - inset };
+  }
+
   /** The point `distance` away from `from` in the direction `angle` (behind it when negative). */
   pointFrom(from: Point, angle: Radians, distance: number): Point {
     return { x: this.wrapX(from.x + Math.cos(angle) * distance), y: this.wrapY(from.y + Math.sin(angle) * distance) };

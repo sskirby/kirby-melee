@@ -44,6 +44,12 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    note: 'variety.asteroidCount is now asteroids.count, which takes a [min, max] range rolled every match',
+    run: (m) => {
+      m.rename('config/game.json', 'variety.asteroidCount', 'asteroids.count');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

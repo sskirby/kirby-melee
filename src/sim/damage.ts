@@ -1,4 +1,4 @@
-// Hurting things: crew loss, shields and evasion, asteroids breaking up and respawning.
+// Hurting things: crew loss, shields and evasion, asteroids breaking up (where new ones come from is in asteroids.ts).
 
 import { FULL_TURN, radians } from '../angles.ts';
 import { decloak } from './ships.ts';
@@ -72,17 +72,5 @@ export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): v
         vy: a.vy + Math.sin(th) * kick,
       });
     }
-  }
-}
-
-export function updateAsteroidRespawn(world: World): void {
-  const cfg = world.game.asteroids;
-  if (cfg.respawn === false) return;
-  const pending = world.asteroidRespawnTimers.length;
-  for (let i = world.asteroids.length + pending; i < world.theme.asteroidCount; i++) world.asteroidRespawnTimers.push(cfg.respawnDelay);
-  world.asteroidRespawnTimers = world.asteroidRespawnTimers.map((t) => t - world.dt);
-  while (world.asteroidRespawnTimers.length && world.asteroidRespawnTimers[0] <= 0) {
-    world.asteroidRespawnTimers.shift();
-    if (world.asteroids.length < world.theme.asteroidCount) world.spawnAsteroid();
   }
 }
