@@ -51,6 +51,13 @@ export async function waitForGame(page: Page): Promise<void> {
 export const savedTweaks = (page: Page): Promise<TweakFiles | null> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.files ?? null, TWEAKS_KEY);
 
 export const test = base.extend({
+  // No test reports to the real GoatCounter or Sentry, even one that turns
+  // reporting on with ?telemetry: their requests are answered here. A test
+  // that wants to see them routes the host on its page (page routes win).
+  context: async ({ context }, use) => {
+    await context.route(/^https:\/\/([\w-]+\.)*(goatcounter\.com|sentry\.io)\//, (route) => route.fulfill({ status: 200, body: '' }));
+    await use(context);
+  },
   page: async ({ page }, use) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));

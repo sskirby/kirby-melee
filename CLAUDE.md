@@ -113,6 +113,6 @@ Adding a new field with a default needs no migration.
 `src/telemetry.ts` counts visits and matches (GoatCounter) and reports errors,
 load times and per-match frame rate (Sentry, project `kirby-melee`). Only the
 live site reports, never under a test browser (`navigator.webdriver`); add
-`?telemetry` to the address to try it elsewhere, and route the GoatCounter and
-Sentry hosts in any test that does (see `e2e/telemetry.spec.ts`), so tests
-never send real reports. Count a new kind of event with `countEvent(name)`.
+`?telemetry` to the address to try it elsewhere. The UI tests' `context`
+fixture (`e2e/fixtures.ts`) answers every GoatCounter and Sentry request, so
+no test sends a real report even with `?telemetry`. Count a new kind of event with `countEvent(name)`.
