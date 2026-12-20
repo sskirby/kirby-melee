@@ -43,14 +43,14 @@ export function updateProjectile(world: World, p: Projectile): void {
     setCourse(p, heading, Math.max(p.speed, speedOf(o) * 1.3));
   }
   if (p.homing) {
-    const target = lureOf(world, p.owner);
+    const target = lureOf(world, p.owner, p);
     let heading = courseOf(p);
     if (target && !isCloaked(target)) heading = turnToward(heading, world.arena.bearing(p, target), turnIn(p.homing.turnRate, dt));
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
     // Pulled gently toward the enemy, keeping whatever speed it already had.
-    const target = lureOf(world, p.owner);
+    const target = lureOf(world, p.owner, p);
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));
       const before = speedOf(p);
@@ -89,7 +89,7 @@ export function orbitProjectile(world: World, p: Projectile): void {
   p.vx = o.vx - Math.sin(p.theta) * ob.radius * w;
   p.vy = o.vy + Math.cos(p.theta) * ob.radius * w;
   p.angle = angleOf(p.vx - o.vx, p.vy - o.vy);
-  const t = lureOf(world, o);
+  const t = lureOf(world, o, p);
   if (!t || isCloaked(t) || world.arena.distance(p, t) > ob.strikeRange) return;
   p.launched = true;
   if (ob.strikeTime) p.age = Math.max(0, p.lifetime - ob.strikeTime); // it has world long to find its mark

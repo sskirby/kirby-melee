@@ -145,6 +145,31 @@ test('a decoy draws an enemy torpedo away from the ship', () => {
   assert.equal(s.crew, s.cfg.crew);
 });
 
+test('a torpedo goes for whatever is nearest to it, not nearest to the ship that fired it', () => {
+  // The Marlin sits at the origin end, the Talon 600 away; the decoy and the
+  // torpedo are then parked where the two ways of measuring disagree.
+  const chases = (decoyX: number, torpX: number, pilotAimsAt: 'decoy' | 'ship') => {
+    const { w, s, t } = duel('red_marlin', 'talon_interceptor');
+    t.x = s.x + 600; t.y = s.y; t.angle = radians(Math.PI);
+    w.step([{ secondary: true }, { secondary: true }]);
+    const decoy = w.drones[0], torp = w.projectiles[0];
+    decoy.x = t.x + decoyX; decoy.y = t.y;
+    torp.x = t.x + torpX; torp.y = t.y + 50;
+    const lure = w.lureOf(t, torp);
+    assert.equal(w.lureOf(t), pilotAimsAt === 'decoy' ? decoy : s, 'the pilot still judges from its own ship');
+    // And the torpedo really turns that way (the planet's pull on it sideways is about a hundredth of the turn).
+    torp.vx = 0; torp.vy = 300;
+    const side = Math.sign(w.arena.dx(torp, lure!));
+    hold(w, 0.3, [{}], s, t, decoy);
+    assert.equal(Math.sign(torp.vx), side, 'it turned toward its target');
+    return lure === decoy ? 'decoy' : 'ship';
+  };
+  // Decoy 1300 beyond the Talon (too far to fool its pilot), torpedo right beside the decoy.
+  assert.equal(chases(1300, 1260, 'ship'), 'decoy');
+  // Decoy 250 from the Talon on the Marlin's side (its pilot is fooled), torpedo right beside the Marlin.
+  assert.equal(chases(-250, -560, 'decoy'), 'ship');
+});
+
 test('a needle passes through everything in its path', () => {
   const { w, s, t } = duel('teardrop_probe', 'dominion_wedge');
   t.x = 500;
