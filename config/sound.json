@@ -183,8 +183,8 @@
     },
     "flip": {
       "layers": [
-        {"wave": "sawtooth", "freq": [300, 500], "duration": 0.2, "volume": 0.277, "filter": {"type": "bandpass", "freq": 1200, "q": 4, "lfo": {"rate": 30, "depth": 800}}},
-        {"wave": "pink", "duration": 0.15, "volume": 0.367, "filter": {"type": "bandpass", "freq": 1500, "q": 2}}
+        {"wave": "sawtooth", "freq": [300, 500], "duration": 0.2, "volume": 1.75, "filter": {"type": "bandpass", "freq": 1200, "q": 4, "lfo": {"rate": 30, "depth": 800}}},
+        {"wave": "pink", "duration": 0.15, "volume": 2.32, "filter": {"type": "bandpass", "freq": 1500, "q": 2}}
       ],
       "reverb": 0.12
     },
@@ -294,8 +294,8 @@
     },
     "fizzle": {
       "layers": [
-        {"wave": "noise", "duration": 0.3, "volume": 0.00623, "filter": {"type": "highpass", "freq": [6000, 2000], "lfo": {"rate": 30, "depth": 600}}},
-        {"wave": "sine", "freq": [400, 150], "duration": 0.25, "volume": 0.00834, "vibrato": {"rate": 25, "depth": 30}}
+        {"wave": "noise", "duration": 0.3, "volume": 0.083, "filter": {"type": "highpass", "freq": [6000, 2000], "lfo": {"rate": 30, "depth": 600}}},
+        {"wave": "sine", "freq": [400, 150], "duration": 0.25, "volume": 0.111, "vibrato": {"rate": 25, "depth": 30}}
       ],
       "reverb": 0.3,
       "minInterval": 0.06
@@ -422,9 +422,9 @@
     },
     "snap": {
       "layers": [
-        {"wave": "noise", "duration": 0.08, "volume": 0.0214, "filter": {"type": "bandpass", "freq": [5000, 1500], "q": 1}},
-        {"wave": "sine", "freq": [800, 200], "duration": 0.15, "volume": 0.0153, "vibrato": {"rate": 40, "depth": 60}},
-        {"wave": "sine", "freq": [120, 60], "duration": 0.1, "volume": 0.0246}
+        {"wave": "noise", "duration": 0.08, "volume": 0.18, "filter": {"type": "bandpass", "freq": [5000, 1500], "q": 1}},
+        {"wave": "sine", "freq": [800, 200], "duration": 0.15, "volume": 0.129, "vibrato": {"rate": 40, "depth": 60}},
+        {"wave": "sine", "freq": [120, 60], "duration": 0.1, "volume": 0.207}
       ],
       "reverb": 0.3
     },
@@ -471,16 +471,16 @@
     },
     "phase": {
       "layers": [
-        {"wave": "sine", "freq": [1800, 700], "duration": 0.2, "volume": 0.0434, "unison": 4, "spread": 60, "width": 1, "tremolo": {"rate": 40, "depth": 0.9}},
-        {"wave": "noise", "duration": 0.15, "volume": 0.0109, "filter": {"type": "highpass", "freq": [7000, 3000]}}
+        {"wave": "sine", "freq": [1800, 700], "duration": 0.2, "volume": 0.487, "unison": 4, "spread": 60, "width": 1, "tremolo": {"rate": 40, "depth": 0.9}},
+        {"wave": "noise", "duration": 0.15, "volume": 0.122, "filter": {"type": "highpass", "freq": [7000, 3000]}}
       ],
       "reverb": 0.45,
       "minInterval": 0.06
     },
     "drain": {
       "layers": [
-        {"wave": "sawtooth", "freq": [300, 900], "duration": 0.2, "attack": 0.18, "volume": 0.00432, "filter": {"type": "lowpass", "freq": [500, 3000], "q": 6}},
-        {"wave": "noise", "duration": 0.2, "attack": 0.18, "volume": 0.00216, "filter": {"type": "highpass", "freq": 3000}}
+        {"wave": "sawtooth", "freq": [300, 900], "duration": 0.2, "attack": 0.18, "volume": 0.108, "filter": {"type": "lowpass", "freq": [500, 3000], "q": 6}},
+        {"wave": "noise", "duration": 0.2, "attack": 0.18, "volume": 0.0542, "filter": {"type": "highpass", "freq": 3000}}
       ],
       "reverb": 0.2,
       "minInterval": 0.1
@@ -546,9 +546,9 @@
     },
     "transform": {
       "layers": [
-        {"wave": "noise", "duration": 0.2, "volume": 0.0146, "filter": {"type": "highpass", "freq": [5000, 2000]}},
-        {"wave": "noise", "delay": 0.2, "duration": 0.3, "volume": 0.0193, "resonate": {"freqs": [350, 900, 1600], "q": 30}},
-        {"wave": "sine", "freq": [120, 50], "delay": 0.2, "duration": 0.12, "volume": 0.0387}
+        {"wave": "noise", "duration": 0.2, "volume": 0.0367, "filter": {"type": "highpass", "freq": [5000, 2000]}},
+        {"wave": "noise", "delay": 0.2, "duration": 0.3, "volume": 0.0485, "resonate": {"freqs": [350, 900, 1600], "q": 30}},
+        {"wave": "sine", "freq": [120, 50], "delay": 0.2, "duration": 0.12, "volume": 0.0972}
       ],
       "reverb": 0.25
     },
