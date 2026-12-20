@@ -157,7 +157,7 @@ test('a torpedo goes for whatever is nearest to it, not nearest to the ship that
     torp.x = t.x + torpX; torp.y = t.y + 50;
     const lure = w.lureOf(t, torp);
     assert.equal(w.lureOf(t), pilotAimsAt === 'decoy' ? decoy : s, 'the pilot still judges from its own ship');
-    // And the torpedo really turns that way.
+    // And the torpedo really turns that way (the planet's pull on it sideways is about a hundredth of the turn).
     torp.vx = 0; torp.vy = 300;
     const side = Math.sign(w.arena.dx(torp, lure!));
     hold(w, 0.3, [{}], s, t, decoy);

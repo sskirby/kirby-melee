@@ -404,7 +404,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   p.missed = null;
   if (p.orbit && !p.launched) p.launched = true;
   p.returning = false; p.returns = null;
-  const t = world.enemyOf(s);
+  const t = world.enemyOf(s, p);
   const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
   const a = t ? world.arena.bearing(p, t) : turned(courseOf(p), HALF_TURN);
   p.vx = s.vx + Math.cos(a) * sp; p.vy = s.vy + Math.sin(a) * sp;
