@@ -2,12 +2,13 @@
 // Model-check the online protocol with TLC, the TLA+ model checker.
 //
 // tla/Lockstep.tla models the lockstep in src/net.ts (and the spectator feed
-// in src/online.ts): host, guest and a spectator, messages delayed for any
-// length of time, tabs that stop running, worlds that drift apart. Each
-// tla/*.cfg is one model to check: its sizes and which properties must hold.
+// in src/online.ts); tla/Match.tla how a match ends and the next one starts
+// (src/online.ts). Each tla/<Module>.<name>.cfg is one model of tla/<Module>.tla
+// to check: its sizes and which properties must hold.
 //
-//   node tools/tla.ts               # check every tla/*.cfg
-//   node tools/tla.ts Spectator     # just tla/Spectator.cfg
+//   node tools/tla.ts                      # check every tla/*.cfg
+//   node tools/tla.ts Match                # every model of tla/Match.tla
+//   node tools/tla.ts Lockstep.Spectator   # just tla/Lockstep.Spectator.cfg
 //
 // TLC needs Java (`mise run tla` brings it). Its jar is downloaded once, at a
 // pinned version checked by hash, into node_modules/.cache/tla/.
@@ -49,7 +50,7 @@ if (java.error) {
 
 const only = process.argv.slice(2);
 const models = readdirSync(SPEC).filter((f) => f.endsWith('.cfg')).map((f) => f.slice(0, -4))
-  .filter((m) => !only.length || only.includes(m)).sort();
+  .filter((m) => !only.length || only.some((o) => m === o || m.startsWith(`${o}.`))).sort();
 if (!models.length) { console.error(`No model ${only.join(', ')} in tla/.`); process.exit(1); }
 
 const tools = await jar();
@@ -60,7 +61,7 @@ for (const model of models) {
   const run = spawnSync('java', [
     '-XX:+UseParallelGC', '-cp', tools, 'tlc2.TLC',
     '-config', join(SPEC, `${model}.cfg`), '-workers', 'auto', '-metadir', meta,
-    join(SPEC, 'Lockstep.tla'),
+    join(SPEC, `${model.split('.')[0]}.tla`),
   ], { cwd: SPEC, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   rmSync(meta, { recursive: true, force: true });
   const out = `${run.stdout}${run.stderr}`;

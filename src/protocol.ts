@@ -9,7 +9,7 @@ import type { WorldState } from './netstate.ts';
 import type { TweakFiles } from './types.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 7; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators
+export const PROTOCOL_VERSION = 8; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round
 
 export type MatchMode = 'duel' | 'team';
 
@@ -37,14 +37,16 @@ export type SessionMessage =
   | { type: 'tweaks'; files: TweakFiles; configVersion: number; config: string }
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
-  /** A player's choice in the picker. */
-  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[] }
+  /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match. */
+  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number }
   /** Host: both are ready, start this match. */
   | ({ type: 'start' } & StartInfo)
   /** Host: the menu switched between duel and team battle. */
   | { type: 'mode'; mode: MatchMode }
   /** Host, team battles: how duel k ended. */
   | { type: 'duel'; k: number; crew: number[]; energy: (number | null)[] }
+  /** Host, duel matches: the match ended at tick n, and this is the world then, so every screen shows the same result. */
+  | { type: 'over'; n: number; s: WorldState }
   /** Team battles: ready for the duel after duel k. */
   | { type: 'next'; k: number }
   | { type: 'bye' }
@@ -75,7 +77,7 @@ export type Received = NetMessage extends infer M ? M extends NetMessage
   ? { type: M['type'] } & { [K in Exclude<keyof M, 'type'>]?: unknown }
   : never : never;
 
-const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match'] satisfies NetMessage['type'][]);
+const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over'] satisfies NetMessage['type'][]);
 
 /** Is this data from the other browser a message we know? */
 export function isReceived(data: unknown): data is Received {

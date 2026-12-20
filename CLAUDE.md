@@ -53,8 +53,9 @@ an ability as its exact type.
   new file with it.
 - `mise run tla`: model-checks the online protocol. `tla/Lockstep.tla` is a
   TLA+ model of the lockstep in `src/net.ts` and the spectator feed in
-  `src/online.ts`; each `tla/*.cfg` is one model to check (about 40 seconds in
-  all). When you change how those messages are sent, received or acted on,
+  `src/online.ts`; `tla/Match.tla` of how a match ends and the next starts
+  (`OnlineSession` in `src/online.ts`). Each `tla/<Module>.<name>.cfg` is one
+  model to check (under a minute in all). When you change how those messages are sent, received or acted on,
   change the model to match and run it; a failure prints the steps that lead
   there. The task installs Java through mise.
 - GitHub Actions runs all four on every PR (`.github/workflows/test.yml`). When you
