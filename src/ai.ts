@@ -21,6 +21,8 @@ const ASTEROID_LOOK_AHEAD = 0.6;
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
 const ASTEROID_SHOT_ANGLE = fromDegrees(15);
+/** A shot that would pass this close to our hull still counts as about to hit: neither of us flies perfectly straight. */
+const NEAR_MISS_MARGIN = 12;
 /** Fighting distance for a ship whose config doesn't give one. */
 const DEFAULT_PREFERRED_RANGE = 250;
 /** Close in only while pointing this near the aim, and slower than this share of top speed. */
@@ -430,7 +432,11 @@ export class AIPilot {
     return within(normAngle(toMe - enemy.angle), fromDegrees(10));
   }
 
-  /** Is an enemy shot about to hit us within `t` seconds? */
+  /**
+   * Is an enemy shot about to hit us within `t` seconds? A shot that is
+   * closing on us but will pass wide doesn't count, unless it steers (a homing,
+   * drifting or orbiting shot can still turn in).
+   */
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
@@ -439,7 +445,13 @@ export class AIPilot {
       const distance = Math.hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (closingSpeed > 0 && (distance - s.r) / closingSpeed < t) return true;
+      if (!(closingSpeed > 0 && (distance - s.r) / closingSpeed < t)) continue;
+      if (p.homing || p.orbit || p.drift) return true;
+      // Where will it be when it is nearest, if we both keep going straight?
+      const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
+      const nearest = separationAfter(dx, dy, rvx, rvy, Math.max(0, timeOfClosestApproach(dx, dy, rvx, rvy)));
+      // A proximity shot only has to get within its trigger distance.
+      if (nearest < s.r + p.r + Math.max(p.triggerRadius, NEAR_MISS_MARGIN)) return true;
     }
     return false;
   }

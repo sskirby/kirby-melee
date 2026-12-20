@@ -238,3 +238,25 @@ test('angular radius: how far off-centre you can aim and still be pointing at so
   assert.ok(within(fromDegrees(-10), fromDegrees(15)));
   assert.ok(!within(fromDegrees(20), fromDegrees(15)));
 });
+
+test('the computer pilot reacts to a shot that will hit, not to one that will pass wide', () => {
+  // Any ship whose main weapon is a plain shot will do as the one shooting.
+  const gunner = ships.find((c) => c.primary?.type === 'projectile' && !c.primary.holdCharge && !c.primary.spawnAt)!;
+  const { w, s, t } = duel('formic_breaker', gunner.id);
+  const pilot = new AIPilot(w, s);
+  const shot = (y: number, extra: Partial<Projectile> = {}) => {
+    w.projectiles.length = 0;
+    t.energy = t.cfg.energy.max;
+    t.cd.primary = 0;
+    w.useAbility(t, 'primary');
+    const p = w.projectiles[0];
+    // 200 to our right, flying left at 400 a second: half a second away, passing `y` above us.
+    Object.assign(p, { x: s.x + 200, y: s.y + y, vx: -400, vy: 0, homing: null, drift: null, orbit: null, triggerRadius: 0 }, extra);
+    return pilot.incoming(1);
+  };
+  assert.equal(shot(0), true, 'dead on');
+  assert.equal(shot(s.r), true, 'clipping the hull');
+  assert.equal(shot(s.r + 100), false, 'passing 100 clear of the hull');
+  assert.equal(shot(s.r + 100, { triggerRadius: 150 }), true, 'a proximity shot that will pass within its trigger distance');
+  assert.equal(shot(s.r + 100, { vx: 400 }), false, 'flying away');
+});
