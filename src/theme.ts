@@ -11,9 +11,8 @@ import type { AsteroidLayout, Color, GameConfig } from './types.ts';
 
 /** How one match's asteroids are laid out (see config asteroids.layouts). */
 export type AsteroidField =
-  | { layout: 'scattered' }
-  /** turn: 1 = all orbit counter-clockwise, -1 = clockwise. */
-  | { layout: 'belt'; turn: 1 | -1 }
+  /** turn: 1 = all orbit counter-clockwise, -1 = clockwise. radius: the ring's middle, from the planet's centre. */
+  | { layout: 'belt'; turn: 1 | -1; radius: number }
   /** heading: the way the whole shower flies. */
   | { layout: 'shower'; heading: Radians };
 
@@ -74,16 +73,16 @@ export function fixedTheme(game: GameConfig): Theme {
       rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1,
     },
     asteroidCount: game.asteroids.count[0],
-    asteroidField: fieldOf(game.asteroids.layout === 'random' ? undefined : game.asteroids.layout, () => 0),
+    asteroidField: fieldOf(game, game.asteroids.layout === 'random' ? undefined : game.asteroids.layout, () => 0),
     asteroidColor: game.asteroids.color ?? '#888888',
     background: { seed: 7, palettes: null },
   };
 }
 
-function fieldOf(layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
-  if (layout === 'belt') return { layout, turn: roll() < 0.5 ? 1 : -1 };
+function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
   if (layout === 'shower') return { layout, heading: radians(roll() * FULL_TURN) };
-  return { layout: 'scattered' };
+  const [lo, hi] = game.asteroids.layouts.belt.radius;
+  return { layout: 'belt', turn: roll() < 0.5 ? 1 : -1, radius: lo + (hi - lo) * roll() };
 }
 
 /**
@@ -97,13 +96,13 @@ export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'aste
   const asteroidCount = lo + Math.floor(rng() * (hi - lo + 1));
   let layout = a.layout === 'random' ? undefined : a.layout;
   if (!layout) {
-    const choices = (Object.entries(a.layouts ?? {}) as [AsteroidLayout, { weight?: number } | undefined][])
+    const choices = (Object.entries(a.layouts) as [AsteroidLayout, { weight?: number } | undefined][])
       .filter(([, l]) => l && (l.weight ?? 1) > 0);
     const total = choices.reduce((sum, [, l]) => sum + (l!.weight ?? 1), 0);
     let roll = rng() * total;
     for (const [name, l] of choices) { roll -= l!.weight ?? 1; layout = name; if (roll < 0) break; }
   }
-  return { asteroidCount, asteroidField: fieldOf(layout, rng) };
+  return { asteroidCount, asteroidField: fieldOf(game, layout, rng) };
 }
 
 /**

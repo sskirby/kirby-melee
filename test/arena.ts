@@ -7,8 +7,8 @@ import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 export const { game: config, ships } = await loadConfig(readJson);
-/** Most tests want the planet exactly as configured, not a random match look, and plain scattered asteroids. */
-export const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, layout: 'scattered' as const } };
+/** Most tests want the planet exactly as configured, not a random match look, and always the same asteroid layout (a belt). */
+export const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, layout: 'belt' as const } };
 /** No asteroids. */
 export const calm = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as [number, number] } };
 /** No asteroids, and ships start at rest instead of in orbit. */

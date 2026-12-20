@@ -12,8 +12,8 @@ fight around a planet in a frictionless arena that wraps at the edges.
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
   thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
-  Each match has 10 to 20 of them, laid out one of three ways: **scattered** on rough orbits
-  either way round, a **belt** (a ring round the planet, all orbiting the same way) or a
+  Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
+  planet at a distance rolled per match, all orbiting the same way) or a
   **meteor shower** (rocks streaking across the arena, all roughly the same way, with a new
   one coming in at the edge as each leaves; shot ones come back there too).
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant),
@@ -152,7 +152,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   planet's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
   0 to turn it off.
   `asteroids.count` is a [min, max] range rolled per match (`[n, n]` for exactly n), and
-  `asteroids.layout` is `scattered`, `belt`, `shower` or `random` (one of `asteroids.layouts`
+  `asteroids.layout` is `belt`, `shower` or `random` (one of `asteroids.layouts`
   per match, by `weight`); each layout's settings are in `asteroids.layouts` (see its `_doc`).
   The code is in `src/sim/asteroids.ts`.
   `variety` rolls each match's look from its seed (set `enabled` to `false` to always

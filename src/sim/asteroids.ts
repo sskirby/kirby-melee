@@ -1,5 +1,5 @@
 // Where asteroids come from and where they go: the match's asteroid field
-// (scattered, a belt or a shower, rolled in src/theme.ts) decides where a new
+// (a belt or a shower, rolled in src/theme.ts) decides where a new
 // rock appears and how it moves; a shower's rocks leave at the far edge and
 // new ones come in upwind; destroyed rocks come back after a while if the
 // config says so (in a shower too, at the upwind edge). Breaking rocks up is in damage.ts.
@@ -25,26 +25,22 @@ const PLACE_TRIES = 30;
 export function placeAsteroid(world: World, r: number, when: 'start' | 'later'): Moving {
   const field = world.theme.asteroidField;
   if (field.layout === 'shower') return when === 'start' ? showerStart(world, r) : showerEntry(world, r);
-  const a = world.game.asteroids;
+  const belt = world.game.asteroids.layouts.belt;
   const rng = world.rng;
-  const belt = field.layout === 'belt' ? a.layouts?.belt : undefined;
   let x = 0, y = 0;
-  // Pick a spot away from the planet and the ships: in the belt's ring, or anywhere.
-  const maxDist = Math.min(world.arena.width, world.arena.height) / 2 - r;
+  // Pick a spot in the belt's ring, clear of the ships and the other rocks.
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
-    const dist = belt ? belt.radius + (rng() - 0.5) * belt.width : rng.range(a.spawnMinDistanceFromPlanet, maxDist);
+    const dist = field.radius + (rng() - 0.5) * belt.width;
     const th = rng() * FULL_TURN;
     x = world.planet.x + Math.cos(th) * dist;
     y = world.planet.y + Math.sin(th) * dist;
     if (clearSpot(world, { x, y, r })) break;
   }
-  // On a rough orbit: a belt all one way round, scattered rocks either way.
+  // On a near-circular orbit, all the same way round.
   const dx = x - world.planet.x, dy = y - world.planet.y;
   const d = Math.hypot(dx, dy);
-  const [lo, hi] = belt?.orbitalFraction ?? a.orbitalFraction;
-  const v = Math.sqrt(world.GM / d) * rng.range(lo, hi);
-  const dir = field.layout === 'belt' ? field.turn : rng() < 0.5 ? 1 : -1;
-  return { x, y, vx: (-dy / d) * v * dir, vy: (dx / d) * v * dir };
+  const v = Math.sqrt(world.GM / d) * rng.range(belt.orbitalFraction[0], belt.orbitalFraction[1]);
+  return { x, y, vx: (-dy / d) * v * field.turn, vy: (dx / d) * v * field.turn };
 }
 
 /** Whether a new rock here would be clear of the ships and of the other rocks. */
@@ -56,7 +52,7 @@ function clearSpot(world: World, rock: Point & { r: number }): boolean {
 /** A shower rock's velocity: the shower's heading, strayed by up to its spread, at a speed in its range. */
 function showerVelocity(world: World): { vx: number; vy: number } {
   const field = world.theme.asteroidField;
-  const shower = world.game.asteroids.layouts?.shower;
+  const shower = world.game.asteroids.layouts.shower;
   const heading = field.layout === 'shower' ? field.heading : radians(0);
   const spread = toRadians(shower?.spread ?? degrees(0));
   const [lo, hi] = shower?.speed ?? [200, 300];

@@ -144,6 +144,10 @@ test('migration 4: asteroids.count becomes a range, and a tweaked variety.astero
   assert.equal(r.warnings.length, 0);
   // An exact count becomes [n, n].
   assert.deepEqual(migrateTweaks({ 'config/game.json': { asteroids: { count: 30 } } }, 3).files, { 'config/game.json': { asteroids: { count: [30, 30] } } });
+  // The scattered layout's orbitalFraction has nowhere to go: dropped, with a warning.
+  const dropped = migrateTweaks({ 'config/game.json': { asteroids: { orbitalFraction: [0.5, 1] } } }, 3);
+  assert.deepEqual(dropped.files, {});
+  assert.match(dropped.warnings[0], /asteroids\.orbitalFraction .*belt/);
   // A deleted variety.asteroidCount (null in a merge patch) is not carried over as a deleted asteroids.count.
   assert.deepEqual(migrateTweaks({ 'config/game.json': { variety: { asteroidCount: null } } }, 3).files['config/game.json'] ?? {}, {});
 });

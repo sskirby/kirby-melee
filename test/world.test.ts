@@ -130,7 +130,7 @@ test('each match rolls its planet and asteroids from the seed', () => {
   }
   assert.deepEqual([...looks].sort(), planetTypes.map((t) => t.type).sort());
   assert.equal(counts.size, count[1] - count[0] + 1, 'every count in the range comes up');
-  assert.deepEqual([...layouts].sort(), ['belt', 'scattered', 'shower']);
+  assert.deepEqual([...layouts].sort(), ['belt', 'shower']);
 });
 
 test('the world uses the rolled planet: size, gravity and asteroid count', () => {
@@ -154,18 +154,22 @@ function field(layout: 'belt' | 'shower', seed: number, { count = [20, 20] as [n
 }
 
 test('an asteroid belt is a ring round the planet, all orbiting the same way, and stays one', () => {
-  const belt = game.asteroids.layouts!.belt!;
+  const belt = game.asteroids.layouts.belt;
+  const radii = new Set<number>();
   for (const seed of [1, 2, 3]) {
     const w = field('belt', seed);
     const f = w.theme.asteroidField;
     assert.equal(f.layout, 'belt');
+    if (f.layout !== 'belt') continue;
+    assert.ok(f.radius >= belt.radius[0] && f.radius <= belt.radius[1], `seed ${seed}: belt radius ${f.radius}`);
+    radii.add(f.radius);
     const check = (slack: number) => {
       for (const a of w.asteroids) {
         const d = w.arena.distance(a, w.planet);
-        assert.ok(Math.abs(d - belt.radius) <= belt.width / 2 + slack, `seed ${seed}: rock ${d} from the planet`);
+        assert.ok(Math.abs(d - f.radius) <= belt.width / 2 + slack, `seed ${seed}: rock ${d} from the planet`);
         // Which way round it goes: the sign of the cross product of position and velocity.
         const turn = Math.sign(w.arena.dx(w.planet, a) * a.vy - w.arena.dy(w.planet, a) * a.vx);
-        assert.equal(turn, f.layout === 'belt' ? f.turn : 0, `seed ${seed}: a rock going the wrong way round`);
+        assert.equal(turn, f.turn, `seed ${seed}: a rock going the wrong way round`);
       }
     };
     check(0);
@@ -173,10 +177,11 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
     assert.ok(w.asteroids.length >= 15, `seed ${seed}: only ${w.asteroids.length} rocks left`);
     check(120); // collisions nudge a few, but the ring holds
   }
+  assert.equal(radii.size, 3, 'the belt radius is rolled per match');
 });
 
 test('a meteor shower streaks one way, and each rock that leaves is replaced at once', () => {
-  const shower = game.asteroids.layouts!.shower!;
+  const shower = game.asteroids.layouts.shower;
   const w = field('shower', 5, { respawn: false });
   const f = w.theme.asteroidField;
   assert.equal(f.layout, 'shower');
