@@ -12,7 +12,8 @@ import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel } from './arena.ts';
 import type { Projectile } from '../src/sim.ts';
-import { radians } from '../src/angles.ts';
+import { angularRadius, fromDegrees, radians, within } from '../src/angles.ts';
+import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
 test('the arena wraps: the short way between points, and positions folded back in', () => {
   const arena = new Arena(1600, 1000);
@@ -219,4 +220,21 @@ test('distance to a line segment is to its nearest point, ends included', () => 
   assert.equal(arena.distanceToSegment({ x: 50, y: 30 }, start, 100, 0), 30);
   assert.equal(arena.distanceToSegment({ x: 130, y: 40 }, start, 100, 0), 50);  // past the far end
   assert.equal(arena.distanceToSegment({ x: -30, y: -40 }, start, 100, 0), 50); // before the start
+});
+
+test('closest approach: when two things pass, how near, and how fast a gap is closing', () => {
+  // A rock 100 ahead and 30 to the side, coming straight back at us at 50 a second.
+  assert.equal(timeOfClosestApproach(100, 30, -50, 0), 2);
+  assert.equal(separationAfter(100, 30, -50, 0, 2), 30);
+  assert.ok(timeOfClosestApproach(100, 30, 50, 0) < 0);        // going away: the closest moment is past
+  assert.equal(timeOfClosestApproach(100, 30, 0.5, 0), Infinity); // hardly moving relative to us
+  assert.equal(speedToward(30, 40, 100, 0, 100), 30);  // only the part of our speed that points at it counts
+  assert.equal(speedToward(-30, 40, 100, 0, 100), -30);
+});
+
+test('angular radius: how far off-centre you can aim and still be pointing at something', () => {
+  assert.equal(angularRadius(100, 100), fromDegrees(45));
+  assert.ok(angularRadius(20, 400) < angularRadius(20, 100)); // looks smaller from further away
+  assert.ok(within(fromDegrees(-10), fromDegrees(15)));
+  assert.ok(!within(fromDegrees(20), fromDegrees(15)));
 });
