@@ -7,9 +7,10 @@ import { PI, NAV } from './kit.ts';
 import { approach } from '../curves.ts';
 import { clamp } from '../util.ts';
 
-/** How quickly it changes shape: after 1 / this many seconds, about two thirds of the way there. */
-const TRANSFORM_RATE = 7.7;
 import type { HullBuilder } from './kit.ts';
+
+/** How quickly it changes shape: after 1 / this many seconds, about two thirds of the way there. (12% of the way each 60th of a second.) */
+const TRANSFORM_RATE = 7.67;
 
 export const valkyrie: HullBuilder = (m, k) => {
   const g = new THREE.Group();
