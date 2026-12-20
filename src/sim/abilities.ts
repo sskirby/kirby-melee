@@ -183,7 +183,8 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   const whole = Math.floor(s.channelAcc);
   s.channelAcc -= whole;
   const { type: _, ...beam } = ab;
-  s.channelLength = fireBeam(world, s, { ...beam, damage: 1 }, s.angle, { mult: whole, emit: false });
+  // It is drawn as a projector unless it says otherwise, so it hits as wide as one.
+  s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? 'projector', damage: 1 }, s.angle, { mult: whole, emit: false });
 }
 
 /** A tractor beam or stasis web: lock on to the enemy in range and pull it in (pullForce), slow it (drag) or both. */
