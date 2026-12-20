@@ -11,7 +11,7 @@ import { makeNoise, context2d } from './textures.ts';
 import { makeRng, type Rng } from './util.ts';
 import type { Color, GameConfig, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
-import { markShared } from './dispose.ts';
+import { freeMaterial, markShared } from './dispose.ts';
 import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
 
 /** render.explosion in config/game.json. */
@@ -344,7 +344,7 @@ export class Explosions {
       p.t += dt;
       if (p.t < 0) return true;
       const k = p.t / p.life;
-      if (k >= 1) { this.root.remove(p.obj); p.obj.material.dispose(); return false; }
+      if (k >= 1) { this.root.remove(p.obj); freeMaterial(p.obj.material); return false; }
       const s = p.obj;
       s.visible = true;
       const slow = Math.pow(0.35, dt);
@@ -366,7 +366,7 @@ export class Explosions {
     this.debris = this.debris.filter((d) => {
       d.t += dt;
       const k = d.t / d.life;
-      if (k >= 1) { this.root.remove(d.obj); d.obj.material.dispose(); return false; }
+      if (k >= 1) { this.root.remove(d.obj); freeMaterial(d.obj.material); return false; }
       const o = d.obj;
       o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
       o.rotateOnWorldAxis(d.axis, d.spin * dt);
@@ -388,7 +388,7 @@ export class Explosions {
     this.waves = this.waves.filter((w) => {
       w.t += dt;
       const k = w.t / w.duration;
-      if (k >= 1) { this.root.remove(w.obj); w.obj.geometry.dispose(); w.obj.material.dispose(); return false; }
+      if (k >= 1) { this.root.remove(w.obj); w.obj.geometry.dispose(); freeMaterial(w.obj.material); return false; }
       w.obj.scale.setScalar(w.radius * (0.1 + 0.9 * easeOut(k)));
       w.obj.material.opacity = 0.6 * (1 - k) ** 2;
       return true;
@@ -437,9 +437,9 @@ export class Explosions {
   }
 
   clear(): void {
-    for (const p of this.sprites) { this.root.remove(p.obj); p.obj.material.dispose(); }
-    for (const d of this.debris) { this.root.remove(d.obj); d.obj.material.dispose(); }
-    for (const w of this.waves) { this.root.remove(w.obj); w.obj.geometry.dispose(); w.obj.material.dispose(); }
+    for (const p of this.sprites) { this.root.remove(p.obj); freeMaterial(p.obj.material); }
+    for (const d of this.debris) { this.root.remove(d.obj); freeMaterial(d.obj.material); }
+    for (const w of this.waves) { this.root.remove(w.obj); w.obj.geometry.dispose(); freeMaterial(w.obj.material); }
     this.sprites = []; this.debris = []; this.waves = []; this.pending = [];
     for (const d of this.sData) d.life = 0;
     for (const d of this.mData) d.life = 0;

@@ -11,7 +11,7 @@ import type { Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 import { angleOf } from '../angles.ts';
-import { markShared } from '../dispose.ts';
+import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
 import { lerp, wave } from '../curves.ts';
 
@@ -323,9 +323,9 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
     },
     dispose: () => {
       for (const geo of geos) geo.dispose();
-      mat.dispose();
-      muzzle?.material.dispose();
-      impact.material.dispose();
+      freeMaterial(mat);
+      if (muzzle) freeMaterial(muzzle.material);
+      freeMaterial(impact.material);
     },
   };
 }
@@ -417,8 +417,8 @@ export class HeldBeam {
 
   dispose(): void {
     this.host.root.remove(this.group);
-    this.geo.dispose(); this.mat.dispose();
-    this.muzzle.material.dispose(); this.tip.material.dispose();
+    this.geo.dispose(); freeMaterial(this.mat);
+    freeMaterial(this.muzzle.material); freeMaterial(this.tip.material);
   }
 }
 
@@ -474,7 +474,7 @@ export class KlawChain {
   dispose(): void {
     this.host.root.remove(this.mesh);
     this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    freeMaterial(this.mesh.material as THREE.Material);
   }
 }
 
@@ -512,5 +512,5 @@ export class WallSegment {
     this.mesh.scale.y = 13 * (0.5 + 0.5 * dying);
   }
 
-  dispose(): void { this.mesh.material.dispose(); }
+  dispose(): void { freeMaterial(this.mesh.material); }
 }

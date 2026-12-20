@@ -53,3 +53,31 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
   // the planet, shared shapes); the same fights again add nothing.
   expect(counts[2], JSON.stringify(counts)).toEqual(counts[1]);
 });
+
+test('starting the same fight again compiles no shaders', async ({ page }) => {
+  // Freeing the last material that uses a shader throws the compiled shader
+  // away, so the next match would compile it again: a hitch as it starts.
+  await page.addInitScript(() => {
+    const w = window as Window & { compiles?: number };
+    w.compiles = 0;
+    for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) {
+      const compile = C.prototype.compileShader;
+      C.prototype.compileShader = function (s) { w.compiles!++; compile.call(this, s); };
+    }
+  });
+  await openGame(page);
+  const compiles = await page.evaluate((ships) => {
+    const k = window.kirbyMelee;
+    const w = window as Window & { compiles?: number };
+    const play = () => {
+      k.startMatch({ ships, humans: [false, false], seed: 5 });
+      for (let i = 0; i < 60; i++) { k.setRendering(i % 4 === 0); k.tick(1 / 30); }
+    };
+    play();
+    const first = w.compiles!;
+    play();
+    return { first, again: w.compiles! - first };
+  }, FIGHTS[0]);
+  expect(compiles.first, 'the first fight compiled its shaders').toBeGreaterThan(0);
+  expect(compiles.again).toBe(0);
+});

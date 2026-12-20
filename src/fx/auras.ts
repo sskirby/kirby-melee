@@ -10,6 +10,7 @@
 // holo-field, zeroVelocity the halt bubble, any other speed buff the afterburner.
 
 import * as THREE from 'three';
+import { freeMaterial } from '../dispose.ts';
 import { plane, hullMaterial, shieldMaterial, hot, type FxMaterial, type FxMesh, type HullLook } from './shaders.ts';
 import type { ShipModel } from '../models.ts';
 import type { World, SimEvent, Ship } from '../sim.ts';
@@ -233,7 +234,7 @@ export class AbilityFx {
 
   /** Light up the real hull for `dur` seconds in a glowing look. */
   flashHull(aura: Aura, look: HullLook, color: Color, dur: number): void {
-    if (aura.shell && aura.shell.look !== look) { for (const m of aura.shell.meshes) m.parent?.remove(m); aura.shell.mat.dispose(); aura.shell = undefined; }
+    if (aura.shell && aura.shell.look !== look) { for (const m of aura.shell.meshes) m.parent?.remove(m); freeMaterial(aura.shell.mat); aura.shell = undefined; }
     if (!aura.shell) {
       AbilityFx.mark(aura.model);
       const mat = hullMaterial(look, color);
@@ -752,7 +753,7 @@ export class AbilityFx {
       tr.tick(k, dt);
       if (k < 1) return true;
       tr.parent.remove(tr.obj);
-      for (const m of tr.mats) m.dispose();
+      for (const m of tr.mats) freeMaterial(m);
       return false;
     });
     // Forget ships that are gone.
@@ -760,7 +761,7 @@ export class AbilityFx {
   }
 
   clear(): void {
-    for (const tr of this.transients) { tr.parent.remove(tr.obj); for (const m of tr.mats) m.dispose(); }
+    for (const tr of this.transients) { tr.parent.remove(tr.obj); for (const m of tr.mats) freeMaterial(m); }
     this.transients = [];
     this.auras.clear();
   }
