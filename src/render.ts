@@ -19,7 +19,8 @@ import { instantBeam, HeldBeam, KlawChain, WallSegment, type FxHost } from './fx
 import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
-import { makeRng, wrapDelta, type Rng } from './util.ts';
+import { makeRng, type Rng } from './util.ts';
+import { Arena } from './arena.ts';
 import { normAngle } from './angles.ts';
 import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wall } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig, StatusKind } from './types.ts';
@@ -103,8 +104,7 @@ class WrapWorldPass extends Pass {
 export class Renderer {
   game: GameConfig;
   /** Arena width and height. */
-  W: number;
-  H: number;
+  arena: Arena;
   canvas: HTMLCanvasElement;
   gl: THREE.WebGLRenderer;
   sprite: THREE.CanvasTexture;
@@ -161,8 +161,7 @@ export class Renderer {
   /** `gpu`: a GPU context and environment map handed over by an earlier renderer (see handOver). */
   constructor(canvas: HTMLCanvasElement, game: GameConfig, gpu?: Gpu) {
     this.game = game;
-    this.W = game.arena.width;
-    this.H = game.arena.height;
+    this.arena = new Arena(game.arena.width, game.arena.height);
     this.canvas = canvas;
 
     this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
@@ -177,10 +176,10 @@ export class Renderer {
     const fov = game.render?.cameraFov ?? 32;
     this.fov = fov;
     this.camCfg = { minViewHeight: 800, margin: 260, followSpeed: 3, ...(game.render?.camera ?? {}) };
-    this.camera = new THREE.PerspectiveCamera(fov, this.W / this.H, 10, 20000);
-    this.bgCamera = new THREE.PerspectiveCamera(fov, this.W / this.H, 10, 20000);
+    this.camera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
+    this.bgCamera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera.position.set(0, 0, 1000);
-    this.view = { x: 0, y: 0, h: this.H };
+    this.view = { x: 0, y: 0, h: this.arena.height };
     this.scene.add(this.root);
 
     // Lighting: a warm key "sun", a cool rim from the opposite side, soft fill,
@@ -253,7 +252,7 @@ export class Renderer {
 
   /** Largest visible height that never shows more than one copy of the arena. */
   maxViewHeight(): number {
-    return Math.min(this.H, this.W / this.aspect);
+    return Math.min(this.arena.height, this.arena.width / this.aspect);
   }
 
   /** Frame both ships (taking the short way across the wrap), easing toward the target. */
@@ -265,7 +264,7 @@ export class Renderer {
       const a = ships[0];
       let sx = 0, sy = 0, minX = 0, maxX = 0, minY = 0, maxY = 0;
       for (const s of ships) {
-        const dx = wrapDelta(s.x - a.x, this.W), dy = wrapDelta(s.y - a.y, this.H);
+        const dx = this.arena.dx(a, s), dy = this.arena.dy(a, s);
         sx += dx; sy += dy;
         minX = Math.min(minX, dx - s.r); maxX = Math.max(maxX, dx + s.r);
         minY = Math.min(minY, dy - s.r); maxY = Math.max(maxY, dy + s.r);
@@ -276,12 +275,12 @@ export class Renderer {
       th = Math.min(this.maxViewHeight(), Math.max(c.minViewHeight, needH));
     }
     const k = snap ? 1 : 1 - Math.exp(-c.followSpeed * dt);
-    this.view.x += wrapDelta(tx - this.view.x, this.W) * k;
-    this.view.y += wrapDelta(ty - this.view.y, this.H) * k;
+    this.view.x += this.arena.shortX(tx - this.view.x) * k;
+    this.view.y += this.arena.shortY(ty - this.view.y) * k;
     this.view.h += (th - this.view.h) * k;
     // Keep the camera centre inside the arena so the nine copies always cover the view.
-    this.view.x = wrapDelta(this.view.x, this.W);
-    this.view.y = wrapDelta(this.view.y, this.H);
+    this.view.x = this.arena.shortX(this.view.x);
+    this.view.y = this.arena.shortY(this.view.y);
   }
 
   /**
@@ -503,7 +502,7 @@ export class Renderer {
     this.pData = Array.from({ length: MAX_PARTICLES }, () => ({ life: 0, max: 1, vx: 0, vy: 0, r: 0, g: 0, b: 0 }));
     this.pNext = 0;
     this.rng = makeRng(99);
-    this.abilityFx = new AbilityFx(this.root, this.spawnParticles.bind(this), this.W, this.H);
+    this.abilityFx = new AbilityFx(this.root, this.spawnParticles.bind(this), this.arena);
   }
 
   // ---------------------------------------------------------------- effects
@@ -674,7 +673,7 @@ export class Renderer {
 
   /** What the beam effects (src/fx/beams.ts) draw with. */
   get fxHost(): FxHost {
-    return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), W: this.W, H: this.H };
+    return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena };
   }
   _fxHost?: FxHost;
 
@@ -687,7 +686,7 @@ export class Renderer {
   beamAnchor(e: { x: number; y: number; owner: number }, world: World): ((m: THREE.Object3D) => void) | null {
     const s = world.ships.find((sh) => sh.id === e.owner);
     if (!s) return null;
-    const ox = wrapDelta(e.x - s.x, this.W), oy = wrapDelta(e.y - s.y, this.H);
+    const ox = this.arena.dx(s, e), oy = this.arena.dy(s, e);
     const a0 = s.angle;
     return (m) => {
       if (!s.alive) return;
@@ -998,10 +997,10 @@ export class Renderer {
   drawScenes(): void {
     this.gl.render(this.bgScene, this.bgCamera);
     const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
-    for (const ox of [-this.W, 0, this.W]) {
-      if (Math.abs(ox - this.view.x) > this.W / 2 + hw + WRAP_MARGIN) continue;
-      for (const oy of [-this.H, 0, this.H]) {
-        if (Math.abs(oy - this.view.y) > this.H / 2 + hh + WRAP_MARGIN) continue;
+    for (const ox of [-this.arena.width, 0, this.arena.width]) {
+      if (Math.abs(ox - this.view.x) > this.arena.width / 2 + hw + WRAP_MARGIN) continue;
+      for (const oy of [-this.arena.height, 0, this.arena.height]) {
+        if (Math.abs(oy - this.view.y) > this.arena.height / 2 + hh + WRAP_MARGIN) continue;
         this.root.position.set(ox, oy, 0);
         this.gl.render(this.scene, this.camera);
       }

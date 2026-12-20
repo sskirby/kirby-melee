@@ -1,7 +1,6 @@
 // Using abilities: what pressing, holding and releasing a key does for each
 // ability type. What the abilities are and their settings: src/abilities/.
 
-import { wrapDelta, wrapCoord } from '../util.ts';
 import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../angles.ts';
 import { courseOf } from '../motion.ts';
 import { abilityOfType } from '../abilities/index.ts';
@@ -96,7 +95,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     case 'beam':
       if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set() };
-      else if (aim) fireBeam(world, s, ab, world.bearing(s, aim), { mult, allShots: true });
+      else if (aim) fireBeam(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
       else fireBeam(world, s, ab, s.angle, { mult });
       break;
     case 'shield':
@@ -181,7 +180,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   }
   const t = world.enemyOf(s);
   if (!t || isCloaked(t)) return;
-  const dx = world.dx(t, s), dy = world.dy(t, s);
+  const dx = world.arena.dx(t, s), dy = world.arena.dy(t, s);
   const d = Math.hypot(dx, dy);
   if (d > ab.range || d < s.r + t.r + 5) return;
   s.tractorTarget = t;
@@ -231,8 +230,8 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       const sp = Math.hypot(t!.vx, t!.vy);
       const dir = sp > 30 ? courseOf(t!) : t!.angle;
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
-      const at = { x: wrapCoord(t!.x + Math.cos(dir) * d, world.W), y: wrapCoord(t!.y + Math.sin(dir) * d, world.H) };
-      if (world.dist(at, world.planet) < world.planet.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
+      const at = world.arena.pointFrom(t!, dir, d);
+      if (world.arena.distance(at, world.planet) < world.planet.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
       world.spawnAsteroid({ ...at, r, vx: t!.vx - Math.cos(dir) * 120, vy: t!.vy - Math.sin(dir) * 120 });
       break;
     }
@@ -258,10 +257,10 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
  */
 export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
   const tr = ab.trail!;
-  const sx = wrapCoord(s.x - Math.cos(s.angle) * s.r, world.W), sy = wrapCoord(s.y - Math.sin(s.angle) * s.r, world.H);
+  const { x: sx, y: sy } = world.arena.pointFrom(s, s.angle, -s.r); // the ship's tail
   if (!s.wallLast) { s.wallLast = [sx, sy]; return; }
   const [lx, ly] = s.wallLast;
-  const dx = wrapDelta(sx - lx, world.W), dy = wrapDelta(sy - ly, world.H);
+  const dx = world.arena.shortX(sx - lx), dy = world.arena.shortY(sy - ly);
   if (Math.hypot(dx, dy) < (tr.spacing ?? 14)) return;
   world.walls.push({ id: world.nextId++, kind: 'wall', owner: s, x: lx, y: ly, dx, dy, t: tr.duration, duration: tr.duration, damage: tr.damage, color: ab.color, alive: true });
   s.wallLast = [sx, sy];
@@ -273,10 +272,9 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   if (ab.pathDamage) dive(world, s, ab);
   // Never land inside the planet: keep going until clear of it.
   for (let i = 0; i < 20; i++) {
-    const nx = wrapCoord(s.x + Math.cos(s.angle) * d, world.W);
-    const ny = wrapCoord(s.y + Math.sin(s.angle) * d, world.H);
-    if (world.dist({ x: nx, y: ny }, world.planet) > world.planet.r + s.r + 10) {
-      s.x = nx; s.y = ny;
+    const landing = world.arena.pointFrom(s, s.angle, d);
+    if (world.arena.distance(landing, world.planet) > world.planet.r + s.r + 10) {
+      s.x = landing.x; s.y = landing.y;
       break;
     }
     d += 40;
@@ -294,7 +292,7 @@ export function dive(world: World, s: Ship, ab: BlinkAbility): void {
   const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => p.owner.player !== s.player)];
   for (const t of pool) {
     if (!t.alive) continue;
-    const rx = world.dx(s, t), ry = world.dy(s, t);
+    const rx = world.arena.dx(s, t), ry = world.arena.dy(s, t);
     const along = rx * dirx + ry * diry;
     if (along < 0 || along > ab.distance) continue;
     if (Math.abs(rx * diry - ry * dirx) > t.r + s.r * 0.7) continue;
@@ -311,8 +309,8 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
   if (ab.destination === 'behindEnemy' && enemy) {
     // Fold space to just behind the enemy, matching its course and heading.
     const back = ab.behindDistance ?? 220;
-    const c = { x: wrapCoord(enemy.x - Math.cos(enemy.angle) * back, world.W), y: wrapCoord(enemy.y - Math.sin(enemy.angle) * back, world.H) };
-    if (world.dist(c, world.planet) > world.planet.r + s.r + 30) {
+    const c = world.arena.pointFrom(enemy, enemy.angle, -back);
+    if (world.arena.distance(c, world.planet) > world.planet.r + s.r + 30) {
       s.x = c.x; s.y = c.y;
       s.vx = enemy.vx; s.vy = enemy.vy;
       s.angle = enemy.angle;
@@ -322,10 +320,10 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
   }
   let best: Point | null = null, bestScore = -Infinity;
   for (let i = 0; i < 40; i++) {
-    const c = { x: world.rng.range(-world.W / 2, world.W / 2), y: world.rng.range(-world.H / 2, world.H / 2) };
-    const dp = world.dist(c, world.planet);
+    const c = { x: world.rng.range(-world.arena.width / 2, world.arena.width / 2), y: world.rng.range(-world.arena.height / 2, world.arena.height / 2) };
+    const dp = world.arena.distance(c, world.planet);
     if (dp < world.planet.r + s.r + 120) continue;
-    const de = enemy ? world.dist(c, enemy) : Infinity;
+    const de = enemy ? world.arena.distance(c, enemy) : Infinity;
     const ok = de >= (ab.minDistanceFromEnemy ?? 0);
     const score = (ok ? 1e6 : 0) + Math.min(de, 5000) - i;
     if (score > bestScore) { bestScore = score; best = c; }
@@ -353,8 +351,7 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
     const a = radians(s.angle + side * (0.6 + i * 0.2));
     const d: Drone = {
       id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, side,
-      x: wrapCoord(s.x + Math.cos(a) * (s.r + 12), world.W),
-      y: wrapCoord(s.y + Math.sin(a) * (s.r + 12), world.H),
+      ...world.arena.pointFrom(s, a, s.r + 12),
       vx: 0, vy: 0, angle: a, r: ab.droneRadius ?? 7, mass: 2,
       crew: ab.droneCrew, life: ab.droneLifetime ?? 30, fireCd: 0.5 + i * 0.2, acc: 0,
       drain: ab.drainTime ?? 0, attached: null, alive: true, color: ab.color, returning: false,
@@ -374,7 +371,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   const look = ab.look ?? (ab.subvert ? 'glyphs' : ab.status?.kind === 'shutdown' ? 'emp' : ab.destroysEnergyProjectiles ? 'deflector' : 'plain');
   world.emit({ type: 'pulse', x: s.x, y: s.y, radius: ab.radius, color: ab.color, look });
   const push = (e: Body, k = 1) => {
-    const dx = world.dx(s, e), dy = world.dy(s, e);
+    const dx = world.arena.dx(s, e), dy = world.arena.dy(s, e);
     const d = Math.hypot(dx, dy);
     if (d === 0 || d > ab.radius + e.r) return false;
     e.vx += (dx / d) * ab.push * k;
@@ -384,13 +381,13 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   for (const t of world.ships) if (t !== s && t.alive && push(t) && t.player !== s.player) applyStatus(world, t, ab.status, ab.color);
   for (const d of world.drones) {
     if (d.owner.player === s.player) continue;
-    if (ab.subvert && d.alive && world.dist(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d); continue; }
+    if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d); continue; }
     push(d);
   }
   for (const a of world.asteroids) push(a, 0.5);
   for (const p of world.projectiles) {
     if (p.owner.player === s.player) continue;
-    if (world.dist(s, p) > ab.radius) continue;
+    if (world.arena.distance(s, p) > ab.radius) continue;
     if (ab.subvert) subvertShot(world, s, p, ab);
     else if (ab.destroysEnergyProjectiles && !p.gravity) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); }
     else push(p);
@@ -406,7 +403,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   p.returning = false; p.returns = null;
   const t = world.enemyOf(s);
   const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
-  const a = t ? world.bearing(p, t) : turned(courseOf(p), HALF_TURN);
+  const a = t ? world.arena.bearing(p, t) : turned(courseOf(p), HALF_TURN);
   p.vx = s.vx + Math.cos(a) * sp; p.vy = s.vy + Math.sin(a) * sp;
   p.angle = a;
   p.color = ab.color;

@@ -4,8 +4,9 @@
 // Coordinates: x to the right, y up, angles in radians (0 = +x, CCW positive).
 // The arena is a torus: leaving one edge brings you in at the opposite edge.
 
-import { wrapDelta, wrapCoord, makeRng, type Rng } from './util.ts';
-import { angleOf, degrees, toRadians, type Radians } from './angles.ts';
+import { makeRng, type Rng } from './util.ts';
+import { Arena } from './arena.ts';
+import { degrees, toRadians, type Radians } from './angles.ts';
 import { limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { abilityOfType } from './abilities/index.ts';
@@ -37,8 +38,7 @@ export interface WorldOptions {
 export class World {
   game: GameConfig;
   /** Arena width and height. */
-  W: number;
-  H: number;
+  arena: Arena;
   /** Fixed timestep, seconds. */
   dt: number;
   repeatInterval: number;
@@ -72,8 +72,7 @@ export class World {
   /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
   constructor(game: GameConfig, ships: ShipConfig[], opts: WorldOptions = {}) {
     this.game = game;
-    this.W = game.arena.width;
-    this.H = game.arena.height;
+    this.arena = new Arena(game.arena.width, game.arena.height);
     this.dt = game.physics.timestep;
     // Holding a key repeats an ability at one shared rate for every ship;
     // energy is the only other limit (there are no per-ability cooldowns).
@@ -149,13 +148,13 @@ export class World {
       ({ x, y, vx, vy } = at);
     } else {
       // Pick a spot away from the planet and the ships, on a rough orbit.
-      const maxDist = Math.min(this.W, this.H) / 2 - r;
+      const maxDist = Math.min(this.arena.width, this.arena.height) / 2 - r;
       for (let tries = 0; tries < 30; tries++) {
         const dist = rng.range(a.spawnMinDistanceFromPlanet, maxDist);
         const th = rng() * Math.PI * 2;
         x = this.planet.x + Math.cos(th) * dist;
         y = this.planet.y + Math.sin(th) * dist;
-        if (this.ships.every((s) => !s.alive || this.dist(s, { x, y }) > 160 + s.r)) break;
+        if (this.ships.every((s) => !s.alive || this.arena.distance(s, { x, y }) > 160 + s.r)) break;
       }
       const dx = x - this.planet.x, dy = y - this.planet.y;
       const d = Math.hypot(dx, dy);
@@ -191,16 +190,10 @@ export class World {
     return e;
   }
 
-  dx(a: Point, b: Point): number { return wrapDelta(b.x - a.x, this.W); }
-  dy(a: Point, b: Point): number { return wrapDelta(b.y - a.y, this.H); }
-  dist(a: Point, b: Point): number { return Math.hypot(this.dx(a, b), this.dy(a, b)); }
-  /** The direction from a to b, the short way across the wrap. */
-  bearing(a: Point, b: Point): Radians { return angleOf(this.dx(a, b), this.dy(a, b)); }
-
   /** Whether a point is close enough to the planet for thrust to pass top speed. */
   inSlingshotZone(p: Point): boolean {
     const z = this.game.planet.slingshot;
-    return !!z && z.radius > 0 && this.dist(p, this.planet) < this.planet.r * z.radius;
+    return !!z && z.radius > 0 && this.arena.distance(p, this.planet) < this.planet.r * z.radius;
   }
 
   /**
@@ -211,7 +204,7 @@ export class World {
   slingshotMultiplier(p: Point): number {
     const z = this.game.planet.slingshot;
     if (!z || z.radius <= 1) return 1;
-    const d = this.dist(p, this.planet) / this.planet.r; // in planet radii
+    const d = this.arena.distance(p, this.planet) / this.planet.r; // in planet radii
     const t = Math.min(1, Math.max(0, (z.radius - d) / (z.radius - 1)));
     return 1 + (z.maxSpeedMultiplier - 1) * t;
   }
@@ -219,11 +212,11 @@ export class World {
   /** Pull a body toward the planet and any singularity wells in reach, for one step. */
   applyGravity(e: Moving): void {
     const softening = this.game.physics.gravitySoftening;
-    const dx = this.dx(e, this.planet), dy = this.dy(e, this.planet);
+    const dx = this.arena.dx(e, this.planet), dy = this.arena.dy(e, this.planet);
     const pull = pullPerDistance(this.GM, dx * dx + dy * dy, softening);
     let ax = dx * pull, ay = dy * pull;
     for (const w of this.wells) {
-      const wx = this.dx(e, w), wy = this.dy(e, w);
+      const wx = this.arena.dx(e, w), wy = this.arena.dy(e, w);
       const r2 = wx * wx + wy * wy;
       if (r2 > w.radius * w.radius) continue; // wells only pull out to their radius
       const k = pullPerDistance(w.GM, r2, w.softening);
@@ -233,23 +226,17 @@ export class World {
     e.vy += ay * this.dt;
   }
 
-  /** Move a point by (mx, my), coming back in at the opposite edge. */
-  shift(p: Point, mx: number, my: number): void {
-    p.x = wrapCoord(p.x + mx, this.W);
-    p.y = wrapCoord(p.y + my, this.H);
-  }
-
   integrate(e: Moving, gravity: boolean): void {
     if (gravity) this.applyGravity(e);
     limitSpeed(e, this.game.physics.absoluteMaxSpeed);
-    this.shift(e, e.vx * this.dt, e.vy * this.dt);
+    this.arena.shift(e, e.vx * this.dt, e.vy * this.dt);
   }
 
   enemyOf(ship: { player: number } & Point): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
     for (const s of this.ships) {
       if (s === ship || !s.alive || s.player === ship.player) continue;
-      const d = this.dist(ship, s);
+      const d = this.arena.distance(ship, s);
       if (d < bestD) { bestD = d; best = s; }
     }
     return best;

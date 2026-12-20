@@ -1,6 +1,5 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { wrapCoord } from '../util.ts';
 import { angleOf, turnIn } from '../angles.ts';
 import { courseOf, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked } from './common.ts';
@@ -15,10 +14,10 @@ import type { Drone, Ship, Target } from '../entities.ts';
  */
 export function lureOf(world: World, owner: Ship): Target | null {
   let best: Target | null = world.enemyOf(owner);
-  let bestD = best && !isCloaked(best) ? world.dist(owner, best) : Infinity;
+  let bestD = best && !isCloaked(best) ? world.arena.distance(owner, best) : Infinity;
   for (const d of world.drones) {
     if (!d.alive || d.type !== 'decoy' || d.owner.player === owner.player) continue;
-    const dd = world.dist(owner, d) * 0.5;
+    const dd = world.arena.distance(owner, d) * 0.5;
     if (dd < bestD) { bestD = dd; best = d; }
   }
   return best;
@@ -43,8 +42,7 @@ export function updateDrone(world: World, d: Drone): void {
     // Boarders fight through the enemy's decks, then go home with whoever is left.
     const t = d.attached;
     if (!t.alive) { killDrone(world, d, false); return; }
-    d.x = wrapCoord(t.x + d.offX!, world.W);
-    d.y = wrapCoord(t.y + d.offY!, world.H);
+    world.arena.place(d, t.x + d.offX!, t.y + d.offY!);
     d.vx = t.vx; d.vy = t.vy;
     d.acc += d.ab.crewPerSecond * dt;
     const whole = Math.floor(d.acc);
@@ -55,8 +53,7 @@ export function updateDrone(world: World, d: Drone): void {
       d.returning = true;
       // Push off the hull so it doesn't latch straight back on.
       const a = angleOf(d.offX!, d.offY!);
-      d.x = wrapCoord(t.x + Math.cos(a) * (t.r + d.r + 6), world.W);
-      d.y = wrapCoord(t.y + Math.sin(a) * (t.r + d.r + 6), world.H);
+      world.arena.placeFrom(d, t, a, t.r + d.r + 6);
     }
     return;
   }
@@ -64,8 +61,7 @@ export function updateDrone(world: World, d: Drone): void {
   if (d.type === 'leech' && d.attached) {
     const t = d.attached;
     if (!t.alive) { killDrone(world, d, false); return; }
-    d.x = wrapCoord(t.x + d.offX!, world.W);
-    d.y = wrapCoord(t.y + d.offY!, world.H);
+    world.arena.place(d, t.x + d.offX!, t.y + d.offY!);
     d.vx = t.vx; d.vy = t.vy;
     t.energy = Math.max(0, t.energy - d.ab.drainPerSecond * dt);
     d.drain -= dt;
@@ -76,7 +72,7 @@ export function updateDrone(world: World, d: Drone): void {
   const target = d.type === 'leech' || d.type === 'boarder' ? world.enemyOf(d.owner) : lureOf(world, d.owner);
   let heading = courseOf(d);
   if (target && !isCloaked(target)) {
-    let tx = world.dx(d, target), ty = world.dy(d, target);
+    let tx = world.arena.dx(d, target), ty = world.arena.dy(d, target);
     if (d.type === 'fighter') {
       // Circle the target at a short distance rather than ramming it.
       const dist = Math.hypot(tx, ty);
@@ -87,7 +83,7 @@ export function updateDrone(world: World, d: Drone): void {
 
     if (d.type === 'fighter') {
       d.fireCd -= dt;
-      const ax = world.dx(d, target), ay = world.dy(d, target);
+      const ax = world.arena.dx(d, target), ay = world.arena.dy(d, target);
       const aim = angleOf(ax, ay);
       if (d.fireCd <= 0 && Math.hypot(ax, ay) < 320) {
         d.fireCd = d.ab.fireCooldown;
@@ -107,7 +103,7 @@ export function updateDrone(world: World, d: Drone): void {
 /** Head back to the mothership and dock on contact, returning the crew aboard. */
 export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
-  const tx = world.dx(d, home), ty = world.dy(d, home);
+  const tx = world.arena.dx(d, home), ty = world.arena.dy(d, home);
   if (Math.hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
   const heading = turnToward(courseOf(d), angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.

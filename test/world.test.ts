@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
-import { wrapDelta, wrapCoord } from '../src/util.ts';
+import { Arena } from '../src/arena.ts';
 import { rollTheme } from '../src/theme.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -13,10 +13,22 @@ import { config, ships, game, calm, still, byId, duel } from './arena.ts';
 import type { Projectile } from '../src/sim.ts';
 import { radians } from '../src/angles.ts';
 
-test('wraparound helpers', () => {
-  assert.equal(wrapDelta(900, 1600), -700);
-  assert.equal(wrapCoord(810, 1600), -790);
-  assert.equal(wrapCoord(-810, 1600), 790);
+test('the arena wraps: the short way between points, and positions folded back in', () => {
+  const arena = new Arena(1600, 1000);
+  assert.equal(arena.shortX(900), -700);
+  assert.equal(arena.wrapX(810), -790);
+  assert.equal(arena.wrapX(-810), 790);
+  const a = { x: 700, y: 400 }, b = { x: -700, y: -400 };
+  assert.equal(arena.dx(a, b), 200); // across the right edge, not 1400 back to the left
+  assert.equal(arena.dy(a, b), 200);
+  assert.equal(arena.distance(a, b), Math.hypot(200, 200));
+  assert.ok(arena.touching({ ...a, r: 150 }, { ...b, r: 150 }));
+  assert.ok(!arena.touching({ ...a, r: 100 }, { ...b, r: 100 }));
+  assert.ok(arena.touching({ ...a, r: 100 }, { ...b, r: 100 }, 100));
+  const p = { x: 790, y: 0 };
+  arena.shift(p, 20, 0);
+  assert.equal(p.x, -790);
+  assert.deepEqual(arena.pointFrom({ x: 790, y: 0 }, radians(0), 20), { x: -790, y: 0 });
 });
 
 test('every ship config loads with both abilities', () => {
@@ -30,16 +42,16 @@ test('every ship config loads with both abilities', () => {
 
 test('ships that start orbiting stay in orbit for 10 seconds when idle', () => {
   const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
-  const r0 = w.dist(w.ships[0], w.planet);
+  const r0 = w.arena.distance(w.ships[0], w.planet);
   for (let i = 0; i < 10 / w.dt; i++) w.step([]);
   assert.ok(w.ships.every((s) => s.alive));
-  assert.ok(Math.abs(w.dist(w.ships[0], w.planet) - r0) < r0 * 0.05);
+  assert.ok(Math.abs(w.arena.distance(w.ships[0], w.planet) - r0) < r0 * 0.05);
 });
 
 test('ships wrap across the arena edge', () => {
   const w = new World(still, [ships[0]], { seed: 1 });
   const s = w.ships[0];
-  s.x = w.W / 2 - 1; s.y = w.H / 2 - 50; s.vx = 300; s.vy = 0;
+  s.x = w.arena.width / 2 - 1; s.y = w.arena.height / 2 - 50; s.vx = 300; s.vy = 0;
   w.step([]);
   assert.ok(s.x < 0, `expected to wrap, got x=${s.x}`);
 });

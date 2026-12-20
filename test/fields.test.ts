@@ -65,7 +65,7 @@ test('the effector turns enemy missiles and drones on their owner', () => {
   t.x = 600; t.angle = radians(Math.PI);
   w.step([{}, { secondary: true }]);
   const torp = w.projectiles[0];
-  for (let i = 0; i < 2 / w.dt && w.dist(torp, s) > 150; i++) w.step([{}]);
+  for (let i = 0; i < 2 / w.dt && w.arena.distance(torp, s) > 150; i++) w.step([{}]);
   w.step([{ secondary: true }]);
   assert.equal(torp.owner, s);
   const crew = t.crew;

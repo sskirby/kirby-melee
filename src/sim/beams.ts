@@ -31,7 +31,7 @@ export function fireBeam(
   const drawn = width ?? ab.width ?? 3;
   for (const t of targets) {
     if (t.kind !== 'planet' && !t.alive) continue;
-    const rx = world.dx(origin, t), ry = world.dy(origin, t);
+    const rx = world.arena.dx(origin, t), ry = world.arena.dy(origin, t);
     const along = rx * dirx + ry * diry;
     // A wide beam (a writhing tendril) hurts whatever its drawn band touches; only its line stops on the planet.
     const r = t.r + (t.kind === 'planet' ? 0 : beamReach(ab.look, drawn, along, ab.range));
@@ -90,13 +90,13 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => p.shootable && p.owner.player !== s.player)];
     for (const t of pool) {
       if (!t.alive || done.has(t.id) || hitSet?.has(t.id) || isCloaked(t)) continue;
-      const d = world.dist(last, t) - t.r;
+      const d = world.arena.distance(last, t) - t.r;
       if (d < chain.range && d < nd) { nd = d; next = t; }
     }
     if (!next) break;
     done.add(next.id);
     hitSet?.add(next.id);
-    const dx = world.dx(last, next), dy = world.dy(last, next);
+    const dx = world.arena.dx(last, next), dy = world.arena.dy(last, next);
     world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     if (next.kind === 'projectile') shootDown(world, next, next.x, next.y);
     else if (next.kind === 'asteroid') damageAsteroid(world, next, dmg);
@@ -106,7 +106,7 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
 }
 
 export function inRange(world: World, s: Ship, t: Target | null, range: number): boolean {
-  return !!t && t.alive && !isCloaked(t) && world.dist(s, t) <= range + t.r;
+  return !!t && t.alive && !isCloaked(t) && world.arena.distance(s, t) <= range + t.r;
 }
 
 /** Auto-aimed lasers pick the nearest enemy shot first, then drones, then ships. */
@@ -115,7 +115,7 @@ export function autoTarget(world: World, s: Ship, ab: BeamAbility): Projectile |
     let best: T | null = null, bd = Infinity;
     for (const t of list) {
       if (!t.alive || (t.kind === 'ship' ? t.player : t.owner.player) === s.player || isCloaked(t)) continue;
-      const d = world.dist(s, t) - t.r;
+      const d = world.arena.distance(s, t) - t.r;
       if (d <= ab.range && d < bd) { bd = d; best = t; }
     }
     return best;

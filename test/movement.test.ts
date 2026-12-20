@@ -4,7 +4,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
-import { wrapDelta } from '../src/util.ts';
 import { ability } from './helpers.ts';
 import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
@@ -54,7 +53,7 @@ test('folding space lands behind the enemy on its course', () => {
   w.step([{ secondary: true }]);
   const fold = ability(s.cfg, 'secondary', 'teleport');
   for (let i = 0; i < fold.spoolTime / w.dt + 2; i++) w.step([{}]);
-  assert.ok(Math.abs(wrapDelta(t.x - s.x, w.W) - fold.behindDistance) < 30);
+  assert.ok(Math.abs(w.arena.dx(s, t) - fold.behindDistance) < 30);
   assert.ok(Math.abs(s.vx - t.vx) < 20 && Math.abs(s.angle - t.angle) < 0.05);
 });
 
@@ -66,7 +65,7 @@ test('rewind puts the ship back where it was seconds ago', () => {
   const then = path[path.length - 1 - Math.round(ability(s.cfg, 'secondary', 'rewind').seconds / w.dt)];
   s.crew -= 3;
   w.step([{ secondary: true }]);
-  assert.ok(w.dist(s, then) < 10, `${w.dist(s, then)} from where it was`);
+  assert.ok(w.arena.distance(s, then) < 10, `${w.arena.distance(s, then)} from where it was`);
   assert.equal(s.crew, s.cfg.crew - 3); // time travel doesn't bring the crew back
 });
 
@@ -110,7 +109,7 @@ for (const kind of ['swap', 'petunias', 'whale', 'tea', 'spin', 'jump']) {
     if (kind === 'whale') assert.equal(w.asteroids.length, before.rocks + 1);
     if (kind === 'tea') assert.ok(s.energy > s.cfg.energy.max - 1);
     if (kind === 'spin') { assert.ok(t.vx < 0); assert.ok(Math.abs(Math.abs(t.angle - before.t[3]) - Math.PI) < 1e-9); }
-    if (kind === 'jump') assert.ok(w.dist(s, t) >= ability(cfg, 'secondary', 'improbability').jumpDistance);
+    if (kind === 'jump') assert.ok(w.arena.distance(s, t) >= ability(cfg, 'secondary', 'improbability').jumpDistance);
   });
 }
 

@@ -6,6 +6,7 @@
 
 import type { World, Ship, SimEvent } from './sim.ts';
 import type { Ability, SoundConfig } from './types.ts';
+import type { Arena } from './arena.ts';
 
 /** A frequency in Hz, or [start, end] for a sweep. */
 type Freq = number | [number, number] | [number];
@@ -374,7 +375,7 @@ export class Sound {
   lastPlayed = new Map<string, number>();
   /** `${loopName}:${shipId}` -> running loop nodes. */
   loops = new Map<string, Loop>();
-  listener: { x: number; halfWidth: number; wrap?: number } = { x: 0, halfWidth: 1000 };
+  listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** True while the demo plays behind the menu. */
   ambient = false;
   /** Called when muted/ready changes, for the on-screen indicator. */
@@ -503,7 +504,7 @@ export class Sound {
   /** Per-frame: continuous sounds (engines, tractor beams) and stereo listener. */
   update(world: World | null | undefined, view?: { x: number; width?: number }): void {
     if (!this.ready || !world) return;
-    if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.W) / 2), wrap: world.W };
+    if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.arena.width) / 2), arena: world.arena };
     const want = new Set<string>();
     for (const s of world.ships) {
       if (!s.alive) continue;
@@ -518,9 +519,8 @@ export class Sound {
 
   pan(x: number | null | undefined): number {
     if (x === undefined || x === null) return 0;
-    const { x: lx, halfWidth, wrap } = this.listener;
-    let dx = x - lx;
-    if (wrap) dx -= wrap * Math.round(dx / wrap); // short way across the wraparound edge
+    const { x: lx, halfWidth, arena } = this.listener;
+    const dx = arena ? arena.shortX(x - lx) : x - lx; // the short way across the wraparound edge
     const p = (dx / halfWidth) * this.cfg.stereoWidth;
     return Math.max(-1, Math.min(1, p));
   }

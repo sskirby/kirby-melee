@@ -1,17 +1,6 @@
 // Small math helpers shared by the simulation, AI and renderer.
 // Nothing in here touches the DOM or three.js, so it also runs under Node.
 
-/** Wrap a delta into [-size/2, size/2): the shortest way across a torus. */
-export function wrapDelta(d: number, size: number): number {
-  return d - size * Math.round(d / size);
-}
-
-/** Wrap a coordinate into [-size/2, size/2). */
-export function wrapCoord(c: number, size: number): number {
-  const half = size / 2;
-  return ((((c + half) % size) + size) % size) - half;
-}
-
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
