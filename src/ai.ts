@@ -13,6 +13,13 @@ import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
 const CLOAK_SPOTTING_RANGE = 160;
+/**
+ * How far off the aim is always allowed to be when firing each kind of weapon,
+ * however small or distant the target, unless config/game.json's
+ * ai.minimumAimToleranceDegrees says otherwise.
+ */
+export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
+
 /** Leaving the planet: this far to the side of straight away from it. */
 const PLANET_ESCAPE_ANGLE = fromDegrees(50);
 /** How far ahead to look for an asteroid in the way. */
@@ -111,6 +118,8 @@ export class AIPilot {
   world: World;
   ship: Ship;
   cfg: GameConfig['ai'];
+  /** The floor under `hitTolerance` for each kind of weapon. */
+  minimumAim: { shot: Radians; chargedShot: Radians; beam: Radians; burn: Radians; dive: Radians };
   rng: Rng;
   decision: Input;
   thinkTimer: number;
@@ -120,6 +129,8 @@ export class AIPilot {
     this.world = world;
     this.ship = ship;
     this.cfg = world.game.ai;
+    const least = { ...DEFAULT_MINIMUM_AIM_TOLERANCE, ...this.cfg.minimumAimToleranceDegrees };
+    this.minimumAim = { shot: toRadians(least.shot), chargedShot: toRadians(least.chargedShot), beam: toRadians(least.beam), burn: toRadians(least.burn), dive: toRadians(least.dive) };
     this.rng = world.rng;
     this.decision = { thrust: false, left: false, right: false, primary: false, secondary: false };
     this.thinkTimer = 0;
@@ -282,7 +293,7 @@ export class AIPilot {
       case 'blink':
         if (!affordable) return false;
         // A damaging dive goes straight through an enemy dead ahead.
-        if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(fromDegrees(5), enemy.r * 0.8))) return true;
+        if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * 0.8))) return true;
         // In danger from the planet: jump if we are pointing roughly away from it.
         if (danger && !sit.asteroid) return within(normAngle(angleOf(-sit.planetDx, -sit.planetDy) - s.angle), fromDegrees(60));
         if (!enemy) return false;
@@ -347,7 +358,7 @@ export class AIPilot {
         // Keep charging until it's worth it, then let go once lined up.
         if (!enemy) return false;
         const charged = charge.t / ab.holdCharge.maxTime;
-        return !(charged >= 0.6 && sit.aimedWithin(sit.hitTolerance(fromDegrees(4), enemy.r)) && distance < range);
+        return !(charged >= 0.6 && sit.aimedWithin(sit.hitTolerance(this.minimumAim.chargedShot, enemy.r)) && distance < range);
       }
       if (s.heldShot[slot]) return false;
       return affordable && !!enemy && distance < range * 1.3 && sit.aimedWithin(fromDegrees(60));
@@ -369,7 +380,7 @@ export class AIPilot {
       // An all-round burst: fire when anything hostile is inside it.
       return this.hostileWithin(range + 40) || distance < range + enemy.r;
     }
-    const tolerance = ab.homing ? fromDegrees(50) : sit.hitTolerance(fromDegrees(6), enemy.r) + toRadians(ab.spread ?? degrees(0)) * 0.4;
+    const tolerance = ab.homing ? fromDegrees(50) : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * 0.4;
     return distance < range && sit.aimedWithin(tolerance);
   }
 
@@ -382,7 +393,7 @@ export class AIPilot {
     // A battery-draining superweapon waits for a full-ish battery.
     if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
-    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(fromDegrees(5), enemy.r + reach);
+    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
     return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);
   }
 
@@ -393,7 +404,7 @@ export class AIPilot {
     if (!enemy || s.energy <= 4) return false;
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
-    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(fromDegrees(5), enemy.r));
+    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
     return distance < ab.range && distance > s.r + enemy.r + 60;
   }
