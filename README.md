@@ -151,7 +151,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   speed). So a slow ship can dive, burn at the bottom and fling itself out of a heavy
   planet's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
   0 to turn it off.
-  `asteroids.count` is a number or a [min, max] range rolled per match, and
+  `asteroids.count` is a [min, max] range rolled per match (`[n, n]` for exactly n), and
   `asteroids.layout` is `scattered`, `belt`, `shower` or `random` (one of `asteroids.layouts`
   per match, by `weight`); each layout's settings are in `asteroids.layouts` (see its `_doc`).
   The code is in `src/sim/asteroids.ts`.

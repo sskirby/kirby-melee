@@ -45,8 +45,14 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    note: 'variety.asteroidCount is now asteroids.count, which takes a [min, max] range rolled every match',
+    note: 'asteroids.count is now a [min, max] range rolled every match, and replaces variety.asteroidCount',
     run: (m) => {
+      m.transform('config/game.json', 'asteroids.count', (n) => (typeof n === 'number' ? [n, n] : n));
+      // A deleted variety.asteroidCount (null in a merge patch) must not become a deleted asteroids.count.
+      m.transform('config/game.json', 'variety', (v) => {
+        if (isObj(v) && v.asteroidCount === null) delete v.asteroidCount;
+        return v;
+      });
       m.rename('config/game.json', 'variety.asteroidCount', 'asteroids.count');
     },
   },

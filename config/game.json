@@ -36,7 +36,7 @@
     "look": "terran"
   },
   "asteroids": {
-    "_doc": "count: how many rocks a match starts with, a number or a [min, max] range rolled per match. respawn: whether destroyed rocks come back, respawnDelay seconds later. layout: how they are laid out, one of layouts or \"random\" to roll one per match by weight. scattered: anywhere at least spawnMinDistanceFromPlanet from the planet, each on a rough orbit either way round (orbitalFraction: speed as a share of a circular orbit's). belt: a ring round the planet, radius from its centre and width wide, all orbiting the same way. shower: rocks streaking across the arena all roughly the same way, at a speed in its range, each straying up to spread degrees from the shower's heading; one that reaches the far edge is replaced by a new one coming in upwind.",
+    "_doc": "count: how many rocks a match starts with, a [min, max] range rolled per match ([n, n] for exactly n). respawn: whether destroyed rocks come back, respawnDelay seconds later. layout: how they are laid out, one of layouts or \"random\" to roll one per match by weight. scattered: anywhere at least spawnMinDistanceFromPlanet from the planet, each on a rough orbit either way round (orbitalFraction: speed as a share of a circular orbit's). belt: a ring round the planet, radius from its centre and width wide, all orbiting the same way. shower: rocks streaking across the arena all roughly the same way, at a speed in its range, each straying up to spread degrees from the shower's heading; one that reaches the far edge shrinks away, and new ones grow in at the upwind edge whenever the shower is short of count (respawn and respawnDelay don't apply).",
     "count": [
       10,
       20

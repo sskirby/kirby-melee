@@ -26,7 +26,7 @@ export interface AsteroidLayouts {
     /** Speed as a share of the speed for a circular orbit there. */
     orbitalFraction: Range;
   };
-  /** Rocks streaking across the arena, all roughly the same way. One that reaches the far edge is replaced by a new one coming in. */
+  /** Rocks streaking across the arena, all roughly the same way. One that reaches the far edge shrinks away, and new ones grow in at the upwind edge to keep the count. */
   shower?: {
     weight?: number;
     /** How fast they fly, at random in this range. */
@@ -163,8 +163,8 @@ export interface GameConfig {
     look?: string;
   };
   asteroids: {
-    /** How many asteroids a match starts with: a number, or a [min, max] range rolled per match. */
-    count: number | Range;
+    /** How many asteroids a match starts with: a [min, max] range rolled per match ([n, n] for exactly n). */
+    count: Range;
     minRadius: number;
     maxRadius: number;
     density: number;

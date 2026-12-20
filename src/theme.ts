@@ -73,7 +73,7 @@ export function fixedTheme(game: GameConfig): Theme {
       colors: p.colors, atmosphereColor: p.atmosphereColor, clouds: p.clouds ?? 0.75,
       rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1,
     },
-    asteroidCount: typeof game.asteroids.count === 'number' ? game.asteroids.count : game.asteroids.count[0],
+    asteroidCount: game.asteroids.count[0],
     asteroidField: fieldOf(game.asteroids.layout === 'random' ? undefined : game.asteroids.layout, () => 0),
     asteroidColor: game.asteroids.color ?? '#888888',
     background: { seed: 7, palettes: null },
@@ -93,7 +93,7 @@ function fieldOf(layout: AsteroidLayout | undefined, roll: () => number): Astero
 export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'asteroidCount' | 'asteroidField'> {
   const rng = makeRng((seed ^ 0x2545f491) >>> 0);
   const a = game.asteroids;
-  const [lo, hi] = typeof a.count === 'number' ? [a.count, a.count] : a.count;
+  const [lo, hi] = a.count;
   const asteroidCount = lo + Math.floor(rng() * (hi - lo + 1));
   let layout = a.layout === 'random' ? undefined : a.layout;
   if (!layout) {

@@ -27,6 +27,13 @@ export interface Asteroid extends Body {
   kind: 'asteroid';
   hp: number;
   maxHp: number;
+  /**
+   * How much of a shower rock is there, 0 to 1 (missing = all of it): it grows
+   * in as it comes in at an edge and shrinks away once it has crossed the far one.
+   */
+  presence?: number;
+  /** A shower rock on its way out: shrinking, and no longer counted as one of the match's rocks. */
+  leaving?: boolean;
 }
 
 /** Damage over time (corrosion) eating a ship's hull. */

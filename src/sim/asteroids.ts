@@ -12,6 +12,8 @@ import type { Moving, Point } from '../entities.ts';
 const SHIP_CLEARANCE = 160;
 /** Keep a rock coming into a shower this far from the others already there. */
 const ROCK_CLEARANCE = 20;
+/** Seconds a shower rock takes to grow in at an edge, or shrink away after crossing one. */
+const SHOWER_FADE = 0.4;
 /** Tries at finding a clear spot before taking the last one. */
 const PLACE_TRIES = 30;
 
@@ -86,14 +88,23 @@ function showerEntry(world: World, r: number): Moving {
 
 /**
  * Move every asteroid. In a shower, a rock that goes over an edge has passed
- * through and leaves (updateAsteroidSupply sends a new one in upwind).
+ * through: it shrinks away and is gone (updateAsteroidSupply sends a new one in
+ * upwind, which grows in), so none blinks in or out where the seam is on screen.
  */
 export function moveAsteroids(world: World): void {
   const shower = world.theme.asteroidField.layout === 'shower';
+  const fade = world.dt / SHOWER_FADE;
   for (const a of world.asteroids) {
     const before = { x: a.x, y: a.y };
     world.integrate(a, true);
-    if (shower && world.arena.crossedEdge(before, a)) a.alive = false;
+    if (!shower) continue;
+    if (!a.leaving && world.arena.crossedEdge(before, a)) a.leaving = true;
+    if (a.leaving) {
+      a.presence = (a.presence ?? 1) - fade;
+      if (a.presence <= 0) a.alive = false;
+    } else if (a.presence !== undefined) {
+      a.presence = a.presence + fade >= 1 ? undefined : a.presence + fade;
+    }
   }
 }
 
@@ -105,7 +116,7 @@ export function moveAsteroids(world: World): void {
  */
 export function updateAsteroidSupply(world: World): void {
   if (world.theme.asteroidField.layout === 'shower') {
-    for (let n = world.asteroids.length; n < world.theme.asteroidCount; n++) world.spawnAsteroid();
+    for (let n = world.asteroids.filter((a) => !a.leaving).length; n < world.theme.asteroidCount; n++) world.spawnAsteroid().presence = 0;
     return;
   }
   const cfg = world.game.asteroids;

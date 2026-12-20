@@ -87,7 +87,7 @@ test('AI vs AI matches finish', () => {
 });
 
 test('asteroids can be shot to nothing and do not respawn', () => {
-  const w = new World({ ...game, asteroids: { ...game.asteroids, count: 1 } }, [ships[0], ships[1]], { seed: 4 });
+  const w = new World({ ...game, asteroids: { ...game.asteroids, count: [1, 1] as [number, number] } }, [ships[0], ships[1]], { seed: 4 });
   for (let i = 0; i < 20 && w.asteroids.length; i++) {
     for (const a of [...w.asteroids]) w.damageAsteroid(a, 99);
     w.step([]);
@@ -142,12 +142,12 @@ test('the world uses the rolled planet: size, gravity and asteroid count', () =>
   const fixed = new World(game, [ships[0], ships[1]], { seed: 12345 });
   assert.equal(fixed.planet.r, game.planet.radius);
   assert.equal(fixed.asteroids.length, rollTheme(game, 12345).asteroidCount, 'variety off still rolls the asteroid count');
-  const exact = new World({ ...game, asteroids: { ...game.asteroids, count: 7 } }, [ships[0], ships[1]], { seed: 12345 });
-  assert.equal(exact.asteroids.length, 7, 'a plain number is an exact count');
+  const exact = new World({ ...game, asteroids: { ...game.asteroids, count: [7, 7] as [number, number] } }, [ships[0], ships[1]], { seed: 12345 });
+  assert.equal(exact.asteroids.length, 7, '[n, n] is an exact count');
 });
 
 /** A world with the given asteroid layout and nothing else going on. */
-function field(layout: 'belt' | 'shower', seed: number, count = 20) {
+function field(layout: 'belt' | 'shower', seed: number, count: [number, number] = [20, 20]) {
   const w = new World({ ...game, asteroids: { ...game.asteroids, layout, count, splitMinRadius: 999 } }, [ships[0], ships[1]], { seed });
   for (const s of w.ships) { s.alive = false; s.x = 5000; }
   return w;
@@ -192,7 +192,7 @@ test('a meteor shower streaks one way, and rocks that leave or break are replace
   // Even the ones that hit the planet are replaced: the shower never lets up.
   for (let i = 0; i < 30 / w.dt; i++) {
     w.step([]);
-    assert.equal(w.asteroids.length, w.theme.asteroidCount);
+    assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount);
   }
   assert.ok(w.asteroids.every((a) => !first.has(a.id)), 'the first rocks have all passed through');
   // Most are still flying roughly the shower's way (the planet bends a few).
@@ -212,6 +212,7 @@ test('a meteor shower comes in at the upwind edge', () => {
       if (seen.has(a.id)) continue;
       seen.add(a.id);
       arrivals++;
+      assert.ok((a.presence ?? 1) < 0.1, 'a new rock grows in rather than popping up');
       const atSide = Math.abs(Math.abs(a.x) - w.arena.width / 2) < 10, atEnd = Math.abs(Math.abs(a.y) - w.arena.height / 2) < 10;
       assert.ok(atSide || atEnd, `arrived at ${a.x}, ${a.y}, not at an edge`);
       // Upwind: moving into the arena from that edge.
@@ -221,6 +222,12 @@ test('a meteor shower comes in at the upwind edge', () => {
     }
   }
   assert.ok(arrivals > 5, `only ${arrivals} new rocks in 10 s`);
+  // A rock that crossed the far edge shrinks away over a few steps rather than vanishing.
+  const leaving = w.asteroids.find((a) => a.leaving)!;
+  assert.ok(leaving, 'a rock on its way out');
+  const before = leaving.presence!;
+  w.step([]);
+  assert.ok(!leaving.alive || leaving.presence! < before);
 });
 
 test('thrust passes top speed only inside the slingshot zone', () => {
