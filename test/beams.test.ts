@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { still, byId, duel, run, withAbility } from './arena.ts';
-import { beamReach } from '../src/beam-shape.ts';
+import { beamReach, BEAM_EDGE, BEAM_GLOW } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
 import { radians } from '../src/angles.ts';
 
@@ -36,12 +36,51 @@ test('a siphon tendril hits what its writhing band touches, not just its centre 
     w.step([{ primary: true }]);
     assert.equal(t.crew < t.cfg.crew, hit, `${off} beside the line`);
   }
-  // A plain beam of the same width still needs its line on the target.
+  // A plain beam of the same width only reaches as far as its bright glow.
   const laser = withAbility('mire_leech', 'primary', { look: 'laser' });
   const { w, s, t } = duel('mire_leech', 'dominion_wedge', { aCfg: laser });
-  t.x = s.r + 120; t.y = 400 + t.r + 10;
+  t.x = s.r + 120; t.y = 400 + t.r + beamReach('laser', beam.width, 120, beam.range) + 2;
   w.step([{ primary: true }]);
   assert.equal(t.crew, t.cfg.crew);
+});
+
+test('a beam hurts what its glow touches, as wide as it is drawn', () => {
+  const beam = ability(byId('concord_explorer'), 'primary', 'beam');
+  const glow = BEAM_GLOW[beam.look!]! * beam.width!; // the drawn ribbon's half-width
+  const reach = beamReach(beam.look, beam.width!, 120, beam.range);
+  assert.equal(reach, glow * BEAM_EDGE);
+  for (const [off, hit] of [[reach - 1, true], [reach + 1, false]] as const) {
+    const { w, s, t } = duel('concord_explorer', 'dominion_wedge');
+    t.x = s.r + 120; t.y = 400 + t.r + off;
+    w.step([{ primary: true }]);
+    assert.equal(t.crew < t.cfg.crew, hit, `${off} beside the line`);
+  }
+});
+
+test('a beam that grazes a missile or a drone takes it down', () => {
+  // A seeker torpedo (radius 5) passing just off the lance's line.
+  const { w, s, t } = duel('concord_explorer', 'talon_interceptor');
+  t.x = 600; t.angle = radians(Math.PI);
+  w.step([{}, { secondary: true }]);
+  const torp = w.projectiles.find((p) => p.shootable)!;
+  const beam = ability(s.cfg, 'primary', 'beam');
+  torp.x = s.r + 150; torp.y = 400 + torp.r + beamReach(beam.look, beam.width!, 150, beam.range) - 1;
+  torp.vx = torp.vy = 0;
+  w.fireBeam(s, beam, s.angle);
+  assert.equal(torp.alive, false);
+  assert.equal(t.crew, t.cfg.crew, 'the torpedo stopped the beam');
+
+  const w2 = new World(still, [byId('concord_explorer'), byId('bastion_carrier')], { seed: 3 });
+  const [g, c] = w2.ships;
+  g.x = -1200; g.y = 800; g.vx = g.vy = 0; g.angle = radians(0);
+  c.x = 1200; c.y = -800; c.vx = c.vy = 0; c.energy = 99;
+  w2.useAbility(c, 'secondary');
+  const [d, ...rest] = w2.drones as [Drone, ...Drone[]];
+  for (const r of rest) r.alive = false;
+  d.x = g.x + g.r + 100; d.y = g.y + d.r + beamReach(beam.look, beam.width!, 100, beam.range) - 1; d.vx = d.vy = 0;
+  d.crew = beam.damage;
+  w2.fireBeam(g, beam, g.angle);
+  assert.equal(d.alive, false);
 });
 
 test('the grabba klaw hooks the enemy and reels it in', () => {

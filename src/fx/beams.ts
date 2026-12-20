@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
-import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
+import { BEAM_GLOW, BOLT_TAPER, TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 import { angleOf } from '../angles.ts';
 import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
@@ -49,27 +49,27 @@ export interface BeamStyle {
 /** Instant beams, by `look`. */
 export const LOOKS: Record<string, BeamStyle> = {
   // Default: a crisp laser with a white-hot core.
-  laser: { glow: 3.2, core: 0.22, white: 0.85, life: 2, muzzle: 6, impact: 5 },
+  laser: { glow: BEAM_GLOW.laser, core: 0.22, white: 0.85, life: 2, muzzle: 6, impact: 5 },
   // Starfleet-style phaser: a rippling core inside a thick glowing sheath.
-  phaser: { glow: 3.6, core: 0.24, white: 0.7, ripple: [38, 900, 0.5], bands: [26, 700, 0.25], life: 2.2, muzzle: 8, impact: 6 },
+  phaser: { glow: BEAM_GLOW.phaser, core: 0.24, white: 0.7, ripple: [38, 900, 0.5], bands: [26, 700, 0.25], life: 2.2, muzzle: 8, impact: 6 },
   // A pulsed lance: bright beads racing out to the target.
-  pulsar: { glow: 3.2, core: 0.26, white: 0.8, bands: [30, 1400, 0.85], life: 2.2, muzzle: 6, impact: 6 },
+  pulsar: { glow: BEAM_GLOW.pulsar, core: 0.26, white: 0.8, bands: [30, 1400, 0.85], life: 2.2, muzzle: 6, impact: 6 },
   // Ion cannon: a heavy beam wrapped in rings of charge.
-  ion: { glow: 4, core: 0.24, white: 0.75, bands: [20, 900, 0.55], crackle: 0.25, life: 2.4, muzzle: 8, impact: 8, dust: 6 },
+  ion: { glow: BEAM_GLOW.ion, core: 0.24, white: 0.75, bands: [20, 900, 0.55], crackle: 0.25, life: 2.4, muzzle: 8, impact: 8, dust: 6 },
   // Flash rifle: an icy beam that sheds frost.
-  frost: { glow: 3.4, core: 0.2, white: 0.95, crackle: 0.35, life: 2.2, muzzle: 6, impact: 7, dust: 10, dustColor: '#f0fbff' },
+  frost: { glow: BEAM_GLOW.frost, core: 0.2, white: 0.95, crackle: 0.35, life: 2.2, muzzle: 6, impact: 7, dust: 10, dustColor: '#f0fbff' },
   // Point-of-View Gun: two strands twisting around a thin core.
-  helix: { glow: 3.4, core: 0.14, white: 0.8, strands: [2, 46, 30], life: 2.4, muzzle: 6, impact: 7, dust: 4, dustColor: '#ffd0f0' },
+  helix: { glow: BEAM_GLOW.helix, core: 0.14, white: 0.8, strands: [2, 46, 30], life: 2.4, muzzle: 6, impact: 7, dust: 4, dustColor: '#ffd0f0' },
   // Gauss flayer: crackling green energy, stripped matter flowing back to the ship.
-  gauss: { glow: 3.6, core: 0.2, white: 0.6, bands: [18, -700, 0.6], crackle: 0.7, life: 2.4, muzzle: 6, impact: 7, dust: 8 },
+  gauss: { glow: BEAM_GLOW.gauss, core: 0.2, white: 0.6, bands: [18, -700, 0.6], crackle: 0.7, life: 2.4, muzzle: 6, impact: 7, dust: 8 },
   // Point-defense: quick, thin tracers.
-  tracer: { glow: 2.6, core: 0.24, white: 0.9, life: 1.3, muzzle: 4, impact: 3 },
+  tracer: { glow: BEAM_GLOW.tracer, core: 0.24, white: 0.9, life: 1.3, muzzle: 4, impact: 3 },
   // Psionic arc: a forking lightning bolt that flickers.
-  lightning: { glow: 3.4, core: 0.2, white: 0.9, crackle: 0.2, shape: 'lightning', life: 2.6, muzzle: 7, impact: 7 },
+  lightning: { glow: BEAM_GLOW.lightning, core: 0.2, white: 0.9, crackle: 0.2, shape: 'lightning', life: 2.6, muzzle: 7, impact: 7 },
   // Siphon tendril: a living tendril that whips out and drinks crew back.
   tendril: { glow: TENDRIL.glow, core: 0.4, white: 0.25, bands: [22, -260, 0.7], strands: [1, 30, 14], shape: 'tendril', life: 3, minLife: 0.34, muzzle: 4, impact: 5 },
   // Slicing beam: a blade whose afterglow paints the arc it swept.
-  slice: { glow: 6, core: 0.07, white: 0.9, life: 2, minLife: 0.3, muzzle: 4, impact: 4, dim: 0.13 },
+  slice: { glow: BEAM_GLOW.slice, core: 0.07, white: 0.9, life: 2, minLife: 0.3, muzzle: 4, impact: 4, dim: 0.13 },
 };
 
 /** Held beams (channel abilities), by `look`. */
@@ -261,7 +261,7 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
       if (t < next) return;
       next = t + 0.045;
       const p = boltPath(0, 0, len, 0, rng);
-      layRibbon(main, p, (s, total) => hw * (1 - 0.4 * s / total));
+      layRibbon(main, p, (s, total) => hw * (1 - BOLT_TAPER * s / total));
       forks.forEach((f, i) => {
         const at = Math.floor((0.25 + 0.45 * rng()) * 32) * 2;
         const fx = p[at], fy = p[at + 1];
@@ -389,7 +389,7 @@ export class HeldBeam {
       // Out from the nose to whatever it is burning.
       ox += Math.cos(s.angle) * s.r; oy += Math.sin(s.angle) * s.r;
       len = Math.max(1, s.channelLength);
-      near = far = (ch.width ?? 4) * 2.6;
+      near = far = (ch.width ?? 4) * BEAM_GLOW.projector;
       u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
       this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
       this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * this.host.rng()));
