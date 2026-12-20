@@ -209,9 +209,10 @@ function watch(host: Lockstep, at: () => number, latency: number) {
   host.onTick = (t, a, b) => deliver({ type: 'feed', t, b: [a, b] });
   const send = host.send;
   host.send = (m) => { send(m); if (m.type === 'hash') deliver(m); };
-  const step = () => {
+  /** One frame: take what has arrived, then play up to `ticks` ticks (none while its tab is hidden). */
+  const step = (ticks = Infinity) => {
     while (inbox.length && inbox[0].at <= at()) spectator.receive(inbox.shift()!.m);
-    while (spectator.advance({ thrust: true, left: true, right: false, primary: true, secondary: true })) { /* its own keys never count */ }
+    for (let k = 0; k < ticks; k++) if (!spectator.advance({ thrust: true, left: true, right: false, primary: true, secondary: true })) break; // its own keys never count
   };
   return { spectator, step };
 }
@@ -235,6 +236,48 @@ test('a spectator who joins mid-match sees the same fight, and is corrected if i
   step();
   assert.equal(spectator.tick, h.tick);
   assert.equal(hashWorld(spectator.world), hashWorld(h.world));
+  assert.deepEqual(saveWorld(spectator.world), saveWorld(h.world));
+});
+
+// Found by the TLA+ model (tla/Lockstep.tla): a hidden tab stops playing but keeps receiving.
+test('a spectator whose tab was hidden for a long time jumps back to the match', () => {
+  let frame = 0;
+  const { sides, run } = pair({ latency: 3 });
+  run(50);
+  frame = 50;
+  const [h, g] = sides;
+  const { spectator, step } = watch(h, () => frame, 4);
+  const go = (frames: number, ticks: number) => { for (let f = 0; f < frames; f++, frame++) { run(1); step(ticks); } };
+  go(50, 30);
+  go(2600, 0); // hidden for 5,200 ticks: more than the feed it keeps ahead (4 x 1,200)
+  go(200, 30); // back, playing up to 30 ticks a frame like OnlineSession.step
+  assert.equal(spectator.resyncs, 1, 'took the host\'s world instead of waiting forever for dropped inputs');
+  assert.ok(spectator.tick > h.tick - 30, 'keeps up with the host again');
+  catchUp(h, g);
+  frame += 100;
+  step();
+  assert.equal(spectator.tick, h.tick);
+  assert.deepEqual(saveWorld(spectator.world), saveWorld(h.world));
+});
+
+test('a spectator far behind still takes the snapshot it asked for', () => {
+  let frame = 0;
+  const { sides, run } = pair({ latency: 3 });
+  run(50);
+  frame = 50;
+  const [h, g] = sides;
+  const { spectator, step } = watch(h, () => frame, 4);
+  const go = (frames: number, ticks: number) => { for (let f = 0; f < frames; f++, frame++) { run(1); step(ticks); } };
+  go(50, 30);
+  spectator.world.ships[1].y += 0.001; // drifts...
+  go(900, 0); // ...while hidden for 1,800 ticks: more than its input history (1,200)
+  go(300, 30); // back: the first fingerprint it checks asks for a snapshot from far ahead
+  assert.equal(spectator.resyncs, 1);
+  assert.equal(spectator.awaitingSnapshot, false);
+  catchUp(h, g);
+  frame += 100;
+  step();
+  assert.equal(spectator.tick, h.tick);
   assert.deepEqual(saveWorld(spectator.world), saveWorld(h.world));
 });
 
