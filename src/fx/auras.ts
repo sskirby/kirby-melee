@@ -18,6 +18,7 @@ import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { angleOf, degrees, FULL_TURN, toRadians } from '../angles.ts';
 import { rampUp, wave, approach, drain } from '../curves.ts';
+import { speedOf } from '../motion.ts';
 
 type SpawnParticles = (x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number) => void;
 type BlinkEvent = Extract<SimEvent, { type: 'blink' }>;
@@ -303,8 +304,8 @@ export class AbilityFx {
         if (!s || !ab || !aura) continue;
         if (ab.type === 'maneuver') {
           const turn = toRadians(ab.rotate ?? degrees(180));
-          if (turn) this.pivot(s, aura, turn, ab.color);
-          else this.retroBurst(s, ab.color);
+          if (ab.velocity === 'reverse' && !turn) this.retroBurst(s, aura, ab.color);
+          else this.pivot(s, aura, turn, ab.color);
         }
         if (ab.type === 'transform') {
           this.flashHull(aura, 'shell', ab.color, 0.5);
@@ -474,14 +475,14 @@ export class AbilityFx {
   }
 
   /** Course reversal without turning: a shock front off the old course, and thrusters blasting back along it. */
-  retroBurst(s: Ship, color: Color): void {
-    const speed = Math.hypot(s.vx, s.vy);
+  retroBurst(s: Ship, aura: Aura, color: Color): void {
+    const r = aura.model.root.scale.x, speed = speedOf(s);
     // The ship already flies its new course, so the old one points the other way.
-    this.planeAt(BRAKE, color, s.x, s.y, s.r * 2.4, 0.35, {}, speed ? angleOf(-s.vx, -s.vy) : s.angle);
+    this.planeAt(BRAKE, color, s.x, s.y, r * 2.4, 0.35, {}, speed ? angleOf(-s.vx, -s.vy) : s.angle);
     if (!speed) return;
     const ux = -s.vx / speed, uy = -s.vy / speed;
     for (const side of [-1, 1]) {
-      const x = s.x + uy * side * s.r * 0.7, y = s.y - ux * side * s.r * 0.7;
+      const x = s.x + uy * side * r * 0.7, y = s.y - ux * side * r * 0.7;
       this.spawn(x, y, 10, '#e8f0ff', 40, 0.35, s.vx + ux * 240, s.vy + uy * 240);
     }
   }

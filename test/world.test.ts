@@ -268,3 +268,14 @@ test('the computer pilot reacts to a shot that will hurt it, not to one that wil
   assert.equal(threat(100, { orbit: { radius: 50 } }), true, 'an orbiting shot');
   assert.equal(threat(100, { returns: { after: 1 } }), true, 'a disc that comes back');
 });
+
+test('the computer brawler reverses course when rushing into a close enemy, not when drawing away', () => {
+  const { w, s, t } = duel('starwing_brawler', 'iron_swarm');
+  const pilot = new AIPilot(w, s);
+  t.x = 180; // inside 0.6 of the brawler's preferred range
+  s.energy = s.cfg.energy.max;
+  s.vx = 300; // rushing in
+  assert.equal(pilot.think().secondary, true);
+  s.vx = -300; // drawing away
+  assert.equal(pilot.think().secondary, false);
+});

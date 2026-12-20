@@ -31,6 +31,17 @@ test('the brawler\'s flip reverses its course and keeps its nose where it was', 
   assert.equal(s.vy, -50);
 });
 
+test('a reversal sends the ship back the way it came whatever its turn', () => {
+  const brawler = withAbility('starwing_brawler', 'secondary', { rotate: degrees(90), velocity: 'reverse' });
+  const w = new World(still, [brawler], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 1000; s.y = 600; s.angle = radians(0); s.vx = 200; s.vy = 50; s.energy = 99;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(s.angle - Math.PI / 2) < 1e-9);
+  assert.equal(s.vx, -200);
+  assert.equal(s.vy, -50);
+});
+
 test('a velocity-rotating flip turns the ship and its course together', () => {
   const brawler = withAbility('starwing_brawler', 'secondary', { rotate: degrees(90), velocity: 'rotate' });
   const w = new World(still, [brawler], { seed: 1 });
