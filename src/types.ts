@@ -26,7 +26,7 @@ export interface AsteroidLayouts {
     /** Speed as a share of the speed for a circular orbit there. */
     orbitalFraction: Range;
   };
-  /** Rocks streaking across the arena, all roughly the same way. One that reaches the far edge shrinks away, and new ones grow in at the upwind edge to keep the count. */
+  /** Rocks streaking across the arena, all roughly the same way. One that reaches the far edge shrinks away as a new one grows in at the upwind edge; destroyed ones follow asteroids.respawn. */
   shower?: {
     weight?: number;
     /** How fast they fly, at random in this range. */

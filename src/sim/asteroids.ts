@@ -1,8 +1,8 @@
 // Where asteroids come from and where they go: the match's asteroid field
 // (scattered, a belt or a shower, rolled in src/theme.ts) decides where a new
 // rock appears and how it moves; a shower's rocks leave at the far edge and
-// new ones keep coming in upwind; elsewhere destroyed rocks come back after a
-// while if the config says so. Breaking rocks up is in damage.ts.
+// new ones come in upwind; destroyed rocks come back after a while if the
+// config says so (in a shower too, at the upwind edge). Breaking rocks up is in damage.ts.
 
 import { FULL_TURN, degrees, radians, toRadians, turned, times } from '../angles.ts';
 import type { World } from '../sim.ts';
@@ -88,17 +88,21 @@ function showerEntry(world: World, r: number): Moving {
 
 /**
  * Move every asteroid. In a shower, a rock that goes over an edge has passed
- * through: it shrinks away and is gone (updateAsteroidSupply sends a new one in
- * upwind, which grows in), so none blinks in or out where the seam is on screen.
+ * through: it shrinks away and is gone, and a new one grows in upwind, so none
+ * blinks in or out where the seam is on screen.
  */
 export function moveAsteroids(world: World): void {
   const shower = world.theme.asteroidField.layout === 'shower';
   const fade = world.dt / SHOWER_FADE;
+  let arriving = 0;
   for (const a of world.asteroids) {
     const before = { x: a.x, y: a.y };
     world.integrate(a, true);
     if (!shower) continue;
-    if (!a.leaving && world.arena.crossedEdge(before, a)) a.leaving = true;
+    if (!a.leaving && world.arena.crossedEdge(before, a)) {
+      a.leaving = true;
+      arriving++;
+    }
     if (a.leaving) {
       a.presence = (a.presence ?? 1) - fade;
       if (a.presence <= 0) a.alive = false;
@@ -106,26 +110,33 @@ export function moveAsteroids(world: World): void {
       a.presence = a.presence + fade >= 1 ? undefined : a.presence + fade;
     }
   }
+  // Each rock that passed through makes way for a new one upwind, at once
+  // (unless fragments already make up the number).
+  for (; arriving > 0 && inPlay(world) + world.asteroidRespawnTimers.length < world.theme.asteroidCount; arriving--) arrive(world);
+}
+
+/** Rocks that count toward the match's number: alive and not on their way out of a shower. */
+const inPlay = (world: World): number => world.asteroids.filter((a) => a.alive && !a.leaving).length;
+
+/** A new rock where the field puts one; in a shower it grows in at the upwind edge. */
+function arrive(world: World): void {
+  const a = world.spawnAsteroid();
+  if (world.theme.asteroidField.layout === 'shower') a.presence = 0;
 }
 
 /**
- * Keep the match's rocks coming. A shower never lets up: whenever it is short
- * of the match's number of rocks (one passed through, hit the planet or was shot)
- * a new one comes in upwind at once. Otherwise destroyed rocks come back
- * asteroids.respawnDelay seconds later, if asteroids.respawn is on.
+ * Destroyed rocks (shot, or into the planet) come back asteroids.respawnDelay
+ * seconds later, if asteroids.respawn is on: where the field puts new ones, so
+ * a shower's come in at the upwind edge.
  */
 export function updateAsteroidSupply(world: World): void {
-  if (world.theme.asteroidField.layout === 'shower') {
-    for (let n = world.asteroids.filter((a) => !a.leaving).length; n < world.theme.asteroidCount; n++) world.spawnAsteroid().presence = 0;
-    return;
-  }
   const cfg = world.game.asteroids;
   if (cfg.respawn === false) return;
   const pending = world.asteroidRespawnTimers.length;
-  for (let i = world.asteroids.length + pending; i < world.theme.asteroidCount; i++) world.asteroidRespawnTimers.push(cfg.respawnDelay);
+  for (let i = inPlay(world) + pending; i < world.theme.asteroidCount; i++) world.asteroidRespawnTimers.push(cfg.respawnDelay);
   world.asteroidRespawnTimers = world.asteroidRespawnTimers.map((t) => t - world.dt);
   while (world.asteroidRespawnTimers.length && world.asteroidRespawnTimers[0] <= 0) {
     world.asteroidRespawnTimers.shift();
-    if (world.asteroids.length < world.theme.asteroidCount) world.spawnAsteroid();
+    if (inPlay(world) < world.theme.asteroidCount) arrive(world);
   }
 }

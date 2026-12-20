@@ -86,8 +86,8 @@ test('AI vs AI matches finish', () => {
   }
 });
 
-test('asteroids can be shot to nothing and do not respawn', () => {
-  const w = new World({ ...game, asteroids: { ...game.asteroids, count: [1, 1] as [number, number] } }, [ships[0], ships[1]], { seed: 4 });
+test('with respawn off, asteroids can be shot to nothing and do not come back', () => {
+  const w = new World({ ...game, asteroids: { ...game.asteroids, count: [1, 1] as [number, number], respawn: false } }, [ships[0], ships[1]], { seed: 4 });
   for (let i = 0; i < 20 && w.asteroids.length; i++) {
     for (const a of [...w.asteroids]) w.damageAsteroid(a, 99);
     w.step([]);
@@ -147,8 +147,8 @@ test('the world uses the rolled planet: size, gravity and asteroid count', () =>
 });
 
 /** A world with the given asteroid layout and nothing else going on. */
-function field(layout: 'belt' | 'shower', seed: number, count: [number, number] = [20, 20]) {
-  const w = new World({ ...game, asteroids: { ...game.asteroids, layout, count, splitMinRadius: 999 } }, [ships[0], ships[1]], { seed });
+function field(layout: 'belt' | 'shower', seed: number, { count = [20, 20] as [number, number], respawn = true } = {}) {
+  const w = new World({ ...game, asteroids: { ...game.asteroids, layout, count, respawn, splitMinRadius: 999 } }, [ships[0], ships[1]], { seed });
   for (const s of w.ships) { s.alive = false; s.x = 5000; }
   return w;
 }
@@ -175,9 +175,9 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
   }
 });
 
-test('a meteor shower streaks one way, and rocks that leave or break are replaced at the upwind edge', () => {
+test('a meteor shower streaks one way, and each rock that leaves is replaced at once', () => {
   const shower = game.asteroids.layouts!.shower!;
-  const w = field('shower', 5);
+  const w = field('shower', 5, { respawn: false });
   const f = w.theme.asteroidField;
   assert.equal(f.layout, 'shower');
   const heading = f.layout === 'shower' ? f.heading : radians(0);
@@ -189,15 +189,33 @@ test('a meteor shower streaks one way, and rocks that leave or break are replace
   }
   const first = new Set(w.asteroids.map((a) => a.id));
   // Long enough for every rock to cross the arena: they are all new ones by then.
-  // Even the ones that hit the planet are replaced: the shower never lets up.
+  // Rocks that hit the planet stay gone (respawn is off here); the rest are replaced as they leave.
+  let destroyed = 0;
+  w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'asteroid') destroyed++; };
   for (let i = 0; i < 30 / w.dt; i++) {
     w.step([]);
-    assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount);
+    assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount - destroyed);
   }
   assert.ok(w.asteroids.every((a) => !first.has(a.id)), 'the first rocks have all passed through');
   // Most are still flying roughly the shower's way (the planet bends a few).
   const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread) + 0.5).length;
   assert.ok(onCourse >= w.asteroids.length * 0.7, `only ${onCourse} of ${w.asteroids.length} on course`);
+});
+
+test('destroyed rocks respawn after the delay, by default and in a shower too', () => {
+  assert.equal(config.asteroids.respawn, true, 'game.json respawns asteroids');
+  for (const layout of ['belt', 'shower'] as const) {
+    const w = field(layout, 7);
+    const target = w.asteroids[0];
+    w.damageAsteroid(target, 999);
+    w.step([]);
+    const short = w.asteroids.filter((a) => !a.leaving).length;
+    assert.equal(short, w.theme.asteroidCount - 1, `${layout}: the shot rock is gone`);
+    run(w, game.asteroids.respawnDelay - 0.5);
+    assert.ok(w.asteroids.filter((a) => !a.leaving).length <= w.theme.asteroidCount - 1, `${layout}: back too soon`);
+    run(w, 1);
+    assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount, `${layout}: not back after the delay`);
+  }
 });
 
 test('a meteor shower comes in at the upwind edge', () => {
