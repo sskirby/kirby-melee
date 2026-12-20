@@ -7,7 +7,7 @@ import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
-import { radians } from '../src/angles.ts';
+import { degrees, radians } from '../src/angles.ts';
 
 test('cloak hides the ship and attacking reveals it', () => {
   const { w, s } = duel('kharr_raptor', 'iron_swarm');
@@ -19,15 +19,26 @@ test('cloak hides the ship and attacking reveals it', () => {
   assert.equal(s.cloak, 0);
 });
 
-test('a velocity-rotating flip turns the ship and reverses its course', () => {
+test('the brawler\'s flip reverses its course and keeps its nose where it was', () => {
   const brawler = byId('starwing_brawler');
-  assert.equal(ability(brawler, 'secondary', 'maneuver').velocity, 'rotate');
+  assert.equal(ability(brawler, 'secondary', 'maneuver').velocity, 'reverse');
+  const w = new World(still, [brawler], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 1000; s.y = 600; s.angle = radians(0.4); s.vx = 200; s.vy = 50; s.energy = 99;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(s.angle - 0.4) < 1e-9);
+  assert.equal(s.vx, -200);
+  assert.equal(s.vy, -50);
+});
+
+test('a velocity-rotating flip turns the ship and its course together', () => {
+  const brawler = withAbility('starwing_brawler', 'secondary', { rotate: degrees(90), velocity: 'rotate' });
   const w = new World(still, [brawler], { seed: 1 });
   const s = w.ships[0];
   s.x = 1000; s.y = 600; s.angle = radians(0); s.vx = 200; s.vy = 50; s.energy = 99;
   w.useAbility(s, 'secondary');
-  assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 1e-9);
-  assert.ok(Math.abs(s.vx + 200) < 1e-9 && Math.abs(s.vy + 50) < 1e-9);
+  assert.ok(Math.abs(s.angle - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(s.vx + 50) < 1e-9 && Math.abs(s.vy - 200) < 1e-9);
 });
 
 test('a holo-field lets some shots pass through', () => {

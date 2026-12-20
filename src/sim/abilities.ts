@@ -118,8 +118,10 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       const turn = toRadians(ab.rotate ?? degrees(180));
       s.angle = normAngle(s.angle + turn);
       // velocity: "keep" (drift on as before), "rotate" (turn the velocity with
-      // the ship, so a 180 flip reverses course) or "stop".
+      // the ship, so a 180 flip reverses course), "reverse" (back the way it
+      // came, whatever the turn) or "stop".
       if (ab.velocity === 'stop') { s.vx = 0; s.vy = 0; }
+      else if (ab.velocity === 'reverse') { s.vx = -s.vx; s.vy = -s.vy; }
       else if (ab.velocity === 'rotate') {
         const c = Math.cos(turn), sn = Math.sin(turn);
         [s.vx, s.vy] = [s.vx * c - s.vy * sn, s.vx * sn + s.vy * c];
