@@ -13,7 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { prepareSurfaces } from './models.ts';
-import { markShared } from './dispose.ts';
+import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
@@ -43,10 +43,11 @@ function disposeTree(obj: THREE.Object3D): void {
     o.geometry?.dispose();
     const mats = (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) as WithMaps[];
     for (const m of mats) {
-      for (const k of ['map', 'emissiveMap'] as const) m[k]?.dispose();
+      // Let go of the pictures too, in case the material is kept for its shader.
+      for (const k of ['map', 'emissiveMap'] as const) if (m[k]) { m[k].dispose(); m[k] = null; }
       // The star material and sprite are shared across matches.
       if (m.uniforms?.map?.value) continue;
-      m.dispose();
+      freeMaterial(m);
     }
   });
 }
@@ -144,6 +145,7 @@ export class Renderer {
     this.canvas = canvas;
 
     this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
+    keepShadersOf(this.gl);
     const draw = drawSettings(game);
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));
     this.gl.autoClear = false;
@@ -739,7 +741,7 @@ export class Renderer {
 
   dropEffect(fx: Effect): void {
     this.root.remove(fx.obj);
-    if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose();
+    if (fx.dispose) fx.dispose(); else freeMaterial((fx.obj as GlowMesh).material);
   }
 
   updateEffects(dt: number): void {

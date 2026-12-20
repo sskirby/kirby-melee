@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { makeRng, type Rng } from '../util.ts';
 import { boltGeometry, boltMaterial } from './lightning.ts';
-import { freeTree } from '../dispose.ts';
+import { freeMaterial, freeTree } from '../dispose.ts';
 import type { PulseLook } from '../types.ts';
 import { FULL_TURN } from '../angles.ts';
 import { rampUp, rampDown, drain } from '../curves.ts';
@@ -198,7 +198,7 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
         const b = bolts[i];
         b.t += dt;
         b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * rng());
-        if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); bolts.splice(i, 1); }
+        if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); freeMaterial(b.mesh.material); bolts.splice(i, 1); }
       }
     },
     dispose: () => freeTree(g),
@@ -302,7 +302,7 @@ export class Pulses {
         const b = p.bolts[j];
         b.t += dt;
         b.mesh.material.opacity = rampDown(b.t, b.life);
-        if (b.t >= b.life) { p.obj.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); p.bolts.splice(j, 1); }
+        if (b.t >= b.life) { p.obj.remove(b.mesh); b.mesh.geometry.dispose(); freeMaterial(b.mesh.material); p.bolts.splice(j, 1); }
       }
       if (k >= 1) { this.root.remove(p.obj); freeTree(p.obj); this.list.splice(i, 1); }
     }
