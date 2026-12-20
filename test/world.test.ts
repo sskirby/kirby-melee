@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
+import { Ray } from '../src/ray.ts';
 import { rollTheme } from '../src/theme.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -194,4 +195,28 @@ test('every ship can climb out of the heaviest planet from a standstill', () => 
     if (!escaped) stuck.push(cfg.id);
   }
   assert.deepEqual(stuck, []);
+});
+
+test('a ray says how far along and aside things are, and where it first touches them', () => {
+  const arena = new Arena(1600, 1000);
+  const ray = new Ray(arena, 0, 0, radians(0)); // straight along +x
+  const rock = { x: 300, y: 40 };
+  assert.equal(ray.along(rock), 300);
+  assert.equal(ray.aside(rock), 40);
+  assert.deepEqual(ray.pointAt(120), { x: 120, y: 0 });
+  assert.equal(ray.entry(rock, 50, 500), 270);    // enters the circle 30 short of its centre
+  assert.equal(ray.entry(rock, 30, 500), null);   // passes 40 to the side of a radius of 30
+  assert.equal(ray.entry(rock, 50, 200), null);   // too short to reach it
+  assert.equal(ray.entry({ x: 10, y: 0 }, 50, 500), 0); // starts inside it
+  assert.equal(ray.entry({ x: -40, y: 0 }, 50, 500), 0); // centre behind the start, but still overlapping it
+  // Across the right-hand edge: 700 is only 100 away from -800 the short way.
+  assert.equal(new Ray(arena, 700, 0, radians(0)).along({ x: -700, y: 0 }), 200);
+});
+
+test('distance to a line segment is to its nearest point, ends included', () => {
+  const arena = new Arena(1600, 1000);
+  const start = { x: 0, y: 0 }; // a wall from (0, 0) to (100, 0)
+  assert.equal(arena.distanceToSegment({ x: 50, y: 30 }, start, 100, 0), 30);
+  assert.equal(arena.distanceToSegment({ x: 130, y: 40 }, start, 100, 0), 50);  // past the far end
+  assert.equal(arena.distanceToSegment({ x: -30, y: -40 }, start, 100, 0), 50); // before the start
 });

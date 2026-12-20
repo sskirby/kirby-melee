@@ -22,10 +22,7 @@ export function updateZones(world: World): void {
 
 /** Distance from a body to a wall segment, across the wrap. */
 export function wallDist(world: World, w: Wall, e: Point): number {
-  const rx = world.arena.dx(w, e), ry = world.arena.dy(w, e);
-  const l2 = w.dx * w.dx + w.dy * w.dy || 1;
-  const k = Math.max(0, Math.min(1, (rx * w.dx + ry * w.dy) / l2));
-  return Math.hypot(rx - w.dx * k, ry - w.dy * k);
+  return world.arena.distanceToSegment(e, w, w.dx, w.dy);
 }
 
 export function collideWalls(world: World): void {
