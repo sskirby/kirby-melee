@@ -11,6 +11,7 @@ import type { Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 import { angleOf } from '../angles.ts';
+import { markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
 import { lerp, wave } from '../curves.ts';
 
@@ -484,7 +485,7 @@ export class WallSegment {
 
   constructor(host: FxHost, w: Wall) {
     // One unit strip shared by every segment, stretched to fit.
-    if (!WallSegment.geo) { WallSegment.geo = ribbonGeometry(2); layRibbon(WallSegment.geo, [0, 0, 1, 0], () => 1); }
+    if (!WallSegment.geo) { WallSegment.geo = markShared(ribbonGeometry(2)); layRibbon(WallSegment.geo, [0, 0, 1, 0], () => 1); }
     const mat = beamMaterial(w.color, { core: 0.14, white: 0.45, crackle: 0 });
     mat.uniforms.uEnds.value = 0;
     mat.uniforms.uGlow.value = 0.35;

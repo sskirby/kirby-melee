@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { kit } from './models.ts';
+import { markShared } from './dispose.ts';
 import { makeRng } from './util.ts';
 import type { Color, DroneType, ModelConfig } from './types.ts';
 import { wave } from './curves.ts';
@@ -437,7 +438,16 @@ export const DRONE_TYPES = Object.keys(drones) as DroneType[];
 
 const protos = new Map<string, THREE.Object3D>();
 function instance(key: string, build: () => THREE.Object3D): Prop {
-  if (!protos.has(key)) protos.set(key, build());
+  if (!protos.has(key)) {
+    // Every copy uses the original's shapes and materials, so they stay.
+    const proto = build();
+    proto.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      markShared(o.geometry);
+      for (const m of [o.material].flat()) markShared(m);
+    });
+    protos.set(key, proto);
+  }
   const obj = protos.get(key)!.clone();
   const anim: THREE.Object3D[] = [];
   obj.traverse((o) => { if (o.userData.anim) anim.push(o); });

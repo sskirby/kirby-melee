@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { buildAsteroid } from '../props.ts';
 import { makeRng } from '../util.ts';
 import { drain } from '../curves.ts';
+import { freeTree } from '../dispose.ts';
 import type { Asteroid, World } from '../sim.ts';
 import type { EntityView, SolidMesh, ViewHost } from './view.ts';
 
@@ -51,6 +52,6 @@ export class AsteroidView implements EntityView<Asteroid> {
   }
 
   dispose(): void {
-    this.obj.geometry.dispose();
+    freeTree(this.obj);
   }
 }

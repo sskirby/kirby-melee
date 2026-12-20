@@ -13,6 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { prepareSurfaces } from './models.ts';
+import { markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
@@ -189,10 +190,10 @@ export class Renderer {
     this.pulses = new Pulses(this.root);
 
     this.geo = {
-      bolt: new THREE.SphereGeometry(1, 8, 6),
-      beam: new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0),
-      flash: new THREE.SphereGeometry(1, 16, 10),
-      ring: new THREE.RingGeometry(0.92, 1, 64),
+      bolt: markShared(new THREE.SphereGeometry(1, 8, 6)),
+      beam: markShared(new THREE.BoxGeometry(1, 1, 1).translate(0.5, 0, 0)),
+      flash: markShared(new THREE.SphereGeometry(1, 16, 10)),
+      ring: markShared(new THREE.RingGeometry(0.92, 1, 64)),
     };
     this.resize();
     this.onResize = () => this.resize();
@@ -689,9 +690,9 @@ export class Renderer {
   material(color: Color, kind: 'glow' | 'solid'): THREE.MeshBasicMaterial | THREE.MeshStandardMaterial {
     const key = `${kind}:${color}`;
     if (!this.matCache.has(key)) {
-      this.matCache.set(key, kind === 'glow'
+      this.matCache.set(key, markShared(kind === 'glow'
         ? new THREE.MeshBasicMaterial({ color: hot(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })
-        : new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, flatShading: true, roughness: 0.4, metalness: 0.6 }));
+        : new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, flatShading: true, roughness: 0.4, metalness: 0.6 })));
     }
     return this.matCache.get(key)!;
   }
@@ -736,6 +737,11 @@ export class Renderer {
     this.particles.geometry.attributes.color.needsUpdate = true;
   }
 
+  dropEffect(fx: Effect): void {
+    this.root.remove(fx.obj);
+    if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose();
+  }
+
   updateEffects(dt: number): void {
     this.explosions.update(dt);
     this.abilityFx.update(dt);
@@ -744,7 +750,7 @@ export class Renderer {
       fx.t += dt;
       const k = rampUp(fx.t, fx.duration);
       fx.update(k);
-      if (k >= 1) { this.root.remove(fx.obj); if (fx.dispose) fx.dispose(); else (fx.obj as GlowMesh).material.dispose(); return false; }
+      if (k >= 1) { this.dropEffect(fx); return false; }
       return true;
     });
   }
@@ -753,7 +759,7 @@ export class Renderer {
   reset(): void {
     for (const view of this.views.values()) this.dropView(view);
     this.views.clear();
-    for (const fx of this.effects) this.root.remove(fx.obj);
+    for (const fx of this.effects) this.dropEffect(fx);
     this.effects = [];
     this.explosions.clear();
     this.abilityFx.clear();

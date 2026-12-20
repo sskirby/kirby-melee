@@ -7,6 +7,7 @@ import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
 import { approach, wave } from '../curves.ts';
+import { freeTree } from '../dispose.ts';
 import type { Ship, World } from '../sim.ts';
 import type { GameConfig } from '../types.ts';
 import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } from './view.ts';
@@ -134,6 +135,7 @@ export class ShipView implements EntityView<Ship> {
   }
 
   dispose(): void {
+    freeTree(this.obj);
     this.held.dispose();
     this.chain.dispose();
   }
