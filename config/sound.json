@@ -98,14 +98,14 @@
     },
     "railgun": {
       "layers": [
-        {"wave": "sawtooth", "freq": [30, 350], "duration": 0.22, "attack": 0.01, "hold": 0.14, "volume": 0.0284, "unison": 3, "spread": 20, "drive": 0.4, "filter": {"type": "lowpass", "freq": [150, 1800], "q": 4}},
-        {"wave": "square", "freq": [20, 180], "duration": 0.22, "attack": 0.01, "hold": 0.14, "volume": 0.0119, "filter": {"type": "lowpass", "freq": 800}},
-        {"wave": "brown", "delay": 0.14, "duration": 0.25, "attack": 0.01, "volume": 0.0379, "filter": {"type": "bandpass", "freq": [1500, 400], "q": 0.9}},
-        {"wave": "sine", "freq": [80, 25], "delay": 0.15, "duration": 0.25, "volume": 0.0712}
+        {"wave": "sawtooth", "freq": [45, 360], "sweep": 0.18, "duration": 0.2, "attack": 0.01, "hold": 0.16, "volume": 0.0267, "unison": 4, "spread": 30, "drive": 0.7, "filter": {"type": "lowpass", "freq": [200, 2500], "sweep": 0.18, "q": 6, "lfo": {"rate": 30, "depth": 700}}},
+        {"wave": "noise", "duration": 0.01, "volume": 0.0357, "filter": {"type": "highpass", "freq": 4000}, "repeat": {"count": 8, "every": 0.022, "jitter": 0.8, "decay": 1, "detune": 500}},
+        {"wave": "noise", "delay": 0.18, "duration": 0.08, "volume": 0.0624, "crush": 5, "filter": {"type": "highpass", "freq": [3000, 800]}},
+        {"wave": "sine", "freq": [120, 30], "delay": 0.18, "duration": 0.22, "volume": 0.106}
       ],
-      "detune": 60,
-      "minInterval": 0.04,
-      "reverb": 0.04
+      "detune": 40,
+      "reverb": 0.08,
+      "minInterval": 0.04
     },
     "missile": {
       "layers": [
@@ -264,12 +264,13 @@
       "minInterval": 0.12
     },
     "deflect": {
-      "minInterval": 0.05,
-      "reverb": 0.3,
       "layers": [
-        {"wave": "sine", "freq": [1100, 1500], "duration": 0.18, "volume": 0.08, "fm": {"ratio": 3, "depth": [500, 0]}},
-        {"wave": "noise", "duration": 0.04, "volume": 0.035, "filter": {"type": "highpass", "freq": 4000}}
-      ]
+        {"wave": "noise", "duration": 0.015, "volume": 0.0408, "filter": {"type": "highpass", "freq": 3000}, "repeat": {"count": 7, "every": 0.025, "jitter": 0.7, "decay": 0.75, "detune": 900}},
+        {"wave": "sine", "freq": [1900, 650], "sweep": 0.2, "duration": 0.25, "attack": 0.004, "volume": 0.0408, "ring": {"ratio": 1.5, "mix": 0.4}, "pan": 0.4},
+        {"wave": "sawtooth", "freq": 95, "duration": 0.3, "attack": 0.01, "volume": 0.0244, "filter": {"type": "lowpass", "freq": [1400, 250], "lfo": {"rate": 9, "depth": 500}}}
+      ],
+      "reverb": 0.25,
+      "minInterval": 0.05
     },
     "impact": {
       "layers": [
