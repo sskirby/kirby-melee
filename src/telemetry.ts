@@ -141,6 +141,48 @@ export class MatchStats {
   get slowShare(): number { return this.frames ? this.slow / this.frames : 0; }
 }
 
+/** One duel that was fought to the end (a team battle has one per ship lost). Player order: ships[0] is player 1's. */
+export interface DuelReport {
+  ships: string[];
+  /** Crew at the start and at the end, as a percentage of the ship's normal crew (0 = destroyed; a ship that steals crew can pass 100). */
+  crewStart: number[];
+  crewEnd: number[];
+  /** The winning player (0 or 1), or -1 when both died. */
+  winner: number;
+  seconds: number;
+  /** Who flew each ship: human or ai. */
+  pilots: string[];
+  /** What was played: mode, players, quality (as MatchStats.info). */
+  info: Record<string, string>;
+}
+
+/**
+ * A duel ended: send it to Sentry as a log line ("duel <ship> vs <ship>")
+ * whose attributes hold the ships, their crew at start and end and the
+ * winner. Explore -> Logs can count wins per ship or average the crew left.
+ */
+export function reportDuel(d: DuelReport): void {
+  if (!on || !sentry) return;
+  const [a, b] = d.ships;
+  sentry.logger.info(`duel ${a} vs ${b}`, {
+    ...d.info,
+    ship_1: a,
+    ship_2: b,
+    crew_start_1: d.crewStart[0],
+    crew_start_2: d.crewStart[1],
+    crew_end_1: d.crewEnd[0],
+    crew_end_2: d.crewEnd[1],
+    pilot_1: d.pilots[0],
+    pilot_2: d.pilots[1],
+    winner: d.winner < 0 ? 'draw' : d.ships[d.winner],
+    loser: d.winner < 0 ? 'draw' : d.ships[1 - d.winner],
+    winner_player: d.winner < 0 ? 'draw' : String(d.winner + 1),
+    winner_crew_left: d.winner < 0 ? 0 : d.crewEnd[d.winner],
+    winner_pilot: d.winner < 0 ? 'draw' : d.pilots[d.winner],
+    duel_seconds: Math.round(d.seconds),
+  });
+}
+
 /**
  * A match ended (`how`: finished or quit): send how well it drew to Sentry,
  * as metrics (match.fps, match.slow_frame_share, match.worst_frame_ms: chart

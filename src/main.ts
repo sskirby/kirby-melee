@@ -12,7 +12,7 @@ import { statMultiplier } from './sim/ships.ts';
 import { DEG } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
-import { MatchStats, countEvent, loadErrorReporting, reportError, reportMatch, startTelemetry } from './telemetry.ts';
+import { MatchStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
@@ -80,6 +80,9 @@ async function boot() {
   const join = new URLSearchParams(location.search).get('join');
   if (join) game.lobby.open(join);
 }
+
+/** `n` out of `max`, as a whole percentage. */
+const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
 /** The draw quality this device gets (see drawSettings in render.ts), for reports made before the renderer exists. */
 function drawQuality(): string {
@@ -350,8 +353,10 @@ export class Game {
     this.world = world;
     this.renderer.setTheme(world.theme);
     this.sound.reset();
+    const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
     world.onEvent = (ev, w) => {
       if (ev.type === 'over' && this.state !== 'playing') return; // no fanfare for the menu demo
+      if (ev.type === 'over') this.duelOver(w, crewStart);
       this.sound.onEvent(ev, w);
     };
     this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s) }));
@@ -398,6 +403,22 @@ export class Game {
       players: who,
       quality,
       ...(this.mode === 'duel' ? { ships: this.picks.map((p) => p.ship).join(' vs ') } : {}),
+    });
+  }
+
+  /** A duel was fought to the end: report its ships, crew and winner. Online only the host reports, so a duel counts once. */
+  duelOver(world: World, crewStart: number[]): void {
+    if (this.online && this.online.me !== 0) return;
+    const { crew } = TeamMatch.resultOf(world); // crew back aboard from drones counts
+    reportDuel({
+      ships: world.ships.map((s) => s.cfg.id),
+      crewStart,
+      crewEnd: world.ships.map((s, i) => percent(crew[i], s.cfg.crew)),
+      winner: world.winner ?? -1,
+      seconds: world.time,
+      // Who flew each ship: wins by a person against the computer say little about balance on their own.
+      pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? 'ai' : 'human')),
+      info: this.matchStats?.info ?? { mode: this.mode },
     });
   }
 
