@@ -44,13 +44,16 @@ export class Ray {
    * How far down the ray it first touches a circle of `radius` around `p`, for
    * a ray `length` long: 0 when it starts inside the circle, null when it
    * misses. A circle just past the far end, or just behind the start, still
-   * counts if it reaches over the line's end.
+   * counts if it reaches over the line's end, and only then.
    */
   entry(p: Point, radius: number, length: number): number | null {
     const along = this.along(p);
     if (along < -radius || along > length + radius) return null;
     const aside = this.aside(p);
     if (aside > radius) return null;
-    return Math.max(0, along - Math.sqrt(radius * radius - aside * aside));
+    // The stretch of the line inside the circle runs `half` either side of `along`.
+    const half = Math.sqrt(radius * radius - aside * aside);
+    if (along - half > length || along + half < 0) return null; // off a corner: near the end, but not touching it
+    return Math.max(0, along - half);
   }
 }
