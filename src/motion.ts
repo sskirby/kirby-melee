@@ -53,7 +53,11 @@ export function speedAlong(a: Moving, b: Moving, nx: number, ny: number): number
   return (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
 }
 
-/** Change a body's velocity by `amount` in the direction (nx, ny); backwards when negative. */
+/**
+ * Change a body's velocity by `amount` in the direction (nx, ny); backwards when
+ * negative. Every push in the simulation goes through here: thrust, gravity,
+ * bounces, blasts, tractor beams and recoil.
+ */
 export function kick(e: Moving, nx: number, ny: number, amount: number): void {
   e.vx += nx * amount;
   e.vy += ny * amount;

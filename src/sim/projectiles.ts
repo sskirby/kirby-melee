@@ -54,8 +54,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));
       const before = speedOf(p);
-      p.vx += (world.arena.dx(p, target) / d) * p.drift.acceleration * dt;
-      p.vy += (world.arena.dy(p, target) / d) * p.drift.acceleration * dt;
+      kick(p, world.arena.dx(p, target) / d, world.arena.dy(p, target) / d, p.drift.acceleration * dt);
       limitSpeed(p, Math.max(before, p.drift.maxSpeed));
     }
   }
@@ -313,6 +312,5 @@ export function ricochet(world: World, p: Projectile, body: Body | Planet): void
 export function push(world: World, target: Body, p: Projectile): void {
   if (!p.mass || !target.mass) return;
   const k = p.mass / target.mass;
-  target.vx += (p.vx - target.vx) * k;
-  target.vy += (p.vy - target.vy) * k;
+  kick(target, p.vx - target.vx, p.vy - target.vy, k);
 }

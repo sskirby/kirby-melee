@@ -2,7 +2,7 @@
 // abilities it is using, and grapple lines.
 
 import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
-import { inverseMass, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
+import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
 import { chargeShot, useAbility, release, channel, jump } from './abilities.ts';
@@ -52,8 +52,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     const thrust = c.thrust * mult('thrustMultiplier');
     const maxSpeed = c.maxSpeed * mult('maxSpeedMultiplier');
     const before = speedOf(s);
-    s.vx += Math.cos(s.angle) * thrust * dt;
-    s.vy += Math.sin(s.angle) * thrust * dt;
+    kick(s, Math.cos(s.angle), Math.sin(s.angle), thrust * dt);
     // Thrust alone can't push past maxSpeed, but it can still steer.
     // Gravity (below) is free to sling you faster than that, and so is
     // thrust inside the planet's slingshot zone, so even a slow ship can
@@ -183,9 +182,9 @@ export function updateTether(world: World, s: Ship): void {
   const sep = speedAlong(t, s, nx, ny);
   const want = T.length > T.minLength ? -T.reel : 0;
   if (sep <= want) return;
-  const j = (sep - want) / tot;
-  s.vx += nx * j * ia; s.vy += ny * j * ia;
-  t.vx -= nx * j * ib; t.vy -= ny * j * ib;
+  const impulse = (sep - want) / tot;
+  kick(s, nx, ny, impulse * ia);
+  kick(t, nx, ny, -impulse * ib);
 }
 
 export function decloak(world: World, s: Ship): void {
