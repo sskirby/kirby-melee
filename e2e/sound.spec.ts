@@ -42,3 +42,27 @@ test('every sound plays live and held loops start and stop', async ({ page }) =>
   });
   expect(result).toEqual({ running: 4, after: 0 });
 });
+
+test('sweep, resonate, ring, crush, filter wobble and vary all render, and vary changes each play', async ({ page }) => {
+  await openGame(page);
+  const result = await page.evaluate(async () => {
+    const Sound = window.kirbyMelee.sound.constructor as new (cfg: object) => typeof window.kirbyMelee.sound;
+    const recipe = { reverb: 0, vary: { pitch: 0.1, filter: 0.1, volume: 0.1 }, layers: [
+      { wave: 'sawtooth', freq: [1800, 120], sweep: 0.04, duration: 0.2, volume: 0.1, crush: 4, ring: { ratio: 1.5, mix: 0.5 }, filter: { type: 'lowpass', freq: [6000, 800], sweep: 0.05, lfo: { rate: 20, depth: 600 } } },
+      { wave: 'noise', duration: 0.3, volume: 0.05, resonate: { freqs: [420, 1130, 1870], q: 60 } },
+    ] };
+    const s = new Sound({ enabled: false, master: { compressor: true }, sounds: { t: recipe } });
+    const a = await s.render('t'), b = await s.render('t');
+    let peak = 0, finite = true, diff = 0;
+    const da = a.getChannelData(0), db = b.getChannelData(0);
+    for (let i = 0; i < da.length; i++) {
+      if (!Number.isFinite(da[i])) finite = false; else peak = Math.max(peak, Math.abs(da[i]));
+      diff = Math.max(diff, Math.abs(da[i] - db[i]));
+    }
+    return { peak, finite, diff };
+  });
+  expect(result.finite).toBe(true);
+  expect(result.peak).toBeGreaterThan(0.01);
+  expect(result.peak).toBeLessThan(1);
+  expect(result.diff, 'two plays with vary sound the same').toBeGreaterThan(0.001);
+});
