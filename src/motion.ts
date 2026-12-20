@@ -2,6 +2,19 @@
 // pieces the simulation's steps are written with. Pure numbers in, numbers out
 // (or one body changed in place); nothing here allocates.
 
+//
+// The short names used here and through the simulation come in pairs, the x
+// and y parts of one arrow:
+//   vx, vy    velocity: how far a body moves each second.
+//   dx, dy    "delta": the arrow from one thing to another, the short way round
+//             the arena. Its length (Math.hypot(dx, dy)) is the distance, d.
+//   nx, ny    "normal": a direction, an arrow exactly one unit long, usually
+//             dx / d and dy / d. In a collision it lies along the line between
+//             the two centres, which is the line they bounce along.
+//   rvx, rvy  "relative velocity": one body's velocity minus another's, how
+//             the first moves as seen from the second.
+// And r is a radius.
+
 import { clamp } from './util.ts';
 import { angleOf, normAngle, radians, type Radians } from './angles.ts';
 import type { Arena } from './arena.ts';

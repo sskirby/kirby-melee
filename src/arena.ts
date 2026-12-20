@@ -9,6 +9,7 @@
 // planet at the origin.
 
 import { angleOf, type Radians } from './angles.ts';
+import { clamp } from './util.ts';
 import type { Point } from './entities.ts';
 
 /** Anything round: a point with a radius. */
@@ -37,6 +38,14 @@ export class Arena {
 
   /** Whether two round things overlap, or come within `slack` of it. */
   touching(a: Round, b: Round, slack = 0): boolean { return this.distance(a, b) < a.r + b.r + slack; }
+
+  /** How far `p` is from the nearest point of the line from `start` to `start + (lx, ly)`. */
+  distanceToSegment(p: Point, start: Point, lx: number, ly: number): number {
+    const rx = this.dx(start, p), ry = this.dy(start, p);
+    const lengthSquared = lx * lx + ly * ly || 1;
+    const k = clamp((rx * lx + ry * ly) / lengthSquared, 0, 1); // how far along the line the nearest point is
+    return Math.hypot(rx - lx * k, ry - ly * k);
+  }
 
   /** A difference in x made the short way round: into [-width/2, width/2]. */
   shortX(d: number): number { return d - this.width * Math.round(d / this.width); }

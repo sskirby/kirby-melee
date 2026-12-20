@@ -3,6 +3,7 @@
 
 import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../angles.ts';
 import { courseOf, kick } from '../motion.ts';
+import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { TRAIL_STEP, isCloaked, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak } from './ships.ts';
@@ -158,9 +159,9 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
 }
 
 /**
- * Held abilities. A beam (damagePerSecond) burns whatever is in front of the
- * ship; otherwise it locks on to the nearest enemy in range and pulls it in
- * (pullForce) and/or bleeds off its speed (drag).
+ * Held abilities, which drain energy for as long as the key is down: a light
+ * wall laid behind the ship (trail), a burning beam (damagePerSecond), or a
+ * tractor beam or stasis web.
  */
 export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean): void {
   s.channel = null;
@@ -168,16 +169,23 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (!held || s.energy <= 0) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
   s.energy = Math.max(0, s.energy - ab.drainPerSecond * world.dt);
   s.channel = ab;
-  if (ab.trail) { layWall(world, s, ab); return; }
-  if (ab.damagePerSecond > 0) {
-    // Damage is paid out in whole crew as it builds up.
-    s.channelAcc += ab.damagePerSecond * world.dt;
-    const whole = Math.floor(s.channelAcc);
-    s.channelAcc -= whole;
-    const { type: _, ...beam } = ab;
-    s.channelLength = fireBeam(world, s, { ...beam, damage: 1 }, s.angle, { mult: whole, emit: false });
-    return;
-  }
+  if (ab.trail) layWall(world, s, ab);
+  else if (ab.damagePerSecond > 0) burn(world, s, ab);
+  else tractor(world, s, ab);
+}
+
+/** A held beam burns whatever is in front of the ship, as long as it is held. */
+function burn(world: World, s: Ship, ab: ChannelAbility): void {
+  // Damage is paid out in whole crew as it builds up.
+  s.channelAcc += ab.damagePerSecond * world.dt;
+  const whole = Math.floor(s.channelAcc);
+  s.channelAcc -= whole;
+  const { type: _, ...beam } = ab;
+  s.channelLength = fireBeam(world, s, { ...beam, damage: 1 }, s.angle, { mult: whole, emit: false });
+}
+
+/** A tractor beam or stasis web: lock on to the enemy in range and pull it in (pullForce), slow it (drag) or both. */
+function tractor(world: World, s: Ship, ab: ChannelAbility): void {
   const t = world.enemyOf(s);
   if (!t || isCloaked(t)) return;
   const dx = world.arena.dx(t, s), dy = world.arena.dy(t, s);
@@ -285,15 +293,14 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  * way, within its own width, takes pathDamage. Enemy shots in the way are destroyed.
  */
 export function dive(world: World, s: Ship, ab: BlinkAbility): void {
-  const dirx = Math.cos(s.angle), diry = Math.sin(s.angle);
+  const path = new Ray(world.arena, s.x, s.y, s.angle);
   const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => p.owner.player !== s.player)];
   for (const t of pool) {
     if (!t.alive) continue;
-    const rx = world.arena.dx(s, t), ry = world.arena.dy(s, t);
-    const along = rx * dirx + ry * diry;
+    const along = path.along(t);
     if (along < 0 || along > ab.distance) continue;
-    if (Math.abs(rx * diry - ry * dirx) > t.r + s.r * 0.7) continue;
-    const hx = s.x + dirx * along, hy = s.y + diry * along;
+    if (path.aside(t) > t.r + s.r * 0.7) continue;
+    const { x: hx, y: hy } = path.pointAt(along);
     if (t.kind === 'projectile') shootDown(world, t, hx, hy);
     else if (t.kind === 'asteroid') damageAsteroid(world, t, ab.pathDamage);
     else damage(world, t, ab.pathDamage, hx, hy, s);

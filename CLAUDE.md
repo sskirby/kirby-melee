@@ -32,7 +32,7 @@ simulation, `Degrees` in config fields, and the checker refuses one for the
 other or a bare number. Convert with `toRadians`, and do angle arithmetic with
 the helpers there (`turned`, `times`, `turnIn`, `normAngle`, `angleOf`) rather than `as Radians`; the moving-body maths (`speedOf`, `courseOf`,
 `turnToward`, `limitSpeed`...) is in `src/motion.ts`. Keep the order of
-floating-point operations when you move simulation maths into a helper, or the saved fights change. The arena's wraparound belongs to the `Arena` class (`src/arena.ts`, `world.arena`): ask it for the short way between two points (`dx`, `dy`, `distance`, `bearing`, `touching`) and to move or place one (`shift`, `place`, `pointFrom`), rather than doing sums with the arena's width and height. The `World` class (`src/sim.ts`)
+floating-point operations when you move simulation maths into a helper, or the saved fights change. The arena's wraparound belongs to the `Arena` class (`src/arena.ts`, `world.arena`): ask it for the short way between two points (`dx`, `dy`, `distance`, `bearing`, `touching`) and to move or place one (`shift`, `place`, `pointFrom`), rather than doing sums with the arena's width and height. A beam or any other straight path is a `Ray` (`src/ray.ts`): ask it how far `along` or `aside` something is and where it makes its `entry`. The `World` class (`src/sim.ts`)
 holds the state and the order of a step; what happens in a step is in
 `src/sim/<topic>.ts` as plain functions taking the world first
 (`updateProjectile(world, p)`), so add simulation code to the file for its topic. A ship's

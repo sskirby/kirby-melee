@@ -38,37 +38,48 @@ export function updateDrone(world: World, d: Drone): void {
     world.integrate(d, true);
     return;
   }
-  if (d.type === 'boarder' && d.attached) {
-    // Boarders fight through the enemy's decks, then go home with whoever is left.
-    const t = d.attached;
-    if (!t.alive) { killDrone(world, d, false); return; }
-    world.arena.place(d, t.x + d.offX!, t.y + d.offY!);
-    d.vx = t.vx; d.vy = t.vy;
-    d.acc += d.ab.crewPerSecond * dt;
-    const whole = Math.floor(d.acc);
-    if (whole > 0) { d.acc -= whole; damageShip(world, t, whole, d.x, d.y); }
-    d.drain -= dt;
-    if (d.drain <= 0 && t.alive) {
-      d.attached = null;
-      d.returning = true;
-      // Push off the hull so it doesn't latch straight back on.
-      const a = angleOf(d.offX!, d.offY!);
-      world.arena.placeFrom(d, t, a, t.r + d.r + 6);
-    }
+  if (d.attached && (d.type === 'boarder' || d.type === 'leech')) {
+    if (!d.attached.alive) killDrone(world, d, false);
+    else if (d.type === 'boarder') board(world, d, d.attached);
+    else leech(world, d, d.attached);
     return;
   }
+  fly(world, d);
+}
 
-  if (d.type === 'leech' && d.attached) {
-    const t = d.attached;
-    if (!t.alive) { killDrone(world, d, false); return; }
-    world.arena.place(d, t.x + d.offX!, t.y + d.offY!);
-    d.vx = t.vx; d.vy = t.vy;
-    t.energy = Math.max(0, t.energy - d.ab.drainPerSecond * dt);
-    d.drain -= dt;
-    if (d.drain <= 0) killDrone(world, d, false);
-    return;
+/** Stay where it latched on to the hull, moving with the ship. */
+function ride(world: World, d: Drone, t: Ship): void {
+  world.arena.place(d, t.x + d.offX!, t.y + d.offY!);
+  d.vx = t.vx; d.vy = t.vy;
+}
+
+/** A latched boarder fights through the enemy's decks, then goes home with whoever is left. */
+function board(world: World, d: Drone, t: Ship): void {
+  const dt = world.dt;
+  ride(world, d, t);
+  d.acc += d.ab.crewPerSecond * dt;
+  const whole = Math.floor(d.acc);
+  if (whole > 0) { d.acc -= whole; damageShip(world, t, whole, d.x, d.y); }
+  d.drain -= dt;
+  if (d.drain <= 0 && t.alive) {
+    d.attached = null;
+    d.returning = true;
+    // Push off the hull so it doesn't latch straight back on.
+    world.arena.placeFrom(d, t, angleOf(d.offX!, d.offY!), t.r + d.r + 6);
   }
+}
 
+/** A latched leech drains the enemy's energy until its time runs out. */
+function leech(world: World, d: Drone, t: Ship): void {
+  ride(world, d, t);
+  t.energy = Math.max(0, t.energy - d.ab.drainPerSecond * world.dt);
+  d.drain -= world.dt;
+  if (d.drain <= 0) killDrone(world, d, false);
+}
+
+/** Free flight: steer for the target (a fighter circles it and shoots), at the drone's own speed. */
+function fly(world: World, d: Drone): void {
+  const dt = world.dt;
   const target = d.type === 'leech' || d.type === 'boarder' ? world.enemyOf(d.owner) : lureOf(world, d.owner);
   let heading = courseOf(d);
   if (target && !isCloaked(target)) {
