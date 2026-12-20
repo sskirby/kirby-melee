@@ -337,7 +337,7 @@ test('an asteroid hurts by the force of the knock: light ships and small rocks l
     return before - s.crew;
   };
   const light = crash('iron_swarm', 34), heavy = crash('dominion_wedge', 34);
-  assert.ok(light >= 1, 'every hard knock costs some crew');
   assert.ok(light < heavy, `a light ship is hurt less (${light} vs ${heavy})`);
   assert.ok(crash('dominion_wedge', 12) < heavy, 'a small rock hurts less than a big one');
+  assert.equal(crash('iron_swarm', 12), 0, 'a light ship bounces off a pebble unhurt: no 1-crew minimum');
 });

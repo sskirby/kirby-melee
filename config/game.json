@@ -289,7 +289,7 @@
     ]
   },
   "collisions": {
-    "_doc": "Bumps. restitution: how bouncy (0 = dead stop, 1 = no speed lost). Nothing is hurt when the closing speed (how fast two things come together, along the line between their centres) is under minDamageSpeed. Ship against ship: crew lost = closing speed * damagePerSpeed. Ship against asteroid: crew lost (and rock HP lost) = closing speed * reduced mass * asteroidDamagePerImpulse, where reduced mass = shipMass * rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Every damaging hit costs at least 1.",
+    "_doc": "Bumps. restitution: how bouncy (0 = dead stop, 1 = no speed lost). Nothing is hurt when the closing speed (how fast two things come together, along the line between their centres) is under minDamageSpeed. Ship against ship: crew lost = closing speed * damagePerSpeed. Ship against asteroid: crew lost (and rock HP lost) = closing speed * reduced mass * asteroidDamagePerImpulse, where reduced mass = shipMass * rockMass / (shipMass + rockMass), so light ships and small rocks hurt less; rounded, so a knock worth under half a crew does nothing. Every other damaging bump costs at least 1.",
     "restitution": 0.7,
     "damagePerSpeed": 0.006,
     "minDamageSpeed": 90,
