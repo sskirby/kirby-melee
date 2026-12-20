@@ -36,13 +36,14 @@ export interface Theme {
 const pick = <T>(rng: Rng, list: T[]): T => list[Math.floor(rng() * list.length)];
 
 /**
- * `base` to the power `exponent`, coming out the same on every JavaScript
- * engine. `Math.pow` is allowed to differ in its last bit from one engine to
- * the next, and a planet a hair heavier for one online player than the other
- * puts their two games out of step. Multiplying is exact everywhere, so a
- * whole exponent is multiplied out. Any other exponent is rounded to single
- * precision, which hides a last-bit difference (unless the true value sits
- * exactly on a rounding boundary, about one chance in 500 million).
+ * `base` to the power `exponent`, without leaning on `Math.pow`, whose last
+ * bit differs from one engine version to the next (Node 22 and Node 26
+ * disagree), so the same seed could give two online players planets a hair
+ * apart. A multiplication is rounded the same way everywhere, so a whole
+ * exponent is multiplied out. Any other exponent is rounded to single
+ * precision, which hides a last-bit difference unless the two engines'
+ * answers fall either side of a rounding boundary (about one chance in 500
+ * million).
  */
 export function samePower(base: number, exponent: number): number {
   if (Number.isInteger(exponent) && exponent >= 0 && exponent <= 64) {

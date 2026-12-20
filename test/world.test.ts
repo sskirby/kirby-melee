@@ -170,8 +170,8 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   assert.ok(Math.abs(at((zone.radius + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
 });
 
-test('a planet\'s mass is worked out the same way on every engine', () => {
-  // Multiplication gives one answer everywhere; Math.pow may not.
+test('a planet\'s mass is multiplied out rather than left to Math.pow', () => {
+  // Multiplication is rounded the same way on every engine; Math.pow is not.
   for (const size of [0.7, 0.8317, 1, 1.1, 1.2345678, 1.4]) {
     assert.equal(samePower(size, 3), size * size * size);
     assert.equal(samePower(size, 2), size * size);
@@ -182,9 +182,13 @@ test('a planet\'s mass is worked out the same way on every engine', () => {
     assert.equal(rough, Math.fround(rough));
     assert.ok(Math.abs(rough - size ** 2.5) < 1e-6 * rough);
   }
+  const exponent = config.variety!.massExponent!;
+  assert.ok(Number.isInteger(exponent), 'game.json keeps massExponent whole, so the mass is multiplied out');
   for (let seed = 1; seed <= 50; seed++) {
     const { size, mass } = rollTheme(config, seed).planet;
-    assert.equal(mass, config.planet.mass * (size * size * size));
+    let power = 1;
+    for (let i = 0; i < exponent; i++) power *= size;
+    assert.equal(mass, config.planet.mass * power);
   }
 });
 
