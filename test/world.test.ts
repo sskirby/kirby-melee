@@ -239,24 +239,32 @@ test('angular radius: how far off-centre you can aim and still be pointing at so
   assert.ok(!within(fromDegrees(20), fromDegrees(15)));
 });
 
-test('the computer pilot reacts to a shot that will hit, not to one that will pass wide', () => {
-  // Any ship whose main weapon is a plain shot will do as the one shooting.
-  const gunner = ships.find((c) => c.primary?.type === 'projectile' && !c.primary.holdCharge && !c.primary.spawnAt)!;
-  const { w, s, t } = duel('formic_breaker', gunner.id);
+test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {
+  const { w, s, t } = duel('formic_breaker', 'iron_swarm'); // Iron Swarm's gun fires one plain shot
   const pilot = new AIPilot(w, s);
-  const shot = (y: number, extra: Partial<Projectile> = {}) => {
+  const plain = { homing: null, drift: null, orbit: null, returns: null, explode: null, zone: null, well: null, triggerRadius: 0 };
+  /** One enemy shot 200 to our right, flying left at 400 a second: half a second away, passing `clear` beyond our hull. */
+  const threat = (clear: number, extra: Record<string, unknown> = {}) => {
     w.projectiles.length = 0;
     t.energy = t.cfg.energy.max;
     t.cd.primary = 0;
     w.useAbility(t, 'primary');
-    const p = w.projectiles[0];
-    // 200 to our right, flying left at 400 a second: half a second away, passing `y` above us.
-    Object.assign(p, { x: s.x + 200, y: s.y + y, vx: -400, vy: 0, homing: null, drift: null, orbit: null, triggerRadius: 0 }, extra);
+    assert.equal(w.projectiles.length, 1);
+    Object.assign(w.projectiles[0], { x: s.x + 200, y: s.y + s.r + clear, vx: -400, vy: 0 }, plain, extra);
     return pilot.incoming(1);
   };
-  assert.equal(shot(0), true, 'dead on');
-  assert.equal(shot(s.r), true, 'clipping the hull');
-  assert.equal(shot(s.r + 100), false, 'passing 100 clear of the hull');
-  assert.equal(shot(s.r + 100, { triggerRadius: 150 }), true, 'a proximity shot that will pass within its trigger distance');
-  assert.equal(shot(s.r + 100, { vx: 400 }), false, 'flying away');
+  assert.equal(threat(-s.r), true, 'dead on');
+  assert.equal(threat(0), true, 'clipping the hull');
+  assert.equal(threat(100), false, 'a plain shot passing 100 clear');
+  assert.equal(threat(100, { vx: 400 }), false, 'flying away');
+  // Things that can hurt from further off, or can still turn in, count although they would pass 100 clear.
+  assert.equal(threat(100, { triggerRadius: 150 }), true, 'a mine with a 150 trigger');
+  assert.equal(threat(100, { explode: { radius: 150, damage: 5 } }), true, 'a bomb with a 150 blast');
+  assert.equal(threat(100, { explode: { radius: 60, damage: 5 } }), false, 'a bomb whose blast falls short');
+  assert.equal(threat(100, { zone: { radius: 150 } }), true, 'a shot that leaves a storm');
+  assert.equal(threat(100, { well: { radius: 150 } }), true, 'a shot that leaves a gravity well');
+  assert.equal(threat(100, { homing: { turnRate: 90 } }), true, 'a homing shot');
+  assert.equal(threat(100, { drift: { acceleration: 100 } }), true, 'a drifting shot');
+  assert.equal(threat(100, { orbit: { radius: 50 } }), true, 'an orbiting shot');
+  assert.equal(threat(100, { returns: { after: 1 } }), true, 'a disc that comes back');
 });
