@@ -35,6 +35,10 @@ run = "npx tsc -p ."
 description = "Run headless AI-vs-AI balance matches"
 run = "node tools/simulate.ts"
 
+[tasks.bench]
+description = "Time the simulation step over headless AI-vs-AI fights (and print a hash of how they ended)"
+run = "node tools/bench.ts"
+
 [tasks.e2e]
 description = "Build, then run the browser UI tests on the build (needs `npx playwright install chromium` once)"
 depends = ["install"]

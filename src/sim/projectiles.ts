@@ -2,6 +2,7 @@
 // they do when they burst, explode, stop or hit.
 
 import { wrapCoord, normAngle, DEG } from '../util.ts';
+import { courseOf, limitSpeed, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { countActive } from './abilities.ts';
@@ -37,39 +38,29 @@ export function updateProjectile(world: World, p: Projectile): void {
       world.emit({ type: 'catch', id: o.id, x: p.x, y: p.y, color: p.color });
       return;
     }
-    let heading = Math.atan2(p.vy, p.vx);
     const maxTurn = (p.returns!.turnRate ?? 360) * DEG * dt;
-    heading += Math.max(-maxTurn, Math.min(maxTurn, normAngle(Math.atan2(ty, tx) - heading)));
-    const sp = Math.max(p.speed, Math.hypot(o.vx, o.vy) * 1.3);
-    p.vx = Math.cos(heading) * sp; p.vy = Math.sin(heading) * sp;
+    const heading = turnToward(courseOf(p), Math.atan2(ty, tx), maxTurn);
+    setCourse(p, heading, Math.max(p.speed, speedOf(o) * 1.3));
   }
   if (p.homing) {
     const target = lureOf(world, p.owner);
-    let heading = Math.atan2(p.vy, p.vx);
-    if (target && !isCloaked(target)) {
-      const want = Math.atan2(world.dy(p, target), world.dx(p, target));
-      const maxTurn = p.homing.turnRate * DEG * dt;
-      heading += Math.max(-maxTurn, Math.min(maxTurn, normAngle(want - heading)));
-    }
-    let sp = Math.hypot(p.vx, p.vy);
-    sp = Math.min(p.homing.maxSpeed, sp + p.homing.acceleration * dt);
-    p.vx = Math.cos(heading) * sp;
-    p.vy = Math.sin(heading) * sp;
+    let heading = courseOf(p);
+    if (target && !isCloaked(target)) heading = turnToward(heading, world.bearing(p, target), p.homing.turnRate * DEG * dt);
+    setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
     // Pulled gently toward the enemy, keeping whatever speed it already had.
     const target = lureOf(world, p.owner);
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.dist(p, target));
-      const before = Math.hypot(p.vx, p.vy);
+      const before = speedOf(p);
       p.vx += (world.dx(p, target) / d) * p.drift.acceleration * dt;
       p.vy += (world.dy(p, target) / d) * p.drift.acceleration * dt;
-      const cap = Math.max(before, p.drift.maxSpeed), sp = Math.hypot(p.vx, p.vy);
-      if (sp > cap) { p.vx *= cap / sp; p.vy *= cap / sp; }
+      limitSpeed(p, Math.max(before, p.drift.maxSpeed));
     }
   }
   world.integrate(p, p.gravity);
-  if (p.vx || p.vy) p.angle = Math.atan2(p.vy, p.vx);
+  if (p.vx || p.vy) p.angle = courseOf(p);
 
   // Proximity mines.
   if (p.triggerRadius && p.age > world.game.combat.projectileArmTime * 2) {

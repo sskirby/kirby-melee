@@ -2,6 +2,7 @@
 // abilities it is using, and grapple lines.
 
 import { wrapCoord, normAngle, DEG } from '../util.ts';
+import { limitSpeed, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
 import { chargeShot, useAbility, release, channel, jump } from './abilities.ts';
@@ -50,17 +51,16 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   if (s.thrusting) {
     const thrust = c.thrust * mult('thrustMultiplier');
     const maxSpeed = c.maxSpeed * mult('maxSpeedMultiplier');
-    const before = Math.hypot(s.vx, s.vy);
+    const before = speedOf(s);
     s.vx += Math.cos(s.angle) * thrust * dt;
     s.vy += Math.sin(s.angle) * thrust * dt;
     // Thrust alone can't push past maxSpeed, but it can still steer.
     // Gravity (below) is free to sling you faster than that, and so is
     // thrust inside the planet's slingshot zone, so even a slow ship can
     // dive, burn and climb out of a heavy planet's pull.
-    const after = Math.hypot(s.vx, s.vy);
     let limit = Math.max(Math.min(before, c.maxSpeed * 2.5), maxSpeed);
     limit = Math.max(limit, maxSpeed * world.slingshotMultiplier(s));
-    if (after > limit) { s.vx *= limit / after; s.vy *= limit / after; }
+    limitSpeed(s, limit);
   }
   world.integrate(s, !buff?.ignoreGravity);
   if (s.trail) {

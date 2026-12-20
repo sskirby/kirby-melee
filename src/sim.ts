@@ -5,6 +5,7 @@
 // The arena is a torus: leaving one edge brings you in at the opposite edge.
 
 import { wrapDelta, wrapCoord, makeRng, DEG, type Rng } from './util.ts';
+import { limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { abilityOfType } from './abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
@@ -192,6 +193,8 @@ export class World {
   dx(a: Point, b: Point): number { return wrapDelta(b.x - a.x, this.W); }
   dy(a: Point, b: Point): number { return wrapDelta(b.y - a.y, this.H); }
   dist(a: Point, b: Point): number { return Math.hypot(this.dx(a, b), this.dy(a, b)); }
+  /** The direction from a to b, the short way across the wrap. */
+  bearing(a: Point, b: Point): number { return Math.atan2(this.dy(a, b), this.dx(a, b)); }
 
   /** Whether a point is close enough to the planet for thrust to pass top speed. */
   inSlingshotZone(p: Point): boolean {
@@ -212,37 +215,33 @@ export class World {
     return 1 + (z.maxSpeedMultiplier - 1) * t;
   }
 
-  gravityAt(x: number, y: number): [number, number] {
-    const g = this.game.physics;
-    const dx = wrapDelta(this.planet.x - x, this.W);
-    const dy = wrapDelta(this.planet.y - y, this.H);
-    const d2 = dx * dx + dy * dy + g.gravitySoftening * g.gravitySoftening;
-    const a = this.GM / (d2 * Math.sqrt(d2));
-    let ax = dx * a, ay = dy * a;
-    // Singularity wells pull like small planets, but only out to their radius.
+  /** Pull a body toward the planet and any singularity wells in reach, for one step. */
+  applyGravity(e: Moving): void {
+    const softening = this.game.physics.gravitySoftening;
+    const dx = this.dx(e, this.planet), dy = this.dy(e, this.planet);
+    const pull = pullPerDistance(this.GM, dx * dx + dy * dy, softening);
+    let ax = dx * pull, ay = dy * pull;
     for (const w of this.wells) {
-      const wx = wrapDelta(w.x - x, this.W), wy = wrapDelta(w.y - y, this.H);
+      const wx = this.dx(e, w), wy = this.dy(e, w);
       const r2 = wx * wx + wy * wy;
-      if (r2 > w.radius * w.radius) continue;
-      const s2 = r2 + w.softening * w.softening;
-      const k = w.GM / (s2 * Math.sqrt(s2));
+      if (r2 > w.radius * w.radius) continue; // wells only pull out to their radius
+      const k = pullPerDistance(w.GM, r2, w.softening);
       ax += wx * k; ay += wy * k;
     }
-    return [ax, ay];
+    e.vx += ax * this.dt;
+    e.vy += ay * this.dt;
+  }
+
+  /** Move a point by (mx, my), coming back in at the opposite edge. */
+  shift(p: Point, mx: number, my: number): void {
+    p.x = wrapCoord(p.x + mx, this.W);
+    p.y = wrapCoord(p.y + my, this.H);
   }
 
   integrate(e: Moving, gravity: boolean): void {
-    const dt = this.dt;
-    if (gravity) {
-      const [ax, ay] = this.gravityAt(e.x, e.y);
-      e.vx += ax * dt;
-      e.vy += ay * dt;
-    }
-    const cap = this.game.physics.absoluteMaxSpeed;
-    const sp = Math.hypot(e.vx, e.vy);
-    if (sp > cap) { e.vx *= cap / sp; e.vy *= cap / sp; }
-    e.x = wrapCoord(e.x + e.vx * dt, this.W);
-    e.y = wrapCoord(e.y + e.vy * dt, this.H);
+    if (gravity) this.applyGravity(e);
+    limitSpeed(e, this.game.physics.absoluteMaxSpeed);
+    this.shift(e, e.vx * this.dt, e.vy * this.dt);
   }
 
   enemyOf(ship: { player: number } & Point): Ship | null {
