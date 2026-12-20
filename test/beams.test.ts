@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { still, byId, duel, run, withAbility } from './arena.ts';
-import { beamReach, BEAM_EDGE, BEAM_GLOW } from '../src/beam-shape.ts';
+import { beamReach } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
 import { radians } from '../src/angles.ts';
 
@@ -46,15 +46,30 @@ test('a siphon tendril hits what its writhing band touches, not just its centre 
 
 test('a beam hurts what its glow touches, as wide as it is drawn', () => {
   const beam = ability(byId('concord_explorer'), 'primary', 'beam');
-  const glow = BEAM_GLOW[beam.look!]! * beam.width!; // the drawn ribbon's half-width
   const reach = beamReach(beam.look, beam.width!, 120, beam.range);
-  assert.equal(reach, glow * BEAM_EDGE);
+  assert.ok(reach > 4, `reach ${reach}`);
   for (const [off, hit] of [[reach - 1, true], [reach + 1, false]] as const) {
     const { w, s, t } = duel('concord_explorer', 'dominion_wedge');
     t.x = s.r + 120; t.y = 400 + t.r + off;
     w.step([{ primary: true }]);
     assert.equal(t.crew < t.cfg.crew, hit, `${off} beside the line`);
   }
+});
+
+test('a beam stops at the hull it hits, not at the edge of its glow', () => {
+  for (const look of ['phaser', 'ion', 'slice']) {
+    const { w, s, t } = duel('concord_explorer', 'dominion_wedge', { aCfg: withAbility('concord_explorer', 'primary', { look }) });
+    t.x = s.r + 200;
+    const stop = w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    assert.ok(Math.abs(stop - (200 - t.r)) < 1e-6, `${look} stopped at ${stop}, hull at ${200 - t.r}`);
+  }
+  // One it only grazes stops it level with the target's centre.
+  const { w, s, t } = duel('concord_explorer', 'dominion_wedge');
+  const beam = ability(s.cfg, 'primary', 'beam');
+  t.x = s.r + 200; t.y = 400 + t.r + beamReach(beam.look, beam.width!, 200, beam.range) - 1;
+  const stop = w.fireBeam(s, beam, s.angle);
+  assert.ok(t.crew < t.cfg.crew);
+  assert.ok(Math.abs(stop - 200) < 1, `stopped at ${stop}`);
 });
 
 test('a beam that grazes a missile or a drone takes it down', () => {

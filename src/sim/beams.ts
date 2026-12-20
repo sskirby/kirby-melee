@@ -69,10 +69,12 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
   const targets: BeamTarget[] = [world.planet, ...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => (p.shootable || allShots) && p.owner.player !== s.player)];
   for (const t of targets) {
     if (t.kind !== 'planet' && !t.alive) continue;
-    // A wide beam (a writhing tendril) hurts whatever its drawn band touches; only its line stops on the planet.
-    const reach = t.r + (t.kind === 'planet' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range));
-    const at = ray.entry(t, reach, ab.range);
-    if (at !== null) hits.push({ t, at });
+    // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the planet.
+    const reach = t.kind === 'planet' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
+    if (ray.entry(t, t.r + reach, ab.range) === null) continue;
+    // It stops where its line meets the target, or level with one it only grazes, not at the edge of its glow.
+    const at = ray.entry(t, t.r, ab.range) ?? Math.max(0, Math.min(ab.range, ray.along(t)));
+    hits.push({ t, at });
   }
   return hits.sort((a, b) => a.at - b.at);
 }

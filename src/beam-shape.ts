@@ -1,7 +1,8 @@
-import { clamp01 } from './curves.ts';
 // How far a beam reaches sideways from its line. The renderer draws a beam this
 // wide and the simulation hurts what its bright part touches, so what you see is what hits.
 // No three.js here: the simulation imports it too.
+
+import { clamp01 } from './curves.ts';
 
 /** The whipping tendril (look "tendril"): a tapering ribbon that writhes in a wave pinned at both ends. */
 export const TENDRIL = {
