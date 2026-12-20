@@ -319,6 +319,8 @@ export class Game {
   openEditor() {
     if (this.online && this.online.me !== 0) return;
     this.editor.live = this.online ? (files) => this.applyTweaks(files) : null;
+    // Online, no match starts while the host edits (OnlineSession.maybeStart): its "ready" is off until it's back in the picker.
+    if (this.online) { this.picks[0].ready = false; this.online.sendPick(); }
     this.setOverlay('tweaks');
     this.editor.open();
   }

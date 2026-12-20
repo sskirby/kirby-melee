@@ -156,6 +156,8 @@ export class OnlineSession {
   tweaksSeen = 0;
   /** Guest and spectators: playing with the host's config (theirs matched, or its tweaks are loaded). */
   settled = false;
+  /** Guest: a start that came while the host's tweaks for it were still loading. */
+  waitingStart: { start: StartInfo; config: string } | null = null;
   /** The running match, as the host started it. */
   start?: StartInfo;
   /** Team battles: how each duel of this match ended so far. */
@@ -295,13 +297,15 @@ export class OnlineSession {
    */
   configChanged(): void {
     const g = this.game;
-    if (this.me !== 0 || g.online !== this) return;
+    if (this.me !== 0 || g.online !== this || configHash(g.config) === this.configHash) return; // nothing changed for the game
     this.configHash = configHash(g.config);
+    this.guestConfig = ''; // only a hello sent after these tweaks counts
     for (const p of g.picks) p.ready = false;
     this.link.send(this.tweaksMessage());
     this.sendPick();
     for (const sp of this.spectators) {
       sp.ready = false; // until they say they have them, as when they arrived
+      sp.config = '';
       sp.ch.send(this.tweaksMessage());
     }
     this.sendWatchers();
@@ -390,7 +394,10 @@ export class OnlineSession {
       }
       case 'start': {
         const start = this.me === 1 && this.checkStart(msg);
-        if (start) this.beginMatch(start);
+        if (!start) break;
+        // Under the host's config only: if its latest tweaks are still loading here, start once they are.
+        if (msg.config === this.configHash) this.beginMatch(start);
+        else this.waitingStart = { start, config: String(msg.config) };
         break;
       }
       case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
@@ -439,6 +446,12 @@ export class OnlineSession {
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
+    if (loaded && hash === this.configHash && this.settled) {
+      // Tweaks we already play with (the host sent them again, or saved the same config): just say so.
+      this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash });
+      if (this.watching) this.link.send({ type: 'watch' });
+      return;
+    }
     if (!loaded || hash !== config) {
       g.leaveOnline({ reason: !loaded ? 'Your opponent\'s config tweaks could not be used, so you left their game.' : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
       return;
@@ -448,6 +461,9 @@ export class OnlineSession {
     this.hostTweaks = Object.keys(files).length;
     this.settled = true;
     this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash }); // before our pick (showMenu), so the host counts it
+    const waiting = this.waitingStart;
+    this.waitingStart = null;
+    if (waiting?.config === hash) { this.beginMatch(waiting.start); return; }
     g.showMenu();
     if (this.watching) this.link.send({ type: 'watch' });
     if (changed) g.toast('The host changed the config tweaks.');
@@ -555,6 +571,7 @@ export class OnlineSession {
   maybeStart(): void {
     const g = this.game;
     if (this.me !== 0 || !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash) return;
+    if (g.overlay === 'tweaks') return; // the host is changing the config (see Game.openEditor)
     // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
     if (g.mode === 'team' && !g.picks.every((p) => p.team && teamFits(p.team, p.budget, g.config.ships, g.config.teams))) return;
     const start: StartInfo = {
@@ -565,7 +582,7 @@ export class OnlineSession {
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
       delayTicks: Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(g.config.net.inputDelayMs / 1000 / g.config.game.physics.timestep))),
     };
-    this.link.send({ type: 'start', ...start });
+    this.link.send({ type: 'start', ...start, config: this.configHash });
     this.beginMatch(start);
   }
 

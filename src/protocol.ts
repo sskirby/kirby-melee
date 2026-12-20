@@ -9,7 +9,7 @@ import type { WorldState } from './netstate.ts';
 import type { TweakFiles } from './types.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 9; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them
+export const PROTOCOL_VERSION = 9; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config
 
 export type MatchMode = 'duel' | 'team';
 
@@ -39,8 +39,8 @@ export type SessionMessage =
   | { type: 'pong'; ts: number }
   /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match. */
   | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number }
-  /** Host: both are ready, start this match. */
-  | ({ type: 'start' } & StartInfo)
+  /** Host: both are ready, start this match, under the config with this hash (the guest waits for it if its tweaks are still loading). */
+  | ({ type: 'start'; config: string } & StartInfo)
   /** Host: the menu switched between duel and team battle. */
   | { type: 'mode'; mode: MatchMode }
   /** Host, team battles: how duel k ended. */

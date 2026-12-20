@@ -455,15 +455,22 @@ test('the host changes its tweaks after the others joined: the guest and spectat
   await expect(watcher.page.locator('#btn-tweaks')).toHaveCount(0);
   await expect(h.locator('#btn-online')).toHaveCount(0);
 
-  // The guest is ready for the game as it was...
-  await g.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 2, watcher);
-  expect(await h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(true);
-
-  // ...when the host changes a ship in the editor. Saving applies it here without reloading (that would drop the game).
+  // The host is ready, then opens the editor: that takes back its "ready", so no match starts while it edits,
+  // even when the guest readies (for the game as it is) and the host presses ready by hand.
+  await h.evaluate(() => window.kirbyMelee.online!.setReady());
   let reloaded = false;
   h.on('load', () => { reloaded = true; });
   await h.click('#btn-tweaks');
+  await run(host, guest, 2, watcher);
+  expect(await h.evaluate(() => window.kirbyMelee.picks[0].ready)).toBe(false);
+  await g.evaluate(() => window.kirbyMelee.online!.setReady());
+  await h.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5, watcher);
+  expect(await h.evaluate(() => window.kirbyMelee.picks.map((p) => p.ready))).toEqual([true, true]);
+  expect((await state(host)).state).toBe('menu');
+  await expect(h.locator('#tweaks')).toBeVisible();
+
+  // It changes a ship and saves: applied here without reloading (that would drop the game).
   await expect(h.locator('#tweaks .btn-save')).toContainText('Save & apply');
   await h.locator(`#tweaks .files button[title^="${TALON}"]`).click();
   await expect(h.locator('#tweaks .path')).toHaveText(TALON);
@@ -489,6 +496,16 @@ test('the host changes its tweaks after the others joined: the guest and spectat
   await h.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 5, watcher);
   expect((await state(host)).state).toBe('menu');
+
+  // A "ready" the guest sent before it had the latest tweaks doesn't count, though it arrives after they were sent.
+  await h.evaluate(async () => {
+    const k = window.kirbyMelee;
+    await k.applyTweaks({ ...k.tweaks.files, 'config/game.json': { arena: { width: 3200 } } });
+    const p = k.picks[1];
+    k.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: k.online!.matches });
+  });
+  expect(await h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(false);
+  for (const p of [guest, watcher]) await expect.poll(() => width(p), CONFIG_SWITCH).toBe(3200);
 
   // Ready again, a Talon duel starts on all three screens under the new rules, and stays in sync.
   await h.evaluate(() => { const k = window.kirbyMelee; k.picks[0].ship = 'talon_interceptor'; k.online!.sendPick(); });

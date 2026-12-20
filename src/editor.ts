@@ -429,12 +429,12 @@ export class ConfigEditor {
       const index = await this.draftValue(INDEX);
       if (index?.ships) { index.ships = index.ships.filter((id: string) => shipPath(id) !== path); this.setDraft(INDEX, index); }
       await this.select(INDEX);
-      this.status('Ship removed. Save & reload to keep it that way.');
+      this.status(`Ship removed. ${this.saveName} to keep it that way.`);
       return;
     }
     this.setDraft(path, base);
     await this.select(path);
-    this.status('Back to the default. Save & reload to keep it.');
+    this.status(`Back to the default. ${this.saveName} to keep it.`);
   }
 
   /** The current draft of a file, parsed, or its effective value. */
@@ -460,7 +460,7 @@ export class ConfigEditor {
     this.setDraft(INDEX, index);
     $<HTMLInputElement>(this.root, '.new-id').value = '';
     await this.select(shipPath(id));
-    this.status(`New ship "${id}" added to the ship list. Change it, then Save & reload.`);
+    this.status(`New ship "${id}" added to the ship list. Change it, then ${this.saveName}.`);
   }
 
   /** Saved tweaks plus every draft, checked the way the game will load them. Throws a readable error. */
