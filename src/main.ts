@@ -12,6 +12,7 @@ import { statMultiplier } from './sim/ships.ts';
 import { DEG } from './util.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
+import { MatchStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
@@ -52,6 +53,7 @@ declare global {
 }
 
 async function boot() {
+  startTelemetry(); // visitor count now; error reporting once the menu is up (src/telemetry.ts)
   // Saved config tweaks apply on top of the files in config/. ?notweaks skips them for one visit.
   const store = new TweakStore();
   const tweaksOff = new URLSearchParams(location.search).has('notweaks');
@@ -61,6 +63,7 @@ async function boot() {
     config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
   } catch (err) {
     showFatal(err, Object.keys(tweaks).length ? store : null);
+    reportError(err, { where: 'config', tweaked: Object.keys(tweaks).length ? 'yes' : 'no' });
     return;
   }
   const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
@@ -71,10 +74,14 @@ async function boot() {
   await afterPaint();
   game.start();
   window.kirbyMelee = game; // handy for console tinkering and automated tests
+  void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
   const join = new URLSearchParams(location.search).get('join');
   if (join) game.lobby.open(join);
 }
+
+/** `n` out of `max`, as a whole percentage. */
+const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
 /** Resolves once the browser has painted what's on the page now. */
 function afterPaint(): Promise<void> {
@@ -130,6 +137,8 @@ export class Game {
   touchUi = false;
   /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
   fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
+  /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
+  matchStats: MatchStats | null = null;
 
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
@@ -266,6 +275,7 @@ export class Game {
   }
 
   showMenu() {
+    this.endTracking('quit');
     this.teamMatch = null;
     for (const p of this.picks) p.ready = false;
     if (this.online) { this.online.lock = null; this.online.sendPick(); }
@@ -337,8 +347,10 @@ export class Game {
     this.world = world;
     this.renderer.setTheme(world.theme);
     this.sound.reset();
+    const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
     world.onEvent = (ev, w) => {
       if (ev.type === 'over' && this.state !== 'playing') return; // no fanfare for the menu demo
+      if (ev.type === 'over') this.duelOver(w, crewStart);
       this.sound.onEvent(ev, w);
     };
     this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s) }));
@@ -361,6 +373,7 @@ export class Game {
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
     for (const p of this.picks) p.ready = false;
+    this.trackMatch();
     if (this.mode === 'team') {
       this.teamMatch = new TeamMatch(this.picks.map((p) => p.team), this.config.teams);
       this.teamSeed = seed;
@@ -370,6 +383,43 @@ export class Game {
     this.teamMatch = null;
     this.newWorld(this.picks.map((p) => this.ship(this.resolveShip(p.ship))), this.picks.map((p) => p.human), seed);
     this.beginPlaying();
+  }
+
+  /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
+  trackMatch(): void {
+    if (this.matchStats) reportMatch(this.matchStats, 'quit');
+    const humans = this.picks.filter((p) => p.human).length;
+    const who = this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
+    const quality = this.renderer.lowPower ? 'low' : 'high';
+    countEvent(`match/${this.mode}/${who}`);
+    this.matchStats = new MatchStats({
+      mode: this.mode,
+      players: who,
+      quality,
+      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => p.ship).join(' vs ') } : {}),
+    });
+  }
+
+  /** A duel was fought to the end: report its ships, crew and winner. Online only the host reports, so a duel counts once. */
+  duelOver(world: World, crewStart: number[]): void {
+    if (this.online && this.online.me !== 0) return;
+    const { crew } = TeamMatch.resultOf(world); // crew back aboard from drones counts
+    reportDuel({
+      ships: world.ships.map((s) => s.cfg.id),
+      crewStart,
+      crewEnd: world.ships.map((s, i) => percent(crew[i], s.cfg.crew)),
+      winner: world.winner ?? -1,
+      seconds: world.time,
+      // Who flew each ship: wins by a person against the computer say little about balance on their own.
+      pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? 'ai' : 'human')),
+      info: this.matchStats?.info ?? { mode: this.mode },
+    });
+  }
+
+  /** The match being measured is over: send its numbers. */
+  endTracking(how: 'finished' | 'quit'): void {
+    if (this.matchStats) reportMatch(this.matchStats, how);
+    this.matchStats = null;
   }
 
   beginPlaying() {
@@ -489,6 +539,7 @@ export class Game {
   }
 
   showResult() {
+    this.endTracking('finished');
     this.state = 'over';
     this.setOverlay('over');
   }
@@ -513,6 +564,7 @@ export class Game {
   // ---------------------------------------------------------------- loop
 
   frame(now: number): void {
+    if (this.matchStats && this.state === 'playing' && !this.onlinePaused) this.matchStats.frame(now - this.last);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const f = this.fps;

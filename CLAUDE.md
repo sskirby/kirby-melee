@@ -113,3 +113,12 @@ config field or file, add a step to the end of `MIGRATIONS` in
 `renameFile`; see the comment at its top) and a case for it in
 `test/tweaks.test.ts`. Never edit or reorder a migration that has shipped.
 Adding a new field with a default needs no migration.
+
+## Usage and error reports
+
+`src/telemetry.ts` counts visits and matches (GoatCounter) and reports errors,
+load times and per-match frame rate (Sentry, project `kirby-melee`). Only the
+live site reports, never under a test browser (`navigator.webdriver`); add
+`?telemetry` to the address to try it elsewhere. The UI tests' `context`
+fixture (`e2e/fixtures.ts`) answers every GoatCounter and Sentry request, so
+no test sends a real report even with `?telemetry`. Count a new kind of event with `countEvent(name)`.
