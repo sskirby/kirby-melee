@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { V3, PI, makeNoise } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { clamp01, wave } from '../curves.ts';
 
 export const organic: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -14,7 +15,7 @@ export const organic: HullBuilder = (m, k) => {
     const a = new THREE.Color('#ffffff'), b = new THREE.Color(m.accent).multiplyScalar(0.7), c = new THREE.Color();
     for (let i = 0; i < p.count; i++) {
       const n = noise.fbm(p.getX(i) * 5, p.getY(i) * 5, p.getZ(i) * 5, 3);
-      c.copy(a).lerp(b, Math.max(0, Math.min(1, n * 2.2 + 0.25)));
+      c.copy(a).lerp(b, clamp01(n * 2.2 + 0.25));
       col.set([c.r, c.g, c.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -57,8 +58,8 @@ export const organic: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      for (const td of tendrils) td.pivot.rotation.z = 0.22 * Math.sin(t * 3 + td.phase);
-      pustules.forEach((p, i) => p.scale.setScalar(0.85 + 0.25 * Math.sin(t * 2.5 + i)));
+      for (const td of tendrils) td.pivot.rotation.z = 0.22 * wave(t, 3, td.phase);
+      pustules.forEach((p, i) => p.scale.setScalar(0.85 + 0.25 * wave(t, 2.5, i)));
     },
   };
 };

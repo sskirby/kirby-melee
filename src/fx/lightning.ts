@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import type { Rng } from '../util.ts';
+import { lerp } from '../curves.ts';
 
 export interface BoltOptions {
   /** How far the path may wander sideways, as a share of its length. */
@@ -46,7 +47,7 @@ function strip(pos: number[], pts: Pt[], w0: number, w1: number): void {
     const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
     const dx = x1 - x0, dy = y1 - y0, len = Math.hypot(dx, dy) || 1;
     const nx = -dy / len, ny = dx / len;
-    const wa = (w0 + (w1 - w0) * ((i - 1) / (n - 1))) / 2, wb = (w0 + (w1 - w0) * (i / (n - 1))) / 2;
+    const wa = lerp(w0, w1, (i - 1) / (n - 1)) / 2, wb = lerp(w0, w1, i / (n - 1)) / 2;
     // Overlap each quad a little past its joint so bends don't show gaps.
     const ex = (dx / len) * wa * 0.5, ey = (dy / len) * wa * 0.5;
     const a = [x0 - ex + nx * wa, y0 - ey + ny * wa], b = [x0 - ex - nx * wa, y0 - ey - ny * wa];

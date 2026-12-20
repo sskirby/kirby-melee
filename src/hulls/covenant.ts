@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { V2, V3, PI, line } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const covenant: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -52,5 +53,5 @@ export const covenant: HullBuilder = (m, k) => {
   const lantern = k.mesh(new THREE.SphereGeometry(0.08, 16, 12), k.glow('#ff7af0', 2.3), [0.98, 0, 0.03], g);
   k.mesh(new THREE.TorusGeometry(0.1, 0.012, 6, 20), pale, [0.95, 0, 0.03], g).rotation.y = PI / 2;
   const engines = [[-0.86, 0, 0, 0.08], [-0.6, 0.22, -0.02, 0.05], [-0.6, -0.22, -0.02, 0.05]];
-  return { group: g, engines, update(t) { lantern.scale.setScalar(1 + 0.15 * Math.sin(t * 4)); } };
+  return { group: g, engines, update(t) { lantern.scale.setScalar(1 + 0.15 * wave(t, 4)); } };
 };

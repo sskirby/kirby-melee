@@ -17,6 +17,8 @@ import * as THREE from 'three';
 import { makeRng, type Rng } from '../util.ts';
 import { boltGeometry, boltMaterial } from './lightning.ts';
 import type { PulseLook } from '../types.ts';
+import { FULL_TURN } from '../angles.ts';
+import { rampUp, rampDown, drain } from '../curves.ts';
 
 /** Value noise and fbm, shared by the shaders below. */
 const NOISE = /* glsl */ `
@@ -120,7 +122,7 @@ export function wellView(color: THREE.ColorRepresentation, radius: number): Fiel
     update(t, life) {
       time.value = t;
       // Opens fast, holds, then the disc spins down and the hole shrinks away.
-      const open = Math.min(1, life / 0.06), close = Math.min(1, (1 - life) / 0.08);
+      const open = rampUp(life, 0.06), close = rampUp(1 - life, 0.08);
       fade.value = Math.min(open, close);
       const s = Math.min(1, 0.35 + 0.65 * open) * (0.4 + 0.6 * close);
       g.scale.setScalar(extent * s);
@@ -175,7 +177,7 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
 
   function strike(): void {
     // From somewhere in the storm to somewhere else, sometimes out to the rim.
-    const a0 = rng() * Math.PI * 2, d0 = radius * Math.sqrt(rng()) * 0.8;
+    const a0 = rng() * FULL_TURN, d0 = radius * Math.sqrt(rng()) * 0.8;
     const a1 = a0 + (rng() - 0.5) * 2.5, d1 = radius * (0.3 + 0.65 * rng());
     const from: [number, number] = [Math.cos(a0) * d0, Math.sin(a0) * d0];
     const to: [number, number] = [Math.cos(a1) * d1, Math.sin(a1) * d1];
@@ -193,16 +195,16 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
       const dt = Math.max(0, Math.min(0.1, t - last));
       last = t;
       u.time.value = t;
-      const open = Math.min(1, life / 0.08), close = Math.min(1, (1 - life) / 0.12);
+      const open = rampUp(life, 0.08), close = rampUp(1 - life, 0.12);
       u.fade.value = Math.min(open, close);
       g.scale.setScalar(0.5 + 0.5 * Math.min(open, 1) * (0.6 + 0.4 * close));
       if (close > 0.3 && rng() < dt * 18) strike();
-      flash = Math.max(0, flash - dt * 9);
+      flash = drain(flash, dt * 9);
       u.flash.value = flash * u.fade.value;
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];
         b.t += dt;
-        b.mesh.material.opacity = Math.max(0, 1 - b.t / b.life) * (0.6 + 0.4 * rng());
+        b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * rng());
         if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); bolts.splice(i, 1); }
       }
     },
@@ -298,7 +300,7 @@ export class Pulses {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i];
       p.t += dt;
-      const k = Math.min(1, p.t / p.duration);
+      const k = rampUp(p.t, p.duration);
       // Fast at first, easing out as it spreads.
       p.u.k.value = 1 - Math.pow(1 - k, 2.2);
       p.u.time.value = this.time;
@@ -306,7 +308,7 @@ export class Pulses {
       for (let j = p.bolts.length - 1; j >= 0; j--) {
         const b = p.bolts[j];
         b.t += dt;
-        b.mesh.material.opacity = Math.max(0, 1 - b.t / b.life);
+        b.mesh.material.opacity = rampDown(b.t, b.life);
         if (b.t >= b.life) { p.obj.remove(b.mesh); b.mesh.geometry.dispose(); b.mesh.material.dispose(); p.bolts.splice(j, 1); }
       }
       if (k >= 1) { this.root.remove(p.obj); disposeAll(p.obj); this.list.splice(i, 1); }
@@ -315,7 +317,7 @@ export class Pulses {
 
   /** An EMP arc from near the center out to the wave front. */
   arc(p: Pulse): void {
-    const a = this.rng() * Math.PI * 2;
+    const a = this.rng() * FULL_TURN;
     const reach = p.radius * Math.max(0.15, p.u.k.value);
     const from: [number, number] = [Math.cos(a) * reach * 0.1, Math.sin(a) * reach * 0.1];
     const to: [number, number] = [Math.cos(a + (this.rng() - 0.5) * 0.6) * reach, Math.sin(a + (this.rng() - 0.5) * 0.6) * reach];

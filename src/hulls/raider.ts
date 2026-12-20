@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PI } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const raider: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -32,5 +33,5 @@ export const raider: HullBuilder = (m, k) => {
   }
   k.greebles(g, 6, [-0.55, -0.1], [0.05, 0.18], 0.08, 0.05, true, C);
   const engines = [k.nozzle(g, -0.68, 0.11, 0, 0.07, 0.08), k.nozzle(g, -0.68, -0.11, 0, 0.07, 0.08)];
-  return { group: g, engines, update(t) { eye.position.y = 0.17 * Math.sin(t * 2.2); } };
+  return { group: g, engines, update(t) { eye.position.y = 0.17 * wave(t, 2.2); } };
 };

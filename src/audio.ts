@@ -8,6 +8,8 @@ import type { World, Ship, SimEvent } from './sim.ts';
 import type { HitBy } from './entities.ts';
 import type { Ability, SoundConfig } from './types.ts';
 import type { Arena } from './arena.ts';
+import { FULL_TURN } from './angles.ts';
+import { clamp01 } from './curves.ts';
 
 /** A frequency in Hz, or [start, end] for a sweep. */
 type Freq = number | [number, number] | [number];
@@ -280,7 +282,7 @@ export class Synth {
     }
     if (v.filter) node = this.filter(v.filter, node, t0, t1, pitch * fk, sources);
     if (v.tremolo) {
-      const depth = Math.max(0, Math.min(1, v.tremolo.depth ?? 0.5));
+      const depth = clamp01(v.tremolo.depth ?? 0.5);
       const g = ctx.createGain();
       g.gain.value = 1 - depth / 2;
       const lfo = ctx.createOscillator();
@@ -364,7 +366,7 @@ export class Synth {
   ring(v: Voice, input: AudioNode, t0: number, t1: number | undefined, detune: number, pitch: number, sources: Started[]): AudioNode {
     const ctx = this.ctx;
     const r = v.ring!;
-    const mix = Math.max(0, Math.min(1, r.mix ?? 1));
+    const mix = clamp01(r.mix ?? 1);
     const g = ctx.createGain();
     g.gain.value = 1 - mix;
     const mod = ctx.createOscillator();
@@ -796,7 +798,7 @@ function makeImpulse(ctx: BaseAudioContext, seconds: number, damping: number): A
       const t = (i - preDelay) / (len - preDelay);
       // The one-pole lowpass closes from `damping` Hz down to a quarter of it.
       const cutoff = damping * (1 - 0.75 * t);
-      const a = Math.exp((-2 * Math.PI * cutoff) / rate);
+      const a = Math.exp((-FULL_TURN * cutoff) / rate);
       lp = (1 - a) * (Math.random() * 2 - 1) + a * lp;
       d[i] = lp * (1 - t) ** 3;
     }

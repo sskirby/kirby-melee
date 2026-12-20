@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PI } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const crystal: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -35,5 +36,5 @@ export const crystal: HullBuilder = (m, k) => {
   }
   g.add(orbit);
   const engines = [[-0.95, 0, 0, 0.1]];
-  return { group: g, engines, update(t) { orbit.rotation.z = t * 1.2; heart.rotation.z = -t * 2; heart.scale.setScalar(1 + 0.15 * Math.sin(t * 4)); } };
+  return { group: g, engines, update(t) { orbit.rotation.z = t * 1.2; heart.rotation.z = -t * 2; heart.scale.setScalar(1 + 0.15 * wave(t, 4)); } };
 };

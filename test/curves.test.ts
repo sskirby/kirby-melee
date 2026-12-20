@@ -1,0 +1,48 @@
+// The shapes behind fades, pulses and smooth following (src/curves.ts).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { approach, clamp01, drain, lerp, rampDown, rampUp, shareClosed, wave } from '../src/curves.ts';
+import { FULL_TURN } from '../src/angles.ts';
+
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+
+test('lerp and clamp01: part of the way between two values, and kept within 0 to 1', () => {
+  assert.equal(lerp(10, 20, 0), 10);
+  assert.equal(lerp(10, 20, 0.5), 15);
+  assert.equal(lerp(10, 20, 1), 20);
+  assert.equal(clamp01(-0.2), 0);
+  assert.equal(clamp01(0.3), 0.3);
+  assert.equal(clamp01(7), 1);
+});
+
+test('ramps rise or fall in a straight line and then hold', () => {
+  assert.equal(rampUp(0, 2), 0);
+  assert.equal(rampUp(1, 2), 0.5);
+  assert.equal(rampUp(5, 2), 1);
+  assert.equal(rampDown(0, 2), 1);
+  assert.equal(rampDown(1, 2), 0.5);
+  assert.equal(rampDown(5, 2), 0);
+});
+
+test('a wave swings between -1 and 1, once every full turn of rate times time', () => {
+  near(wave(0, 3), 0);
+  near(wave(1, FULL_TURN / 4), 1);       // a quarter of the way round: the top of the swing
+  near(wave(1, (FULL_TURN * 3) / 4), -1); // three quarters: the bottom
+  near(wave(0, 3, FULL_TURN / 4), 1);    // a phase starts it part-way through
+  near(wave(2.5, 4), wave(2.5 + FULL_TURN / 4, 4)); // and it repeats
+});
+
+test('approach closes the same share of the gap however the time is cut up', () => {
+  const oneStep = approach(0, 100, 3, 0.1);
+  const twoSteps = approach(approach(0, 100, 3, 0.05), 100, 3, 0.05);
+  near(oneStep, twoSteps);
+  assert.ok(oneStep > 0 && oneStep < 100);
+  near(oneStep, 100 * shareClosed(3, 0.1));
+  assert.equal(approach(40, 40, 3, 0.1), 40);
+});
+
+test('drain runs a value down and stops at nothing', () => {
+  assert.equal(drain(1, 0.25), 0.75);
+  assert.equal(drain(0.1, 0.25), 0);
+});

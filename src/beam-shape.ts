@@ -1,3 +1,4 @@
+import { clamp01 } from './curves.ts';
 // How far a beam reaches sideways from its line. The renderer draws a beam this
 // wide and the simulation hurts what it touches, so what you see is what hits.
 // No three.js here: the simulation imports it too.
@@ -13,7 +14,7 @@ export const TENDRIL = {
 
 /** Half-width of a tendril's ribbon `s` units along a beam `len` long (before the wave). */
 export function tendrilRibbon(width: number, s: number, len: number): number {
-  return width * TENDRIL.glow * (1.25 - 0.75 * Math.min(1, Math.max(0, s / len)));
+  return width * TENDRIL.glow * (1.25 - 0.75 * clamp01(s / len));
 }
 
 /** How far a tendril of this length swings sideways at its middle. */
@@ -27,6 +28,6 @@ export function tendrilWave(len: number): number {
  */
 export function beamReach(look: string | undefined, width: number, s: number, len: number): number {
   if (look !== 'tendril') return 0;
-  const k = Math.min(1, Math.max(0, s / len));
+  const k = clamp01(s / len);
   return tendrilRibbon(width, s, len) + tendrilWave(len) * Math.sin(Math.PI * k);
 }

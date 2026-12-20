@@ -1,7 +1,7 @@
 // Shots: launching volleys, flying (homing, orbiting, returning), and what
 // they do when they burst, explode, stop or hit.
 
-import { angleOf, degrees, normAngle, radians, times, toRadians, turnIn } from '../angles.ts';
+import { FULL_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turnIn } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
@@ -129,13 +129,13 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   if (ab.orbit) {
     // Knife missiles take up evenly spaced places around the ship.
     const n = countActive(world, s, ab);
-    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: radians(s.angle + Math.PI + (n * Math.PI * 2) / (ab.maxActive || 6)) });
+    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: radians(s.angle + Math.PI + (n * FULL_TURN) / (ab.maxActive || 6)) });
     return;
   }
   const cos = Math.cos(s.angle), sin = Math.sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
-  const ring = spread >= Math.PI * 2 - 1e-6;
+  const ring = spread >= FULL_TURN - 1e-6;
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
   for (const sideDegrees of ab.sides?.length ? ab.sides : [degrees(0)]) {
@@ -146,7 +146,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
       for (let i = 0; i < count; i++) {
         let off = 0, lateral = 0;
         if (count > 1) {
-          if (ring) off = (i * Math.PI * 2) / count;
+          if (ring) off = (i * FULL_TURN) / count;
           else if (spread > 0) off = -spread / 2 + (spread * i) / (count - 1);
           else lateral = (i - (count - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
         }
@@ -176,7 +176,7 @@ export function burst(world: World, p: Projectile): void {
   const b = p.burst!;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   for (let i = 0; i < b.count; i++) {
-    const a = radians((i * Math.PI * 2) / b.count + p.angle);
+    const a = radians((i * FULL_TURN) / b.count + p.angle);
     spawnProjectile(world, p.owner, {
       x: p.x, y: p.y, angle: a, speed: b.speed, vx: p.vx, vy: p.vy,
       ab: { damage: b.damage, radius: 2.5, lifetime: b.lifetime, color: p.color, look: 'shard', gravity: p.gravity, mass: 0.1 },
@@ -197,7 +197,7 @@ export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
 export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: number): void {
   const t = world.enemyOf(s);
   if (!t) return;
-  const a = radians(world.rng() * Math.PI * 2);
+  const a = radians(world.rng() * FULL_TURN);
   const off = t.r + ab.radius + (ab.spawnOffset ?? 10);
   const p = spawnProjectile(world, s, {
     x: t.x + Math.cos(a) * off, y: t.y + Math.sin(a) * off, angle: a, speed: 0,

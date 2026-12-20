@@ -1,6 +1,6 @@
 // Hurting things: crew loss, shields and evasion, asteroids breaking up and respawning.
 
-import { radians } from '../angles.ts';
+import { FULL_TURN, radians } from '../angles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import type { World } from '../sim.ts';
@@ -61,9 +61,9 @@ export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): v
   if (canSplit && a.r >= cfg.splitMinRadius && cfg.fragments > 0) {
     const n = cfg.fragments;
     const r = a.r * Math.sqrt(1 / n) * 0.9;
-    const base = world.rng() * Math.PI * 2;
+    const base = world.rng() * FULL_TURN;
     for (let i = 0; i < n; i++) {
-      const th = radians(base + (i * Math.PI * 2) / n);
+      const th = radians(base + (i * FULL_TURN) / n);
       const kick = 40 + world.rng() * 40;
       world.spawnAsteroid({
         r,

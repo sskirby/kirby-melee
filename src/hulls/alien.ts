@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { V3 } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const alien: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -37,8 +38,8 @@ export const alien: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      for (const l of legs) l.pivot.rotation.z = l.side * 0.08 * Math.sin(t * 1.6 + l.phase);
-      eye.material.opacity = 0.75 + 0.2 * Math.sin(t * 2.3);
+      for (const l of legs) l.pivot.rotation.z = l.side * 0.08 * wave(t, 1.6, l.phase);
+      eye.material.opacity = 0.75 + 0.2 * wave(t, 2.3);
     },
   };
 };

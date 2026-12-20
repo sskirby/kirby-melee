@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { V3, PI, barrel } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const scrapper: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -67,9 +68,9 @@ export const scrapper: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      const open = 0.25 + 0.2 * Math.sin(t * 1.3);
+      const open = 0.25 + 0.2 * wave(t, 1.3);
       prongs.forEach((p, i) => { p.children[0].rotation.y = -open; p.rotation.x = (i / 3) * PI * 2 + t * 0.3; });
-      jaw.position.x = 0.74 + 0.01 * Math.sin(t * 7);
+      jaw.position.x = 0.74 + 0.01 * wave(t, 7);
     },
   };
 };

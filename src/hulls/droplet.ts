@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const droplet: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -13,5 +14,5 @@ export const droplet: HullBuilder = (m, k) => {
   // A faint glint that slides over the surface.
   const glint = k.mesh(new THREE.SphereGeometry(0.06, 10, 8), k.glow('#ffffff', 2.2, 0.8), [0.3, 0, 0.42], g);
   const engines = [[-1.05, 0, 0, 0.05]];
-  return { group: g, engines, update(t) { const a = Math.sin(t * 0.6); glint.position.set(0.3 + a * 0.4, a * 0.1, 0.4 - Math.abs(a) * 0.12); } };
+  return { group: g, engines, update(t) { const a = wave(t, 0.6); glint.position.set(0.3 + a * 0.4, a * 0.1, 0.4 - Math.abs(a) * 0.12); } };
 };

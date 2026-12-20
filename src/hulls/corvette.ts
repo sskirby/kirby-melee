@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const corvette: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -32,5 +33,5 @@ export const corvette: HullBuilder = (m, k) => {
   // The drive: a big bell and its mount.
   k.mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.12, 16), k.dark(), [-0.6, 0, 0], g).rotation.z = PI / 2;
   const engines = [k.nozzle(g, -0.66, 0, 0, 0.15, 0.24)];
-  return { group: g, engines, update(t) { for (const r of rails) r.material.opacity = 0.45 + 0.35 * Math.abs(Math.sin(t * 1.7)); } };
+  return { group: g, engines, update(t) { for (const r of rails) r.material.opacity = 0.45 + 0.35 * Math.abs(wave(t, 1.7)); } };
 };

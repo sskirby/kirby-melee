@@ -12,6 +12,7 @@ import type { ChannelAbility, Color } from '../types.ts';
 import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 import { angleOf } from '../angles.ts';
 import type { Arena } from '../arena.ts';
+import { lerp, wave } from '../curves.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -388,8 +389,8 @@ export class HeldBeam {
       ox += Math.cos(s.angle) * s.r; oy += Math.sin(s.angle) * s.r;
       len = Math.max(1, s.channelLength);
       near = far = (ch.width ?? 4) * 2.6;
-      u.uOpacity.value = 0.6 + 0.08 * Math.sin(time * 60);
-      this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * Math.sin(time * 47)));
+      u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
+      this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
       this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * this.host.rng()));
       if (this.host.rng() < 0.5) this.host.particles(ox + Math.cos(ang) * len, oy + Math.sin(ang) * len, 1, color, 80, 0.3);
     } else {
@@ -401,15 +402,15 @@ export class HeldBeam {
       this.tip.visible = !!t;
       near = look === 'web' ? 10 : 6;
       far = look === 'web' ? 16 : t ? Math.max(24, t.r * 1.8) : 22;
-      u.uOpacity.value = (t ? 0.8 + 0.15 * Math.sin(time * 9) : 0.3) * (look === 'web' ? 1 : 0.32);
+      u.uOpacity.value = (t ? 0.8 + 0.15 * wave(time, 9) : 0.3) * (look === 'web' ? 1 : 0.32);
       this.muzzle.scale.setScalar(s.r * (look === 'web' ? 1.1 : 0.9));
-      this.tip.scale.setScalar((t?.r ?? 20) * (look === 'web' ? 3 : 2.6) * (1 + 0.08 * Math.sin(time * 12)));
+      this.tip.scale.setScalar((t?.r ?? 20) * (look === 'web' ? 3 : 2.6) * (1 + 0.08 * wave(time, 12)));
     }
     this.group.position.set(ox, oy, look === 'projector' ? 6 : 2);
     this.group.rotation.z = ang;
     this.tip.position.x = len;
     u.uLen.value = len;
-    layRibbon(this.geo, straight(len, 31), (sAlong, total) => near + (far - near) * (sAlong / Math.max(1, total)));
+    layRibbon(this.geo, straight(len, 31), (sAlong, total) => lerp(near, far, sAlong / Math.max(1, total)));
     for (const f of [this.muzzle, this.tip]) f.material.color.set(color).multiplyScalar(look === 'projector' ? 1.4 : 0.8);
   }
 
@@ -449,7 +450,7 @@ export class KlawChain {
     const ux = dx / d, uy = dy / d;
     // Slack line bows out to one side (as much as its extra length allows); a taut one thrums.
     const slack = Math.max(0, tether.length - d);
-    const bow = slack > 1 ? Math.min(d * 0.35, Math.sqrt(slack * d) * 0.45) : Math.sin(time * 55) * 1.2;
+    const bow = slack > 1 ? Math.min(d * 0.35, Math.sqrt(slack * d) * 0.45) : wave(time, 55) * 1.2;
     const n = Math.min(KlawChain.MAX, Math.max(2, Math.round((d + slack * 0.5) / KlawChain.LINK)));
     let px = s.x, py = s.y;
     for (let i = 0; i < n; i++) {
@@ -504,8 +505,8 @@ export class WallSegment {
     // Fresh wall flares, then settles; it gutters and flickers out at the end.
     const fresh = Math.max(0, (k - 0.9) / 0.1);
     const dying = k < 0.25 ? k / 0.25 : 1;
-    const flicker = k < 0.25 ? 0.6 + 0.4 * Math.sin(time * 70 + w.id * 1.7) : 1;
-    u.uOpacity.value = (0.38 + 0.06 * Math.sin(time * 9 + w.id * 0.37) + fresh * 0.4) * dying * flicker;
+    const flicker = k < 0.25 ? 0.6 + 0.4 * wave(time, 70, w.id * 1.7) : 1;
+    u.uOpacity.value = (0.38 + 0.06 * wave(time, 9, w.id * 0.37) + fresh * 0.4) * dying * flicker;
     u.uCoreK.value = 1;
     this.mesh.scale.y = 13 * (0.5 + 0.5 * dying);
   }

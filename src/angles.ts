@@ -18,6 +18,9 @@ export type Degrees = number & { readonly [unit]: 'degrees' };
 
 const RADIANS_PER_DEGREE = Math.PI / 180;
 
+/** A whole turn: all the way round. `rng() * FULL_TURN` is a random direction. */
+export const FULL_TURN = (Math.PI * 2) as Radians;
+
 /** Half a turn: facing the opposite way. */
 export const HALF_TURN = Math.PI as Radians;
 
@@ -60,7 +63,7 @@ export function within(angle: Radians, limit: number): boolean { return Math.abs
 
 /** Bring an angle into (-PI, PI], so that differences between angles compare the short way round. */
 export function normAngle(a: number): Radians {
-  a = (a + Math.PI) % (2 * Math.PI);
-  if (a < 0) a += 2 * Math.PI;
+  a = (a + Math.PI) % FULL_TURN;
+  if (a < 0) a += FULL_TURN;
   return (a - Math.PI) as Radians;
 }

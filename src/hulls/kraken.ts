@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { V3, PI } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const kraken: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -60,9 +61,9 @@ export const kraken: HullBuilder = (m, k) => {
   return {
     group: g, engines,
     update(t) {
-      for (const c of tentacles) c.pivot.rotation.z = 0.35 * Math.sin(t * 2.2 + c.phase);
-      for (const f of fronds) f.pivot.rotation.z = 0.25 * Math.sin(t * 3 + f.phase);
-      maw.scale.setScalar(0.85 + 0.2 * Math.sin(t * 2));
+      for (const c of tentacles) c.pivot.rotation.z = 0.35 * wave(t, 2.2, c.phase);
+      for (const f of fronds) f.pivot.rotation.z = 0.25 * wave(t, 3, f.phase);
+      maw.scale.setScalar(0.85 + 0.2 * wave(t, 2));
     },
   };
 };

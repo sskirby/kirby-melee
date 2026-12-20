@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { V2, V3, PI } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const crescent: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -34,5 +35,5 @@ export const crescent: HullBuilder = (m, k) => {
   k.navLight(g, [0.95, 0.78, 0.04], m.accent, 0);
   k.navLight(g, [0.95, -0.78, 0.04], m.accent, 0.5);
   const engines = [k.nozzle(g, -0.8, 0, 0.03, 0.08, 0.06)];
-  return { group: g, engines, update(t) { core.scale.setScalar(1 + 0.18 * Math.sin(t * 3)); } };
+  return { group: g, engines, update(t) { core.scale.setScalar(1 + 0.18 * wave(t, 3)); } };
 };

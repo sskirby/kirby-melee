@@ -6,7 +6,7 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { degrees, toRadians, type Radians } from './angles.ts';
+import { FULL_TURN, degrees, toRadians, type Radians } from './angles.ts';
 import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { abilityOfType } from './abilities/index.ts';
@@ -151,7 +151,7 @@ export class World {
       const maxDist = Math.min(this.arena.width, this.arena.height) / 2 - r;
       for (let tries = 0; tries < 30; tries++) {
         const dist = rng.range(a.spawnMinDistanceFromPlanet, maxDist);
-        const th = rng() * Math.PI * 2;
+        const th = rng() * FULL_TURN;
         x = this.planet.x + Math.cos(th) * dist;
         y = this.planet.y + Math.sin(th) * dist;
         if (this.ships.every((s) => !s.alive || this.arena.distance(s, { x, y }) > 160 + s.r)) break;

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
+import { wave } from '../curves.ts';
 
 export const improbable: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -27,5 +28,5 @@ export const improbable: HullBuilder = (m, k) => {
     k.navLight(g, [-0.88, side * 0.25, 0.05], NAV(side), side > 0 ? 0 : 0.5);
   }
   const engines = [k.nozzle(g, -0.95, 0, 0, 0.13, 0.14)];
-  return { group: g, engines, update(t) { ring.rotation.x = Math.sin(t * 0.7) * 0.6; ring.rotation.y = t * 0.9; ring.rotation.z = t * 0.4; } };
+  return { group: g, engines, update(t) { ring.rotation.x = wave(t, 0.7) * 0.6; ring.rotation.y = t * 0.9; ring.rotation.z = t * 0.4; } };
 };

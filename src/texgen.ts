@@ -9,6 +9,8 @@ import { makeRng } from './util.ts';
 import type { Theme } from './theme.ts';
 import type { Color as ColorString } from './types.ts';
 import { platingPixels, skinPixels, type PlatingPixels, type SkinKind } from './surfacegen.ts';
+import { FULL_TURN } from './angles.ts';
+import { clamp01 } from './curves.ts';
 
 /** Seeded noise: noise() in [-1, 1], fbm() a fractal sum of it. */
 export interface Noise {
@@ -110,7 +112,7 @@ export function planetPixels(spec: Partial<Theme['planet']>, seed = spec.seed ??
   // A few big storms on gas giants: latitude, longitude, size.
   const srng = makeRng(seed + 3);
   const storms = look === 'gas' ? Array.from({ length: 1 + Math.floor(srng() * 3) }, () => {
-    const lat = (srng() - 0.5) * 1.6, lon = srng() * Math.PI * 2;
+    const lat = (srng() - 0.5) * 1.6, lon = srng() * FULL_TURN;
     return { x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: Math.cos(lat) * Math.sin(lon), size: 0.12 + srng() * 0.16 };
   }) : [];
   const bands = 5 + srng() * 5;
@@ -126,7 +128,7 @@ export function planetPixels(spec: Partial<Theme['planet']>, seed = spec.seed ??
     const lat = (0.5 - (y + 0.5) / H) * Math.PI;
     const cl = Math.cos(lat), sl = Math.sin(lat);
     for (let x = 0; x < W; x++) {
-      const lon = ((x + 0.5) / W) * Math.PI * 2;
+      const lon = ((x + 0.5) / W) * FULL_TURN;
       const px = cl * Math.cos(lon), py = sl, pz = cl * Math.sin(lon);
       const i = ((y - y0) * W + x) * 4;
       let c: RGB, e: RGB | null = null;
@@ -217,7 +219,7 @@ function nebulaSample(fbm: Noise['fbm'], u: number, v: number, seed: number): [n
   const n = fbm(u * 2.5 + warp, v * 2.5 - warp, seed * 0.37, 6);
   const filaments = Math.abs(fbm(u * 6 + warp, v * 6, seed + 1, 4));
   const density = Math.max(0, smooth(-0.05, 0.45, n) * 0.85 + (0.12 - filaments) * 1.4) * edge;
-  return [density, Math.min(1, Math.max(0, n * 1.6 + 0.5))];
+  return [density, clamp01(n * 1.6 + 0.5)];
 }
 
 /**
