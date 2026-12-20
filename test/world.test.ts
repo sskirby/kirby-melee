@@ -232,6 +232,10 @@ test('a ray says how far along and aside things are, and where it first touches 
   assert.equal(ray.entry(rock, 50, 200), null);   // too short to reach it
   assert.equal(ray.entry({ x: 10, y: 0 }, 50, 500), 0); // starts inside it
   assert.equal(ray.entry({ x: -40, y: 0 }, 50, 500), 0); // centre behind the start, but still overlapping it
+  assert.equal(ray.entry({ x: 530, y: 0 }, 50, 500), 480); // centre past the end, reaching back over it
+  // Off a corner: within 50 of the end both along and aside, but 57 from the end point itself.
+  assert.equal(ray.entry({ x: 540, y: 40 }, 50, 500), null);
+  assert.equal(ray.entry({ x: -40, y: 40 }, 50, 500), null);
   // Across the right-hand edge: 700 is only 100 away from -800 the short way.
   assert.equal(new Ray(arena, 700, 0, radians(0)).along({ x: -700, y: 0 }), 200);
 });

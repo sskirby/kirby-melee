@@ -290,7 +290,8 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  * A dive (blink with pathDamage): everything the ship passes through on the
  * way, within its own width, takes pathDamage, from where it sets off to
  * where it lands `distance` on, including what it overlaps at either end.
- * Enemy shots in the way are destroyed.
+ * Enemy shots in the way are destroyed. A dive that finds nowhere to land
+ * goes nowhere (`distance` 0) and hurts only what the ship is touching.
  */
 export function dive(world: World, s: Ship, ab: BlinkAbility, distance: number): void {
   const path = new Ray(world.arena, s.x, s.y, s.angle);

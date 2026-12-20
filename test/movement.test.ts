@@ -130,9 +130,9 @@ test('a dive also hurts what the ship overlaps where it sets off and where it la
     return t.cfg.crew - t.crew;
   };
   const { s, t } = duel('teardrop_probe', 'dominion_wedge');
-  const reach = t.r + s.r * 0.7; // how near the path a hull has to be
-  assert.equal(hurt(dive.distance + reach - 2), dive.pathDamage, 'centre past the landing spot, hull over it');
-  assert.equal(hurt(dive.distance + reach + 2), 0, 'just clear of the landing spot');
-  assert.equal(hurt(-(reach - 2)), dive.pathDamage, 'centre behind the start, hull over it');
-  assert.equal(hurt(-(reach + 2)), 0, 'just clear behind');
+  const reach = t.r + s.r * 0.7; // how near the path a centre has to be: the dive is a little narrower than the hull
+  assert.equal(hurt(dive.distance + reach - 2), dive.pathDamage, 'centre past the landing spot, within reach of it');
+  assert.equal(hurt(dive.distance + reach + 2), 0, 'just out of reach of the landing spot');
+  assert.equal(hurt(-(reach - 2)), dive.pathDamage, 'centre behind the start, within reach of it');
+  assert.equal(hurt(-(reach + 2)), 0, 'just out of reach behind');
 });
