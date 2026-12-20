@@ -1,0 +1,54 @@
+// What the renderer keeps for each thing in the world: one view per entity,
+// which builds its meshes when the thing first appears, poses them every frame
+// and frees them when it is gone. Each kind of thing has its own view class in
+// this folder; `makeView` in index.ts picks the one for an entity.
+
+import * as THREE from 'three';
+import type { AbilityFx } from '../fx/auras.ts';
+import type { FxHost } from '../fx/beams.ts';
+import type { World } from '../sim.ts';
+import type { Theme } from '../theme.ts';
+import type { Color, GameConfig, StatusKind } from '../types.ts';
+
+/** One entity's meshes and how they follow it. */
+export interface EntityView<E> {
+  /** The top of this view's meshes. The renderer moves it to the entity's position before `update`. */
+  obj: THREE.Object3D;
+  /** Pose the meshes for this frame. `frameDt` is the seconds since the last drawn frame. */
+  update(e: E, world: World, frameDt: number): void;
+  /**
+   * Stop and free what would otherwise live on: effects the view runs and
+   * GPU buffers nothing else will release. The renderer has already taken
+   * `obj` out of the scene. Shared shapes and cached materials are not the
+   * view's to free.
+   */
+  dispose(): void;
+}
+
+/** What a view needs from the renderer to build and animate itself. */
+export interface ViewHost {
+  /** Views add their meshes here. */
+  root: THREE.Object3D;
+  game: GameConfig;
+  theme: Theme;
+  /** Shapes shared by everything simple enough not to need its own. */
+  geo: { bolt: THREE.BufferGeometry; flash: THREE.BufferGeometry };
+  /** The renderer's own random numbers (never the simulation's). */
+  rng: () => number;
+  spawnParticles(x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number): void;
+  /** A shared material for this colour: `glow` adds light, `solid` is lit metal. */
+  material(color: Color, kind: 'glow' | 'solid'): THREE.Material;
+  /** Ability looks on and around ships (src/fx/auras.ts). */
+  abilityFx: AbilityFx;
+  /** What the beam effects (src/fx/beams.ts) draw with. */
+  fxHost: FxHost;
+}
+
+export type GlowMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+export type SolidMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+
+/** A color pushed above 1.0 so the bloom pass picks it up. */
+export const hot = (c: THREE.ColorRepresentation, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
+
+/** The colour of each status effect's sparks, wherever they are drawn. */
+export const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };

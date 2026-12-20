@@ -52,7 +52,7 @@ test('each beam, held beam and cable draws and is cleared', async ({ page }) => 
       k.setRendering(true);
       const before = k.renderer.effects.length;
       k.tick(1 / 60);
-      const rec = k.renderer.meshes.get(s.id) as unknown as { held: { group: { visible: boolean } }; chain: { mesh: { visible: boolean } } };
+      const rec = k.renderer.views.get(s.id) as unknown as { held: { group: { visible: boolean } }; chain: { mesh: { visible: boolean } } };
       const effects = k.renderer.effects.length - before, held = rec.held.group.visible, chain = rec.chain.mesh.visible;
       input[slot] = false;
       k.renderer.updateEffects(5);
@@ -70,7 +70,7 @@ test('each beam, held beam and cable draws and is cleared', async ({ page }) => 
     for (let i = 0; i < 40; i++) k.tick(1 / 60);
     k.setRendering(true);
     k.tick(1 / 60);
-    out.wall = w.walls.length > 0 && w.walls.every((wl) => k.renderer.meshes.has(wl.id));
+    out.wall = w.walls.length > 0 && w.walls.every((wl) => k.renderer.views.has(wl.id));
     return out;
   });
   for (const [what, v] of Object.entries(seen)) expect(v, what).toBeTruthy();

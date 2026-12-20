@@ -1,0 +1,73 @@
+// Things that fill an area or stand in space: gravity wells, psionic storms
+// and light walls. Their shaders and shapes are in src/fx.
+
+import * as THREE from 'three';
+import { wellView, stormView, type FieldView } from '../fx/fields.ts';
+import { WallSegment } from '../fx/beams.ts';
+import { FULL_TURN } from '../angles.ts';
+import type { Wall, Well, World, Zone } from '../sim.ts';
+import type { EntityView, ViewHost } from './view.ts';
+
+/** How much of a timed field's life is left: 1 when new, 0 at the end. */
+function lifeLeft(e: { t: number; duration: number }): number {
+  return 1 - Math.max(0, e.t / e.duration);
+}
+
+export class WellView implements EntityView<Well> {
+  host: ViewHost;
+  obj: THREE.Object3D;
+  field: FieldView;
+
+  constructor(host: ViewHost, e: Well) {
+    this.host = host;
+    this.field = wellView(e.color, e.radius);
+    this.obj = this.field.obj;
+    host.root.add(this.obj);
+  }
+
+  update(e: Well, world: World): void {
+    this.field.update(world.time, lifeLeft(e));
+    for (let n = 0; n < 2; n++) this.infallingSpeck(e);
+  }
+
+  /** A speck of matter starting somewhere in the well's pull and spiralling in to the centre. */
+  infallingSpeck(e: Well): void {
+    const { rng } = this.host;
+    const angle = rng() * FULL_TURN, distance = e.radius * (0.35 + 0.4 * rng());
+    const speed = 90 + 60 * rng();
+    const outX = Math.cos(angle), outY = Math.sin(angle);
+    // Inward at `speed`, with a sideways part that makes it spiral; it lives just long enough to arrive.
+    this.host.spawnParticles(e.x + outX * distance, e.y + outY * distance, 1, e.color, 5, distance / speed, -outX * speed - outY * speed * 0.6, -outY * speed + outX * speed * 0.6);
+  }
+
+  dispose(): void { this.field.dispose(); }
+}
+
+export class StormView implements EntityView<Zone> {
+  obj: THREE.Object3D;
+  field: FieldView;
+
+  constructor(host: ViewHost, e: Zone) {
+    this.field = stormView(e.color, e.radius, e.id);
+    this.obj = this.field.obj;
+    host.root.add(this.obj);
+  }
+
+  update(e: Zone, world: World): void { this.field.update(world.time, lifeLeft(e)); }
+
+  dispose(): void { this.field.dispose(); }
+}
+
+export class WallView implements EntityView<Wall> {
+  obj: THREE.Object3D;
+  wall: WallSegment;
+
+  constructor(host: ViewHost, e: Wall) {
+    this.wall = new WallSegment(host.fxHost, e);
+    this.obj = this.wall.mesh;
+  }
+
+  update(e: Wall, world: World): void { this.wall.update(e, world.time); }
+
+  dispose(): void { this.wall.dispose(); }
+}
