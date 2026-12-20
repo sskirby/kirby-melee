@@ -1,7 +1,6 @@
 // Each ship's step: timers, energy, status effects, steering and thrust, the
 // abilities it is using, and grapple lines.
 
-import { wrapCoord } from '../util.ts';
 import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
 import { limitSpeed, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
@@ -158,7 +157,7 @@ export function attachTether(world: World, owner: Ship, target: Ship, cfg: Tethe
   if (owner.tether) return; // a second claw can't renew a hold that is still on
   owner.tether = {
     target, t: cfg.duration, reel: cfg.reelSpeed ?? 0, minLength: cfg.minLength ?? 0,
-    length: Math.max(cfg.minLength ?? 0, world.dist(owner, target)),
+    length: Math.max(cfg.minLength ?? 0, world.arena.distance(owner, target)),
   };
   world.emit({ type: 'tether', id: owner.id, x: target.x, y: target.y });
 }
@@ -173,14 +172,14 @@ export function updateTether(world: World, s: Ship): void {
     return;
   }
   T.length = Math.max(T.minLength, T.length - T.reel * world.dt);
-  const dx = world.dx(s, t), dy = world.dy(s, t);
+  const dx = world.arena.dx(s, t), dy = world.arena.dy(s, t);
   const d = Math.hypot(dx, dy);
   if (d <= T.length || d === 0) return;
   const nx = dx / d, ny = dy / d;
   const ia = 1 / s.mass, ib = 1 / t.mass, tot = ia + ib;
   const over = (d - T.length) * 0.5; // ease back to length over a few steps
-  s.x = wrapCoord(s.x + nx * over * (ia / tot), world.W); s.y = wrapCoord(s.y + ny * over * (ia / tot), world.H);
-  t.x = wrapCoord(t.x - nx * over * (ib / tot), world.W); t.y = wrapCoord(t.y - ny * over * (ib / tot), world.H);
+  world.arena.shift(s, nx * over * (ia / tot), ny * over * (ia / tot));
+  world.arena.shift(t, -nx * over * (ib / tot), -ny * over * (ib / tot));
   // Relative speed along the line: positive means drifting apart. Reeling wants them closing.
   const sep = (t.vx - s.vx) * nx + (t.vy - s.vy) * ny;
   const want = T.length > T.minLength ? -T.reel : 0;

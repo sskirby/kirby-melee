@@ -1,6 +1,5 @@
 // Bodies bumping into each other, and shots hitting things.
 
-import { wrapCoord } from '../util.ts';
 import { LATCHING } from './common.ts';
 import { attachTether } from './ships.ts';
 import { shootDown, detonate, openZone, openWell, afflict, stopShot, ricochet, push } from './projectiles.ts';
@@ -14,9 +13,9 @@ import type { Asteroid, Body, Planet, Projectile, Ship } from '../entities.ts';
 export function bounce(world: World, a: Body, b: Body | Planet, restitution: number): number {
   const minD = a.r + b.r;
   // Most pairs are far apart on one axis: skip them before the full distance (same result, much faster).
-  const dx = world.dx(a, b);
+  const dx = world.arena.dx(a, b);
   if (dx >= minD || dx <= -minD) return 0;
-  const dy = world.dy(a, b);
+  const dy = world.arena.dy(a, b);
   if (dy >= minD || dy <= -minD) return 0;
   const d = Math.hypot(dx, dy);
   if (d >= minD || d === 0) return 0;
@@ -27,10 +26,8 @@ export function bounce(world: World, a: Body, b: Body | Planet, restitution: num
   if (total === 0) return 0;
   // Push apart so they no longer overlap.
   const overlap = minD - d;
-  a.x = wrapCoord(a.x - nx * overlap * (ima / total), world.W);
-  a.y = wrapCoord(a.y - ny * overlap * (ima / total), world.H);
-  b.x = wrapCoord(b.x + nx * overlap * (imb / total), world.W);
-  b.y = wrapCoord(b.y + ny * overlap * (imb / total), world.H);
+  world.arena.shift(a, -nx * overlap * (ima / total), -ny * overlap * (ima / total));
+  world.arena.shift(b, nx * overlap * (imb / total), ny * overlap * (imb / total));
   const closing = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
   if (closing <= 0) return 0;
   const j = ((1 + restitution) * closing) / total;
@@ -70,10 +67,10 @@ function planetHits(world: World, ships: Ship[]): void {
     }
   }
   for (const a of world.asteroids) {
-    if (world.dist(a, world.planet) < a.r + world.planet.r) destroyAsteroid(world, a, false);
+    if (world.arena.touching(a, world.planet)) destroyAsteroid(world, a, false);
   }
   for (const d of world.drones) {
-    if (d.alive && !d.attached && world.dist(d, world.planet) < d.r + world.planet.r) killDrone(world, d, true);
+    if (d.alive && !d.attached && world.arena.touching(d, world.planet)) killDrone(world, d, true);
   }
 }
 
@@ -134,14 +131,14 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
     if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning) continue;
     for (const s of ships) {
       if (s.player === d.owner.player || !s.alive) continue;
-      if (world.dist(d, s) < d.r + s.r && d.type === 'swarmer') {
+      if (world.arena.touching(d, s) && d.type === 'swarmer') {
         killDrone(world, d, true);
         damageShip(world, s, d.ab.damage, d.x, d.y);
         break;
       }
-      if (world.dist(d, s) < d.r + s.r) {
+      if (world.arena.touching(d, s)) {
         d.attached = s;
-        d.offX = world.dx(s, d) * 0.8; d.offY = world.dy(s, d) * 0.8;
+        d.offX = world.arena.dx(s, d) * 0.8; d.offY = world.arena.dy(s, d) * 0.8;
         d.drain = d.type === 'boarder' ? d.ab.boardTime : d.ab.drainTime;
         d.acc = 0;
         world.emit({ type: d.type === 'boarder' ? 'board' : 'impact', id: s.id, x: d.x, y: d.y, color: d.color });
@@ -161,7 +158,7 @@ function shotsHitShots(world: World): void {
       const b = shots[j];
       if (!b.alive || a.owner.player === b.owner.player) continue;
       if (!(a.destroysProjectiles || b.destroysProjectiles || a.shootable || b.shootable)) continue;
-      if (world.dist(a, b) < a.r + b.r + 2) {
+      if (world.arena.touching(a, b, 2)) {
         const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
@@ -174,7 +171,7 @@ function shotsHitShots(world: World): void {
 /** One shot against the planet, ships, drones and asteroids. */
 function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   const combat = world.game.combat;
-  if (world.dist(p, world.planet) < p.r + world.planet.r) {
+  if (world.arena.touching(p, world.planet)) {
     if (p.bounces > 0 || p.returns) { ricochet(world, p, world.planet); return; }
     stopShot(world, p);
     return;
@@ -184,7 +181,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
     if (!s.alive || !p.alive) continue;
     if (s.player === p.owner.player && (p.noFriendly || !combat.friendlyFire || s !== p.owner || p.age < combat.projectileArmTime)) continue;
     if (p.hits?.has(s.id) || (p.returning && p.hitId === s.id)) continue;
-    if (world.dist(p, s) < p.r + s.r) {
+    if (world.arena.touching(p, s)) {
       // A holo-field can let a shot pass straight through (one roll per shot).
       if (p.missed === s.id) continue;
       if (s.player !== p.owner.player && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
@@ -204,7 +201,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   if (!p.alive) return;
   for (const d of world.drones) {
     if (!d.alive || d.owner.player === p.owner.player || p.hits?.has(d.id)) continue;
-    if (world.dist(p, d) < p.r + d.r) {
+    if (world.arena.touching(p, d)) {
       if (p.explode) { detonate(world, p); break; }
       damage(world, d, p.damage, p.x, p.y);
       if (p.pierces) { p.hits!.add(d.id); continue; }
@@ -217,7 +214,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   if (!p.alive) return;
   for (const a of world.asteroids) {
     if (!a.alive || p.hits?.has(a.id)) continue;
-    if (world.dist(p, a) < p.r + a.r) {
+    if (world.arena.touching(p, a)) {
       if (p.explode) { detonate(world, p); break; }
       if (p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
       push(world, a, p);

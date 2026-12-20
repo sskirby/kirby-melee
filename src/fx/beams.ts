@@ -11,6 +11,7 @@ import type { Ship, Wall } from '../entities.ts';
 import type { ChannelAbility, Color } from '../types.ts';
 import { TENDRIL, tendrilRibbon, tendrilWave } from '../beam-shape.ts';
 import { angleOf } from '../angles.ts';
+import type { Arena } from '../arena.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -211,8 +212,7 @@ export interface FxHost {
   sprite: THREE.Texture;
   rng: () => number;
   particles: (x: number, y: number, count: number, color: Color, speed: number, life: number, vx?: number, vy?: number) => void;
-  W: number;
-  H: number;
+  arena: Arena;
 }
 
 /** A short-lived effect, run by the renderer's effect list. */
@@ -221,7 +221,6 @@ export interface BeamEffect { obj: THREE.Object3D; duration: number; update: (k:
 /** The fields of a 'beam' event this needs. */
 export interface BeamShot { x: number; y: number; angle: number; length: number; color: Color; width: number; duration: number; look?: string; arc?: boolean }
 
-const wrap = (d: number, size: number) => d - size * Math.round(d / size);
 
 function flare(host: FxHost, color: Color, size: number): THREE.Sprite {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: host.sprite, color: new THREE.Color(color).multiplyScalar(2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -396,7 +395,7 @@ export class HeldBeam {
     } else {
       const t = s.tractorTarget;
       if (t) {
-        const dx = wrap(t.x - s.x, this.host.W), dy = wrap(t.y - s.y, this.host.H);
+        const dx = this.host.arena.dx(s, t), dy = this.host.arena.dy(s, t);
         len = Math.hypot(dx, dy); ang = angleOf(dx, dy);
       } else len = ch.range;
       this.tip.visible = !!t;
@@ -445,7 +444,7 @@ export class KlawChain {
     this.mesh.visible = !!tether;
     if (!tether) return;
     const t = tether.target;
-    const dx = wrap(t.x - s.x, this.host.W), dy = wrap(t.y - s.y, this.host.H);
+    const dx = this.host.arena.dx(s, t), dy = this.host.arena.dy(s, t);
     const d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;
     // Slack line bows out to one side (as much as its extra length allows); a taut one thrums.

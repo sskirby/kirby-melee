@@ -1,6 +1,6 @@
 // Hurting things: crew loss, shields and evasion, asteroids breaking up and respawning.
 
-import { wrapCoord } from '../util.ts';
+import { radians } from '../angles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import type { World } from '../sim.ts';
@@ -55,12 +55,11 @@ export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): v
     const r = a.r * Math.sqrt(1 / n) * 0.9;
     const base = world.rng() * Math.PI * 2;
     for (let i = 0; i < n; i++) {
-      const th = base + (i * Math.PI * 2) / n;
+      const th = radians(base + (i * Math.PI * 2) / n);
       const kick = 40 + world.rng() * 40;
       world.spawnAsteroid({
         r,
-        x: wrapCoord(a.x + Math.cos(th) * r, world.W),
-        y: wrapCoord(a.y + Math.sin(th) * r, world.H),
+        ...world.arena.pointFrom(a, th, r),
         vx: a.vx + Math.cos(th) * kick,
         vy: a.vy + Math.sin(th) * kick,
       });

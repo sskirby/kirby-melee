@@ -61,14 +61,14 @@ export class AIPilot {
 
     let enemy = w.enemyOf(s);
     // A cloaked enemy is only noticed up close.
-    if (enemy && enemy.cloak > 0 && w.dist(s, enemy) > 160 + enemy.r) enemy = null;
+    if (enemy && enemy.cloak > 0 && w.arena.distance(s, enemy) > 160 + enemy.r) enemy = null;
 
     let desired: Radians | null = null;  // heading we want
     let wantThrust = false;
     let danger = false;
 
     // 1. Planet avoidance: project our path forward and see if it dips into the planet.
-    const px = w.dx(s, w.planet), py = w.dy(s, w.planet);
+    const px = w.arena.dx(s, w.planet), py = w.arena.dy(s, w.planet);
     const pd = Math.hypot(px, py);
     const safe = w.planet.r + s.r + this.cfg.planetSafetyMargin;
     const approach = (s.vx * px + s.vy * py) / pd; // >0 when moving toward the planet
@@ -86,7 +86,7 @@ export class AIPilot {
     // 2. Asteroid avoidance: anything we'd hit within ~half a second.
     if (!danger) {
       for (const a of w.asteroids) {
-        const ax = w.dx(s, a), ay = w.dy(s, a);
+        const ax = w.arena.dx(s, a), ay = w.arena.dy(s, a);
         const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
         const rv2 = rvx * rvx + rvy * rvy;
         if (rv2 < 1) continue;
@@ -108,7 +108,7 @@ export class AIPilot {
     const lure = enemy && w.lureOf(s);
     if (enemy) {
       const tgt = lure?.kind === 'drone' ? lure : enemy;
-      const ex = w.dx(s, tgt), ey = w.dy(s, tgt);
+      const ex = w.arena.dx(s, tgt), ey = w.arena.dy(s, tgt);
       const dist = Math.hypot(ex, ey);
       const weapon = isWeapon(c.primary) ? c.primary : c.secondary;
       let aimX = ex, aimY = ey;
@@ -146,7 +146,7 @@ export class AIPilot {
     out.primary = out.primary || this.want('primary', ctx);
     out.secondary = this.want('secondary', ctx);
     if (ctx.thrustOverride) wantThrust = true;
-    if (ctx.ramming && enemy) desired = w.bearing(s, enemy); // point the prow at them
+    if (ctx.ramming && enemy) desired = w.arena.bearing(s, enemy); // point the prow at them
 
     if (desired !== null) {
       const diff = normAngle(desired - s.angle);
@@ -189,7 +189,7 @@ export class AIPilot {
         if (ab.burstOnRelease) {
           // Hold while our crystal flies; let go when it is next to the enemy.
           const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
-          if (mine) return !!enemy && w.dist(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
+          if (mine) return !!enemy && w.arena.distance(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
           // Our crystal is gone but the key is still down: let go so the next press fires.
           if (s.heldShot[slot]) return false;
         }
@@ -197,8 +197,8 @@ export class AIPilot {
         if (ab.tether && s.tether) return false; // already hooked: save the energy
         if (ab.triggerRadius) return dist < 450;
         if ((ab.spread ?? 0) >= 180) {
-          const threats = w.projectiles.some((p) => p.owner.player !== s.player && w.dist(s, p) < range + 40)
-            || w.drones.some((d) => d.owner.player !== s.player && w.dist(s, d) < range + 40);
+          const threats = w.projectiles.some((p) => p.owner.player !== s.player && w.arena.distance(s, p) < range + 40)
+            || w.drones.some((d) => d.owner.player !== s.player && w.arena.distance(s, d) < range + 40);
           return threats || dist < range + enemy.r;
         }
         const tol = ab.homing ? fromDegrees(50) : Math.max(fromDegrees(6), Math.atan2(enemy.r, dist)) + toRadians(ab.spread ?? degrees(0)) * 0.4;
@@ -227,7 +227,7 @@ export class AIPilot {
         if (!affordable) return false;
         // A damaging dive goes straight through an enemy dead ahead.
         if (ab.pathDamage && enemy && !danger && dist < ab.distance - enemy.r && Math.abs(ctx.noseDiff ?? 0) < Math.max(fromDegrees(5), Math.atan2(enemy.r * 0.8, dist))) return true;
-        if (danger && !ctx.asteroid) return Math.abs(normAngle(angleOf(-w.dx(s, w.planet), -w.dy(s, w.planet)) - s.angle)) < fromDegrees(60);
+        if (danger && !ctx.asteroid) return Math.abs(normAngle(angleOf(-w.arena.dx(s, w.planet), -w.arena.dy(s, w.planet)) - s.angle)) < fromDegrees(60);
         if (!enemy) return false;
         if (this.incoming(0.2)) return true;
         return dist > ab.distance + 120 && Math.abs(aimDiff) < fromDegrees(10) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
@@ -239,8 +239,8 @@ export class AIPilot {
       case 'summon':
         if (ab.drone === 'decoy') {
           if (!affordable) return false;
-          const seekers = w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.dist(s, p) < 500)
-            || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.dist(s, d) < 450);
+          const seekers = w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.arena.distance(s, p) < 500)
+            || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.arena.distance(s, d) < 450);
           return seekers || (!!enemy && dist < 280);
         }
         return affordable && !!enemy && dist < 1000;
@@ -272,8 +272,8 @@ export class AIPilot {
         if (!affordable) return false;
         if (ab.status) return !!enemy && dist < ab.radius * 0.9 + enemy.r;
         let threats = 0;
-        for (const p of w.projectiles) if (p.owner.player !== s.player && w.dist(s, p) < ab.radius) threats++;
-        for (const d of w.drones) if (d.owner.player !== s.player && w.dist(s, d) < ab.radius) threats += 2;
+        for (const p of w.projectiles) if (p.owner.player !== s.player && w.arena.distance(s, p) < ab.radius) threats++;
+        for (const d of w.drones) if (d.owner.player !== s.player && w.arena.distance(s, d) < ab.radius) threats += 2;
         if (ab.subvert) return threats >= 2;
         return threats >= 2 || (!!enemy && dist < ab.radius * 0.8 + enemy.r);
       }
@@ -293,7 +293,7 @@ export class AIPilot {
     const beam = [enemy.cfg.primary, enemy.cfg.secondary].find((a): a is BeamAbility | ChannelAbility => isBeam(a) || (a?.type === 'channel' && a.damagePerSecond > 0));
     if (!beam || dist > beam.range + s.r) return false;
     if (beam.type === 'beam' && !enemy.charging && enemy.cd.primary > 0.05 && enemy.cd.secondary > 0.05) return false;
-    const toMe = w.bearing(enemy, s);
+    const toMe = w.arena.bearing(enemy, s);
     return Math.abs(normAngle(toMe - enemy.angle)) < fromDegrees(10);
   }
 
@@ -302,7 +302,7 @@ export class AIPilot {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
       if (p.owner.player === s.player) continue;
-      const px = w.dx(s, p), py = w.dy(s, p);
+      const px = w.arena.dx(s, p), py = w.arena.dy(s, p);
       const d = Math.hypot(px, py);
       const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
       const approach = -(px * rvx + py * rvy) / Math.max(d, 1);

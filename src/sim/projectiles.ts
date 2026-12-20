@@ -1,7 +1,6 @@
 // Shots: launching volleys, flying (homing, orbiting, returning), and what
 // they do when they burst, explode, stop or hit.
 
-import { wrapCoord } from '../util.ts';
 import { angleOf, degrees, normAngle, radians, times, toRadians, turnIn } from '../angles.ts';
 import { courseOf, limitSpeed, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
@@ -31,7 +30,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     // A thrown disc flies back to the hand that threw it.
     const o = p.owner;
     if (!o.alive) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); return; }
-    const tx = world.dx(p, o), ty = world.dy(p, o);
+    const tx = world.arena.dx(p, o), ty = world.arena.dy(p, o);
     const d = Math.hypot(tx, ty);
     if (d < o.r + p.r + 4) {
       p.alive = false;
@@ -46,17 +45,17 @@ export function updateProjectile(world: World, p: Projectile): void {
   if (p.homing) {
     const target = lureOf(world, p.owner);
     let heading = courseOf(p);
-    if (target && !isCloaked(target)) heading = turnToward(heading, world.bearing(p, target), turnIn(p.homing.turnRate, dt));
+    if (target && !isCloaked(target)) heading = turnToward(heading, world.arena.bearing(p, target), turnIn(p.homing.turnRate, dt));
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
     // Pulled gently toward the enemy, keeping whatever speed it already had.
     const target = lureOf(world, p.owner);
     if (target && !isCloaked(target)) {
-      const d = Math.max(1e-6, world.dist(p, target));
+      const d = Math.max(1e-6, world.arena.distance(p, target));
       const before = speedOf(p);
-      p.vx += (world.dx(p, target) / d) * p.drift.acceleration * dt;
-      p.vy += (world.dy(p, target) / d) * p.drift.acceleration * dt;
+      p.vx += (world.arena.dx(p, target) / d) * p.drift.acceleration * dt;
+      p.vy += (world.arena.dy(p, target) / d) * p.drift.acceleration * dt;
       limitSpeed(p, Math.max(before, p.drift.maxSpeed));
     }
   }
@@ -66,11 +65,11 @@ export function updateProjectile(world: World, p: Projectile): void {
   // Proximity mines.
   if (p.triggerRadius && p.age > world.game.combat.projectileArmTime * 2) {
     for (const t of world.hostileTargets(p.owner)) {
-      if (world.dist(p, t) < p.triggerRadius + t.r) {
+      if (world.arena.distance(p, t) < p.triggerRadius + t.r) {
         p.alive = false;
         world.emit({ type: 'explosion', x: p.x, y: p.y, size: p.triggerRadius, color: p.color, debris: true, what: 'mine' });
         for (const u of world.hostileTargets(p.owner)) {
-          if (world.dist(p, u) < p.triggerRadius + u.r) damage(world, u, p.damage, p.x, p.y, p.owner);
+          if (world.arena.distance(p, u) < p.triggerRadius + u.r) damage(world, u, p.damage, p.x, p.y, p.owner);
         }
         break;
       }
@@ -87,16 +86,15 @@ export function orbitProjectile(world: World, p: Projectile): void {
   if (!o.alive) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); return; }
   p.theta = normAngle(p.theta + turnIn(ob.degPerSecond, world.dt));
   const w = toRadians(ob.degPerSecond);
-  p.x = wrapCoord(o.x + Math.cos(p.theta) * ob.radius, world.W);
-  p.y = wrapCoord(o.y + Math.sin(p.theta) * ob.radius, world.H);
+  world.arena.placeFrom(p, o, p.theta, ob.radius);
   p.vx = o.vx - Math.sin(p.theta) * ob.radius * w;
   p.vy = o.vy + Math.cos(p.theta) * ob.radius * w;
   p.angle = angleOf(p.vx - o.vx, p.vy - o.vy);
   const t = lureOf(world, o);
-  if (!t || isCloaked(t) || world.dist(p, t) > ob.strikeRange) return;
+  if (!t || isCloaked(t) || world.arena.distance(p, t) > ob.strikeRange) return;
   p.launched = true;
   if (ob.strikeTime) p.age = Math.max(0, p.lifetime - ob.strikeTime); // it has world long to find its mark
-  const a = world.bearing(p, t);
+  const a = world.arena.bearing(p, t);
   p.vx = o.vx + Math.cos(a) * p.speed; p.vy = o.vy + Math.sin(a) * p.speed;
   p.angle = a;
   world.emit({ type: 'launch', id: o.id, x: p.x, y: p.y, color: p.color });
@@ -106,7 +104,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
   const ab = o.ab;
   const p: Projectile = {
     id: world.nextId++, kind: 'projectile', owner, ability: o.ability ?? null,
-    x: wrapCoord(o.x, world.W), y: wrapCoord(o.y, world.H),
+    x: world.arena.wrapX(o.x), y: world.arena.wrapY(o.y),
     vx: Math.cos(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vx ?? 0),
     vy: Math.sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
@@ -225,10 +223,10 @@ export function detonate(world: World, p: Projectile): void {
     const b = queue.shift()!;
     world.emit({ type: 'explosion', x: b.x, y: b.y, size: b.radius, color: p.color, debris: true, what: 'blast' });
     const at = { x: b.x, y: b.y };
-    const inBlast = (e: Body) => world.dist(at, e) < b.radius + e.r;
+    const inBlast = (e: Body) => world.arena.distance(at, e) < b.radius + e.r;
     const shove = (e: Body, k = 1) => {
       if (!ex.push) return;
-      const dx = world.dx(at, e), dy = world.dy(at, e), d = Math.hypot(dx, dy) || 1;
+      const dx = world.arena.dx(at, e), dy = world.arena.dy(at, e), d = Math.hypot(dx, dy) || 1;
       const f = ex.push * k * Math.max(0, 1 - d / (b.radius + e.r));
       e.vx += (dx / d) * f; e.vy += (dy / d) * f;
     };
@@ -301,13 +299,13 @@ export function stopShot(world: World, p: Projectile): void {
 
 /** Bounce a shot off a round body (planet or rock), mirror-like. */
 export function ricochet(world: World, p: Projectile, body: Body | Planet): void {
-  const dx = world.dx(body, p), dy = world.dy(body, p);
+  const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
   const d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const rvx = p.vx - body.vx, rvy = p.vy - body.vy;
   const vn = rvx * nx + rvy * ny;
   if (vn < 0) { p.vx -= 2 * vn * nx; p.vy -= 2 * vn * ny; }
   const out = body.r + p.r + 1 - d;
-  if (out > 0) { p.x = wrapCoord(p.x + nx * out, world.W); p.y = wrapCoord(p.y + ny * out, world.H); }
+  if (out > 0) world.arena.shift(p, nx * out, ny * out);
   if (p.bounces > 0) p.bounces--;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color });
 }

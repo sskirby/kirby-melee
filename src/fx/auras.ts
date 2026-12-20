@@ -14,7 +14,7 @@ import { plane, hullMaterial, shieldMaterial, hot, type FxMaterial, type FxMesh,
 import type { ShipModel } from '../models.ts';
 import type { World, SimEvent, Ship } from '../sim.ts';
 import type { Ability, BuffAbility, Color, TeleportAbility } from '../types.ts';
-import { wrapDelta } from '../util.ts';
+import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
 
 type SpawnParticles = (x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number) => void;
@@ -190,14 +190,13 @@ const ease = (from: number, to: number, rate: number, dt: number) => to + (from 
 export class AbilityFx {
   root: THREE.Object3D;
   spawn: SpawnParticles;
-  W: number;
-  H: number;
+  arena: Arena;
   auras = new Map<number, Aura>();
   transients: Transient[] = [];
   frame = 0;
 
-  constructor(root: THREE.Object3D, spawn: SpawnParticles, W: number, H: number) {
-    this.root = root; this.spawn = spawn; this.W = W; this.H = H;
+  constructor(root: THREE.Object3D, spawn: SpawnParticles, arena: Arena) {
+    this.root = root; this.spawn = spawn; this.arena = arena;
   }
 
   // ---------------------------------------------------------------- hull copies
@@ -347,7 +346,7 @@ export class AbilityFx {
     if (!cause) return false;
     const size = aura.model.root.scale.x;
     const color = e.color;
-    const dx = wrapDelta(e.x - e.fromX, this.W), dy = wrapDelta(e.y - e.fromY, this.H);
+    const dx = this.arena.shortX(e.x - e.fromX), dy = this.arena.shortY(e.y - e.fromY);
     const travelled = cause !== 'improbable' && cause.type === 'rewind';
     if (!travelled) aura.history.length = 0;
 

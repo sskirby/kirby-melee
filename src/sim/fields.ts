@@ -1,6 +1,5 @@
 // Lingering areas: psionic storm zones and light walls.
 
-import { wrapDelta } from '../util.ts';
 import { shootDown } from './projectiles.ts';
 import { damage, damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
@@ -11,7 +10,7 @@ export function updateZones(world: World): void {
     z.t -= world.dt;
     if (z.t <= 0) { z.alive = false; continue; }
     for (const t of world.hostileTargets(z.owner)) {
-      if (world.dist(z, t) > z.radius + t.r) continue;
+      if (world.arena.distance(z, t) > z.radius + t.r) continue;
       const acc = (z.acc[t.id] ?? 0) + z.dps * world.dt;
       const whole = Math.floor(acc);
       z.acc[t.id] = acc - whole;
@@ -23,7 +22,7 @@ export function updateZones(world: World): void {
 
 /** Distance from a body to a wall segment, across the wrap. */
 export function wallDist(world: World, w: Wall, e: Point): number {
-  const rx = wrapDelta(e.x - w.x, world.W), ry = wrapDelta(e.y - w.y, world.H);
+  const rx = world.arena.dx(w, e), ry = world.arena.dy(w, e);
   const l2 = w.dx * w.dx + w.dy * w.dy || 1;
   const k = Math.max(0, Math.min(1, (rx * w.dx + ry * w.dy) / l2));
   return Math.hypot(rx - w.dx * k, ry - w.dy * k);

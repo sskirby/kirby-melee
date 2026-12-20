@@ -63,7 +63,7 @@ test('a transporter charge appears beside the enemy, drifts with it and blows up
   w.step([{ secondary: true }]);
   assert.equal(w.projectiles.length, 1);
   const bomb = w.projectiles[0];
-  assert.ok(w.dist(bomb, t) < t.r + bomb.r + 20);
+  assert.ok(w.arena.distance(bomb, t) < t.r + bomb.r + 20);
   assert.equal(bomb.vx, 30);
   const crew = t.crew;
   run(w, ab.lifetime - 0.1);
@@ -102,7 +102,7 @@ test('knife missiles circle the ship, then strike when an enemy comes close', ()
   for (let i = 0; i < 3; i++) { w.step([{ primary: true }]); run(w, 0.2); }
   run(w, 0.5);
   assert.equal(w.projectiles.length, 3);
-  for (const k of w.projectiles) assert.ok(Math.abs(w.dist(k, s) - ab.orbit!.radius) < 1, 'circling');
+  for (const k of w.projectiles) assert.ok(Math.abs(w.arena.distance(k, s) - ab.orbit!.radius) < 1, 'circling');
   t.x = 250;
   run(w, 0.1);
   assert.ok(w.projectiles.every((k) => k.launched));
@@ -173,7 +173,7 @@ test('point-defense lasers shoot down an incoming missile before the ship', () =
   w.step([{}, { secondary: true }]);
   const torp = w.projectiles[0];
   const range = ability(s.cfg, 'primary', 'beam').range;
-  for (let i = 0; i < 2 / w.dt && torp.alive; i++) w.step([{ primary: w.dist(s, torp) < range }]);
+  for (let i = 0; i < 2 / w.dt && torp.alive; i++) w.step([{ primary: w.arena.distance(s, torp) < range }]);
   assert.equal(torp.alive, false);
   assert.equal(s.crew, s.cfg.crew);
 });
@@ -225,11 +225,11 @@ test('a spore mine drops out the back with 80% of the ship\'s speed, lasts, drif
   assert.ok(Math.abs(mine.vx - 160) < 2, `80% of the ship's speed (${mine.vx})`);
   const pullBefore = mine.vy;
   w.step([{}]);
-  const toEnemy = Math.atan2(w.dy(mine, t), w.dx(mine, t));
+  const toEnemy = Math.atan2(w.arena.dy(mine, t), w.arena.dx(mine, t));
   assert.ok(Math.abs(toEnemy) < Math.PI / 2 && mine.vy > pullBefore - 1, 'pulled toward the enemy');
   mine.x = t.x; mine.y = t.y - 600; mine.vx = mine.vy = 0;
   hold(w, 60, [{}], t, s);
-  assert.ok(mine.alive || w.dist(mine, t) < ab.triggerRadius! + t.r + 5, 'still around after a minute, or went off on the enemy');
+  assert.ok(mine.alive || w.arena.distance(mine, t) < ab.triggerRadius! + t.r + 5, 'still around after a minute, or went off on the enemy');
   assert.ok(Math.hypot(mine.vx, mine.vy) <= ab.drift!.maxSpeed + 1, 'drifts slowly');
 });
 

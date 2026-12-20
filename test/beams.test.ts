@@ -12,9 +12,9 @@ import { radians } from '../src/angles.ts';
 test('tractor beam pulls the enemy closer', () => {
   const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
   t.x = 300;
-  const d0 = w.dist(s, t);
+  const d0 = w.arena.distance(s, t);
   for (let i = 0; i < 30; i++) w.step([{ secondary: true }]);
-  assert.ok(w.dist(s, t) < d0 - 10);
+  assert.ok(w.arena.distance(s, t) < d0 - 10);
   assert.ok(s.energy < s.cfg.energy.max);
 });
 
@@ -50,9 +50,9 @@ test('the grabba klaw hooks the enemy and reels it in', () => {
   w.step([{ secondary: true }]);
   for (let i = 0; i < 40 && !s.tether; i++) w.step([{}]);
   assert.equal(s.tether?.target, t);
-  const d0 = w.dist(s, t);
+  const d0 = w.arena.distance(s, t);
   for (let i = 0; i < 60; i++) w.step([{}]);
-  assert.ok(w.dist(s, t) < d0 - 50, `${w.dist(s, t)} vs ${d0}`);
+  assert.ok(w.arena.distance(s, t) < d0 - 50, `${w.arena.distance(s, t)} vs ${d0}`);
   for (let i = 0; i < ability(s.cfg, 'secondary', 'projectile').tether!.duration / w.dt; i++) w.step([{}]);
   assert.equal(s.tether, null);
 });
