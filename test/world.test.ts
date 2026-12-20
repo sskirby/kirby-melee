@@ -4,15 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
-import { AIPilot } from '../src/ai.ts';
+import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
-import { rollTheme } from '../src/theme.ts';
+import { rollTheme, samePower } from '../src/theme.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel } from './arena.ts';
 import type { Projectile } from '../src/sim.ts';
-import { angularRadius, fromDegrees, radians, within } from '../src/angles.ts';
+import { angularRadius, degrees, fromDegrees, radians, within, type Degrees } from '../src/angles.ts';
 import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
 test('the arena wraps: the short way between points, and positions folded back in', () => {
@@ -170,6 +170,28 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   assert.ok(Math.abs(at((zone.radius + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
 });
 
+test('a planet\'s mass is multiplied out rather than left to Math.pow', () => {
+  // Multiplication is rounded the same way on every engine; Math.pow is not.
+  for (const size of [0.7, 0.8317, 1, 1.1, 1.2345678, 1.4]) {
+    assert.equal(samePower(size, 3), size * size * size);
+    assert.equal(samePower(size, 2), size * size);
+    assert.equal(samePower(size, 1), size);
+    assert.equal(samePower(size, 0), 1);
+    // Not a whole number: rounded to single precision, where engines agree.
+    const rough = samePower(size, 2.5);
+    assert.equal(rough, Math.fround(rough));
+    assert.ok(Math.abs(rough - size ** 2.5) < 1e-6 * rough);
+  }
+  const exponent = config.variety!.massExponent!;
+  assert.ok(Number.isInteger(exponent), 'game.json keeps massExponent whole, so the mass is multiplied out');
+  for (let seed = 1; seed <= 50; seed++) {
+    const { size, mass } = rollTheme(config, seed).planet;
+    let power = 1;
+    for (let i = 0; i < exponent; i++) power *= size;
+    assert.equal(mass, config.planet.mass * power);
+  }
+});
+
 test('every ship can climb out of the heaviest planet from a standstill', () => {
   // Zealot Lantern used to be stuck for good on a big planet: thrust stopped at
   // top speed, which is slower than the climb out needs.
@@ -210,6 +232,10 @@ test('a ray says how far along and aside things are, and where it first touches 
   assert.equal(ray.entry(rock, 50, 200), null);   // too short to reach it
   assert.equal(ray.entry({ x: 10, y: 0 }, 50, 500), 0); // starts inside it
   assert.equal(ray.entry({ x: -40, y: 0 }, 50, 500), 0); // centre behind the start, but still overlapping it
+  assert.equal(ray.entry({ x: 530, y: 0 }, 50, 500), 480); // centre past the end, reaching back over it
+  // Off a corner: within 50 of the end both along and aside, but 57 from the end point itself.
+  assert.equal(ray.entry({ x: 540, y: 40 }, 50, 500), null);
+  assert.equal(ray.entry({ x: -40, y: 40 }, 50, 500), null);
   // Across the right-hand edge: 700 is only 100 away from -800 the short way.
   assert.equal(new Ray(arena, 700, 0, radians(0)).along({ x: -700, y: 0 }), 200);
 });
@@ -237,4 +263,64 @@ test('angular radius: how far off-centre you can aim and still be pointing at so
   assert.ok(angularRadius(20, 400) < angularRadius(20, 100)); // looks smaller from further away
   assert.ok(within(fromDegrees(-10), fromDegrees(15)));
   assert.ok(!within(fromDegrees(20), fromDegrees(15)));
+});
+
+test('how far off the computer pilot may aim and still fire is a setting', () => {
+  /** Does Iron Swarm's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
+  const fires = (off: number, minimumAimToleranceDegrees?: { shot: Degrees }) => {
+    const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees };
+    const w = new World({ ...still, ai }, [byId('iron_swarm'), byId('talon_interceptor')], { seed: 2 });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = fromDegrees(off);
+    t.x = 400; t.y = 400; t.vx = t.vy = 0;
+    return new AIPilot(w, s).update().primary;
+  };
+  // Without the setting the floor is the 6 degrees it always was.
+  assert.equal(fires(4), true);
+  assert.equal(fires(9), false);
+  assert.equal(fires(9, { shot: degrees(12) }), true, 'a looser floor fires');
+  assert.equal(fires(4, { shot: degrees(2) }), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
+  // The stock file spells out the code's defaults, so the editor shows them.
+  assert.deepEqual(config.ai.minimumAimToleranceDegrees, DEFAULT_MINIMUM_AIM_TOLERANCE);
+});
+
+test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {
+  const { w, s, t } = duel('formic_breaker', 'iron_swarm'); // Iron Swarm's gun fires one plain shot
+  const pilot = new AIPilot(w, s);
+  const plain = { homing: null, drift: null, orbit: null, returns: null, explode: null, zone: null, well: null, triggerRadius: 0 };
+  /** One enemy shot 200 to our right, flying left at 400 a second: half a second away, passing `clear` beyond our hull. */
+  const threat = (clear: number, extra: Record<string, unknown> = {}) => {
+    w.projectiles.length = 0;
+    t.energy = t.cfg.energy.max;
+    t.cd.primary = 0;
+    w.useAbility(t, 'primary');
+    assert.equal(w.projectiles.length, 1);
+    Object.assign(w.projectiles[0], { x: s.x + 200, y: s.y + s.r + clear, vx: -400, vy: 0 }, plain, extra);
+    return pilot.incoming(1);
+  };
+  assert.equal(threat(-s.r), true, 'dead on');
+  assert.equal(threat(0), true, 'clipping the hull');
+  assert.equal(threat(100), false, 'a plain shot passing 100 clear');
+  assert.equal(threat(100, { vx: 400 }), false, 'flying away');
+  // Things that can hurt from further off, or can still turn in, count although they would pass 100 clear.
+  assert.equal(threat(100, { triggerRadius: 150 }), true, 'a mine with a 150 trigger');
+  assert.equal(threat(100, { explode: { radius: 150, damage: 5 } }), true, 'a bomb with a 150 blast');
+  assert.equal(threat(100, { explode: { radius: 60, damage: 5 } }), false, 'a bomb whose blast falls short');
+  assert.equal(threat(100, { zone: { radius: 150 } }), true, 'a shot that leaves a storm');
+  assert.equal(threat(100, { well: { radius: 150 } }), true, 'a shot that leaves a gravity well');
+  assert.equal(threat(100, { homing: { turnRate: 90 } }), true, 'a homing shot');
+  assert.equal(threat(100, { drift: { acceleration: 100 } }), true, 'a drifting shot');
+  assert.equal(threat(100, { orbit: { radius: 50 } }), true, 'an orbiting shot');
+  assert.equal(threat(100, { returns: { after: 1 } }), true, 'a disc that comes back');
+});
+
+test('the computer brawler reverses course when rushing into a close enemy, not when drawing away', () => {
+  const { w, s, t } = duel('starwing_brawler', 'iron_swarm');
+  const pilot = new AIPilot(w, s);
+  t.x = 180; // inside 0.6 of the brawler's preferred range
+  s.energy = s.cfg.energy.max;
+  s.vx = 300; // rushing in
+  assert.equal(pilot.think().secondary, true);
+  s.vx = -300; // drawing away
+  assert.equal(pilot.think().secondary, false);
 });

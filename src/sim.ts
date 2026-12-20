@@ -231,11 +231,12 @@ export class World {
     this.arena.shift(e, e.vx * this.dt, e.vy * this.dt);
   }
 
-  enemyOf(ship: { player: number } & Point): Ship | null {
+  /** The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking). */
+  enemyOf(ship: { player: number } & Point, from: Point = ship): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
     for (const s of this.ships) {
       if (s === ship || !s.alive || s.player === ship.player) continue;
-      const d = this.arena.distance(ship, s);
+      const d = this.arena.distance(from, s);
       if (d < bestD) { bestD = d; best = s; }
     }
     return best;
@@ -302,7 +303,7 @@ export class World {
   useAbility(s: Ship, slot: Slot, pressed = true): boolean { return useAbility(this, s, slot, pressed); }
   fireBeam(s: Ship, ab: BeamSpec, angle: Radians, opts?: Parameters<typeof fireBeam>[4]): number { return fireBeam(this, s, ab, angle, opts); }
   autoTarget(s: Ship, ab: BeamAbility): Projectile | Drone | Ship | null { return autoTarget(this, s, ab); }
-  lureOf(owner: Ship): Target | null { return lureOf(this, owner); }
+  lureOf(owner: Ship, from: Point = owner): Target | null { return lureOf(this, owner, from); }
   damage(t: Target, amount: number, x?: number, y?: number, source?: Ship): void { damage(this, t, amount, x, y, source); }
   damageShip(s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null): void { damageShip(this, s, amount, x, y, crash); }
   damageAsteroid(a: Asteroid, amount: number): void { damageAsteroid(this, a, amount); }

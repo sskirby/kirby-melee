@@ -169,6 +169,12 @@ export interface GameConfig {
     lookAheadTime: number;
     /** How full the battery must be before a battery-draining beam fires (default 0.8). */
     superweaponCharge?: number;
+    /**
+     * How far off the pilot's aim is always allowed to be when it fires, per
+     * kind of weapon. A big or close target allows more; this is the floor
+     * for a small or distant one. Defaults: `DEFAULT_MINIMUM_AIM_TOLERANCE` in src/ai.ts.
+     */
+    minimumAimToleranceDegrees?: { shot?: Degrees; chargedShot?: Degrees; beam?: Degrees; burn?: Degrees; dive?: Degrees };
   };
   render: {
     cameraFov: number;

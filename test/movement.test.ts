@@ -7,7 +7,7 @@ import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
-import { radians } from '../src/angles.ts';
+import { degrees, radians } from '../src/angles.ts';
 
 test('cloak hides the ship and attacking reveals it', () => {
   const { w, s } = duel('kharr_raptor', 'iron_swarm');
@@ -19,15 +19,37 @@ test('cloak hides the ship and attacking reveals it', () => {
   assert.equal(s.cloak, 0);
 });
 
-test('a velocity-rotating flip turns the ship and reverses its course', () => {
+test('the brawler\'s flip reverses its course and keeps its nose where it was', () => {
   const brawler = byId('starwing_brawler');
-  assert.equal(ability(brawler, 'secondary', 'maneuver').velocity, 'rotate');
+  assert.equal(ability(brawler, 'secondary', 'maneuver').velocity, 'reverse');
+  const w = new World(still, [brawler], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 1000; s.y = 600; s.angle = radians(0.4); s.vx = 200; s.vy = 50; s.energy = 99;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(s.angle - 0.4) < 1e-9);
+  assert.equal(s.vx, -200);
+  assert.equal(s.vy, -50);
+});
+
+test('a reversal sends the ship back the way it came whatever its turn', () => {
+  const brawler = withAbility('starwing_brawler', 'secondary', { rotate: degrees(90), velocity: 'reverse' });
   const w = new World(still, [brawler], { seed: 1 });
   const s = w.ships[0];
   s.x = 1000; s.y = 600; s.angle = radians(0); s.vx = 200; s.vy = 50; s.energy = 99;
   w.useAbility(s, 'secondary');
-  assert.ok(Math.abs(Math.abs(s.angle) - Math.PI) < 1e-9);
-  assert.ok(Math.abs(s.vx + 200) < 1e-9 && Math.abs(s.vy + 50) < 1e-9);
+  assert.ok(Math.abs(s.angle - Math.PI / 2) < 1e-9);
+  assert.equal(s.vx, -200);
+  assert.equal(s.vy, -50);
+});
+
+test('a velocity-rotating flip turns the ship and its course together', () => {
+  const brawler = withAbility('starwing_brawler', 'secondary', { rotate: degrees(90), velocity: 'rotate' });
+  const w = new World(still, [brawler], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 1000; s.y = 600; s.angle = radians(0); s.vx = 200; s.vy = 50; s.energy = 99;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(s.angle - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(s.vx + 50) < 1e-9 && Math.abs(s.vy - 200) < 1e-9);
 });
 
 test('a holo-field lets some shots pass through', () => {
@@ -119,4 +141,20 @@ test('a strong-interaction dive hurts what it passes through', () => {
   w.step([{ secondary: true }]);
   assert.ok(s.x > 300);
   assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'secondary', 'blink').pathDamage);
+});
+
+test('a dive also hurts what the ship overlaps where it sets off and where it lands', () => {
+  const dive = ability(byId('teardrop_probe'), 'secondary', 'blink');
+  const hurt = (ahead: number) => {
+    const { w, s, t } = duel('teardrop_probe', 'dominion_wedge');
+    t.x = s.x + ahead; t.y = s.y;
+    w.step([{ secondary: true }]);
+    return t.cfg.crew - t.crew;
+  };
+  const { s, t } = duel('teardrop_probe', 'dominion_wedge');
+  const reach = t.r + s.r * 0.7; // how near the path a centre has to be: the dive is a little narrower than the hull
+  assert.equal(hurt(dive.distance + reach - 2), dive.pathDamage, 'centre past the landing spot, within reach of it');
+  assert.equal(hurt(dive.distance + reach + 2), 0, 'just out of reach of the landing spot');
+  assert.equal(hurt(-(reach - 2)), dive.pathDamage, 'centre behind the start, within reach of it');
+  assert.equal(hurt(-(reach + 2)), 0, 'just out of reach behind');
 });

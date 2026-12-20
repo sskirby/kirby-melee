@@ -271,7 +271,7 @@ Invisible until it attacks, gets hit, presses the key again, or runs out.
 
 ### `maneuver`
 
-An instant turn, such as a 180° flip.
+An instant turn, such as a 180° flip, or an instant reversal of course.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -280,7 +280,7 @@ An instant turn, such as a 180° flip.
 | `color` | `"#ffffff"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `rotate` | `180` | Degrees it turns the ship (counterclockwise). |
-| `velocity` | `"keep"` | "keep" drifts on as before, "rotate" turns the velocity with the ship (a 180 reverses course), "stop" stops dead. |
+| `velocity` | `"keep"` | "keep" drifts on as before, "rotate" turns the velocity with the ship (a 180 reverses course), "reverse" flies back the way it came whatever the ship's turn (with a turn of 0 the nose stays put), "stop" stops dead. |
 
 ### `transform`
 

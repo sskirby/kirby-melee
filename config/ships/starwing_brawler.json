@@ -3,7 +3,7 @@
   "name": "Starwing Brawler",
   "inspiration": "Babylon 5 (Earth Force fighter)",
   "role": "Dogfighter",
-  "description": "Flips end-for-end and reverses course in an instant, guns still blazing.",
+  "description": "Reverses course in an instant without turning, guns still blazing.",
   "score": 19,
   "crew": 14,
   "crewMax": 14,
@@ -42,8 +42,8 @@
     "type": "maneuver",
     "energyCost": 3,
     "color": "#ffffff",
-    "rotate": 180,
-    "velocity": "rotate"
+    "rotate": 0,
+    "velocity": "reverse"
   },
   "ai": {
     "preferredRange": 378

@@ -5,7 +5,7 @@
 
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
-import type { World, Ship } from './sim.ts';
+import type { World, Ship, Projectile } from './sim.ts';
 import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -13,6 +13,13 @@ import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
 const CLOAK_SPOTTING_RANGE = 160;
+/**
+ * How far off the aim is always allowed to be when firing each kind of weapon,
+ * however small or distant the target, unless config/game.json's
+ * ai.minimumAimToleranceDegrees says otherwise.
+ */
+export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
+
 /** Leaving the planet: this far to the side of straight away from it. */
 const PLANET_ESCAPE_ANGLE = fromDegrees(50);
 /** How far ahead to look for an asteroid in the way. */
@@ -21,6 +28,8 @@ const ASTEROID_LOOK_AHEAD = 0.6;
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
 const ASTEROID_SHOT_ANGLE = fromDegrees(15);
+/** A shot that would pass this close to our hull still counts as about to hit: neither of us flies perfectly straight. */
+const NEAR_MISS_MARGIN = 12;
 /** Fighting distance for a ship whose config doesn't give one. */
 const DEFAULT_PREFERRED_RANGE = 250;
 /** Close in only while pointing this near the aim, and slower than this share of top speed. */
@@ -30,6 +39,12 @@ const CLOSE_IN_SPEED = 0.7;
 const BREAK_AWAY_RANGE = 0.5;
 const BREAK_AWAY_SPEED = 0.3;
 const BREAK_AWAY_AIM = fromDegrees(120);
+/** Reverse course (a flip that keeps the nose) when closing faster than this share of top speed... */
+const REVERSE_SPEED = 0.6;
+/** ...while already nearer than this share of our preferred range... */
+const REVERSE_TOO_CLOSE = 0.6;
+/** ...or when falling toward the planet inside this share of the safe distance. */
+const REVERSE_PLANET_SHARE = 0.8;
 /** With nobody to fight, cruise at this share of the speed of a circular orbit. */
 const CRUISE_ORBIT_SPEED = 0.9;
 /** Don't bother turning for less than this. */
@@ -66,6 +81,10 @@ class Situation {
   aimOff: Radians = HALF_TURN;
   /** How far we'd have to turn to point our nose straight at the target; unset with no enemy. */
   noseOff?: Radians;
+  /** How fast we close on the target (negative while drawing away); 0 with no enemy. */
+  closingSpeed = 0;
+  /** The distance we like to fight at. */
+  preferredRange = DEFAULT_PREFERRED_RANGE;
   /** An ability wants the engine on whatever else is going on. */
   thrustOverride = false;
   /** An ability wants our prow pointed straight at the enemy. */
@@ -109,6 +128,8 @@ export class AIPilot {
   world: World;
   ship: Ship;
   cfg: GameConfig['ai'];
+  /** The floor under `hitTolerance` for each kind of weapon. */
+  minimumAim: { shot: Radians; chargedShot: Radians; beam: Radians; burn: Radians; dive: Radians };
   rng: Rng;
   decision: Input;
   thinkTimer: number;
@@ -118,6 +139,8 @@ export class AIPilot {
     this.world = world;
     this.ship = ship;
     this.cfg = world.game.ai;
+    const least = { ...DEFAULT_MINIMUM_AIM_TOLERANCE, ...this.cfg.minimumAimToleranceDegrees };
+    this.minimumAim = { shot: toRadians(least.shot), chargedShot: toRadians(least.chargedShot), beam: toRadians(least.beam), burn: toRadians(least.burn), dive: toRadians(least.dive) };
     this.rng = world.rng;
     this.decision = { thrust: false, left: false, right: false, primary: false, secondary: false };
     this.thinkTimer = 0;
@@ -238,12 +261,12 @@ export class AIPilot {
     sit.distance = distance;
     sit.aimOff = normAngle(aim - s.angle);
     sit.noseOff = normAngle(angleOf(dx, dy) - s.angle);
+    const preferred = sit.preferredRange = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
+    const closingSpeed = sit.closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
     if (sit.danger) return;
 
     steer.heading = aim;
-    const preferred = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
     const speed = speedOf(s);
-    const closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
     if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
     if (distance < preferred * BREAK_AWAY_RANGE && speed < c.maxSpeed * BREAK_AWAY_SPEED && sit.aimedBeyond(BREAK_AWAY_AIM)) steer.thrust = true;
   }
@@ -280,7 +303,7 @@ export class AIPilot {
       case 'blink':
         if (!affordable) return false;
         // A damaging dive goes straight through an enemy dead ahead.
-        if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(fromDegrees(5), enemy.r * 0.8))) return true;
+        if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * 0.8))) return true;
         // In danger from the planet: jump if we are pointing roughly away from it.
         if (danger && !sit.asteroid) return within(normAngle(angleOf(-sit.planetDx, -sit.planetDy) - s.angle), fromDegrees(60));
         if (!enemy) return false;
@@ -328,10 +351,25 @@ export class AIPilot {
       case 'cloak':
         return s.cloak <= 0 && affordable && !!enemy && distance > 380;
       case 'maneuver':
+        if (ab.velocity === 'reverse' && !ab.rotate) return affordable && this.wantReverse(sit);
         return affordable && !!enemy && sit.aimedBeyond(fromDegrees(140)) && distance < 450;
       default:
         return false;
     }
+  }
+
+  /**
+   * Reverse course without turning? Yes when it throws us clear of the planet,
+   * or stops us flying into an enemy we are already close to while the guns
+   * keep pointing at it. (Reversing to win back an enemy we are drifting away
+   * from lost more fights than it won in the balance sim.)
+   */
+  wantReverse(sit: Situation): boolean {
+    const s = this.ship;
+    if (sit.fallingIntoPlanet(REVERSE_PLANET_SHARE)) return speedToward(s.vx, s.vy, sit.planetDx, sit.planetDy, Math.max(sit.planetDistance, 1)) > 0;
+    if (!sit.enemy || sit.danger) return false;
+    const fast = s.cfg.maxSpeed * REVERSE_SPEED;
+    return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;
   }
 
   /** Fire (or keep holding) a projectile weapon? */
@@ -345,7 +383,7 @@ export class AIPilot {
         // Keep charging until it's worth it, then let go once lined up.
         if (!enemy) return false;
         const charged = charge.t / ab.holdCharge.maxTime;
-        return !(charged >= 0.6 && sit.aimedWithin(sit.hitTolerance(fromDegrees(4), enemy.r)) && distance < range);
+        return !(charged >= 0.6 && sit.aimedWithin(sit.hitTolerance(this.minimumAim.chargedShot, enemy.r)) && distance < range);
       }
       if (s.heldShot[slot]) return false;
       return affordable && !!enemy && distance < range * 1.3 && sit.aimedWithin(fromDegrees(60));
@@ -367,7 +405,7 @@ export class AIPilot {
       // An all-round burst: fire when anything hostile is inside it.
       return this.hostileWithin(range + 40) || distance < range + enemy.r;
     }
-    const tolerance = ab.homing ? fromDegrees(50) : sit.hitTolerance(fromDegrees(6), enemy.r) + toRadians(ab.spread ?? degrees(0)) * 0.4;
+    const tolerance = ab.homing ? fromDegrees(50) : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * 0.4;
     return distance < range && sit.aimedWithin(tolerance);
   }
 
@@ -380,7 +418,7 @@ export class AIPilot {
     // A battery-draining superweapon waits for a full-ish battery.
     if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
-    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(fromDegrees(5), enemy.r + reach);
+    const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
     return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);
   }
 
@@ -391,7 +429,7 @@ export class AIPilot {
     if (!enemy || s.energy <= 4) return false;
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
-    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(fromDegrees(5), enemy.r));
+    if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
     return distance < ab.range && distance > s.r + enemy.r + 60;
   }
@@ -430,7 +468,11 @@ export class AIPilot {
     return within(normAngle(toMe - enemy.angle), fromDegrees(10));
   }
 
-  /** Is an enemy shot about to hit us within `t` seconds? */
+  /**
+   * Is an enemy shot about to hit us within `t` seconds? A shot that is
+   * closing on us but will pass wide of everything it could hurt us with
+   * doesn't count, unless it steers.
+   */
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
@@ -439,10 +481,31 @@ export class AIPilot {
       const distance = Math.hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (closingSpeed > 0 && (distance - s.r) / closingSpeed < t) return true;
+      if (!(closingSpeed > 0 && (distance - s.r) / closingSpeed < t)) continue;
+      if (steers(p)) return true;
+      // How near will it come, if we both keep going straight?
+      const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
+      const when = timeOfClosestApproach(dx, dy, rvx, rvy);
+      // Hardly moving relative to us and this close: it is as near as it will get.
+      if (!Number.isFinite(when)) return true;
+      if (separationAfter(dx, dy, rvx, rvy, Math.max(0, when)) < s.r + p.r + harmReach(p)) return true;
     }
     return false;
   }
+}
+
+/** Can this shot still turn toward us? Then where it is heading now says little about whether it will hit. */
+function steers(p: Projectile): boolean {
+  return !!(p.homing || p.drift || p.orbit || p.returns);
+}
+
+/**
+ * How far beyond its own edge a shot can hurt: the blast of a bomb, the
+ * trigger distance of a mine, the storm or gravity well it will leave. For a
+ * plain shot, just the margin we allow for neither of us flying dead straight.
+ */
+function harmReach(p: Projectile): number {
+  return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.well?.radius ?? 0);
 }
 
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility {

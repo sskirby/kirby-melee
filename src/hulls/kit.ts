@@ -32,6 +32,3 @@ export function barrel(k: Toolkit, g: THREE.Object3D, [x, y, z]: XYZ, len: numbe
   b.rotation.z = angle - PI / 2;
   return b;
 }
-
-/** Ease a value toward a target, frame-rate independent enough for a model. */
-export const ease = (v: number, to: number, rate = 0.12) => v + (to - v) * rate;

@@ -74,6 +74,24 @@ test('the effector turns enemy missiles and drones on their owner', () => {
   assert.equal(s.crew, s.cfg.crew);
 });
 
+test('a pulse catches a shot whose edge is inside it, as it does a ship', () => {
+  const caught = (clear: number) => {
+    const { w, s, t } = duel('concord_explorer', 'talon_interceptor');
+    const reach = ability(s.cfg, 'secondary', 'area').radius;
+    t.x = s.x + 1500; t.y = s.y; // out of the pulse itself
+    w.step([{}, { primary: true }]);
+    const shot = w.projectiles[0];
+    // Park the shot beside the ship with its edge `clear` units outside the pulse.
+    shot.r = 20;
+    shot.x = s.x; shot.y = s.y + reach + shot.r + clear;
+    shot.vx = s.vx; shot.vy = s.vy;
+    w.step([{ secondary: true }]);
+    return !shot.alive;
+  };
+  assert.equal(caught(-5), true, 'edge 5 inside, centre 15 outside');
+  assert.equal(caught(5), false, 'edge 5 outside');
+});
+
 test('a psionic storm lingers and burns whoever stays in it', () => {
   const { w, s, t } = duel('psion_arbiter', 'dominion_wedge');
   const zone = ability(s.cfg, 'secondary', 'projectile').zone!;
