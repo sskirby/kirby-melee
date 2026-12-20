@@ -28,9 +28,12 @@ type Snapshot = { n: number; s: WorldState; p?: unknown };
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
 /**
- * The most input delay a match can have. The guest can be up to delayTicks + 1 ticks
- * ahead of the host, and a snapshot from the host must still be within its input
- * history, so this must stay below HISTORY_TICKS - 1 (tla/Lockstep.tla checks the protocol).
+ * The largest `delayTicks` a match can be configured with. `delayTicks` comes from
+ * config (net.inputDelayMs over game.physics.timestep); the host clamps it to this
+ * and the guest refuses a start above it. The guest can be up to delayTicks + 1
+ * ticks ahead of the host, and a snapshot from the host must still be within its
+ * input history, so this must stay below HISTORY_TICKS - 1 (tla/Lockstep.tla
+ * checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
 
