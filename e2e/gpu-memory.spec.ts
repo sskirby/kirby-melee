@@ -74,9 +74,10 @@ test('starting the same fight again compiles no shaders', async ({ page }) => {
       for (let i = 0; i < 60; i++) { k.setRendering(i % 4 === 0); k.tick(1 / 30); }
     };
     play();
-    const before = w.compiles!;
+    const first = w.compiles!;
     play();
-    return w.compiles! - before;
+    return { first, again: w.compiles! - first };
   }, FIGHTS[0]);
-  expect(compiles).toBe(0);
+  expect(compiles.first, 'the first fight compiled its shaders').toBeGreaterThan(0);
+  expect(compiles.again).toBe(0);
 });

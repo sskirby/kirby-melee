@@ -43,6 +43,8 @@ function disposeTree(obj: THREE.Object3D): void {
     o.geometry?.dispose();
     const mats = (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []) as WithMaps[];
     for (const m of mats) {
+      // Cached materials (shot and drone models) go on into the next renderer.
+      if (m.userData.shared) continue;
       // Let go of the pictures too, in case the material is kept for its shader.
       for (const k of ['map', 'emissiveMap'] as const) if (m[k]) { m[k].dispose(); m[k] = null; }
       // The star material and sprite are shared across matches.
