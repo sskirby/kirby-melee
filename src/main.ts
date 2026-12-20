@@ -64,7 +64,6 @@ async function boot() {
   } catch (err) {
     showFatal(err, Object.keys(tweaks).length ? store : null);
     reportError(err, { where: 'config', tweaked: Object.keys(tweaks).length ? 'yes' : 'no' });
-    void loadErrorReporting(drawQuality());
     return;
   }
   const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
@@ -75,7 +74,7 @@ async function boot() {
   await afterPaint();
   game.start();
   window.kirbyMelee = game; // handy for console tinkering and automated tests
-  void loadErrorReporting(game.renderer.lowPower ? 'low' : 'high');
+  void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
   const join = new URLSearchParams(location.search).get('join');
   if (join) game.lobby.open(join);
@@ -83,11 +82,6 @@ async function boot() {
 
 /** `n` out of `max`, as a whole percentage. */
 const percent = (n: number, max: number): number => Math.round((100 * n) / max);
-
-/** The draw quality this device gets (see drawSettings in render.ts), for reports made before the renderer exists. */
-function drawQuality(): string {
-  return new URLSearchParams(location.search).get('quality') ?? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
-}
 
 /** Resolves once the browser has painted what's on the page now. */
 function afterPaint(): Promise<void> {

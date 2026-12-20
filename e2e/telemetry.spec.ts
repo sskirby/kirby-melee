@@ -50,3 +50,78 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect(attr('winner')).toBe(a);
   expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai', 'human']);
 });
+
+/** The error messages in what was sent to Sentry: one per error event (envelope lines: header, then item header + payload pairs). */
+function errorsSent(bodies: string[]): string[] {
+  const out: string[] = [];
+  for (const body of bodies) {
+    const lines = body.split('\n');
+    for (let i = 1; i + 1 < lines.length; i += 2) {
+      if (JSON.parse(lines[i]).type !== 'event') continue;
+      for (const ex of JSON.parse(lines[i + 1]).exception?.values ?? []) out.push(ex.value);
+    }
+  }
+  return out;
+}
+
+// Sentry's library arrives after the menu (so the first paint doesn't wait
+// for it). Errors in between must still reach Sentry, once each.
+test.describe('errors before error reporting has loaded', () => {
+  test.use({ allowedErrors: /test (error|rejection)$/ });
+
+  test('are kept and sent once it has, and later errors are sent once too', async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route('https://*.sentry.io/**', (route) => {
+      bodies.push(route.request().postData() ?? '');
+      return route.fulfill({ status: 200, body: '{}' });
+    });
+    // Hold back every script but the game's own until we say so: that is Sentry.
+    let release!: () => void;
+    const released = new Promise<void>((r) => { release = r; });
+    await page.route(/\/assets\/(?!index-|texture-worker)[\w-]+\.js$/, async (route) => { await released; await route.continue(); });
+
+    await openGame(page, { query: '?telemetry' });
+    await page.evaluate(() => {
+      setTimeout(() => { throw new Error('early test error'); });
+      void Promise.reject(new Error('early test rejection'));
+    });
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => '__SENTRY__' in window), 'Sentry is still held back').toBe(false);
+    expect(bodies.join()).not.toContain('early');
+
+    release();
+    await page.waitForFunction(() => '__SENTRY__' in window);
+    await page.evaluate(() => setTimeout(() => { throw new Error('late test error'); }));
+    const sent = (text: string) => errorsSent(bodies).filter((m) => m === text).length;
+    await expect.poll(() => [sent('early test error'), sent('early test rejection'), sent('late test error')], { timeout: 15000 }).toEqual([1, 1, 1]);
+    await page.waitForTimeout(1000); // and no second copy follows
+    expect([sent('early test error'), sent('early test rejection'), sent('late test error')]).toEqual([1, 1, 1]);
+  });
+});
+
+test('a config file that fails to load is reported', async ({ page }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  await page.route('**/config/game.json', (route) => route.fulfill({ status: 404, body: '' }));
+  await openGame(page, { query: '?telemetry', wait: false });
+  await expect.poll(() => bodies.some((b) => b.includes('game.json')), { timeout: 15000 }).toBe(true);
+});
+
+test.describe('an error while the game starts, after the config has loaded', () => {
+  test.use({ allowedErrors: /startup test error$/ });
+
+  test('loads error reporting and is sent, though the menu never comes up', async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route('https://*.sentry.io/**', (route) => {
+      bodies.push(route.request().postData() ?? '');
+      return route.fulfill({ status: 200, body: '{}' });
+    });
+    // boot() waits for a frame before starting the game: make that throw.
+    await page.addInitScript(() => { window.requestAnimationFrame = () => { throw new Error('startup test error'); }; });
+    await openGame(page, { query: '?telemetry', wait: false });
+    await expect.poll(() => bodies.some((b) => b.includes('startup test error')), { timeout: 15000 }).toBe(true);
+  });
+});

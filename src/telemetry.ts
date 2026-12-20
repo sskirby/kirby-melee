@@ -38,12 +38,15 @@ const on = typeof location !== 'undefined' && telemetryOn();
 type Sentry = typeof import('@sentry/browser');
 let sentry: Sentry | null = null;
 /** Errors thrown before Sentry loaded, sent once it has. */
-const early: unknown[] = [];
+const early: { err: unknown; tags?: Record<string, string> }[] = [];
 
-function keepEarly(e: ErrorEvent) { early.push(e.error ?? e.message); }
-function keepEarlyRejection(e: PromiseRejectionEvent) { early.push(e.reason); }
+// An error before Sentry has loaded is kept, and loads it at once: the game
+// may never reach the point where it would load it otherwise.
+function keepEarly(e: ErrorEvent) { keep(e.error ?? e.message); }
+function keepEarlyRejection(e: PromiseRejectionEvent) { keep(e.reason); }
+function keep(err: unknown, tags?: Record<string, string>) { early.push({ err, tags }); void loadErrorReporting(); }
 
-/** Start reporting: count the page view now, then load Sentry once the page is idle. */
+/** Start reporting: count the page view now; Sentry loads when the menu is up (loadErrorReporting) or at the first error. */
 export function startTelemetry(): void {
   if (!on) return;
   pageView();
@@ -52,9 +55,21 @@ export function startTelemetry(): void {
   window.addEventListener('unhandledrejection', keepEarlyRejection);
 }
 
-/** Load Sentry (call once the menu is showing). Its own handlers take over from ours. `quality`: the device's draw quality, high or low. */
-export async function loadErrorReporting(quality: string): Promise<void> {
-  if (!on || !SENTRY_DSN || sentry) return;
+/** The draw quality this device gets: the same rule as drawSettings in render.ts. */
+function deviceQuality(): string {
+  return new URLSearchParams(location.search).get('quality') ?? (matchMedia('(pointer: coarse)').matches ? 'low' : 'high');
+}
+
+let loading: Promise<void> | null = null;
+
+/** Load Sentry (call once the menu is showing; an early error calls it sooner). Its own handlers take over from ours. */
+export function loadErrorReporting(): Promise<void> {
+  if (!on || !SENTRY_DSN) return Promise.resolve();
+  loading ??= loadSentry();
+  return loading;
+}
+
+async function loadSentry(): Promise<void> {
   try {
     const s = await import('@sentry/browser');
     s.init({
@@ -65,7 +80,7 @@ export async function loadErrorReporting(quality: string): Promise<void> {
       tracesSampleRate: 1, // a small game: keep every page load and match
       dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
     });
-    s.setTag('quality', quality);
+    s.setTag('quality', deviceQuality());
     s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
     sentry = s;
   } catch (err) {
@@ -75,14 +90,14 @@ export async function loadErrorReporting(quality: string): Promise<void> {
     window.removeEventListener('error', keepEarly);
     window.removeEventListener('unhandledrejection', keepEarlyRejection);
   }
-  for (const err of early.splice(0)) sentry.captureException(err);
+  for (const { err, tags } of early.splice(0)) sentry.captureException(err, { tags });
 }
 
 /** Report an error the game caught itself (and so the global handlers never see). */
 export function reportError(err: unknown, context: Record<string, string> = {}): void {
   if (!on) return;
   if (sentry) sentry.captureException(err, { tags: context });
-  else if (SENTRY_DSN) early.push(err);
+  else if (SENTRY_DSN) keep(err, context);
 }
 
 /** Count a page view (GoatCounter). */
