@@ -4,8 +4,7 @@ import * as THREE from 'three';
 import { buildAsteroid } from '../props.ts';
 import { makeRng } from '../util.ts';
 import { drain } from '../curves.ts';
-import type { Asteroid } from '../sim.ts';
-import type { World } from '../sim.ts';
+import type { Asteroid, World } from '../sim.ts';
 import type { EntityView, SolidMesh, ViewHost } from './view.ts';
 
 /** How long a hit keeps the rock glowing, in seconds. */

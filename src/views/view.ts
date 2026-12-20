@@ -16,7 +16,12 @@ export interface EntityView<E> {
   obj: THREE.Object3D;
   /** Pose the meshes for this frame. `frameDt` is the seconds since the last drawn frame. */
   update(e: E, world: World, frameDt: number): void;
-  /** Free what the view made. The renderer has already taken `obj` out of the scene. */
+  /**
+   * Stop and free what would otherwise live on: effects the view runs and
+   * GPU buffers nothing else will release. The renderer has already taken
+   * `obj` out of the scene. Shared shapes and cached materials are not the
+   * view's to free.
+   */
   dispose(): void;
 }
 
