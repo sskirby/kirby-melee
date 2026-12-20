@@ -13,19 +13,19 @@ export function markShared<T extends THREE.BufferGeometry | THREE.Material>(res:
 }
 
 /**
- * Free the geometry and materials under `obj` that belong to it alone: what
- * `markShared` marked stays. Textures stay too: the only ones on things in
- * the arena are the shared surface textures (plating, skins).
+ * Free the geometry under `obj` that belongs to it alone: what `markShared`
+ * marked stays. Materials are left to the garbage collector rather than
+ * disposed: disposing the last material that uses a shader makes three.js
+ * throw the compiled shader away, and the next match compiles it again, a
+ * hitch as it starts. Textures stay too: the only ones on things in the
+ * arena are the shared surface textures (plating, skins).
  *
- * three.js copies `userData` when it clones a geometry or material, so a
- * clone of a shared one is marked too: clear the mark on a copy that is the
- * thing's own.
+ * three.js copies `userData` when it clones a geometry, so a clone of a
+ * shared one is marked too: clear the mark on a copy that is the thing's own.
  */
 export function freeTree(obj: THREE.Object3D): void {
   obj.traverse((node) => {
     const o = node as Partial<THREE.Mesh>;
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
-    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of mats) if (!m.userData.shared) m.dispose();
   });
 }
