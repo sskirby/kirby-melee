@@ -154,7 +154,7 @@ function field(layout: 'belt' | 'shower', seed: number, { count = [20, 20] as [n
 }
 
 test('an asteroid belt is a ring round the planet, all orbiting the same way, and stays one', () => {
-  const belt = game.asteroids.layouts.belt;
+  const belt = game.asteroids.layouts!.belt!;
   const radii = new Set<number>();
   for (const seed of [1, 2, 3]) {
     const w = field('belt', seed);
@@ -180,8 +180,35 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
   assert.equal(radii.size, 3, 'the belt radius is rolled per match');
 });
 
+test('the widest belt stays clear of the ships\' starting orbits and of the arena edges', () => {
+  const belt = config.asteroids.layouts!.belt!;
+  const [lo, hi] = config.variety!.planetSize!;
+  const outer = belt.radius[1] + belt.width / 2 + config.asteroids.maxRadius;
+  // Room for the swing of a slightly-too-fast orbit (speed f x circular: farthest point r * f^2 / (2 - f^2)).
+  const f = belt.orbitalFraction[1], swing = (f * f) / (2 - f * f);
+  for (const p of config.match.startPositions) {
+    const startDistance = Math.hypot(p.x - config.planet.x, p.y - config.planet.y);
+    const biggestShip = Math.max(...ships.map((s) => s.radius));
+    assert.ok(outer * swing < startDistance - biggestShip, `belt reaches ${outer * swing}, ships start at ${startDistance}`);
+  }
+  assert.ok(outer * swing < Math.min(config.arena.width, config.arena.height) / 2, 'belt reaches the arena edge');
+  // And the ring itself starts outside the biggest planet's slingshot ring.
+  const inner = belt.radius[0] - belt.width / 2;
+  assert.ok(inner > config.planet.radius * hi * config.planet.slingshot!.radius, `belt inner edge ${inner} inside the slingshot ring`);
+  assert.ok(lo > 0);
+});
+
+test('with the belt taken out of the config, every match is a shower', () => {
+  const showersOnly = { ...config, asteroids: { ...config.asteroids, layouts: { shower: config.asteroids.layouts!.shower } } };
+  for (let seed = 1; seed <= 20; seed++) {
+    assert.equal(rollTheme(showersOnly, seed).asteroidField.layout, 'shower');
+    const w = new World(showersOnly, [ships[0], ships[1]], { seed });
+    w.step([]);
+  }
+});
+
 test('a meteor shower streaks one way, and each rock that leaves is replaced at once', () => {
-  const shower = game.asteroids.layouts.shower;
+  const shower = game.asteroids.layouts!.shower!;
   const w = field('shower', 5, { respawn: false });
   const f = w.theme.asteroidField;
   assert.equal(f.layout, 'shower');

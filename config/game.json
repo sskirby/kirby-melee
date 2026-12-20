@@ -56,13 +56,13 @@
       "belt": {
         "weight": 1,
         "radius": [
-          650,
-          900
+          600,
+          680
         ],
-        "width": 200,
+        "width": 160,
         "orbitalFraction": [
-          0.98,
-          1.02
+          0.99,
+          1.01
         ]
       },
       "shower": {

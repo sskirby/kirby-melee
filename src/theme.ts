@@ -80,8 +80,10 @@ export function fixedTheme(game: GameConfig): Theme {
 }
 
 function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
-  if (layout === 'shower') return { layout, heading: radians(roll() * FULL_TURN) };
-  const [lo, hi] = game.asteroids.layouts.belt.radius;
+  const belt = game.asteroids.layouts?.belt;
+  // With no belt set up, there's only the shower.
+  if (layout === 'shower' || !belt) return { layout: 'shower', heading: radians(roll() * FULL_TURN) };
+  const [lo, hi] = belt.radius;
   return { layout: 'belt', turn: roll() < 0.5 ? 1 : -1, radius: lo + (hi - lo) * roll() };
 }
 
@@ -96,7 +98,7 @@ export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'aste
   const asteroidCount = lo + Math.floor(rng() * (hi - lo + 1));
   let layout = a.layout === 'random' ? undefined : a.layout;
   if (!layout) {
-    const choices = (Object.entries(a.layouts) as [AsteroidLayout, { weight?: number } | undefined][])
+    const choices = (Object.entries(a.layouts ?? {}) as [AsteroidLayout, { weight?: number } | undefined][])
       .filter(([, l]) => l && (l.weight ?? 1) > 0);
     const total = choices.reduce((sum, [, l]) => sum + (l!.weight ?? 1), 0);
     let roll = rng() * total;

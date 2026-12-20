@@ -15,7 +15,7 @@ export type AsteroidLayout = 'belt' | 'shower';
 
 export interface AsteroidLayouts {
   /** A ring round the planet, all orbiting the same way. */
-  belt: {
+  belt?: {
     weight?: number;
     /** The ring's middle, in arena units from the planet's centre: rolled per match in this range. */
     radius: Range;
@@ -25,7 +25,7 @@ export interface AsteroidLayouts {
     orbitalFraction: Range;
   };
   /** Rocks streaking across the arena, all roughly the same way. One that reaches the far edge shrinks away as a new one grows in at the upwind edge; destroyed ones follow asteroids.respawn. */
-  shower: {
+  shower?: {
     weight?: number;
     /** How fast they fly, at random in this range. */
     speed: Range;
@@ -176,7 +176,7 @@ export interface GameConfig {
     respawn?: boolean;
     /** How the asteroids are laid out: one of `layouts`, or "random" to roll one per match by weight. */
     layout?: AsteroidLayout | 'random';
-    layouts: AsteroidLayouts;
+    layouts?: AsteroidLayouts;
   };
   variety?: {
     enabled?: boolean;
