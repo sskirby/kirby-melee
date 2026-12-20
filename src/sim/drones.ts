@@ -6,18 +6,20 @@ import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
-import type { Drone, Ship, Target } from '../entities.ts';
+import type { Drone, Point, Ship, Target } from '../entities.ts';
 
 /**
- * The enemy a seeker goes for: the nearest enemy ship, unless a decoy is
- * louder. Decoys count as half their real distance away.
+ * The enemy a seeker goes for: the enemy ship nearest to it, unless a decoy
+ * is louder. Decoys count as half their real distance away. Distances are
+ * measured from `from`: the seeker itself (a homing shot, a fighter), or the
+ * `owner` ship when it is the pilot choosing where to aim.
  */
-export function lureOf(world: World, owner: Ship): Target | null {
-  let best: Target | null = world.enemyOf(owner);
-  let bestD = best && !isCloaked(best) ? world.arena.distance(owner, best) : Infinity;
+export function lureOf(world: World, owner: Ship, from: Point = owner): Target | null {
+  let best: Target | null = world.enemyOf(owner, from);
+  let bestD = best && !isCloaked(best) ? world.arena.distance(from, best) : Infinity;
   for (const d of world.drones) {
     if (!d.alive || d.type !== 'decoy' || d.owner.player === owner.player) continue;
-    const dd = world.arena.distance(owner, d) * 0.5;
+    const dd = world.arena.distance(from, d) * 0.5;
     if (dd < bestD) { bestD = dd; best = d; }
   }
   return best;
@@ -80,7 +82,7 @@ function leech(world: World, d: Drone, t: Ship): void {
 /** Free flight: steer for the target (a fighter circles it and shoots), at the drone's own speed. */
 function fly(world: World, d: Drone): void {
   const dt = world.dt;
-  const target = d.type === 'leech' || d.type === 'boarder' ? world.enemyOf(d.owner) : lureOf(world, d.owner);
+  const target = d.type === 'leech' || d.type === 'boarder' ? world.enemyOf(d.owner, d) : lureOf(world, d.owner, d);
   let heading = courseOf(d);
   if (target && !isCloaked(target)) {
     let tx = world.arena.dx(d, target), ty = world.arena.dy(d, target);
