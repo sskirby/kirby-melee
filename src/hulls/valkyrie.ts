@@ -3,8 +3,14 @@
 // legs drops under the tail and the gunpod arm swings forward.
 
 import * as THREE from 'three';
-import { PI, NAV, ease } from './kit.ts';
+import { PI, NAV } from './kit.ts';
+import { approach } from '../curves.ts';
+import { clamp } from '../util.ts';
+
 import type { HullBuilder } from './kit.ts';
+
+/** How quickly it changes shape: after 1 / this many seconds, about two thirds of the way there. (12% of the way each 60th of a second.) */
+const TRANSFORM_RATE = 7.67;
 
 export const valkyrie: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -51,11 +57,16 @@ export const valkyrie: HullBuilder = (m, k) => {
   k.navLight(g, [1.15, 0, 0], '#ffffff', 0.3);
   const engines = [];
   for (const side of [1, -1]) engines.push(k.nozzle(g, -0.62, side * 0.17, -0.02, 0.075, 0.12));
+  // How far it is into guardian shape: 0 fighter, 1 guardian.
   let f = 0;
+  let lastTime: number | undefined;
   return {
     group: g, engines,
     update(t, ship) {
-      f = ease(f, ship?.mode ? 1 : 0);
+      // Move by the time that has passed, not by the frame, so it looks the same on any display.
+      const dt = lastTime === undefined ? 0 : clamp(t - lastTime, 0, 0.1);
+      lastTime = t;
+      f = approach(f, ship?.mode ? 1 : 0, TRANSFORM_RATE, dt);
       for (const { w, side } of wings) w.rotation.z = side * (-0.55 + f * 0.75);
       for (const leg of legs) { leg.rotation.y = f * -1.2; leg.scale.setScalar(0.4 + f * 0.6); }
       arm.position.set(0.05, -0.16 - f * 0.14, -0.07 + f * 0.01);
