@@ -1,5 +1,6 @@
 // three.js view of a World. The simulation never knows this exists: each frame
-// we mirror entities into meshes by id and turn sim events into effects.
+// we give each entity a view (src/views) that follows it, and turn sim events
+// into effects.
 //
 // Wraparound is drawn by rendering the world up to nine times, shifted by one arena
 // width/height in each direction, so ships crossing an edge appear on both sides;
@@ -11,49 +12,25 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildShipModel, prepareSurfaces, type ShipModel } from './models.ts';
+import { prepareSurfaces } from './models.ts';
 import { Explosions } from './explosions.ts';
 import { AbilityFx } from './fx/auras.ts';
-import { wellView, stormView, Pulses, type FieldView } from './fx/fields.ts';
-import { instantBeam, HeldBeam, KlawChain, WallSegment, type FxHost } from './fx/beams.ts';
-import { buildAsteroid, buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from './props.ts';
+import { Pulses } from './fx/fields.ts';
+import { instantBeam, type FxHost } from './fx/beams.ts';
+import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView, type SolidMesh } from './views/index.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { FULL_TURN, normAngle } from './angles.ts';
-import type { World, SimEvent, Ship, Asteroid, Projectile, Drone, Well, Zone, Wall } from './sim.ts';
-import type { CameraConfig, Color, GameConfig, QualityConfig, StatusKind } from './types.ts';
-import { rampUp, wave, drain, shareClosed } from './curves.ts';
-
-/** Halo colors for status effects on a ship, most serious first. */
-const STATUS_COLORS: Record<StatusKind, Color> = { shutdown: '#9fd8ff', freeze: '#d8f4ff', invert: '#ff7ad8' };
-
-type GlowMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-type SolidMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-
-/** A ship's model plus the overlays the renderer adds to it. */
-type ShipView = ShipModel & { ring?: GlowMesh; charge: GlowMesh; halo: GlowMesh };
-
-/** What the renderer keeps for one entity, by id. */
-interface MeshRecord { obj: THREE.Object3D; extra?: THREE.Object3D[]; anim?: THREE.Object3D[]; dispose?: () => void }
-interface ShipRecord extends MeshRecord { model: ShipView; held: HeldBeam; chain: KlawChain; bank?: number; lastAngle?: number }
-/** A gravity well or psionic storm (see fx/fields.ts). */
-interface FieldRecord extends MeshRecord { view: FieldView }
-interface WallRecord extends MeshRecord { wall: WallSegment }
-interface AsteroidRecord extends MeshRecord { obj: SolidMesh; baseColor: THREE.Color; spin: THREE.Vector3; spinRate: number; lastHp?: number; flash?: number }
-interface DecoyRecord extends MeshRecord { decoy: ShipModel }
-
-/** Anything the renderer draws for a World. */
-type Drawable = Ship | Asteroid | Projectile | Drone | Well | Zone | Wall;
+import { FULL_TURN } from './angles.ts';
+import type { World, SimEvent } from './sim.ts';
+import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
+import { rampUp, shareClosed } from './curves.ts';
 
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
 
 interface Particle { life: number; max: number; vx: number; vy: number; r: number; g: number; b: number }
-
-/** A color pushed above 1.0 so the bloom pass picks it up. */
-const hot = (c: THREE.ColorRepresentation, k = 2.5) => new THREE.Color(c).multiplyScalar(k);
 
 const MAX_PARTICLES = 4000;
 
@@ -129,8 +106,8 @@ export class Renderer {
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
   pulses: Pulses;
-  /** Entity id -> its meshes. */
-  meshes = new Map<number, MeshRecord>();
+  /** Entity id -> the view that draws it (src/views). */
+  views = new Map<number, EntityView<Drawable>>();
   /** Short-lived meshes (beams, flashes). */
   effects: Effect[] = [];
   /** Nebulas fading in after their textures arrive. */
@@ -534,42 +511,52 @@ export class Renderer {
     this.effects.push({ obj: m, t: 0, duration, update: (k) => { m.scale.setScalar(radius * (0.3 + k)); m.material.opacity = 0.9 * (1 - k); } });
   }
 
+  /** Shake the camera this hard, unless it is already shaking harder. It dies away by itself. */
+  shakeAtLeast(amount: number): void {
+    this.shake = Math.max(this.shake, amount);
+  }
+
+  /** Something blew up: a ship, a bomb, a mine or a rock. */
+  explode(e: Extract<SimEvent, { type: 'explosion' }>, world: World): void {
+    if (!e.debris) {
+      // A ship breaks apart inside a fireball (see explosions.ts).
+      const ship = world?.ships.find((x) => x.id === e.id);
+      const view = e.id === undefined ? undefined : this.views.get(e.id) as ShipView | undefined;
+      this.explosions.ship(e.x, e.y, e.size, e.color, view?.model?.body, ship?.vx ?? 0, ship?.vy ?? 0);
+      this.spawnParticles(e.x, e.y, 160, '#ffb060', 260, 1.4);
+      this.spawnParticles(e.x, e.y, 60, e.color, 200, 1.0);
+      this.flash(e.x, e.y, e.size * 0.25, '#fff0d0', 0.18);
+      this.shakeAtLeast(14);
+    } else if (e.what === 'blast') {
+      // Bombs: a fireball and a shockwave as wide as the blast.
+      this.explosions.small(e.x, e.y, Math.min(e.size, 90));
+      this.explosions.wave(e.x, e.y, e.size, e.color, 0.5);
+      this.spawnParticles(e.x, e.y, 30 + e.size * 0.3, e.color, e.size * 1.5, 0.6);
+      this.flash(e.x, e.y, e.size * 0.5, e.color, 0.25);
+      this.shakeAtLeast(Math.min(12, e.size / 20));
+    } else if (e.what === 'mine') {
+      this.explosions.small(e.x, e.y, e.size);
+      this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
+      this.shakeAtLeast(4);
+    } else {
+      // A rock breaking up.
+      this.spawnParticles(e.x, e.y, 50, '#bba98f', 90, 0.9);
+      this.flash(e.x, e.y, e.size, '#c8b8a0', 0.3);
+      this.shakeAtLeast(3);
+    }
+  }
+
+  /** Turn what happened in the simulation this frame into sparks, flashes, shockwaves and camera shake. */
   handleEvents(events: SimEvent[], world: World): void {
     this.abilityFx.handleEvents(events, world);
     for (const e of events) {
       switch (e.type) {
-        case 'explosion': {
-          const big = !e.debris;
-          if (big) {
-            // The ship breaks apart inside a fireball (see explosions.ts).
-            const s = world?.ships.find((x) => x.id === e.id);
-            const rec = e.id === undefined ? undefined : this.meshes.get(e.id) as ShipRecord | undefined;
-            this.explosions.ship(e.x, e.y, e.size, e.color, rec?.model?.body, s?.vx ?? 0, s?.vy ?? 0);
-            this.spawnParticles(e.x, e.y, 160, '#ffb060', 260, 1.4);
-            this.spawnParticles(e.x, e.y, 60, e.color, 200, 1.0);
-            this.flash(e.x, e.y, e.size * 0.25, '#fff0d0', 0.18);
-            this.shake = Math.max(this.shake, 14);
-          } else if (e.what === 'blast') {
-            // Bombs: a fireball and a shockwave as wide as the blast.
-            this.explosions.small(e.x, e.y, Math.min(e.size, 90));
-            this.explosions.wave(e.x, e.y, e.size, e.color, 0.5);
-            this.spawnParticles(e.x, e.y, 30 + e.size * 0.3, e.color, e.size * 1.5, 0.6);
-            this.flash(e.x, e.y, e.size * 0.5, e.color, 0.25);
-            this.shake = Math.max(this.shake, Math.min(12, e.size / 20));
-          } else if (e.what === 'mine') {
-            this.explosions.small(e.x, e.y, e.size);
-            this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
-            this.shake = Math.max(this.shake, 4);
-          } else {
-            this.spawnParticles(e.x, e.y, 50, '#bba98f', 90, 0.9);
-            this.flash(e.x, e.y, e.size, '#c8b8a0', 0.3);
-            this.shake = Math.max(this.shake, 3);
-          }
+        case 'explosion':
+          this.explode(e, world);
           break;
-        }
         case 'hit':
           this.spawnParticles(e.x, e.y, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
-          this.shake = Math.max(this.shake, Math.min(6, e.amount * 1.5));
+          this.shakeAtLeast(Math.min(6, e.amount * 1.5));
           break;
         case 'deflect': {
           const s = world.ships.find((sh) => sh.id === e.id);
@@ -610,7 +597,7 @@ export class Renderer {
         case 'ram':
           this.spawnParticles(e.x, e.y, 70, '#ffd090', 220, 0.7);
           this.flash(e.x, e.y, 60, '#ffd090', 0.3);
-          this.shake = Math.max(this.shake, 10);
+          this.shakeAtLeast(10);
           break;
         case 'well':
           this.explosions.wave(e.x, e.y, e.radius * 0.5, e.color, 0.5);
@@ -709,193 +696,28 @@ export class Renderer {
     return this.matCache.get(key)!;
   }
 
-  makeMesh(e: Drawable): ShipRecord | FieldRecord | AsteroidRecord | DecoyRecord | WallRecord | MeshRecord {
-    if (e.kind === 'ship') {
-      const model = buildShipModel(e.cfg) as ShipView;
-      const r: Partial<GameConfig['render']> = this.game.render ?? {};
-      if (r.showPlayerRings !== false) {
-        // A faint ring in the player's color, so mirror matches stay readable.
-        const color = r.playerColors?.[e.player] ?? '#ffffff';
-        const ring = new THREE.Mesh(
-          new THREE.RingGeometry(1.3 + 4 / e.r, 1.3 + 6.5 / e.r, 48), // constant ~2.5 units thick
-          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }),
-        );
-        ring.position.z = -0.5;
-        model.root.add(ring);
-        model.ring = ring;
-      }
-      // Charge glow at the nose, spool ring, buff halo, tractor beam.
-      model.charge = new THREE.Mesh(this.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-      model.charge.position.set(1.1, 0, 0.3);
-      model.charge.visible = false;
-      model.root.add(model.charge);
-      model.halo = new THREE.Mesh(new THREE.RingGeometry(1.7, 1.95, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
-      model.halo.visible = false;
-      model.root.add(model.halo);
-      this.root.add(model.root);
-      const held = new HeldBeam(this.fxHost), chain = new KlawChain(this.fxHost);
-      return { obj: model.root, model, held, chain, dispose: () => { held.dispose(); chain.dispose(); } } satisfies ShipRecord;
-    }
-    if (e.kind === 'well' || e.kind === 'zone') {
-      // A gravity well or a psionic storm: shader planes, see fx/fields.ts.
-      const view = e.kind === 'well' ? wellView(e.color, e.radius) : stormView(e.color, e.radius, e.id);
-      this.root.add(view.obj);
-      return { obj: view.obj, view } satisfies FieldRecord;
-    }
-    if (e.kind === 'wall') {
-      const wall = new WallSegment(this.fxHost, e);
-      return { obj: wall.mesh, wall, dispose: () => wall.dispose() } satisfies WallRecord;
-    }
-    if (e.kind === 'asteroid') {
-      const rng = makeRng(e.id * 7919);
-      const color = new THREE.Color(this.theme.asteroidColor).multiplyScalar(0.75 + rng() * 0.4);
-      const m = buildAsteroid(e.id * 7919 + 1, color, e.r) as SolidMesh;
-      m.scale.setScalar(e.r);
-      this.root.add(m);
-      return { obj: m, baseColor: color.clone(), spin: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(), spinRate: 0.3 + rng() * 1.2 } satisfies AsteroidRecord;
-    }
-    if (e.kind === 'drone' && e.type === 'decoy') {
-      // A decoy is a see-through copy of the ship that launched it.
-      const model = buildShipModel(e.owner.cfg);
-      model.root.traverse((o) => {
-        if (!(o instanceof THREE.Mesh)) return;
-        const mat = (o.material as THREE.Material).clone();
-        mat.transparent = true;
-        mat.opacity = Math.min(mat.opacity ?? 1, 0.55);
-        mat.depthWrite = false;
-        o.material = mat;
-      });
-      model.shield.visible = false;
-      this.root.add(model.root);
-      return { obj: model.root, decoy: model } satisfies DecoyRecord;
-    }
-    if (e.kind === 'drone') {
-      const { obj, anim } = buildDrone(e.type, e.color, e.owner.cfg.model);
-      obj.scale.setScalar(e.r);
-      this.root.add(obj);
-      return { obj, anim };
-    }
-    // Projectile: a detailed model where the look has one, else a glowing bolt.
-    const prop = buildProjectile(e.look, e.color, e.owner.cfg.model);
-    if (prop) {
-      prop.obj.scale.setScalar(e.r * (PROJECTILE_SCALE[e.look] ?? 1));
-      this.root.add(prop.obj);
-      return prop;
-    }
-    const m = new THREE.Mesh(this.geo.bolt, this.material(e.color, 'glow'));
-    m.scale.set(e.r * 3, e.r, e.r);
-    this.root.add(m);
-    return { obj: m };
-  }
-
+  /**
+   * Bring the scene in line with the world: a view for everything in it (made
+   * when the thing first appears), each moved to where its thing is and posed
+   * for this frame, and the views of things that are gone taken away.
+   */
   sync(world: World, frameDt: number): void {
     const live = new Set<number>();
-    const all: Drawable[] = [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones, ...(world.wells ?? []), ...(world.zones ?? []), ...(world.walls ?? [])];
-    for (const e of all) {
+    for (const e of drawables(world)) {
       live.add(e.id);
-      let found = this.meshes.get(e.id);
-      if (!found) { found = this.makeMesh(e); this.meshes.set(e.id, found); }
-      const rec = found;
-      rec.obj.position.set(e.x, e.y, 0);
-      if (e.kind === 'ship') {
-        const rec = found as ShipRecord;
-        rec.obj.visible = e.alive;
-        rec.obj.rotation.set(0, 0, e.angle);
-        // Bank into turns a little for a bit of 3D life.
-        rec.bank = (rec.bank ?? 0) * 0.85 + normAngle((rec.lastAngle ?? e.angle) - e.angle) * 4;
-        rec.lastAngle = e.angle;
-        rec.model.root.children[0].rotation.x = Math.max(-0.6, Math.min(0.6, rec.bank * 4));
-        for (const f of rec.model.flames) {
-          const len = e.thrusting ? 0.7 + this.rng() * 0.5 : 0.12;
-          f.scale.set(1, len, 1);
-        }
-        const m = rec.model;
-        m.update(world.time, e);
-        const cloaked = e.cloak > 0;
-        // A holo-field makes the ship shimmer in and out of view.
-        const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
-        m.body.visible = !cloaked && !phasing;
-        if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * wave(world.time, 12) : 0.55;
-        // Charging beam or held charge shot: a glow at the nose that grows until it fires.
-        m.charge.visible = !!(e.charging || e.holdCharge);
-        if (e.charging) {
-          const k = 1 - e.charging.t / e.charging.ab.chargeTime;
-          m.charge.material.color.copy(hot(e.charging.ab.color, 3));
-          m.charge.scale.setScalar(0.15 + k * 0.45);
-        } else if (e.holdCharge) {
-          const k = e.holdCharge.t / e.holdCharge.ab.holdCharge!.maxTime;
-          m.charge.material.color.copy(hot(e.holdCharge.ab.color, 3));
-          m.charge.scale.setScalar((0.15 + k * 0.4) * (k >= 1 ? 1 + 0.12 * wave(world.time, 40) : 1));
-        }
-        // Buffs, spool-ups, shields, cloaks and status effects have their own looks
-        // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
-        const drawn = this.abilityFx.ship(m, e, world, frameDt);
-        const halo = e.buff && !drawn ? e.buff.ab : null;
-        if ((e.status?.shutdown ?? 0) > 0 && this.rng() < 0.3) this.spawnParticles(e.x + (this.rng() - 0.5) * e.r, e.y + (this.rng() - 0.5) * e.r, 1, STATUS_COLORS.shutdown, 120, 0.2);
-        m.halo.visible = !!halo;
-        if (halo) {
-          m.halo.material.color.set(halo.color ?? '#ffffff');
-          m.halo.scale.setScalar(1.04 + 0.04 * wave(world.time, 10));
-        }
-        // Held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts.
-        rec.held.update(e, world.time);
-        rec.chain.update(e, world.time);
-        if (e.thrusting && !cloaked && this.rng() < 0.5) {
-          const bx = e.x - Math.cos(e.angle) * e.r * 1.1, by = e.y - Math.sin(e.angle) * e.r * 1.1;
-          this.spawnParticles(bx, by, 1, e.cfg.model.engine, 30, 0.35, -Math.cos(e.angle) * 80 + e.vx, -Math.sin(e.angle) * 80 + e.vy);
-        }
-      } else if (e.kind === 'asteroid') {
-        const rec = found as AsteroidRecord;
-        rec.obj.rotateOnAxis(rec.spin, rec.spinRate * frameDt);
-        // Damage feedback: flash hot when hit, darken and crumble as hp drops.
-        if (rec.lastHp !== undefined && e.hp < rec.lastHp) {
-          rec.flash = 0.15;
-          this.spawnParticles(e.x, e.y, 6 + 3 * (rec.lastHp - e.hp), '#b8a890', 70, 0.5);
-        }
-        rec.lastHp = e.hp;
-        rec.flash = drain(rec.flash ?? 0, frameDt);
-        const health = Math.max(0, e.hp / (e.maxHp ?? e.hp));
-        const mat = rec.obj.material;
-        mat.color.copy(rec.baseColor).multiplyScalar(0.55 + 0.45 * health);
-        mat.emissive.set(rec.flash > 0 ? '#ff8a40' : '#000000');
-        mat.emissiveIntensity = rec.flash > 0 ? rec.flash / 0.15 : 0;
-        rec.obj.scale.setScalar(e.r * (0.85 + 0.15 * health));
-      } else if (e.kind === 'well') {
-        (found as FieldRecord).view.update(world.time, 1 - Math.max(0, e.t / e.duration));
-        // Matter spiralling in from the edge of its pull.
-        for (let n = 0; n < 2; n++) {
-          const a = this.rng() * FULL_TURN, d = e.radius * (0.35 + 0.4 * this.rng());
-          const v = 90 + 60 * this.rng();
-          this.spawnParticles(e.x + Math.cos(a) * d, e.y + Math.sin(a) * d, 1, e.color, 5, d / v, -Math.cos(a) * v - Math.sin(a) * v * 0.6, -Math.sin(a) * v + Math.cos(a) * v * 0.6);
-        }
-      } else if (e.kind === 'zone') {
-        (found as FieldRecord).view.update(world.time, 1 - Math.max(0, e.t / e.duration));
-      } else if (e.kind === 'wall') {
-        (rec as WallRecord).wall.update(e, world.time);
-      } else if ('decoy' in rec) {
-        const { decoy } = rec as DecoyRecord;
-        rec.obj.rotation.set(0, 0, e.angle);
-        decoy.update(world.time);
-        for (const f of decoy.flames) f.scale.set(1, 0.6 + this.rng() * 0.3, 1);
-        rec.obj.visible = wave(world.time, 31, e.id) > -0.85; // a faint flicker gives it away
-      } else if (e.kind === 'projectile' && e.look === 'mine') {
-        rec.obj.rotation.z += frameDt * 2;
-        rec.obj.scale.setScalar(e.r * (1 + 0.15 * wave(world.time, 8, e.id)));
-      } else {
-        rec.obj.rotation.set(0, 0, e.angle);
-      }
-      if (rec.anim) animateParts(rec.anim, world.time, frameDt, e.id);
+      let view = this.views.get(e.id);
+      if (!view) { view = makeView(this, e); this.views.set(e.id, view); }
+      view.obj.position.set(e.x, e.y, 0);
+      view.update(e, world, frameDt);
     }
-    for (const [id, rec] of this.meshes) {
-      if (!live.has(id)) {
-        this.root.remove(rec.obj);
-        for (const x of rec.extra ?? []) this.root.remove(x);
-        rec.dispose?.();
-        if ('spin' in rec) (rec as AsteroidRecord).obj.geometry.dispose();
-        if ('view' in rec) (rec as FieldRecord).view.dispose();
-        this.meshes.delete(id);
-      }
+    for (const [id, view] of this.views) {
+      if (!live.has(id)) { this.dropView(view); this.views.delete(id); }
     }
+  }
+
+  dropView(view: EntityView<Drawable>): void {
+    this.root.remove(view.obj);
+    view.dispose();
   }
 
   updateParticles(dt: number): void {
@@ -929,13 +751,8 @@ export class Renderer {
 
   /** Remove everything that belongs to a match (call before starting a new one). */
   reset(): void {
-    for (const rec of this.meshes.values()) {
-      this.root.remove(rec.obj);
-      for (const x of rec.extra ?? []) this.root.remove(x);
-      if ('view' in rec) (rec as FieldRecord).view.dispose();
-      rec.dispose?.();
-    }
-    this.meshes.clear();
+    for (const view of this.views.values()) this.dropView(view);
+    this.views.clear();
     for (const fx of this.effects) this.root.remove(fx.obj);
     this.effects = [];
     this.explosions.clear();
