@@ -5,7 +5,7 @@
 
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
-import type { World, Ship } from './sim.ts';
+import type { World, Ship, Projectile } from './sim.ts';
 import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -21,6 +21,8 @@ const ASTEROID_LOOK_AHEAD = 0.6;
 const ASTEROID_CLEARANCE = 8;
 /** Shoot an asteroid in the way if it is this close to dead ahead. */
 const ASTEROID_SHOT_ANGLE = fromDegrees(15);
+/** A shot that would pass this close to our hull still counts as about to hit: neither of us flies perfectly straight. */
+const NEAR_MISS_MARGIN = 12;
 /** Fighting distance for a ship whose config doesn't give one. */
 const DEFAULT_PREFERRED_RANGE = 250;
 /** Close in only while pointing this near the aim, and slower than this share of top speed. */
@@ -430,7 +432,11 @@ export class AIPilot {
     return within(normAngle(toMe - enemy.angle), fromDegrees(10));
   }
 
-  /** Is an enemy shot about to hit us within `t` seconds? */
+  /**
+   * Is an enemy shot about to hit us within `t` seconds? A shot that is
+   * closing on us but will pass wide of everything it could hurt us with
+   * doesn't count, unless it steers.
+   */
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
@@ -439,10 +445,31 @@ export class AIPilot {
       const distance = Math.hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (closingSpeed > 0 && (distance - s.r) / closingSpeed < t) return true;
+      if (!(closingSpeed > 0 && (distance - s.r) / closingSpeed < t)) continue;
+      if (steers(p)) return true;
+      // How near will it come, if we both keep going straight?
+      const rvx = p.vx - s.vx, rvy = p.vy - s.vy;
+      const when = timeOfClosestApproach(dx, dy, rvx, rvy);
+      // Hardly moving relative to us and this close: it is as near as it will get.
+      if (!Number.isFinite(when)) return true;
+      if (separationAfter(dx, dy, rvx, rvy, Math.max(0, when)) < s.r + p.r + harmReach(p)) return true;
     }
     return false;
   }
+}
+
+/** Can this shot still turn toward us? Then where it is heading now says little about whether it will hit. */
+function steers(p: Projectile): boolean {
+  return !!(p.homing || p.drift || p.orbit || p.returns);
+}
+
+/**
+ * How far beyond its own edge a shot can hurt: the blast of a bomb, the
+ * trigger distance of a mine, the storm or gravity well it will leave. For a
+ * plain shot, just the margin we allow for neither of us flying dead straight.
+ */
+function harmReach(p: Projectile): number {
+  return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.well?.radius ?? 0);
 }
 
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility {
