@@ -13,6 +13,13 @@ import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
 const CLOAK_SPOTTING_RANGE = 160;
+/**
+ * How far off the aim is always allowed to be when firing each kind of weapon,
+ * however small or distant the target, unless config/game.json's
+ * ai.minimumAimToleranceDegrees says otherwise.
+ */
+export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
+
 /** Leaving the planet: this far to the side of straight away from it. */
 const PLANET_ESCAPE_ANGLE = fromDegrees(50);
 /** How far ahead to look for an asteroid in the way. */
@@ -107,9 +114,6 @@ class Situation {
   }
 }
 
-/** The least the aim may be off and still fire, unless config/game.json's ai.minimumAimDegrees says otherwise. */
-const DEFAULT_MINIMUM_AIM = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
-
 export class AIPilot {
   world: World;
   ship: Ship;
@@ -125,7 +129,7 @@ export class AIPilot {
     this.world = world;
     this.ship = ship;
     this.cfg = world.game.ai;
-    const least = { ...DEFAULT_MINIMUM_AIM, ...this.cfg.minimumAimDegrees };
+    const least = { ...DEFAULT_MINIMUM_AIM_TOLERANCE, ...this.cfg.minimumAimToleranceDegrees };
     this.minimumAim = { shot: toRadians(least.shot), chargedShot: toRadians(least.chargedShot), beam: toRadians(least.beam), burn: toRadians(least.burn), dive: toRadians(least.dive) };
     this.rng = world.rng;
     this.decision = { thrust: false, left: false, right: false, primary: false, secondary: false };
