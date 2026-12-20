@@ -315,9 +315,31 @@ export class Game {
     this.render();
   }
 
+  /** The config editor. Online only the host has it (in the picker), and saving there applies the tweaks without reloading. */
   openEditor() {
+    if (this.online && this.online.me !== 0) return;
+    this.editor.live = this.online ? (files) => this.applyTweaks(files) : null;
     this.setOverlay('tweaks');
     this.editor.open();
+  }
+
+  /**
+   * Online host: play with newly saved tweaks without reloading (that would drop the connection),
+   * and send them to the guest and spectators. Returns what happened, for the editor to say.
+   */
+  async applyTweaks(files: TweakFiles): Promise<string> {
+    const loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
+    const n = Object.keys(files).length;
+    this.tweaks = { ...this.tweaks, files, tweaked: n, tweaksOff: false, saved: n };
+    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams };
+    this.useGameConfig(this.ownConfig);
+    this.editor.ships = loaded.ships;
+    // Keys, sounds and connection settings are set up once, as the page loads.
+    const later = (['controls', 'sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
+    const online = !!this.online;
+    this.online?.configChanged();
+    return (online ? 'Sent to your opponent and anyone watching.' : 'They apply from the next match.')
+      + (later ? ' Changes to controls, sound or online play take effect when you next load the page.' : '');
   }
 
   // ---------------------------------------------------------------- matches

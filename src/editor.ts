@@ -1,7 +1,8 @@
 // In-browser config editor: players change any config file as JSON, and the
 // changes are saved in this browser as tweaks (see tweaks.ts) that apply on
 // top of the files the server sends. Saving reloads the page so the whole game
-// restarts from the tweaked config.
+// restarts from the tweaked config, except for an online host (`live`), who
+// keeps the connection: the game applies the tweaks in place and sends them on.
 
 import { loadConfig } from './config.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
@@ -54,6 +55,11 @@ export class ConfigEditor {
   onClose?: () => void;
   store: TweakStore;
   reload: (url: string) => void;
+  /**
+   * Set while the game can't reload (hosting online): saved tweaks are handed to this instead,
+   * which applies them in place and says what happened.
+   */
+  live: ((files: TweakFiles) => Promise<string>) | null = null;
   /** Path -> server file (or null if the server has none). */
   base = new Map<string, Json>();
   /** Path -> unsaved text. */
@@ -87,7 +93,7 @@ export class ConfigEditor {
       <div class="panel">
         <header>
           <h1>Config tweaks</h1>
-          <p class="sub">Change anything, then <b>Save &amp; reload</b>. Tweaks are saved in this browser only and apply on top of the game's own <code>config/</code> files.</p>
+          <p class="sub">Change anything, then <b class="save-name">Save &amp; reload</b>. Tweaks are saved in this browser only and apply on top of the game's own <code>config/</code> files.</p>
         </header>
         <div class="body">
           <nav class="files"></nav>
@@ -114,7 +120,7 @@ export class ConfigEditor {
         </div>
         <div class="tip" hidden></div>
         <footer>
-          <button class="btn-save big">Save &amp; reload <small>(Ctrl+S)</small></button>
+          <button class="btn-save big"><span class="save-name">Save &amp; reload</span> <small>(Ctrl+S)</small></button>
           <button class="btn-close">Close <small>(Esc)</small></button>
           <span class="grow"></span>
           <button class="btn-export" title="Download your saved tweaks to share or keep">Export tweaks</button>
@@ -157,8 +163,12 @@ export class ConfigEditor {
     }
   }
 
+  /** What the save button is called: online, saving applies the tweaks without reloading. */
+  get saveName(): string { return this.live ? 'Save & apply' : 'Save & reload'; }
+
   async open(path: string = this.current ?? FIXED_FILES[0][0]): Promise<void> {
     this.root.hidden = false;
+    for (const el of this.root.querySelectorAll('.save-name')) el.textContent = this.saveName;
     this.saved = this.store.load();
     await this.select(path);
   }
@@ -327,7 +337,7 @@ export class ConfigEditor {
     if (!ok || t.value !== after) { t.value = after; t.dispatchEvent(new Event('input')); }
     t.scrollTop = scroll;
     $(this.root, '.tip').hidden = true;
-    this.status(`Line ${h.start + 1} is back to the default. Save & reload to keep it.`);
+    this.status(`Line ${h.start + 1} is back to the default. ${this.saveName} to keep it.`);
   }
 
   /** Overview ruler down the right edge: one lane each for tweaked, unsaved and removed lines. */
@@ -492,8 +502,24 @@ export class ConfigEditor {
     }
     this.store.save(files);
     this.drafts.clear();
-    this.status('Saved. Reloading...');
-    this.restart();
+    await this.use(files, 'Saved');
+  }
+
+  /** Saved tweaks take effect: reload the page, or (online) hand them to the game. `done` says what was done. */
+  async use(files: TweakFiles, done: string): Promise<void> {
+    if (!this.live) {
+      this.status(`${done}. Reloading...`);
+      this.restart();
+      return;
+    }
+    this.saved = files;
+    try {
+      const said = await this.live(files);
+      await this.select(this.current!); // the marks now show the saved file
+      this.status(`${done}. ${said}`);
+    } catch (e) {
+      this.status((e as Error).message, true);
+    }
   }
 
   restart(): void {
@@ -532,11 +558,10 @@ export class ConfigEditor {
       // Show what an older export lost before reloading away from it.
       this.saved = files;
       await this.select(this.current!);
-      this.status(`Imported, but these were made for an older config format: ${warnings.join(' ')} Press Save & reload to play with them.`, true);
+      this.status(`Imported, but these were made for an older config format: ${warnings.join(' ')} Press ${this.saveName} to play with them.`, true);
       return;
     }
-    this.status('Imported. Reloading...');
-    this.restart();
+    await this.use(files, 'Imported');
   }
 
   resetAll(btn: HTMLButtonElement): void {
@@ -549,7 +574,6 @@ export class ConfigEditor {
     }
     this.store.clear();
     this.drafts.clear();
-    this.status('All tweaks removed. Reloading...');
-    this.restart();
+    void this.use({}, 'All tweaks removed');
   }
 }

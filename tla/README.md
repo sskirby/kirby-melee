@@ -38,14 +38,15 @@ Three browsers (host, guest, one spectator), covering:
 `OnlineSession` in `src/online.ts`, host and guest: readying in the picker and
 for a rematch, starting a match, how each duel ends (including a drift too
 late for a resync to fix), team battles' duel results and the Next handshake
-between duels. The lockstep is abstracted to "a copy can only play on while
-the other side still sends inputs". It leaves out spectators, leaving,
-pausing and config tweaks.
+between duels, and the host saving new config tweaks between matches. The
+lockstep is abstracted to "a copy can only play on while the other side still
+sends inputs". It leaves out spectators, leaving and pausing.
 
 | Property | Meaning |
 | --- | --- |
 | `ResultsAgree` | Both screens show the same result for every duel and match |
-| `FreshReady` | A match only starts on a "ready" the guest gave after the last match began |
+| `FreshReady` | A match only starts on a "ready" the guest gave after the last match began, under the host's latest config |
+| `SameConfig` | Every match starts on both screens under the same config |
 | no deadlock | Every match reaches its end on both screens (a guest left waiting shows up here) |
 
 ## Models
@@ -56,8 +57,8 @@ module, `node tools/tla.ts Match.Duel` just one.
 
 - `Lockstep.Players.cfg`: the two players, with pauses and a guest that drifts.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
-- `Match.Duel.cfg`: duel matches and rematches.
-- `Match.Team.cfg`: team battles of two duels, and rematches.
+- `Match.Duel.cfg`: duel matches and rematches, with the host saving tweaks twice.
+- `Match.Team.cfg`: team battles of two duels, and rematches, with the host saving tweaks twice.
 
 The sizes are small (a few ticks, two matches) so a check takes seconds; the
 bugs these models find come from orderings, which small models already have.

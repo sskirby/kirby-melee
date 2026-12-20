@@ -21,11 +21,16 @@ declare global {
   interface Window {
     __link: FakeLink;
     __relay(json: string): Promise<void>;
-    /** On the host: its channel to the spectator. */
+    /** On the host: its channel to the spectator (`__spec`, `__spec2`... for more). */
     __spec: FakeLink;
     __relaySpec(json: string): Promise<void>;
   }
 }
+
+/** The host's channel to a spectator and the relay it sends through: '' for the first spectator, '2' for a second. */
+type SpecName = `__spec${string}`;
+type RelayName = `__relaySpec${string}`;
+
 
 interface Player { page: Page; context: Awaited<ReturnType<Browser['newContext']>>; errors: string[] }
 
@@ -64,27 +69,32 @@ async function connect(host: Player, guest: Player) {
 }
 
 /** A fake link on this page (window[name]) that sends through window[relay] and queues what arrives until someone listens. */
-const fakeLink = (page: Page, name: '__link' | '__spec', relay: '__relay' | '__relaySpec') => page.evaluate(([name, relay]) => {
+const fakeLink = (page: Page, name: '__link' | SpecName, relay: '__relay' | RelayName) => page.evaluate(([name, relay]) => {
   const queue: NetMessage[] = [];
   let handler: ((m: NetMessage) => void) | null = null;
-  window[name] = {
-    send: (m) => window[relay](JSON.stringify(m)),
+  const w = window as unknown as Record<string, unknown>;
+  w[name] = {
+    send: (m: NetMessage) => (w[relay] as (json: string) => Promise<void>)(JSON.stringify(m)),
     close() {},
     onClose: null,
     onSpectator: null,
-    deliver: (m) => (handler ? handler(m) : queue.push(m)),
+    deliver: (m: NetMessage) => (handler ? handler(m) : queue.push(m)),
     get onMessage() { return handler; },
     set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
-  };
+  } satisfies FakeLink;
 }, [name, relay] as const);
 
-/** A third page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers. */
-async function spectate(host: Player, spectator: Player) {
-  await host.page.exposeFunction('__relaySpec', (msg: string) => spectator.page.evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
-  await spectator.page.exposeFunction('__relay', (msg: string) => host.page.evaluate((m) => window.__spec.deliver(JSON.parse(m)), msg));
-  await fakeLink(host.page, '__spec', '__relaySpec');
+/**
+ * Another page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers.
+ * `n` tells apart the host's channels to several spectators ('', '2'...).
+ */
+async function spectate(host: Player, spectator: Player, n = '') {
+  const spec: SpecName = `__spec${n}`, relay: RelayName = `__relaySpec${n}`;
+  await host.page.exposeFunction(relay, (msg: string) => spectator.page.evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
+  await spectator.page.exposeFunction('__relay', (msg: string) => host.page.evaluate(([m, spec]) => (window as unknown as Record<string, FakeLink>)[spec].deliver(JSON.parse(m)), [msg, spec] as const));
+  await fakeLink(host.page, spec, relay);
   await fakeLink(spectator.page, '__link', '__relay');
-  expect(await host.page.evaluate(() => window.__link.onSpectator!(window.__spec))).toBe(true);
+  expect(await host.page.evaluate((spec) => window.__link.onSpectator!((window as unknown as Record<string, FakeLink>)[spec]), spec)).toBe(true);
   await spectator.page.evaluate(() => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'TEST'));
 }
 
@@ -424,4 +434,88 @@ test('a "ready" the guest sent before the match began does not start the rematch
   expect([(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
   await host.context.close();
   await guest.context.close();
+});
+
+test('the host changes its tweaks after the others joined: the guest and spectators get them, and so does a spectator who arrives mid-match', async ({ browser }) => {
+  const host = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
+  const guest = await player(browser, { [TALON]: { crew: 1 } });
+  const watcher = await player(browser);
+  const late = await player(browser);
+  const [h, g] = [host.page, guest.page];
+  const crew = (p: Player) => p.page.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew);
+  const width = (p: Player) => p.page.evaluate(() => window.kirbyMelee.config.game.arena.width);
+  await connect(host, guest);
+  await spectate(host, watcher);
+  for (const p of [guest, watcher]) await expect.poll(() => width(p), CONFIG_SWITCH).toBe(3000);
+  await run(host, guest, 2, watcher);
+  await expect(h.locator('#net-info')).toContainText('1 watching');
+
+  // Only the host can change the config online.
+  await expect(g.locator('#btn-tweaks')).toHaveCount(0);
+  await expect(watcher.page.locator('#btn-tweaks')).toHaveCount(0);
+  await expect(h.locator('#btn-online')).toHaveCount(0);
+
+  // The guest is ready for the game as it was...
+  await g.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 2, watcher);
+  expect(await h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(true);
+
+  // ...when the host changes a ship in the editor. Saving applies it here without reloading (that would drop the game).
+  let reloaded = false;
+  h.on('load', () => { reloaded = true; });
+  await h.click('#btn-tweaks');
+  await expect(h.locator('#tweaks .btn-save')).toContainText('Save & apply');
+  await h.locator(`#tweaks .files button[title^="${TALON}"]`).click();
+  await expect(h.locator('#tweaks .path')).toHaveText(TALON);
+  const talon = JSON.parse(await h.locator('#tweaks textarea').inputValue());
+  await h.locator('#tweaks textarea').fill(JSON.stringify({ ...talon, crew: 30 }, null, 2));
+  await h.click('#tweaks .btn-save');
+  await expect(h.locator('#tweaks .status')).toHaveText(/Saved\. Sent to your opponent/);
+  expect(await crew(host)).toBe(30);
+  expect(await width(host)).toBe(3000); // the tweaks it had are kept
+  await h.click('#tweaks .btn-close');
+  await expect(h.locator('#tweaks-note')).toHaveText(/your config tweaks \(2 files\)/);
+
+  // The guest and the spectator play with them now; the guest's own saved tweaks are untouched.
+  for (const p of [guest, watcher]) await expect.poll(() => crew(p), CONFIG_SWITCH).toBe(30);
+  for (const p of [guest, watcher]) expect(await width(p)).toBe(3000);
+  await expect(g.locator('#toast')).toHaveText(/host changed the config/);
+  await expect(g.locator('#tweaks-note')).toHaveText(/host's config tweaks/);
+  expect(await g.evaluate(() => JSON.parse(localStorage.getItem('kirby-melee.tweaks')!).files)).toEqual({ [TALON]: { crew: 1 } });
+
+  // The guest's "ready" was for the old rules: the host readying doesn't start a match on it.
+  await run(host, guest, 2, watcher);
+  expect(await h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(false);
+  await h.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5, watcher);
+  expect((await state(host)).state).toBe('menu');
+
+  // Ready again, a Talon duel starts on all three screens under the new rules, and stays in sync.
+  await h.evaluate(() => { const k = window.kirbyMelee; k.picks[0].ship = 'talon_interceptor'; k.online!.sendPick(); });
+  await g.evaluate(() => { const k = window.kirbyMelee; k.picks[1].ship = 'talon_interceptor'; k.online!.sendPick(); });
+  await run(host, guest, 2, watcher); // (a pick that changes unreadies the other player)
+  await h.evaluate(() => window.kirbyMelee.online!.setReady());
+  await g.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 90, watcher);
+  const hs = await state(host);
+  expect(hs).toMatchObject({ state: 'playing', ships: ['talon_interceptor', 'talon_interceptor'] });
+  for (const p of [guest, watcher]) expect(await state(p)).toMatchObject({ state: 'playing', ships: hs.ships, resyncs: 0 });
+  for (const p of [host, guest, watcher]) expect(await p.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.crew))).toEqual([30, 30]);
+
+  // Someone who arrives mid-match gets the host's latest tweaks too, and watches in step.
+  await spectate(host, late, '2');
+  await expect.poll(() => crew(late), CONFIG_SWITCH).toBe(30);
+  await expect.poll(async () => { await run(host, guest, 1, watcher, late); return (await state(late)).state; }).toBe('playing');
+  await run(host, guest, 150, watcher, late); // over two fingerprint checks
+  const [h2, l2] = [await state(host), await state(late)];
+  expect(l2).toMatchObject({ ships: h2.ships, resyncs: 0 });
+  expect(l2.tick).toBeGreaterThan(h2.tick! - 30);
+  expect(await late.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.crew))).toEqual([30, 30]);
+  await expect(h.locator('#net-info')).toContainText('2 watching');
+  expect(reloaded).toBe(false);
+
+  for (const p of [host, guest, watcher, late]) {
+    expect(p.errors).toEqual([]);
+    await p.context.close();
+  }
 });
