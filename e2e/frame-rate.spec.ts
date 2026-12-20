@@ -1,0 +1,34 @@
+// Things that are smoothed for the eye must move by time passed, not by frames
+// drawn, so the game looks the same on a 60 Hz and a 120 Hz display.
+import { test, expect, openGame } from './fixtures.ts';
+
+// Tiny: only the scene's numbers are read, and software GL pays per pixel.
+test.use({ viewport: { width: 320, height: 200 } });
+
+test('a ship rolls into a turn, and a transforming hull changes shape, as far in half a second at 60 or 120 frames a second', async ({ page }) => {
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
+    const transformer = k.config.ships.find((s) => s.model.type === 'valkyrie')!;
+    const run = (fps: number) => {
+      k.startMatch({ ships: [transformer.id, k.config.ships.find((s) => s.id !== transformer.id)!.id], humans: [true, true], seed: 3 });
+      const s = k.world!.ships[0];
+      k.keys.player = (h: number) => (h === 0 ? { ...none, left: true } : none);
+      k.setRendering(true);
+      k.tick(1 / fps);
+      s.mode = 1; // guardian shape, so the hull starts changing
+      for (let i = 1; i < fps / 2; i++) k.tick(1 / fps);
+      const view = k.renderer.views.get(s.id) as unknown as { bank: number; model: { body: unknown } };
+      // The wings swing as the hull changes shape: find how far any part of the hull has turned.
+      let swing = 0;
+      (view.model.body as unknown as { traverse(f: (o: { rotation: { y: number } }) => void): void }).traverse((o) => { swing = Math.max(swing, Math.abs(o.rotation.y)); });
+      return { bank: view.bank, swing };
+    };
+    return { at60: run(60), at120: run(120) };
+  });
+  expect(Math.abs(seen.at60.bank), 'the ship rolls at all').toBeGreaterThan(0.05);
+  expect(seen.at120.bank / seen.at60.bank, 'roll').toBeCloseTo(1, 1);
+  expect(seen.at60.swing, 'the hull changes shape at all').toBeGreaterThan(0.3);
+  expect(seen.at120.swing / seen.at60.swing, 'shape change').toBeCloseTo(1, 1);
+});

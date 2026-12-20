@@ -6,7 +6,7 @@ import { buildShipModel, type ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
-import { wave } from '../curves.ts';
+import { approach, wave } from '../curves.ts';
 import type { Ship, World } from '../sim.ts';
 import type { GameConfig } from '../types.ts';
 import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } from './view.ts';
@@ -14,6 +14,10 @@ import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } fro
 /** A ship's model plus the overlays added to it here. */
 type ShipParts = ShipModel & { ring?: GlowMesh; charge: GlowMesh; halo: GlowMesh };
 
+/** How much roll a steady turn builds up, per radian a second of turning. */
+const BANK_PER_TURN_RATE = 4 / 9;
+/** How quickly the roll catches up with the turning and dies away after it. */
+const BANK_RATE = 9.75;
 /** How far the hull rolls into a turn, at most (radians). */
 const MAX_BANK = 0.6;
 
@@ -61,7 +65,7 @@ export class ShipView implements EntityView<Ship> {
     const m = this.model;
     this.obj.visible = e.alive;
     this.obj.rotation.set(0, 0, e.angle);
-    this.bankIntoTurn(e);
+    this.bankIntoTurn(e, frameDt);
     for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + this.host.rng() * 0.5 : 0.12, 1);
     m.update(world.time, e);
 
@@ -87,10 +91,15 @@ export class ShipView implements EntityView<Ship> {
     if (e.thrusting && !cloaked) this.exhaust(e);
   }
 
-  /** Roll the hull into turns a little, for a bit of 3D life. */
-  bankIntoTurn(e: Ship): void {
-    this.bank = this.bank * 0.85 + normAngle((this.lastAngle ?? e.angle) - e.angle) * 4;
+  /**
+   * Roll the hull into turns a little, for a bit of 3D life. The roll follows
+   * how fast the ship is turning (radians a second), by the time that has
+   * passed and not by the frame, so it looks the same on any display.
+   */
+  bankIntoTurn(e: Ship, frameDt: number): void {
+    const turned = normAngle((this.lastAngle ?? e.angle) - e.angle);
     this.lastAngle = e.angle;
+    if (frameDt > 0) this.bank = approach(this.bank, (turned / frameDt) * BANK_PER_TURN_RATE, BANK_RATE, frameDt);
     this.model.root.children[0].rotation.x = clamp(this.bank * 4, -MAX_BANK, MAX_BANK);
   }
 
