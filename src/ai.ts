@@ -39,6 +39,12 @@ const CLOSE_IN_SPEED = 0.7;
 const BREAK_AWAY_RANGE = 0.5;
 const BREAK_AWAY_SPEED = 0.3;
 const BREAK_AWAY_AIM = fromDegrees(120);
+/** Reverse course (a flip that keeps the nose) when closing faster than this share of top speed... */
+const REVERSE_SPEED = 0.6;
+/** ...while already nearer than this share of our preferred range... */
+const REVERSE_TOO_CLOSE = 0.6;
+/** ...or when falling toward the planet inside this share of the safe distance. */
+const REVERSE_PLANET_SHARE = 0.8;
 /** With nobody to fight, cruise at this share of the speed of a circular orbit. */
 const CRUISE_ORBIT_SPEED = 0.9;
 /** Don't bother turning for less than this. */
@@ -75,6 +81,10 @@ class Situation {
   aimOff: Radians = HALF_TURN;
   /** How far we'd have to turn to point our nose straight at the target; unset with no enemy. */
   noseOff?: Radians;
+  /** How fast we close on the target (negative while drawing away); 0 with no enemy. */
+  closingSpeed = 0;
+  /** The distance we like to fight at. */
+  preferredRange = DEFAULT_PREFERRED_RANGE;
   /** An ability wants the engine on whatever else is going on. */
   thrustOverride = false;
   /** An ability wants our prow pointed straight at the enemy. */
@@ -251,12 +261,12 @@ export class AIPilot {
     sit.distance = distance;
     sit.aimOff = normAngle(aim - s.angle);
     sit.noseOff = normAngle(angleOf(dx, dy) - s.angle);
+    const preferred = sit.preferredRange = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
+    const closingSpeed = sit.closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
     if (sit.danger) return;
 
     steer.heading = aim;
-    const preferred = c.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE;
     const speed = speedOf(s);
-    const closingSpeed = speedToward(s.vx, s.vy, dx, dy, Math.max(distance, 1));
     if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
     if (distance < preferred * BREAK_AWAY_RANGE && speed < c.maxSpeed * BREAK_AWAY_SPEED && sit.aimedBeyond(BREAK_AWAY_AIM)) steer.thrust = true;
   }
@@ -341,10 +351,25 @@ export class AIPilot {
       case 'cloak':
         return s.cloak <= 0 && affordable && !!enemy && distance > 380;
       case 'maneuver':
+        if (ab.velocity === 'reverse' && !ab.rotate) return affordable && this.wantReverse(sit);
         return affordable && !!enemy && sit.aimedBeyond(fromDegrees(140)) && distance < 450;
       default:
         return false;
     }
+  }
+
+  /**
+   * Reverse course without turning? Yes when it throws us clear of the planet,
+   * or stops us flying into an enemy we are already close to while the guns
+   * keep pointing at it. (Reversing to win back an enemy we are drifting away
+   * from lost more fights than it won in the balance sim.)
+   */
+  wantReverse(sit: Situation): boolean {
+    const s = this.ship;
+    if (sit.fallingIntoPlanet(REVERSE_PLANET_SHARE)) return speedToward(s.vx, s.vy, sit.planetDx, sit.planetDy, Math.max(sit.planetDistance, 1)) > 0;
+    if (!sit.enemy || sit.danger) return false;
+    const fast = s.cfg.maxSpeed * REVERSE_SPEED;
+    return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;
   }
 
   /** Fire (or keep holding) a projectile weapon? */

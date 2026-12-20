@@ -16,8 +16,9 @@ import type { World, SimEvent, Ship } from '../sim.ts';
 import type { Ability, BuffAbility, Color, TeleportAbility } from '../types.ts';
 import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
-import { FULL_TURN } from '../angles.ts';
+import { angleOf, degrees, FULL_TURN, toRadians } from '../angles.ts';
 import { rampUp, wave, approach, drain } from '../curves.ts';
+import { speedOf } from '../motion.ts';
 
 type SpawnParticles = (x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number) => void;
 type BlinkEvent = Extract<SimEvent, { type: 'blink' }>;
@@ -142,6 +143,11 @@ const SWOOSH = `
   float band = exp(-pow((r - 0.82) * 9.0, 2.0));
   float inArc = step(u, 1.0);
   c = vec4(mix(uColor, vec3(1.8), u * u), band * inArc * u * u * 1.6 * (1.0 - uK));`;
+
+const BRAKE = `
+  // A course reversal: a shock front thrown off ahead on the old course (+x), spreading as it fades.
+  float front = exp(-pow((r - 0.5 - uK * 0.45) * 12.0, 2.0)) * smoothstep(0.0, 0.8, cos(a));
+  c = vec4(mix(uColor, vec3(1.8), 0.4), front * (1.0 - uK) * 1.5);`;
 
 const BRACKETS = `
   // Targeting brackets snapping onto the ship as it changes mode.
@@ -296,7 +302,11 @@ export class AbilityFx {
         const ab = s?.cfg[e.slot];
         const aura = this.auras.get(e.id);
         if (!s || !ab || !aura) continue;
-        if (ab.type === 'maneuver') this.pivot(s, aura, (ab.rotate ?? 180) * Math.PI / 180, ab.color);
+        if (ab.type === 'maneuver') {
+          const turn = toRadians(ab.rotate ?? degrees(180));
+          if (ab.velocity === 'reverse' && !turn) this.retroBurst(s, aura, ab.color);
+          else this.pivot(s, aura, turn, ab.color);
+        }
         if (ab.type === 'transform') {
           this.flashHull(aura, 'shell', ab.color, 0.5);
           const m = plane(BRACKETS, ab.color);
@@ -461,6 +471,19 @@ export class AbilityFx {
       const x = s.x + c * along * r, y = s.y + sn * along * r;
       const vx = -sn * dir * side * 160, vy = c * dir * side * 160;
       this.spawn(x, y, 10, '#e8f0ff', 30, 0.3, s.vx + vx, s.vy + vy);
+    }
+  }
+
+  /** Course reversal without turning: a shock front off the old course, and thrusters blasting back along it. */
+  retroBurst(s: Ship, aura: Aura, color: Color): void {
+    const r = aura.model.root.scale.x, speed = speedOf(s);
+    // The ship already flies its new course, so the old one points the other way.
+    this.planeAt(BRAKE, color, s.x, s.y, r * 2.4, 0.35, {}, speed ? angleOf(-s.vx, -s.vy) : s.angle);
+    if (!speed) return;
+    const ux = -s.vx / speed, uy = -s.vy / speed;
+    for (const side of [-1, 1]) {
+      const x = s.x + uy * side * r * 0.7, y = s.y - ux * side * r * 0.7;
+      this.spawn(x, y, 10, '#e8f0ff', 40, 0.35, s.vx + ux * 240, s.vy + uy * 240);
     }
   }
 
