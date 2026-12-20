@@ -4,6 +4,7 @@
 
 import { clamp } from './util.ts';
 import { angleOf, normAngle, radians, type Radians } from './angles.ts';
+import type { Arena } from './arena.ts';
 import type { Moving } from './entities.ts';
 
 /** How fast a body is going. */
@@ -36,4 +37,34 @@ export function turnToward(heading: Radians, want: Radians, maxTurn: Radians): R
 export function pullPerDistance(gm: number, distanceSquared: number, softening: number): number {
   const s2 = distanceSquared + softening * softening;
   return gm / (s2 * Math.sqrt(s2));
+}
+
+/** One over a body's mass: how much a push moves it. 0 for something that can't be moved. */
+export function inverseMass(e: { mass: number }): number {
+  return e.mass > 0 && Number.isFinite(e.mass) ? 1 / e.mass : 0;
+}
+
+/**
+ * How fast `a` is moving relative to `b` along the direction (nx, ny), which
+ * must be one unit long. With (nx, ny) pointing from a to b, positive means
+ * a is closing on b.
+ */
+export function speedAlong(a: Moving, b: Moving, nx: number, ny: number): number {
+  return (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+}
+
+/** Change a body's velocity by `amount` in the direction (nx, ny); backwards when negative. */
+export function kick(e: Moving, nx: number, ny: number, amount: number): void {
+  e.vx += nx * amount;
+  e.vy += ny * amount;
+}
+
+/**
+ * Move two bodies `distance` further apart along (nx, ny), which points from a
+ * to b: a goes back by its share of the distance and b forward by its own.
+ * A negative distance draws them together.
+ */
+export function moveApart(arena: Arena, a: Moving, b: Moving, nx: number, ny: number, distance: number, shareA: number, shareB: number): void {
+  arena.shift(a, -nx * distance * shareA, -ny * distance * shareA);
+  arena.shift(b, nx * distance * shareB, ny * distance * shareB);
 }
