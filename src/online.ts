@@ -465,6 +465,7 @@ export class OnlineSession {
       case 'pick': {
         // A pick sent before the latest start belongs to the match that has begun since: its "ready" is spent.
         if (this.watching || msg.round !== this.matches) break;
+        this.hostMovedOn();
         const pick = g.picks[them];
         const t = g.config.teams;
         const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || g.shipById(msg.ship)) ? msg.ship : pick.ship;
@@ -496,7 +497,9 @@ export class OnlineSession {
       }
       case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
       case 'hazards': {
-        if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        if (this.watching) break;
+        this.hostMovedOn(); // or we would miss the level
+        if (g.state !== 'menu' && g.state !== 'over') break;
         const before = g.hazardLevel;
         g.setHazardLevel(msg.level, { fromNet: true });
         if (g.hazardLevel === before) break;
@@ -870,10 +873,17 @@ export class OnlineSession {
     this.reachFinal();
   }
 
-  /** Guest or spectator: once this screen has played up to the host's last tick, show the host's ending. */
-  reachFinal(): void {
+  /**
+   * The other player sent something from the picker or the result screen. If we are the guest and have
+   * the host's ending but still lack its last keys, show the ending without them: once back at the
+   * picker, the host no longer sends them again, and we could never play to the end.
+   */
+  hostMovedOn(): void { this.reachFinal(true); }
+
+  /** Guest or spectator: once this screen has played up to the host's last tick (or `now`, wherever it is), show the host's ending. */
+  reachFinal(now = false): void {
     const g = this.game, f = this.final;
-    if (!f || !this.lock || this.lock.tick < f.n) return;
+    if (!f || !this.lock || (!now && this.lock.tick < f.n)) return;
     this.final = null;
     try {
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
