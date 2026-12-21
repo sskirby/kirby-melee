@@ -7,7 +7,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
-import { rollTheme, samePower } from '../src/theme.ts';
+import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -213,6 +213,26 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
   // The ring itself starts outside the biggest planet's slingshot ring.
   const inner = belt.radius[0] - belt.width / 2;
   assert.ok(inner > config.planet.radius * hi * config.planet.slingshot!.radius, `belt inner edge ${inner} inside the slingshot ring`);
+});
+
+test('the belt radius is held to what the arena allows', () => {
+  const belt = config.asteroids.layouts!.belt!;
+  assert.ok(belt.radius[1] <= largestBeltRadius(config), 'the shipped range fits the shipped arena');
+  // Ask for far too big a belt in a smaller arena: every roll still keeps its reach off the edges.
+  for (const arena of [{ width: 3840, height: 2160 }, { width: 2400, height: 1600 }, { width: 1600, height: 2400 }]) {
+    const tweaked = { ...config, arena, asteroids: { ...config.asteroids, layout: 'belt' as const, layouts: { ...config.asteroids.layouts, belt: { ...belt, radius: [700, 5000] as [number, number] } } } };
+    const largest = largestBeltRadius(tweaked);
+    for (let seed = 1; seed <= 30; seed++) {
+      const f = rollTheme(tweaked, seed).asteroidField;
+      assert.equal(f.layout, 'belt');
+      if (f.layout !== 'belt') continue;
+      assert.ok(f.radius <= largest + 1e-9);
+      assert.ok(beltReachAt(tweaked, f.radius).outer + BELT_EDGE_MARGIN <= Math.min(arena.width, arena.height) / 2 + 1e-6, `${arena.width}x${arena.height}: belt at ${f.radius} too near the edge`);
+    }
+  }
+  // An arena too small for any belt gets showers.
+  const tiny = { ...config, arena: { width: 600, height: 400 }, asteroids: { ...config.asteroids, layout: 'belt' as const } };
+  assert.equal(rollTheme(tiny, 1).asteroidField.layout, 'shower');
 });
 
 test('with the belt taken out of the config, every match is a shower', () => {

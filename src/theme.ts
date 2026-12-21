@@ -79,11 +79,49 @@ export function fixedTheme(game: GameConfig): Theme {
   };
 }
 
+/** A belt's farthest reach keeps at least this far from the arena's nearest edges, so a bump doesn't send a rock over the seam. */
+export const BELT_EDGE_MARGIN = 100;
+
+/**
+ * How much farther than where it is an orbit at `f` times circular speed
+ * swings on its other side (less than 1 when f < 1; without limit from √2,
+ * escape speed).
+ */
+const swing = (f: number): number => (f * f >= 2 ? Infinity : (f * f) / (2 - f * f));
+
+/**
+ * How near and how far from the planet's centre a belt whose middle is
+ * `radius` out can reach: its edges and biggest rocks, swung in or out by its
+ * slowest and fastest orbits.
+ */
+export function beltReachAt(game: GameConfig, radius: number): { inner: number; outer: number } {
+  const belt = game.asteroids.layouts!.belt!;
+  const half = belt.width / 2 + game.asteroids.maxRadius;
+  const rIn = radius - half, rOut = radius + half, [f0, f1] = belt.orbitalFraction;
+  return {
+    inner: Math.min(rIn, rIn * swing(f0), rIn * swing(f1)),
+    outer: Math.max(rOut, rOut * swing(f0), rOut * swing(f1)),
+  };
+}
+
+/**
+ * The biggest belt radius this arena allows: its reach stays BELT_EDGE_MARGIN
+ * inside the arena's nearer edges (above and below, in a wide arena). Whatever
+ * belt.radius asks for is held to this, so a bigger or smaller arena changes it.
+ */
+export function largestBeltRadius(game: GameConfig): number {
+  const belt = game.asteroids.layouts!.belt!;
+  const limit = Math.min(game.arena.width, game.arena.height) / 2 - BELT_EDGE_MARGIN;
+  const [f0, f1] = belt.orbitalFraction;
+  return limit / Math.max(1, swing(f0), swing(f1)) - (belt.width / 2 + game.asteroids.maxRadius);
+}
+
 function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
   const belt = game.asteroids.layouts?.belt;
-  // With no belt set up, there's only the shower.
-  if (layout === 'shower' || !belt) return { layout: 'shower', heading: radians(roll() * FULL_TURN) };
-  const [lo, hi] = belt.radius;
+  const largest = belt ? largestBeltRadius(game) : 0;
+  // With no belt set up, or no room for one in this arena, there's only the shower.
+  if (layout === 'shower' || !belt || largest <= belt.width / 2) return { layout: 'shower', heading: radians(roll() * FULL_TURN) };
+  const hi = Math.min(belt.radius[1], largest), lo = Math.min(belt.radius[0], hi);
   return { layout: 'belt', turn: roll() < 0.5 ? 1 : -1, radius: lo + (hi - lo) * roll() };
 }
 

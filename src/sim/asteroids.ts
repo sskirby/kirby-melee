@@ -5,6 +5,7 @@
 // config says so (in a shower too, at the upwind edge). Breaking rocks up is in damage.ts.
 
 import { FULL_TURN, degrees, radians, toRadians, turned, times } from '../angles.ts';
+import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
 
@@ -48,26 +49,11 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   return { x, y, vx: (-dy / d) * v * field.turn, vy: (dx / d) * v * field.turn };
 }
 
-/**
- * How far out the other side of an orbit at `f` times circular speed from
- * distance `r` goes (inward when f < 1; without limit from √2, escape speed).
- */
-const otherApsis = (r: number, f: number): number => (f * f >= 2 ? Infinity : r * ((f * f) / (2 - f * f)));
-
-/**
- * How near and how far from the planet's centre the match's belt can reach:
- * its edges and biggest rocks, swung in or out by its slowest and fastest
- * orbits. Null for a shower.
- */
+/** How near and how far from the planet's centre the match's belt can reach (see beltReachAt). Null for a shower. */
 export function beltReach(world: World): { inner: number; outer: number } | null {
-  const field = world.theme.asteroidField, belt = world.game.asteroids.layouts?.belt;
-  if (field.layout !== 'belt' || !belt) return null;
-  const half = belt.width / 2 + world.game.asteroids.maxRadius;
-  const rIn = field.radius - half, rOut = field.radius + half, [f0, f1] = belt.orbitalFraction;
-  return {
-    inner: Math.min(rIn, otherApsis(rIn, f0), otherApsis(rIn, f1)),
-    outer: Math.max(rOut, otherApsis(rOut, f0), otherApsis(rOut, f1)),
-  };
+  const field = world.theme.asteroidField;
+  if (field.layout !== 'belt' || !world.game.asteroids.layouts?.belt) return null;
+  return beltReachAt(world.game, field.radius);
 }
 
 /**
