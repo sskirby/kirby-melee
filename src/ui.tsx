@@ -259,7 +259,7 @@ function RandomCard() {
   return (
     <>
       <CardHead name="Random" role="surprise me" score="?" />
-      <Detail>A different ship is drawn for every fight, rematches too</Detail>
+      <Detail>A new ship every fight, rematches too</Detail>
       <Detail>? · ?</Detail>
     </>
   );

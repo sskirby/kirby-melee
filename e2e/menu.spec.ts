@@ -125,6 +125,11 @@ test('every ship card is one height, however long its role or ability names, and
       expect(new Set(heights), `${mode} at ${width}px`).toEqual(new Set([heights[0]]));
       // Cut-short lines mustn't widen the players' panels past the screen instead. (The team tab's
       // budget row alone is already wider than half a 640px screen, so only the duel list can show it.)
+      if (mode === 'duel') {
+        // The Random card has no stat card to show what's cut, so none of its lines may be cut.
+        const cut = await page.locator('#players .ships li[data-id="random"] :is(.name, div)').evaluateAll((ls) => ls.filter((l) => l.scrollWidth > l.clientWidth).map((l) => l.textContent));
+        expect(cut, `Random card at ${width}px`).toEqual([]);
+      }
       if (mode === 'duel') for (const box of await page.locator('#players .player').evaluateAll((ps) => ps.map((p) => p.getBoundingClientRect().toJSON()))) {
         expect(box.x, `${mode} at ${width}px`).toBeGreaterThanOrEqual(0);
         expect(box.right, `${mode} at ${width}px`).toBeLessThanOrEqual(width);
