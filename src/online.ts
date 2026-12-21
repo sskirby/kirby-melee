@@ -21,7 +21,7 @@
 import { loadConfig, browserReadJson } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
@@ -210,6 +210,8 @@ export class OnlineSession {
   lock: Lockstep | null = null;
   /** Round-trip time in ms, once measured. */
   rtt: number | null = null;
+  /** The round trips measured lately (net.delayWindowSeconds), oldest first: the longest sets the input delay. */
+  rtts: number[] = [];
   /** performance.now() of the last message. */
   heard = performance.now();
   /** Seconds spent waiting on the other side mid-match. */
@@ -456,7 +458,7 @@ export class OnlineSession {
       case 'view': if (this.watching) this.showView(msg); break;
       case 'match': if (this.watching) this.watchMatch(msg); break;
       case 'ping': if (isNum(msg.ts)) this.link.send({ type: 'pong', ts: msg.ts }); break;
-      case 'pong': if (isNum(msg.ts)) this.rtt = performance.now() - msg.ts; break;
+      case 'pong': if (isNum(msg.ts)) this.measured(performance.now() - msg.ts); break;
       case 'pick': {
         // A pick sent before the latest start belongs to the match that has begun since: its "ready" is spent.
         if (this.watching || msg.round !== this.matches) break;
@@ -660,6 +662,26 @@ export class OnlineSession {
     this.maybeStart();
   }
 
+  /** A round trip to the other side took `ms`. */
+  measured(ms: number): void {
+    const net = this.game.config.net;
+    this.rtt = ms;
+    this.rtts.push(ms);
+    const keep = Math.max(1, Math.ceil(net.delayWindowSeconds / net.pingSeconds));
+    if (this.rtts.length > keep) this.rtts.splice(0, this.rtts.length - keep);
+  }
+
+  /**
+   * The input delay, in ticks, for the lag lately: enough for the slowest round trip
+   * in the last net.delayWindowSeconds. Fixed at net.inputDelayMs when
+   * net.adaptiveDelay is off, or before the first ping comes back.
+   */
+  wantedDelay(): number {
+    const g = this.game, net = g.config.net, dt = g.config.game.physics.timestep;
+    if (!net.adaptiveDelay || !this.rtts.length) return Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(net.inputDelayMs / 1000 / dt)));
+    return inputDelayFor(Math.max(...this.rtts), net, dt);
+  }
+
   /** Host: once both players are ready, pick a seed and start the same match on both screens. */
   maybeStart(): void {
     const g = this.game;
@@ -673,7 +695,7 @@ export class OnlineSession {
       ships: g.picks.map((p) => g.resolveShip(p.ship)), // the host draws Random picks for both
       teams: g.mode === 'team' ? g.picks.map((p) => p.team) : null,
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
-      delayTicks: Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(g.config.net.inputDelayMs / 1000 / g.config.game.physics.timestep))),
+      delayTicks: this.wantedDelay(),
     };
     this.link.send({ type: 'start', ...start, config: this.configHash });
     this.beginMatch(start);
@@ -773,6 +795,7 @@ export class OnlineSession {
     // Don't bank more than a quarter second while waiting, or we'd fast-forward in a burst.
     g.acc = Math.min(g.acc + dt, 0.25);
     let steps = 0, waiting = false;
+    if (g.config.net.adaptiveDelay) lock.retune(this.wantedDelay());
     // A spectator plays the ticks it's fed in real time, but catches up faster when it falls behind
     // (arriving mid-match, or a hiccup on the way): it keeps no more than the input delay in hand.
     const behind = () => lock.watching && lock.backlog > 2 * lock.delayTicks;

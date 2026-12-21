@@ -28,12 +28,12 @@ type Snapshot = { n: number; s: WorldState; p?: unknown };
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
 /**
- * The largest `delayTicks` a match can be configured with. `delayTicks` comes from
- * config (net.inputDelayMs over game.physics.timestep); the host clamps it to this
- * and the guest refuses a start above it. The guest can be up to delayTicks + 1
- * ticks ahead of the host, and a snapshot from the host must still be within its
- * input history, so this must stay below HISTORY_TICKS - 1 (tla/Lockstep.tla
- * checks the protocol).
+ * The longest input delay, in ticks. A match starts with the host's choice (net.json,
+ * or what the ping calls for: inputDelayFor), which the host clamps to this and the
+ * guest refuses above it, and each player's retune stays within it. The guest can be
+ * up to the host's delay + 1 ticks ahead of the host, and a snapshot from the host
+ * must still be within its input history, so this must stay below HISTORY_TICKS - 1
+ * (tla/Lockstep.tla checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
 
@@ -42,6 +42,8 @@ const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
 /** Extra input bits, outside the ship's controls: a player asks for the match to pause or resume. */
 const PAUSE_BIT = 32, RESUME_BIT = 64;
 const ALL_BITS = 127;
+/** The ship's controls alone, without a pause or resume request. */
+const CONTROL_BITS = 31;
 
 /** Lockstep.me for someone watching the match: they play neither ship. */
 export const SPECTATOR = 2;
@@ -58,6 +60,17 @@ export function unpackInput(b: number): Input {
   return out;
 }
 
+/**
+ * The input delay, in ticks, that hides a round trip of `rttMs` (the longest measured
+ * lately). Each player's input must reach the other before they play its tick; the
+ * two delays together cover the round trip, so each covers half of it, plus a margin
+ * for the frame a message waits to be sent and read, and for jitter.
+ */
+export function inputDelayFor(rttMs: number, net: Pick<NetConfig, 'minInputDelayMs' | 'maxInputDelayMs' | 'delayMarginMs'>, dt: number): number {
+  const ms = Math.max(net.minInputDelayMs, Math.min(net.maxInputDelayMs, rttMs / 2 + net.delayMarginMs));
+  return Math.max(1, Math.min(MAX_DELAY_TICKS, Math.ceil(ms / 1000 / dt)));
+}
+
 /** FNV-1a of a string: used to check both players loaded the same game and ship config. */
 export function hashText(text: string): string {
   let h = 0x811c9dc5;
@@ -71,7 +84,11 @@ export class Lockstep {
   /** 0 = host (player 1), 1 = guest (player 2), SPECTATOR = watching only. */
   me: number;
   them: number;
-  /** How far ahead local input is scheduled. */
+  /**
+   * How far ahead local input is scheduled. Both players start with the same delay, then
+   * each tunes its own to the lag (retune): the other side only needs every tick's input
+   * to arrive before it plays that tick, not to know how early it was sent.
+   */
   delayTicks: number;
   /** Ticks between world comparisons. */
   hashEvery: number;
@@ -140,15 +157,41 @@ export class Lockstep {
       return true;
     }
     const t = this.tick + this.delayTicks;
-    if (!this.inputs[this.me].has(t)) {
+    let next = this.scheduledTo;
+    // After the delay shrinks, ticks up to t are already scheduled: this tick's keys wait for the next.
+    if (next <= t) {
+      // After it grows, the keys held last carry on through the gap (without asking to pause again).
+      const held = (this.inputs[this.me].get(next - 1) ?? 0) & CONTROL_BITS;
+      for (; next < t; next++) this.schedule(next, held);
       const ask = this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
       this.request = null;
-      this.inputs[this.me].set(t, packInput(local) | ask);
-      this.outbox.push(this.inputs[this.me].get(t)!);
+      this.schedule(t, packInput(local) | ask);
     }
     if (!this.inputs[this.them].has(this.tick)) return false;
     this.stepOnce();
     return true;
+  }
+
+  /** One past the last tick this player's input is scheduled for. */
+  get scheduledTo(): number { return this.outStart + this.outbox.length; }
+
+  schedule(t: number, bits: number): void {
+    this.inputs[this.me].set(t, bits);
+    this.outbox.push(bits);
+  }
+
+  /**
+   * Aim for an input delay of `ticks`. A longer delay starts at once (the next input goes
+   * further ahead, and the last one fills the gap). A shorter one comes a tick per call, and
+   * this is called once a frame: each frame plays two ticks (at 60 frames a second), and
+   * skipping one of them is what shortens the delay, so every frame's keys are still sent.
+   */
+  retune(ticks: number): void {
+    if (this.watching) return;
+    const want = Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(ticks)));
+    if (want > this.delayTicks) this.delayTicks = want;
+    // (Not while a skip from the last one is still to come: a stall would pile them up.)
+    else if (want < this.delayTicks && this.scheduledTo <= this.tick + this.delayTicks) this.delayTicks--;
   }
 
   stepOnce(): void {
@@ -180,7 +223,7 @@ export class Lockstep {
   queuedTurns(): number {
     if (this.watching) return 0;
     let n = 0;
-    for (let t = this.tick; t < this.tick + this.delayTicks; t++) {
+    for (let t = this.tick; t < this.scheduledTo; t++) {
       const b = this.inputs[this.me].get(t);
       if (b === undefined) continue;
       const i = unpackInput(b);
@@ -208,7 +251,8 @@ export class Lockstep {
         const { t, b } = msg;
         if (this.watching || !isInt(t) || !Array.isArray(b)) return true;
         // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
-        if (t < this.tick - HISTORY_TICKS || t + b.length > this.tick + 2 * this.delayTicks + HISTORY_TICKS) return true;
+        // (Their delay may be longer than ours, up to the most either may use.)
+        if (t < this.tick - HISTORY_TICKS || t + b.length > this.tick + 2 * MAX_DELAY_TICKS + HISTORY_TICKS) return true;
         b.forEach((bits: unknown, i: number) => this.inputs[this.them].set(t + i, isInt(bits) ? bits & ALL_BITS : 0));
         if (isInt(msg.at)) this.lastRemoteTick = msg.at;
         return true;

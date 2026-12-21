@@ -452,7 +452,9 @@ function Online({ g }: GameProps) {
 
 export function netInfoText(o: OnlineSession): string {
   const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code ? ` · room ${o.code}` : ''}`];
-  if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms`);
+  if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms ping`);
+  // How long after a key press it takes effect (it follows the ping: net.adaptiveDelay).
+  if (o.lock && !o.lock.watching) parts.push(`${Math.round(o.lock.delayTicks * o.lock.world.dt * 1000)} ms delay`);
   const n = o.watcherCount;
   if (n) parts.push(`${n} watching`);
   if (o.lock?.resyncs) parts.push(`resynced ${o.lock.resyncs}×`);

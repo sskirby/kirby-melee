@@ -19,13 +19,19 @@
 (* Each player's input is abstracted to the bits that steer the protocol:  *)
 (* "N" (none), "P" (asks to pause) or "R" (asks to resume).                *)
 (*                                                                         *)
+(* Both players start with the same input delay, then each retunes its own *)
+(* at any moment (it follows the ping in the code): longer at once, the    *)
+(* gap filled with the input held last; shorter a tick at a time.          *)
+(*                                                                         *)
 (* Names follow the code: tick, inputs (inp), myHashes (myH), hostHashes   *)
 (* (hostH), awaitingSnapshot (awaiting), pendingSnapshot (pending), fed.   *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, TLC
 
 CONSTANTS
-  Delay,       \* delayTicks: how far ahead local input is scheduled
+  Delay,       \* delayTicks at the start: how far ahead local input is scheduled
+  MaxDelay,    \* the longest delay a player may retune to (MAX_DELAY_TICKS)
+  MaxRetunes,  \* delay changes, in all
   HashEvery,   \* hashEvery: ticks between fingerprint checks
   History,     \* HISTORY_TICKS: input history kept, and the "near tick" window
   FeedAhead,   \* how far ahead of its tick a spectator takes fed inputs (4 * HISTORY_TICKS)
@@ -41,7 +47,7 @@ S == 2
 Nodes == {H, G, S}
 Copies == {G, S}           \* the browsers that check against the host
 None == "none"
-TickRange == 0 .. (MaxTick + Delay)
+TickRange == 0 .. (MaxTick + MaxDelay)
 Chans == {"HG", "GH", "HS", "SH"}
 ToHost(n) == IF n = G THEN "GH" ELSE "SH"
 FromHost(n) == IF n = G THEN "HG" ELSE "HS"
@@ -52,12 +58,14 @@ VARIABLES
   chan,      \* the four one-way message queues
   specReady, \* host: the spectator has asked to watch (Spectator.ready)
   joined,    \* spectator: has sent 'watch'
-  sent,      \* per player: one past the last tick whose input it has sent
+  sent,      \* per player: one past the last tick whose input it has sent (scheduledTo)
+  delay,     \* per player: its delayTicks now
+  retunes,   \* delay changes so far
   feedHigh,  \* host: one past the last tick fed to the spectator
   presses,   \* pause / resume presses so far
   drifts     \* drifts so far
 
-vars == <<node, chan, specReady, joined, sent, feedHigh, presses, drifts>>
+vars == <<node, chan, specReady, joined, sent, delay, retunes, feedHigh, presses, drifts>>
 
 Empty == [t \in TickRange |-> None]
 NoSnap == [on |-> FALSE, n |-> 0, p |-> FALSE]
@@ -84,6 +92,8 @@ Init ==
   /\ specReady = FALSE
   /\ joined = FALSE
   /\ sent = [p \in {H, G} |-> Delay]
+  /\ delay = [p \in {H, G} |-> Delay]
+  /\ retunes = 0
   /\ feedHigh = 0
   /\ presses = 0
   /\ drifts = 0
@@ -159,15 +169,25 @@ Press(p) ==
   /\ node[p].tick < MaxTick
   /\ node' = [node EXCEPT ![p].req = IF node[p].paused THEN "R" ELSE "P"]
   /\ presses' = presses + 1
-  /\ UNCHANGED <<chan, specReady, joined, sent, feedHigh, drifts>>
+  /\ UNCHANGED <<chan, specReady, joined, sent, delay, retunes, feedHigh, drifts>>
 
-(* Lockstep.advance for a player: schedule this frame's input, then play a tick if the other's input is in. *)
+(* Lockstep.advance for a player: schedule this frame's input, then play a tick if the other's input is in.
+   After the delay grew, the ticks between the last one scheduled and this one get the input held last,
+   without its pause or resume request ("N"); after it shrank, this tick is already scheduled. *)
 Advance(p) ==
   LET s   == node[p]
-      t   == s.tick + Delay
-      new == s.inp[p][t] = None
-      s1  == IF new THEN [s EXCEPT !.inp[p][t] = s.req, !.req = "N"] ELSE s
-      msg == IF new THEN << <<IF p = H THEN "HG" ELSE "GH", [type |-> "in", t |-> t, v |-> s.req]>> >> ELSE <<>>
+      t   == s.tick + delay[p]
+      from == sent[p]
+      new == from <= t
+      s1  == IF new THEN [s EXCEPT !.inp[p] = [k \in TickRange |-> IF k = t THEN s.req
+                                                                 ELSE IF from <= k /\ k < t THEN "N"
+                                                                 ELSE s.inp[p][k]],
+                                   !.req = "N"]
+             ELSE s
+      ch  == IF p = H THEN "HG" ELSE "GH"
+      msg == IF new THEN [i \in 1 .. (t - from + 1) |->
+                            <<ch, [type |-> "in", t |-> from + i - 1, v |-> s1.inp[p][from + i - 1]]>>]
+             ELSE <<>>
       can == s1.inp[Other(p)][s.tick] # None
       r   == IF can THEN FullStep(s1, p) ELSE [s |-> s1, out |-> <<>>]
   IN /\ s.tick < MaxTick
@@ -176,7 +196,25 @@ Advance(p) ==
      /\ chan' = Send(chan, msg \o r.out)
      /\ sent' = IF new THEN [sent EXCEPT ![p] = t + 1] ELSE sent
      /\ feedHigh' = IF can /\ p = H /\ specReady THEN s.tick + 1 ELSE feedHigh
-     /\ UNCHANGED <<specReady, joined, presses, drifts>>
+     /\ UNCHANGED <<specReady, joined, delay, retunes, presses, drifts>>
+
+(* Lockstep.retune, to a longer delay: at once. *)
+Lengthen(p) ==
+  /\ retunes < MaxRetunes
+  /\ node[p].tick < MaxTick
+  /\ \E d \in (delay[p] + 1) .. MaxDelay : delay' = [delay EXCEPT ![p] = d]
+  /\ retunes' = retunes + 1
+  /\ UNCHANGED <<node, chan, specReady, joined, sent, feedHigh, presses, drifts>>
+
+(* Lockstep.retune, to a shorter delay: a tick at a time, and not while the last one's skip is still to come. *)
+Shorten(p) ==
+  /\ retunes < MaxRetunes
+  /\ node[p].tick < MaxTick
+  /\ delay[p] > 1
+  /\ sent[p] <= node[p].tick + delay[p]
+  /\ delay' = [delay EXCEPT ![p] = @ - 1]
+  /\ retunes' = retunes + 1
+  /\ UNCHANGED <<node, chan, specReady, joined, sent, feedHigh, presses, drifts>>
 
 (* Lockstep.advance for the spectator: play a tick once the host has fed both inputs for it. *)
 Watch ==
@@ -186,7 +224,7 @@ Watch ==
      /\ s.inp[0][s.tick] # None /\ s.inp[1][s.tick] # None
      /\ node' = [node EXCEPT ![S] = r.s]
      /\ chan' = Send(chan, r.out)
-     /\ UNCHANGED <<specReady, joined, sent, feedHigh, presses, drifts>>
+     /\ UNCHANGED <<specReady, joined, sent, delay, retunes, feedHigh, presses, drifts>>
 
 (* Someone opens the invite link after the guest: they ask to watch. *)
 Join ==
@@ -194,7 +232,7 @@ Join ==
   /\ ~joined
   /\ joined' = TRUE
   /\ chan' = [chan EXCEPT !["SH"] = Append(@, [type |-> "watch"])]
-  /\ UNCHANGED <<node, specReady, sent, feedHigh, presses, drifts>>
+  /\ UNCHANGED <<node, specReady, sent, delay, retunes, feedHigh, presses, drifts>>
 
 (* A guest's or spectator's world drifts from the host's (different rounding). *)
 Drift(n) ==
@@ -203,19 +241,19 @@ Drift(n) ==
   /\ node[n].started /\ ~node[n].bad
   /\ node' = [node EXCEPT ![n].bad = TRUE]
   /\ drifts' = drifts + 1
-  /\ UNCHANGED <<chan, specReady, joined, sent, feedHigh, presses>>
+  /\ UNCHANGED <<chan, specReady, joined, sent, delay, retunes, feedHigh, presses>>
 
 (* Taking the next message off a queue: c is the queue, m the message. *)
 Deliver(c, m, s2, out, sr) ==
   /\ node' = [node EXCEPT ![IF c \in {"HG"} THEN G ELSE IF c = "HS" THEN S ELSE H] = s2]
   /\ chan' = Send([chan EXCEPT ![c] = Tail(@)], out)
   /\ specReady' = sr
-  /\ UNCHANGED <<joined, sent, feedHigh, presses, drifts>>
+  /\ UNCHANGED <<joined, sent, delay, retunes, feedHigh, presses, drifts>>
 
 (* Lockstep.receive 'in': only for ticks near ours. *)
 RecvIn(c, me, m) ==
   LET s == node[me]
-      drop == m.t < s.tick - History \/ m.t + 1 > s.tick + 2 * Delay + History
+      drop == m.t < s.tick - History \/ m.t + 1 > s.tick + 2 * MaxDelay + History
   IN Deliver(c, m, IF drop THEN s ELSE [s EXCEPT !.inp[Other(me)][m.t] = m.v], <<>>, specReady)
 
 (* 'hash' at a guest or spectator. *)
@@ -280,7 +318,7 @@ Done ==
   /\ ~joined \/ node[S].tick = MaxTick
 
 Next ==
-  \/ \E p \in {H, G} : Press(p) \/ Advance(p)
+  \/ \E p \in {H, G} : Press(p) \/ Advance(p) \/ Lengthen(p) \/ Shorten(p)
   \/ Watch \/ Join
   \/ \E n \in Copies : Drift(n)
   \/ \E c \in Chans : Receive(c)
@@ -296,10 +334,13 @@ InputsAgree ==
   \A a, b \in Nodes, t \in TickRange :
     node[a].played[t] # <<>> /\ node[b].played[t] # <<>> => node[a].played[t] = node[b].played[t]
 
-(* The two players never get more than the input delay (plus the tick being played) apart. *)
+(* Neither player gets ahead of the other by more than the other's input delay (plus the tick being played). *)
 LeadBound ==
-  /\ node[H].tick <= node[G].tick + Delay + 1
-  /\ node[G].tick <= node[H].tick + Delay + 1
+  /\ node[H].tick <= node[G].tick + delay[G] + 1
+  /\ node[G].tick <= node[H].tick + delay[H] + 1
+
+(* A player never schedules input further ahead than its delay (plus the tick being played). *)
+ScheduledWithinDelay == \A p \in {H, G} : sent[p] <= node[p].tick + delay[p] + 1
 
 (* A resync's replay always finds the inputs it needs. *)
 ReplayComplete == \A n \in Nodes : ~node[n].broken
@@ -327,5 +368,6 @@ NoLostInputs ==
 
 TypeOK ==
   /\ \A n \in Nodes : node[n].tick \in 0 .. MaxTick
+  /\ \A p \in {H, G} : delay[p] \in 1 .. MaxDelay
   /\ presses \in 0 .. MaxPresses /\ drifts \in 0 .. MaxDrift
 =============================================================================

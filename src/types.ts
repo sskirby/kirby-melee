@@ -259,6 +259,11 @@ export interface NetConfig {
   roomCodeLength: number;
   roomCodeAlphabet: string;
   inputDelayMs: number;
+  adaptiveDelay: boolean;
+  minInputDelayMs: number;
+  maxInputDelayMs: number;
+  delayMarginMs: number;
+  delayWindowSeconds: number;
   hashCheckSeconds: number;
   waitingNoticeSeconds: number;
   connectTimeoutSeconds: number;

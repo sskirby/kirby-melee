@@ -325,8 +325,12 @@ How it works: the two browsers talk directly over WebRTC. A signalling broker on
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
 server, and the PeerJS library loads (from the game's own site) the first time you go online.
 Only key presses cross the network. Both browsers run the same simulation from the
-same seed, and each key press takes effect `inputDelayMs` later on both screens, so
-the fight is identical everywhere and neither player is favoured. Once a second the
+same seed, and each key press takes effect a moment later on both screens (the input
+delay), so the fight is identical everywhere and neither player is favoured. The delay
+follows the lag: each player's is half the slowest round trip of the last few seconds,
+plus a margin, so a game on a laggy link plays on smoothly with softer controls rather
+than stuttering, and one on a quick link feels snappier. The bottom of the screen shows
+the ping and the delay. Once a second the
 two sides compare a fingerprint of the world; if they disagree (different browsers
 can round floating-point maths differently) the host's world is copied to the guest.
 Both players need the same game version and config files, or the game refuses to start.
@@ -338,11 +342,15 @@ Both players need the same game version and config files, or the game refuses to
 | `peerjs` | Options for `new Peer()`. Empty uses the PeerJS cloud broker and its STUN/TURN servers. Set `host`, `port`, `path`, `secure` to use your own [PeerServer](https://github.com/peers/peerjs-server), and `config.iceServers` for your own STUN/TURN servers |
 | `roomPrefix` | Prepended to the room code to make the broker id (keeps us apart from other PeerJS apps) |
 | `roomCodeLength`, `roomCodeAlphabet` | Shape of room codes (no 0/O or 1/I/L by default) |
-| `inputDelayMs` | How long after a key press it takes effect. Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits |
+| `inputDelayMs` | How long after a key press it takes effect, at the start of a match before the ping is known (and always, with `adaptiveDelay` off). Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits |
+| `adaptiveDelay` | Each player's delay follows the lag: half the slowest round trip in the last `delayWindowSeconds`, plus `delayMarginMs`. It grows at once and shrinks smoothly |
+| `minInputDelayMs`, `maxInputDelayMs` | The range the delay stays within. Past about twice the most, the game stutters again |
+| `delayMarginMs` | Added to half the round trip, for the frame a message waits to be sent and read, and for jitter |
+| `delayWindowSeconds` | How far back the slowest round trip counts |
 | `hashCheckSeconds` | How often the two sides compare worlds |
 | `waitingNoticeSeconds` | Show "Waiting for opponent..." after stalling this long |
 | `connectTimeoutSeconds` | Give up connecting after this long |
-| `pingSeconds` | How often to measure the round trip shown at the bottom of the screen |
+| `pingSeconds` | How often to measure the round trip (shown at the bottom of the screen, and setting the delay) |
 | `maxSpectators` | How many people can watch a game. Each one costs the host a little upload |
 
 Some networks (strict corporate firewalls, some mobile carriers) block direct
