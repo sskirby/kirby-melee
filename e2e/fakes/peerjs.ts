@@ -7,10 +7,10 @@
 // emitter's), for page.addInitScript, and puts `FakePeer` and `FakeDataConnection` on the
 // window. So no static fields (the test runner's compiler moves those out of the class, and so
 // out of its source), and nothing imported but the emitter, whose source goes along.
-import { Emitter } from './emitter.ts';
+import { Emitter, JsonConnection } from './emitter.ts';
 
 /** PeerJS's DataConnection. */
-class FakeDataConnection extends Emitter {
+class FakeDataConnection extends JsonConnection {
   /** The type of every message sent on PeerJS's own channel, by any connection. */
   static get sentTypes(): string[] { return (window.__fakeSentTypes ??= []); }
   open = false;
@@ -30,9 +30,10 @@ class FakeDataConnection extends Emitter {
   }
 
   send(m: { type: string }) {
-    if (this.losesUntilHeard) return;
+    const json = this.encode(m);
+    if (this.losesUntilHeard || json === null) return;
     FakeDataConnection.sentTypes.push(m.type);
-    this.channel!.send(JSON.stringify(m));
+    this.channel!.send(json);
   }
 
   close() { this.peerConnection.close(); }
@@ -88,4 +89,4 @@ declare global {
 }
 
 /** The classes above, to run in the page (page.addInitScript). */
-export const fakePeerJsScript = `${Emitter}\n${FakeDataConnection}\n${FakePeer}\nwindow.FakePeer = FakePeer;\nwindow.FakeDataConnection = FakeDataConnection;`;
+export const fakePeerJsScript = `${Emitter}\n${JsonConnection}\n${FakeDataConnection}\n${FakePeer}\nwindow.FakePeer = FakePeer;\nwindow.FakeDataConnection = FakeDataConnection;`;

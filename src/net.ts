@@ -23,6 +23,7 @@
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
+import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
 import type { DelayTuning, Input, NetConfig } from './types.ts';
 
@@ -435,13 +436,18 @@ export class PeerChannel implements Channel {
 
   constructor(conn: DataConnection) {
     this.conn = conn;
-    conn.on('data', (data) => { if (!this.closed && isReceived(data)) this.onMessage(data); });
+    const joiner = new PartJoiner();
+    conn.on('data', (raw) => {
+      if (this.closed) return;
+      const data = joiner.take(raw);
+      if (isReceived(data)) this.onMessage(data);
+    });
     conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
     conn.on('error', () => {});
   }
 
   send(msg: NetMessage): void {
-    if (this.conn.open) this.conn.send(msg);
+    if (this.conn.open) for (const m of inParts(msg)) this.conn.send(m);
   }
 
   close(): void {
@@ -765,9 +771,11 @@ export class NetLink implements Channel {
         if (this.#onMessage) this.#onMessage(data);
         else this.#queue.push(data);
       });
-      conn.on('data', (data) => {
+      const joiner = new PartJoiner();
+      conn.on('data', (raw) => {
         if (this.conn !== conn) return;
-        if (!isReceived(data)) return; // not a message this build knows
+        const data = joiner.take(raw);
+        if (!isReceived(data)) return; // part of one still coming, or not a message this build knows
         const w = this.#welcome;
         if (w) {
           this.#welcome = null;
@@ -802,7 +810,8 @@ export class NetLink implements Channel {
       if (keys?.readyState === 'open' && keys.bufferedAmount <= KEYS_BUFFER_LIMIT) keys.send(JSON.stringify(msg));
       return;
     }
-    if (this.conn?.open) this.conn.send(msg);
+    const conn = this.conn;
+    if (conn?.open) for (const m of inParts(msg)) conn.send(m);
   }
 
   close(): void {

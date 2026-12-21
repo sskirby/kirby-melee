@@ -1,7 +1,7 @@
 // A stand-in for PeerJS in Node, for the unit tests of NetLink: the tests drive it by hand.
 // Each peer runs FakePeer.server's script as it is made (by default it reaches the matchmaking
 // server at once); a connection and its keys channel open when the test calls opens().
-import { Emitter } from '../../e2e/fakes/emitter.ts';
+import { Emitter, JsonConnection } from '../../e2e/fakes/emitter.ts';
 
 /** The keys channel NetLink adds on the connection: it opens with it. */
 export class FakeChannel extends EventTarget {
@@ -13,12 +13,12 @@ export class FakeChannel extends EventTarget {
   closes(): void { this.readyState = 'closed'; this.dispatchEvent(new Event('close')); }
 }
 
-export class FakeConn extends Emitter {
+export class FakeConn extends JsonConnection {
   open = false;
   sent: unknown[] = [];
   keys: FakeChannel | null = null;
   peerConnection = { createDataChannel: () => (this.keys = new FakeChannel()) };
-  send(m: unknown): void { this.sent.push(m); }
+  send(m: unknown): void { if (this.encode(m) !== null) this.sent.push(m); }
   close(): void { if (this.open) { this.open = false; this.emit('close'); } }
   /** The connection gets through: PeerJS's channel, and the keys channel beside it. */
   opens(): void { this.open = true; this.emit('open'); this.keys?.opens(); }

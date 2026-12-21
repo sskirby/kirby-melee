@@ -1,0 +1,127 @@
+// Messages too big for PeerJS go in parts (src/message-parts.ts): a saved world gets through
+// whole, on every kind of connection, and nothing the other side sends as parts can hurt.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MAX_JOINED_CHARS, PART_CHARS, PartJoiner, inParts } from '../src/message-parts.ts';
+import { Lockstep, NetLink, PeerChannel } from '../src/net.ts';
+import { hashWorld, saveWorld } from '../src/netstate.ts';
+import { World } from '../src/sim.ts';
+import type { DataConnection, Peer as PeerType } from 'peerjs';
+import type { NetMessage } from '../src/protocol.ts';
+import { readJson, randomInputs } from './helpers.ts';
+import { config, byId } from './arena.ts';
+import { FakeConn, FakePeer } from './fakes/peerjs.ts';
+
+/** What the other side reads of what was sent: a copy, by way of JSON. */
+const wire = (m: unknown): unknown => JSON.parse(JSON.stringify(m));
+const bytes = (m: unknown) => new TextEncoder().encode(JSON.stringify(m)).byteLength;
+const joinAll = (parts: unknown[], joiner = new PartJoiner()) => parts.map((p) => joiner.take(wire(p))).filter((m) => m !== undefined);
+const part = (s: unknown, last: unknown = false) => ({ type: 'part', s, last });
+
+test('a short message goes as it is; a long one in parts PeerJS takes, whatever is in it', () => {
+  const ping: NetMessage = { type: 'ping', ts: 1 };
+  assert.deepEqual(inParts(ping), [ping]);
+  for (const text of ['"', '\\', '\n', '\u0001', 'é', '船', '🚀', 'x🚀']) {
+    const msg: NetMessage = { type: 'tweaks', files: { 'config/game.json': { name: text.repeat(20_000) } }, configVersion: 1, config: 'abc' };
+    const parts = inParts(msg);
+    assert.ok(parts.length > 1);
+    for (const p of parts) assert.ok(bytes(p) < 16300, `${JSON.stringify(text)}: ${bytes(p)} bytes`);
+    assert.deepEqual(joinAll(parts), [msg]);
+  }
+});
+
+test('a message just as long as a part, and one just longer, both arrive', () => {
+  const sized = (n: number): NetMessage => ({ type: 'hello', v: 1, config: 'x'.repeat(n - JSON.stringify({ type: 'hello', v: 1, config: '' }).length) });
+  for (const [n, count] of [[PART_CHARS, 1], [PART_CHARS + 1, 2], [2 * PART_CHARS, 2], [2 * PART_CHARS + 1, 3]]) {
+    const parts = inParts(sized(n));
+    assert.equal(parts.length, count);
+    assert.deepEqual(joinAll(parts), [sized(n)]);
+  }
+});
+
+test('broken parts, and a message that never ends, are dropped, and the next message still arrives', () => {
+  const full = 'x'.repeat(PART_CHARS);
+  const good: NetMessage = { type: 'hello', v: 1, config: 'y'.repeat(3 * PART_CHARS) };
+  const bad: Record<string, unknown[]> = {
+    'not JSON': [part(full), part('', true)],
+    'no text': [part(7), part('{}', true)],
+    'no text at the end': [part(full), part(undefined, true)],
+    'a part too long': [part(full + 'x'), part('{}', true)],
+    'a tiny part that is not the last': [part('{'), part('}', true)],
+    'more than is ever kept': [...Array.from({ length: MAX_JOINED_CHARS / PART_CHARS + 1 }, () => part(' '.repeat(PART_CHARS))), part('{}', true)],
+  };
+  for (const [what, parts] of Object.entries(bad)) assert.deepEqual(joinAll([...parts, ...inParts(good)]), [good], what);
+});
+
+/** A host's and a guest's NetLink, connected by the fake PeerJS. `deliver` passes on what each has sent. */
+async function links() {
+  const net = JSON.parse(JSON.stringify(await readJson('config/net.json')));
+  const make = () => {
+    const link = new NetLink(net);
+    link.load = async () => FakePeer as unknown as typeof PeerType;
+    return link;
+  };
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const host = make(), guest = make();
+  FakePeer.made = [];
+  const code = await host.host(() => {});
+  const joined = guest.join(code);
+  await tick(); await tick();
+  const toGuest = new FakeConn(), toHost = FakePeer.made[1].conns[0];
+  FakePeer.made[0].emit('connection', toGuest);
+  const deliver = () => {
+    for (const [from, to] of [[toGuest, toHost], [toHost, toGuest]]) {
+      for (const m of from.sent.splice(0)) to.emit('data', wire(m));
+      for (const data of from.keys!.sent.splice(0)) to.keys!.dispatchEvent(new MessageEvent('message', { data }));
+    }
+  };
+  toHost.opens(); toGuest.opens();
+  deliver(); deliver();
+  await joined;
+  return { host, guest, deliver };
+}
+
+/** A Paradox Box mirror match: each carries a trail of where it has been, so its saved world is over PeerJS's limit. */
+const paradoxMirror = () => new World(config, [byId('paradox_box'), byId('paradox_box')], { seed: 3 });
+
+test('a Paradox Box mirror match that drifts is corrected, though its world is too big for one message', async () => {
+  const { host, guest, deliver } = await links();
+  const [h, g] = [host, guest].map((link, me) => {
+    const lock = new Lockstep({ world: paradoxMirror(), me, delayTicks: 12, hashEvery: 60, send: (m) => link.send(m) });
+    link.onMessage = (m) => { lock.receive(m); };
+    return lock;
+  });
+  const inputs = [randomInputs(1), randomInputs(2)];
+  const run = (frames: number) => {
+    for (let f = 0; f < frames; f++) {
+      [h, g].forEach((lock, i) => { for (let k = 0; k < 2; k++) lock.advance(inputs[i]()); lock.flush(); });
+      deliver();
+    }
+  };
+  run(400);
+  assert.ok(bytes({ type: 'snap', n: h.tick, s: saveWorld(h.world), p: false }) >= 16300, 'the world is too big for PeerJS');
+  g.world.ships[0].x += 0.001;
+  run(100);
+  assert.equal(g.resyncs, 1);
+  assert.equal(g.awaitingSnapshot, false);
+  assert.equal(g.tick, h.tick);
+  assert.equal(hashWorld(g.world), hashWorld(h.world));
+  host.close(); guest.close();
+});
+
+test('a spectator\'s connection carries a big world too', () => {
+  const here = new FakeConn(), there = new FakeConn();
+  here.open = there.open = true;
+  const sender = new PeerChannel(here as unknown as DataConnection), receiver = new PeerChannel(there as unknown as DataConnection);
+  const got: unknown[] = [];
+  receiver.onMessage = (m) => got.push(m);
+  const w = paradoxMirror();
+  const inputs = [randomInputs(1), randomInputs(2)];
+  for (let i = 0; i < 800; i++) w.step(inputs.map((next) => next()));
+  const over: NetMessage = { type: 'over', n: 800, s: saveWorld(w) };
+  assert.ok(bytes(over) >= 16300);
+  sender.send(over);
+  sender.send({ type: 'ping', ts: 1 });
+  for (const m of here.sent) there.emit('data', wire(m));
+  assert.deepEqual(got, [wire(over), { type: 'ping', ts: 1 }], 'whole, and in order');
+});
