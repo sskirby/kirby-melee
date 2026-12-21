@@ -520,7 +520,8 @@ export function netInfoText(o: OnlineSession): string {
 function NetInfo({ g }: GameProps) {
   if (!g.online) return null;
   return (
-    <Float id="net-info" at="bottom" className="flex w-max max-w-[96vw] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
+    // One line if it fits between the screen's edges and the sound button, so that button and Leave never overlap.
+    <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-16rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
       <span>{netInfoText(g.online)}</span> <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>
     </Float>);
 }
