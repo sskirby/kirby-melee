@@ -18,30 +18,69 @@ saved tweaks keep working on a built copy.
 
 ## TypeScript
 
-All code is strict TypeScript (`tsconfig.json`), checked by `mise run
-typecheck` (`tsc`, which emits nothing) and by CI. Node runs the `.ts` files
-directly and Vite bundles them, both by stripping types, so use only erasable
-syntax: no `enum`, `namespace` or constructor parameter properties, and import
-with the `.ts`/`.tsx` extension. Config file shapes are in `src/types.ts` (add
-a field there when you add one to `config/`, and describe it in `src/config-fields/<file>.ts`; a test fails on any field in the shipped file without a description, so give an optional field its default there too), except abilities: each ability type's
-shape, defaults, field descriptions and stat-card wording live together in
-`src/abilities/<type>.ts` (every field needs a description; run `mise run docs`
-after changing one, and describe new ship fields in `src/ship-fields.ts`); the simulation's ships, shots,
-drones and events are in `src/entities.ts`. Angles carry their unit in their type (`src/angles.ts`): `Radians` in the
-simulation, `Degrees` in config fields, and the checker refuses one for the
-other or a bare number. Convert with `toRadians`, and do angle arithmetic with
-the helpers there (`turned`, `times`, `turnIn`, `normAngle`, `angleOf`) rather than `as Radians`; the moving-body maths (`speedOf`, `courseOf`,
-`turnToward`, `limitSpeed`...) is in `src/motion.ts`. Keep the order of
-floating-point operations when you move simulation maths into a helper, or the saved fights change. The arena's wraparound belongs to the `Arena` class (`src/arena.ts`, `world.arena`): ask it for the short way between two points (`dx`, `dy`, `distance`, `bearing`, `touching`) and to move or place one (`shift`, `place`, `pointFrom`), rather than doing sums with the arena's width and height. The computer pilot (`src/ai.ts`) works down its priorities in named steps (`avoidCentralBody`, `avoidHazards`, `avoidAsteroids`, `fight`, `cruise`) that fill in a `Situation`, which `want` then asks about each ability (`aimedWithin`, `hitTolerance`...); give a new threshold in a step a named constant at the top of that file (how far off it may aim and still fire is a setting, `ai.minimumAimToleranceDegrees` in `config/game.json`). How things change over time for the eye and ear is in `src/curves.ts` (`wave` for a pulse or flicker, `rampUp`/`rampDown` for fades, `lerp`, `clamp01`, `approach` for smooth following, `drain`): use those rather than a bare `Math.sin(t * ...)` or `Math.min(1, ...)`, and `FULL_TURN` rather than `Math.PI * 2`. The renderer (`src/render.ts`) keeps one view per thing in the world, and each kind of thing has its view class in `src/views/` (`ShipView`, `AsteroidView`, `WellView`, `PropView`...), which builds the meshes, poses them each frame in `update` and frees them in `dispose` (with `freeTree` from `src/dispose.ts`, which skips whatever was marked with `markShared`: mark any shape or material that more than one thing uses; free a lone material with `freeMaterial` rather than `dispose()`, which keeps its compiled shader for the next match); a new kind of entity gets a class there and a line in `src/views/index.ts`. Many small short-lived things drawn as one batch (sparks, exhaust, smoke) go through a `ParticlePool` (`src/particle-pool.ts`), which draws and uploads only the live ones; the arena is drawn once per wraparound copy in view each frame (`drawScenes`), so give anything new a true bounding shape rather than `frustumCulled = false`, or every copy pays for it (`e2e/draw-cost.spec.ts` counts). Whatever the arena and the sky (`drawScenes`) draw with a new material is built by the `ShaderGate` (`src/shader-gate.ts`) before the frame and kept out of sight until the browser has built it in the background, so a new effect needs no warming up by hand (without `KHR_parallel_shader_compile` the frame still waits for the build). The composer's own passes and the sky bake are built on the menu's first frames, outside the gate. A beam or any other straight path is a `Ray` (`src/ray.ts`): ask it how far `along` or `aside` something is and where it makes its `entry`. The `World` class (`src/sim.ts`)
-holds the state and the order of a step; what happens in a step is in
-`src/sim/<topic>.ts` as plain functions taking the world first
-(`updateProjectile(world, p)`), so add simulation code to the file for its topic. A ship's
-mesh is built by its hull type's file in `src/hulls/` (register a new one in
-`src/hulls/index.ts`), using the toolkit from `models.ts`. Simulation tests are
-grouped by feature (`test/weapons.test.ts`, `beams`, `fields`, `drones`,
-`movement`, `firing`, `world`); set up worlds with `duel`, `run` and `hold` from
-`test/arena.ts`, and use `ability(cfg, slot, type)` from `test/helpers.ts` to get
-an ability as its exact type.
+All code is strict TypeScript that Node and Vite run by stripping the types.
+Use only erasable syntax (no `enum`, `namespace` or constructor parameter
+properties) and import with the `.ts`/`.tsx` extension.
+
+The comment at the top of each file says what it is for and how to use it. Read
+it before adding to that file or writing a helper of your own.
+
+### Where new code goes
+
+- **Simulation step:** a plain function taking the world first
+  (`updateProjectile(world, p)`), in `src/sim/<topic>.ts`. The `World` class
+  (`src/sim.ts`) holds only the state and the order of a step. Types of ships,
+  shots, drones and events: `src/entities.ts`.
+- **Computer pilot:** `src/ai.ts`. Give a new threshold a named constant at the
+  top of the file.
+- **Something new in the world:** a view class in `src/views/`, and a line in
+  `src/views/index.ts`.
+- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts`,
+  using the toolkit from `src/models.ts`.
+- **Simulation test:** the `test/<feature>.test.ts` it belongs to. Set up worlds
+  with `duel`, `run` and `hold` from `test/arena.ts`, and get an ability as its
+  exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
+
+### Config fields
+
+Every field needs a type and a description. Run `mise run docs` after changing
+either.
+
+- **Ships:** type in `src/types.ts`, description in `src/ship-fields.ts`.
+- **Abilities:** all in `src/abilities/<type>.ts`, with defaults and stat-card
+  wording.
+- **Other files:** type in `src/types.ts`, description in
+  `src/config-fields/<file>.ts`. Put an optional field in the shipped JSON too,
+  set to its default: a test compares the descriptions with that file.
+
+### Use these instead of writing the maths out
+
+- **Angles** (`src/angles.ts`): `Radians` in the simulation, `Degrees` in config.
+  Convert with `toRadians`, and do arithmetic with the helpers (`turned`,
+  `times`, `turnIn`...), never `as Radians`. `FULL_TURN`, not `Math.PI * 2`.
+- **Moving bodies** (`src/motion.ts`): `speedOf`, `courseOf`, `turnToward`,
+  `kick`...
+- **Distances and positions** (`world.arena`, `src/arena.ts`): the arena wraps
+  around, so never subtract coordinates or use its width and height yourself.
+- **Beams and other straight paths:** `Ray` (`src/ray.ts`).
+- **Fades, pulses and smooth following** (`src/curves.ts`): `wave`, `rampUp`,
+  `approach`..., not a bare `Math.sin(t * ...)` or `Math.min(1, ...)`.
+
+When you move simulation maths into a helper, keep the order of its
+floating-point operations, or the saved fights change.
+
+### Drawing (three.js)
+
+- Free meshes with `freeTree` and a lone material with `freeMaterial`
+  (`src/dispose.ts`), never `material.dispose()`, which can throw away a compiled
+  shader the next match needs. Mark any shape or material that several things
+  share with `markShared`.
+- Draw many small short-lived things as one batch with a `ParticlePool`
+  (`src/particle-pool.ts`).
+- Give everything a true bounding shape, not `frustumCulled = false`: the arena
+  is drawn once per wraparound copy in view, and each copy would pay for it.
+- Don't warm up shaders by hand. `src/shader-gate.ts` does it for everything in
+  the arena and the sky, but not for the composer's own passes.
 
 ## Tests
 
