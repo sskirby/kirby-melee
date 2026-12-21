@@ -124,7 +124,6 @@ For each finding that stands:
    For findings in the review's body, post one comment on the PR that says the same for each
    (`gh api repos/sskirby/kirby-melee/issues/<number>/comments -f body=...`).
 
-- Extending an existing test is fine as long as it still covers what it did before.
 - A mistake in prose has nothing to test: fix it and say so in the reply. If a wrong
   command or list could be checked by a test, write the test.
 - A bug that was **already on `main`** doesn't have to be fixed here if the fix is difficult or complex, would

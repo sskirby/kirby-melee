@@ -45,6 +45,8 @@ an ability as its exact type.
 
 ## Tests
 
+- Every bug you fix, whoever found it, needs a test that fails without the fix. Changing an
+  existing test is fine as long as it still covers what it did.
 - `mise run test`: unit tests (`test/*.test.ts`, plain `node --test`).
 - `mise run e2e`: browser UI tests (`e2e/*.spec.ts`, Playwright Test). First
   time: `npx playwright install chromium`. They build the game and serve
@@ -86,7 +88,7 @@ an ability as its exact type.
 Run the `/adversarial-review` skill (`.claude/skills/adversarial-review/SKILL.md`)
 on every PR before reporting it ready, whatever it changes: independent reviewers
 look for problems, other agents try to disprove each one, and the survivors are
-posted on the PR. Every bug you fix needs a test that fails without the fix.
+posted on the PR and fixed.
 Bugs that were already on `main` and aren't worth fixing in the PR go on the
 backlog (GitHub issues labelled `backlog`) and are listed in the report.
 Then run `/verify`, on the code as fixed.
