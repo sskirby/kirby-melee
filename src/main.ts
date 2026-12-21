@@ -192,6 +192,8 @@ export class Game {
     this.ui = mountUi($('#ui'), this);
     this.setupEditor();
     this.sound.onChange = () => this.render();
+    // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return.
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
     this.render();
   }
 
@@ -293,7 +295,7 @@ export class Game {
         if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
       }
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
-      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
+      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
     });
     if (changed) this.render();
     if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
@@ -750,7 +752,8 @@ export class Game {
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     if (this.rendering) this.renderer.render(this.world, still ? 0 : dt);
     this.sound.setAmbient(this.state === 'menu');
-    if (running) {
+    if (this.onlinePaused) this.sound.reset();
+    else if (running) {
       const v = this.renderer.view;
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }

@@ -14,12 +14,13 @@ import { freeMaterial } from '../dispose.ts';
 import { plane, hullMaterial, shieldMaterial, hot, type FxMaterial, type FxMesh, type HullLook } from './shaders.ts';
 import type { ShipModel } from '../models.ts';
 import type { World, SimEvent, Ship } from '../sim.ts';
-import type { Ability, BuffAbility, Color, TeleportAbility } from '../types.ts';
+import type { BuffAbility, Color, TeleportAbility } from '../types.ts';
 import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { angleOf, degrees, FULL_TURN, toRadians } from '../angles.ts';
 import { rampUp, wave, approach, drain } from '../curves.ts';
 import { speedOf } from '../motion.ts';
+import { Emission } from '../emission.ts';
 
 type SpawnParticles = (x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number) => void;
 type BlinkEvent = Extract<SimEvent, { type: 'blink' }>;
@@ -172,6 +173,13 @@ const KALEIDO = `
 
 // ---------------------------------------------------------------- per-ship state
 
+/** How many specks an aura gives off per second: sparks off a ramming prow, ice dust off a frozen hull, light drawn in by a jump spool-up. */
+const RAM_RATE = 36;
+const FROST_RATE = 15;
+const SPOOL_RATE = 60;
+/** The share of SPOOL_RATE a spool-up starts at. */
+const SPOOL_START = 0.4;
+
 /** One piece of a ship's aura that fades in and out. */
 interface Layer { obj: THREE.Object3D; mats: FxMaterial[]; level: number }
 
@@ -184,6 +192,7 @@ interface Aura {
   /** Where the ship has been, for drawing a rewind. */
   history: { t: number; x: number; y: number; a: number }[];
   lastTime: number;
+  specks: Record<'ram' | 'frost' | 'spool', Emission>;
 }
 
 /** A one-off effect: removed when t reaches dur. */
@@ -274,21 +283,7 @@ export class AbilityFx {
 
   // ---------------------------------------------------------------- events
 
-  /** Which ability of the ship's caused events this frame, by ship id. */
-  private causes(events: SimEvent[], world: World): Map<number, Ability | 'improbable'> {
-    const out = new Map<number, Ability | 'improbable'>();
-    for (const e of events) {
-      if (e.type === 'ability') {
-        const ab = world.ships.find((s) => s.id === e.id)?.cfg[e.slot];
-        if (ab) out.set(e.id, ab);
-      } else if (e.type === 'improbable') out.set(e.id, 'improbable');
-    }
-    return out;
-  }
-
   handleEvents(events: SimEvent[], world: World): void {
-    this.blinkCauses = this.causes(events, world);
-    this.swapped.clear();
     for (const e of events) {
       if (e.type === 'improbable') {
         const s = world.ships.find((x) => x.id === e.id);
@@ -338,36 +333,23 @@ export class AbilityFx {
     }
   }
 
-  blinkCauses = new Map<number, Ability | 'improbable'>();
-  swapped = new Set<number>();
-
   /** Draw a blink in the look of what caused it. Returns false for blinks this module leaves to the renderer. */
   blink(e: BlinkEvent, world: World): boolean {
     const s = world.ships.find((x) => x.id === e.id);
     const aura = this.auras.get(e.id);
     if (!s || !aura) return false;
-    let cause = this.blinkCauses.get(e.id);
-    // A shot fired the same frame a spooled jump lands is not what moved the ship.
-    if (cause && cause !== 'improbable' && !['blink', 'rewind', 'teleport'].includes(cause.type) && cause.type !== 'projectile') cause = undefined;
-    if (!cause) {
-      // A swap's second blink belongs to the other ship; a spooled jump lands frames after the key press.
-      const other = [...this.blinkCauses].find(([, c]) => c === 'improbable');
-      if (other) cause = 'improbable';
-      else cause = abilityOfType(s.cfg, 'teleport');
-    }
-    if (!cause) return false;
+    const cause = e.by;
+    if (cause.type === 'projectile') return false; // a shot beamed over: the ship itself stayed where it was
     const size = aura.model.root.scale.x;
     const color = e.color;
     const dx = this.arena.shortX(e.x - e.fromX), dy = this.arena.shortY(e.y - e.fromY);
-    const travelled = cause !== 'improbable' && cause.type === 'rewind';
-    if (!travelled) aura.history.length = 0;
+    if (cause.type !== 'rewind') aura.history.length = 0;
 
-    if (cause === 'improbable') {
-      this.planeAt(KALEIDO, color, e.fromX, e.fromY, size * 3, 0.7);
-      this.planeAt(KALEIDO, color, e.x, e.y, size * 3, 0.8);
-      return true;
-    }
     switch (cause.type) {
+      case 'improbability':
+        this.planeAt(KALEIDO, color, e.fromX, e.fromY, size * 3, 0.7);
+        this.planeAt(KALEIDO, color, e.x, e.y, size * 3, 0.8);
+        return true;
       case 'teleport':
         if (spoolLook(cause) === 'fold') {
           // Space folds shut behind the ship and unfolds where it comes out.
@@ -418,8 +400,6 @@ export class AbilityFx {
         }
         return true;
       }
-      default:
-        return false;
     }
   }
 
@@ -516,7 +496,7 @@ export class AbilityFx {
   ship(model: AuraModel, e: Ship, world: World, dt: number, revealed = false): boolean {
     let aura = this.auras.get(e.id);
     if (!aura || aura.model !== model) {
-      aura = { model, seen: 0, layers: new Map(), history: [], lastTime: world.time };
+      aura = { model, seen: 0, layers: new Map(), history: [], lastTime: world.time, specks: { ram: new Emission(), frost: new Emission(), spool: new Emission() } };
       this.auras.set(e.id, aura);
     }
     aura.seen = this.frame;
@@ -544,7 +524,7 @@ export class AbilityFx {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uColor.value.copy(hot(color, 1.2));
       mat.uniforms.uAlpha.value = ram.level * (0.7 + 0.3 * rampUp(speed, 300));
-      if (look === 'ram' && Math.random() < 0.6) {
+      if (look === 'ram') for (let n = aura.specks.ram.due(RAM_RATE, dt); n > 0; n--) {
         const r = model.root.scale.x, c = Math.cos(e.angle), sn = Math.sin(e.angle), side = Math.random() < 0.5 ? 1 : -1;
         this.spawn(e.x + (c * 1.0 - sn * 0.8 * side) * r, e.y + (sn * 1.0 + c * 0.8 * side) * r, 1, color, 40, 0.35, e.vx - c * 120 - sn * side * 60, e.vy - sn * 120 + c * side * 60);
       }
@@ -646,7 +626,7 @@ export class AbilityFx {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uK.value = freeze.level; // the frost grows in as the layer fades in, and shrinks as it fades out
       mat.uniforms.uAlpha.value = Math.min(1, freeze.level * 1.5);
-      if ((e.status?.freeze ?? 0) > 0 && Math.random() < 0.25) {
+      if ((e.status?.freeze ?? 0) > 0) for (let n = aura.specks.frost.due(FROST_RATE, dt); n > 0; n--) {
         // A little ice dust shed into space.
         const r = model.root.scale.x, a = Math.random() * FULL_TURN;
         this.spawn(e.x + Math.cos(a) * r * 0.8, e.y + Math.sin(a) * r * 0.8, 1, FREEZE_COLOR, 25, 0.5, e.vx, e.vy);
@@ -688,7 +668,7 @@ export class AbilityFx {
         l.obj.rotation.z = -e.angle;
       }
     }
-    if (spool && Math.random() < 0.4 + progress) {
+    if (spool) for (let n = aura.specks.spool.due(SPOOL_RATE * Math.min(1, SPOOL_START + progress), dt); n > 0; n--) {
       // Light drawn in toward the ship.
       const a = Math.random() * FULL_TURN, d = model.root.scale.x * (2 + Math.random());
       const v = d / 0.35;

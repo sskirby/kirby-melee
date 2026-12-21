@@ -11,7 +11,7 @@ import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
 import type { World } from '../sim.ts';
-import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility } from '../types.ts';
+import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
 
 /**
@@ -225,8 +225,8 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
     case 'swap': {
       const from = { x: s.x, y: s.y };
       [s.x, s.y, s.vx, s.vy, t!.x, t!.y, t!.vx, t!.vy] = [t!.x, t!.y, t!.vx, t!.vy, s.x, s.y, s.vx, s.vy];
-      world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
-      world.emit({ type: 'blink', id: t!.id, fromX: s.x, fromY: s.y, x: t!.x, y: t!.y, color: ab.color });
+      world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
+      world.emit({ type: 'blink', id: t!.id, fromX: s.x, fromY: s.y, x: t!.x, y: t!.y, color: ab.color, by: ab });
       break;
     }
     case 'petunias':
@@ -248,7 +248,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       t!.vx = -t!.vx; t!.vy = -t!.vy;
       break;
     case 'jump':
-      jump(world, s, { destination: 'random', minDistanceFromEnemy: ab.jumpDistance ?? 600, color: ab.color });
+      jump(world, s, { destination: 'random', minDistanceFromEnemy: ab.jumpDistance ?? 600, color: ab.color }, ab);
       break;
     default: // tea
       kind = 'tea';
@@ -286,7 +286,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   if (ab.pathDamage) dive(world, s, ab, landing ? d : 0);
   if (landing) { s.x = landing.x; s.y = landing.y; }
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
-  world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+  world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
 
 /**
@@ -310,7 +310,8 @@ export function dive(world: World, s: Ship, ab: BlinkAbility, distance: number):
   }
 }
 
-export function jump(world: World, s: Ship, ab: JumpSpec): void {
+/** Jump somewhere else, as `ab` says; `by` is the ability that did it. */
+export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | ImprobabilityAbility): void {
   const enemy = world.enemyOf(s);
   const from = { x: s.x, y: s.y };
   if (ab.destination === 'behindEnemy' && enemy) {
@@ -321,7 +322,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
       s.x = c.x; s.y = c.y;
       s.vx = enemy.vx; s.vy = enemy.vy;
       s.angle = enemy.angle;
-      world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+      world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by });
       return;
     }
   }
@@ -337,7 +338,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
     if (ok) break;
   }
   if (best) { s.x = best.x; s.y = best.y; }
-  world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+  world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by });
 }
 
 /** Jump back to where the ship was `seconds` ago: place, speed and heading. Crew and energy stay as they are. */
@@ -349,7 +350,7 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   [s.x, s.y, s.vx, s.vy, s.angle] = s.trail[idx];
   s.trail.length = idx; // that stretch of history never happened
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
-  world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
+  world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
 
 export function summon(world: World, s: Ship, ab: SummonAbility): void {

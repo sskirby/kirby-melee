@@ -85,3 +85,32 @@ test('a looped ability sound (the flamethrower) runs while the trigger keeps fir
   });
   expect(result).toEqual({ running: ['flameRoar:1'], after: 0 });
 });
+
+test('an engine falls silent when the page goes to the background, in a match and on the menu, and sounds again on return', async ({ page }) => {
+  await openGame(page);
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  /** The page goes to the background or comes back, as the browser tells it; nothing is ticked, as nothing is while it is hidden. */
+  const show = (state: 'hidden' | 'visible') => page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => state === 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    return window.kirbyMelee.sound.loops.size;
+  }, state);
+  const thrust = () => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    if (k.sound.muted) k.sound.toggleMute();
+    k.world!.step = () => { k.world!.ships[0].thrusting = true; }; // (whatever the demo's pilots would do)
+    k.tick(1 / 30);
+    return k.sound.loops.size;
+  });
+  for (const where of ['menu', 'playing']) {
+    if (where === 'playing') await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 }));
+    expect(await page.evaluate(() => window.kirbyMelee.state)).toBe(where);
+    expect(await thrust(), where).toBe(1);
+    expect(await show('hidden'), where).toBe(0);
+    expect(await show('visible'), where).toBe(0);
+    expect(await thrust(), `${where}, back again`).toBe(1);
+  }
+});

@@ -4,8 +4,8 @@
 
 import type { Radians } from './angles.ts';
 import type {
-  Ability, BeamAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
-  StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PulseLook,
+  Ability, BeamAbility, BlinkAbility, BuffAbility, BurstConfig, ChannelAbility, Color, ProjectileAbility, ShipConfig, Slot,
+  ImprobabilityAbility, RewindAbility, StatusKind, SummonAbility, TeleportAbility, TransformAbility, DroneType, ImprobableEffect, Input, PulseLook,
 } from './types.ts';
 
 /** Anything with a place and a velocity. */
@@ -271,7 +271,8 @@ export type SimEvent =
   | ({ type: 'transform'; mode: number } & ShipAt)
   | ({ type: 'spool'; time: number } & ShipAt)
   | ({ type: 'improbable'; kind: ImprobableEffect } & ShipAt)
-  | ({ type: 'blink'; fromX: number; fromY: number } & ShipAt)
+  /** A ship jumped from one place to another, or beamed a shot over; `by` is the ability that did it. */
+  | ({ type: 'blink'; fromX: number; fromY: number; by: BlinkAbility | TeleportAbility | RewindAbility | ImprobabilityAbility | ProjectileAbility } & ShipAt)
   | ({ type: 'impact'; id?: number; by?: HitBy } & At)
   | ({ type: 'subvert' | 'collapse' } & At)
   | ({ type: 'zone' | 'well' | 'flak'; radius: number } & At)

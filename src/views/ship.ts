@@ -8,6 +8,7 @@ import { StartHighlight } from '../fx/start-highlight.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
 import { approach, clamp01, wave } from '../curves.ts';
+import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
 import type { Ship, World } from '../sim.ts';
 import type { GameConfig } from '../types.ts';
@@ -25,6 +26,10 @@ const BANK_PER_TURN_RATE = 4 / 9;
 const BANK_RATE = 9.75;
 /** How far the hull rolls into a turn, at most (radians). */
 const MAX_BANK = 0.6;
+
+/** How many puffs of exhaust a thrusting ship leaves, and sparks a shut-down one spits, per second. */
+const EXHAUST_RATE = 30;
+const SHUTDOWN_SPARK_RATE = 18;
 
 /** How bright the player ring is, and how bright a cloaked ship's is (which flickers up by `CLOAKED_RING_FLICKER`). */
 const RING_OPACITY = 0.55;
@@ -114,6 +119,8 @@ export class ShipView implements EntityView<Ship> {
   /** A held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts. */
   held: HeldBeam;
   chain: KlawChain;
+  exhaustPuffs = new Emission();
+  sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
   highlight?: StartHighlight;
   /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
@@ -188,15 +195,15 @@ export class ShipView implements EntityView<Ship> {
     // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
     const drawn = this.host.abilityFx.ship(m, e, world, frameDt, e.cloak > 0 && !cloaked);
     const halo = e.buff && !drawn ? e.buff.ab : null;
-    this.shutdownSparks(e);
+    this.shutdownSparks(e, frameDt);
     m.halo.visible = !!halo;
     if (halo) {
       m.halo.material.color.set(halo.color ?? '#ffffff');
       m.halo.scale.setScalar(1.04 + 0.04 * wave(world.time, 10));
     }
-    this.held.update(e, world.time);
+    this.held.update(e, world.time, frameDt);
     this.chain.update(e, world.time);
-    if (e.thrusting && !cloaked) this.exhaust(e);
+    if (e.thrusting && !cloaked) this.exhaust(e, frameDt);
   }
 
   /**
@@ -228,17 +235,19 @@ export class ShipView implements EntityView<Ship> {
   }
 
   /** A shut-down ship spits the odd spark from somewhere on its hull. */
-  shutdownSparks(e: Ship): void {
+  shutdownSparks(e: Ship, dt: number): void {
+    if ((e.status?.shutdown ?? 0) <= 0) return;
     const { rng } = this.host;
-    if ((e.status?.shutdown ?? 0) > 0 && rng() < 0.3) this.host.spawnParticles(e.x + (rng() - 0.5) * e.r, e.y + (rng() - 0.5) * e.r, 1, STATUS_COLORS.shutdown, 120, 0.2);
+    for (let n = this.sparks.due(SHUTDOWN_SPARK_RATE, dt); n > 0; n--) this.host.spawnParticles(e.x + (rng() - 0.5) * e.r, e.y + (rng() - 0.5) * e.r, 1, STATUS_COLORS.shutdown, 120, 0.2);
   }
 
-  /** Every other frame or so, a puff of exhaust from the tail, thrown backwards. */
-  exhaust(e: Ship): void {
-    if (this.host.rng() >= 0.5) return;
+  /** Puffs of exhaust from the tail, thrown backwards. */
+  exhaust(e: Ship, dt: number): void {
+    const puffs = this.exhaustPuffs.due(EXHAUST_RATE, dt);
+    if (!puffs) return;
     const noseX = Math.cos(e.angle), noseY = Math.sin(e.angle);
     const tailX = e.x - noseX * e.r * 1.1, tailY = e.y - noseY * e.r * 1.1;
-    this.host.spawnParticles(tailX, tailY, 1, e.cfg.model.engine, 30, 0.35, -noseX * 80 + e.vx, -noseY * 80 + e.vy);
+    this.host.spawnParticles(tailX, tailY, puffs, e.cfg.model.engine, 30, 0.35, -noseX * 80 + e.vx, -noseY * 80 + e.vy);
   }
 
   dispose(): void {

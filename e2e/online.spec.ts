@@ -409,12 +409,24 @@ test('either player pauses an online match for both, and either resumes it', asy
   await run(host, guest, 30);
   expect((await state(host)).state).toBe('playing');
   const shipX = (p: Player) => p.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.x));
+  // The host is thrusting, and both hear its engine.
+  const loops = (p: Player) => p.page.evaluate(() => [...window.kirbyMelee.sound.loops.keys()]);
+  for (const p of [host, guest]) {
+    await p.page.keyboard.press('Shift'); // browsers only start audio after a key press or click
+    await p.page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  }
+  await host.page.keyboard.down('KeyW');
+  await run(host, guest, 20);
+  for (const p of [host, guest]) expect((await loops(p)).filter((l) => l.startsWith('thrust'))).toHaveLength(1);
 
   // The guest pauses: both games stop and say who paused.
   await guest.page.keyboard.press('Escape');
   await run(host, guest, 20);
   await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
   await expect(guest.page.locator('#pause')).toContainText(/You paused/);
+  // The ships stand still, so nothing drones on, though the key is still down.
+  for (const p of [host, guest]) expect(await loops(p)).toEqual([]);
+  await host.page.keyboard.up('KeyW');
   // Each sees the keys for their own ship only: either set flies it online.
   await expect(guest.page.locator('#pause-keys .p1')).toContainText('W or ↑Thrust');
   await expect(guest.page.locator('#pause-keys .p0')).toHaveCount(0);

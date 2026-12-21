@@ -64,7 +64,8 @@ test('a ship wrapping across the edge still shows on both sides', async ({ page 
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
     // The ships either side of the left and right edge, a short way apart across it; the camera frames them there.
     const w = r.arena.width / 2;
-    k.world!.ships.forEach((s, i) => { s.x = i ? w - 80 : -w + 80; s.y = 0; s.vx = s.vy = 0; });
+    k.world!.ships.forEach((s, i) => { s.x = i ? w - 80 : -w + 80; s.y = 0; s.vx = s.vy = 0; s.thrusting = false; });
+    r.pool.clear(); // (one batch draws the exhaust of both ships, so it is in view from every copy between them)
     r.updateCamera(k.world, 0, true);
     r.render(k.world, 1 / 60);
     gl.info.autoReset = false;
@@ -215,4 +216,73 @@ test('the canvas has no antialiasing of its own, and the slingshot ring is one s
     return { antialias: r.gl.getContext().getContextAttributes()!.antialias, ring: r.slingRing?.type, parts: r.slingRing?.children.length };
   });
   expect(seen).toEqual({ antialias: false, ring: 'Mesh', parts: 0 });
+});
+
+test('after a real reset of the GPU the sky and the ships are as bright as before', async ({ page }) => {
+  await startFight(page);
+  await expect.poll(() => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.tick(1 / 10);
+    return k.renderer.nebulas.every((m) => m.visible) && !k.renderer.fadeIns.length && k.renderer.texturesPending === 0;
+  }), { timeout: 40_000 }).toBe(true);
+  /** How bright the middle of a ship is, and the picture with nothing in it but what it is cleared to. */
+  const look = () => page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, s = k.world!.ships[1];
+    k.world!.ships.forEach((s, i) => { s.x = i ? 0 : 160; s.y = 700; s.vx = s.vy = 0; s.angle = 0 as typeof s.angle; });
+    r.updateCamera(k.world, 0, true);
+    r.shake = 0;
+    const draw = () => {
+      r.render(k.world, 0);
+      const copy = new OffscreenCanvas(r.canvas.width, r.canvas.height).getContext('2d')!;
+      copy.drawImage(r.canvas, 0, 0);
+      return copy;
+    };
+    const mean = (d: Uint8ClampedArray) => { const sum = [0, 0, 0]; d.forEach((v, i) => { if (i % 4 < 3) sum[i % 4] += v; }); return sum.map((v) => v / (d.length / 4)); };
+    const spot = r.shipSpots(k.world!)[1], scale = r.canvas.width / innerWidth, half = Math.max(4, Math.round((spot.r * scale) / 3));
+    const ship = mean(draw().getImageData(Math.round(spot.x * scale) - half, Math.round(spot.y * scale) - half, 2 * half, 2 * half).data);
+    r.scene.visible = r.bgScene.visible = false;
+    const empty = mean(draw().getImageData(0, 0, r.canvas.width, r.canvas.height).data);
+    r.scene.visible = r.bgScene.visible = true;
+    return { ship: ship[0] + ship[1] + ship[2], empty, id: s.id };
+  });
+  const before = await look();
+  expect(before.ship, 'the ship is lit').toBeGreaterThan(20);
+  expect(before.empty[2], 'deep blue').toBeGreaterThan(0);
+  await page.evaluate(async () => {
+    const { canvas, gl } = window.kirbyMelee.renderer;
+    const event = (name: string) => new Promise((done) => canvas.addEventListener(name, done, { once: true }));
+    const ext = gl.getContext().getExtension('WEBGL_lose_context')!;
+    const lost = event('webglcontextlost');
+    ext.loseContext();
+    await lost;
+    await new Promise((done) => setTimeout(done)); // (it can't be asked back until the event has been dealt with)
+    const back = event('webglcontextrestored');
+    ext.restoreContext();
+    await back;
+  });
+  // (New shaders are built in the background, and what needs them waits out of sight.)
+  await expect.poll(async () => { const now = await look(); return Math.abs(now.ship / before.ship - 1); }, { timeout: 40_000 }).toBeLessThan(0.05);
+  const after = await look();
+  after.empty.forEach((v, i) => expect(v).toBeCloseTo(before.empty[i], 0));
+});
+
+test('the arena is drawn at the screen\'s own sharpness when that changes, with or without a resize', async ({ page }) => {
+  await startFight(page);
+  const cdp = await page.context().newCDPSession(page);
+  const size = () => page.evaluate(() => {
+    const r = window.kirbyMelee.renderer;
+    return { canvas: r.canvas.width / innerWidth, composer: r.composer.renderTarget1.width / innerWidth, stars: r.starMaterial!.uniforms.pixelRatio.value as number };
+  });
+  expect(await size()).toEqual({ canvas: 1, composer: 1, stars: 1 });
+  const change = async (density: number, width: number, how: string) => {
+    // (The window narrows a little each time, or this emulated screen tells the page nothing at all.)
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 200, deviceScaleFactor: density, mobile: false });
+    await expect.poll(size, { message: `${density} pixels a CSS pixel, ${how}` }).toEqual({ canvas: density, composer: density, stars: density });
+  };
+  // Zooming the browser resizes the page.
+  await page.evaluate(() => { const r = window.kirbyMelee.renderer; r.densityChange?.removeEventListener('change', r.onResize); });
+  await change(2, 318, 'told by the resize alone');
+  // Another screen may not: then only the change of density tells it, each time.
+  await page.evaluate(() => window.removeEventListener('resize', window.kirbyMelee.renderer.onResize));
+  for (const [i, density] of [1.5, 1, 2].entries()) await change(density, 316 - 2 * i, 'told by the density alone');
 });

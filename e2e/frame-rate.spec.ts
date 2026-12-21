@@ -41,3 +41,79 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
   expect(seen.at60.swing, 'and has not finished').toBeLessThan(1);
   expect(seen.at120.swing / seen.at60.swing, 'shape change').toBeCloseTo(1, 1);
 });
+
+/**
+ * Everything that gives off sparks, smoke or arcs steadily: what keeps it going, called before every frame.
+ * (These run in the page, from their source text.)
+ */
+const STREAMS: Record<string, (k: typeof window.kirbyMelee, first: boolean) => void> = {
+  'engine exhaust': (k) => { k.world!.ships[0].thrusting = true; },
+  'a shut-down ship\'s sparks': (k) => { k.world!.ships[0].status.shutdown = 1; },
+  'ice dust off a frozen ship': (k) => { k.world!.ships[0].status.freeze = 1; },
+  'matter falling into a gravity well': (k, first) => {
+    if (first) k.world!.wells.push({ id: 9999, kind: 'well', owner: k.world!.ships[0], GM: 0, x: 900, y: 900, vx: 0, vy: 0, radius: 300, softening: 50, t: 0, duration: 99, color: '#ffffff', alive: true });
+  },
+  'a burning beam': (k) => {
+    const burner = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'channel' && a.damagePerSecond > 0);
+    k.world!.ships[0].channel = burner as NonNullable<typeof k.world>['ships'][0]['channel'];
+  },
+  'a ramming prow': (k) => {
+    const ram = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'buff' && a.ramDamage)!;
+    k.world!.ships[0].buff = { ab: ram as never, t: 9 };
+  },
+  'a jump spooling up': (k) => {
+    const jump = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'teleport')! as { spoolTime: number };
+    k.world!.ships[0].spool = { ab: jump as never, t: jump.spoolTime / 2 };
+  },
+  'wreckage trailing fire and smoke': (k, first) => {
+    if (first) k.renderer.explosions.ship(0, 900, 100, '#ffffff', (k.renderer.views.get(k.world!.ships[0].id) as unknown as { model: { body: never } }).model.body);
+  },
+  'arcs of an EMP': (k, first) => { if (first) for (let i = 0; i < 10; i++) k.renderer.pulses.spawn(0, 900, 200, '#ffffff', 'emp'); },
+};
+
+test('exhaust, sparks and smoke come as thick at 60 as at 144 frames a second, and stop while the game is paused', async ({ page }) => {
+  await openGame(page);
+  // The scene is worked out in full, but not sent to the (software) GPU.
+  await page.evaluate(() => { window.kirbyMelee.renderer.composer.render = () => {}; });
+  for (const [name, keepGoing] of Object.entries(STREAMS)) {
+    await test.step(name, async () => {
+      const seen = await page.evaluate((source) => {
+        const k = window.kirbyMelee, r = k.renderer;
+        const keepGoing = new Function(`return ${source}`)() as (g: typeof k, first: boolean) => void;
+        const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
+        k.keys.player = () => none;
+        k.setRendering(true);
+        const run = (fps: number) => {
+          k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
+          k.tick(1 / fps);
+          // Nothing else that sparks: no rocks to bump into, the other ship out of the way, and no simulation to undo what is set here.
+          k.world!.asteroids.length = 0;
+          k.world!.step = () => {};
+          let made = 0;
+          const count = <F extends (...a: never[]) => unknown>(f: F) => ((...a: Parameters<F>) => { made++; return f(...a); }) as F;
+          const spark = r.pool.add, smoke = r.explosions.smoke.add, arc = r.pulses.arc;
+          keepGoing(k, true);
+          r.pool.add = count(r.pool.add.bind(r.pool));
+          r.explosions.smoke.add = count(r.explosions.smoke.add.bind(r.explosions.smoke));
+          r.pulses.arc = count(r.pulses.arc.bind(r.pulses));
+          for (let i = 0; i < fps * 2; i++) { keepGoing(k, false); k.tick(1 / fps); }
+          const flying = made;
+          // Paused, and drawn 300 times more.
+          keepGoing(k, true);
+          k.tick(1 / fps);
+          k.togglePause();
+          made = 0;
+          for (let i = 0; i < 300; i++) k.tick(1 / fps);
+          const paused = made;
+          k.togglePause();
+          r.pool.add = spark; r.explosions.smoke.add = smoke; r.pulses.arc = arc;
+          return { flying, paused };
+        };
+        return { at60: run(60), at144: run(144) };
+      }, keepGoing.toString());
+      expect(seen.at60.flying, 'it gives something off').toBeGreaterThan(10);
+      expect(Math.abs(seen.at144.flying / seen.at60.flying - 1), `${seen.at60.flying} at 60, ${seen.at144.flying} at 144`).toBeLessThan(0.15);
+      expect([seen.at60.paused, seen.at144.paused], 'while paused').toEqual([0, 0]);
+    });
+  }
+});

@@ -14,6 +14,7 @@ import { angleOf } from '../angles.ts';
 import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
 import { lerp, wave } from '../curves.ts';
+import { Emission } from '../emission.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -330,6 +331,9 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
   };
 }
 
+/** How many sparks a burning beam throws off what it hits, per second. */
+const BURN_SPARK_RATE = 30;
+
 /** The held beam a ship draws while it channels: tractor, stasis web or a burning projector. */
 export class HeldBeam {
   host: FxHost;
@@ -339,6 +343,7 @@ export class HeldBeam {
   muzzle: THREE.Sprite;
   tip: THREE.Sprite;
   look: string | null = null;
+  sparks = new Emission();
 
   constructor(host: FxHost) {
     this.host = host;
@@ -374,7 +379,7 @@ export class HeldBeam {
     u.uStrands.value.set(strands[0], strands[1], strands[2]);
   }
 
-  update(s: Ship, time: number): void {
+  update(s: Ship, time: number, dt: number): void {
     const ch = s.alive ? s.channel : null;
     this.group.visible = !!ch && !ch.trail;
     if (!ch || ch.trail) return;
@@ -393,7 +398,7 @@ export class HeldBeam {
       u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
       this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
       this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * this.host.rng()));
-      if (this.host.rng() < 0.5) this.host.particles(ox + Math.cos(ang) * len, oy + Math.sin(ang) * len, 1, color, 80, 0.3);
+      this.host.particles(ox + Math.cos(ang) * len, oy + Math.sin(ang) * len, this.sparks.due(BURN_SPARK_RATE, dt), color, 80, 0.3);
     } else {
       const t = s.tractorTarget;
       if (t) {

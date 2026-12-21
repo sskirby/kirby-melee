@@ -662,7 +662,7 @@ export class OnlineSession {
         if (keys.consumeRepeating(k.thrust) || keys.consumeRepeating(k.left)) move(-1);
         if (keys.consumeRepeating(k.down) || keys.consumeRepeating(k.right)) move(1);
       }
-      if (keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
+      if (keys.consume(k.primary)) { pick.ready = !pick.ready; keys.ignoreUntilReleased(k.primary); changed = true; }
       keys.consume(k.secondary); // no human/computer switch online
     }
     return changed;
