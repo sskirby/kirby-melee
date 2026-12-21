@@ -73,13 +73,13 @@ each file it writes to `.verify/out/`. The options are described in `tools/verif
 
 ```sh
 git fetch origin main && git worktree add --detach ../verify-main origin/main
-(cd ../verify-main && npm ci && exec node tools/serve.ts --built 8791) > /tmp/verify-main.log 2>&1 &
+(cd ../verify-main && npm ci && exec node tools/serve.ts --built) > /tmp/verify-main.log 2>&1 &   # takes a free port
+echo $! > /tmp/verify-main.pid
 until grep "at http" /tmp/verify-main.log; do sleep 1; done   # if it takes over a minute, read the log
-VERIFY_URL=http://localhost:8791/ VERIFY_OUT=.verify/before node .verify/flak.ts
+VERIFY_URL=$(grep -o 'http://localhost:[0-9]*/' /tmp/verify-main.log) VERIFY_OUT=.verify/before node .verify/flak.ts
 ```
 
-If 8791 is taken, use another port. Afterwards stop your server (`kill $(lsof -ti tcp:8791 -sTCP:LISTEN)`)
-and `git worktree remove ../verify-main`.
+Afterwards stop your server (`kill $(cat /tmp/verify-main.pid)`) and `git worktree remove ../verify-main`.
 
 ## 3. Look
 
