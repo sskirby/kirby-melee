@@ -16,13 +16,14 @@ import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
+import { cameraConfig, followShips, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { updateShip, updateTether } from './sim/ships.ts';
-import type { BeamAbility, GameConfig, Input, ShipConfig, Slot } from './types.ts';
+import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
 import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
@@ -46,6 +47,8 @@ export class World {
   arena: Arena;
   /** Fixed timestep, seconds. */
   dt: number;
+  /** The camera's settings, for following the ships as the players' cameras do. */
+  camera: CameraConfig;
   repeatInterval: number;
   seed: number;
   rng: Rng;
@@ -66,6 +69,8 @@ export class World {
   /** A star's flares or a black hole's jets (none round a planet). */
   hazards: Hazard[] = [];
   asteroidRespawnTimers: number[] = [];
+  /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
+  sight: Sight;
   over = false;
   /** Player index, or -1 for a draw. */
   winner: number | null = null;
@@ -105,6 +110,8 @@ export class World {
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
       this.ships.push(s);
     });
+    this.camera = cameraConfig(game);
+    this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
   }
 
@@ -279,6 +286,7 @@ export class World {
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
     for (const d of this.drones) if (d.alive) updateDrone(this, d);
+    followShips(this.sight, this.arena, this.ships.filter((s) => s.alive), this.camera, this.dt);
     moveAsteroids(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
 
