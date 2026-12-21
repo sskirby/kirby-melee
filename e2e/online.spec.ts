@@ -277,6 +277,42 @@ test('players on different game versions are turned away', async ({ browser }) =
   await guest.context.close();
 });
 
+test('the host, and a spectator, are told whose copy is older and what to do', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  const spectator = await player(browser);
+  await connect(host, guest);
+  await spectate(host, spectator);
+  const s = spectator.page;
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.online?.settled)).toBe(true);
+
+  // A spectator is talking to the host, not an opponent.
+  await s.evaluate((v) => window.kirbyMelee.online!.receive({ type: 'hello', v, config: 'x' }), PROTOCOL_VERSION + 1);
+  await expect(s.locator('#toast')).toHaveText(/Your copy of the game is older than the host's. Reload the page for the latest version, then join again/);
+  await expect(s.locator('#btn-toast-action')).toHaveText('Reload');
+
+  // The guest's copy is older: the host is told to host again, and has nothing to reload.
+  await host.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hello', v: 1, config: 'x' }));
+  await expect(host.page.locator('#toast')).toHaveText(/Your opponent's copy of the game is older than yours. Ask them to reload the page, then host again/);
+  await expect(host.page.locator('#btn-toast-action')).toHaveCount(0);
+  for (const p of [host, guest, spectator]) await p.context.close();
+});
+
+test('a spectator whose config files differ from the host\'s is told so in a spectator\'s words', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  const spectator = await player(browser);
+  await connect(host, guest);
+  await spectate(host, spectator);
+  const s = spectator.page;
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.online?.settled)).toBe(true);
+  // Tweaks that load, but don't give the config the host says they make: different config files underneath.
+  await s.evaluate(() => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'config/game.json': { arena: { width: 3100 } } }, configVersion: 1, config: 'not-this-one' }));
+  await expect(s.locator('#toast')).toHaveText(/^You and the host are running different versions of the game \(or of its config files\)/, CONFIG_SWITCH);
+  await expect(s.locator('#btn-toast-action')).toHaveText('Reload');
+  for (const p of [host, guest, spectator]) await p.context.close();
+});
+
 const XSS = '<img src=x onerror="window.__pwned=1">';
 
 test('a host cannot run script on the guest through its tweaks', async ({ browser }) => {

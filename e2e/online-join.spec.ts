@@ -165,8 +165,10 @@ test('a host that loses the matchmaking server says nobody can join, then that i
   await expect.poll(() => counted).toContain('online/failed/host/server/lost');
 });
 
-test('a host hears when someone could not get through, and keeps waiting', async ({ page }) => {
-  await openGame(page);
+test('a host hears when someone could not get through, and keeps waiting (counted, not reported as an error)', async ({ page }) => {
+  const { sentry, counted } = await reports(page);
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window);
   await fakePeerJs(page);
   await page.click('#btn-online');
   await page.click('#btn-host');
@@ -181,4 +183,51 @@ test('a host hears when someone could not get through, and keeps waiting', async
   });
   await expect(status(page)).toHaveText(/Someone tried to join, but their connection never opened.*Still waiting/);
   await expect(page.locator('#room-code')).toBeVisible();
+  // From the host's side a joiner who gave up looks the same as a blocked network: only counted.
+  await expect.poll(() => counted).toContain('online/knock-failed/negotiation-failed');
+  await page.waitForTimeout(1000);
+  expect(sentry.join('\n')).not.toContain('Someone tried to join');
+  expect(sentry.join('\n')).not.toContain('JoinError');
+});
+
+test('Cancel while a join is still trying counts as giving up; pressing Join again does not', async ({ page }) => {
+  const { counted } = await reports(page);
+  await openGame(page, { query: '?telemetry' });
+  await fakePeerJs(page);
+  await page.click('#btn-online');
+  await page.fill('#join-code', 'abcde');
+  await page.click('#online-join button[type=submit]');
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  await page.click('#online-join button[type=submit]'); // trying again
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  await page.click('#btn-online-cancel');
+  await expect.poll(() => counted.filter((p) => p.startsWith('online/gave-up/'))).toEqual(['online/gave-up/join/connect']);
+  await page.waitForTimeout(500);
+  expect(counted.filter((p) => p.startsWith('online/gave-up/'))).toHaveLength(1);
+});
+
+test('a second knock while the first has not opened takes the seat: the joiner who tried again is let in, not told "full"', async ({ page }) => {
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.click('#btn-online');
+  await page.click('#btn-host');
+  await expect(page.locator('#room-code')).toBeVisible();
+  await page.evaluate(() => {
+    const knock = () => {
+      const c = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false, sent: [] as unknown[],
+        on(ev: string, fn: (a?: unknown) => void) { this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]); },
+        emit(ev: string, a?: unknown) { for (const f of this.handlers.get(ev) ?? []) f(a); },
+        send(m: unknown) { this.sent.push(m); }, close() {} };
+      window.__peers.at(-1)!.emit('connection', c);
+      return c;
+    };
+    const first = knock(); // never opens: they gave up
+    const second = knock();
+    second.open = true;
+    second.emit('open');
+    (window as unknown as Record<string, unknown>).__knocks = [first, second];
+  });
+  await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __knocks: { sent: unknown[] }[] }).__knocks.map((k) => k.sent[0])))
+    .toEqual([undefined, { type: 'welcome', role: 'play' }]);
 });
