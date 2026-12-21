@@ -30,12 +30,15 @@ const MAX_BANK = 0.6;
 const RING_OPACITY = 0.55;
 const CLOAKED_RING_OPACITY = 0.18;
 const CLOAKED_RING_FLICKER = 0.08;
+/** How far out the player ring sits, beyond 1.3 times the ship's radius, and how thick it is, in arena units (the same at any ship size). */
+const RING_INSET = 4;
+const RING_WIDTH = 2.5;
 
 /** The crew and energy gauges: the same colours as the HUD bars' bright ends (HudBar in src/ui.tsx). */
 const GAUGE_COLORS = { crew: '#5fd68a', energy: '#5fa8ff' };
-/** The gauges' gap outside the player ring and their thickness, in arena units (the same at any ship size). */
+/** The gauges' gap outside the player ring and their thickness (half the ring's), in arena units. */
 const GAUGE_GAP = 3;
-const GAUGE_WIDTH = 3.5;
+const GAUGE_WIDTH = RING_WIDTH / 2;
 /** The gap left between the two gauges at the top and at the bottom of the circle, each side of the middle (radians). */
 const GAUGE_END_GAP = 0.32;
 /** How bright a gauge's filled part and its empty track are. */
@@ -125,7 +128,7 @@ export class ShipView implements EntityView<Ship> {
       // A faint ring in the player's color, so mirror matches stay readable.
       const color = r.playerColors?.[e.player] ?? '#ffffff';
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(1.3 + 4 / e.r, 1.3 + 6.5 / e.r, 48), // constant ~2.5 units thick
+        new THREE.RingGeometry(1.3 + RING_INSET / e.r, 1.3 + (RING_INSET + RING_WIDTH) / e.r, 48),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthWrite: false }),
       );
       ring.position.z = -0.5;
@@ -133,14 +136,14 @@ export class ShipView implements EntityView<Ship> {
       model.ring = ring;
       const seconds = r.startHighlightSeconds ?? START_HIGHLIGHT_SECONDS;
       if (seconds > 0) {
-        // The model is scaled up to the ship's size: the ring above is 1.3 + 5.25 / e.r of those units out, 2.5 / e.r thick.
+        // The model is scaled up to the ship's size: the ring above is this many of those units out to its middle, and this thick.
         const size = model.root.scale.x;
-        this.highlight = new StartHighlight(color, seconds, size * (1.3 + 5.25 / e.r), size * 2.5 / e.r, size);
+        this.highlight = new StartHighlight(color, seconds, size * (1.3 + (RING_INSET + RING_WIDTH / 2) / e.r), size * RING_WIDTH / e.r, size);
         model.root.add(this.highlight.mesh);
       }
     }
     if (r.showShipGauges !== false) {
-      const ringOuter = 1.3 + 6.5 / e.r;
+      const ringOuter = 1.3 + (RING_INSET + RING_WIDTH) / e.r;
       model.gauges = new Gauges(ringOuter + GAUGE_GAP / e.r, GAUGE_WIDTH / e.r);
       model.root.add(model.gauges.mesh);
     }

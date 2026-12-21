@@ -48,6 +48,8 @@ test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no
 });
 
 test('crew lights the left of the ring and energy the right, from the bottom up, whichever way the ship faces', async ({ page }) => {
+  // Big enough that the thin gauges are more than a pixel wide.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await openGame(page);
   await startStill(page);
   const lit = await page.evaluate(() => {
@@ -72,9 +74,10 @@ test('crew lights the left of the ring and energy the right, from the bottom up,
         return at.map((deg) => {
           const a = (deg * Math.PI) / 180;
           const d = ctx.getImageData(Math.round(cx - Math.sin(a) * radius) - 1, Math.round(cy + Math.cos(a) * radius) - 1, 3, 3).data;
+          // The brightest of the 3x3 pixels: the band is only a pixel or so wide.
           let g = 0, b = 0;
-          for (let i = 0; i < d.length; i += 4) { g += d[i + 1]; b += d[i + 2]; }
-          return { g: g / 9, b: b / 9 };
+          for (let i = 0; i < d.length; i += 4) { g = Math.max(g, d[i + 1]); b = Math.max(b, d[i + 2]); }
+          return { g, b };
         });
       });
     };
@@ -112,6 +115,22 @@ test('each ship\'s gauges are one draw call a frame', async ({ page }) => {
     return counts;
   });
   expect(draws).toEqual([1, 1]);
+});
+
+test('the gauges are half as thick as the player ring, the same for every ship', async ({ page }) => {
+  await openGame(page);
+  await startStill(page);
+  const widths = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    type Band = { geometry: { parameters: { innerRadius: number; outerRadius: number } } };
+    const width = (m: Band) => m.geometry.parameters.outerRadius - m.geometry.parameters.innerRadius;
+    return k.world!.ships.map((s) => {
+      const model = (k.renderer.views.get(s.id) as unknown as { model: { ring: Band; gauges: { mesh: Band } } }).model;
+      return { ring: width(model.ring) * s.r, gauge: width(model.gauges.mesh) * s.r };
+    });
+  });
+  for (const w of widths) expect(w.gauge).toBeCloseTo(w.ring / 2, 6);
+  expect(widths[0].gauge).toBeCloseTo(widths[1].gauge, 6);
 });
 
 test('render.showShipGauges false leaves them out', async ({ page }) => {
