@@ -293,7 +293,7 @@ export class Game {
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
     });
     if (changed) this.render();
-    if (this.online) { if (changed) this.online.sendPick(); return; }
+    if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
     // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
     const humans = this.picks.filter((p) => p.human);
     if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();

@@ -496,7 +496,14 @@ export class OnlineSession {
         else this.waitingStart = { start, config: String(msg.config) };
         break;
       }
-      case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
+      case 'mode': {
+        if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        const before = g.mode;
+        g.setMode(msg.mode, { fromNet: true });
+        // Our "ready" (cleared) was for the mode before: let the other side know, as one may have crossed this.
+        if (g.mode !== before) this.sendPick();
+        break;
+      }
       case 'hazards': {
         if (this.watching) break;
         this.hostMovedOn(); // or we would miss the level

@@ -49,7 +49,8 @@ duels, and the host changing its config tweaks in the editor between matches
 (while the guest's copy of them takes time to load), and either player
 changing the hazard level in the picker. The lockstep is abstracted to "a copy
 can only play on while the other side still
-sends inputs". It leaves out spectators, leaving and pausing.
+sends inputs". It leaves out spectators, leaving, pausing, and
+switching between duels and team battles.
 
 | Property | Meaning |
 | --- | --- |

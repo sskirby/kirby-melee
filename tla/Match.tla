@@ -24,7 +24,8 @@
 (* another level is not taken, the host says the level back after taking  *)
 (* the guest's (so changes that cross settle on one), and a start names    *)
 (* its level.                                                              *)
-(* Left out: spectators, leaving, pausing.                                 *)
+(* Left out: spectators, leaving, pausing, switching between duels and     *)
+(* team battles.                                                           *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, TLC
 
