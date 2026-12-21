@@ -96,15 +96,15 @@ test('keys travel on their own unordered channel that never resends, and nothing
   await page.evaluate(() => {
     const { host, guest, viaPeerJs } = window.__links;
     viaPeerJs.length = 0;
-    guest.send({ type: 'in', t: 12, b: [1, 2, 3], at: 0, ack: 12 });
+    guest.send({ type: 'in', w: 1, t: 12, b: [1, 2, 3], at: 0, ack: 12 });
     guest.send({ type: 'ping', ts: 7 });
-    host.send({ type: 'in', t: 12, b: [4], at: 0, ack: 15 });
+    host.send({ type: 'in', w: 1, t: 12, b: [4], at: 0, ack: 15 });
     host.send({ type: 'hash', t: 60, h: 5 });
   });
   await expect.poll(() => page.evaluate(() => window.__links.got.host.length + window.__links.got.guest.length)).toBe(4);
   const { got, viaPeerJs } = await page.evaluate(() => ({ got: window.__links.got, viaPeerJs: window.__links.viaPeerJs }));
-  expect(got.host).toEqual(expect.arrayContaining([{ type: 'in', t: 12, b: [1, 2, 3], at: 0, ack: 12 }, { type: 'ping', ts: 7 }]));
-  expect(got.guest).toEqual(expect.arrayContaining([{ type: 'in', t: 12, b: [4], at: 0, ack: 15 }, { type: 'hash', t: 60, h: 5 }]));
+  expect(got.host).toEqual(expect.arrayContaining([{ type: 'in', w: 1, t: 12, b: [1, 2, 3], at: 0, ack: 12 }, { type: 'ping', ts: 7 }]));
+  expect(got.guest).toEqual(expect.arrayContaining([{ type: 'in', w: 1, t: 12, b: [4], at: 0, ack: 15 }, { type: 'hash', t: 60, h: 5 }]));
   expect(viaPeerJs.sort(), 'only what is not keys went on PeerJS\'s reliable channel').toEqual(['hash', 'ping']);
 
   // Only keys are taken from the keys channel.

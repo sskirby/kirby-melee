@@ -69,7 +69,7 @@ test('every matchup plays out exactly as recorded', async () => {
  * whether to lose the nth key message each way, and `jitter` adds up to that many frames more
  * to each (so they overtake each other).
  */
-function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number): boolean => false, jitter = 0 } = {}) {
+function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number, _from: number): boolean => false, jitter = 0 } = {}) {
   const queues: { at: number; m: NetMessage }[][] = [[], []];
   const keysSent = [0, 0];
   const rng = makeRng(99);
@@ -79,7 +79,7 @@ function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number
     return new Lockstep({ world, me, delayTicks, hashEvery, send: (m: NetMessage) => {
       let at = frame + latency;
       if (m.type === 'in') {
-        if (lose(keysSent[me]++)) return;
+        if (lose(keysSent[me]++, me)) return;
         at += Math.floor(rng() * (jitter + 1));
       }
       const q = queues[1 - me];
@@ -95,10 +95,13 @@ function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number
   const targets: (number | null)[] = [null, null];
   /** Frames in which each side had to wait on the other before playing all its ticks. */
   const stalls = [0, 0];
+  /** Sides whose match is over: they play no more, but still send what the other may lack (Game.frame). */
+  const over = [false, false];
   const run = (frames: number, ticksPerFrame = 2) => {
     for (let f = 0; f < frames; f++, frame++) {
       sides.forEach((s, i) => {
         while (queues[i].length && queues[i][0].at <= frame) s.receive(queues[i].shift()!.m);
+        if (over[i]) { s.flush(); return; }
         if (targets[i] != null) s.retune(targets[i]!);
         let k = 0;
         for (; k < ticksPerFrame; k++) if (!s.advance(inputs[i]())) break;
@@ -109,7 +112,7 @@ function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number
   };
   /** Deliver every message still on its way. */
   const land = () => sides.forEach((s, i) => { while (queues[i].length) s.receive(queues[i].shift()!.m); });
-  return { sides, run, targets, stalls, land };
+  return { sides, run, targets, stalls, land, over, keysSent };
 }
 
 /** Step whichever side is behind (it already holds both players' inputs for those ticks) until both are level. */
@@ -208,6 +211,35 @@ test('keys the other side has are not sent again: each message stays short', () 
   assert.ok(Math.max(...sizes) <= 30, `longest: ${Math.max(...sizes)}`);
 });
 
+test('after the match ends, the last keys are sent until the other side has them, and then both go quiet', () => {
+  let ended = Infinity;
+  // The host's match ends, and its next five keys messages are lost: the guest still lacks its last keys.
+  const { sides, run, over, keysSent } = pair({ latency: 3, lose: (n, from) => from === 0 && n >= ended && n < ended + 5 });
+  run(100);
+  const [h, g] = sides;
+  over[0] = true;
+  ended = keysSent[0];
+  run(30);
+  assert.ok(keysSent[0] > ended + 5, 'the host kept sending');
+  assert.ok(g.tick >= h.tick, `the guest played to the host's end (${g.tick} of ${h.tick})`);
+  over[1] = true; // the guest reached it too
+  run(20);
+  const quiet = [...keysSent];
+  run(30);
+  assert.deepEqual(keysSent, quiet, 'nothing more to say once each has the other\'s keys');
+});
+
+test('keys from another duel, or acknowledging keys never sent, are ignored', () => {
+  const { sides, run } = pair();
+  run(50);
+  const [h] = sides;
+  const before = { acked: h.acked, theirsTo: h.theirsTo, inputs: [...h.inputs[1]] };
+  // The last duel started at tick 0 too, so its late keys look near enough to this one's.
+  h.receive({ type: 'in', w: (h.seed + 7919) >>> 0, t: h.theirsTo, b: [31, 31, 31], at: h.tick, ack: h.scheduledTo });
+  h.receive({ type: 'in', w: h.seed, t: h.theirsTo, b: [31, 31, 31], at: h.tick, ack: h.scheduledTo + 5 });
+  assert.deepEqual({ acked: h.acked, theirsTo: h.theirsTo, inputs: [...h.inputs[1]] }, before);
+});
+
 test('a longer delay carries the held keys through the gap; a shorter one skips a tick and still sends every frame\'s keys', () => {
   const world = new World(game, [ships[2], ships[5]], { seed: 77 });
   const sent: number[][] = [];
@@ -229,7 +261,7 @@ test('a longer delay carries the held keys through the gap; a shorter one skips 
   play({ right: true }); // tick 2 + 6 = 8 is already scheduled: nothing new
   assert.equal(lock.scheduledTo, 9);
   play({ right: true }); // tick 3 + 6 = 9
-  lock.receive({ type: 'in', t: lock.tick, b: [], at: 0, ack: 9 }); // the other side has had the first lot
+  lock.receive({ type: 'in', w: lock.seed, t: lock.tick, b: [], at: 0, ack: 9 }); // the other side has had the first lot
   lock.flush();
   assert.deepEqual(sent[1], [packInput(keys({ right: true }))]);
   lock.retune(2);
@@ -337,8 +369,8 @@ test('inputs and fingerprints far from the current tick are dropped', () => {
   run(50);
   const [h, g] = sides;
   const before = h.inputs[1].size;
-  h.receive({ type: 'in', t: 1e6, b: new Array(1000).fill(0) });
-  h.receive({ type: 'in', t: 0, b: new Array(100000).fill(0) });
+  h.receive({ type: 'in', w: h.seed, t: 1e6, b: new Array(1000).fill(0), at: 0, ack: h.acked });
+  h.receive({ type: 'in', w: h.seed, t: 0, b: new Array(100000).fill(0), at: 0, ack: h.acked });
   assert.equal(h.inputs[1].size, before);
   h.receive({ type: 'hash', t: h.tick + 60, h: 1 });
   assert.equal(h.hostHashes.size, 0, 'the host takes no fingerprints');
@@ -472,7 +504,7 @@ test('a spectator ignores player inputs, and takes no feed when it is a player',
   assert.equal(h.inputs[1].size, before, 'a player ignores a feed');
   const world = new World(game, [ships[2], ships[5]], { seed: 77 });
   const s = new Lockstep({ world, me: SPECTATOR, delayTicks: 12, hashEvery: 60, send: () => {} });
-  s.receive({ type: 'in', t: 0, b: [31, 31, 31], at: 3 });
+  s.receive({ type: 'in', w: s.seed, t: 0, b: [31, 31, 31], at: 3, ack: 0 });
   assert.equal(s.advance({ thrust: true, left: false, right: false, primary: true, secondary: false }), false, 'waits for the host, whatever its own keys');
   assert.equal(s.tick, 0);
   s.receive({ type: 'feed', t: 0, b: [1, 0, 1] }); // odd length: not pairs

@@ -3,10 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { NetLink, JoinError, joinError, NO_GAME, type BrokerState, type JoinStage } from '../src/net.ts';
+import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { withoutInviteCode } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
+import type { NetMessage } from '../src/protocol.ts';
 
 /** PeerJS's emitter ignores an 'error' nobody listens for; Node's would throw. */
 class Emitter extends EventEmitter {
@@ -19,8 +20,11 @@ class Emitter extends EventEmitter {
 /** The keys channel NetLink adds on the connection: it opens with it. */
 class FakeChannel extends EventTarget {
   readyState: RTCDataChannelState = 'connecting';
-  send(): void {}
+  bufferedAmount = 0;
+  sent: string[] = [];
+  send(m: string): void { this.sent.push(m); }
   opens(): void { this.readyState = 'open'; this.dispatchEvent(new Event('open')); }
+  closes(): void { this.readyState = 'closed'; this.dispatchEvent(new Event('close')); }
 }
 
 class FakeConn extends Emitter {
@@ -265,6 +269,39 @@ test('a joiner who tries again while their first knock is still opening gets the
   await tick();
   assert.deepEqual([joined, first.sent, failed], [1, [], []]);
   assert.equal(link.conn, second as unknown);
+  link.close();
+});
+
+/** A guest that has joined a game as a player. */
+async function joined() {
+  const link = new TestLink();
+  const { result, conn } = await joining(link);
+  conn.opens();
+  await tick();
+  conn.emit('data', { type: 'welcome', role: 'play' });
+  await result;
+  return { link, conn, keys: conn.keys! };
+}
+
+test('the keys channel closing ends the link, as the connection closing does', async () => {
+  const { link, conn, keys } = await joined();
+  let closed = 0;
+  link.onClose = () => closed++;
+  keys.closes();
+  assert.equal(closed, 1);
+  assert.equal(link.conn, null);
+  assert.equal(conn.open, false, 'the connection beside it is closed too');
+});
+
+test('keys are not queued behind a choked link: the next frame\'s message says it all again', async () => {
+  const { link, keys } = await joined();
+  const msg: NetMessage = { type: 'in', w: 1, t: 12, b: [1], at: 0, ack: 12 };
+  keys.bufferedAmount = KEYS_BUFFER_LIMIT + 1;
+  link.send(msg);
+  assert.equal(keys.sent.length, 0);
+  keys.bufferedAmount = KEYS_BUFFER_LIMIT;
+  link.send(msg);
+  assert.equal(keys.sent.length, 1);
   link.close();
 });
 

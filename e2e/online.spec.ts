@@ -512,6 +512,31 @@ test('a guest whose world drifted so its duel never ends still gets the host\'s 
   await guest.context.close();
 });
 
+test('a guest that lost the host\'s last keys still plays to the end: the host sends them again after its match is over', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  // The host's keys stop getting through, and its duel ends before the guest has caught up.
+  await host.page.evaluate(() => {
+    const w = window as unknown as { __dropKeys: boolean };
+    w.__dropKeys = true;
+    const send = window.__link.send;
+    window.__link.send = (m) => { if (m.type !== 'in' || !w.__dropKeys) send(m); };
+  });
+  await run(host, guest, 10);
+  const [h, g] = [(await state(host)).tick!, (await state(guest)).tick!];
+  expect(h, 'the host plays on with the guest\'s keys; the guest is held up').toBeGreaterThan(g);
+  await destroy(host, 1);
+  await destroy(guest, 1);
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(host)).state; }, { timeout: 60_000 }).toBe('over');
+  await run(host, guest, 5);
+  expect((await state(guest)).state, 'the guest waits for keys that were lost').toBe('playing');
+  await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }, { timeout: 30_000 }).toBe('over');
+  expect(await ending(guest)).toEqual(await ending(host));
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
 test('a "ready" the guest sent before the match began does not start the rematch', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
   // The guest toggled ready off and on just as the host started: that pick arrives during the match.

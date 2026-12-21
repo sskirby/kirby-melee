@@ -10,14 +10,14 @@ import type { DelayTuning, TweakFiles } from './types.ts';
 import type { HazardLevel } from './hazard-level.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 13; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view); 13: keys on a channel of their own that never resends, each message repeating what the other side has not acknowledged
+export const PROTOCOL_VERSION = 13; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view); 13: keys on a channel of their own that never resends, each message repeating what the other side has not acknowledged, stamped with its duel's seed
 
 export type MatchMode = 'duel' | 'team';
 
 /** Lockstep, during a match (net.ts). */
 export type LockstepMessage =
   /** Packed inputs `b` for ticks t, t+1...; `at` is the sender's current tick. */
-  | { type: 'in'; t: number; b: number[]; at: number; ack: number }
+  | { type: 'in'; w: number; t: number; b: number[]; at: number; ack: number }
   /** Host: the world's fingerprint at tick t. */
   | { type: 'hash'; t: number; h: number }
   /** Guest: our worlds differ, send me yours. */

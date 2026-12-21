@@ -679,6 +679,9 @@ export class Game {
 
     const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between';
     const lock = this.online?.lock;
+    // The match is over here, but the other side may have lost our last keys and still be
+    // playing towards the end: keep sending them until it says it has them.
+    if (lock && this.state === 'over') lock.flush();
     if (lock && this.state === 'playing') {
       this.online!.step(lock, dt);
     } else if (running && this.world) {

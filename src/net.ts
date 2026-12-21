@@ -99,6 +99,11 @@ export class Lockstep {
   /** Ticks between world comparisons. */
   hashEvery: number;
   send: Send;
+  /**
+   * The seed of the world this lockstep plays, sent with every 'in'. Keys travel on a channel
+   * that keeps no order, so one from the duel before can arrive after this one has begun.
+   */
+  readonly seed: number;
   /** Ticks simulated so far. */
   tick = 0;
   /** Per player: tick -> packed input. */
@@ -109,6 +114,12 @@ export class Lockstep {
   acked: number;
   /** The first of the other player's ticks whose input we don't have yet: every 'in' says so (its `ack`). */
   theirsTo: number;
+  /**
+   * Keys came in since we last sent: say how far we have theirs, even with no keys of our own
+   * to send. Once a match ends one side may still be resending its last keys, and only an
+   * answer stops it.
+   */
+  owesAck = false;
   /** Guest: tick -> own fingerprint. */
   myHashes = new Map<number, number>();
   /** Guest: tick -> host fingerprint. */
@@ -139,6 +150,7 @@ export class Lockstep {
 
   constructor({ world, me, delayTicks, hashEvery, send }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send }) {
     this.world = world;
+    this.seed = world.seed;
     this.me = me;
     this.delayTicks = Math.max(1, delayTicks);
     this.hashEvery = Math.max(1, hashEvery);
@@ -247,12 +259,15 @@ export class Lockstep {
   /**
    * Send every input the other side hasn't said it has, and how far we have theirs. Call once
    * per frame: a frame that scheduled nothing new still sends again what may have been lost.
+   * Keep calling it after the match ends until the other side has them all (Game.frame), or
+   * one that lost our last keys could never play to the end.
    */
   flush(): void {
-    if (this.watching || this.acked >= this.scheduledTo) return;
+    if (this.watching || (this.acked >= this.scheduledTo && !this.owesAck)) return;
+    this.owesAck = false;
     const b: number[] = [];
     for (let t = this.acked; t < this.scheduledTo; t++) b.push(this.inputs[this.me].get(t) ?? 0);
-    this.send({ type: 'in', t: this.acked, b, at: this.tick, ack: this.theirsTo });
+    this.send({ type: 'in', w: this.seed, t: this.acked, b, at: this.tick, ack: this.theirsTo });
   }
 
   /** How many ticks the other player is behind us (roughly; includes network delay). */
@@ -263,17 +278,21 @@ export class Lockstep {
     switch (msg.type) {
       case 'in': {
         // Only whole tick numbers and input bit masks are taken from the other side.
-        const { t, b } = msg;
-        if (this.watching || !isInt(t) || !Array.isArray(b)) return true;
+        const { t, b, ack } = msg;
+        if (this.watching || !isInt(t) || !Array.isArray(b) || !isInt(ack)) return true;
+        // Only for this duel: a late one from the last (it started from tick 0 too) would fill in
+        // keys nobody pressed, and say it has ours when it doesn't, so we would stop sending them.
+        if (msg.w !== this.seed || ack > this.scheduledTo) return true;
         // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
         // (Their delay may be longer than ours, up to the most either may use.)
         if (t < this.tick - HISTORY_TICKS || t + b.length > this.tick + 2 * MAX_DELAY_TICKS + HISTORY_TICKS) return true;
         b.forEach((bits: unknown, i: number) => this.inputs[this.them].set(t + i, isInt(bits) ? bits & ALL_BITS : 0));
+        if (b.length) this.owesAck = true;
         while (this.inputs[this.them].has(this.theirsTo)) this.theirsTo++;
         // Messages can arrive out of order: an older one says less.
         if (isInt(msg.at)) this.lastRemoteTick = Math.max(this.lastRemoteTick, msg.at);
         // They have all our inputs before `ack`: stop sending those (never past what we have scheduled).
-        if (isInt(msg.ack)) this.acked = Math.max(this.acked, Math.min(msg.ack, this.scheduledTo));
+        this.acked = Math.max(this.acked, ack);
         return true;
       }
       case 'feed': {
@@ -468,6 +487,8 @@ const RECONNECT_SECONDS = 2;
  * so there is nothing more to agree. It never resends and keeps no order (Lockstep.flush
  * repeats what may have been lost).
  */
+/** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
+export const KEYS_BUFFER_LIMIT = 4096;
 const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
 
 /**
@@ -696,6 +717,15 @@ export class NetLink implements Channel {
         this.keys = keys;
         ready();
       });
+      // Closing either one ends the link. (The keys channel can't close on its own today: it
+      // goes with the connection they share. But if it ever did, the match would stall unseen.)
+      keys.addEventListener('close', () => {
+        if (this.conn !== conn || this.keys !== keys) return;
+        this.conn = null;
+        this.keys = null;
+        try { conn.close(); } catch { /* already gone */ }
+        this.onClose();
+      });
       keys.addEventListener('message', (e: MessageEvent) => {
         if (this.conn !== conn || this.keys !== keys || typeof e.data !== 'string') return;
         let data: unknown;
@@ -720,7 +750,7 @@ export class NetLink implements Channel {
         else this.#queue.push(data);
       });
       conn.on('close', () => {
-        if (this.conn === conn) { this.conn = null; this.onClose(); }
+        if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
         else done(new JoinError('connect', 'closed', NO_DIRECT)); // closed before it ever opened (PeerJS 1.5 doesn't say so today: the timeout catches that)
       });
       // Before it opens, an error is why it won't (ICE failed: no route between the two networks).
@@ -729,7 +759,13 @@ export class NetLink implements Channel {
   }
 
   send(msg: NetMessage): void {
-    if (msg.type === 'in') { if (this.keys?.readyState === 'open') this.keys.send(JSON.stringify(msg)); return; }
+    if (msg.type === 'in') {
+      // Each message repeats every key not yet acknowledged, so when the link is choked a
+      // queue of them only adds to the jam: skip this frame's and send the next.
+      const keys = this.keys;
+      if (keys?.readyState === 'open' && keys.bufferedAmount <= KEYS_BUFFER_LIMIT) keys.send(JSON.stringify(msg));
+      return;
+    }
     if (this.conn?.open) this.conn.send(msg);
   }
 
