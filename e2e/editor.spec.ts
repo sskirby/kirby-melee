@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 const TALON = 'config/ships/talon_interceptor.json';
 
 // Each Save & reload starts the game again (planet textures, ship models), which takes
-// several seconds on CI's software GL with two workers; some tests here reload three times.
+// several seconds on CI's software GL; some tests here reload three times.
 test.setTimeout(150_000);
 
 async function openEditor(page: Page, path?: string) {

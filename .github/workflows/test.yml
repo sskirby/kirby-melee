@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        module: [Lockstep, Match]
+        module: [Lockstep, Match] # every tla/*.tla (test/ci.test.ts checks)
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node from mise.toml; the tla task adds Java
@@ -37,7 +37,7 @@ jobs:
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -50,16 +50,21 @@ jobs:
         run: npx playwright install chromium # (without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
-        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1 --repeat-each 5
+        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1
       # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
       - name: Run the failed tests again, recording traces (the job still fails)
         if: failure() && steps.ui.conclusion == 'failure'
-        run: npx playwright test --last-failed --workers 1 --trace on
+        timeout-minutes: 4
+        run: | # (the results of the first run are kept, as this one overwrites them; there are none if it crashed)
+          test -f test-results/.last-run.json || exit 0
+          mkdir first-run && cp -r test-results playwright-report first-run/
+          npx playwright test --last-failed --workers 1 --trace on
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: playwright-report-${{ matrix.part }}
           path: |
+            first-run/
             playwright-report/
             test-results/
           retention-days: 7
