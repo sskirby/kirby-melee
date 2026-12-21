@@ -7,10 +7,11 @@ import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { countActive } from './abilities.ts';
 import { lureOf } from './drones.ts';
+import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Body, CentralBody, Projectile, Ship } from '../entities.ts';
+import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
@@ -21,6 +22,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     else if (p.well) openWell(world, p);
     else if (p.explode) detonate(world, p);
     else if (p.zone) openZone(world, p);
+    else if (p.flak) burstFlak(world, p);
     else world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
     return;
   }
@@ -112,7 +114,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     triggerRadius: ab.triggerRadius ?? 0, burst: ab.burst ?? null,
     tether: ab.tether ?? null, well: ab.well ?? null,
     speed: o.speed ?? ab.speed ?? 0, mult: o.mult ?? 1,
-    explode: ab.explode ?? null, fuse: !!ab.fuse, zone: ab.zone ?? null,
+    explode: ab.explode ?? null, fuse: !!ab.fuse, zone: ab.zone ?? null, flak: ab.flak ?? null,
     corrode: ab.corrode ?? null, status: ab.status ?? null,
     pierces: !!ab.pierces, hits: ab.pierces ? new Set() : null,
     orbit: ab.orbit ?? null, launched: false, theta: o.theta ?? radians(0),
@@ -185,10 +187,11 @@ export function burst(world: World, p: Projectile): void {
   }
 }
 
-/** A shot destroyed by another weapon. Bombs go off when hit. */
+/** A shot destroyed by another weapon. Bombs go off when hit, flak shells burst. */
 export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
   if (!p.alive) return;
   if (p.explode) { detonate(world, p); return; }
+  if (p.flak) { burstFlak(world, p); return; }
   p.alive = false;
   world.emit({ type: 'impact', x, y, color: p.color, by: shotBy(p) });
 }
@@ -262,10 +265,28 @@ export function openZone(world: World, p: Projectile): void {
   const z = p.zone!;
   world.zones.push({
     id: world.nextId++, kind: 'zone', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
-    radius: z.radius, dps: z.damagePerSecond, t: z.duration, duration: z.duration,
-    acc: {}, color: p.color, alive: true,
+    look: 'storm', radius: z.radius, dps: z.damagePerSecond, damage: 0, shredsShots: false,
+    t: z.duration, duration: z.duration, acc: {}, hit: {}, color: p.color, alive: true,
   });
   world.emit({ type: 'zone', x: p.x, y: p.y, radius: z.radius, color: p.color });
+}
+
+/**
+ * A flak shell bursts (flak {radius, damage, duration}): a cloud of shrapnel
+ * hangs where it went off, hitting each enemy thing that touches it once and
+ * shredding enemy shots. It hits whatever is already inside straight away.
+ */
+export function burstFlak(world: World, p: Projectile): void {
+  p.alive = false;
+  const f = p.flak!;
+  const cloud: Zone = {
+    id: world.nextId++, kind: 'zone', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
+    look: 'flak', radius: f.radius, dps: 0, damage: f.damage * p.mult, shredsShots: true,
+    t: f.duration, duration: f.duration, acc: {}, hit: {}, color: p.color, alive: true,
+  };
+  world.zones.push(cloud);
+  world.emit({ type: 'flak', x: p.x, y: p.y, radius: f.radius, color: p.color });
+  flakHits(world, cloud);
 }
 
 /** A singularity: a short-lived pocket of gravity where the charge stopped. */
@@ -287,9 +308,10 @@ export function afflict(world: World, s: Ship, p: Projectile): void {
   applyStatus(world, s, p.status, p.color);
 }
 
-/** A shot that stops against the central body: bombs blow, storms open, the rest just stop. */
+/** A shot that stops against the central body: bombs blow, storms open, flak bursts, the rest just stop. */
 export function stopShot(world: World, p: Projectile): void {
   if (p.explode) { detonate(world, p); return; }
+  if (p.flak) { burstFlak(world, p); return; }
   p.alive = false;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   if (p.well) openWell(world, p);

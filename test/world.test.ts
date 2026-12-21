@@ -9,7 +9,7 @@ import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
-import { follow, frameShips, newSight, outOfSight } from '../src/framing.ts';
+import { follow, frameShips, newSight, outOfSight, screenSpots } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -35,6 +35,22 @@ test('the arena wraps: the short way between points, and positions folded back i
   arena.shift(p, 20, 0);
   assert.equal(p.x, -790);
   assert.deepEqual(arena.pointFrom({ x: 790, y: 0 }, radians(0), 20), { x: -790, y: 0 });
+});
+
+test('screen spots: where things show on a window, the arena\'s y up the screen, and a copy across each wrapped edge in sight', () => {
+  const arena = new Arena(1600, 1000);
+  // 400 arena units tall on a 800 x 200 window: half a pixel a unit, 800 units across.
+  const view = { x: 700, y: 0, h: 400 };
+  assert.deepEqual(screenSpots(arena, view, 800, 200, [{ x: 700, y: 100, r: 20 }]), [{ x: 400, y: 50, r: 10 }]);
+  // Just past the right edge of the arena: its copy shows to the right of the middle.
+  assert.deepEqual(screenSpots(arena, view, 800, 200, [{ x: -750, y: 0, r: 20 }]), [{ x: 475, y: 100, r: 10 }]);
+  // Out of sight above the window: no spot, unless its edge reaches in.
+  assert.deepEqual(screenSpots(arena, view, 800, 200, [{ x: 700, y: 230, r: 20 }]), []);
+  assert.equal(screenSpots(arena, view, 800, 200, [{ x: 700, y: 210, r: 20 }]).length, 1);
+  // A view as wide as the arena sees a thing at its edge at both sides of the screen.
+  const wide = { x: 0, y: 0, h: 500 };
+  const both = screenSpots(arena, wide, 1600, 500, [{ x: 790, y: 0, r: 20 }]).map((s) => s.x).sort((a, b) => a - b);
+  assert.deepEqual(both, [-10, 1590]);
 });
 
 test('every ship config loads with both abilities', () => {

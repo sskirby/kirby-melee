@@ -77,6 +77,7 @@
     "improbable": "improbable",
     "status": "status",
     "zone": "wellOpen",
+    "flak": "flakBurst",
     "subvert": "phase",
     "catch": "blip",
     "launch": "shard",
@@ -284,6 +285,17 @@
       "detune": 120,
       "reverb": 0.1,
       "minInterval": 0.05
+    },
+    "flakBurst": {
+      "layers": [
+        {"wave": "noise", "duration": 0.05, "volume": 0.06, "filter": {"type": "highpass", "freq": 1400}},
+        {"wave": "sine", "freq": [140, 40], "sweep": 0.1, "duration": 0.35, "volume": 0.08},
+        {"wave": "brown", "duration": 0.5, "volume": 0.05, "drive": 0.5, "filter": {"type": "lowpass", "freq": [2400, 200], "sweep": 0.25}},
+        {"wave": "noise", "delay": 0.04, "duration": 0.02, "volume": 0.014, "filter": {"type": "bandpass", "freq": 2600, "q": 1.2}, "repeat": {"count": 8, "every": 0.035, "jitter": 0.8, "decay": 0.8, "detune": 800}}
+      ],
+      "detune": 250,
+      "reverb": 0.3,
+      "minInterval": 0.06
     },
     "impactKinetic": {
       "layers": [

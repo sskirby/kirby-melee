@@ -3,7 +3,7 @@
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { LATCHING } from './common.ts';
 import { attachTether } from './ships.ts';
-import { shootDown, detonate, openZone, openWell, afflict, stopShot, ricochet, push } from './projectiles.ts';
+import { shootDown, detonate, burstFlak, openZone, openWell, afflict, stopShot, ricochet, push } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy } from './damage.ts';
@@ -203,6 +203,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       if (p.missed === s.id) continue;
       if (s.player !== p.owner.player && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
       if (p.explode) { detonate(world, p); break; }
+      if (p.flak) { burstFlak(world, p); break; }
       push(world, s, p);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
       if (s !== p.owner) afflict(world, s, p);
@@ -220,6 +221,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
     if (!d.alive || d.owner.player === p.owner.player || p.hits?.has(d.id)) continue;
     if (world.arena.touching(p, d)) {
       if (p.explode) { detonate(world, p); break; }
+      if (p.flak) { burstFlak(world, p); break; }
       damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
       if (p.pierces) { p.hits!.add(d.id); continue; }
       if (p.returns) { p.returning = true; break; }
@@ -233,6 +235,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
     if (!a.alive || p.hits?.has(a.id)) continue;
     if (world.arena.touching(p, a)) {
       if (p.explode) { detonate(world, p); break; }
+      if (p.flak) { burstFlak(world, p); break; }
       if (p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
       push(world, a, p);
       world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });

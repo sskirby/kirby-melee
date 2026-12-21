@@ -10,6 +10,7 @@ import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
 export const shotBy = (p: Projectile): HitBy => ({ look: p.look, kinetic: p.mass > 0 });
 export const BEAM: HitBy = { look: 'beam', kinetic: false };
 export const BLAST: HitBy = { look: 'blast', kinetic: true };
+export const FLAK: HitBy = { look: 'flak', kinetic: true };
 
 /** Holo-field: a ship with an evading buff shrugs off world hit by chance. */
 export function evades(world: World, t: Ship, x: number, y: number): boolean {

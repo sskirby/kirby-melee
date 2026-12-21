@@ -14,6 +14,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prepareSurfaces } from './models.ts';
+import { jobsInFlight } from './texture-jobs.ts';
 import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
@@ -26,7 +27,7 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { cameraConfig, follow, frameShips, maxViewHeight } from './framing.ts';
+import { cameraConfig, follow, frameShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -114,6 +115,7 @@ export class Renderer {
   /** Camera center and visible height, eased each frame. */
   view: { x: number; y: number; h: number };
   shake = 0;
+  revealCloaked: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
   cameraAt = new THREE.Vector3();
   aspect = 1;
@@ -281,6 +283,23 @@ export class Renderer {
     this.camera.aspect = this.bgCamera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
     this.bgCamera.updateProjectionMatrix();
+  }
+
+  /** Texture jobs still being made in the workers: each changes the picture when it arrives. */
+  get texturesPending(): number { return jobsInFlight(); }
+
+  /**
+   * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen's dimming
+   * leaves these clear). A cloaked ship has none unless it is drawn in full (`revealCloaked`): a clear circle would
+   * show where it hides.
+   */
+  shipSpots(world: World): Spot[] {
+    const ships = world.ships.flatMap((s) => {
+      const view = this.views.get(s.id) as ShipView | undefined;
+      const seen = s.cloak <= 0 || this.revealCloaked.has(s.id);
+      return s.alive && seen && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
+    });
+    return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }
 
   /** Largest visible height that never shows more than one copy of the arena. */
@@ -708,6 +727,12 @@ export class Renderer {
           break;
         case 'zone':
           this.explosions.wave(e.x, e.y, e.radius, e.color, 0.4);
+          break;
+        case 'flak':
+          // A shell bursts: a flash, then shrapnel flying out through its cloud.
+          this.flash(e.x, e.y, e.radius * 0.3, '#ffb060', 0.1);
+          this.explosions.sparkBurst(e.x, e.y, 14, e.radius * 3, 0, 0);
+          this.shakeAtLeast(1.5);
           break;
         case 'subvert':
           this.spawnParticles(e.x, e.y, 14, e.color, 90, 0.4);

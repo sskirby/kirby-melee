@@ -277,15 +277,22 @@ const CardHead = ({ name, role, score }: { name: string; role?: string; score: n
 
 function Pause({ g }: GameProps) {
   const ships = g.world?.ships ?? [];
+  // The ships show through the pause screen's dimming, so players can find theirs: the holes follow the window's size.
+  const [, resized] = useState(0);
+  useEffect(() => {
+    const onResize = () => resized((n) => n + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   return (
-    <Overlay id="pause">
+    <Overlay id="pause" clear={g.world ? g.renderer.shipSpots(g.world) : []}>
       {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen (with room for a scrollbar) the sheets go side by side below it. */}
       <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
         <div className="flex basis-full flex-col items-center gap-3.5 xl:basis-auto">
           <PauseMenu g={g} />
         </div>
         {ships.map((s, i) => (
-          <SheetBox key={i} color={g.colors[i]} className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
+          <SheetBox key={i} color={g.colors[i]} seeThrough className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
             <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">Player {i + 1}{playerTag(g, i)}</div>
             <ShipSheet s={s.cfg} />
           </SheetBox>))}

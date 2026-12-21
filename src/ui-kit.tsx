@@ -7,6 +7,7 @@
 
 import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { Color } from './types.ts';
+import type { Spot } from './framing.ts';
 
 type Children = { children?: ReactNode };
 
@@ -22,9 +23,29 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
  * A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more.
  * On a short screen (a phone held sideways) it scrolls, and its top never goes out of reach.
  */
-export function Overlay({ id, dim = 'light', children }: Children & { id: string; dim?: 'light' | 'dark' }) {
+export function Overlay({ id, dim = 'light', clear, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[] }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
-  return <div id={id} className={cx('absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto py-3 backdrop-blur-[1px]', veil)}>{children}</div>;
+  return (
+    <div id={id} className="isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto py-3">
+      {/* The dimming, behind what the overlay holds; `clear` cuts holes in it (and only in it). */}
+      <div className={cx('veil fixed inset-0 -z-10 backdrop-blur-[1px]', veil)} style={clear?.length ? holes(clear) : undefined} />
+      {children}
+    </div>);
+}
+
+/** How far a hole in an overlay fades from clear to solid, in pixels. */
+const HOLE_FADE = 10;
+
+/**
+ * A mask that cuts a round hole through a layer (its colour and blur) at each
+ * spot, so what is under them shows as it is. Each hole is
+ * a layer of the mask, solid outside its circle; together they keep only what
+ * all of them keep.
+ */
+export function holes(spots: readonly Spot[]): CSSProperties {
+  const px = (n: number) => `${Math.round(n)}px`;
+  const maskImage = spots.map((s) => `radial-gradient(circle at ${px(s.x)} ${px(s.y)}, transparent ${px(s.r)}, #000 ${px(s.r + HOLE_FADE)})`).join(', ');
+  return { maskImage, maskComposite: 'intersect', maskRepeat: 'no-repeat' };
 }
 
 /** The game's name, glowing. */
@@ -92,10 +113,13 @@ export function Card({ selected, className, ...props }: ComponentProps<'li'> & {
   return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px]', look, className)} />;
 }
 
-/** A ship's full stat sheet in its box: the hover card, and the pause screen's cards in the player's colour. */
-export function SheetBox({ color, className, style, ...props }: ComponentProps<'div'> & { color?: Color }) {
+/**
+ * A ship's full stat sheet in its box: the hover card, and the pause screen's cards in the player's colour.
+ * A `seeThrough` box lets what is behind it show a little (the pause screen's, so the ships show under it).
+ */
+export function SheetBox({ color, seeThrough, className, style, ...props }: ComponentProps<'div'> & { color?: Color; seeThrough?: boolean }) {
   return <div {...props} style={color ? { ...playerColor(color), ...style } : style}
-              className={cx('rounded-lg border border-edge bg-sheet/96 px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]',
+              className={cx('rounded-lg border border-edge px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]', seeThrough ? 'bg-sheet/75' : 'bg-sheet/96',
                             color && 'border-t-3 border-t-(--pc)', className)} />;
 }
 

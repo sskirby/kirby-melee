@@ -146,6 +146,7 @@ export interface Projectile extends Body {
   explode: ProjectileAbility['explode'] | null;
   fuse: boolean;
   zone: ProjectileAbility['zone'] | null;
+  flak: ProjectileAbility['flak'] | null;
   corrode: ProjectileAbility['corrode'] | null;
   status: ProjectileAbility['status'] | null;
   pierces: boolean;
@@ -179,17 +180,28 @@ export interface Well extends Moving {
   alive: boolean;
 }
 
-/** A lingering damage field (psionic storm). */
+/**
+ * A lingering damage field: a psionic storm, which burns whoever stays in it,
+ * or a flak cloud, which hits each thing that touches it once and shreds
+ * enemy shots.
+ */
 export interface Zone extends Moving {
   id: number;
   kind: 'zone';
+  look: 'storm' | 'flak';
   owner: Ship;
   radius: number;
   dps: number;
+  /** Crew (or rock health) taken from each enemy ship, drone or rock the first time it touches the field. */
+  damage: number;
+  /** Destroys the enemy shots that touch it. */
+  shredsShots: boolean;
   t: number;
   duration: number;
   /** Damage owed to each target, by id, paid in whole crew. */
   acc: Record<number, number>;
+  /** Ids of the things the field has already hit once (with `damage`). */
+  hit: Record<number, boolean>;
   color: Color;
   alive: boolean;
 }
@@ -262,7 +274,7 @@ export type SimEvent =
   | ({ type: 'blink'; fromX: number; fromY: number } & ShipAt)
   | ({ type: 'impact'; id?: number; by?: HitBy } & At)
   | ({ type: 'subvert' | 'collapse' } & At)
-  | ({ type: 'zone' | 'well'; radius: number } & At)
+  | ({ type: 'zone' | 'well' | 'flak'; radius: number } & At)
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
   | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
