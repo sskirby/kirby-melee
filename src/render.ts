@@ -283,11 +283,14 @@ export class Renderer {
     this.bgCamera.updateProjectionMatrix();
   }
 
-  /** Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen leaves these clear). */
+  /**
+   * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen leaves
+   * these clear). A cloaked ship has none: its hull isn't drawn, and a clear circle would show where it hides.
+   */
   shipSpots(world: World): Spot[] {
     const ships = world.ships.flatMap((s) => {
       const view = this.views.get(s.id) as ShipView | undefined;
-      return s.alive && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
+      return s.alive && s.cloak <= 0 && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
     });
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }

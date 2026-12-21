@@ -54,11 +54,14 @@ test('pausing leaves both ships fully visible, even under the pause menu', async
   const width = 640;
   const inside = (x: number, y: number) => spots.some((s) => Math.hypot(x - s.x, y - s.y) < s.r * 0.9);
   let shipDiff = 0, shipPixels = 0, restDiff = 0, restPixels = 0;
+  // Every pixel round the ships; every fourth row and column elsewhere is plenty.
   for (let y = 0; y < 400; y++) {
     for (let x = 0; x < width; x++) {
+      const ship = inside(x, y);
+      if (!ship && (x % 4 || y % 4)) continue;
       const i = (y * width + x) * 4;
       const d = Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1]) + Math.abs(before[i + 2] - after[i + 2]);
-      if (inside(x, y)) { shipDiff += d; shipPixels++; } else { restDiff += d; restPixels++; }
+      if (ship) { shipDiff += d; shipPixels++; } else { restDiff += d; restPixels++; }
     }
   }
   // Round each ship (hull, ring and gauges) the picture is just as it was; elsewhere the pause screen is over it.
@@ -70,4 +73,12 @@ test('pausing leaves both ships fully visible, even under the pause menu', async
   const moved = await page.evaluate(() => window.kirbyMelee.renderer.shipSpots(window.kirbyMelee.world!));
   expect(moved[0].x).toBeGreaterThan(spots[0].x + 50);
   await expect.poll(() => page.locator('#pause').evaluate((el) => el.style.maskImage)).toContain(`at ${Math.round(moved[0].x)}px ${Math.round(moved[0].y)}px`);
+
+  // A cloaked ship gets no hole: its hull isn't drawn, and a clear circle would show where it hides.
+  const cloaked = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.world!.ships[1].cloak = 1;
+    return k.renderer.shipSpots(k.world!).length;
+  });
+  expect(cloaked).toBe(1);
 });

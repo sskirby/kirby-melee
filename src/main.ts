@@ -566,13 +566,7 @@ export class Game {
       if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
       return;
     }
-    if (this.state === 'playing') {
-      this.state = 'paused';
-      // A paused picture holds still (it would go on shaking where it stands), so the ships stay where the pause screen leaves them clear.
-      this.renderer.shake = 0;
-      this.setOverlay('pause');
-      this.sound.reset();
-    }
+    if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); this.sound.reset(); }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
   }
 
@@ -707,7 +701,11 @@ export class Game {
       if (this.world.over && this.state === 'menu') this.startDemo();
     }
 
-    if (this.rendering) this.renderer.render(this.world, running ? dt : 0);
+    // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
+    // so the ships stay where the pause screen leaves them clear.
+    const still = !running || this.onlinePaused;
+    if (still) this.renderer.shake = 0;
+    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt);
     this.sound.setAmbient(this.state === 'menu');
     if (running) {
       const v = this.renderer.view;
