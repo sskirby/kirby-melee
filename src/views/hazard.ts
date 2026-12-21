@@ -2,12 +2,15 @@
 // drawn so players can see them coming:
 //
 //  - Flare. While it builds, a glow swells on the star's limb where it will
-//    erupt, and a faint wedge with dashed edges marks where it will go, pulsing
-//    faster as the eruption nears. Then a wall of fire rolls out along the
-//    wedge, leaving a fading glow behind it.
+//    erupt, and a faint wedge with dashed edges marks where it will go. Then a
+//    wall of fire rolls out along the wedge, leaving a fading glow behind it.
 //  - Jets. Between bursts a faint line shows the axis as it turns. While they
-//    build, the line brightens and flickers and the jets' edges are marked;
-//    then two beams of flowing plasma shoot out both ways.
+//    build, the line brightens and faint bands with dashed edges mark where
+//    they will go; then two beams of flowing plasma shoot out both ways.
+//
+// Both count down: the marked area fills up from the body outward, and the
+// hazard lets go as the fill reaches the far edge. Both also pulse gently while they build, quickening as the moment nears. The pulse
+// stays slow (WARNING_BEATS): anything faster is hard to look at.
 //
 // Each is one flat quad, as wide as the hazard's reach and turned to point
 // along it, with a small shader; colours are over-bright so the bloom glows.
@@ -15,7 +18,7 @@
 import * as THREE from 'three';
 import { freeTree } from '../dispose.ts';
 import { toRadians } from '../angles.ts';
-import { clamp01 } from '../curves.ts';
+import { clamp01, quickening } from '../curves.ts';
 import { reachIn } from '../sim/hazards.ts';
 import type { Hazard, World } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
@@ -39,14 +42,32 @@ const VERTEX = /* glsl */ `
   void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
 `;
 
+/** Beats a second of the pulse as a warning starts, and as it ends. */
+const WARNING_BEATS = { start: 1, end: 2 } as const;
+
+/**
+ * How brightly a warning's marked area is lit `r` of the way out, when the
+ * warning is `k` of the way through: a faint tint, brighter where the fill has
+ * come from the body's edge at `inner`, with a bright line at its leading edge.
+ */
+const COUNTDOWN = /* glsl */ `
+  float countdown(float r, float k, float inner, float line, float pulse) {
+    float ahead = r - mix(inner, 1.0, k);
+    float filled = 1.0 - smoothstep(-line, line, ahead);
+    float lead = ahead / (line * 1.5);
+    return mix(0.05, 0.2, filled) * pulse * (1.0 - 0.4 * r) + exp(-lead * lead) * 0.6;
+  }
+`;
+
 /** Phases as the shaders number them. */
 const PHASE = { calm: 0, warning: 1, firing: 2 } as const;
 
 // Distances in the shaders are shares of the hazard's reach (the quad's half width).
 const FLARE = /* glsl */ `
-  uniform vec3 color; uniform float time, phase, k, front, thick, halfAngle, inner, line;
+  uniform vec3 color; uniform float time, phase, k, beat, front, thick, halfAngle, inner, line;
   varying vec2 vP;
   ${NOISE}
+  ${COUNTDOWN}
   void main() {
     float r = length(vP);
     if (r > 1.0 || phase < 0.5) discard;
@@ -57,9 +78,10 @@ const FLARE = /* glsl */ `
     float outside = step(inner, r);
     vec3 c = vec3(0.0);
     if (phase < 1.5) {
-      // Building: a pulsing wedge, dashed edges flowing outward, the far edge, and a swelling glow on the limb.
-      float pulse = 0.6 + 0.4 * sin(time * (5.0 + 14.0 * k));
-      float fill = wedge * outside * (0.06 + 0.2 * k) * pulse * (1.0 - 0.6 * r);
+      // Building: a faint wedge that fills outward with a bright leading edge, dashed edges
+      // flowing outward, the far edge, and a swelling glow on the limb.
+      float pulse = 0.85 - 0.15 * cos(beat);
+      float fill = wedge * outside * countdown(r, k, inner, line, pulse);
       float edges = exp(-pow(off * r / line, 2.0)) * outside * step(0.45, fract(r * 18.0 - time * 1.5)) * (0.25 + 0.75 * k) * (1.0 - 0.5 * r);
       float far = exp(-pow((r - 1.0) / line, 2.0)) * wedge * (0.2 + 0.5 * k);
       vec2 d = vP - vec2(inner, 0.0);
@@ -80,9 +102,10 @@ const FLARE = /* glsl */ `
 `;
 
 const JETS = /* glsl */ `
-  uniform vec3 color; uniform float time, phase, k, halfWidth, inner, line;
+  uniform vec3 color; uniform float time, phase, k, beat, halfWidth, inner, line;
   varying vec2 vP;
   ${NOISE}
+  ${COUNTDOWN}
   void main() {
     float x = abs(vP.x), y = abs(vP.y);
     if (x < inner || x > 1.0 || y > halfWidth + line * 6.0) discard; // nothing is drawn beside the jets
@@ -93,11 +116,15 @@ const JETS = /* glsl */ `
       // Calm: just a faint line along the axis, so players can watch it turn.
       c = color * axis * 0.12 * taper;
     } else if (phase < 1.5) {
-      // Building: the axis brightens and flickers, sparks run along it, and the jets' edges are marked.
-      float flicker = 0.7 + 0.3 * sin(time * (9.0 + 25.0 * k) + x * 30.0);
+      // Building: faint bands that fill outward with a bright leading edge, dashed edges flowing
+      // outward, the far ends, and the axis brightening and pulsing with sparks running along it.
+      float pulse = 0.8 - 0.2 * cos(beat);
       float sparks = smoothstep(0.75, 0.95, noise(vec2(x * 40.0 - time * 8.0, 0.0))) * exp(-pow(y / (line * 3.0), 2.0));
       float edges = exp(-pow((y - halfWidth) / line, 2.0)) * step(0.5, fract(x * 22.0 - time * 2.0)) * (0.15 + 0.6 * k);
-      c = color * (axis * (0.25 + 1.6 * k) * flicker + sparks * 1.5 * k + edges) * taper;
+      float band = 1.0 - smoothstep(0.0, line, y - halfWidth);
+      float end = (1.0 - x) / line;
+      float far = exp(-end * end) * (0.2 + 0.5 * k);
+      c = color * ((axis * (0.25 + 1.6 * k) * pulse + sparks * 1.5 * k + edges) * taper + band * (countdown(x, k, inner, line, pulse) + far));
     } else {
       // Firing: two beams of plasma flowing outward, a white-hot core, fading in and out.
       float body = 1.0 - smoothstep(halfWidth * 0.55, halfWidth, y);
@@ -121,7 +148,7 @@ export class HazardView implements EntityView<Hazard> {
     this.reach = reachIn(host.game.arena, flare?.reach ?? jets!.reach);
     this.u = {
       color: { value: new THREE.Color(e.color).multiplyScalar(1.3) },
-      time: { value: 0 }, phase: { value: 0 }, k: { value: 0 }, front: { value: 0 },
+      time: { value: 0 }, phase: { value: 0 }, k: { value: 0 }, beat: { value: 0 }, front: { value: 0 },
       thick: { value: (flare?.thickness ?? 0) / this.reach },
       halfAngle: { value: flare ? toRadians(flare.spreadDegrees) / 2 : 0 },
       halfWidth: { value: (jets?.width ?? 0) / 2 / this.reach },
@@ -145,6 +172,7 @@ export class HazardView implements EntityView<Hazard> {
     u.k.value = e.phase === 'firing' && e.type === 'flare'
       ? clamp01((e.front - world.centralBody.r) / (this.reach - world.centralBody.r))
       : clamp01(1 - e.t / Math.max(e.duration, 1e-6));
+    u.beat.value = e.phase === 'warning' ? quickening(e.duration - e.t, Math.max(e.duration, 1e-6), WARNING_BEATS.start, WARNING_BEATS.end) : 0;
     u.front.value = e.front / this.reach;
     // The body's own size comes from the match (the theme the view was built with may be the menu's).
     u.inner.value = world.centralBody.r / this.reach;
