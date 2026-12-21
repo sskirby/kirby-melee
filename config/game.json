@@ -81,7 +81,7 @@
     }
   },
   "variety": {
-    "centralBodySize": [
+    "centralBodyRadiusMultiplier": [
       0.75,
       1.25
     ],

@@ -338,7 +338,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `arena.width` | Arena width. |
 | `arena.height` | Arena height. |
 | `centralBody` | The planet, star or black hole in the middle: where it sits, how hard it pulls and hits, and the hazards a star or black hole throws. Each match rolls its type, look and size from variety (see there); radius and mass here are for a size of 1. |
-| `centralBody.radius` | Its radius (variety multiplies it by centralBodySize). |
+| `centralBody.radius` | Its radius (variety multiplies it by centralBodyRadiusMultiplier). |
 | `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's densityMultiplier). |
 | `centralBody.x` | Where its centre is, across. |
 | `centralBody.y` | Where its centre is, up. |
@@ -388,9 +388,9 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `asteroids.layouts.shower.weight` | How often "random" picks the shower, against the other layouts' weights. |
 | `asteroids.layouts.shower.speed` | How fast the rocks fly: a [min, max] range. |
 | `asteroids.layouts.shower.spread` | How far, in degrees, each rock's course may stray from the shower's heading, either way. |
-| `variety` | Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colours and the sky. For the same kind, size and pull every match, leave one type in centralBodyTypes (or give the others weight 0) and set centralBodySize to [1, 1]; give that type one name and one palette for the same look too. |
-| `variety.centralBodySize` | The central body's radius multiplier: a [min, max] range. |
-| `variety.massExponent` | mass = centralBody.mass x size ^ massExponent. 3 keeps the same density at every size, so bigger bodies pull harder. |
+| `variety` | Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colours and the sky. For the same kind, size and pull every match, leave one type in centralBodyTypes (or give the others weight 0) and set centralBodyRadiusMultiplier to [1, 1]; give that type one name and one palette for the same look too. |
+| `variety.centralBodyRadiusMultiplier` | The central body's radius multiplier: a [min, max] range. |
+| `variety.massExponent` | mass = centralBody.mass x radius multiplier ^ massExponent x the type's densityMultiplier. 3 keeps the same density at every size, so bigger bodies pull harder. |
 | `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky uses (0 = all of them). |
 | `variety.centralBodyTypes` | The kinds of central body a match can roll. One is picked per match by weight. |
 | `variety.centralBodyTypes[].type` | The type's name (and its look, when it has no look of its own). |
@@ -408,7 +408,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].glow` | How brightly a magma planet's lava glows. |
 | `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default 6; looks only). |
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex, default grey). |
-| `hazardLevels` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodySize reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |
+| `hazardLevels` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |
 | `hazardLevels.low` | The multiplier for low hazards (default 0.5). |
 | `hazardLevels.normal` | The multiplier for normal hazards (default 1: the config as written). |
 | `hazardLevels.high` | The multiplier for high hazards (default 2). |

@@ -42,11 +42,11 @@ export function withHazardLevel(game: GameConfig, level: HazardLevel): GameConfi
     // Only the kinds that have a hazard: planets keep their weight.
     for (const t of v.centralBodyTypes) if (t.kind === 'star' || t.kind === 'blackHole') t.weight = (t.weight ?? 1) * m;
   }
-  if (v?.centralBodySize) {
+  if (v?.centralBodyRadiusMultiplier) {
     // Only how far the range reaches past 1x, and by the square root: a 2x size
     // would be 8x the pull, and even 1.5x is more than the slowest ships can climb out of.
-    const [lo, hi] = v.centralBodySize;
-    if (hi > 1) v.centralBodySize = [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))];
+    const [lo, hi] = v.centralBodyRadiusMultiplier;
+    if (hi > 1) v.centralBodyRadiusMultiplier = [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))];
   }
   // A whole cycle (calm, warning, then the flare or the jets) takes 1/m as long, so they
   // come m times as often; only the calm spell can give, and it can't go below nothing.

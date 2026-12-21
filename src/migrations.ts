@@ -90,7 +90,7 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, a type\'s density is now densityMultiplier, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
+    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, a type\'s density is now densityMultiplier and variety.centralBodySize is centralBodyRadiusMultiplier, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
     run: (m) => {
       const game = 'config/game.json';
       // What these fields shipped as, for a player who switched variety off and left some of them alone.
@@ -108,7 +108,7 @@ export const MIGRATIONS: Migration[] = [
         if (off) {
           if (Array.isArray(types) && types.length) m.warn('Your tweaked variety.centralBodyTypes list was replaced by your fixed central body, since variety was switched off');
           const size = getAt(patch, ['variety', 'centralBodySize']);
-          if (size !== undefined && size !== null) m.warn('Your tweaked variety.centralBodySize was set to [1, 1], since variety was switched off');
+          if (size !== undefined && size !== null) m.warn('Your tweaked variety.centralBodySize (now variety.centralBodyRadiusMultiplier) was set to [1, 1], since variety was switched off');
           // Keep their one fixed body: it becomes the only type, at size 1.
           const mine = (key: string, at = ['centralBody', key]): Json => getAt(patch, at) ?? shipped[key];
           const look = mine('look') as string;
@@ -119,11 +119,12 @@ export const MIGRATIONS: Migration[] = [
           putAt(patch, ['variety', 'centralBodySize'], [1, 1]);
           for (const key of looks) takeAt(patch, ['centralBody', key]);
           takeAt(patch, ['asteroids', 'color']);
-          m.warn('Variety can no longer be switched off. Your central body is now the only type in variety.centralBodyTypes, at a variety.centralBodySize of [1, 1], so every match still has it (its surface pattern and the sky are still rolled)');
+          m.warn('Variety can no longer be switched off. Your central body is now the only type in variety.centralBodyTypes, at a variety.centralBodyRadiusMultiplier of [1, 1], so every match still has it (its surface pattern and the sky are still rolled)');
         }
         if (!Object.keys(patch as object).length) delete m.files[path];
       }
-      // A type's density was always a multiplier on the mass: it says so now.
+      // Both were always multipliers: their names say so now.
+      m.rename(game, 'variety.centralBodySize', 'variety.centralBodyRadiusMultiplier');
       m.transform(game, 'variety.centralBodyTypes', (types) => Array.isArray(types)
         ? types.map((t) => {
           if (!isObj(t) || !('density' in t)) return t;

@@ -11,7 +11,7 @@ export const { game: config, ships } = await loadConfig(readJson);
 export function oneBody<G extends GameConfig>(game: G, type = 'terran'): G {
   const only = game.variety!.centralBodyTypes!.filter((t) => t.type === type);
   if (only.length !== 1) throw new Error(`no central body type ${type}`);
-  return { ...game, variety: { ...game.variety, centralBodyTypes: only, centralBodySize: [1, 1] } };
+  return { ...game, variety: { ...game.variety, centralBodyTypes: only, centralBodyRadiusMultiplier: [1, 1] } };
 }
 /** Most tests want one plain planet of the configured size, not a random match look, and always the same asteroid layout (a belt). */
 export const game = oneBody({ ...config, asteroids: { ...config.asteroids, layout: 'belt' as const } });

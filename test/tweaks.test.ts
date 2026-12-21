@@ -142,7 +142,7 @@ test('migration 3: ability cooldowns are dropped with a warning, the rest of the
 test('migration 4: asteroids.count becomes a range, and a tweaked variety.asteroidCount moves there', () => {
   const r = migrateTweaks({ 'config/game.json': { variety: { asteroidCount: [5, 8], planetSize: [1, 2] }, asteroids: { count: 30, minRadius: 10 } } }, 3);
   assert.equal(r.version, CONFIG_VERSION);
-  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodySize: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } }); // (migration 5 then renames planetSize)
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyRadiusMultiplier: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } }); // (migration 5 then renames planetSize)
   assert.equal(r.warnings.length, 0);
   // An exact count becomes [n, n].
   assert.deepEqual(migrateTweaks({ 'config/game.json': { asteroids: { count: 30 } } }, 3).files, { 'config/game.json': { asteroids: { count: [30, 30] } } });
@@ -178,7 +178,7 @@ test('migration 5: planet tweaks move to centralBody, with the fields named afte
   assert.deepEqual(r.files, {
     'config/game.json': {
       centralBody: { mass: 9000000, slingshot: { radius: 3 } },
-      variety: { centralBodySize: [1, 1.5], nebulaPalettes: 2 },
+      variety: { centralBodyRadiusMultiplier: [1, 1.5], nebulaPalettes: 2 },
       ai: { centralBodySafetyMargin: 50, reactionTime: 0.2 },
       asteroids: { spawnMinDistanceFromCentralBody: 400 },
       roasts: { centralBody: ['{ship} met {body}. {body} won.'], asteroid: ['{ship} hit a rock near {body}.'] },
@@ -229,7 +229,7 @@ test('migration 7: the central body\'s look tweaks are dropped, and switching va
           type: 'ice', kind: 'star', names: ['Mine'], palettes: [['#2b6fb3', '#3f8f5a', '#c9b27a', '#e8e8f0']], atmosphereColors: ['#6ab8ff'],
           clouds: 0.75, rotationSpeed: 6, asteroidColors: ['#123456'],
         }],
-        centralBodySize: [1, 1],
+        centralBodyRadiusMultiplier: [1, 1],
       },
     },
   });
@@ -242,16 +242,22 @@ test('migration 7: the central body\'s look tweaks are dropped, and switching va
   // A deleted variety, or an emptied (or deleted) list of types, also gave the fixed body.
   for (const variety of [null, { centralBodyTypes: [] }, { centralBodyTypes: null }]) {
     const r = migrateTweaks({ 'config/game.json': { variety } }, 6);
-    const v = (r.files['config/game.json'] as { variety: { centralBodyTypes: { names: string[] }[]; centralBodySize: number[] } }).variety;
+    const v = (r.files['config/game.json'] as { variety: { centralBodyTypes: { names: string[] }[]; centralBodyRadiusMultiplier: number[] } }).variety;
     assert.deepEqual(v.centralBodyTypes.map((t) => t.names), [['Kirby Prime']], JSON.stringify(variety));
-    assert.deepEqual(v.centralBodySize, [1, 1]);
+    assert.deepEqual(v.centralBodyRadiusMultiplier, [1, 1]);
   }
 
   // Tweaks the switch made dormant, and that the fixed body replaces, are named in a warning.
   const lost = migrateTweaks({ 'config/game.json': { variety: { enabled: false, centralBodyTypes: [{ type: 'mine' }], centralBodySize: [2, 3] } } }, 6);
   assert.equal(lost.warnings.length, 3);
   assert.match(lost.warnings.join('\n'), /variety\.centralBodyTypes list was replaced/);
-  assert.match(lost.warnings.join('\n'), /variety\.centralBodySize was set to \[1, 1\]/);
+  assert.match(lost.warnings.join('\n'), /variety\.centralBodySize \(now variety\.centralBodyRadiusMultiplier\) was set to \[1, 1\]/);
+});
+
+test('migration 7: variety.centralBodySize becomes centralBodyRadiusMultiplier', () => {
+  const r = migrateTweaks({ 'config/game.json': { variety: { centralBodySize: [0.5, 2], nebulaPalettes: 2 } } }, 6);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyRadiusMultiplier: [0.5, 2], nebulaPalettes: 2 } } });
+  assert.deepEqual(r.warnings, []);
 });
 
 test('migration 7: a tweaked type\'s density becomes densityMultiplier', () => {

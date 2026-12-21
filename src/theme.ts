@@ -110,7 +110,7 @@ export function largestBeltRadius(game: GameConfig): number {
  * with no slingshot), so a belt is never pulled in onto the central body.
  */
 export function smallestBeltRadius(game: GameConfig): number {
-  const biggest = (game.variety?.centralBodySize ?? [1, 1])[1];
+  const biggest = (game.variety?.centralBodyRadiusMultiplier ?? [1, 1])[1];
   return game.centralBody.radius * biggest * (game.centralBody.slingshot?.radius ?? 1) + game.asteroids.layouts!.belt!.width / 2;
 }
 
@@ -152,7 +152,7 @@ const DEFAULT_COLORS: Color[] = ['#555555', '#888888', '#aaaaaa', '#dddddd'];
  * Roll a match's look from its seed: a central body type from
  * `variety.centralBodyTypes` (by weight), its size, the asteroids and the sky.
  * For the same central body every match, leave one type there and set
- * `variety.centralBodySize` to [1, 1].
+ * `variety.centralBodyRadiusMultiplier` to [1, 1].
  */
 export function rollTheme(game: GameConfig, seed: number): Theme {
   const v = game.variety ?? {};
@@ -166,7 +166,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   let roll = rng() * total, type = types[types.length - 1];
   for (const t of types) { roll -= t.weight ?? 1; if (roll < 0) { type = t; break; } }
 
-  const [lo, hi] = v.centralBodySize ?? [1, 1];
+  const [lo, hi] = v.centralBodyRadiusMultiplier ?? [1, 1];
   const size = lo + (hi - lo) * rng();
   // Same density at every size: mass grows with volume, so a bigger body pulls harder.
   // A denser kind (a star, a black hole) pulls harder again at the same size.

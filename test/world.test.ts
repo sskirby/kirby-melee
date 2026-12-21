@@ -113,8 +113,8 @@ test('a ramming prow deals its ram damage and takes none', () => {
 });
 
 test('each match rolls its planet and asteroids from the seed', () => {
-  const { centralBodySize, massExponent, centralBodyTypes } = config.variety ?? {};
-  assert.ok(centralBodySize && massExponent && centralBodyTypes, 'game.json sets every variety field');
+  const { centralBodyRadiusMultiplier, massExponent, centralBodyTypes } = config.variety ?? {};
+  assert.ok(centralBodyRadiusMultiplier && massExponent && centralBodyTypes, 'game.json sets every variety field');
   const count = config.asteroids.count;
   assert.ok(Array.isArray(count), 'game.json rolls the asteroid count from a range');
   const counts = new Set<number>(), layouts = new Set<string>();
@@ -126,7 +126,7 @@ test('each match rolls its planet and asteroids from the seed', () => {
     looks.add(p.type);
     const rolled: CentralBodyType = centralBodyTypes.find((t) => t.type === p.type)!;
     assert.equal(p.kind, rolled.kind ?? 'planet');
-    assert.ok(p.size >= centralBodySize[0] && p.size <= centralBodySize[1], `size ${p.size}`);
+    assert.ok(p.size >= centralBodyRadiusMultiplier[0] && p.size <= centralBodyRadiusMultiplier[1], `size ${p.size}`);
     assert.ok(Math.abs(p.radius - config.centralBody.radius * p.size) < 1e-9);
     assert.ok(Math.abs(p.mass - config.centralBody.mass * p.size ** massExponent * (rolled.densityMultiplier ?? 1)) < 1e-3);
     assert.ok(a.asteroidCount >= count[0] && a.asteroidCount <= count[1]);
@@ -150,8 +150,8 @@ test('normal hazards are the config as written; low and high scale the hazards b
       const before = types(config)[i].weight ?? 1;
       assert.equal(t.weight, t.kind === 'star' || t.kind === 'blackHole' ? before * m : before, t.type);
     });
-    const [lo, hi] = config.variety!.centralBodySize!;
-    assert.deepEqual(g.variety!.centralBodySize, [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))]);
+    const [lo, hi] = config.variety!.centralBodyRadiusMultiplier!;
+    assert.deepEqual(g.variety!.centralBodyRadiusMultiplier, [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))]);
     // Calm spells shrink (or grow) so whole cycles come m times as often.
     for (const k of ['solarFlares', 'ionJets'] as const) {
       const [a, b] = g.centralBody[k]!.interval, [a0, b0] = config.centralBody[k]!.interval;
@@ -278,7 +278,7 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
 
 test('the belt stays off the arena edges and out of the slingshot ring, and ships start clear of it', () => {
   const belt = config.asteroids.layouts!.belt!;
-  const [, hi] = config.variety!.centralBodySize!;
+  const [, hi] = config.variety!.centralBodyRadiusMultiplier!;
   const radii = Array.from({ length: 13 }, (_, i) => belt.radius[0] + ((belt.radius[1] - belt.radius[0]) * i) / 12);
   // Big and small hulls together, on small and big planets.
   for (const [radius, pair, seed] of radii.flatMap((r) => [[r, ['basilica_dreadnought', 'iron_swarm'], 1], [r, ['iron_swarm', 'dominion_wedge'], 2], [r, ['iron_swarm', 'iron_swarm'], 3]] as const)) {
@@ -314,7 +314,7 @@ test('the belt radius is held to what the arena allows', () => {
   const belt = config.asteroids.layouts!.belt!;
   assert.ok(belt.radius[1] <= largestBeltRadius(config), 'the shipped range fits the shipped arena');
   assert.ok(belt.radius[0] >= smallestBeltRadius(config), 'the shipped range clears the biggest slingshot ring');
-  const slingshot = config.centralBody.radius * config.variety!.centralBodySize![1] * config.centralBody.slingshot!.radius;
+  const slingshot = config.centralBody.radius * config.variety!.centralBodyRadiusMultiplier![1] * config.centralBody.slingshot!.radius;
   const withBelt = (arena: { width: number; height: number }, radius: [number, number]) =>
     ({ ...config, arena, asteroids: { ...config.asteroids, layout: 'belt' as const, layouts: { ...config.asteroids.layouts, belt: { ...belt, radius } } } });
   // Ask for far too big, or far too small, a belt: every roll still keeps its reach off the edges and the ring outside the slingshot ring.
@@ -497,8 +497,8 @@ test('every ship can climb out of the heaviest central body from a standstill', 
   // The highest hazard level lets the central body grow biggest.
   const highest = HAZARD_LEVELS.reduce((a, b) => (hazardMultiplier(config, b) > hazardMultiplier(config, a) ? b : a));
   const hazardous = withHazardLevel(config, highest);
-  const [, size] = hazardous.variety!.centralBodySize!;
-  assert.ok(size > config.variety!.centralBodySize![1], 'more hazards, bigger bodies');
+  const [, size] = hazardous.variety!.centralBodyRadiusMultiplier!;
+  assert.ok(size > config.variety!.centralBodyRadiusMultiplier![1], 'more hazards, bigger bodies');
   const density = Math.max(...config.variety!.centralBodyTypes!.map((t) => t.densityMultiplier ?? 1));
   assert.ok(density > 1, 'stars and black holes are denser than planets');
   const theme = structuredClone(rollTheme(config, 1));

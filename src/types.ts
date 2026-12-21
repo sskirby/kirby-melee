@@ -221,7 +221,7 @@ export interface GameConfig {
     layouts?: AsteroidLayouts;
   };
   variety?: {
-    centralBodySize?: Range;
+    centralBodyRadiusMultiplier?: Range;
     massExponent?: number;
     nebulaPalettes?: number;
     centralBodyTypes?: CentralBodyType[];
