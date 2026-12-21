@@ -78,6 +78,14 @@ an ability as its exact type.
   test in `test/net.test.ts` spreads its matchups over one worker per core
   (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side.
 
+## Verifying a change
+
+Run the `/verify` skill (`.claude/skills/verify/SKILL.md`) on every PR before
+reporting it ready: play the change in a real browser, look at it, and attach
+stills or a short clip to the report. It runs on `tools/verify-kit.ts`, with
+throwaway scripts and pictures in `.verify/` (git-ignored; never commit them).
+A PR that changes nothing the page loads (docs, tests, CI) only says so.
+
 ## Trying the game in a browser
 
 Several branches are often being tested at once, each in its own git worktree,
