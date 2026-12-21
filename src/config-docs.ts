@@ -1,10 +1,11 @@
 // Explains a config field: what the config editor shows for the field under
 // the cursor, and what docs/config-reference.md is generated from.
-// Ship and ability fields are described in code (src/ship-fields.ts and
-// src/abilities/); the other files explain themselves with "_doc" entries.
+// Every field is described in code: ship fields in src/ship-fields.ts,
+// abilities in src/abilities/, and the other files in src/config-fields/.
 
 import { ABILITIES, ABILITY_TYPES, abilityField } from './abilities/index.ts';
-import { SHIP_FIELDS, SHIP_SUBFIELDS } from './ship-fields.ts';
+import { SHIP_ABOUT, SHIP_FIELDS, SHIP_SUBFIELDS } from './ship-fields.ts';
+import { FILE_DOCS, describeField } from './config-fields/index.ts';
 import type { Json } from './types.ts';
 
 export interface FieldHelp {
@@ -21,20 +22,16 @@ const own = (obj: Json, k: string | number): Json => (obj !== null && typeof obj
  * content (to tell which type an ability is), or undefined if it doesn't parse.
  */
 export function fieldHelp(file: string, path: (string | number)[], value: Json): FieldHelp | null {
+  const docs = Object.hasOwn(FILE_DOCS, file) ? FILE_DOCS[file] : null;
+  if (!path.length) return isShipFile(file) ? { field: file, doc: SHIP_ABOUT } : docs ? { field: file, doc: docs.about } : null;
   if (isShipFile(file)) return shipHelp(path, value);
-  // Other files: the nearest "_doc" in the objects around the cursor.
-  for (let n = path.length; n >= 0; n--) {
-    let obj = value;
-    for (const k of path.slice(0, n)) obj = own(obj, k);
-    const doc = own(obj, '_doc');
-    if (typeof doc === 'string') return { field: path.slice(0, n).join('.') || file, doc };
-  }
-  return null;
+  return docs && describeField(docs, path);
 }
 
 function shipHelp(path: (string | number)[], ship: Json): FieldHelp | null {
   const [top, field] = path;
-  if (typeof top !== 'string' || !Object.hasOwn(SHIP_FIELDS, top)) return null;
+  if (typeof top !== 'string') return null;
+  if (!Object.hasOwn(SHIP_FIELDS, top)) return { field: top, doc: 'Not a ship setting: the game ignores it.' };
   if ((top === 'primary' || top === 'secondary') && typeof field === 'string') {
     const type = own(own(ship, top), 'type');
     if (field === 'type') {
@@ -50,18 +47,23 @@ function shipHelp(path: (string | number)[], ship: Json): FieldHelp | null {
   return { field: top, doc: SHIP_FIELDS[top as keyof typeof SHIP_FIELDS] };
 }
 
-/** The ship and ability reference as Markdown (docs/config-reference.md; `mise run docs` writes it). */
+/** The reference for every config file as Markdown (docs/config-reference.md; `mise run docs` writes it). */
 export function configReference(): string {
   const esc = (s: string) => s.replace(/\|/g, '\\|');
   const out: string[] = [
-    '# Config reference: ships and abilities',
+    '# Config reference',
     '',
-    '<!-- Generated from src/ship-fields.ts and src/abilities/ by `mise run docs`. Edit those, not this file. -->',
+    '<!-- Generated from src/ship-fields.ts, src/abilities/ and src/config-fields/ by `mise run docs`. Edit those, not this file. -->',
     '',
-    'Each ship is one file, `config/ships/<id>.json`. Any field a ship leaves out takes its default.',
-    'The in-game config editor (Tweak config) shows these notes for the field under the cursor.',
+    'What every field in `config/` does. The in-game config editor (Tweak config) shows these notes for the field under the cursor.',
+    'In a field\'s name, `[]` stands for any item of a list and `*` for any key.',
+    '',
+    '- [Ship fields](#ship-fields) and [abilities](#abilities): `config/ships/<id>.json`',
+    ...Object.keys(FILE_DOCS).map((file) => `- [\`${file}\`](#${file.replace(/[^a-z0-9-]/g, '')})`),
     '',
     '## Ship fields',
+    '',
+    `${SHIP_ABOUT} Each ship is one file, \`config/ships/<id>.json\`.`,
     '',
     '| Field | What it does |',
     '|---|---|',
@@ -80,6 +82,10 @@ export function configReference(): string {
       const d = defaults[k];
       out.push(`| \`${k}\` | ${d === undefined ? '' : `\`${esc(JSON.stringify(d))}\``} | ${esc(info.doc)} |`);
     }
+  }
+  for (const [file, docs] of Object.entries(FILE_DOCS)) {
+    out.push('', `## \`${file}\``, '', docs.about, '', '| Field | What it does |', '|---|---|');
+    for (const [k, doc] of Object.entries(docs.fields)) out.push(`| \`${k}\` | ${esc(doc)} |`);
   }
   return out.join('\n') + '\n';
 }

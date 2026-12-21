@@ -1,5 +1,4 @@
 {
-  "_doc": "Ships listed here appear in the ship picker. Add a file to config/ships/ and its id here to add a ship.",
   "ships": [
     "iron_swarm",
     "chrome_raider",

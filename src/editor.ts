@@ -135,7 +135,7 @@ export class ConfigEditor {
     r.addEventListener('keydown', (e) => this.onKey(e));
     this.text.addEventListener('input', () => { this.drafts.set(this.current!, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
     this.text.addEventListener('scroll', () => this.syncScroll());
-    // Explain the field under the cursor (ships and abilities in detail, other files by their _doc).
+    // Explain the field under the cursor (src/config-docs.ts).
     for (const type of ['click', 'keyup', 'input', 'focus']) this.text.addEventListener(type, () => this.showHelp());
     this.setupTips();
     $(r, '.ruler').addEventListener('click', (e) => this.rulerClick(e));

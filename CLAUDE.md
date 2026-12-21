@@ -23,7 +23,7 @@ typecheck` (`tsc`, which emits nothing) and by CI. Node runs the `.ts` files
 directly and Vite bundles them, both by stripping types, so use only erasable
 syntax: no `enum`, `namespace` or constructor parameter properties, and import
 with the `.ts`/`.tsx` extension. Config file shapes are in `src/types.ts` (add
-a field there when you add one to `config/`), except abilities: each ability type's
+a field there when you add one to `config/`, and describe it in `src/config-fields/<file>.ts`; a test fails on any field in the shipped file without a description, so give an optional field its default there too), except abilities: each ability type's
 shape, defaults, field descriptions and stat-card wording live together in
 `src/abilities/<type>.ts` (every field needs a description; run `mise run docs`
 after changing one, and describe new ship fields in `src/ship-fields.ts`); the simulation's ships, shots,

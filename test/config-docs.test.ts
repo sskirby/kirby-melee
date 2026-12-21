@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { fieldHelp, configReference } from '../src/config-docs.ts';
 import { abilityField, cardRows, ABILITY_TYPES } from '../src/abilities/index.ts';
 import { SHIP_FIELDS, SHIP_SUBFIELDS } from '../src/ship-fields.ts';
+import { FILE_DOCS, patternSegments, type JsonPath } from '../src/config-fields/index.ts';
 import { loadConfig } from '../src/config.ts';
 import { readJson } from './helpers.ts';
 import type { Json } from '../src/types.ts';
@@ -27,7 +28,7 @@ test('every field the ships use is described', () => {
   assert.deepEqual(missing, []);
 });
 
-test('the config editor explains ship and ability fields, and _doc elsewhere', () => {
+test('the config editor explains ship and ability fields', () => {
   const marlin = raw.red_marlin;
   const ship = 'config/ships/red_marlin.json';
   assert.match(fieldHelp(ship, ['turnRate'], marlin)!.doc, /degrees per second/);
@@ -36,11 +37,81 @@ test('the config editor explains ship and ability fields, and _doc elsewhere', (
   assert.deepEqual(fieldHelp(ship, ['primary', 'damage'], marlin), { field: 'primary.damage', doc: abilityField(type, 'damage')!.doc });
   assert.match(fieldHelp(ship, ['primary', 'type'], marlin)!.doc, new RegExp(`^${type}: .*One of ${ABILITY_TYPES.join(', ')}`));
   assert.match(fieldHelp(ship, ['primary', 'nonsense'], marlin)!.doc, /ignores it/);
-  assert.equal(fieldHelp(ship, ['nonsense'], marlin), null);
-  const teams = { _doc: 'Team battles.', defaultBudget: 100 };
-  assert.deepEqual(fieldHelp('config/teams.json', ['defaultBudget'], teams), { field: 'config/teams.json', doc: 'Team battles.' });
-  const game = { _doc: 'Rules.', centralBody: { slingshot: { _doc: 'Slingshot.', radius: 2 } } };
-  assert.deepEqual(fieldHelp('config/game.json', ['centralBody', 'slingshot', 'radius'], game), { field: 'centralBody.slingshot', doc: 'Slingshot.' });
+  assert.match(fieldHelp(ship, ['nonsense'], marlin)!.doc, /ignores it/);
+  assert.match(fieldHelp(ship, [], marlin)!.doc, /One ship/);
+});
+
+test('the config editor explains every field of the other files too', () => {
+  const at = (file: string, path: JsonPath) => fieldHelp(file, path, null);
+  assert.deepEqual(at('config/teams.json', ['defaultBudget']), { field: 'defaultBudget', doc: FILE_DOCS['config/teams.json'].fields.defaultBudget });
+  assert.match(at('config/game.json', ['centralBody', 'slingshot', 'radius'])!.doc, /central-body radii/);
+  assert.match(at('config/game.json', ['physics', 'gravitySoftening'])!.doc, /Softens gravity/);
+  // Items of a list, and the keys of a free-form object.
+  assert.deepEqual(at('config/controls.json', ['players', 1, 'thrust'])?.field, 'players[1].thrust');
+  assert.equal(at('config/game.json', ['variety', 'centralBodyTypes', 3, 'glow'])?.field, 'variety.centralBodyTypes[3].glow');
+  assert.equal(at('config/sound.json', ['events', 'ability.projectile.bolt'])?.doc, FILE_DOCS['config/sound.json'].fields['events.*']);
+  assert.equal(at('config/game.json', ['render', 'quality', 'low', 'bloom'])?.doc, FILE_DOCS['config/game.json'].fields['render.quality.low.bloom']);
+  // A value deeper than any description shows the nearest one above it.
+  assert.equal(at('config/game.json', ['variety', 'centralBodyTypes', 0, 'palettes', 1, 2])?.field, 'variety.centralBodyTypes[0].palettes');
+  assert.equal(at('config/sound.json', ['sounds', 'blaster', 'freq'])?.field, 'sounds');
+  // A key that isn't a setting, among ones that are, says so.
+  assert.match(at('config/game.json', ['physics', 'gravity'])!.doc, /ignores it/);
+  assert.match(at('config/net.json', ['nonsense'])!.doc, /ignores it/);
+  // The whole file.
+  assert.deepEqual(at('config/net.json', []), { field: 'config/net.json', doc: FILE_DOCS['config/net.json'].about });
+});
+
+test('review fixes: optional fields are real, and typos inside lists or fixed sections are flagged', () => {
+  const at = (file: string, path: JsonPath) => fieldHelp(file, path, null)!;
+  assert.doesNotMatch(at('config/game.json', ['centralBody', 'clouds']).doc, /ignores it/);
+  assert.deepEqual(at('config/controls.json', ['players', 0, 'thurst']), { field: 'players[0].thurst', doc: 'Not a setting the game knows: it ignores it.' });
+  assert.match(at('config/game.json', ['variety', 'centralBodyTypes', 2, 'nonsense']).doc, /ignores it/);
+  assert.match(at('config/game.json', ['render', 'quality', 'medium', 'bloom']).doc, /ignores it/);
+  assert.equal(at('config/game.json', ['render', 'quality', 'medium', 'bloom']).field, 'render.quality.medium');
+});
+
+test('review fixes: descriptions say what the code does at the edges', () => {
+  const game = FILE_DOCS['config/game.json'].fields, sound = FILE_DOCS['config/sound.json'].fields;
+  assert.match(game['centralBody.slingshot.radius'], /1 or less = off/); // sim.ts slingshotMultiplier
+  assert.match(game['physics.gravitySoftening'], /√/);
+  assert.match(game['ai.lookAheadTime'], /central body/); // asteroids use ASTEROID_LOOK_AHEAD
+  assert.match(game['render.nebulaPalettes'], /otherwise/); // variety off: all of them
+  assert.match(sound.events, /lightWall/);
+  assert.match(sound.events, /beam event/);
+  assert.match(FILE_DOCS['config/net.json'].fields.roomCodeAlphabet, /capital letters and digits/);
+  assert.match(FILE_DOCS['config/controls.json'].fields.pause, /Between duels/);
+});
+
+/** Every path in a JSON value, written the way the descriptions name them ('players[].thrust'), up to `stop`. */
+function fieldPaths(value: Json, stop: (path: string) => boolean, prefix = ''): string[] {
+  const out: string[] = [];
+  const walk = (v: Json, p: string) => {
+    if (p) out.push(p);
+    if (p && stop(p)) return;
+    if (Array.isArray(v)) v.forEach((x) => walk(x, `${p}[]`));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, p ? `${p}.${k}` : k);
+  };
+  walk(value, prefix);
+  return [...new Set(out)];
+}
+
+test('every field of every config file is described, and every description names a real field', async () => {
+  for (const [file, docs] of Object.entries(FILE_DOCS)) {
+    const value = await readJson(file);
+    const described = Object.keys(docs.fields);
+    // A description ending in '*' covers any key there, and the sound recipes are described as a whole.
+    const free = described.filter((p) => p.endsWith('.*')).map((p) => p.slice(0, -2));
+    const stop = (p: string) => free.includes(p) || (file === 'config/sound.json' && p === 'sounds');
+    const fields = fieldPaths(value, stop).filter((p) => !p.endsWith('[]'));
+    /** Does description `d` cover field `p`? ('render.quality.*.bloom' covers 'render.quality.low.bloom'.) */
+    const covers = (d: string, p: string) => {
+      const a = patternSegments(d), b = patternSegments(p);
+      return a.length === b.length && a.every((seg, i) => seg === b[i] || seg === '*');
+    };
+    assert.deepEqual(fields.filter((p) => !described.some((d) => covers(d, p))), [], `${file}: fields with no description`);
+    const stale = described.filter((d) => !d.endsWith('.*') && !fields.some((p) => covers(d, p)));
+    assert.deepEqual(stale, [], `${file}: descriptions of fields the file doesn't have`);
+  }
 });
 
 test('every ship\'s stat card has words for every setting (no [object Object])', () => {

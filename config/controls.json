@@ -1,5 +1,4 @@
 {
-  "_doc": "\"down\" is only used to move down the ship picker. \"mode\" switches the menu between a single duel and a team battle. Key codes are KeyboardEvent.code values (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).",
   "players": [
     { "thrust": "KeyW", "down": "KeyS", "left": "KeyA", "right": "KeyD", "primary": "KeyF", "secondary": "KeyG" },
     { "thrust": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft", "right": "ArrowRight", "primary": "Period", "secondary": "Slash" }

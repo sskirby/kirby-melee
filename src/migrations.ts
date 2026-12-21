@@ -78,6 +78,17 @@ export const MIGRATIONS: Migration[] = [
       m.transform(game, 'roasts.asteroid', lines);
     },
   },
+  {
+    note: 'the "_doc" notes are gone from the config files (the editor describes every field itself), and so is combat.respawnInvulnerability, which did nothing',
+    run: (m) => {
+      const why = 'the config files no longer carry "_doc" notes: the editor describes every field itself';
+      for (const file of ['config/game.json', 'config/controls.json', 'config/sound.json', 'config/net.json', 'config/teams.json', 'config/ships/index.json']) m.drop(file, '_doc', why);
+      for (const section of ['centralBody', 'centralBody.slingshot', 'centralBody.solarFlares', 'centralBody.ionJets', 'asteroids', 'asteroids.layouts', 'variety', 'collisions', 'roasts', 'ai', 'render.quality', 'hazardLevels']) {
+        m.drop('config/game.json', `${section}._doc`, why);
+      }
+      m.drop('config/game.json', 'combat.respawnInvulnerability', 'it never did anything');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

@@ -1,5 +1,4 @@
 {
-  "_doc": "Global combat rules. Units: distance in arena units, time in seconds, angles in degrees. See README for every field.",
   "physics": {
     "timestep": 0.008333,
     "gravitationalConstant": 1.0,
@@ -20,7 +19,6 @@
     "damagePerSpeed": 0.02,
     "minDamage": 1,
     "slingshot": {
-      "_doc": "Near the central body, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. radius: the zone's size in central-body radii (0 = off). maxSpeedMultiplier: how far past its top speed thrust may push a ship at the surface; it falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave.",
       "radius": 4.6,
       "maxSpeedMultiplier": 3
     },
@@ -31,12 +29,12 @@
       "#e8e8f0"
     ],
     "atmosphereColor": "#6ab8ff",
+    "clouds": 0.75,
     "rotationSpeed": 6,
     "seed": 42,
     "look": "terran",
     "kind": "planet",
     "solarFlares": {
-      "_doc": "A star (kind star) throws solar flares. After a calm spell of interval [min, max] seconds, a flare builds for warning seconds as a growing glow on the star's surface and a faint wedge spreadDegrees wide showing where it will go, then erupts: its front rolls outward at speed (units per second) to reach units from the star's centre (never past the arena's nearer edges), and any ship within thickness behind the front is disabled for disableSeconds (no steering, thrust or weapons). A shield or invulnerability keeps it out.",
       "interval": [6, 10],
       "warning": 3,
       "spreadDegrees": 40,
@@ -47,7 +45,6 @@
       "color": "#ffb347"
     },
     "ionJets": {
-      "_doc": "A black hole (kind blackHole) fires ion jets both ways along an axis that turns at precessionDegreesPerSecond. After a calm spell of interval [min, max] seconds, the jets glow faintly along the axis for warning seconds, then fire for duration seconds: anything that falls in gravity (ships, drones, asteroids, kinetic shots) inside a jet, width wide and reaching reach units from the centre (never past the arena's nearer edges), is pushed outward, by push (units per second per second) at the base falling to nothing at the far end.",
       "interval": [6, 10],
       "warning": 3,
       "duration": 2.5,
@@ -59,7 +56,6 @@
     }
   },
   "asteroids": {
-    "_doc": "count: how many rocks a match starts with, a [min, max] range rolled per match ([n, n] for exactly n). respawn: whether destroyed rocks come back, respawnDelay seconds later. layout: how they are laid out, one of layouts or \"random\" to roll one per match by weight. belt: a ring round the central body, width wide, its middle a distance from the central body's centre rolled per match in radius, all orbiting the same way (radius is held to what the arena allows: the belt's reach stays 100 inside its nearer edges and its inner edge outside the biggest central body's slingshot ring, and an arena with no room for a belt gets a shower; orbitalFraction: speed as a share of a circular orbit's); ships whose start position the belt would reach start just inside or just outside it instead (whichever is nearer and fits), on the same line from the central body. shower: rocks streaking across the arena all roughly the same way, starting at least spawnMinDistanceFromCentralBody from the central body, at a speed in its range, each straying up to spread degrees from the shower's heading; one that reaches the far edge shrinks away as a new one grows in at the upwind edge; shot rocks come back there too, following respawn and respawnDelay.",
     "count": [
       10,
       20
@@ -99,7 +95,6 @@
     }
   },
   "variety": {
-    "_doc": "Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colors and the sky. enabled: false always uses the central body as set above (centralBody) (the asteroids' count and layout are rolled either way: see asteroids). centralBodySize: radius multiplier range. massExponent: mass = centralBody.mass * size^massExponent (3 = same density at every size, so bigger bodies pull harder). nebulaPalettes: how many of render.nebulaPalettes each match's sky uses. centralBodyTypes: look (terran, water, ice, magma, gas) picks the texture generator; one of palettes ([low, mid, high, accent]) is picked per match, with the atmosphereColors entry at the same position (wrapping); clouds 0-1; land shifts the coastline and iceCaps (sine of the latitude where polar ice starts, 1 = none) sets the ice for terran/water; glow is lava brightness for magma; weight is how often the type comes up. kind is planet (the default), star or blackHole: stars fire centralBody.solarFlares and black holes centralBody.ionJets, and both are drawn their own way (palettes: a star's [deep, mid, bright, sunspot] colours and a black hole's accretion disc [hot, warm, cool, photon ring]). density multiplies the mass on top of the size rule, so a denser kind pulls harder without being bigger.",
     "enabled": true,
     "centralBodySize": [
       0.75,
@@ -410,20 +405,17 @@
     ]
   },
   "hazardLevels": {
-    "_doc": "The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell, interval, shrinks or grows to fit, never below nothing: the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodySize reaches past 1x is multiplied by its square root (so 1.25 becomes about 1.35 at 2x: gravity grows with the cube of the size, and much bigger bodies would hold the slowest ships for good). normal is the config as written when it is 1.",
     "low": 0.5,
     "normal": 1,
     "high": 2
   },
   "collisions": {
-    "_doc": "Bumps. restitution: how bouncy (0 = dead stop, 1 = no speed lost). Nothing is hurt when the closing speed (how fast two things come together, along the line between their centres) is under minDamageSpeed. Ship against ship: crew lost = closing speed * damagePerSpeed. Ship against asteroid: crew lost (and rock HP lost) = closing speed * reduced mass * asteroidDamagePerImpulse, where reduced mass = shipMass * rockMass / (shipMass + rockMass), so light ships and small rocks hurt less; rounded, so a knock worth under half a crew does nothing. Every other damaging bump costs at least 1.",
     "restitution": 0.7,
     "damagePerSpeed": 0.006,
     "minDamageSpeed": 90,
     "asteroidDamagePerImpulse": 0.00046
   },
   "roasts": {
-    "_doc": "A joke in the end-of-round caption about a ship whose fatal blow was flying into the central body or an asteroid at topSpeedFraction of its own top speed (maxSpeed) or faster, counting only the speed straight into what it hit. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. enabled: false turns them off.",
     "enabled": true,
     "topSpeedFraction": 0.5,
     "centralBody": [
@@ -451,7 +443,6 @@
   "combat": {
     "friendlyFire": true,
     "projectileArmTime": 0.25,
-    "respawnInvulnerability": 0,
     "repeatsPerSecond": 8
   },
   "match": {
@@ -471,11 +462,11 @@
     "endDelay": 2.5
   },
   "ai": {
-    "_doc": "The computer pilot. aimErrorDegrees: how far off its aim wanders, re-rolled every reactionTime seconds (which is also how often it re-plans). centralBodySafetyMargin: how much room beyond the central body's surface it wants, multiplied by the body's density (see variety.centralBodyTypes), so it keeps further from a star or black hole that pulls harder. lookAheadTime: how many seconds ahead it looks for a crash. minimumAimToleranceDegrees: how far off its aim is always allowed to be when it fires, per kind of weapon (shot: a plain shot, before any spread is added; chargedShot: letting go of a held charge; beam: a straight beam; burn: a held close-range burn; dive: a damaging blink). A big or close target already allows more than this, and homing shots, all-round bursts and sweeping beams have their own rules; raise a number and the pilot fires more loosely at small or distant targets, lower it and it holds fire until it is lined up. superweaponCharge (optional, 0.8 if absent): how full the battery must be before a battery-draining beam fires.",
     "aimErrorDegrees": 6,
     "reactionTime": 0.12,
     "centralBodySafetyMargin": 90,
     "lookAheadTime": 1.2,
+    "superweaponCharge": 0.8,
     "minimumAimToleranceDegrees": { "shot": 6, "chargedShot": 4, "beam": 5, "burn": 5, "dive": 5 }
   },
   "render": {
@@ -498,7 +489,6 @@
       "threshold": 0.82
     },
     "quality": {
-      "_doc": "How the arena is drawn. high: desktops and laptops. low: phones and tablets (touch screens), whose GPUs are much slower. maxPixelRatio: most screen pixels drawn per page pixel. bloom: the glow (a few full-screen blurs every frame; strength and look in render.bloom). multisample: a 4x multisampled HDR buffer for smooth edges. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate.",
       "high": { "maxPixelRatio": 2, "bloom": true, "multisample": true },
       "low": { "maxPixelRatio": 2, "bloom": false, "multisample": false }
     },
@@ -553,6 +543,17 @@
         "#ffb890"
       ]
     ],
-    "distantGalaxyCount": 14
+    "distantGalaxyCount": 14,
+    "explosion": {
+      "maxPieces": 22,
+      "extraShards": 10,
+      "debrisSpeed": [50, 220],
+      "debrisSpin": [1.5, 7],
+      "debrisLife": [2.5, 4.5],
+      "fireballPuffs": 14,
+      "secondaryBlasts": 4,
+      "sparks": 120,
+      "smoke": true
+    }
   }
 }
