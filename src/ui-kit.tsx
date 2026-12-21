@@ -113,10 +113,13 @@ export function Card({ selected, className, ...props }: ComponentProps<'li'> & {
   return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px]', look, className)} />;
 }
 
-/** A ship's full stat sheet in its box: the hover card, and the pause screen's cards in the player's colour. */
-export function SheetBox({ color, className, style, ...props }: ComponentProps<'div'> & { color?: Color }) {
+/**
+ * A ship's full stat sheet in its box: the hover card, and the pause screen's cards in the player's colour.
+ * A `seeThrough` box lets what is behind it show a little (the pause screen's, so the ships show under it).
+ */
+export function SheetBox({ color, seeThrough, className, style, ...props }: ComponentProps<'div'> & { color?: Color; seeThrough?: boolean }) {
   return <div {...props} style={color ? { ...playerColor(color), ...style } : style}
-              className={cx('rounded-lg border border-edge bg-sheet/96 px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]',
+              className={cx('rounded-lg border border-edge px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]', seeThrough ? 'bg-sheet/75' : 'bg-sheet/96',
                             color && 'border-t-3 border-t-(--pc)', className)} />;
 }
 

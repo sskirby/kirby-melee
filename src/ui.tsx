@@ -291,7 +291,7 @@ function Pause({ g }: GameProps) {
           <PauseMenu g={g} />
         </div>
         {ships.map((s, i) => (
-          <SheetBox key={i} color={g.colors[i]} className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
+          <SheetBox key={i} color={g.colors[i]} seeThrough className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
             <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">Player {i + 1}{playerTag(g, i)}</div>
             <ShipSheet s={s.cfg} />
           </SheetBox>))}
