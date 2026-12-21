@@ -979,7 +979,6 @@ test('a host that joins another game while its tweaks load plays with that host\
   await one.page.evaluate(() => {
     const k = window.kirbyMelee, apply = k.applyTweaks.bind(k);
     k.applyTweaks = async (files) => { await new Promise<void>((go) => { (window as unknown as { __go: () => void }).__go = go; }); return apply(files); };
-    k.editor.live = (files) => k.applyTweaks(files);
   });
   release();
   await connect(two, one);
@@ -992,6 +991,114 @@ test('a host that joins another game while its tweaks load plays with that host\
   expect(await talonCrew(one)).toBe(30);
   for (const p of [one, two]) expect(p.errors).toEqual([]);
   for (const p of [one, two]) await p.context.close();
+});
+
+/** The host's saves are all done. */
+const settled = (h: Page) => expect.poll(() => h.evaluate(() => window.kirbyMelee.editor.saving), CONFIG_SWITCH).toBe(false);
+const storedTweaks = (h: Page) => h.evaluate(() => JSON.parse(localStorage.getItem('kirby-melee.tweaks') ?? '{}').files ?? {});
+
+test('tweaks reset while an earlier save is still loading stay reset', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await run(host, guest, 2);
+  const h = host.page, crew = await talonCrew(host);
+  const release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 30 }));
+  await h.click('#btn-tweaks');
+  for (let i = 0; i < 2; i++) await h.locator('#tweaks .btn-reset').dispatchEvent('click'); // (this small window hides the button)
+  release();
+  await settled(h);
+  expect(await talonCrew(host)).toBe(crew);
+  expect(await storedTweaks(h)).toEqual({});
+  await expect.poll(() => talonCrew(guest), CONFIG_SWITCH).toBe(crew);
+  expect(JSON.parse(await h.locator('#tweaks textarea').inputValue()).crew).toBe(crew);
+  for (const p of [host, guest]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('edits made while an earlier save is still loading are kept, unsaved, until they are saved too', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await run(host, guest, 2);
+  const h = host.page, text = h.locator('#tweaks textarea');
+  const release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 30 }));
+  await h.click('#btn-tweaks');
+  await expect(text).toHaveValue(/"crew": 30/);
+  await expect(text).toBeEditable();
+  const edited = (await text.inputValue()).replace(/"mass": [\d.]+/, '"mass": 9.5');
+  await text.fill(edited);
+  await text.evaluate((t) => { t.scrollTop = 200; });
+  release();
+  await expect(h.locator('#tweaks .status')).toHaveText(/Saved\. Sent to your opponent/);
+  expect(await text.inputValue()).toBe(edited);
+  expect(await text.evaluate((t) => t.scrollTop)).toBe(200); // typing goes on where it was
+  await expect(h.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toHaveCount(1);
+  expect(await storedTweaks(h)).toEqual({ [TALON]: { crew: 30 } });
+  await h.click('#tweaks .btn-save');
+  await expect.poll(() => storedTweaks(h)).toEqual({ [TALON]: { crew: 30, mass: 9.5 } });
+  await settled(h);
+  await expect(h.locator('#tweaks .files button.draft')).toHaveCount(0);
+  for (const p of [host, guest]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a save that finishes once its player is in another game applies without reloading the page away from it', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  const h = host.page;
+  let reloads = 0;
+  h.on('framenavigated', () => { reloads++; });
+
+  // Saved while hosting; then the host leaves, looks into the editor offline, and hosts again.
+  await connect(host, guest);
+  await run(host, guest, 2);
+  let release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 30 }));
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await h.click('#btn-tweaks');
+  await h.click('#tweaks .btn-close');
+  await connect(host, guest);
+  release();
+  for (const p of [host, guest]) await expect.poll(() => talonCrew(p), CONFIG_SWITCH).toBe(30);
+
+  // Saved while hosting; then the host leaves, and is still in the menu.
+  release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 29 }));
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  release();
+  await settled(h);
+  expect(await talonCrew(host)).toBe(29);
+
+  // Saved offline; then the player hosts.
+  release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 31 }));
+  await connect(host, guest);
+  release();
+  for (const p of [host, guest]) await expect.poll(() => talonCrew(p), CONFIG_SWITCH).toBe(31);
+
+  // Saved offline; then the player starts a match on their own: it plays on, and the menu after it has them.
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 32 }));
+  await h.evaluate(() => window.kirbyMelee.startMatch());
+  release();
+  await settled(h);
+  expect((await state(host)).state).toBe('playing');
+  await h.evaluate(() => window.kirbyMelee.quitMatch());
+  expect(await talonCrew(host)).toBe(32);
+
+  // Saved offline; then the player opens the dialog to play online.
+  release = await saveTalonAndClose(h, (talon) => ({ ...talon, crew: 33 }));
+  await h.click('#btn-online');
+  release();
+  await settled(h);
+  expect(await talonCrew(host)).toBe(33);
+  await expect(h.locator('#btn-host')).toBeVisible();
+
+  // Some settings need the page loaded afresh: with the editor closed, the game itself says so.
+  await h.evaluate(() => window.kirbyMelee.applyTweaks({ 'config/sound.json': { masterVolume: 0.1 } }));
+  await expect(h.locator('#toast')).toHaveText(/take effect when you next load the page/);
+
+  expect(reloads).toBe(0);
+  for (const p of [host, guest]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
 });
 
 test('the input delay follows the ping: a quick link starts and plays with a shorter delay than the fixed 100 ms', async ({ browser }) => {
