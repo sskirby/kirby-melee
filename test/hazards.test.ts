@@ -6,7 +6,9 @@ import { degrees, radians } from '../src/angles.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { inHazardPath } from '../src/sim/hazards.ts';
 import { AIPilot } from '../src/ai.ts';
-import { byId, calm } from './arena.ts';
+import { byId, calm, config } from './arena.ts';
+import { rollTheme } from '../src/theme.ts';
+import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import type { CentralBodyKind, GameConfig } from '../src/types.ts';
 
 /** No gravity, no asteroids, ships at rest: only the hazard moves them. */
@@ -132,6 +134,27 @@ test('ion jets push ships out along both jets only while they fire, harder near 
   const settled = right.vx;
   steps(w, 0.5);
   assert.equal(right.vx, settled, 'nothing once the jets stop');
+});
+
+test('a ship sitting in a jet close to the heaviest black hole is thrown clear, not left to fall in', () => {
+  // At a push of 450 the jets were weaker than the black hole's pull near its base,
+  // so a ship caught there fell in anyway.
+  // The highest hazard level lets the black hole grow biggest, so it pulls hardest.
+  const highest = HAZARD_LEVELS.reduce((a, b) => (hazardMultiplier(config, b) > hazardMultiplier(config, a) ? b : a));
+  const game = withHazardLevel(config, highest);
+  const size = game.variety!.centralBodySize![1];
+  const density = game.variety!.centralBodyTypes!.find((t) => t.kind === 'blackHole')!.density!;
+  const setup: GameConfig = { ...game, match: { ...game.match, startOrbiting: false }, centralBody: { ...game.centralBody, ionJets: { ...jets, precessionDegreesPerSecond: degrees(0) } } };
+  const theme = structuredClone(rollTheme(setup, 1));
+  Object.assign(theme.centralBody, { kind: 'blackHole', radius: game.centralBody.radius * size, mass: game.centralBody.mass * size ** game.variety!.massExponent! * density });
+  theme.asteroidCount = 0;
+  const w = new World(setup, [byId('red_marlin')], { seed: 3, theme });
+  const s = w.ships[0], h = w.hazards[0], start = w.centralBody.r * 2;
+  Object.assign(s, { x: w.centralBody.x + start, y: w.centralBody.y, vx: 0, vy: 0 });
+  Object.assign(h, { phase: 'firing', t: jets.duration, duration: jets.duration, angle: radians(0) });
+  steps(w, jets.duration);
+  assert.ok(s.alive && s.x - w.centralBody.x > start * 3, `thrown out to ${s.x - w.centralBody.x}`);
+  assert.ok(s.vx > 0, 'still flying outward');
 });
 
 test('the jets\' axis keeps turning at its precession rate', () => {
