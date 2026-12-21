@@ -15,7 +15,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prepareSurfaces } from './models.ts';
 import { jobsInFlight } from './texture-jobs.ts';
-import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
+import { forgetKept, freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
@@ -256,12 +256,13 @@ export class Renderer {
     this.resize();
     window.addEventListener('resize', this.onResize);
     // A GPU that was reset has lost what was drawn into textures, the sky picture and the environment
-    // map, and three.js has forgotten the clear colour: the next frame makes them again.
+    // map, and three.js has forgotten its shaders and the clear colour: the next frame makes them again.
     this.onContextRestored = () => {
       this.skyStale = true;
       this.scene.environment = null;
       this.prepared = false;
       this.gl.setClearColor(CLEAR_COLOR);
+      forgetKept();
     };
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }

@@ -245,6 +245,23 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
     r.scene.visible = r.bgScene.visible = true;
     return { ship: ship[0] + ship[1] + ship[2], empty, id: s.id };
   });
+  /** How many shaders each of a few matches in a row builds. */
+  const built = (matches: number) => page.evaluate(async (matches) => {
+    const k = window.kirbyMelee, gl = k.renderer.gl.getContext();
+    let n = 0;
+    const link = gl.linkProgram;
+    gl.linkProgram = (p) => { n++; link.call(gl, p); };
+    const counts: number[] = [];
+    for (let match = 0; match < matches; match++) {
+      k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
+      for (let i = 0; i < 3; i++) { k.tick(1 / 60); await new Promise((done) => setTimeout(done, 50)); }
+      counts.push(n);
+      n = 0;
+    }
+    gl.linkProgram = link;
+    return counts;
+  }, matches);
+  expect((await built(2))[1], 'shaders built for a match just like the last').toBe(0);
   const before = await look();
   expect(before.ship, 'the ship is lit').toBeGreaterThan(20);
   expect(before.empty[2], 'deep blue').toBeGreaterThan(0);
@@ -264,6 +281,9 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
   await expect.poll(async () => { const now = await look(); return Math.abs(now.ship / before.ship - 1); }, { timeout: 40_000 }).toBeLessThan(0.05);
   const after = await look();
   after.empty.forEach((v, i) => expect(v).toBeCloseTo(before.empty[i], 0));
+
+  // A match freed from here on leaves its shaders for the next, as before the reset.
+  expect((await built(3)).slice(1), 'after the reset').toEqual([0, 0]);
 });
 
 test('the arena is drawn at the screen\'s own sharpness when that changes, with or without a resize', async ({ page }) => {
@@ -285,4 +305,23 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   // Another screen may not: then only the change of density tells it, each time.
   await page.evaluate(() => window.removeEventListener('resize', window.kirbyMelee.renderer.onResize));
   for (const [i, density] of [1.5, 1, 2].entries()) await change(density, 316 - 2 * i, 'told by the density alone');
+});
+
+test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {
+  await startFight(page);
+  const cdp = await page.context().newCDPSession(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, old = k.renderer;
+    // (What an online match with the host's own settings does.)
+    k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
+    if (k.renderer === old) throw new Error('the renderer was not replaced');
+    const w = window as unknown as { oldResizes: number };
+    w.oldResizes = 0;
+    const resize = old.resize.bind(old);
+    old.resize = () => { w.oldResizes++; resize(); };
+  });
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 318, height: 200, deviceScaleFactor: 2, mobile: false });
+  await expect.poll(() => page.evaluate(() => window.kirbyMelee.renderer.canvas.width / innerWidth)).toBe(2);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  expect(await page.evaluate(() => (window as unknown as { oldResizes: number }).oldResizes)).toBe(0);
 });

@@ -117,3 +117,60 @@ test('exhaust, sparks and smoke come as thick at 60 as at 144 frames a second, a
     });
   }
 });
+
+/** Things that flicker or shimmer, set going in a running match. (These run in the page, from their source text.) */
+const FLICKERING: Record<string, (k: typeof window.kirbyMelee) => void> = {
+  'engine flames': (k) => { k.world!.ships[0].thrusting = true; },
+  'a decoy\'s engine flames': (k) => { k.world!.useAbility(k.world!.ships[0], 'secondary'); },
+  'the tip of a burning beam': (k) => {
+    const burner = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'channel' && a.damagePerSecond > 0);
+    k.world!.ships[0].channel = burner as NonNullable<typeof k.world>['ships'][0]['channel'];
+  },
+  'the glow where a beam hits': (k) => {
+    k.world!.emit({ type: 'beam', x: 0, y: 900, angle: 0 as never, length: 300, color: '#ffffff', width: 6, duration: 1, owner: 1 });
+  },
+  'lightning in a psionic storm': (k) => {
+    if (!k.world!.zones.length) k.world!.zones.push({ id: 9998, kind: 'zone', look: 'storm', owner: k.world!.ships[1], x: 900, y: 900, vx: 0, vy: 0, radius: 200, dps: 0, damage: 0, shredsShots: false, t: 9, duration: 9, acc: {}, hit: {}, color: '#ffffff', alive: true });
+  },
+};
+
+test('nothing flickers in a paused picture', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => { window.kirbyMelee.renderer.composer.render = () => {}; });
+  for (const [name, start] of Object.entries(FLICKERING)) {
+    await test.step(name, async () => {
+      const seen = await page.evaluate((source) => {
+        const k = window.kirbyMelee, r = k.renderer;
+        const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
+        k.keys.player = () => none;
+        k.setRendering(true);
+        k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
+        k.tick(1 / 60);
+        /** Every size, place, turn and opacity in the arena. */
+        const look = () => {
+          const out: number[] = [];
+          r.root.traverse((o) => {
+            const m = (o as unknown as { material?: { opacity?: number } }).material;
+            out.push(...o.scale.toArray(), ...o.position.toArray(), o.rotation.x, o.rotation.y, o.rotation.z, Number(o.visible), m?.opacity ?? 1);
+          });
+          return out;
+        };
+        (new Function(`return ${source}`)() as (g: typeof k) => void)(k);
+        for (let i = 0; i < 6; i++) k.tick(1 / 60);
+        (new Function(`return ${source}`)() as (g: typeof k) => void)(k);
+        // (Lightning strikes many times a second, but not every frame.)
+        const storm = k.world!.zones.map((z) => r.views.get(z.id)!.obj);
+        for (let i = 0; i < 300 && storm.some((s) => s.children.length < 2); i++) k.tick(1 / 60);
+        if (storm.some((s) => s.children.length < 2)) throw new Error('no lightning struck');
+        k.togglePause();
+        k.tick(1 / 60);
+        const first = look();
+        const changed: number[] = [];
+        for (let i = 0; i < 5; i++) { k.tick(1 / 60); const now = look(); changed.push(now.length === first.length ? now.filter((v, j) => v !== first[j]).length : -1); }
+        k.togglePause();
+        return { changed, state: k.state };
+      }, start.toString());
+      expect(seen).toEqual({ changed: [0, 0, 0, 0, 0], state: 'playing' });
+    });
+  }
+});

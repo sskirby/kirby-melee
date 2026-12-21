@@ -67,6 +67,30 @@ test('sweep, resonate, ring, crush, filter wobble and vary all render, and vary 
   expect(result.diff, 'two plays with vary sound the same').toBeGreaterThan(0.001);
 });
 
+test('fading the volume of a one-shot sound silences every part of it', async ({ page }) => {
+  await openGame(page);
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  const peaks = await page.evaluate(async () => {
+    const Synth = window.kirbyMelee.sound.synth!.constructor as new (ctx: BaseAudioContext, dest: AudioNode, cfg: object) => NonNullable<typeof window.kirbyMelee.sound.synth>;
+    const tone = { wave: 'sine', freq: 440, duration: 1, volume: 0.2, attack: 0.01, curve: 'linear' };
+    /** The loudest sample of the second half of a second, with the sound faded out at the start of it or not. */
+    const late = async (recipe: object, fade: boolean) => {
+      const ctx = new OfflineAudioContext(2, 44100, 44100);
+      const played = new Synth(ctx, ctx.destination, { compressor: false }).oneShot(recipe as never, 0, 0, {});
+      if (fade) played.gain.gain.setValueAtTime(0, 0.4);
+      const buf = await ctx.startRendering();
+      return Math.max(...buf.getChannelData(0).slice(22050, 30000).map(Math.abs));
+    };
+    const layered = { reverb: 0, layers: [tone, { ...tone, freq: 660 }] }, sequence = { reverb: 0, step: 0.1, sequence: [tone, tone] };
+    return { layered: [await late(layered, false), await late(layered, true)], sequence: [await late(sequence, false), await late(sequence, true)] };
+  });
+  for (const [kind, [kept, faded]] of Object.entries(peaks)) {
+    expect(kept, `${kind}, left alone`).toBeGreaterThan(0.005);
+    expect(faded, `${kind}, faded`).toBeLessThan(1e-4);
+  }
+});
+
 test('a looped ability sound (the flamethrower) runs while the trigger keeps firing, then stops', async ({ page }) => {
   await openGame(page);
   await page.keyboard.press('Shift');

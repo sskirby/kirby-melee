@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sound } from '../src/audio.ts';
 import { fakeSound } from './fakes/synth.ts';
-import { duel, run } from './arena.ts';
+import { byId, duel, run } from './arena.ts';
 import type { World } from '../src/sim.ts';
 import type { Input } from '../src/types.ts';
 
@@ -19,8 +19,8 @@ test('a weapon hit plays the most specific sound the events list has', () => {
 });
 
 /** A fight heard through a fake synth: `play` steps it, a frame at a time, with player 1's keys. */
-function heard(a: string, b: string) {
-  const { w, s, t } = duel(a, b);
+function heard(a: string, b: string, aCfg = byId(a)) {
+  const { w, s, t } = duel(a, b, { aCfg });
   const { sound, synth, clock } = fakeSound({ events: { charge: 'whine', spool: 'whine' }, sounds: { whine: {} } });
   w.onEvent = (ev, world: World) => sound.onEvent(ev, world);
   const play = (seconds: number, input: Partial<Input> = {}) => {
@@ -71,6 +71,39 @@ test('a jump that comes off plays its spool-up out; one lost to a shutdown, or t
   dead.w.damageShip(dead.s, 999);
   dead.play(0.02);
   assert.equal(dead.synth.sounding().length, 0);
+});
+
+test('a charge falls silent when the ship holding it blows up', () => {
+  const { w, s, synth, play } = heard('red_marlin', 'iron_swarm');
+  s.energy = s.cfg.energy.max;
+  play(0.1, { primary: true });
+  w.damageShip(s, 999);
+  play(0.02, { primary: true });
+  assert.equal(synth.sounding().length, 0);
+});
+
+test('a charge let go and started again within one frame is heard once', () => {
+  const { w, s, sound, synth, play } = heard('red_marlin', 'iron_swarm');
+  s.energy = s.cfg.energy.max;
+  play(0.1, { primary: true });
+  // An online match catching up after a stall runs many steps in one frame.
+  for (const primary of [false, true]) run(w, 3 * w.dt, [{ primary }]);
+  sound.update(w);
+  assert.equal(synth.played.length, 2);
+  assert.equal(synth.sounding().length, 1);
+});
+
+test('a ship charging both its weapons is heard charging both, each until its own shot', () => {
+  const beam = Object.values(byId('veiled_crescent')).find((a) => a?.chargeTime > 0);
+  const { s, synth, play } = heard('red_marlin', 'iron_swarm', { ...byId('red_marlin'), secondary: { ...beam, energyCost: 1 } });
+  s.energy = s.cfg.energy.max;
+  play(0.1, { primary: true });
+  play(0.1, { primary: true, secondary: true });
+  assert.ok(s.holdCharge && s.charging, 'both charge');
+  assert.equal(synth.sounding().length, 2);
+  play(0.05, { secondary: true });
+  assert.ok(!s.holdCharge && s.charging, 'the held shot is off');
+  assert.equal(synth.sounding().length, 1);
 });
 
 test('a pause or a new match silences a charge', () => {

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { buildShipModel, type ShipModel } from '../models.ts';
 import { buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from '../props.ts';
-import { wave } from '../curves.ts';
+import { flicker, wave } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
 import type { Drone, Projectile, World } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
@@ -35,7 +35,7 @@ export class DecoyView implements EntityView<Drone> {
   update(e: Drone, world: World): void {
     this.obj.rotation.set(0, 0, e.angle);
     this.decoy.update(world.time);
-    for (const flame of this.decoy.flames) flame.scale.set(1, 0.6 + this.host.rng() * 0.3, 1);
+    for (const flame of this.decoy.flames) flame.scale.set(1, 0.6 + 0.3 * flicker(world.time, e.id), 1);
     this.obj.visible = wave(world.time, 31, e.id) > -0.85; // a faint flicker gives it away
   }
 

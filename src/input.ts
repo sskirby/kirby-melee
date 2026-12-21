@@ -31,7 +31,7 @@ export class Keyboard {
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => { this.down.delete(e.code); this.ignored.delete(e.code); });
-    window.addEventListener('blur', () => { this.down.clear(); this.ignored.clear(); this.touch = []; });
+    window.addEventListener('blur', () => { this.down.clear(); this.touch = []; });
   }
 
   /** The input object the simulation expects, for player `i`. */

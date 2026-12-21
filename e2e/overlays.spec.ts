@@ -255,6 +255,27 @@ test('the key press that says ready does not fire when it starts the match, but 
   await page.keyboard.up('KeyF');
 });
 
+test('a ready key still held after switching to another window and back does not fire, and one let go meanwhile fires at the next press', async ({ page }) => {
+  await openGame(page);
+  const shots = () => page.evaluate(() => { const w = window.kirbyMelee.world!; return w.projectiles.filter((p) => p.owner === w.ships[0]).length; });
+  await page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; });
+  await page.keyboard.down('KeyF');
+  await tick(page, 5);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.keyboard.down('KeyF'); // (already down, so the browser sends what a held key repeats)
+  await tick(page, 20);
+  expect(await shots(), 'held all along').toBe(0);
+  // Let go in the other window: this page never hears of it.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' }));
+  });
+  await tick(page, 2);
+  expect(await shots(), 'pressed again').toBeGreaterThan(0);
+  await page.keyboard.up('KeyF');
+});
+
 test('fire held through the countdown between duels still fires as the next one starts', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {

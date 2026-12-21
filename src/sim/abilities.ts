@@ -40,7 +40,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
   if (s.cloak > 0) decloak(world, s);
   s.heldShot[slot] = true;
   s.holdCharge = { ab, slot, t: 0 };
-  world.emit({ type: 'charge', id: s.id, time: hc.maxTime, color: ab.color });
+  world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
 }
 
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
@@ -94,7 +94,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   switch (ab.type) {
     case 'projectile': fireProjectiles(world, s, ab, mult); break;
     case 'beam':
-      if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, time: ab.chargeTime, color: ab.color }); }
+      if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set() };
       else if (aim) fireBeam(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
       else fireBeam(world, s, ab, s.angle, { mult });

@@ -110,13 +110,14 @@ type Started = { node: AudioScheduledSourceNode; offset?: number };
 /** A one-shot sound under way: its volume, its output (dry and reverb both hang off it), and when it ends (ctx time). */
 export interface PlayedSound { gain: GainNode; out: StereoPannerNode; end: number }
 
-/** The events whose sound builds up to something the ship is about to do, and whether it still is. */
-const BUILD_UPS = {
-  charge: (s: Ship) => !!(s.charging || s.holdCharge),
-  spool: (s: Ship) => !!s.spool,
-};
-type BuildUpEvent = keyof typeof BUILD_UPS;
-interface BuildUp { event: BuildUpEvent; ship: number; gain: GainNode; done: number }
+/** An event whose sound builds up to something the ship is about to do. */
+type BuildUpEvent = Extract<SimEvent, { type: 'charge' | 'spool' }>;
+interface BuildUp { ev: BuildUpEvent; gain: GainNode; done: number }
+/** Whether the ship is still building up to what `ev` announced. */
+function buildingUp(s: Ship, ev: BuildUpEvent): boolean {
+  if (ev.type === 'spool') return !!s.spool;
+  return s.charging?.slot === ev.slot || s.holdCharge?.slot === ev.slot;
+}
 /** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
 const BUILD_UP_FADE = 0.05;
 const BUILD_UP_MARGIN = 0.1;
@@ -486,7 +487,7 @@ export class Sound {
   loops = new Map<string, Loop>();
   /** Looped ability sounds being held down: `${soundName}:${shipId}` -> until when (ctx time) it keeps going. */
   held = new Map<string, { name: string; ship: number; until: number }>();
-  /** Charge and spool-up sounds under way: `${event}:${shipId}`. They stop short when the ship does (updateBuildUps). */
+  /** Charge and spool-up sounds under way: `${event}:${shipId}`, and the slot of a charge. They stop short when the ship does (updateBuildUps). */
   buildUps = new Map<string, BuildUp>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** True while the demo plays behind the menu. */
@@ -668,21 +669,21 @@ export class Sound {
     this.updateBuildUps(world);
   }
 
-  /** A ship starts charging a shot or spooling up a jump: one such sound a ship, so a quick second press takes over from the first. */
-  buildUp(ev: Extract<SimEvent, { type: BuildUpEvent }>, world: World): void {
-    const key = `${ev.type}:${ev.id}`;
+  /** A ship starts charging a shot or spooling up a jump: one such sound a weapon, so a quick second press takes over from the first. */
+  buildUp(ev: BuildUpEvent, world: World): void {
+    const key = ev.type === 'charge' ? `charge:${ev.id}:${ev.slot}` : `spool:${ev.id}`;
     this.stopBuildUp(key);
     const played = this.play(this.cfg.events[ev.type], world.ships.find((s) => s.id === ev.id)?.x, ev);
-    if (played) this.buildUps.set(key, { event: ev.type, ship: ev.id, gain: played.gain, done: this.ctx!.currentTime + ev.time - BUILD_UP_MARGIN });
+    if (played) this.buildUps.set(key, { ev, gain: played.gain, done: this.ctx!.currentTime + ev.time - BUILD_UP_MARGIN });
   }
 
   /** Cut short the build-ups of ships that fired early, or lost the charge or the jump. One that ran its course plays out. */
   updateBuildUps(world: World): void {
     const now = this.ctx!.currentTime;
     for (const [key, b] of this.buildUps) {
-      const ship = world.ships.find((s) => s.id === b.ship);
+      const ship = world.ships.find((s) => s.id === b.ev.id);
       if (now >= b.done) this.buildUps.delete(key);
-      else if (!ship?.alive || !BUILD_UPS[b.event](ship)) this.stopBuildUp(key);
+      else if (!ship?.alive || !buildingUp(ship, b.ev)) this.stopBuildUp(key);
     }
   }
 

@@ -13,7 +13,7 @@ import { BEAM_GLOW, BOLT_TAPER, TENDRIL, tendrilRibbon, tendrilWave } from '../b
 import { angleOf } from '../angles.ts';
 import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
-import { lerp, wave } from '../curves.ts';
+import { flicker, lerp, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
@@ -301,6 +301,7 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
   }
   const tendril = style.shape === 'tendril';
   const dim = style.dim ?? 1;
+  const phase = rng();
   return {
     obj: g, duration,
     update: (k) => {
@@ -319,7 +320,7 @@ export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
         impact.visible = reach > 0.95;
       }
       impact.material.opacity = (1 - k) ** 1.5 * Math.sqrt(dim);
-      impact.scale.setScalar(e.width * style.impact * (1 + 0.6 * k) * (0.85 + 0.3 * rng()));
+      impact.scale.setScalar(e.width * style.impact * (1 + 0.6 * k) * (0.85 + 0.3 * flicker(t, phase)));
       if (muzzle) { muzzle.material.opacity = (1 - k) ** 2 * Math.sqrt(dim); muzzle.scale.setScalar(e.width * style.muzzle * (1 - 0.5 * k)); }
     },
     dispose: () => {
@@ -397,7 +398,7 @@ export class HeldBeam {
       near = far = (ch.width ?? 4) * BEAM_GLOW.projector;
       u.uOpacity.value = 0.6 + 0.08 * wave(time, 60);
       this.muzzle.scale.setScalar((ch.width ?? 4) * (3.5 + 0.7 * wave(time, 47)));
-      this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * this.host.rng()));
+      this.tip.scale.setScalar((ch.width ?? 4) * (4 + 2 * flicker(time, s.id)));
       this.host.particles(ox + Math.cos(ang) * len, oy + Math.sin(ang) * len, this.sparks.due(BURN_SPARK_RATE, dt), color, 80, 0.3);
     } else {
       const t = s.tractorTarget;

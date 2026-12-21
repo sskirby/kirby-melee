@@ -261,7 +261,7 @@ export type HitBy = { look: string; kinetic: boolean };
 
 export type SimEvent =
   | { type: 'ability'; id: number; slot: Slot; ability: Ability['type']; look?: string; charge?: number }
-  | { type: 'charge'; id: number; time: number; color: Color }
+  | { type: 'charge'; id: number; slot: Slot; time: number; color: Color }
   | ({ type: 'buff'; id: number; color: Color })
   | ({ type: 'drain' | 'launch' | 'catch' | 'cloak' | 'heal' | 'phase' | 'board'; } & ShipAt)
   | ({ type: 'status'; kind: StatusKind } & ShipAt)

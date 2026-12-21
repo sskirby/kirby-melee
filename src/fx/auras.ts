@@ -18,7 +18,7 @@ import type { BuffAbility, Color, TeleportAbility } from '../types.ts';
 import type { Arena } from '../arena.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { angleOf, degrees, FULL_TURN, toRadians } from '../angles.ts';
-import { rampUp, wave, approach, drain } from '../curves.ts';
+import { clamp01, rampUp, wave, approach, drain } from '../curves.ts';
 import { speedOf } from '../motion.ts';
 import { Emission } from '../emission.ts';
 
@@ -668,7 +668,7 @@ export class AbilityFx {
         l.obj.rotation.z = -e.angle;
       }
     }
-    if (spool) for (let n = aura.specks.spool.due(SPOOL_RATE * Math.min(1, SPOOL_START + progress), dt); n > 0; n--) {
+    if (spool) for (let n = aura.specks.spool.due(SPOOL_RATE * clamp01(SPOOL_START + progress), dt); n > 0; n--) {
       // Light drawn in toward the ship.
       const a = Math.random() * FULL_TURN, d = model.root.scale.x * (2 + Math.random());
       const v = d / 0.35;

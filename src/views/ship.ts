@@ -7,7 +7,7 @@ import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
-import { approach, clamp01, wave } from '../curves.ts';
+import { approach, clamp01, flicker, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
 import type { Ship, World } from '../sim.ts';
@@ -177,7 +177,7 @@ export class ShipView implements EntityView<Ship> {
     this.obj.visible = e.alive;
     this.obj.rotation.set(0, 0, e.angle);
     this.bankIntoTurn(e, frameDt);
-    for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + this.host.rng() * 0.5 : 0.12, 1);
+    for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + 0.5 * flicker(world.time, e.id) : 0.12, 1);
     m.update(world.time, e);
 
     const cloaked = e.cloak > 0 && !this.host.revealCloaked.has(e.id);

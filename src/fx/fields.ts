@@ -21,7 +21,7 @@ import { boltGeometry, boltMaterial } from './lightning.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
 import type { PulseLook } from '../types.ts';
 import { FULL_TURN } from '../angles.ts';
-import { rampUp, rampDown, drain } from '../curves.ts';
+import { rampUp, rampDown, drain, flicker } from '../curves.ts';
 import { Emission } from '../emission.ts';
 
 /** Value noise and fbm, shared by the shaders below. */
@@ -200,7 +200,7 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];
         b.t += dt;
-        b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * rng());
+        b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * flicker(t, b.life));
         if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); freeMaterial(b.mesh.material); bolts.splice(i, 1); }
       }
     },
