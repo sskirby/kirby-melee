@@ -1,0 +1,187 @@
+// Plays the built game in a headless browser and takes stills and clips of it, for checking a
+// change by eye (the /verify skill, .claude/skills/verify/SKILL.md, says how and when to use it).
+//
+// A check is a throwaway script in .verify/ (git-ignored) that imports this file:
+//
+//   const v = await openKit();
+//   await v.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, false], seed: 5 });
+//   await v.play(2); // the rings that point out the ships at the start close in
+//   await v.clip('fire', () => v.play(2, ['KeyF']));
+//   await v.still('after');
+//   await v.close();
+//
+// Time moves only in play() and press(), in fixed steps, so a clip runs at real speed however slow the
+// machine is. Drawing is done by the CPU, at roughly a quarter of a second a frame; only clips and
+// stills draw.
+
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '@playwright/test';
+import type { BrowserContextOptions, Locator, Page } from '@playwright/test';
+import { build, preview } from 'vite';
+import { openGame } from '../e2e/fixtures.ts';
+import type { TweakFiles } from '../src/types.ts';
+import type { Game } from '../src/main.ts';
+import { fromDegrees } from '../src/angles.ts';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+/** Frames a second, drawn and filmed. */
+const FPS = 30;
+/** Pixels per CSS pixel in a still. Play and clips are drawn at 1, which is four times quicker. */
+const STILL_SCALE = 2;
+
+export interface KitOptions {
+  /** A server to use (VERIFY_URL in the environment does the same). Without one, this checkout is built and served. */
+  url?: string;
+  /** Where stills and clips go (or VERIFY_OUT). */
+  out?: string;
+  /** Config tweaks, as in the browser tests: file -> the fields to change. */
+  tweaks?: TweakFiles;
+  /** The address's query, such as '?fps'. */
+  query?: string;
+  /** The browser window: its size, or a phone from Playwright's `devices`. */
+  context?: BrowserContextOptions;
+}
+
+export interface StillOptions {
+  /** Only this part of the page, with whatever lies over it there. */
+  of?: Locator;
+  /** Move the camera onto ship 0 or 1, showing this many arena units from top to bottom. */
+  closeUp?: { ship: number; height: number };
+}
+
+/** Where to put a ship: `x`, `y` from the middle of the arena (y up), in arena units, and the way it faces and flies. */
+export interface Placement {
+  x: number;
+  y: number;
+  /** Units a second. At rest if left out. */
+  vx?: number;
+  vy?: number;
+  /** Degrees anticlockwise from facing right. As it was if left out. */
+  angle?: number;
+}
+
+/** Draws the world as it stands, `scale` pixels to a CSS pixel, without time passing. */
+const draw = (page: Page, scale: number, closeUp?: StillOptions['closeUp']) => page.evaluate(([scale, closeUp]) => {
+  const k = window.kirbyMelee, r = k.renderer;
+  if (r.gl.getPixelRatio() !== scale) { r.gl.setPixelRatio(scale); r.resize(); }
+  if (r.starMaterial) r.starMaterial.uniforms.pixelRatio.value = scale; // set when the sky is built, not by resize()
+  if (!closeUp) { k.tick(0); return; }
+  const { x, y } = k.world!.ships[closeUp.ship], was = { ...r.view };
+  Object.assign(r.view, { x, y, h: closeUp.height });
+  k.tick(0); // no time passes, so the camera stays where it was put
+  k.render(); // the pause screen leaves the ships clear, wherever they now are on the screen
+  Object.assign(r.view, was);
+}, [scale, closeUp] as const);
+
+export async function openKit({ url = process.env.VERIFY_URL, out = process.env.VERIFY_OUT ?? path.join(ROOT, '.verify/out'), tweaks, query, context }: KitOptions = {}) {
+  mkdirSync(out, { recursive: true });
+  let server: Awaited<ReturnType<typeof preview>> | undefined;
+  if (!url) {
+    await build({ root: ROOT, logLevel: 'warn' });
+    server = await preview({ root: ROOT, preview: { port: 0, host: '127.0.0.1' } });
+    url = server.resolvedUrls!.local[0];
+  }
+  // Software WebGL, so it draws the same with or without a GPU.
+  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, ...context, baseURL: url, deviceScaleFactor: STILL_SCALE })).newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await openGame(page, { tweaks, query });
+  // The menu's demo fight is rolled afresh on each load: always show the same one, so two stills of the menu compare.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.newWorld(k.config.ships.slice(0, 2), [false, false], 1); });
+  await step(0);
+
+  let film: ((jpg: Buffer) => Promise<void>) | null = null;
+
+  /**
+   * One tick of `dt` seconds. Everything but the drawing itself is done when it isn't `drawn`, so sparks, explosions
+   * and the camera are where they would be. If it brought a new sky or planet (each match has its own, made in
+   * workers), waits for them and has them there at once rather than fading in.
+   */
+  async function step(dt: number, drawn = false): Promise<void> {
+    const unfinished = await page.evaluate(([dt, drawn]) => {
+      const k = window.kirbyMelee, r = k.renderer, { composer } = r;
+      const drawPicture = composer.render;
+      if (!drawn) composer.render = () => {};
+      try { k.tick(dt); } finally { composer.render = drawPicture; }
+      return r.texturesPending > 0 || r.fadeIns.length > 0;
+    }, [dt, drawn] as const);
+    if (!unfinished) return;
+    await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 60_000 });
+    await page.evaluate(() => { for (const f of window.kirbyMelee.renderer.fadeIns) f.t = 1; });
+    await draw(page, 1);
+  }
+
+  const kit = {
+    page,
+
+    /** Start a match with these ships; the same seed gives the same arena and, between computers, the same fight. */
+    async startMatch(match: NonNullable<Parameters<Game['startMatch']>[0]>): Promise<void> {
+      await page.evaluate((m) => window.kirbyMelee.startMatch(m), match);
+      await step(0);
+    },
+
+    /** Put the ships somewhere (ship 0 first), with the camera on them. */
+    async place(...ships: Placement[]): Promise<void> {
+      const at = ships.map(({ x, y, vx = 0, vy = 0, angle }) => ({ x, y, vx, vy, ...(angle === undefined ? {} : { angle: fromDegrees(angle) }) }));
+      await page.evaluate((at) => {
+        const k = window.kirbyMelee;
+        at.forEach((p, i) => Object.assign(k.world!.ships[i], p));
+        k.renderer.updateCamera(k.world, 0, true);
+      }, at);
+    },
+
+    /** Let time pass with these keys held (codes, as in config/controls.json). */
+    async play(seconds: number, hold: string[] = []): Promise<void> {
+      for (const key of hold) await page.keyboard.down(key);
+      for (let i = Math.round(seconds * FPS); i > 0; i--) {
+        await step(1 / FPS, !!film);
+        await film?.(await page.screenshot({ type: 'jpeg', quality: 90, scale: 'css' }));
+      }
+      for (const key of hold) await page.keyboard.up(key);
+    },
+
+    /** Tap a key, such as Escape to pause. */
+    press: (key: string): Promise<void> => kit.play(1 / FPS, [key]),
+
+    /** Save a picture of the page as it is now, HUD and menus included. */
+    async still(name: string, { of, closeUp }: StillOptions = {}): Promise<void> {
+      const file = path.join(out, `${name}.jpg`);
+      await step(0); // a click may have started a match
+      await draw(page, STILL_SCALE, closeUp);
+      await (of ?? page).screenshot({ path: file, type: 'jpeg', quality: 90 });
+      await draw(page, 1);
+      if (closeUp) await page.evaluate(() => window.kirbyMelee.render());
+      console.log(file);
+    },
+
+    /** Film everything `action` plays. */
+    async clip(name: string, action: () => Promise<void>): Promise<void> {
+      const file = path.join(out, `${name}.mp4`);
+      const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
+        '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart', file], { stdio: ['pipe', 'inherit', 'inherit'] });
+      const done = new Promise<void>((resolve, reject) => {
+        ffmpeg.on('error', reject); // not installed
+        ffmpeg.on('close', (code) => (code ? reject(new Error(`ffmpeg failed (${code})`)) : resolve()));
+      });
+      done.catch(() => {}); // thrown below, by whichever await meets it first
+      ffmpeg.stdin.on('error', () => {}); // ffmpeg stopped early: `done` says why
+      film = async (jpg) => { if (!ffmpeg.stdin.write(jpg)) await Promise.race([new Promise((r) => ffmpeg.stdin.once('drain', r)), done]); };
+      try { await action(); } finally { film = null; ffmpeg.stdin.end(); }
+      await done;
+      console.log(file);
+    },
+
+    /** Close the browser. Fails if the page reported any error on the way. */
+    async close(): Promise<void> {
+      await browser.close();
+      await server?.close();
+      if (errors.length) throw new Error(`the page reported errors:\n${errors.join('\n')}`);
+    },
+  };
+  return kit;
+}

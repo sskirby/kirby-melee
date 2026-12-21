@@ -17,7 +17,7 @@ test.setTimeout(180_000); // two browsers stepping in turn: slow on CPU-only mac
 
 const TALON = 'config/ships/talon_interceptor.json';
 // The guest switching to the host's config rebuilds its renderer and demo match (planet textures,
-// ship models): about a second here, but several times that on CI's software GL with two workers.
+// ship models): about a second here, but several times that on CI's software GL.
 const CONFIG_SWITCH = { timeout: 60_000 };
 
 async function player(browser: Browser, tweaks?: TweakFiles): Promise<Player> {
