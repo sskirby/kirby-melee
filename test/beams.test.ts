@@ -18,6 +18,19 @@ test('tractor beam pulls the enemy closer', () => {
   assert.ok(s.energy < s.cfg.energy.max);
 });
 
+test('the Dominion Wedge tractor reaches 800 and locks on whichever way the ship faces', () => {
+  assert.equal(ability(byId('dominion_wedge'), 'secondary', 'channel').range, 800);
+  for (const [x, y] of [[750, 400], [-750, 400], [0, 400 + 750], [0, 400 - 750]]) {
+    const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
+    t.x = x; t.y = y;
+    const d0 = w.arena.distance(s, t);
+    w.step([{ secondary: true }]);
+    assert.equal(s.tractorTarget, t, `enemy at ${x},${y}`);
+    for (let i = 0; i < 30; i++) w.step([{ secondary: true }]);
+    assert.ok(w.arena.distance(s, t) < d0 - 10, `pulled from ${x},${y}`);
+  }
+});
+
 test('siphon beam steals crew', () => {
   const { w, s, t } = duel('mire_leech', 'dominion_wedge');
   s.crew = 10;

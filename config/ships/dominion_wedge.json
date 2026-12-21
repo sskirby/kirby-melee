@@ -4,7 +4,7 @@
   "inspiration": "Star Wars (star destroyer)",
   "role": "Heavy line ship",
   "description": "A slow wall of crew that reels enemies into its broadside.",
-  "score": 24,
+  "score": 22,
   "crew": 42,
   "crewMax": 42,
   "energy": {
@@ -45,7 +45,7 @@
     "energyCost": 0,
     "color": "#9fe0ff",
     "drainPerSecond": 6,
-    "range": 400,
+    "range": 800,
     "pullForce": 12000,
     "look": "tractor"
   },
