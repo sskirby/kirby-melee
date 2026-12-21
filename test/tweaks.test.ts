@@ -209,6 +209,35 @@ test('migration 6: tweaked "_doc" notes and combat.respawnInvulnerability are dr
   assert.match(r.warnings.join('\n'), /respawnInvulnerability/);
 });
 
+test('migration 7: the central body\'s look tweaks are dropped, and switching variety off becomes a single type at size 1', () => {
+  // Variety on: the look fields did nothing, so they go (with a warning each); variety.enabled: true goes quietly.
+  const on = migrateTweaks({ 'config/game.json': { centralBody: { name: 'Mine', clouds: 0.2, mass: 9000000 }, asteroids: { color: '#123456', count: [3, 4] }, variety: { enabled: true } } }, 6);
+  assert.equal(on.version, CONFIG_VERSION);
+  assert.deepEqual(on.files, { 'config/game.json': { centralBody: { mass: 9000000 }, asteroids: { count: [3, 4] } } });
+  assert.equal(on.warnings.length, 3);
+  assert.match(on.warnings.join('\n'), /centralBody\.name.*variety\.centralBodyTypes/);
+
+  // Variety off: their fixed body, their tweaks over what shipped, becomes the only type.
+  const off = migrateTweaks({ 'config/game.json': { centralBody: { name: 'Mine', look: 'ice', kind: 'star', seed: 3, radius: 80 }, asteroids: { color: '#123456' }, variety: { enabled: false } } }, 6);
+  assert.deepEqual(off.files, {
+    'config/game.json': {
+      centralBody: { radius: 80 },
+      variety: {
+        centralBodyTypes: [{
+          type: 'ice', kind: 'star', names: ['Mine'], palettes: [['#2b6fb3', '#3f8f5a', '#c9b27a', '#e8e8f0']], atmosphereColors: ['#6ab8ff'],
+          clouds: 0.75, rotationSpeed: 6, asteroidColors: ['#123456'],
+        }],
+        centralBodySize: [1, 1],
+      },
+    },
+  });
+  assert.equal(off.warnings.length, 1);
+  assert.match(off.warnings[0], /can no longer be switched off/);
+
+  // Switching it back on alone leaves nothing.
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { variety: { enabled: true } } }, 6).files, {});
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);

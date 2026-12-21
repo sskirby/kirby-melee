@@ -6,15 +6,15 @@ import { degrees, radians } from '../src/angles.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { inHazardPath } from '../src/sim/hazards.ts';
 import { AIPilot } from '../src/ai.ts';
-import { byId, calm } from './arena.ts';
+import { byId, calm, config, oneBody } from './arena.ts';
 import type { CentralBodyKind, GameConfig } from '../src/types.ts';
 
-/** No gravity, no asteroids, ships at rest: only the hazard moves them. */
+/** A `kind` of central body (the shipped type of that name; terran for a planet), no gravity, no asteroids, ships at rest: only the hazard moves them. */
 const weightless = (kind: CentralBodyKind): GameConfig => ({
-  ...calm,
+  ...oneBody({ ...calm, variety: config.variety }, kind === 'planet' ? 'terran' : kind),
   physics: { ...calm.physics, gravitationalConstant: 0 },
   match: { ...calm.match, startOrbiting: false },
-  centralBody: { ...calm.centralBody, kind },
+  centralBody: { ...calm.centralBody }, // its own, for a test to change
 });
 const flares = calm.centralBody.solarFlares!;
 const jets = calm.centralBody.ionJets!;

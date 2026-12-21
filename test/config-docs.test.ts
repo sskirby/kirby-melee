@@ -63,7 +63,8 @@ test('the config editor explains every field of the other files too', () => {
 
 test('review fixes: optional fields are real, and typos inside lists or fixed sections are flagged', () => {
   const at = (file: string, path: JsonPath) => fieldHelp(file, path, null)!;
-  assert.doesNotMatch(at('config/game.json', ['centralBody', 'clouds']).doc, /ignores it/);
+  assert.doesNotMatch(at('config/game.json', ['variety', 'centralBodyTypes', 0, 'glow']).doc, /ignores it/);
+  assert.match(at('config/game.json', ['centralBody', 'clouds']).doc, /ignores it/, 'looks belong to the central body types');
   assert.deepEqual(at('config/controls.json', ['players', 0, 'thurst']), { field: 'players[0].thurst', doc: 'Not a setting the game knows: it ignores it.' });
   assert.match(at('config/game.json', ['variety', 'centralBodyTypes', 2, 'nonsense']).doc, /ignores it/);
   assert.match(at('config/game.json', ['render', 'quality', 'medium', 'bloom']).doc, /ignores it/);

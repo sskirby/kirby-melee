@@ -23,7 +23,7 @@ import { instantBeam, type FxHost } from './fx/beams.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView, type SolidMesh } from './views/index.ts';
 import { starView, blackHoleView, type BodyView } from './fx/bodies.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
-import { fixedTheme, type Theme } from './theme.ts';
+import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
@@ -324,7 +324,7 @@ export class Renderer {
 
   /** Build the sky and central body for the current theme, at a drawn frame, if they don't match it yet. */
   buildTheme(): void {
-    this.theme ??= fixedTheme(this.game);
+    this.theme ??= rollTheme(this.game, 0);
     const theme = this.theme;
     if (theme === this.builtTheme) return; // the usual case: checked every frame
     this.builtTheme = theme;

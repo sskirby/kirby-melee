@@ -3,12 +3,18 @@ import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
 import { readJson, shipById } from './helpers.ts';
 import type { Entity } from '../src/sim.ts';
-import type { Ability, Input, ShipConfig, Slot } from '../src/types.ts';
+import type { Ability, GameConfig, Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 export const { game: config, ships } = await loadConfig(readJson);
-/** Most tests want the planet exactly as configured, not a random match look, and always the same asteroid layout (a belt). */
-export const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, layout: 'belt' as const } };
+/** `game` with the same central body every match: only the given type from variety.centralBodyTypes, at size 1. */
+export function oneBody<G extends GameConfig>(game: G, type = 'terran'): G {
+  const only = game.variety!.centralBodyTypes!.filter((t) => t.type === type);
+  if (only.length !== 1) throw new Error(`no central body type ${type}`);
+  return { ...game, variety: { ...game.variety, centralBodyTypes: only, centralBodySize: [1, 1] } };
+}
+/** Most tests want one plain planet of the configured size, not a random match look, and always the same asteroid layout (a belt). */
+export const game = oneBody({ ...config, asteroids: { ...config.asteroids, layout: 'belt' as const } });
 /** No asteroids. */
 export const calm = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as [number, number] } };
 /** No asteroids, and ships start at rest instead of in orbit. */

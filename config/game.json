@@ -10,7 +10,6 @@
     "height": 2160
   },
   "centralBody": {
-    "name": "Kirby Prime",
     "radius": 90,
     "mass": 8000000,
     "x": 0,
@@ -22,18 +21,6 @@
       "radius": 4.6,
       "maxSpeedMultiplier": 3
     },
-    "colors": [
-      "#2b6fb3",
-      "#3f8f5a",
-      "#c9b27a",
-      "#e8e8f0"
-    ],
-    "atmosphereColor": "#6ab8ff",
-    "clouds": 0.75,
-    "rotationSpeed": 6,
-    "seed": 42,
-    "look": "terran",
-    "kind": "planet",
     "solarFlares": {
       "interval": [6, 10],
       "warning": 3,
@@ -68,7 +55,6 @@
     "fragments": 2,
     "respawnDelay": 4,
     "spawnMinDistanceFromCentralBody": 230,
-    "color": "#8a8178",
     "respawn": true,
     "layout": "random",
     "layouts": {
@@ -95,7 +81,6 @@
     }
   },
   "variety": {
-    "enabled": true,
     "centralBodySize": [
       0.75,
       1.25

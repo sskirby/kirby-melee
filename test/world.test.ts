@@ -224,7 +224,9 @@ test('the world uses the rolled centralBody: size, gravity and asteroid count', 
   assert.equal(w.asteroids.length, t.asteroidCount);
   const fixed = new World(game, [ships[0], ships[1]], { seed: 12345 });
   assert.equal(fixed.centralBody.r, game.centralBody.radius);
-  assert.equal(fixed.asteroids.length, rollTheme(game, 12345).asteroidCount, 'variety off still rolls the asteroid count');
+  assert.equal(fixed.GM, config.physics.gravitationalConstant * game.centralBody.mass, 'one plain type at size 1 pulls with centralBody.mass as given');
+  assert.equal(fixed.theme.centralBody.kind, 'planet');
+  assert.equal(fixed.asteroids.length, rollTheme(game, 12345).asteroidCount, 'one type still rolls the asteroid count');
   const exact = new World({ ...game, asteroids: { ...game.asteroids, count: [7, 7] as [number, number] } }, [ships[0], ships[1]], { seed: 12345 });
   assert.equal(exact.asteroids.length, 7, '[n, n] is an exact count');
 });

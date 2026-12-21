@@ -7,7 +7,7 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { FULL_TURN, radians, type Radians } from './angles.ts';
-import type { AsteroidLayout, CentralBodyKind, Color, GameConfig } from './types.ts';
+import type { AsteroidLayout, CentralBodyKind, CentralBodyType, Color, GameConfig } from './types.ts';
 
 /** How one match's asteroids are laid out (see config asteroids.layouts). */
 export type AsteroidField =
@@ -67,22 +67,6 @@ export function samePower(base: number, exponent: number): number {
   return Math.fround(Math.pow(base, exponent));
 }
 
-/** The central body and asteroids exactly as config/game.json describes them, with no variation. */
-export function fixedTheme(game: GameConfig): Theme {
-  const p = game.centralBody;
-  return {
-    centralBody: {
-      name: p.name, kind: p.kind ?? 'planet', look: p.look ?? 'terran', radius: p.radius, mass: p.mass,
-      colors: p.colors, atmosphereColor: p.atmosphereColor, clouds: p.clouds ?? 0.75,
-      rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1, density: 1,
-    },
-    asteroidCount: game.asteroids.count[0],
-    asteroidField: fieldOf(game, game.asteroids.layout === 'random' ? undefined : game.asteroids.layout, () => 0),
-    asteroidColor: game.asteroids.color ?? '#888888',
-    background: { seed: 7, palettes: null },
-  };
-}
-
 /** A belt's farthest reach keeps at least this far from the arena's nearest edges, so a bump doesn't send a rock over the seam. */
 export const BELT_EDGE_MARGIN = 100;
 
@@ -126,7 +110,7 @@ export function largestBeltRadius(game: GameConfig): number {
  * with no slingshot), so a belt is never pulled in onto the central body.
  */
 export function smallestBeltRadius(game: GameConfig): number {
-  const v = game.variety, biggest = v && v.enabled !== false && v.centralBodyTypes?.length ? (v.centralBodySize ?? [1, 1])[1] : 1;
+  const biggest = (game.variety?.centralBodySize ?? [1, 1])[1];
   return game.centralBody.radius * biggest * (game.centralBody.slingshot?.radius ?? 1) + game.asteroids.layouts!.belt!.width / 2;
 }
 
@@ -160,20 +144,24 @@ export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'aste
   return { asteroidCount, asteroidField: fieldOf(game, layout, rng) };
 }
 
+/** What a type that leaves a look out gets. */
+const DEFAULT_TYPE: CentralBodyType = { type: 'terran' };
+const DEFAULT_COLORS: Color[] = ['#555555', '#888888', '#aaaaaa', '#dddddd'];
+
 /**
- * Roll a match's look from its seed. With `game.variety` missing or switched
- * off this is the configured central body and sky, with only the asteroids rolled
- * (their count and layout can be ranges and "random" in their own right).
+ * Roll a match's look from its seed: a central body type from
+ * `variety.centralBodyTypes` (by weight), its size, the asteroids and the sky.
+ * For the same central body every match, leave one type there and set
+ * `variety.centralBodySize` to [1, 1].
  */
 export function rollTheme(game: GameConfig, seed: number): Theme {
-  const v = game.variety;
-  const base = { ...fixedTheme(game), ...rollAsteroids(game, seed) };
-  if (!v || v.enabled === false || !v.centralBodyTypes?.length) return base;
+  const v = game.variety ?? {};
+  const asteroids = rollAsteroids(game, seed);
 
-  // A separate stream from the simulation's, so turning variety on or off
+  // A separate stream from the simulation's, so a change to the looks
   // doesn't reshuffle everything else a seed produces.
   const rng = makeRng((seed ^ 0x5bd1e995) >>> 0);
-  const types = v.centralBodyTypes;
+  const types = v.centralBodyTypes?.length ? v.centralBodyTypes : [DEFAULT_TYPE];
   const total = types.reduce((sum, t) => sum + (t.weight ?? 1), 0);
   let roll = rng() * total, type = types[types.length - 1];
   for (const t of types) { roll -= t.weight ?? 1; if (roll < 0) { type = t; break; } }
@@ -195,7 +183,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
 
   return {
     centralBody: {
-      name: type.names?.length ? pick(rng, type.names) : base.centralBody.name,
+      name: type.names?.length ? pick(rng, type.names) : type.type,
       type: type.type,
       kind: type.kind ?? 'planet',
       look: type.look ?? type.type,
@@ -203,19 +191,18 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
       mass,
       size,
       density: type.density ?? 1,
-      colors: pal >= 0 ? type.palettes![pal] : base.centralBody.colors,
-      atmosphereColor: atmos.length ? atmos[Math.max(0, pal) % atmos.length] : base.centralBody.atmosphereColor,
+      colors: pal >= 0 ? type.palettes![pal] : DEFAULT_COLORS,
+      atmosphereColor: atmos.length ? atmos[Math.max(0, pal) % atmos.length] : '#ffffff',
       cloudColor: type.cloudColor ?? '#ffffff',
       clouds: type.clouds ?? 0.75,
       land: type.land,
       iceCaps: type.iceCaps,
       glow: type.glow ?? 0,
-      rotationSpeed: type.rotationSpeed ?? base.centralBody.rotationSpeed,
+      rotationSpeed: type.rotationSpeed ?? 6,
       seed: Math.floor(rng() * 1e6),
     },
-    asteroidCount: base.asteroidCount,
-    asteroidField: base.asteroidField,
-    asteroidColor: type.asteroidColors?.length ? pick(rng, type.asteroidColors) : base.asteroidColor,
+    ...asteroids,
+    asteroidColor: type.asteroidColors?.length ? pick(rng, type.asteroidColors) : '#888888',
     background: { seed: Math.floor(rng() * 1e6), palettes: nPal ? order.slice(0, nPal) : null },
   };
 }
