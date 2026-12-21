@@ -158,8 +158,10 @@ export class MatchStats {
 
   /** What was played: mode, ships, online or not, draw quality. */
   readonly info: Record<string, string>;
+  /** A player's online match: how the connection held up. */
+  readonly net?: NetStats;
 
-  constructor(info: Record<string, string>) { this.info = info; }
+  constructor(info: Record<string, string>, net?: NetStats) { this.info = info; this.net = net; }
 
   /** One drawn frame of play that took `ms` milliseconds. */
   frame(ms: number): void {
@@ -172,6 +174,92 @@ export class MatchStats {
 
   get fps(): number { return this.seconds ? this.frames / this.seconds : 0; }
   get slowShare(): number { return this.frames ? this.slow / this.frames : 0; }
+}
+
+/** A wait on the other player this long is a hitch a player notices. */
+const HITCH_MS = 100;
+/** An input delay over this (the fixed delay online play used to have) counts toward high_delay_share. */
+const HIGH_DELAY_MS = 100;
+/** A wait this long is the other player away (their tab hidden: it stops playing), not lag. */
+const AWAY_MS = 3000;
+
+/**
+ * How one online match held up for a player: time spent waiting for the other
+ * player's keys (the game stalls), the round trips measured, and the input
+ * delay they set (src/net.ts, Lockstep.retune). Paused time is left out, as in
+ * MatchStats. Each duel begins with a short wait for the other side's first keys.
+ */
+export class NetStats {
+  /** Seconds of play lost waiting on the other player, in all (not counting their being away). */
+  waitSeconds = 0;
+  /** Waits of HITCH_MS or more. */
+  hitches = 0;
+  /** The longest wait, in milliseconds. */
+  worstWaitMs = 0;
+  /** Waits of AWAY_MS or more: the other player was away, so these count in none of the above. */
+  aways = 0;
+  /** Milliseconds of play (paused and away time left out), and how much of it had an input delay over HIGH_DELAY_MS. */
+  playMs = 0;
+  highDelayMs = 0;
+  /** Each round trip measured (once a second), in milliseconds. */
+  pings: number[] = [];
+  /** The input delay when each round trip came back, in milliseconds. */
+  delays: number[] = [];
+  /** The running wait: how long it has gone on, and the play it has cost (ms). */
+  private wait = 0;
+  private lost = 0;
+  /** The running wait's share of playMs and highDelayMs: counted once it ends, unless the other player was away. */
+  private waitHigh = 0;
+  private duel: { resyncs: number } | null = null;
+  private resyncsBefore = 0;
+
+  /** World resyncs, over every duel of the match. */
+  get resyncs(): number { return this.resyncsBefore + (this.duel?.resyncs ?? 0); }
+
+  /**
+   * One frame of play that took `ms` and played `played` ms of the match: `waited` if it
+   * stopped short for want of the other player's keys (all of the frame or part of it).
+   * `delayMs` is this player's input delay. `duel` is the running duel's Lockstep, for its resync count.
+   */
+  frame(ms: number, played: number, waited: boolean, delayMs: number, duel: { resyncs: number }): void {
+    if (duel !== this.duel) { this.resyncsBefore = this.resyncs; this.duel = duel; }
+    const high = delayMs > HIGH_DELAY_MS + 0.5 ? ms : 0; // (12 ticks of 0.008333 s is 100 ms, give or take)
+    if (!waited) {
+      this.endWait();
+      this.playMs += ms;
+      this.highDelayMs += high;
+      return;
+    }
+    this.wait += ms;
+    this.lost += Math.max(0, ms - played);
+    this.waitHigh += high;
+  }
+
+  /** A round trip took `pingMs`, with the input delay at `delayMs`. */
+  measured(pingMs: number, delayMs: number): void {
+    this.pings.push(pingMs);
+    this.delays.push(delayMs);
+  }
+
+  /** A wait is over (or the match is): count it. */
+  endWait(): void {
+    if (this.wait >= AWAY_MS) this.aways++;
+    else {
+      this.playMs += this.wait;
+      this.highDelayMs += this.waitHigh;
+      this.waitSeconds += this.lost / 1000;
+      if (this.wait >= HITCH_MS) this.hitches++;
+      this.worstWaitMs = Math.max(this.worstWaitMs, this.wait);
+    }
+    this.wait = this.lost = this.waitHigh = 0;
+  }
+}
+
+/** The middle value of some numbers (0 for none). */
+export function median(xs: number[]): number {
+  if (!xs.length) return 0;
+  const s = xs.slice().sort((a, b) => a - b), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
 /** One duel that was fought to the end (a team battle has one per ship lost). Player order: ships[0] is player 1's. */
@@ -216,10 +304,38 @@ export function reportDuel(d: DuelReport): void {
   });
 }
 
+/** An online match's numbers, for Sentry (match.online.* metrics and span attributes). */
+export function onlineNumbers(stats: MatchStats): Record<string, number> | null {
+  const n = stats.net;
+  if (!n) return null;
+  n.endWait();
+  const round = (x: number) => Math.round(x);
+  return {
+    wait_share: n.playMs ? Math.round((n.waitSeconds * 1000 / n.playMs) * 1000) / 1000 : 0,
+    wait_seconds: Math.round(n.waitSeconds * 10) / 10,
+    hitches: n.hitches,
+    worst_wait_ms: round(n.worstWaitMs),
+    ping_ms: round(median(n.pings)),
+    worst_ping_ms: round(Math.max(0, ...n.pings)),
+    delay_ms: round(median(n.delays)),
+    worst_delay_ms: round(Math.max(0, ...n.delays)),
+    resyncs: n.resyncs,
+    aways: n.aways,
+    high_delay_share: n.playMs ? Math.round((n.highDelayMs / n.playMs) * 1000) / 1000 : 0,
+  };
+}
+
+const ONLINE_UNITS: Record<string, string> = {
+  wait_share: 'ratio', high_delay_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
+  ping_ms: 'millisecond', worst_ping_ms: 'millisecond', delay_ms: 'millisecond', worst_delay_ms: 'millisecond',
+};
+
 /**
  * A match ended (`how`: finished or quit): send how well it drew to Sentry,
  * as metrics (match.fps, match.slow_frame_share, match.worst_frame_ms: chart
  * them by quality, mode or players) and as a "match" span in the traces.
+ * A player's online match also sends how the connection held up
+ * (match.online.wait_share, hitches, ping_ms, delay_ms...: onlineNumbers).
  */
 export function reportMatch(stats: MatchStats, how: 'finished' | 'quit'): void {
   if (!on || !sentry || stats.frames < 30) return;
@@ -228,6 +344,8 @@ export function reportMatch(stats: MatchStats, how: 'finished' | 'quit'): void {
   sentry.metrics.distribution('match.slow_frame_share', stats.slowShare, { unit: 'ratio', attributes });
   sentry.metrics.distribution('match.worst_frame_ms', stats.worst, { unit: 'millisecond', attributes });
   sentry.metrics.distribution('match.play_seconds', stats.seconds, { unit: 'second', attributes });
+  const online = onlineNumbers(stats);
+  for (const [k, v] of Object.entries(online ?? {})) sentry.metrics.distribution(`match.online.${k}`, v, { unit: ONLINE_UNITS[k], attributes });
   const span = sentry.startInactiveSpan({
     name: `match ${stats.info.mode ?? ''}`.trim(),
     op: 'game.match',
@@ -239,6 +357,7 @@ export function reportMatch(stats: MatchStats, how: 'finished' | 'quit'): void {
       slow_frame_share: Math.round(stats.slowShare * 1000) / 1000,
       worst_frame_ms: Math.round(stats.worst),
       play_seconds: Math.round(stats.seconds),
+      ...Object.fromEntries(Object.entries(online ?? {}).map(([k, v]) => [`online_${k}`, v])),
     },
   });
   span.end();

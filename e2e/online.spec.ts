@@ -584,3 +584,41 @@ test('the host changes its tweaks after the others joined: the guest and spectat
   for (const p of [host, guest, watcher, late]) expect(p.errors).toEqual([]);
   for (const p of [host, guest, watcher, late]) await p.context.close();
 });
+
+test('the input delay follows the ping: a quick link starts and plays with a shorter delay than the fixed 100 ms', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  // Pings go out once a second in real time; wait for both sides to have measured one.
+  for (const p of [host, guest]) await expect.poll(() => p.page.evaluate(() => window.kirbyMelee.online!.rtts.length), { timeout: 10_000 }).toBeGreaterThan(0);
+  // The relay here is slowed by the test stepping both pages in turn: from now on, say every round trip takes 20 ms.
+  for (const p of [host, guest]) await p.page.evaluate(() => {
+    const o = window.kirbyMelee.online!, measured = o.measured.bind(o);
+    o.rtts = [];
+    measured(20);
+    o.measured = () => measured(20);
+  });
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 90);
+  const delays = (p: Player) => p.page.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    return { start: o.start!.delayTicks, now: o.lock!.delayTicks };
+  });
+  const [h, g] = [await delays(host), await delays(guest)];
+  // 10 + 30 ms is under net.minInputDelayMs: 50 ms, 6 ticks (12 = net.inputDelayMs, what every match used to start with).
+  expect(h.start).toBe(6);
+  expect(g.start).toBe(6);
+  for (const d of [h, g]) expect(d.now).toBe(6);
+  const [hs, gs] = [await state(host), await state(guest)];
+  expect(hs.state).toBe('playing');
+  expect(gs.resyncs).toBe(0);
+  await expect(host.page.locator('#net-info')).toContainText(/ms ping · \d+ ms delay/);
+  // Each player's match stats (sent to Sentry when it ends) note the pings, the delay and any waits.
+  await expect.poll(async () => { await run(host, guest, 10); return host.page.evaluate(() => window.kirbyMelee.matchStats?.net?.pings.length ?? 0); }).toBeGreaterThan(0);
+  const net = await host.page.evaluate(() => { const n = window.kirbyMelee.matchStats!.net!; return { ping: n.pings[0], delay: Math.round(n.delays[0]), resyncs: n.resyncs }; });
+  expect(net).toEqual({ ping: 20, delay: 50, resyncs: 0 });
+  expect(await guest.page.evaluate(() => !!window.kirbyMelee.matchStats?.net)).toBe(true);
+  for (const p of [host, guest]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});

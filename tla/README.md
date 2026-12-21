@@ -19,6 +19,8 @@ Three browsers (host, guest, one spectator), covering:
 
 - a hidden tab that stops playing but keeps receiving,
 - either player pausing or resuming at any moment,
+- either player lengthening or shortening its own input delay at any moment
+  (the code follows the ping),
 - the fingerprint check that notices a drift, and the resync that copies the
   host's world over,
 - a spectator joining mid-match.
@@ -26,7 +28,8 @@ Three browsers (host, guest, one spectator), covering:
 | Property | Meaning |
 | --- | --- |
 | `InputsAgree` | Every browser plays the same two inputs at every tick, and is paused or not after it alike |
-| `LeadBound` | The players are never more than the input delay (plus one tick) apart |
+| `LeadBound` | Neither player gets ahead of the other by more than the other's input delay (plus one tick) |
+| `ScheduledWithinDelay` | A player never schedules input further ahead than its own delay (plus one tick) |
 | `ReplayComplete` | A resync's replay always finds the inputs it needs |
 | `PendingAhead` | A snapshot waiting for its tick is never passed by |
 | `ResyncAnswered` | Once a copy asks for the host's world, it is on its way; a copy never waits for one that will not come |
@@ -57,6 +60,7 @@ and the properties above. `node tools/tla.ts Match` checks the models of one
 module, `node tools/tla.ts Match.Duel` just one.
 
 - `Lockstep.Players.cfg`: the two players, with pauses and a guest that drifts.
+- `Lockstep.Retune.cfg`: the two players retuning their input delays, and a guest that drifts.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
 - `Match.Team.cfg`: team battles of two duels, and rematches, with the host changing its tweaks once.

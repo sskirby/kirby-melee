@@ -32,7 +32,12 @@ const NET_DEFAULTS: NetConfig = {
   roomPrefix: 'kirby-melee-', // broker ids are prefix + room code
   roomCodeLength: 5,
   roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
-  inputDelayMs: 100,          // your keys take effect this much later, on both screens at once
+  inputDelayMs: 100,          // your keys take effect this much later, on both screens at once (to start with, if adaptiveDelay)
+  adaptiveDelay: true,        // each player's delay follows the lag: half the slowest recent round trip (but one), plus delayMarginMs; online, the host's settings apply
+  minInputDelayMs: 50,
+  maxInputDelayMs: 300,
+  delayMarginMs: 30,          // for the frame a message waits to be sent and read, and for jitter
+  delayWindowSeconds: 10,     // the slowest round trip this long sets the delay
   hashCheckSeconds: 1,        // how often the two sides compare worlds
   waitingNoticeSeconds: 0.5,  // show "Waiting for opponent" after stalling this long
   connectTimeoutSeconds: 20,

@@ -304,12 +304,20 @@ export interface ControlsConfig {
   [key: string]: unknown;
 }
 
+/** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */
+export type DelayTuning = Pick<NetConfig, 'adaptiveDelay' | 'minInputDelayMs' | 'maxInputDelayMs' | 'delayMarginMs' | 'delayWindowSeconds'>;
+
 export interface NetConfig {
   peerjs: Record<string, unknown>;
   roomPrefix: string;
   roomCodeLength: number;
   roomCodeAlphabet: string;
   inputDelayMs: number;
+  adaptiveDelay: boolean;
+  minInputDelayMs: number;
+  maxInputDelayMs: number;
+  delayMarginMs: number;
+  delayWindowSeconds: number;
   hashCheckSeconds: number;
   waitingNoticeSeconds: number;
   connectTimeoutSeconds: number;

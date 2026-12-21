@@ -62,7 +62,8 @@ class FakePeer extends Emitter {
 
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
-  inputDelayMs: 100, hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 0.05, pingSeconds: 1, maxSpectators: 8,
+  inputDelayMs: 100, adaptiveDelay: true, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10,
+  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 0.05, pingSeconds: 1, maxSpectators: 8,
 };
 
 class TestLink extends NetLink {

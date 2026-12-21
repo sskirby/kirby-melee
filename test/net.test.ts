@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
-import { Lockstep, SPECTATOR, packInput, unpackInput } from '../src/net.ts';
+import { Lockstep, SPECTATOR, inputDelayFor, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import { headingOff, steerToward } from '../src/touch.ts';
@@ -72,16 +72,25 @@ function pair({ latency = 3, delayTicks = 12, hashEvery = 60 } = {}) {
   };
   const sides = [mk(0), mk(1)];
   const inputs = [randomInputs(5), randomInputs(6)];
+  /** Each side's input delay to retune toward every frame, as OnlineSession.step does (null: leave it). */
+  const targets: (number | null)[] = [null, null];
+  /** Frames in which each side had to wait on the other before playing all its ticks. */
+  const stalls = [0, 0];
   const run = (frames: number, ticksPerFrame = 2) => {
     for (let f = 0; f < frames; f++, frame++) {
       sides.forEach((s, i) => {
         while (queues[i].length && queues[i][0].at <= frame) s.receive(queues[i].shift()!.m);
-        for (let k = 0; k < ticksPerFrame; k++) if (!s.advance(inputs[i]())) break;
+        if (targets[i] != null) s.retune(targets[i]!);
+        let k = 0;
+        for (; k < ticksPerFrame; k++) if (!s.advance(inputs[i]())) break;
+        if (k < ticksPerFrame) stalls[i]++;
         s.flush();
       });
     }
   };
-  return { sides, run };
+  /** Deliver every message still on its way. */
+  const land = () => sides.forEach((s, i) => { while (queues[i].length) s.receive(queues[i].shift()!.m); });
+  return { sides, run, targets, stalls, land };
 }
 
 /** Step whichever side is behind (it already holds both players' inputs for those ticks) until both are level. */
@@ -102,6 +111,99 @@ test('lockstep keeps both worlds identical despite latency', () => {
   assert.equal(hashWorld(g.world), hashWorld(h.world));
   assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
   assert.equal(g.resyncs, 0, 'no drift, so no resync');
+});
+
+test('each player retuning its own input delay mid-match keeps both worlds identical', () => {
+  const { sides, run, targets, land } = pair({ latency: 4 });
+  const [h, g] = sides;
+  run(100);
+  targets[1] = 30; // the guest's delay grows...
+  run(100);
+  assert.equal(g.delayTicks, 30);
+  targets[0] = 20; targets[1] = 3; // ...then shrinks, while the host's grows
+  run(20);
+  assert.ok(g.delayTicks > 3 && g.delayTicks < 30, 'shrinking takes a tick a frame');
+  run(200);
+  assert.deepEqual([h.delayTicks, g.delayTicks], [20, 3]);
+  g.request = 'pause';
+  run(30);
+  assert.ok(h.paused && g.paused, 'pausing still works');
+  h.request = 'resume';
+  run(30);
+  assert.ok(!h.paused && !g.paused);
+  run(100);
+  land(); // the one further ahead may be past what the other has sent yet, with delays this different
+  catchUp(h, g);
+  assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
+  assert.equal(g.resyncs, 0);
+});
+
+test('a longer input delay rides out lag that stalls the usual one', () => {
+  // 12 frames each way at 2 ticks a frame: a 400 ms round trip at 60 frames a second, more than 12 ticks each covers.
+  const short = pair({ latency: 12 });
+  short.run(600);
+  assert.ok(short.stalls[0] > 100 && short.stalls[1] > 100, `stalls: ${short.stalls}`);
+  const tuned = pair({ latency: 12 });
+  tuned.targets[0] = tuned.targets[1] = 26;
+  tuned.run(100); // the first inputs were sent at the starting delay
+  tuned.stalls.fill(0);
+  tuned.run(500);
+  assert.deepEqual(tuned.stalls, [0, 0]);
+});
+
+test('a longer delay carries the held keys through the gap; a shorter one skips a tick and still sends every frame\'s keys', () => {
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const sent: number[][] = [];
+  const lock = new Lockstep({ world, me: 0, delayTicks: 4, hashEvery: 60, send: (m) => { if (m.type === 'in') sent.push(m.b); } });
+  const keys = (k: Partial<Input>): Input => ({ thrust: false, left: false, right: false, primary: false, secondary: false, ...k });
+  const play = (k: Partial<Input>) => { lock.inputs[1].set(lock.tick, 0); assert.ok(lock.advance(keys(k))); };
+  lock.request = 'pause';
+  play({ thrust: true }); // tick 4: thrust, asking to pause
+  lock.retune(7);
+  play({ left: true }); // tick 1 + 7 = 8; 5-7 carry on thrusting, without asking to pause again
+  lock.flush();
+  const THRUST = packInput(keys({ thrust: true })), LEFT = packInput(keys({ left: true }));
+  assert.deepEqual(sent, [[THRUST | 32, THRUST, THRUST, THRUST, LEFT]]);
+  assert.equal(lock.scheduledTo, 9);
+  lock.retune(2);
+  assert.equal(lock.delayTicks, 6, 'a tick at a time');
+  lock.retune(2);
+  assert.equal(lock.delayTicks, 6, 'not again before the skip (no tick played in between)');
+  play({ right: true }); // tick 2 + 6 = 8 is already scheduled: nothing new
+  assert.equal(lock.scheduledTo, 9);
+  play({ right: true }); // tick 3 + 6 = 9
+  lock.flush();
+  assert.deepEqual(sent[1], [packInput(keys({ right: true }))]);
+  lock.retune(2);
+  assert.equal(lock.delayTicks, 5);
+  lock.retune(1000);
+  assert.ok(lock.delayTicks <= 600, 'never past MAX_DELAY_TICKS');
+});
+
+test('on a screen that plays one tick a frame, a shrinking delay still sends keys at least every other frame', () => {
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const lock = new Lockstep({ world, me: 0, delayTicks: 30, hashEvery: 60, send: () => {} });
+  let run = 0, longest = 0;
+  for (let f = 0; f < 200; f++) {
+    lock.retune(6);
+    lock.inputs[1].set(lock.tick, 0);
+    const before = lock.scheduledTo;
+    assert.ok(lock.advance({ thrust: f % 2 === 0, left: false, right: false, primary: false, secondary: false }));
+    lock.flush();
+    run = lock.scheduledTo === before ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  assert.equal(lock.delayTicks, 6);
+  assert.equal(longest, 1, 'never two frames in a row without sending keys');
+});
+
+test('the input delay covers half the slowest round trip plus a margin, within limits', () => {
+  const net = { minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30 };
+  const dt = 1 / 120;
+  assert.equal(inputDelayFor(172, net, dt), 14); // 86 + 30 = 116 ms
+  assert.equal(inputDelayFor(20, net, dt), 6); // at least 50 ms
+  assert.equal(inputDelayFor(5000, net, dt), 36); // at most 300 ms
+  assert.equal(inputDelayFor(20, net, game.physics.timestep), 6, 'the limits to the nearest tick (the timestep is not exactly 1/120 s)');
 });
 
 test('a guest that drifts is corrected from the host', () => {
