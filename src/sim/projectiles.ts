@@ -312,8 +312,13 @@ export function afflict(world: World, s: Ship, p: Projectile): void {
 export function stopShot(world: World, p: Projectile): void {
   if (p.explode) { detonate(world, p); return; }
   if (p.flak) { burstFlak(world, p); return; }
-  p.alive = false;
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
+  endShot(world, p);
+}
+
+/** A shot is spent on whatever it hit, leaving its gravity well or storm there if it carries one. */
+export function endShot(world: World, p: Projectile): void {
+  p.alive = false;
   if (p.well) openWell(world, p);
   else if (p.zone) openZone(world, p);
 }

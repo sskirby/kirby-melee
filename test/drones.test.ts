@@ -100,3 +100,20 @@ test('boarders latch on, kill crew, then fly home with whoever is left', () => {
   assert.equal(w.drones.length, 0);
   assert.equal(s.crew, s.cfg.crew, 'everyone came home');
 });
+
+test('a boarder whose time runs out while latched on lets go, so the planet can stop it on the way home', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge');
+  t.x = 400;
+  w.step([{ secondary: true }]);
+  hold(w, 1.5, [{}], s, t);
+  const d = w.drones[0];
+  assert.equal(d.attached, t);
+  d.life = 0.1;
+  hold(w, 0.2, [{}], s, t);
+  assert.equal(d.attached, null);
+  assert.equal(d.returning, true);
+  assert.ok(d.alive && !w.arena.touching(d, t), 'clear of the hull');
+  d.x = w.centralBody.x + w.centralBody.r; d.y = w.centralBody.y;
+  w.collide();
+  assert.equal(d.alive, false);
+});

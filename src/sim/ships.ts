@@ -9,7 +9,7 @@ import { chargeShot, useAbility, release, channel, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
 import { damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
-import type { Color, Input, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
+import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Ship, Target } from '../entities.ts';
 import { rampUp } from '../curves.ts';
 
@@ -37,6 +37,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   updateDots(world, s);
   if (!s.alive) return;
   // Status effects scramble or cut the pilot's controls.
+  const keys = input;
   if (s.status.shutdown > 0) {
     input = EMPTY_INPUT;
     s.holdCharge = null; // a charge being built up drains away
@@ -84,11 +85,14 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     } else if (held && !s.heldShot[slot]) {
       // A crystal that bursts on release is one shot per press: holding the
       // key keeps that one crystal flying instead of auto-repeating.
-      if (useAbility(world, s, slot, !was) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
+      if (useAbility(world, s, slot, !was && !s.heldOver?.[slot]) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
     }
     if (!held) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
   }
+  // A shutdown lets go of every key for the pilot. One that was down before it and still is hasn't been pressed anew.
+  const heldOver = (slot: Slot) => !!keys[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
+  s.heldOver = s.status.shutdown > 0 ? { primary: heldOver('primary'), secondary: heldOver('secondary') } : null;
   s.prev = { ...input };
 }
 
@@ -139,7 +143,7 @@ export function updateOngoing(world: World, s: Ship): void {
     sw.t += dt;
     const k = rampUp(sw.t, sw.ab.sweepTime);
     const angle = turned(s.angle, toRadians(degrees(sw.ab.sweepArc / 2 - sw.ab.sweepArc * k)));
-    fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5 });
+    fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult ?? 1 });
     if (k >= 1) s.sweep = null;
   }
   if (s.spool) {

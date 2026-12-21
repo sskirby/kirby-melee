@@ -95,7 +95,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     case 'projectile': fireProjectiles(world, s, ab, mult); break;
     case 'beam':
       if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, time: ab.chargeTime, color: ab.color }); }
-      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set() };
+      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult };
       else if (aim) fireBeam(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
       else fireBeam(world, s, ab, s.angle, { mult });
       break;
@@ -224,7 +224,8 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
   switch (kind) {
     case 'swap': {
       const from = { x: s.x, y: s.y };
-      [s.x, s.y, s.vx, s.vy, t!.x, t!.y, t!.vx, t!.vy] = [t!.x, t!.y, t!.vx, t!.vy, s.x, s.y, s.vx, s.vy];
+      jumpTo(s, t!); jumpTo(t!, from);
+      [s.vx, s.vy, t!.vx, t!.vy] = [t!.vx, t!.vy, s.vx, s.vy];
       world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
       world.emit({ type: 'blink', id: t!.id, fromX: s.x, fromY: s.y, x: t!.x, y: t!.y, color: ab.color });
       break;
@@ -274,6 +275,12 @@ export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
   s.wallLast = [sx, sy];
 }
 
+/** Put a ship somewhere else at once. A light wall it is laying starts afresh there, rather than stretching across the jump. */
+function jumpTo(s: Ship, to: Point): void {
+  s.x = to.x; s.y = to.y;
+  s.wallLast = null;
+}
+
 export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   const from = { x: s.x, y: s.y };
   // Never land inside the central body: keep going until clear of it.
@@ -284,7 +291,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
     else d += 40;
   }
   if (ab.pathDamage) dive(world, s, ab, landing ? d : 0);
-  if (landing) { s.x = landing.x; s.y = landing.y; }
+  if (landing) jumpTo(s, landing);
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
 }
@@ -318,7 +325,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
     const back = ab.behindDistance ?? 220;
     const c = world.arena.pointFrom(enemy, enemy.angle, -back);
     if (world.arena.distance(c, world.centralBody) > world.centralBody.r + s.r + 30) {
-      s.x = c.x; s.y = c.y;
+      jumpTo(s, c);
       s.vx = enemy.vx; s.vy = enemy.vy;
       s.angle = enemy.angle;
       world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
@@ -336,7 +343,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
     if (score > bestScore) { bestScore = score; best = c; }
     if (ok) break;
   }
-  if (best) { s.x = best.x; s.y = best.y; }
+  if (best) jumpTo(s, best);
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });
 }
 
@@ -346,7 +353,9 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   const back = Math.round(ab.seconds / TRAIL_STEP);
   const idx = Math.max(0, s.trail.length - 1 - back);
   const from = { x: s.x, y: s.y };
-  [s.x, s.y, s.vx, s.vy, s.angle] = s.trail[idx];
+  const [x, y, vx, vy, angle] = s.trail[idx];
+  jumpTo(s, { x, y });
+  s.vx = vx; s.vy = vy; s.angle = angle;
   s.trail.length = idx; // that stretch of history never happened
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color });

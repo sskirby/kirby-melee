@@ -4,7 +4,7 @@
 //
 //   node tools/simulate.ts            # 20 matches per pairing
 //   node tools/simulate.ts 100        # 100 matches per pairing
-//   node tools/simulate.ts 50 lancer bastion
+//   node tools/simulate.ts 50 talon_interceptor bastion_carrier
 
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,11 @@ const N = Number(nArg) || 20;
 const MAX_SECONDS = 180;
 
 const { game, ships } = await loadConfig(readJson);
+const unknown = only.filter((id) => !ships.some((s) => s.id === id));
+if (unknown.length) {
+  console.error(`No such ship: ${unknown.join(', ')}\nShips: ${ships.map((s) => s.id).join(', ')}`);
+  process.exit(1);
+}
 const roster = only.length ? ships.filter((s) => only.includes(s.id)) : ships;
 
 export function runMatch(a: ShipConfig, b: ShipConfig, seed: number) {

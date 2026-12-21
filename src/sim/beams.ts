@@ -43,9 +43,11 @@ export function fireBeam(
     else if (h.t.kind === 'asteroid') { damageAsteroid(world, h.t, dmg); first ??= h.t; }
     else {
       first ??= h.t;
+      // Judged before the damage: a hit that destroys the ship still steals from it.
+      const blocked = h.t.kind === 'ship' && (h.t.shield > 0 || h.t.invuln > 0);
       damage(world, h.t, dmg, hx, hy, s, BEAM);
       applyStatus(world, h.t, ab.status, ab.color);
-      if (h.t.kind === 'ship') {
+      if (h.t.kind === 'ship' && !blocked) {
         if (ab.crewStolen && s.crew < s.crewMax) {
           s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen);
           world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color: ab.color });
@@ -102,7 +104,8 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     if (next.kind === 'projectile') shootDown(world, next, next.x, next.y);
     else if (next.kind === 'asteroid') damageAsteroid(world, next, dmg);
-    else { damage(world, next, dmg, next.x, next.y, s, BEAM); applyStatus(world, next, ab.status, ab.color); }
+    // An arc can miss a ship behind a holo-field too, and leaps on from there all the same.
+    else if (next.kind !== 'ship' || !evades(world, next, next.x, next.y)) { damage(world, next, dmg, next.x, next.y, s, BEAM); applyStatus(world, next, ab.status, ab.color); }
     last = next;
   }
 }

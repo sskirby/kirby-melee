@@ -60,7 +60,7 @@ export interface Ship extends Body {
   /** A beam charging up. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
-  sweep: { ab: BeamAbility; t: number; hit: Set<number> } | null;
+  sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult?: number } | null;
   /** A jump drive spooling. */
   spool: { ab: TeleportAbility; t: number } | null;
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
@@ -88,6 +88,8 @@ export interface Ship extends Body {
   trailTimer: number;
   trailMax: number;
   prev: Readonly<Partial<Input>>;
+  /** During a shutdown: the keys that were already down when it began and haven't been let go since. */
+  heldOver?: Record<Slot, boolean> | null;
   heldShot: Record<Slot, boolean>;
   centralBodyHitCooldown: number;
   /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */

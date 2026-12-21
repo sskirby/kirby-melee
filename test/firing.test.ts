@@ -179,3 +179,18 @@ test('a second klaw cannot renew a hold that is still on', () => {
   assert.equal(s.energy > e - s.cfg.secondary!.energyCost, true);
   assert.ok(s.tether!.t < left);
 });
+
+test('a key held through a shutdown is not a new press, but one pressed during it and still held is', () => {
+  const after = (keys: (step: number) => boolean) => {
+    const { w, s } = duel('variable_kestrel', 'iron_swarm');
+    const step = (i: number) => w.step([{ secondary: keys(i) }]);
+    step(0);
+    s.status.shutdown = 0.2;
+    for (let i = 1; i < 0.5 / w.dt; i++) step(i);
+    return s.mode;
+  };
+  assert.equal(after(() => true), 1, 'held all along: flipped once');
+  assert.equal(after((i) => i !== 5), 0, 'let go and pressed again during it');
+  assert.equal(after((i) => i !== 40), 0, 'let go and pressed again after it');
+  assert.equal(after((i) => i >= 5), 1, 'first pressed during it');
+});

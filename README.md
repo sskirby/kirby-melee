@@ -298,7 +298,7 @@ the room code, to the error reports (see `src/telemetry.ts`).
 
 ## Balancing
 
-`npm run simulate` (or `node tools/simulate.ts 100 lancer bastion`) runs headless
+`npm run simulate` (or `node tools/simulate.ts 100 talon_interceptor bastion_carrier`) runs headless
 AI-vs-AI matches with the real simulation and prints win rates per pairing.
 
 `node tools/record-reel.ts reel.mp4` records real AI-vs-AI matches from the game
