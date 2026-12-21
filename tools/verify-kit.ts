@@ -5,12 +5,14 @@
 //
 //   const v = await openKit();
 //   await v.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, false], seed: 5 });
+//   await v.play(2); // the rings that point out the ships at the start close in
 //   await v.clip('fire', () => v.play(2, ['KeyF']));
 //   await v.still('after');
 //   await v.close();
 //
-// Time moves only in play(), in fixed steps, so a clip runs at real speed however slow the machine
-// is. Drawing is done by the CPU, at roughly a quarter of a second a frame.
+// Time moves only in play() and press(), in fixed steps, so a clip runs at real speed however slow the
+// machine is. Drawing is done by the CPU, at roughly a quarter of a second a frame; only clips and
+// stills draw.
 
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -22,6 +24,7 @@ import { build, preview } from 'vite';
 import { openGame } from '../e2e/fixtures.ts';
 import type { TweakFiles } from '../src/types.ts';
 import type { Game } from '../src/main.ts';
+import { fromDegrees } from '../src/angles.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /** Frames a second, drawn and filmed. */
@@ -43,10 +46,21 @@ export interface KitOptions {
 }
 
 export interface StillOptions {
-  /** Only this part of the page. */
+  /** Only this part of the page, with whatever lies over it there. */
   of?: Locator;
   /** Move the camera onto ship 0 or 1, showing this many arena units from top to bottom. */
   closeUp?: { ship: number; height: number };
+}
+
+/** Where to put a ship: `x`, `y` from the middle of the arena (y up), in arena units, and the way it faces and flies. */
+export interface Placement {
+  x: number;
+  y: number;
+  /** Units a second. At rest if left out. */
+  vx?: number;
+  vy?: number;
+  /** Degrees anticlockwise from facing right. As it was if left out. */
+  angle?: number;
 }
 
 /** Draws the world as it stands, `scale` pixels to a CSS pixel, without time passing. */
@@ -58,6 +72,7 @@ const draw = (page: Page, scale: number, closeUp?: StillOptions['closeUp']) => p
   const { x, y } = k.world!.ships[closeUp.ship], was = { ...r.view };
   Object.assign(r.view, { x, y, h: closeUp.height });
   k.tick(0); // no time passes, so the camera stays where it was put
+  k.render(); // the pause screen leaves the ships clear, wherever they now are on the screen
   Object.assign(r.view, was);
 }, [scale, closeUp] as const);
 
@@ -76,16 +91,29 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await openGame(page, { tweaks, query });
-  await settle();
+  // The menu's demo fight is rolled afresh on each load: always show the same one, so two stills of the menu compare.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.newWorld(k.config.ships.slice(0, 2), [false, false], 1); });
+  await step(0);
 
   let film: ((jpg: Buffer) => Promise<void>) | null = null;
 
-  /** Wait for the sky and planet, which are made in workers, and let the sky fade in. */
-  async function settle(): Promise<void> {
-    await draw(page, 1); // asks for them
+  /**
+   * One tick of `dt` seconds. Everything but the drawing itself is done when it isn't `drawn`, so sparks, explosions
+   * and the camera are where they would be. If it brought a new sky or planet (each match has its own, made in
+   * workers), waits for them and has them there at once rather than fading in.
+   */
+  async function step(dt: number, drawn = false): Promise<void> {
+    const unfinished = await page.evaluate(([dt, drawn]) => {
+      const k = window.kirbyMelee, r = k.renderer, { composer } = r;
+      const drawPicture = composer.render;
+      if (!drawn) composer.render = () => {};
+      try { k.tick(dt); } finally { composer.render = drawPicture; }
+      return r.texturesPending > 0 || r.fadeIns.length > 0;
+    }, [dt, drawn] as const);
+    if (!unfinished) return;
     await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 60_000 });
-    // Straight to the renderer: the fade takes drawn time, and the match should not have begun.
-    await page.evaluate(() => { const k = window.kirbyMelee; k.renderer.render(k.world, 1); });
+    await page.evaluate(() => { for (const f of window.kirbyMelee.renderer.fadeIns) f.t = 1; });
+    await draw(page, 1);
   }
 
   const kit = {
@@ -94,43 +122,40 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
     /** Start a match with these ships; the same seed gives the same arena and, between computers, the same fight. */
     async startMatch(match: NonNullable<Parameters<Game['startMatch']>[0]>): Promise<void> {
       await page.evaluate((m) => window.kirbyMelee.startMatch(m), match);
-      await settle();
+      await step(0);
     },
 
-    /**
-     * Let time pass with these keys held (codes, as in config/controls.json). Outside a clip only the
-     * last `drawn` seconds are drawn, enough for sparks and the camera to be right in the next still.
-     */
-    async play(seconds: number, hold: string[] = [], { drawn = 0.5 } = {}): Promise<void> {
-      for (const key of hold) await page.keyboard.down(key);
-      const frames = Math.round(seconds * FPS);
-      const skipped = film ? 0 : Math.max(0, frames - Math.round(drawn * FPS));
-      await page.evaluate(([n, dt]) => {
+    /** Put the ships somewhere (ship 0 first), with the camera on them. */
+    async place(...ships: Placement[]): Promise<void> {
+      const at = ships.map(({ x, y, vx = 0, vy = 0, angle }) => ({ x, y, vx, vy, ...(angle === undefined ? {} : { angle: fromDegrees(angle) }) }));
+      await page.evaluate((at) => {
         const k = window.kirbyMelee;
-        k.setRendering(false);
-        // What happened unseen is dropped, or the next drawn frame would show all of it at once.
-        for (let i = 0; i < n; i++) { k.tick(dt); k.world?.drainEvents(); }
-        k.setRendering(true);
-      }, [skipped, 1 / FPS]);
-      for (let i = skipped; i < frames; i++) {
-        await page.evaluate((dt) => window.kirbyMelee.tick(dt), 1 / FPS);
+        at.forEach((p, i) => Object.assign(k.world!.ships[i], p));
+        k.renderer.updateCamera(k.world, 0, true);
+      }, at);
+    },
+
+    /** Let time pass with these keys held (codes, as in config/controls.json). */
+    async play(seconds: number, hold: string[] = []): Promise<void> {
+      for (const key of hold) await page.keyboard.down(key);
+      for (let i = Math.round(seconds * FPS); i > 0; i--) {
+        await step(1 / FPS, !!film);
         await film?.(await page.screenshot({ type: 'jpeg', quality: 90, scale: 'css' }));
       }
       for (const key of hold) await page.keyboard.up(key);
     },
 
-    /** Press and let go of a key, such as Escape to pause. */
-    async press(key: string): Promise<void> {
-      await page.keyboard.press(key);
-      await kit.play(1 / FPS);
-    },
+    /** Tap a key, such as Escape to pause. */
+    press: (key: string): Promise<void> => kit.play(1 / FPS, [key]),
 
     /** Save a picture of the page as it is now, HUD and menus included. */
     async still(name: string, { of, closeUp }: StillOptions = {}): Promise<void> {
       const file = path.join(out, `${name}.jpg`);
+      await step(0); // a click may have started a match
       await draw(page, STILL_SCALE, closeUp);
       await (of ?? page).screenshot({ path: file, type: 'jpeg', quality: 90 });
       await draw(page, 1);
+      if (closeUp) await page.evaluate(() => window.kirbyMelee.render());
       console.log(file);
     },
 

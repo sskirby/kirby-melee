@@ -36,6 +36,7 @@ import { openKit } from '../tools/verify-kit.ts';
 
 const v = await openKit();
 await v.startMatch({ ships: ['bastion_carrier', 'talon_interceptor'], humans: [true, true], seed: 5 });
+await v.play(2);              // the big rings that point out the ships at the start close in
 await v.clip('flak', async () => {
   await v.play(1, ['KeyF']);  // a second with player 1's primary held
   await v.play(1.5);          // then let the shells burst
@@ -52,30 +53,39 @@ each file it writes to `.verify/out/`. The options are described in `tools/verif
 - `v.page` is the Playwright page: click menus with it (`v.page.getByRole(...)`), and read or set
   up the game with `v.page.evaluate(() => window.kirbyMelee...)`. Time only moves in `v.play` and
   `v.press`, so call `await v.play(0.1)` after a click that the game answers on its next tick.
-- Both players on `humans: [true, true]` hold still unless you press their keys
-  (`config/controls.json`), which is the easiest way to stage something. Place ships by setting
-  `x`, `y`, `vx`, `vy` and `angle` on `window.kirbyMelee.world.ships`.
+- Ships start too far apart to hit each other. Put them where you need them, with the camera on them:
+  `await v.place({ x: 387, y: 541 }, { x: 937, y: 541, angle: 180 })`. The arena is 4800 by 2700 with the
+  planet in the middle at (0, 0), y points up, and angles are degrees anticlockwise from facing right.
+- Both players on `humans: [true, true]` do nothing unless you press their keys
+  (`config/controls.json`), which is the easiest way to stage something. They still fall towards the planet.
 - Get the state by playing to it if you can. If you set it by hand, say so in the report.
 - A phone: `import { devices } from '@playwright/test'` and
-  `openKit({ context: devices['iPhone 15 landscape'] })`.
+  `openKit({ context: devices['iPhone 15 landscape'] })`. Upright, all it shows is "turn your phone sideways".
+- A layout change may show only at some widths, or on one item far down a list. Find where with
+  `v.page.evaluate`, set the window with `context: { viewport: { width: 640, height: 720 } }`, and bring the
+  item into view with `scrollIntoViewIfNeeded()`. A still `of` an element shows whatever covers it.
 - Drawing takes about a quarter of a second a frame, so a 3-second clip takes about 30 seconds. Keep clips
-  short, and stage the moment rather than filming the way there.
+  short: `v.play` outside a clip draws nothing and is quick, so use it to get there. For something small,
+  take a close-up still inside the clip too; it adds no frames to it.
 - Clips need `ffmpeg`. Without it, take three or four stills through the moment.
 
 **Before and after.** Run the same script against `main`, with the same seed:
 
 ```sh
 git fetch origin main && git worktree add --detach ../verify-main origin/main
-(cd ../verify-main && npm ci && exec node tools/serve.ts --built 8791) &   # wait for its "at http://localhost" line
+(cd ../verify-main && npm ci && exec node tools/serve.ts --built 8791) > /tmp/verify-main.log 2>&1 &
+until grep "at http" /tmp/verify-main.log; do sleep 1; done   # if it takes over a minute, read the log
 VERIFY_URL=http://localhost:8791/ VERIFY_OUT=.verify/before node .verify/flak.ts
 ```
 
-Afterwards stop that server (the process listening on 8791) and `git worktree remove ../verify-main`.
+If 8791 is taken, use another port. Afterwards stop your server (`kill $(lsof -ti tcp:8791 -sTCP:LISTEN)`)
+and `git worktree remove ../verify-main`.
 
 ## 3. Look
 
 Open every still. For a clip, look at frames through it:
-`ffmpeg -i .verify/out/flak.mp4 -vf "fps=2,scale=640:-1,tile=3x2" -frames:v 1 .verify/out/flak-frames.jpg`.
+`ffmpeg -i .verify/out/flak.mp4 -vf "fps=5,scale=480:-1,tile=5x5" -frames:v 1 .verify/out/flak-frames.jpg`
+(five frames a second, room for five seconds; more a second for something quick).
 
 Compare what you see with what you wrote in step 1. A picture that doesn't show the change proves
 nothing: move the camera or the moment and take it again. If something looks wrong, even
