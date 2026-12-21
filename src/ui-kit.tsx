@@ -89,7 +89,8 @@ export function Panel({ color, className, children }: Children & { color: Color;
 /** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
 export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
   const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';
-  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px]', look, className)} />;
+  // Sized by its list, never by its text: the lines are cut short rather than widening the player's panel.
+  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px] contain-inline-size', look, className)} />;
 }
 
 /** A ship's full stat sheet in its box: the hover card, and the pause screen's cards in the player's colour. */
@@ -110,5 +111,5 @@ export const Badge = ({ title, className, children }: Children & { title?: strin
 /** Small faded words after a name ("Glass cannon"). */
 export const Role = ({ children }: Children) => <span className="ml-1 text-2xs font-normal opacity-55">{children}</span>;
 
-/** A small faded line of details. */
-export const Detail = ({ children }: Children) => <div className="text-xs opacity-70">{children}</div>;
+/** A small faded line of details on a card: one line, cut short with an ellipsis when it doesn't fit. */
+export const Detail = ({ children }: Children) => <div className="truncate text-xs opacity-70">{children}</div>;

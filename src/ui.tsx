@@ -265,11 +265,12 @@ function RandomCard() {
   );
 }
 
-/** A card's first line: the name and role, and the balance score at the right. */
+/** A card's first line: the name and role, and the balance score at the right.
+ *  A long role is cut short (the hover card has it whole), so every card stays one height. */
 const CardHead = ({ name, role, score }: { name: string; role?: string; score: number | string }) => (
-  <div className="flex justify-between">
-    <span className="name font-semibold">{name}{role && <> <Role>{role}</Role></>}</span>
-    <Badge title="Balance score" className={typeof score === 'number' ? '' : 'opacity-70'}>{score}</Badge>
+  <div className="flex justify-between gap-2">
+    <span className="name min-w-0 truncate font-semibold">{name}{role && <> <Role>{role}</Role></>}</span>
+    <Badge title="Balance score" className={cx('flex-none', typeof score === 'number' ? '' : 'opacity-70')}>{score}</Badge>
   </div>);
 
 // ---------------------------------------------------------------- overlays
