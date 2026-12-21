@@ -73,7 +73,7 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
 - `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: its keys can run on past the snapshot it asked for.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
-- `Match.Team.cfg`: team battles of two duels, and rematches, with the host changing its tweaks once.
+- `Match.Team.cfg`: team battles of two duels, and rematches.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.
 - `Match.Tweaks.cfg`: one duel, with the host changing its tweaks three times, back and forth between two configs.
 
