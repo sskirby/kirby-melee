@@ -252,6 +252,7 @@ export interface GameConfig {
     showGravityRings?: boolean;
     playerColors: Color[];
     showPlayerRings?: boolean;
+    showShipGauges?: boolean;
     camera?: Partial<CameraConfig>;
     bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
     /** How to draw on desktops (high) and on phones and tablets (low); see Renderer drawSettings. */
