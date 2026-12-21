@@ -43,11 +43,12 @@ Three browsers (host, guest, one spectator), covering:
 
 `OnlineSession` in `src/online.ts`, host and guest: readying in the picker and
 for a rematch, starting a match, how each duel ends (including a drift too
-late for a resync to fix), team battles' duel results and the Next handshake
-between duels, and the host changing its config tweaks in the editor between
-matches (while the guest's copy of them takes time to load), and either
-player changing the hazard level in the picker. The
-lockstep is abstracted to "a copy can only play on while the other side still
+late for a resync to fix, or a guest that lacks the host's last keys), leaving
+the result screen, team battles' duel results and the Next handshake between
+duels, and the host changing its config tweaks in the editor between matches
+(while the guest's copy of them takes time to load), and either player
+changing the hazard level in the picker. The lockstep is abstracted to "a copy
+can only play on while the other side still
 sends inputs". It leaves out spectators, leaving and pausing.
 
 | Property | Meaning |
