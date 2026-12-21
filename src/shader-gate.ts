@@ -40,12 +40,14 @@ export class ShaderGate {
       if (!isDrawn(o)) return;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
-        if (this.ready.has(m)) continue;
-        // A material made like an earlier one (same shader code and settings) gets the program already built.
-        if (!this.program(m)) this.gl.compile(o, camera, scene);
-        const p = this.program(m);
+        // (A material disposed since, or a GPU context lost and restored, has no programs any more: look again.)
+        let programs = this.programs(m);
+        if (programs?.size && this.ready.has(m)) continue;
+        // A material made like an earlier one (same shader code and settings) gets the programs already built.
+        if (!programs?.size) { this.gl.compile(o, camera, scene); programs = this.programs(m); }
+        // A see-through two-sided material is drawn in two passes, each with its own program.
         // (No program after compile: three.js draws nothing with it, so there is nothing to wait for.)
-        if (!p || p.isReady()) { this.ready.add(m); continue; }
+        if (!programs || allReady(programs)) { this.ready.add(m); continue; }
         o.visible = false;
         this.hidden.push(o);
         return;
@@ -59,7 +61,13 @@ export class ShaderGate {
     this.hidden.length = 0;
   }
 
-  private program(m: THREE.Material): Program | undefined {
-    return (this.gl.properties.get(m) as { currentProgram?: Program }).currentProgram;
+  /** The programs three.js has built for a material, by what they were built for. */
+  private programs(m: THREE.Material): Map<string, Program> | undefined {
+    return (this.gl.properties.get(m) as { programs?: Map<string, Program> }).programs;
   }
+}
+
+function allReady(programs: Map<string, Program>): boolean {
+  for (const p of programs.values()) if (!p.isReady()) return false;
+  return true;
 }

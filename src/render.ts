@@ -935,9 +935,9 @@ export class Renderer {
     // New materials are built before they are drawn, and wait out of sight until they are ready
     // (src/shader-gate.ts). Built here, with the composer's buffer bound as it will be for the
     // draw: a shader made for another target (the screen) would be another shader.
-    this.shaders.hold(this.bgScene, this.bgCamera);
-    this.shaders.hold(this.scene, this.camera);
     try {
+      this.shaders.hold(this.bgScene, this.bgCamera);
+      this.shaders.hold(this.scene, this.camera);
       this.gl.render(this.bgScene, this.bgCamera);
       // Work out where everything is once, not once per copy (see the constructor).
       this.scene.updateMatrixWorld();
