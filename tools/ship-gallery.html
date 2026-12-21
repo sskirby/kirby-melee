@@ -67,7 +67,7 @@
         return { name: `${look} (${cfg.name})`, root: p.obj, update: (t, dt) => animateParts(p.anim, t, dt, 1) };
       };
       items = [
-        ...[1, 2, 3].map((i) => ({ name: `asteroid ${i}`, root: buildAsteroid(i * 7919 + 1, new THREE.Color(game.asteroids.color ?? '#888'), 30), update() {} })),
+        ...[1, 2, 3].map((i) => ({ name: `asteroid ${i}`, root: buildAsteroid(i * 7919 + 1, new THREE.Color(game.variety?.centralBodyTypes?.[0]?.asteroidColors?.[0] ?? '#888'), 30), update() {} })),
         ...DRONE_TYPES.map((type) => {
           const cfg = ships.find((s) => s.secondary?.drone === type) ?? ships[0];
           const d = buildDrone(type, cfg.secondary.color, cfg.model);

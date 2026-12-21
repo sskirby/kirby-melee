@@ -141,7 +141,7 @@ function Menu({ g }: GameProps) {
     </Overlay>);
 }
 
-/** How many hazards the arena has: low, normal or high (game.json hazardLevels). */
+/** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
   <div id="hazard-level" className="flex w-80 items-center gap-2.5 [--pc:var(--color-gold)]">
     <span className="text-sm whitespace-nowrap opacity-75">Hazards</span>

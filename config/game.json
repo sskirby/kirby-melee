@@ -10,7 +10,6 @@
     "height": 2160
   },
   "centralBody": {
-    "name": "Kirby Prime",
     "radius": 90,
     "mass": 8000000,
     "x": 0,
@@ -19,21 +18,9 @@
     "damagePerSpeed": 0.02,
     "minDamage": 1,
     "slingshot": {
-      "radius": 4.6,
+      "radiusMultiplier": 4.6,
       "maxSpeedMultiplier": 3
     },
-    "colors": [
-      "#2b6fb3",
-      "#3f8f5a",
-      "#c9b27a",
-      "#e8e8f0"
-    ],
-    "atmosphereColor": "#6ab8ff",
-    "clouds": 0.75,
-    "rotationSpeed": 6,
-    "seed": 42,
-    "look": "terran",
-    "kind": "planet",
     "solarFlares": {
       "interval": [6, 10],
       "warning": 3,
@@ -68,7 +55,6 @@
     "fragments": 2,
     "respawnDelay": 4,
     "spawnMinDistanceFromCentralBody": 230,
-    "color": "#8a8178",
     "respawn": true,
     "layout": "random",
     "layouts": {
@@ -95,8 +81,7 @@
     }
   },
   "variety": {
-    "enabled": true,
-    "centralBodySize": [
+    "centralBodyRadiusMultiplier": [
       0.75,
       1.25
     ],
@@ -327,7 +312,7 @@
         "type": "star",
         "kind": "star",
         "weight": 2,
-        "density": 1.3,
+        "densityMultiplier": 1.3,
         "names": [
           "Helios",
           "Sol Invictus",
@@ -371,7 +356,7 @@
         "type": "blackHole",
         "kind": "blackHole",
         "weight": 2,
-        "density": 1.6,
+        "densityMultiplier": 1.6,
         "names": [
           "The Maw",
           "Charybdis",
@@ -404,7 +389,7 @@
       }
     ]
   },
-  "hazardLevels": {
+  "hazardMultipliers": {
     "low": 0.5,
     "normal": 1,
     "high": 2

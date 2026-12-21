@@ -89,6 +89,56 @@ export const MIGRATIONS: Migration[] = [
       m.drop('config/game.json', 'combat.respawnInvulnerability', 'it never did anything');
     },
   },
+  {
+    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, a type\'s density is now densityMultiplier variety.centralBodySize is centralBodyRadiusMultiplier, centralBody.slingshot.radius is radiusMultiplier and hazardLevels is hazardMultipliers, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
+    run: (m) => {
+      const game = 'config/game.json';
+      // What these fields shipped as, for a player who switched variety off and left some of them alone.
+      const shipped: Record<string, Json> = {
+        name: 'Kirby Prime', colors: ['#2b6fb3', '#3f8f5a', '#c9b27a', '#e8e8f0'], atmosphereColor: '#6ab8ff',
+        clouds: 0.75, rotationSpeed: 6, look: 'terran', kind: 'planet', asteroidColor: '#8a8178',
+      };
+      const looks = ['name', 'colors', 'atmosphereColor', 'clouds', 'rotationSpeed', 'seed', 'look', 'kind'];
+      for (const path of m.paths(game)) {
+        const patch = m.files[path];
+        // Switched off, or no types left (a deleted variety or an emptied list): both gave the fixed body.
+        const variety = getAt(patch, ['variety']), types = getAt(patch, ['variety', 'centralBodyTypes']);
+        const off = getAt(patch, ['variety', 'enabled']) === false || variety === null || types === null || (Array.isArray(types) && !types.length);
+        takeAt(patch, ['variety', 'enabled']);
+        if (off) {
+          if (Array.isArray(types) && types.length) m.warn('Your tweaked variety.centralBodyTypes list was replaced by your fixed central body, since variety was switched off');
+          const size = getAt(patch, ['variety', 'centralBodySize']);
+          if (size !== undefined && size !== null) m.warn('Your tweaked variety.centralBodySize (now variety.centralBodyRadiusMultiplier) was set to [1, 1], since variety was switched off');
+          // Keep their one fixed body: it becomes the only type, at size 1.
+          const mine = (key: string, at = ['centralBody', key]): Json => getAt(patch, at) ?? shipped[key];
+          const look = mine('look') as string;
+          putAt(patch, ['variety', 'centralBodyTypes'], [{
+            type: look, kind: mine('kind'), names: [mine('name')], palettes: [mine('colors')], atmosphereColors: [mine('atmosphereColor')],
+            clouds: mine('clouds'), rotationSpeed: mine('rotationSpeed'), asteroidColors: [mine('asteroidColor', ['asteroids', 'color'])],
+          }]);
+          putAt(patch, ['variety', 'centralBodySize'], [1, 1]);
+          for (const key of looks) takeAt(patch, ['centralBody', key]);
+          takeAt(patch, ['asteroids', 'color']);
+          m.warn('Variety can no longer be switched off. Your central body is now the only type in variety.centralBodyTypes, at a variety.centralBodyRadiusMultiplier of [1, 1], so every match still has it (its surface pattern and the sky are still rolled)');
+        }
+        if (!Object.keys(patch as object).length) delete m.files[path];
+      }
+      // Both were always multipliers: their names say so now.
+      m.rename(game, 'variety.centralBodySize', 'variety.centralBodyRadiusMultiplier');
+      m.rename(game, 'centralBody.slingshot.radius', 'centralBody.slingshot.radiusMultiplier');
+      m.rename(game, 'hazardLevels', 'hazardMultipliers');
+      m.transform(game, 'variety.centralBodyTypes', (types) => Array.isArray(types)
+        ? types.map((t) => {
+          if (!isObj(t) || !('density' in t)) return t;
+          const { density, ...rest } = t;
+          return { ...rest, densityMultiplier: density };
+        })
+        : types);
+      const why = 'the central body\'s looks come from variety.centralBodyTypes now: tweak the types there instead';
+      for (const key of looks) m.drop(game, `centralBody.${key}`, why);
+      m.drop(game, 'asteroids.color', 'rock colours come from variety.centralBodyTypes[].asteroidColors now');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

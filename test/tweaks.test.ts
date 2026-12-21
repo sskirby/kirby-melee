@@ -6,6 +6,8 @@ import { loadConfig } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
 import type { TweakStorage } from '../src/tweaks.ts';
+import type { GameConfig } from '../src/types.ts';
+import { rollTheme } from '../src/theme.ts';
 
 const fsRead = async (path: string) => {
   let text: string;
@@ -140,7 +142,7 @@ test('migration 3: ability cooldowns are dropped with a warning, the rest of the
 test('migration 4: asteroids.count becomes a range, and a tweaked variety.asteroidCount moves there', () => {
   const r = migrateTweaks({ 'config/game.json': { variety: { asteroidCount: [5, 8], planetSize: [1, 2] }, asteroids: { count: 30, minRadius: 10 } } }, 3);
   assert.equal(r.version, CONFIG_VERSION);
-  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodySize: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } }); // (migration 5 then renames planetSize)
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyRadiusMultiplier: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } }); // (migration 5 then renames planetSize)
   assert.equal(r.warnings.length, 0);
   // An exact count becomes [n, n].
   assert.deepEqual(migrateTweaks({ 'config/game.json': { asteroids: { count: 30 } } }, 3).files, { 'config/game.json': { asteroids: { count: [30, 30] } } });
@@ -175,8 +177,8 @@ test('migration 5: planet tweaks move to centralBody, with the fields named afte
   assert.deepEqual(r.warnings, []);
   assert.deepEqual(r.files, {
     'config/game.json': {
-      centralBody: { mass: 9000000, slingshot: { radius: 3 } },
-      variety: { centralBodySize: [1, 1.5], nebulaPalettes: 2 },
+      centralBody: { mass: 9000000, slingshot: { radiusMultiplier: 3 } },
+      variety: { centralBodyRadiusMultiplier: [1, 1.5], nebulaPalettes: 2 },
       ai: { centralBodySafetyMargin: 50, reactionTime: 0.2 },
       asteroids: { spawnMinDistanceFromCentralBody: 400 },
       roasts: { centralBody: ['{ship} met {body}. {body} won.'], asteroid: ['{ship} hit a rock near {body}.'] },
@@ -201,12 +203,87 @@ test('migration 6: tweaked "_doc" notes and combat.respawnInvulnerability are dr
   }, 5);
   assert.equal(r.version, CONFIG_VERSION);
   assert.deepEqual(r.files, {
-    'config/game.json': { centralBody: { slingshot: { radius: 3 } }, combat: { repeatsPerSecond: 6 } },
+    'config/game.json': { centralBody: { slingshot: { radiusMultiplier: 3 } }, combat: { repeatsPerSecond: 6 } },
     'config/net.json': { maxSpectators: 2 },
   });
   assert.equal(r.warnings.length, 6);
   assert.match(r.warnings.join('\n'), /_doc in config\/teams\.json/);
   assert.match(r.warnings.join('\n'), /respawnInvulnerability/);
+});
+
+test('migration 7: the central body\'s look tweaks are dropped, and switching variety off becomes a single type at size 1', () => {
+  // Variety on: the look fields were ignored (or a fallback no shipped type needed), so they go (with a warning each); variety.enabled: true goes quietly.
+  const on = migrateTweaks({ 'config/game.json': { centralBody: { name: 'Mine', clouds: 0.2, mass: 9000000 }, asteroids: { color: '#123456', count: [3, 4] }, variety: { enabled: true } } }, 6);
+  assert.equal(on.version, CONFIG_VERSION);
+  assert.deepEqual(on.files, { 'config/game.json': { centralBody: { mass: 9000000 }, asteroids: { count: [3, 4] } } });
+  assert.equal(on.warnings.length, 3);
+  assert.match(on.warnings.join('\n'), /centralBody\.name.*variety\.centralBodyTypes/);
+
+  // Variety off: their fixed body, their tweaks over what shipped, becomes the only type.
+  const off = migrateTweaks({ 'config/game.json': { centralBody: { name: 'Mine', look: 'ice', kind: 'star', seed: 3, radius: 80 }, asteroids: { color: '#123456' }, variety: { enabled: false } } }, 6);
+  assert.deepEqual(off.files, {
+    'config/game.json': {
+      centralBody: { radius: 80 },
+      variety: {
+        centralBodyTypes: [{
+          type: 'ice', kind: 'star', names: ['Mine'], palettes: [['#2b6fb3', '#3f8f5a', '#c9b27a', '#e8e8f0']], atmosphereColors: ['#6ab8ff'],
+          clouds: 0.75, rotationSpeed: 6, asteroidColors: ['#123456'],
+        }],
+        centralBodyRadiusMultiplier: [1, 1],
+      },
+    },
+  });
+  assert.equal(off.warnings.length, 1);
+  assert.match(off.warnings[0], /can no longer be switched off/);
+
+  // Switching it back on alone leaves nothing.
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { variety: { enabled: true } } }, 6).files, {});
+
+  // A deleted variety, or an emptied (or deleted) list of types, also gave the fixed body.
+  for (const variety of [null, { centralBodyTypes: [] }, { centralBodyTypes: null }]) {
+    const r = migrateTweaks({ 'config/game.json': { variety } }, 6);
+    const v = (r.files['config/game.json'] as { variety: { centralBodyTypes: { names: string[] }[]; centralBodyRadiusMultiplier: number[] } }).variety;
+    assert.deepEqual(v.centralBodyTypes.map((t) => t.names), [['Kirby Prime']], JSON.stringify(variety));
+    assert.deepEqual(v.centralBodyRadiusMultiplier, [1, 1]);
+  }
+
+  // Tweaks the switch made dormant, and that the fixed body replaces, are named in a warning.
+  const lost = migrateTweaks({ 'config/game.json': { variety: { enabled: false, centralBodyTypes: [{ type: 'mine' }], centralBodySize: [2, 3] } } }, 6);
+  assert.equal(lost.warnings.length, 3);
+  assert.match(lost.warnings.join('\n'), /variety\.centralBodyTypes list was replaced/);
+  assert.match(lost.warnings.join('\n'), /variety\.centralBodySize \(now variety\.centralBodyRadiusMultiplier\) was set to \[1, 1\]/);
+});
+
+test('migration 7: variety.centralBodySize becomes centralBodyRadiusMultiplier', () => {
+  const r = migrateTweaks({ 'config/game.json': { variety: { centralBodySize: [0.5, 2], nebulaPalettes: 2 } } }, 6);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyRadiusMultiplier: [0.5, 2], nebulaPalettes: 2 } } });
+  assert.deepEqual(r.warnings, []);
+});
+
+test('migration 7: centralBody.slingshot.radius becomes radiusMultiplier and hazardLevels becomes hazardMultipliers', () => {
+  const r = migrateTweaks({ 'config/game.json': { centralBody: { slingshot: { radius: 3, maxSpeedMultiplier: 2 } }, hazardLevels: { high: 3 } } }, 6);
+  assert.deepEqual(r.files, { 'config/game.json': { centralBody: { slingshot: { radiusMultiplier: 3, maxSpeedMultiplier: 2 } }, hazardMultipliers: { high: 3 } } });
+  assert.deepEqual(r.warnings, []);
+});
+
+test('migration 7: a tweaked type\'s density becomes densityMultiplier', () => {
+  const r = migrateTweaks({ 'config/game.json': { variety: { centralBodyTypes: [{ type: 'star', kind: 'star', density: 2 }, { type: 'ice' }] } } }, 6);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyTypes: [{ type: 'star', kind: 'star', densityMultiplier: 2 }, { type: 'ice' }] } } });
+  assert.deepEqual(r.warnings, []);
+});
+
+test('migration 7: a player who switched variety off still gets their old fixed body every match', async () => {
+  const shipped = await fsRead('config/game.json') as GameConfig;
+  const mine = { centralBody: { kind: 'star', mass: 10000000, clouds: null }, variety: { enabled: false } };
+  const game = mergePatch(shipped, migrateTweaks({ 'config/game.json': mine }, 6).files['config/game.json']) as GameConfig;
+  for (const seed of [1, 2, 3]) {
+    const b = rollTheme(game, seed).centralBody;
+    assert.deepEqual(
+      { name: b.name, kind: b.kind, look: b.look, radius: b.radius, mass: b.mass, colors: b.colors, atmosphereColor: b.atmosphereColor, clouds: b.clouds, rotationSpeed: b.rotationSpeed },
+      { name: 'Kirby Prime', kind: 'star', look: 'terran', radius: 90, mass: 10000000, colors: ['#2b6fb3', '#3f8f5a', '#c9b27a', '#e8e8f0'], atmosphereColor: '#6ab8ff', clouds: 0.75, rotationSpeed: 6 },
+    );
+    assert.equal(rollTheme(game, seed).asteroidColor, '#8a8178');
+  }
 });
 
 test('tweaks from a newer build are switched off, not overwritten', () => {

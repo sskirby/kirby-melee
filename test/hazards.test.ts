@@ -6,17 +6,17 @@ import { degrees, radians } from '../src/angles.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { inHazardPath } from '../src/sim/hazards.ts';
 import { AIPilot } from '../src/ai.ts';
-import { byId, calm, config } from './arena.ts';
+import { byId, calm, config, oneBody } from './arena.ts';
 import { rollTheme } from '../src/theme.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import type { CentralBodyKind, GameConfig } from '../src/types.ts';
 
-/** No gravity, no asteroids, ships at rest: only the hazard moves them. */
+/** A `kind` of central body (the shipped type of that name; terran for a planet), no gravity, no asteroids, ships at rest: only the hazard moves them. */
 const weightless = (kind: CentralBodyKind): GameConfig => ({
-  ...calm,
+  ...oneBody({ ...calm, variety: config.variety }, kind === 'planet' ? 'terran' : kind),
   physics: { ...calm.physics, gravitationalConstant: 0 },
   match: { ...calm.match, startOrbiting: false },
-  centralBody: { ...calm.centralBody, kind },
+  centralBody: { ...calm.centralBody }, // its own, for a test to change
 });
 const flares = calm.centralBody.solarFlares!;
 const jets = calm.centralBody.ionJets!;
@@ -142,8 +142,8 @@ test('a ship sitting in a jet close to the heaviest black hole is thrown clear, 
   // The highest hazard level lets the black hole grow biggest, so it pulls hardest.
   const highest = HAZARD_LEVELS.reduce((a, b) => (hazardMultiplier(config, b) > hazardMultiplier(config, a) ? b : a));
   const game = withHazardLevel(config, highest);
-  const size = game.variety!.centralBodySize![1];
-  const density = game.variety!.centralBodyTypes!.find((t) => t.kind === 'blackHole')!.density!;
+  const size = game.variety!.centralBodyRadiusMultiplier![1];
+  const density = game.variety!.centralBodyTypes!.find((t) => t.kind === 'blackHole')!.densityMultiplier!;
   const setup: GameConfig = { ...game, match: { ...game.match, startOrbiting: false }, centralBody: { ...game.centralBody, ionJets: { ...jets, precessionDegreesPerSecond: degrees(0) } } };
   const theme = structuredClone(rollTheme(setup, 1));
   Object.assign(theme.centralBody, { kind: 'blackHole', radius: game.centralBody.radius * size, mass: game.centralBody.mass * size ** game.variety!.massExponent! * density });
@@ -279,7 +279,7 @@ test('ion jets push asteroids too, not only ships', () => {
 test('the computer pilot keeps further from a denser central body, which pulls harder', () => {
   const think = (density: number) => {
     const w = new World(weightless('planet'), [byId('red_marlin')], { seed: 3 });
-    w.theme.centralBody.density = density;
+    w.theme.centralBody.densityMultiplier = density;
     const s = w.ships[0];
     // Just outside the gap it keeps from a plain planet, but inside the wider one it keeps from a black hole.
     Object.assign(s, { x: w.centralBody.x + w.centralBody.r + s.r + calm.ai.centralBodySafetyMargin * 1.3, y: w.centralBody.y, vx: 0, vy: 0, angle: radians(Math.PI / 2) });

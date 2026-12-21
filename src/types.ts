@@ -165,7 +165,7 @@ export interface CentralBodyType {
   /** planet (default), star or blackHole. Stars fire solar flares, black holes ion jets. */
   kind?: CentralBodyKind;
   /** Mass multiplier on top of the size rule: denser bodies pull harder without being bigger (default 1). */
-  density?: number;
+  densityMultiplier?: number;
   look?: string;
   weight?: number;
   names?: string[];
@@ -187,8 +187,8 @@ export interface StartPosition { x: number; y: number; angle: Degrees }
 export interface GameConfig {
   physics: { timestep: number; gravitationalConstant: number; gravitySoftening: number; absoluteMaxSpeed: number };
   arena: { width: number; height: number };
+  /** Where the central body is, how it pulls and hits, and its hazards. How it looks (and its kind) comes from variety.centralBodyTypes. */
   centralBody: {
-    name: string;
     radius: number;
     mass: number;
     x: number;
@@ -196,16 +196,8 @@ export interface GameConfig {
     restitution: number;
     damagePerSpeed: number;
     minDamage: number;
-    /** Inside `radius` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
-    slingshot?: { radius: number; maxSpeedMultiplier: number };
-    colors: Color[];
-    atmosphereColor: Color;
-    clouds?: number;
-    rotationSpeed?: number;
-    seed?: number;
-    look?: string;
-    /** planet (default), star or blackHole: what sits in the middle when variety is off. Its `mass` is used as given (a variety type's `density` doesn't apply), so raise it to make a star or black hole pull harder. */
-    kind?: CentralBodyKind;
+    /** Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
+    slingshot?: { radiusMultiplier: number; maxSpeedMultiplier: number };
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;
     /** Black holes' jets. */
@@ -223,21 +215,19 @@ export interface GameConfig {
     respawnDelay: number;
     /** A shower's rocks start the match at least this far from the central body. */
     spawnMinDistanceFromCentralBody: number;
-    color?: Color;
     respawn?: boolean;
     /** How the asteroids are laid out: one of `layouts`, or "random" to roll one per match by weight. */
     layout?: AsteroidLayout | 'random';
     layouts?: AsteroidLayouts;
   };
   variety?: {
-    enabled?: boolean;
-    centralBodySize?: Range;
+    centralBodyRadiusMultiplier?: Range;
     massExponent?: number;
     nebulaPalettes?: number;
     centralBodyTypes?: CentralBodyType[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
-  hazardLevels?: Partial<Record<'low' | 'normal' | 'high', number>>;
+  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', number>>;
   collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
   roasts?: RoastsConfig;
   combat: { friendlyFire?: boolean; projectileArmTime: number; repeatsPerSecond?: number };

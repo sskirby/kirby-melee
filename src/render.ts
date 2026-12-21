@@ -23,7 +23,7 @@ import { instantBeam, type FxHost } from './fx/beams.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView, type SolidMesh } from './views/index.ts';
 import { starView, blackHoleView, type BodyView } from './fx/bodies.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
-import { fixedTheme, type Theme } from './theme.ts';
+import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
@@ -227,8 +227,8 @@ export class Renderer {
     this.composer.addPass(new OutputPass());
 
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
-    // first drawn frame builds it (buildTheme), falling back to the config's
-    // fixed theme if nothing set one.
+    // first drawn frame builds it (buildTheme), falling back to the look seed 0
+    // rolls if nothing set one.
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
     this.pulses = new Pulses(this.root);
@@ -324,7 +324,7 @@ export class Renderer {
 
   /** Build the sky and central body for the current theme, at a drawn frame, if they don't match it yet. */
   buildTheme(): void {
-    this.theme ??= fixedTheme(this.game);
+    this.theme ??= rollTheme(this.game, 0);
     const theme = this.theme;
     if (theme === this.builtTheme) return; // the usual case: checked every frame
     this.builtTheme = theme;
@@ -510,7 +510,7 @@ export class Renderer {
     const atmoColor = p.atmosphereColor ?? '#6ab8ff';
 
     // The slingshot zone: inside this dashed ring, thrust may pass top speed.
-    const sling = at.slingshot && at.slingshot.radius > 0 ? at.slingshot.radius : 0;
+    const sling = at.slingshot && at.slingshot.radiusMultiplier > 0 ? at.slingshot.radiusMultiplier : 0;
     this.slingRing = null;
     if (sling) {
       const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });

@@ -44,7 +44,7 @@ test('the config editor explains ship and ability fields', () => {
 test('the config editor explains every field of the other files too', () => {
   const at = (file: string, path: JsonPath) => fieldHelp(file, path, null);
   assert.deepEqual(at('config/teams.json', ['defaultBudget']), { field: 'defaultBudget', doc: FILE_DOCS['config/teams.json'].fields.defaultBudget });
-  assert.match(at('config/game.json', ['centralBody', 'slingshot', 'radius'])!.doc, /central-body radii/);
+  assert.match(at('config/game.json', ['centralBody', 'slingshot', 'radiusMultiplier'])!.doc, /central-body radii/);
   assert.match(at('config/game.json', ['physics', 'gravitySoftening'])!.doc, /Softens gravity/);
   // Items of a list, and the keys of a free-form object.
   assert.deepEqual(at('config/controls.json', ['players', 1, 'thrust'])?.field, 'players[1].thrust');
@@ -63,7 +63,8 @@ test('the config editor explains every field of the other files too', () => {
 
 test('review fixes: optional fields are real, and typos inside lists or fixed sections are flagged', () => {
   const at = (file: string, path: JsonPath) => fieldHelp(file, path, null)!;
-  assert.doesNotMatch(at('config/game.json', ['centralBody', 'clouds']).doc, /ignores it/);
+  assert.doesNotMatch(at('config/game.json', ['variety', 'centralBodyTypes', 0, 'glow']).doc, /ignores it/);
+  assert.match(at('config/game.json', ['centralBody', 'clouds']).doc, /ignores it/, 'looks belong to the central body types');
   assert.deepEqual(at('config/controls.json', ['players', 0, 'thurst']), { field: 'players[0].thurst', doc: 'Not a setting the game knows: it ignores it.' });
   assert.match(at('config/game.json', ['variety', 'centralBodyTypes', 2, 'nonsense']).doc, /ignores it/);
   assert.match(at('config/game.json', ['render', 'quality', 'medium', 'bloom']).doc, /ignores it/);
@@ -72,10 +73,10 @@ test('review fixes: optional fields are real, and typos inside lists or fixed se
 
 test('review fixes: descriptions say what the code does at the edges', () => {
   const game = FILE_DOCS['config/game.json'].fields, sound = FILE_DOCS['config/sound.json'].fields;
-  assert.match(game['centralBody.slingshot.radius'], /1 or less = off/); // sim.ts slingshotMultiplier
+  assert.match(game['centralBody.slingshot.radiusMultiplier'], /1 or less = off/); // sim.ts slingshotMultiplier
   assert.match(game['physics.gravitySoftening'], /√/);
   assert.match(game['ai.lookAheadTime'], /central body/); // asteroids use ASTEROID_LOOK_AHEAD
-  assert.match(game['render.nebulaPalettes'], /otherwise/); // variety off: all of them
+  assert.match(game['render.nebulaPalettes'], /all of them when that is 0/); // theme.ts: nPal 0 -> null
   assert.match(sound.events, /lightWall/);
   assert.match(sound.events, /beam event/);
   assert.match(FILE_DOCS['config/net.json'].fields.roomCodeAlphabet, /capital letters and digits/);

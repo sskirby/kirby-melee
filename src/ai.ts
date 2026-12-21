@@ -179,7 +179,7 @@ export class AIPilot {
     if (!s.alive) return out;
 
     const enemy = this.visibleEnemy();
-    const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + s.r + this.cfg.centralBodySafetyMargin * w.theme.centralBody.density);
+    const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + s.r + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
     const steer: Steering = { heading: null, thrust: false };
 
     this.avoidCentralBody(sit, steer);
