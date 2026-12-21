@@ -187,43 +187,16 @@ file, name the file and its `id` the same, and add the id to
 ### Sound
 
 Sounds are synthesized live with the Web Audio API, so there are no audio files:
-each sound in `config/sound.json` is a small recipe. Browsers only allow audio after
-a key press or click, so the game is silent until then. The AI demo behind the menu
-plays at `menuVolume` times the `masterVolume`.
-
-- `events` says which sound plays when something happens:
-  - `ability.<type>` when a ship uses an ability, or `ability.projectile.<look>` for a
-    particular kind of shot (`ability.projectile.missile`). A ship's ability can override
-    this with `"sound": "<name>"`, or `"sound": false` for silence. Abilities whose noise
-    comes later than the button press (beams that charge up, jump drives that spool)
-    are covered by the world events below instead.
-  - Being struck: `hit` (crew lost), `deflect` (a shield or invulnerability took it) and
-    `impact` (a shot hitting a rock, a drone or another shot) can each be split by weapon.
-    The most specific one listed plays: `hit.<look>` for a kind of shot (`hit.claw`),
-    `hit.beam` or `hit.blast` (explosions), then `hit.kinetic` for shots with mass or
-    `hit.energy` for massless ones, then plain `hit`. A shot's hit is louder the more damage
-    it does: full volume at `hitMaxVolumeDamage`, `hitMinVolume` for a scratch.
-  - Other world events: `beam`, `charge`, `blink`, `cloak`, `spool`, `over`,
-    `phase` (a shot passing through a holo-field), `drain`, `tether` / `snap` (grapple
-    hooks and lets go), `ram`, `well` / `collapse` (gravity well opens and closes),
-    `explosion` (or by what blew up: `explosion.ship`, `explosion.drone`,
-    `explosion.mine`, `explosion.asteroid`), `bump` for collisions (louder the faster
-    things hit, full volume at `bumpMaxVolumeSpeed`), `unlock` for the blip when sound
-    turns on, and so on.
-  - Held states, played as loops for as long as they last: `thrust` while a ship's
-    engine burns (silent while cloaked), `tractor` while a tractor beam or stasis web
-    is held and `channelBeam` while a held beam burns.
-- `master` shapes everything: `lowpass` (Hz) tames harsh highs, `bassBoost` (dB below
-  200 Hz) adds body, `compressor` keeps stacked explosions from clipping, and `reverb`
-  gives every sound a tail in a big, dark space: `seconds` long, `damping` (Hz, lower is
-  darker), `volume` of the reverb, and `send`, how much of each sound goes into it unless
-  the recipe says otherwise (`false` turns it off).
-
-The speaker button in the bottom-right corner shows whether sound is on, muted, or
-waiting for a key press, and toggles mute when clicked.
+each sound in `config/sound.json` is a small recipe, and `events` says which one plays
+when something happens. Browsers only allow audio after a key press or click, so the
+game is silent until then. The speaker button in the bottom-right corner shows whether
+sound is on, muted, or waiting for a key press, and toggles mute when clicked.
 
 Preview every recipe at `/tools/sound-board.html` (dev server, `mise run serve`): it plays
 each sound, draws its waveform and can play the same sound from `main` to compare.
+
+Every `config/sound.json` setting outside the recipes, including every event name, is in
+[docs/config-reference.md](docs/config-reference.md#configsoundjson).
 
 - `sounds` holds the recipes. Fields:
 
