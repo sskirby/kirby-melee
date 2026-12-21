@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { buildShipModel, type ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
+import { StartHighlight } from '../fx/start-highlight.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
 import { approach, wave } from '../curves.ts';
@@ -14,6 +15,9 @@ import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } fro
 
 /** A ship's model plus the overlays added to it here. */
 type ShipParts = ShipModel & { ring?: GlowMesh; charge: GlowMesh; halo: GlowMesh };
+
+/** How long the start-of-duel ring takes to close onto each ship, unless `render.startHighlightSeconds` says otherwise. */
+const START_HIGHLIGHT_SECONDS = 1.6;
 
 /** How much roll a steady turn builds up, per radian a second of turning. */
 const BANK_PER_TURN_RATE = 4 / 9;
@@ -29,6 +33,8 @@ export class ShipView implements EntityView<Ship> {
   /** A held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts. */
   held: HeldBeam;
   chain: KlawChain;
+  /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
+  highlight?: StartHighlight;
   /** How hard the ship has been turning lately, which the hull rolls with. */
   bank = 0;
   lastAngle?: number;
@@ -47,6 +53,13 @@ export class ShipView implements EntityView<Ship> {
       ring.position.z = -0.5;
       model.root.add(ring);
       model.ring = ring;
+      const seconds = r.startHighlightSeconds ?? START_HIGHLIGHT_SECONDS;
+      if (seconds > 0) {
+        // The model is scaled up to the ship's size: the ring above is 1.3 + 5.25 / e.r of those units out, 2.5 / e.r thick.
+        const size = model.root.scale.x;
+        this.highlight = new StartHighlight(color, seconds, size * (1.3 + 5.25 / e.r), size * 2.5 / e.r, size);
+        model.root.add(this.highlight.mesh);
+      }
     }
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.charge.position.set(1.1, 0, 0.3);
@@ -75,6 +88,7 @@ export class ShipView implements EntityView<Ship> {
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;
     if (m.ring) m.ring.material.opacity = cloaked ? 0.18 + 0.08 * wave(world.time, 12) : 0.55;
+    this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks

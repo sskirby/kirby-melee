@@ -252,6 +252,8 @@ export interface GameConfig {
     showGravityRings?: boolean;
     playerColors: Color[];
     showPlayerRings?: boolean;
+    /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
+    startHighlightSeconds?: number;
     camera?: Partial<CameraConfig>;
     bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
     /** How to draw on desktops (high) and on phones and tablets (low); see Renderer drawSettings. */

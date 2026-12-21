@@ -147,6 +147,7 @@ export const GAME_DOCS: FileDocs = {
     'render.showGravityRings': 'Faint rings round the central body hinting at its pull.',
     'render.playerColors': 'Each player\'s colour (#hex): their ring, their panel and their name.',
     'render.showPlayerRings': 'The coloured ring under each ship that shows whose it is.',
+    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off; default 1.6). Needs showPlayerRings.',
     'render.camera': 'How the camera follows the fight.',
     'render.camera.minViewHeight': 'The camera never zooms in closer than this much arena showing, top to bottom.',
     'render.camera.margin': 'Room kept round the ships at the edge of the view.',
