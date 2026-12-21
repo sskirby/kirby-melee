@@ -35,6 +35,9 @@ test('pausing leaves both ships fully visible, even under the pause menu', async
     k.renderer.updateCamera(k.world, 0, true);
     k.renderer.render(k.world, 0);
   });
+  // The ships' and central body's textures are made in workers, and each changes the picture when it arrives.
+  await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0);
+  await page.evaluate(() => window.kirbyMelee.renderer.render(window.kirbyMelee.world, 0));
   const beforeShot = await page.screenshot();
 
   // A hit just before the pause shakes the camera: pausing stills the picture, so the ships stay in their holes.

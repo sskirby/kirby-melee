@@ -47,8 +47,17 @@ function settleHere(p: Pending): void {
   try { p.resolve(runHere(p.job)); } catch (err) { p.reject(err as Error); }
 }
 
+let inFlight = 0;
+/** How many texture jobs are not done yet (the UI tests wait for none, so a picture they compare doesn't change under them). */
+export const jobsInFlight = () => inFlight;
+
 /** Make a texture's pixels in a worker (or here, if workers can't run). */
 export function runJob<J extends TextureJob>(job: J): Promise<JobResult<J>> {
+  inFlight++;
+  return startJob(job).finally(() => inFlight--);
+}
+
+function startJob<J extends TextureJob>(job: J): Promise<JobResult<J>> {
   return new Promise((resolve, reject) => {
     const p: Pending = { job, resolve: resolve as Pending['resolve'], reject };
     if (!broken) {

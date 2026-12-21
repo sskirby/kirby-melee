@@ -14,6 +14,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prepareSurfaces } from './models.ts';
+import { jobsInFlight } from './texture-jobs.ts';
 import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
@@ -282,6 +283,9 @@ export class Renderer {
     this.camera.updateProjectionMatrix();
     this.bgCamera.updateProjectionMatrix();
   }
+
+  /** Texture jobs still being made in the workers: each changes the picture when it arrives. */
+  get texturesPending(): number { return jobsInFlight(); }
 
   /**
    * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen leaves
