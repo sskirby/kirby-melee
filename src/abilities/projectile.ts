@@ -6,6 +6,7 @@ import { defineAbility, STATUS_FIELD, type CardRow } from './kind.ts';
 import type { AbilityBase, StatusConfig } from '../types.ts';
 
 export interface BurstConfig { count: number; damage: number; speed: number; lifetime: number }
+export interface FlakConfig { radius: number; damage: number; duration: number }
 export interface TetherConfig { duration: number; reelSpeed: number; minLength: number }
 
 export interface ProjectileAbility extends AbilityBase {
@@ -43,6 +44,7 @@ export interface ProjectileAbility extends AbilityBase {
   fuse?: boolean;
   spawnAt?: 'enemy';
   zone?: { radius: number; damagePerSecond: number; duration: number };
+  flak?: FlakConfig;
   corrode?: { damage: number; ticks: number; interval: number };
   status?: StatusConfig;
   pierces?: boolean;
@@ -68,7 +70,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     count: { doc: 'Shots per use, fanned out over `spread` or side by side `spacing` apart.', label: 'Shots' },
     speed: { doc: 'Launch speed, added to the ship\'s own velocity when inheritVelocity is on.', label: 'Speed' },
     lifetime: {
-      doc: 'Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone). 0 = it lasts until something destroys it.',
+      doc: 'Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it.',
       card: (t) => [t ? ['Lifetime', t, 's'] : ['Lifetime', 'forever']],
     },
     homing: {
@@ -96,6 +98,10 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (t) => [['Grapples for', t.duration, 's']],
     },
     status: STATUS_FIELD,
+    flak: {
+      doc: 'Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s) }. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it.',
+      card: (f) => [['Bursts into flak', `${f.damage} dmg, ${f.radius} wide for ${f.duration}s`]],
+    },
     corrode: {
       doc: 'Keeps eating the hull after a hit: { damage, ticks, interval (s) }.',
       card: (c) => [['Corrodes', `${c.ticks} × ${c.damage}`]],

@@ -543,11 +543,11 @@ function steers(p: Projectile): boolean {
 
 /**
  * How far beyond its own edge a shot can hurt: the blast of a bomb, the
- * trigger distance of a mine, the storm or gravity well it will leave. For a
+ * trigger distance of a mine, the storm, flak cloud or gravity well it will leave. For a
  * plain shot, just the margin we allow for neither of us flying dead straight.
  */
 function harmReach(p: Projectile): number {
-  return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.well?.radius ?? 0);
+  return Math.max(NEAR_MISS_MARGIN, p.triggerRadius, p.explode?.radius ?? 0, p.zone?.radius ?? 0, p.flak?.radius ?? 0, p.well?.radius ?? 0);
 }
 
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility {
@@ -563,7 +563,8 @@ function abilityRange(ab: Ability | undefined): number {
   if (ab.type === 'beam') return ab.range;
   if (ab.type === 'projectile') {
     if (ab.returns) return ab.speed * ab.returns.after * 1.3;
-    return ab.speed * ab.lifetime * (ab.homing ? 1.3 : 0.85);
+    // A flak shell's cloud reaches past where the shell bursts.
+    return ab.speed * ab.lifetime * (ab.homing ? 1.3 : 0.85) + (ab.flak?.radius ?? 0);
   }
   return 0;
 }

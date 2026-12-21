@@ -2,7 +2,7 @@
 
 import type { Asteroid, Drone, Hazard, Projectile, Ship, Wall, Well, World, Zone } from '../sim.ts';
 import { AsteroidView } from './asteroid.ts';
-import { StormView, WallView, WellView } from './fields.ts';
+import { FlakView, StormView, WallView, WellView } from './fields.ts';
 import { HazardView } from './hazard.ts';
 import { DecoyView, PropView } from './props.ts';
 import { ShipView } from './ship.ts';
@@ -29,7 +29,7 @@ function build(host: ViewHost, e: Drawable) {
     case 'ship': return new ShipView(host, e);
     case 'asteroid': return new AsteroidView(host, e);
     case 'well': return new WellView(host, e);
-    case 'zone': return new StormView(host, e);
+    case 'zone': return e.look === 'flak' ? new FlakView(host, e) : new StormView(host, e);
     case 'wall': return new WallView(host, e);
     case 'hazard': return new HazardView(host, e);
     case 'drone': return e.type === 'decoy' ? new DecoyView(host, e) : new PropView(host, e);

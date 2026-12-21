@@ -5,6 +5,8 @@
 //    out into faint streaks of infalling matter.
 //  - stormView: a psionic storm. Churning, domain-warped clouds with a crackling
 //    rim, lit from inside by lightning that strikes somewhere new every moment.
+//  - flakView:  a flak burst (Bastion Carrier's Flak Screen). A hot flash that
+//    blooms into a ragged puff of grey smoke, glinting with shrapnel while it hangs.
 //  - Pulses:    expanding area blasts (Deflector Pulse, Shutdown Field, Effector),
 //    each with its own look: a hexagonal shield ripple, an EMP that throws arcs
 //    of lightning, or rings of turning glyphs.
@@ -200,6 +202,86 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
         b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * rng());
         if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); freeMaterial(b.mesh.material); bolts.splice(i, 1); }
       }
+    },
+    dispose: () => freeTree(g),
+  };
+}
+
+// ------------------------------------------------------------------ flak
+
+/** How far the flak cloud's picture reaches past its hit radius (ragged edges). */
+const FLAK_EXTENT = 1.25;
+
+/** The smoke of a flak burst: grey, ragged, normally blended so it dims what is behind. */
+const FLAK_SMOKE = /* glsl */ `
+  uniform vec3 color; uniform float time; uniform float fade; uniform float bloom; uniform float seed;
+  varying vec2 vUv;
+  ${NOISE}
+  void main() {
+    float r = length(vUv);
+    if (r > 1.0) discard;
+    vec2 p = vUv * 2.6 + seed;
+    // Billows roll outward and curl as the puff spreads.
+    vec2 q = vec2(fbm(p - vUv * time * 0.6), fbm(p + vec2(3.1, 7.7) + time * 0.3));
+    float n = fbm(p + 1.8 * q);
+    // The puff grows from a knot to its full size, its edge torn up by the noise.
+    float edge = bloom * (0.62 + 0.38 * n);
+    float body = 1.0 - smoothstep(edge * 0.55, edge, r);
+    float a = body * smoothstep(0.25, 0.6, n + 0.15) * fade;
+    // Warm-lit grey, darker at the heart, the ability's colour on the rims.
+    vec3 grey = mix(vec3(0.20, 0.18, 0.17), vec3(0.50, 0.46, 0.42), smoothstep(0.35, 0.8, n));
+    vec3 c = mix(grey, color * 0.6, 0.25 * smoothstep(edge * 0.4, edge, r));
+    gl_FragColor = vec4(c, a * 0.85);
+  }
+`;
+
+/** The flash at the heart of the burst and the shrapnel glinting in the cloud: drawn additively. */
+const FLAK_FIRE = /* glsl */ `
+  uniform vec3 color; uniform float time; uniform float fade; uniform float bloom; uniform float heat; uniform float seed;
+  varying vec2 vUv;
+  ${NOISE}
+  void main() {
+    float r = length(vUv);
+    if (r > 1.0) discard;
+    vec2 p = vUv * 3.0 + seed;
+    float n = fbm(p + time * 0.8);
+    // A fireball that is white at first, then orange, and gone in a moment.
+    float core = (1.0 - smoothstep(0.0, bloom * 0.45, r)) * smoothstep(0.3, 0.7, n);
+    vec3 fire = mix(vec3(1.0, 0.35, 0.05), vec3(1.0, 0.8, 0.45), heat) * core * heat * 1.4;
+    // Glinting shrapnel all through the cloud while it is dangerous.
+    vec2 cell = floor((vUv + 1.0) * 14.0);
+    float h = hash(cell + seed);
+    vec2 inCell = fract((vUv + 1.0) * 14.0) - 0.5;
+    float glint = step(0.88, h) * smoothstep(0.22, 0.0, length(inCell))
+      * (0.5 + 0.5 * sin(time * (14.0 + 20.0 * h) + h * 40.0))
+      * (1.0 - smoothstep(bloom * 0.6, bloom * 0.85, r));
+    vec3 c = fire + mix(color, vec3(1.0), 0.4) * glint * 1.8;
+    gl_FragColor = vec4(c * fade, 1.0);
+  }
+`;
+
+export function flakView(color: THREE.ColorRepresentation, radius: number, seed: number): FieldView {
+  const u = {
+    color: { value: new THREE.Color(color) }, time: { value: 0 }, fade: { value: 0 },
+    bloom: { value: 0 }, heat: { value: 1 }, seed: { value: (seed % 89) * 1.71 },
+  };
+  const g = new THREE.Group();
+  const size = 2 * radius * FLAK_EXTENT;
+  const smoke = new THREE.Mesh(new THREE.PlaneGeometry(size, size), shader(FLAK_SMOKE, u, THREE.NormalBlending));
+  const fire = new THREE.Mesh(new THREE.PlaneGeometry(size, size), shader(FLAK_FIRE, u));
+  smoke.renderOrder = 1;
+  fire.renderOrder = 2;
+  g.add(smoke, fire);
+  g.position.z = 1;
+  g.rotation.z = (seed % 13) * 0.48;
+  return {
+    obj: g,
+    update(t, life) {
+      u.time.value = t;
+      // Bursts to full size almost at once, then thins out and fades.
+      u.bloom.value = 0.45 + 0.55 * rampUp(life, 0.1);
+      u.heat.value = rampDown(life, 0.12);
+      u.fade.value = rampUp(1 - life, 0.45);
     },
     dispose: () => freeTree(g),
   };
