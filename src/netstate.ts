@@ -24,6 +24,7 @@ type Fields = Record<string, Json>;
 const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
+const HAZARD_PHASES = ['calm', 'warning', 'firing'];
 const isList = (k: string) => (ENTITY_LISTS as readonly string[]).includes(k);
 
 /** Map every object inside the configs the world was built from to a path, so they can be sent by name. */
@@ -136,7 +137,7 @@ export function hashWorld(world: World): number {
   mix(world.walls.length);
   for (const w of world.walls) { mix(w.x); mix(w.y); mix(w.t); }
   // A match has its hazard from start to end, so its count needs no mixing (and planet matches hash as they always did).
-  for (const z of world.hazards) { mix(z.t); mix(z.angle); mix(z.front); }
+  for (const z of world.hazards) { mix(HAZARD_PHASES.indexOf(z.phase)); mix(z.t); mix(z.angle); mix(z.front); mix(z.caught.length); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k] as Fields[]) {

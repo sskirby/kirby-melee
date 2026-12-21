@@ -200,3 +200,55 @@ test('the computer pilot ignores a flare whose front has passed it, and shields 
   assert.equal(ship.cfg[slot]?.type, 'shield');
   assert.equal(new AIPilot(t, ship).think()[slot], true);
 });
+
+test('a hazard never reaches past the arena\'s nearer edges, where the short way round turns back', () => {
+  // Reaches tweaked past half the arena's height (1080): before, a jet pushed a ship over the
+  // top edge and then, measured the short way, the other jet pushed it straight back.
+  const half = Math.min(calm.arena.width, calm.arena.height) / 2;
+  const game = weightless('blackHole');
+  game.centralBody.ionJets = { ...jets, reach: half + 200, precessionDegreesPerSecond: degrees(0) };
+  const { w, h, ships: [s] } = around(game, [0, half - 150]);
+  h.angle = radians(Math.PI / 2); // straight up at the ship
+  steps(w, jets.warning);
+  let lowestVy = 0;
+  for (let i = 0; i < jets.duration / w.dt; i++) { w.step([]); lowestVy = Math.min(lowestVy, s.vy); }
+  assert.ok(s.vy > 0, 'pushed away');
+  assert.ok(lowestVy >= 0, `never pushed back toward the black hole (vy fell to ${lowestVy})`);
+
+  const star = weightless('star');
+  star.centralBody.solarFlares = { ...flares, reach: half + 20 };
+  const f = around(star, [0, 0]);
+  let furthest = 0;
+  while (f.h.phase !== 'calm') { f.w.step([]); furthest = Math.max(furthest, f.h.front); }
+  assert.ok(furthest <= half + flares.speed * f.w.dt, `the flare's front went out to ${furthest}`);
+});
+
+test('the world\'s fingerprint changes with a hazard\'s phase and whom a flare has caught', () => {
+  const { w, h } = around('star', [500, 0]);
+  const base = hashWorld(w);
+  h.phase = 'firing';
+  assert.notEqual(hashWorld(w), base);
+  const firing = hashWorld(w);
+  h.caught.push(w.ships[0].id);
+  assert.notEqual(hashWorld(w), firing);
+});
+
+test('a world saved while a flare fires remembers whom it caught', () => {
+  const a = around('star', [500, 0]).w;
+  steps(a, flares.warning + 0.3);
+  assert.deepEqual(a.hazards[0].caught, [a.ships[0].id], 'caught before the save');
+  a.ships[0].status.shutdown = 0; // so a second catch would show
+  const b = new World(weightless('star'), [byId('red_marlin')], { seed: 99 });
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  steps(b, 0.5);
+  assert.equal(b.ships[0].status.shutdown, 0, 'not caught a second time');
+});
+
+test('ion jets push asteroids too, not only ships', () => {
+  const game = weightless('blackHole');
+  game.centralBody.ionJets = { ...jets, precessionDegreesPerSecond: degrees(0) };
+  const { w } = around(game, [0, 600]);
+  const rock = w.spawnAsteroid({ x: 400, y: 0, vx: 0, vy: 0, r: 20 });
+  steps(w, jets.warning + 0.5);
+  assert.ok(rock.vx > 0, `${rock.vx}`);
+});

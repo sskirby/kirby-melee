@@ -36,23 +36,23 @@
     "look": "terran",
     "kind": "planet",
     "solarFlares": {
-      "_doc": "A star (kind star) throws solar flares. After a calm spell of interval [min, max] seconds, a flare builds for warning seconds as a growing glow on the star's surface and a faint wedge spreadDegrees wide showing where it will go, then erupts: its front rolls outward at speed (units per second) to reach units from the star's centre, and any ship within thickness behind the front is disabled for disableSeconds (no steering, thrust or weapons). A shield or invulnerability keeps it out.",
+      "_doc": "A star (kind star) throws solar flares. After a calm spell of interval [min, max] seconds, a flare builds for warning seconds as a growing glow on the star's surface and a faint wedge spreadDegrees wide showing where it will go, then erupts: its front rolls outward at speed (units per second) to reach units from the star's centre (never past the arena's nearer edges), and any ship within thickness behind the front is disabled for disableSeconds (no steering, thrust or weapons). A shield or invulnerability keeps it out.",
       "interval": [6, 10],
       "warning": 3,
       "spreadDegrees": 40,
-      "reach": 1100,
+      "reach": 1000,
       "speed": 1500,
       "thickness": 180,
       "disableSeconds": 2.5,
       "color": "#ffb347"
     },
     "ionJets": {
-      "_doc": "A black hole (kind blackHole) fires ion jets both ways along an axis that turns at precessionDegreesPerSecond. After a calm spell of interval [min, max] seconds, the jets glow faintly along the axis for warning seconds, then fire for duration seconds: anything that falls in gravity (ships, drones, asteroids, kinetic shots) inside a jet, width wide and reaching reach units from the centre, is pushed outward, by push (units per second per second) at the base falling to nothing at the far end.",
+      "_doc": "A black hole (kind blackHole) fires ion jets both ways along an axis that turns at precessionDegreesPerSecond. After a calm spell of interval [min, max] seconds, the jets glow faintly along the axis for warning seconds, then fire for duration seconds: anything that falls in gravity (ships, drones, asteroids, kinetic shots) inside a jet, width wide and reaching reach units from the centre (never past the arena's nearer edges), is pushed outward, by push (units per second per second) at the base falling to nothing at the far end.",
       "interval": [6, 10],
       "warning": 3,
       "duration": 2.5,
       "width": 140,
-      "reach": 1200,
+      "reach": 1050,
       "push": 450,
       "precessionDegreesPerSecond": 6,
       "color": "#8fd8ff"
@@ -401,7 +401,6 @@
           "#ff9a50",
           "#7ab0ff"
         ],
-        "rotationSpeed": 40,
         "asteroidColors": [
           "#5a5868",
           "#4a4a58",

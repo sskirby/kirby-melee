@@ -204,7 +204,7 @@ export interface GameConfig {
     rotationSpeed?: number;
     seed?: number;
     look?: string;
-    /** planet (default), star or blackHole: what sits in the middle when variety is off. */
+    /** planet (default), star or blackHole: what sits in the middle when variety is off. Its `mass` is used as given (a variety type's `density` doesn't apply), so raise it to make a star or black hole pull harder. */
     kind?: CentralBodyKind;
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;

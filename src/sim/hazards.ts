@@ -28,6 +28,16 @@ export function makeHazard(world: World): Hazard | null {
   };
 }
 
+/**
+ * How far a hazard really reaches: its configured reach, but never past the
+ * arena's nearer edges. Beyond them distances are measured the short way
+ * round, back toward the body, so a jet would push a ship back across the
+ * edge it was pushed over, and a flare would miss what it is drawn over.
+ */
+export function reachIn(arena: { width: number; height: number }, reach: number): number {
+  return Math.min(reach, Math.min(arena.width, arena.height) / 2);
+}
+
 function flareConfig(world: World): SolarFlareConfig { return world.game.centralBody.solarFlares!; }
 function jetConfig(world: World): IonJetConfig { return world.game.centralBody.ionJets!; }
 
@@ -40,7 +50,7 @@ export function updateHazards(world: World): void {
       const f = flareConfig(world);
       h.front += f.speed * world.dt;
       catchInFlare(world, h, f);
-      if (h.front >= f.reach) calm(world, h);
+      if (h.front >= reachIn(world.arena, f.reach)) calm(world, h);
       continue;
     }
     h.t -= world.dt;
@@ -55,7 +65,7 @@ export function updateHazards(world: World): void {
       h.front = world.centralBody.r;
       h.caught = [];
       // A flare lasts as long as its front takes to cross its reach.
-      setPhase(h, phase, h.type === 'jets' ? jetConfig(world).duration : (flareConfig(world).reach - h.front) / flareConfig(world).speed);
+      setPhase(h, phase, h.type === 'jets' ? jetConfig(world).duration : (reachIn(world.arena, flareConfig(world).reach) - h.front) / flareConfig(world).speed);
     }
     world.emit({ type: 'hazard', hazard: h.type, phase, angle: h.angle, time: h.duration, x: h.x, y: h.y, color: h.color });
   }
@@ -96,11 +106,11 @@ export function inFlareWedge(world: World, h: Hazard, p: Point, radius: number):
  * on every side, for a pilot who wants room to spare.
  */
 export function inHazardPath(world: World, h: Hazard, p: Point, radius: number, margin = 0): boolean {
-  if (h.type === 'flare') return world.arena.distance(h, p) - radius <= flareConfig(world).reach + margin && inFlareWedge(world, h, p, radius + margin);
-  const j = jetConfig(world);
+  if (h.type === 'flare') return world.arena.distance(h, p) - radius <= reachIn(world.arena, flareConfig(world).reach) + margin && inFlareWedge(world, h, p, radius + margin);
+  const j = jetConfig(world), reach = reachIn(world.arena, j.reach);
   return jetRays(world, h).some((ray) => {
     const along = ray.along(p);
-    return along > 0 && along - radius <= j.reach + margin && ray.aside(p) - radius <= j.width / 2 + margin;
+    return along > 0 && along - radius <= reach + margin && ray.aside(p) - radius <= j.width / 2 + margin;
   });
 }
 
@@ -117,11 +127,11 @@ function jetRays(world: World, h: Hazard): Ray[] {
 export function addJetPush(world: World, p: Point, acc: { ax: number; ay: number }): void {
   for (const h of world.hazards) {
     if (h.type !== 'jets' || h.phase !== 'firing') continue;
-    const j = jetConfig(world);
+    const j = jetConfig(world), reach = reachIn(world.arena, j.reach);
     for (const ray of jetRays(world, h)) {
       const along = ray.along(p);
-      if (along <= 0 || along >= j.reach || ray.aside(p) > j.width / 2) continue;
-      const push = j.push * (1 - along / j.reach);
+      if (along <= 0 || along >= reach || ray.aside(p) > j.width / 2) continue;
+      const push = j.push * (1 - along / reach);
       acc.ax += ray.dirX * push;
       acc.ay += ray.dirY * push;
     }

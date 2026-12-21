@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { freeTree } from '../dispose.ts';
 import { toRadians } from '../angles.ts';
 import { clamp01 } from '../curves.ts';
+import { reachIn } from '../sim/hazards.ts';
 import type { Hazard, World } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
 
@@ -51,6 +52,7 @@ const FLARE = /* glsl */ `
     if (r > 1.0 || phase < 0.5) discard;
     float a = atan(vP.y, vP.x);
     float off = abs(a) - halfAngle;             // radians outside the wedge (negative inside)
+    if (off * r > line * 6.0) discard;          // nothing is drawn away from the wedge
     float wedge = 1.0 - smoothstep(0.0, line / max(r, 0.05), off);
     float outside = step(inner, r);
     vec3 c = vec3(0.0);
@@ -83,7 +85,7 @@ const JETS = /* glsl */ `
   ${NOISE}
   void main() {
     float x = abs(vP.x), y = abs(vP.y);
-    if (x < inner || x > 1.0) discard;
+    if (x < inner || x > 1.0 || y > halfWidth + line * 6.0) discard; // nothing is drawn beside the jets
     float taper = 1.0 - x;
     float axis = exp(-pow(y / line, 2.0));
     vec3 c;
@@ -116,7 +118,7 @@ export class HazardView implements EntityView<Hazard> {
   constructor(host: ViewHost, e: Hazard) {
     const body = host.game.centralBody, radius = host.theme.centralBody.radius;
     const flare = e.type === 'flare' ? body.solarFlares! : null, jets = e.type === 'jets' ? body.ionJets! : null;
-    this.reach = flare?.reach ?? jets!.reach;
+    this.reach = reachIn(host.game.arena, flare?.reach ?? jets!.reach);
     this.u = {
       color: { value: new THREE.Color(e.color).multiplyScalar(1.3) },
       time: { value: 0 }, phase: { value: 0 }, k: { value: 0 }, front: { value: 0 },
