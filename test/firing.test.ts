@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { ships, calm, duel } from './arena.ts';
+import { AIPilot } from '../src/ai.ts';
+import { ships, calm, duel, run, byId } from './arena.ts';
 import type { Ship } from '../src/sim.ts';
 import type { Input, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
@@ -49,6 +50,48 @@ test('a secondary pressed for a third of a second is used once, and a held one r
     assert.equal(uses(1 / 3), 1, `${id}: one press`);
     assert.equal(uses(1.4), 3, `${id}: held`);
   }
+});
+
+test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 2 a second if left out', () => {
+  const usesInASecond = (rate?: number) => {
+    const w = new World({ ...calm, combat: { ...calm.combat, secondaryRepeatsPerSecond: rate } }, [byId('starwing_brawler'), byId('iron_swarm')], { seed: 1 });
+    const s = w.ships[0];
+    let n = 0;
+    w.onEvent = (e) => { if (e.type === 'ability' && e.id === s.id) n++; };
+    for (let i = 0; i < 0.95 / w.dt; i++) { s.energy = s.cfg.energy.max; w.step([{ secondary: true }]); }
+    return n;
+  };
+  assert.equal(usesInASecond(5), 5);
+  assert.equal(usesInASecond(undefined), 2);
+});
+
+test('one press drops a cloak and leaves it down until the key is pressed again', () => {
+  const { w, s } = duel('kharr_raptor', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  run(w, 1);
+  assert.ok(s.cloak > 0);
+  s.energy = s.cfg.energy.max;
+  run(w, 0.8, [{ secondary: true }]);
+  assert.equal(s.cloak, 0);
+  w.step([{}]);
+  w.step([{ secondary: true }]);
+  assert.ok(s.cloak > 0);
+});
+
+test('a transformation flips once per press, and a quick second press flips it back', () => {
+  const { w, s } = duel('variable_kestrel', 'iron_swarm');
+  run(w, 0.2, [{ secondary: true }]);
+  assert.equal(s.mode, 1);
+  w.step([{}]);
+  run(w, 0.8, [{ secondary: true }]);
+  assert.equal(s.mode, 0);
+});
+
+test('the computer pilot drives a ram on from the moment it starts, before another is ready', () => {
+  const { w, s } = duel('basilica_dreadnought', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  assert.ok(s.buff && s.cd.secondary > 0);
+  assert.equal(new AIPilot(w, s).update().thrust, true);
 });
 
 test('a secondary\'s wait between uses leaves the primary free to fire', () => {

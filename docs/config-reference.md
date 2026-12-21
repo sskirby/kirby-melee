@@ -428,7 +428,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
 | `combat.projectileArmTime` | Seconds before a shot can hit the ship that fired it. Mines arm after twice this. |
 | `combat.repeatsPerSecond` | The most times a second a ship can use its primary ability, held down or tapped, the same for every ship. Energy is the only other limit: there are no per-ability cooldowns. |
-| `combat.secondaryRepeatsPerSecond` | The same for the secondary ability. Slower, so that one press that lasts a moment too long doesn't use it twice. |
+| `combat.secondaryRepeatsPerSecond` | The same for the secondary ability. Keep it low: a press that lasts longer than one turn of it uses the ability twice. A transformation flips once per press, at up to repeatsPerSecond. |
 | `match` | How a match starts and ends. |
 | `match.startPositions` | Where each player starts: one { x, y, angle } per player. |
 | `match.startPositions[].x` | Start position, across. |
