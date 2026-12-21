@@ -12,7 +12,8 @@ which have a channel of their own that keeps no order and is made up for by
 sending again, arrive in any order), browsers running at their own
 pace, and a guest's world drifting from the host's (floating-point maths can
 round differently in another browser). Neither models the game itself: a world
-is either the host's or "drifted".
+is either the host's or "drifted". Both begin once the browsers are connected:
+joining (the joiner's `ask` and the host's answer, `welcome` or `full`) is left out.
 
 ## `Lockstep.tla`: playing a match
 

@@ -406,6 +406,26 @@ export interface Channel {
   onSpectator?: ((ch: Channel) => boolean) | null;
 }
 
+/**
+ * Host: answer whoever is on `conn` once they ask. Chromium now and then never sends what the
+ * host says on a connection the joiner has just opened, though it is open: everything sent in
+ * that moment is lost (about one join in a hundred with the page busy), while nothing is once the
+ * joiner's first message has come.
+ */
+export function whenAsked(conn: DataConnection, answer: () => void): void {
+  let opened = false, asked = false, done = false;
+  const go = () => {
+    if (done || !opened || !asked || !conn.open) return;
+    done = true;
+    conn.off('data', onData);
+    answer();
+  };
+  const onData = () => { asked = true; go(); };
+  conn.on('data', onData);
+  conn.on('open', () => { opened = true; go(); });
+  conn.on('close', () => { done = true; conn.off('data', onData); });
+}
+
 /** Host: the connection to one spectator. */
 export class PeerChannel implements Channel {
   conn: DataConnection;
@@ -572,7 +592,7 @@ export class NetLink implements Channel {
         if (this.conn) {
           // They can't know yet that they will only watch, so they wait for the keys channel too.
           try { conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL); } catch { /* their join times out, as for any broken connection */ }
-          conn.on('open', () => {
+          whenAsked(conn, () => {
             if (this.onSpectator?.(new PeerChannel(conn))) return;
             conn.send({ type: 'full' });
             setTimeout(() => conn.close(), 500);
@@ -582,7 +602,6 @@ export class NetLink implements Channel {
         const before = this.seat;
         this.seat = conn;
         try { before?.close(); } catch { /* already gone */ }
-        conn.on('open', () => { if (this.seat === conn) conn.send({ type: 'welcome', role: 'play' }); });
         this.attach(conn, false).then(() => onConnected(), (err) => {
           try { conn.close(); } catch { /* already gone */ }
           if (this.seat !== conn) return; // someone knocked after them, and has the seat
@@ -703,13 +722,24 @@ export class NetLink implements Channel {
         done(err);
         return;
       }
-      // Ready once both are open, whichever opens first. (The other side may already talk on
-      // the first: the host sends its welcome as soon as PeerJS's channel opens.)
-      const ready = () => { if (!settled && this.conn === conn && this.keys === keys) done(); };
+      // Ready once both are open, whichever opens first, and the host once it has welcomed them:
+      // nothing else may come before the welcome. (The other side may already talk on the
+      // first: the host sends its welcome as soon as we ask, which we do as it opens.)
+      let welcomed = guest;
+      const ready = () => { if (!settled && welcomed && this.conn === conn && this.keys === keys) done(); };
+      if (!guest) {
+        whenAsked(conn, () => {
+          if (settled || this.seat !== conn) return;
+          conn.send({ type: 'welcome', role: 'play' });
+          welcomed = true;
+          ready();
+        });
+      }
       conn.on('open', () => {
         if (settled) return;
         if (!guest && this.seat !== conn) { done(new JoinError('connect', 'replaced', 'Someone else knocked after them.')); return; }
         this.conn = conn;
+        if (guest) conn.send({ type: 'ask' } satisfies NetMessage); // the host answers once it hears from us (whenAsked)
         ready();
       });
       keys.addEventListener('open', () => {
@@ -750,8 +780,14 @@ export class NetLink implements Channel {
         else this.#queue.push(data);
       });
       conn.on('close', () => {
-        if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
-        else done(new JoinError('connect', 'closed', NO_DIRECT)); // closed before it ever opened (PeerJS 1.5 doesn't say so today: the timeout catches that)
+        if (settled) {
+          if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
+          return;
+        }
+        // Closed before the link was ready: before it ever opened (PeerJS 1.5 doesn't say so
+        // today: the timeout catches that), or while the host waited for them to ask.
+        if (this.conn === conn) { this.conn = null; this.keys = null; }
+        done(new JoinError('connect', 'closed', NO_DIRECT));
       });
       // Before it opens, an error is why it won't (ICE failed: no route between the two networks).
       conn.on('error', (err) => { if (!settled) done(err); });
