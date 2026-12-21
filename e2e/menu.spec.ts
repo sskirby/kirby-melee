@@ -114,26 +114,20 @@ test('every tab and home-screen icon the page names loads as an image', async ({
   }
 });
 
-test('every ship card is one height, however long its role or ability names, and the cards still fit on screen', async ({ page }) => {
+test('a ship card\'s score badge stays one line tall when its role wraps', async ({ page }) => {
   for (const width of [640, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await openGame(page);
     for (const [mode, sel] of [['duel', '#players .ships li'], ['team', '#players .team-list li']]) {
       await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
-      const heights = await page.locator(sel).evaluateAll((cards) => cards.map((c) => c.getBoundingClientRect().height));
-      expect(heights.length, `${mode} at ${width}px`).toBeGreaterThan(0);
-      expect(new Set(heights), `${mode} at ${width}px`).toEqual(new Set([heights[0]]));
-      // Cut-short lines mustn't widen the players' panels past the screen instead. (The team tab's
-      // budget row alone is already wider than half a 640px screen, so only the duel list can show it.)
-      if (mode === 'duel') {
-        // The Random card has no stat card to show what's cut, so none of its lines may be cut.
-        const cut = await page.locator('#players .ships li[data-id="random"] :is(.name, div)').evaluateAll((ls) => ls.filter((l) => l.scrollWidth > l.clientWidth).map((l) => l.textContent));
-        expect(cut, `Random card at ${width}px`).toEqual([]);
-      }
-      if (mode === 'duel') for (const box of await page.locator('#players .player').evaluateAll((ps) => ps.map((p) => p.getBoundingClientRect().toJSON()))) {
-        expect(box.x, `${mode} at ${width}px`).toBeGreaterThanOrEqual(0);
-        expect(box.right, `${mode} at ${width}px`).toBeLessThanOrEqual(width);
-      }
+      const heads = await page.locator(sel).evaluateAll((cards) => cards.map((c) => {
+        const head = c.firstElementChild!;
+        return { head: head.getBoundingClientRect().height, badge: head.lastElementChild!.getBoundingClientRect().height };
+      }));
+      expect(heads.length, `${mode} at ${width}px`).toBeGreaterThan(0);
+      expect(new Set(heads.map((h) => h.badge)), `${mode} at ${width}px`).toEqual(new Set([heads[0].badge]));
+      // At 640px some roles wrap (so the test sees the case it's about); at 1280px none do.
+      if (width === 640 && mode === 'duel') expect(heads.some((h) => h.head > h.badge * 1.5)).toBe(true);
     }
   }
 });

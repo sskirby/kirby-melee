@@ -259,17 +259,17 @@ function RandomCard() {
   return (
     <>
       <CardHead name="Random" role="surprise me" score="?" />
-      <Detail>A new ship every fight, rematches too</Detail>
+      <Detail>A different ship is drawn for every fight, rematches too</Detail>
       <Detail>? · ?</Detail>
     </>
   );
 }
 
-/** A card's first line: the name and role, and the balance score at the right.
- *  A long role is cut short (the hover card has it whole), so every card stays one height. */
+/** A card's first line: the name and role, and the balance score at the right. A long role wraps
+ *  under the name; the score stays one line tall at the top, rather than stretching beside it. */
 const CardHead = ({ name, role, score }: { name: string; role?: string; score: number | string }) => (
-  <div className="flex justify-between gap-2">
-    <span className="name min-w-0 truncate font-semibold">{name}{role && <> <Role>{role}</Role></>}</span>
+  <div className="flex items-start justify-between gap-2">
+    <span className="name font-semibold">{name}{role && <> <Role>{role}</Role></>}</span>
     <Badge title="Balance score" className={cx('flex-none', typeof score === 'number' ? '' : 'opacity-70')}>{score}</Badge>
   </div>);
 
