@@ -158,7 +158,7 @@ export interface GameConfig {
     nebulaPalettes?: number;
     planetTypes?: PlanetType[];
   };
-  collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number };
+  collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
   roasts?: RoastsConfig;
   combat: { friendlyFire?: boolean; projectileArmTime: number; respawnInvulnerability?: number; repeatsPerSecond?: number };
   match: { startPositions: StartPosition[]; startOrbiting?: boolean; endDelay: number };
