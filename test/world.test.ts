@@ -544,3 +544,20 @@ test('an asteroid hurts by the force of the knock: light ships and small rocks l
   assert.ok(crash('iron_swarm', 34, 500) >= 1, 'a light ship slamming into a boulder still loses crew');
   assert.equal(crash('iron_swarm', 12), 0, 'a light ship bounces off a pebble unhurt: no 1-crew minimum');
 });
+
+test('a rock growing in or shrinking away is drawn smaller, so nothing touches it until it is whole', () => {
+  const w = new World(calm, [byId('dominion_wedge'), byId('talon_interceptor')], { seed: 1 });
+  const s = w.ships[0];
+  s.x = 600; s.y = 0; s.vx = 300; s.vy = 0;
+  const rock = w.spawnAsteroid({ x: 600 + s.r + 30, y: 0, vx: 0, vy: 0, r: 34 });
+  rock.presence = 0.5;
+  assert.ok(!w.solidAsteroids().includes(rock));
+  const crew = s.crew, hp = rock.hp;
+  w.step([]);
+  assert.equal(s.crew, crew, 'flies through a fading rock unhurt');
+  assert.equal(rock.hp, hp);
+  assert.ok(Math.abs(s.vx - 300) < 1, 'and keeps going');
+  // Once whole it is solid again.
+  while (rock.presence !== undefined) w.step([]);
+  assert.ok(w.solidAsteroids().includes(rock));
+});

@@ -163,6 +163,15 @@ export class World {
     return ast;
   }
 
+  /**
+   * The asteroids that can be hit and bumped into: alive, and not still
+   * growing in or shrinking away (those are drawn smaller, so they can't be
+   * touched until they're whole).
+   */
+  solidAsteroids(): Asteroid[] {
+    return this.asteroids.filter((a) => a.alive && a.presence === undefined);
+  }
+
   // ---------------------------------------------------------------- helpers
 
   emit(ev: SimEvent): void {
