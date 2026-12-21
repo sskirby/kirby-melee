@@ -6,7 +6,7 @@
 // guest's (saveWorld / loadWorld). Pure JavaScript, so tests run it in Node.
 //
 // The encoder is generic: entity references (a projectile's owner, a tractor
-// target) become { $e: id }, the planet becomes { $planet: 1 }, config objects
+// target) become { $e: id }, the central body becomes { $centralBody: 1 }, config objects
 // (ship stats, ability settings) become { $cfg: path } so both sides keep
 // sharing their own copies, and Sets become { $set: [...] }. New fields added
 // to the simulation are picked up without touching this file. That is also why
@@ -21,9 +21,10 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
+const HAZARD_PHASES = ['calm', 'warning', 'firing'];
 const isList = (k: string) => (ENTITY_LISTS as readonly string[]).includes(k);
 
 /** Map every object inside the configs the world was built from to a path, so they can be sent by name. */
@@ -58,7 +59,7 @@ export function saveWorld(world: World): WorldState {
     if (typeof v === 'number') return Number.isFinite(v) ? v : { $n: String(v) };
     if (v === null || typeof v !== 'object') return v;
     if (cfg.has(v)) return { $cfg: cfg.get(v) };
-    if (v === world.planet) return { $planet: 1 };
+    if (v === world.centralBody) return { $centralBody: 1 };
     if (!top && ENTITY_KINDS.has(v.kind) && typeof v.id === 'number') {
       if (!listed.has(v) && !orphans.has(v.id)) { orphans.set(v.id, null); orphans.set(v.id, encEntity(v)); }
       return { $e: v.id };
@@ -74,10 +75,10 @@ export function saveWorld(world: World): WorldState {
   const state: WorldState = {};
   for (const k of STATE_KEYS) state[k] = isList(k) ? fields[k].map(encEntity) : enc(fields[k]);
   state.rng = world.rng.state;
-  // The match's planet size and gravity come from its seed; carry them so a
+  // The match's central body size and gravity come from its seed; carry them so a
   // snapshot is complete on its own.
   state.theme = JSON.parse(JSON.stringify(world.theme));
-  state.planet = { r: world.planet.r, mass: world.planet.mass, GM: world.GM };
+  state.centralBody = { r: world.centralBody.r, mass: world.centralBody.mass, GM: world.GM };
   state.orphans = [...orphans.values()];
   return state;
 }
@@ -103,7 +104,7 @@ export function loadWorld(world: World, state: WorldState): void {
     if (Array.isArray(v)) return v.map(dec);
     if ('$n' in v) return Number(v.$n);
     if ('$cfg' in v) return resolvePath(roots, v.$cfg);
-    if ('$planet' in v) return world.planet;
+    if ('$centralBody' in v) return world.centralBody;
     if ('$e' in v) return byId.get(v.$e);
     if ('$set' in v) return new Set(v.$set.map(dec));
     const out: Record<string, Json> = {};
@@ -114,7 +115,7 @@ export function loadWorld(world: World, state: WorldState): void {
   for (const k of STATE_KEYS) fields[k] = isList(k) ? state[k].map((raw: Fields) => byId.get(raw.id)) : dec(state[k]);
   world.rng.state = state.rng;
   if (state.theme) world.theme = state.theme;
-  if (state.planet) { world.planet.r = state.planet.r; world.planet.mass = state.planet.mass; world.GM = state.planet.GM; }
+  if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = state.centralBody.GM; }
 }
 
 /** A 32-bit fingerprint of the world, sensitive to the last bit of every position and speed. */
@@ -135,6 +136,8 @@ export function hashWorld(world: World): number {
   for (const z of world.zones) { mix(z.x); mix(z.y); mix(z.t); }
   mix(world.walls.length);
   for (const w of world.walls) { mix(w.x); mix(w.y); mix(w.t); }
+  // A match has its hazard from start to end, so its count needs no mixing (and planet matches hash as they always did).
+  for (const z of world.hazards) { mix(HAZARD_PHASES.indexOf(z.phase)); mix(z.t); mix(z.angle); mix(z.front); mix(z.caught.length); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k] as Fields[]) {

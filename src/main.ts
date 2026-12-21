@@ -70,7 +70,7 @@ async function boot() {
   // Saved tweaks that had to be updated for a new config format, and lost something on the way.
   if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
   // Show the menu before building the demo battle behind it (ship models,
-  // sky and planet textures, shaders), which keeps the page busy for a while.
+  // sky and central-body textures, shaders), which keeps the page busy for a while.
   await afterPaint();
   game.start();
   window.kirbyMelee = game; // handy for console tinkering and automated tests
@@ -299,7 +299,7 @@ export class Game {
 
   /**
    * Switch the game rules and ships (online guests play with the host's tweaks).
-   * The renderer is rebuilt because arena, planet and backdrop come from the game config; it keeps the GPU context.
+   * The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context.
    */
   useGameConfig({ game, ships, teams }: GameFiles): void {
     if (game === this.config.game && ships === this.config.ships && teams === this.config.teams) return;

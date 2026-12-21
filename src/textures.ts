@@ -53,7 +53,7 @@ export interface PlanetTextures { surface: THREE.CanvasTexture; clouds: THREE.Ca
  * A planet's textures, from its theme's planet `spec` (see planetPixels in
  * src/texgen.ts). The rows are split across the workers and joined here.
  */
-export async function planetTextures(spec: Partial<Theme['planet']>, seed = spec.seed ?? 42): Promise<PlanetTextures> {
+export async function planetTextures(spec: Partial<Theme['centralBody']>, seed = spec.seed ?? 42): Promise<PlanetTextures> {
   const parts = await Promise.all(Array.from({ length: PLANET_BANDS }, (_, b) => runJob({
     kind: 'planet', spec, seed, y0: Math.round((b * PLANET_H) / PLANET_BANDS), y1: Math.round(((b + 1) * PLANET_H) / PLANET_BANDS),
   })));

@@ -18,10 +18,11 @@ import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
+import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { updateShip, updateTether } from './sim/ships.ts';
 import type { BeamAbility, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Moving, Planet, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -59,13 +60,15 @@ export class World {
   zones: Zone[] = [];
   /** Light-wall segments laid behind a ship. */
   walls: Wall[] = [];
+  /** A star's flares or a black hole's jets (none round a planet). */
+  hazards: Hazard[] = [];
   asteroidRespawnTimers: number[] = [];
   over = false;
   /** Player index, or -1 for a draw. */
   winner: number | null = null;
   endTimer: number | null = null;
-  planet: Planet;
-  /** Gravitational constant times the planet's mass. */
+  centralBody: CentralBody;
+  /** Gravitational constant times the central body's mass. */
   GM: number;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
@@ -80,12 +83,14 @@ export class World {
     this.repeatInterval = 1 / (game.combat?.repeatsPerSecond ?? 8);
     this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
     this.rng = makeRng(this.seed);
-    // This match's planet, asteroids and sky (see src/theme.ts).
+    // This match's central body, asteroids and sky (see src/theme.ts).
     this.theme = opts.theme ?? rollTheme(game, this.seed);
 
-    const p = game.planet, tp = this.theme.planet;
-    this.planet = { kind: 'planet', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
+    const p = game.centralBody, tp = this.theme.centralBody;
+    this.centralBody = { kind: 'centralBody', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
     this.GM = game.physics.gravitationalConstant * tp.mass;
+    const hazard = makeHazard(this);
+    if (hazard) this.hazards.push(hazard);
 
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
@@ -126,13 +131,13 @@ export class World {
       trail: null, trailTimer: 0, trailMax: 0,
       prev: EMPTY_INPUT,
       heldShot: { primary: false, secondary: false },
-      planetHitCooldown: 0, crashedInto: null, thrusting: false, alive: true, muzzleIndex: 0,
+      centralBodyHitCooldown: 0, crashedInto: null, thrusting: false, alive: true, muzzleIndex: 0,
     };
     const rewind = abilityOfType(cfg, 'rewind');
     if (rewind) { ship.trail = []; ship.trailMax = Math.ceil(rewind.seconds / TRAIL_STEP) + 1; }
     if (this.game.match.startOrbiting) {
       // Start on a circular counter-clockwise orbit so nobody falls straight in.
-      const dx = ship.x - this.planet.x, dy = ship.y - this.planet.y;
+      const dx = ship.x - this.centralBody.x, dy = ship.y - this.centralBody.y;
       const r = Math.hypot(dx, dy);
       if (r > 0) {
         const v = Math.sqrt(this.GM / r);
@@ -187,29 +192,29 @@ export class World {
     return e;
   }
 
-  /** Whether a point is close enough to the planet for thrust to pass top speed. */
+  /** Whether a point is close enough to the central body for thrust to pass top speed. */
   inSlingshotZone(p: Point): boolean {
-    const z = this.game.planet.slingshot;
-    return !!z && z.radius > 0 && this.arena.distance(p, this.planet) < this.planet.r * z.radius;
+    const z = this.game.centralBody.slingshot;
+    return !!z && z.radius > 0 && this.arena.distance(p, this.centralBody) < this.centralBody.r * z.radius;
   }
 
   /**
    * How far past its top speed thrust may push a ship here: 1 at the edge of
    * the slingshot zone, rising in a straight line to maxSpeedMultiplier at the
-   * planet's surface, so the closer you dare to dive, the faster you leave.
+   * central body's surface, so the closer you dare to dive, the faster you leave.
    */
   slingshotMultiplier(p: Point): number {
-    const z = this.game.planet.slingshot;
+    const z = this.game.centralBody.slingshot;
     if (!z || z.radius <= 1) return 1;
-    const d = this.arena.distance(p, this.planet) / this.planet.r; // in planet radii
+    const d = this.arena.distance(p, this.centralBody) / this.centralBody.r; // in central-body radii
     const t = Math.min(1, Math.max(0, (z.radius - d) / (z.radius - 1)));
     return 1 + (z.maxSpeedMultiplier - 1) * t;
   }
 
-  /** Pull a body toward the planet and any singularity wells in reach, for one step. */
+  /** Pull a body toward the central body and any singularity wells in reach, and push it along a firing ion jet, for one step. */
   applyGravity(e: Moving): void {
     const softening = this.game.physics.gravitySoftening;
-    const dx = this.arena.dx(e, this.planet), dy = this.arena.dy(e, this.planet);
+    const dx = this.arena.dx(e, this.centralBody), dy = this.arena.dy(e, this.centralBody);
     const pull = pullPerDistance(this.GM, dx * dx + dy * dy, softening);
     let ax = dx * pull, ay = dy * pull;
     for (const w of this.wells) {
@@ -218,6 +223,11 @@ export class World {
       if (r2 > w.radius * w.radius) continue; // wells only pull out to their radius
       const k = pullPerDistance(w.GM, r2, w.softening);
       ax += wx * k; ay += wy * k;
+    }
+    if (this.hazards.length) {
+      const acc = { ax, ay };
+      addJetPush(this, e, acc);
+      ({ ax, ay } = acc);
     }
     kick(e, ax, ay, this.dt);
   }
@@ -259,6 +269,7 @@ export class World {
     }
     this.wells = this.wells.filter((w) => w.alive);
     updateZones(this);
+    updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });

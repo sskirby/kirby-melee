@@ -57,6 +57,27 @@ export const MIGRATIONS: Migration[] = [
       m.drop('config/game.json', 'asteroids.orbitalFraction', 'asteroids are now laid out as a belt or a shower: set asteroids.layouts.belt.orbitalFraction instead');
     },
   },
+  {
+    note: 'the planet is now the central body (it can be a sun or a black hole too): planet is centralBody, and fields named after it follow',
+    run: (m) => {
+      const game = 'config/game.json';
+      m.rename(game, 'planet', 'centralBody');
+      // A tweaked list replaces the whole list, so it lacks the new stars and black holes: say so.
+      m.transform(game, 'variety.planetTypes', (v) => {
+        m.warn('Your tweaked list of planet types (now variety.centralBodyTypes) replaces the whole list, so your matches have no stars or black holes: add types with "kind": "star" or "blackHole" to it, or remove that tweak, to get them');
+        return v;
+      });
+      m.rename(game, 'variety.planetSize', 'variety.centralBodySize');
+      m.rename(game, 'variety.planetTypes', 'variety.centralBodyTypes');
+      m.rename(game, 'ai.planetSafetyMargin', 'ai.centralBodySafetyMargin');
+      m.rename(game, 'asteroids.spawnMinDistanceFromPlanet', 'asteroids.spawnMinDistanceFromCentralBody');
+      m.rename(game, 'roasts.planet', 'roasts.centralBody');
+      // The roast lines' {planet} placeholder is now {body}.
+      const lines = (v: Json): Json => (Array.isArray(v) ? v.map((l) => (typeof l === 'string' ? l.replaceAll('{planet}', '{body}') : l)) : v);
+      m.transform(game, 'roasts.centralBody', lines);
+      m.transform(game, 'roasts.asteroid', lines);
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

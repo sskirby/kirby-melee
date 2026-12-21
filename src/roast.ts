@@ -1,5 +1,5 @@
 // A light-hearted line for the end-of-round caption when a ship's own piloting
-// killed it: the fatal blow was flying into the planet or an asteroid, fast.
+// killed it: the fatal blow was flying into the central body or an asteroid, fast.
 // The lines live in config/game.json under "roasts", so mods can add their own.
 
 import type { World } from './sim.ts';
@@ -10,7 +10,7 @@ import { makeRng } from './util.ts';
 export const ROAST_DEFAULTS: Required<RoastsConfig> = {
   enabled: true,
   topSpeedFraction: 0.5,
-  planet: ['{ship} tried to land on {planet} at {speed} km/s. {planet} said no.'],
+  centralBody: ['{ship} tried to land on {body} at {speed} km/s. {body} said no.'],
   asteroid: ['{ship} lost a fight with a rock. The rock didn\'t even try.'],
 };
 
@@ -33,7 +33,7 @@ export function roasts(world: World, cfg: RoastsConfig | undefined): string[] {
     const line = lines[Math.floor(rng() * lines.length)];
     out.push(line
       .replaceAll('{ship}', s.cfg.name)
-      .replaceAll('{planet}', world.theme.planet.name)
+      .replaceAll('{body}', world.theme.centralBody.name)
       .replaceAll('{speed}', String(Math.round(crash.speed))));
   });
   return out;

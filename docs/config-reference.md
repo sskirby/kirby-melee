@@ -21,7 +21,7 @@ The in-game config editor (Tweak config) shows these notes for the field under t
 | `mass` | Mass, for collisions and for how hard kinetic shots and pulses shove it. |
 | `radius` | Collision size. The model is scaled to it. |
 | `thrust` | Acceleration under thrust, in units per second². |
-| `maxSpeed` | Top speed under thrust. Gravity (and thrust in the planet's slingshot zone) can take it faster. |
+| `maxSpeed` | Top speed under thrust. Gravity (and thrust in the central body's slingshot zone) can take it faster. |
 | `turnRate` | Turn rate, in degrees per second. |
 | `model` | How it looks: { type (the hull, previewed at /tools/ship-gallery.html), color (hull), accent (trim and glowing details), engine (flames), windows (optional), scale }. |
 | `ai` | Settings for the computer pilot: { preferredRange (the distance it tries to fight at) }. |
@@ -59,9 +59,9 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
 | `drift` |  | Pulled gently toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed. |
-| `gravity` | `false` | The planet's and wells' gravity pulls the shot. |
+| `gravity` | `false` | The central body's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
-| `bounces` |  | Ricochets off the planet and asteroids this many times. |
+| `bounces` |  | Ricochets off the central body and asteroids this many times. |
 | `sides` |  | Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards. |
 | `burst` |  | Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }. |
 | `well` |  | Opens a gravity well where it stops: { strength, radius, duration (s), softening }. |
@@ -195,7 +195,7 @@ Puts the ship back where it was a few seconds ago: place, speed and heading.
 
 ### `summon`
 
-Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship and lures enemy seekers. Drones can be shot down, die on the planet and bounce off asteroids.
+Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on and drains energy, a "swarmer" rams and bursts, a "boarder" latches on and kills crew, a "decoy" looks like the ship and lures enemy seekers. Drones can be shot down, die on the central body and bounce off asteroids.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -234,7 +234,7 @@ Changes the ship for a while. Pressing again does not renew it early; holding th
 | `maxSpeedMultiplier` | `1` | Multiplies the ship's top speed (under thrust). |
 | `ramDamage` | `0` | The next hard collision with a ship deals this much; the rammer takes none, and the buff ends. |
 | `evadeChance` | `0` | Chance (0 to 1) that each enemy shot or beam hit passes through harmlessly. |
-| `ignoreGravity` | `false` | The planet's gravity doesn't pull the ship. |
+| `ignoreGravity` | `false` | The central body's gravity doesn't pull the ship. |
 | `zeroVelocity` | `false` | Stops the ship dead when it starts. |
 | `turnMultiplier` | `1` | Multiplies the ship's turn rate. |
 | `damageMultiplier` |  | Multiplies the damage of the ship's abilities. |

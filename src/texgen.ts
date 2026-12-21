@@ -95,7 +95,7 @@ export interface PlanetPixels { y0: number; y1: number; surface: Uint8ClampedArr
  *   iceCaps sine of the latitude where polar ice starts (terran and water; 1 = none)
  * Rows y0..y1 only (default: all), so several workers can share one planet.
  */
-export function planetPixels(spec: Partial<Theme['planet']>, seed = spec.seed ?? 42, y0 = 0, y1 = PLANET_H): PlanetPixels {
+export function planetPixels(spec: Partial<Theme['centralBody']>, seed = spec.seed ?? 42, y0 = 0, y1 = PLANET_H): PlanetPixels {
   const W = PLANET_W, H = PLANET_H;
   const look = spec.look ?? 'terran';
   const colors = spec.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'];
@@ -258,7 +258,7 @@ export function nebulaPixels(palette: ColorString[], seed = 3, size = 512): Uint
 
 /** One texture (or part of one) to make. */
 export type TextureJob =
-  | { kind: 'planet'; spec: Partial<Theme['planet']>; seed: number; y0: number; y1: number }
+  | { kind: 'planet'; spec: Partial<Theme['centralBody']>; seed: number; y0: number; y1: number }
   | { kind: 'nebula'; palette: ColorString[]; seed: number; size: number }
   | { kind: 'plating' }
   | { kind: 'skin'; skin: SkinKind };

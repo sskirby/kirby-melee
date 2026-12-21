@@ -6,7 +6,7 @@
 // wrap sums itself.
 //
 // Positions run from -width/2 to width/2 and -height/2 to height/2, with the
-// planet at the origin.
+// central body at the origin.
 
 import { angleOf, type Radians } from './angles.ts';
 import { clamp } from './util.ts';

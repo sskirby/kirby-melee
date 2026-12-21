@@ -17,8 +17,8 @@ const ROCK_CLEARANCE = 20;
 const FADE = 0.4;
 /** At the start, a ship keeps at least this far from the belt's reach. */
 const START_CLEARANCE = 100;
-/** A ship that starts inside the belt is at least this many planet radii from the planet's centre. */
-const START_MIN_PLANET_RADII = 3;
+/** A ship that starts inside the belt is at least this many central-body radii from its centre. */
+const START_MIN_BODY_RADII = 3;
 /** Tries at finding a clear spot before taking the last one. */
 const PLACE_TRIES = 30;
 
@@ -38,18 +38,18 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     const dist = field.radius + (rng() - 0.5) * belt.width;
     const th = rng() * FULL_TURN;
-    x = world.planet.x + Math.cos(th) * dist;
-    y = world.planet.y + Math.sin(th) * dist;
+    x = world.centralBody.x + Math.cos(th) * dist;
+    y = world.centralBody.y + Math.sin(th) * dist;
     if (clearSpot(world, { x, y, r })) break;
   }
   // On a near-circular orbit, all the same way round.
-  const dx = x - world.planet.x, dy = y - world.planet.y;
+  const dx = x - world.centralBody.x, dy = y - world.centralBody.y;
   const d = Math.hypot(dx, dy);
   const v = Math.sqrt(world.GM / d) * rng.range(belt.orbitalFraction[0], belt.orbitalFraction[1]);
   return { x, y, vx: (-dy / d) * v * field.turn, vy: (dx / d) * v * field.turn };
 }
 
-/** How near and how far from the planet's centre the match's belt can reach (see beltReachAt). Null for a shower. */
+/** How near and how far from the central body's centre the match's belt can reach (see beltReachAt). Null for a shower. */
 export function beltReach(world: World): { inner: number; outer: number } | null {
   const field = world.theme.asteroidField;
   if (field.layout !== 'belt' || !world.game.asteroids.layouts?.belt) return null;
@@ -58,26 +58,26 @@ export function beltReach(world: World): { inner: number; outer: number } | null
 
 /**
  * Where a ship starts: its configured spot, unless the belt reaches it. Then
- * it moves along the same line from the planet to just inside or just outside
+ * it moves along the same line from the central body to just inside or just outside
  * the belt, whichever is nearer its spot and fits: inside means not too close
- * to the planet, and outside means still nearer the other ship through the
+ * to the central body, and outside means still nearer the other ship through the
  * middle than round the arena's edges. `r` is the biggest hull in the match,
  * so every ship is placed the same way, on the same side of the belt.
  */
 export function startClearOfBelt(world: World, p: Point, r: number): Point {
   const reach = beltReach(world);
   if (!reach) return p;
-  const { arena, planet } = world;
-  const d = arena.distance(planet, p), bearing = arena.bearing(planet, p);
+  const { arena, centralBody: body } = world;
+  const d = arena.distance(body, p), bearing = arena.bearing(body, p);
   if (d - r >= reach.outer + START_CLEARANCE || d + r <= reach.inner - START_CLEARANCE) return p;
   const inside = reach.inner - START_CLEARANCE - r, outside = reach.outer + START_CLEARANCE + r;
   const choices = [
-    { at: inside, fits: inside >= planet.r * START_MIN_PLANET_RADII + r },
-    { at: outside, fits: outside <= arena.toEdge(planet, bearing) / 2 },
+    { at: inside, fits: inside >= body.r * START_MIN_BODY_RADII + r },
+    { at: outside, fits: outside <= arena.toEdge(body, bearing) / 2 },
   ].filter((c) => c.fits).sort((a, b) => Math.abs(a.at - d) - Math.abs(b.at - d));
-  // Neither fits (only in a tweaked config): inside if that is clear of the planet, else where configured.
-  const at = choices[0]?.at ?? (inside > planet.r + r ? inside : d);
-  return arena.pointFrom(planet, bearing, at);
+  // Neither fits (only in a tweaked config): inside if that is clear of the central body, else where configured.
+  const at = choices[0]?.at ?? (inside > body.r + r ? inside : d);
+  return arena.pointFrom(body, bearing, at);
 }
 
 /** Whether a new rock here would be clear of the ships and of the other rocks. */
@@ -98,13 +98,13 @@ function showerVelocity(world: World): { vx: number; vy: number } {
   return { vx: Math.cos(course) * speed, vy: Math.sin(course) * speed };
 }
 
-/** A shower at the start of a match is already under way: rocks anywhere clear of the planet and ships. */
+/** A shower at the start of a match is already under way: rocks anywhere clear of the central body and ships. */
 function showerStart(world: World, r: number): Moving {
-  const minDist = world.game.asteroids.spawnMinDistanceFromPlanet + r;
+  const minDist = world.game.asteroids.spawnMinDistanceFromCentralBody + r;
   let p: Point = { x: 0, y: 0 };
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     p = world.arena.pointAt(world.rng(), world.rng());
-    if (world.arena.distance(p, world.planet) > minDist && clearSpot(world, { ...p, r })) break;
+    if (world.arena.distance(p, world.centralBody) > minDist && clearSpot(world, { ...p, r })) break;
   }
   return { ...p, ...showerVelocity(world) };
 }
@@ -116,7 +116,7 @@ function showerEntry(world: World, r: number): Moving {
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     p = world.arena.entryPoint(v.vx, v.vy, world.rng(), world.rng());
     const rock = { ...p, r };
-    if (!world.arena.touching(rock, world.planet) && clearSpot(world, rock)) break;
+    if (!world.arena.touching(rock, world.centralBody) && clearSpot(world, rock)) break;
   }
   return { ...p, ...v };
 }
@@ -160,7 +160,7 @@ function arrive(world: World): void {
 }
 
 /**
- * Destroyed rocks (shot, or into the planet) come back asteroids.respawnDelay
+ * Destroyed rocks (shot, or into the central body) come back asteroids.respawnDelay
  * seconds later, if asteroids.respawn is on: where the field puts new ones, so
  * a shower's come in at the upwind edge.
  */

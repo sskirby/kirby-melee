@@ -9,7 +9,7 @@ import type { WorldState } from './netstate.ts';
 import type { DelayTuning, TweakFiles } from './types.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 10; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: each player's input delay follows the ping, tuned by the host's settings in the start
+export const PROTOCOL_VERSION = 11; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start
 
 export type MatchMode = 'duel' | 'team';
 
