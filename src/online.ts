@@ -723,7 +723,8 @@ export class OnlineSession {
   maybeStart(): void {
     const g = this.game;
     if (this.me !== 0 || !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash) return;
-    if (g.overlay === 'tweaks') return; // the host is changing the config (see Game.openEditor)
+    // The host is changing the config (see Game.openEditor), or what it saved is still loading: ConfigEditor.onSettled asks again.
+    if (g.overlay === 'tweaks' || g.editor.saving) return;
     // Both teams must fit their budgets (the guest's was checked as it arrived; this catches a config change since).
     if (g.mode === 'team' && !g.picks.every((p) => p.team && teamFits(p.team, p.budget, g.config.ships, g.config.teams))) return;
     const start: StartInfo = {
