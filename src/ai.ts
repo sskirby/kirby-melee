@@ -371,9 +371,10 @@ export class AIPilot {
         if (!affordable) return false;
         return this.incoming(0.2) || sit.fallingIntoCentralBody(0.8);
       case 'buff':
+        // Already charging: keep the prow on the enemy, whether or not another charge is ready.
+        if (ab.ramDamage && s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
         if (!affordable) return false;
         if (ab.ramDamage) {
-          if (s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
           // Line up the prow first (only when there's energy to spare), then charge.
           if (!enemy || danger || distance > 520) return false;
           if (s.energy >= ab.energyCost + 4) sit.ramming = true;

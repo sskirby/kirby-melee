@@ -7,7 +7,7 @@ export interface CloakAbility extends AbilityBase { type: 'cloak'; duration: num
 
 export const cloak = defineAbility<CloakAbility>({
   type: 'cloak',
-  doc: 'Invisible until it attacks, gets hit, presses the key again, or runs out.',
+  doc: 'Invisible until it attacks, gets hit, or runs out.',
   defaults: { energyCost: 6, duration: 6, firstShotMultiplier: 1, color: '#88ffcc' },
   fields: {
     duration: { doc: 'Seconds it lasts at most.', label: 'Duration', unit: 's' },

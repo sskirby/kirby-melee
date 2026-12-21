@@ -71,8 +71,9 @@ export function configReference(): string {
   for (const [k, doc] of Object.entries(SHIP_FIELDS)) out.push(`| \`${k}\` | ${esc(doc)} |`);
   for (const [k, doc] of Object.entries(SHIP_SUBFIELDS)) out.push(`| \`${k}\` | ${esc(doc)} |`);
   out.push('', '## Abilities', '',
-    'A ship\'s `primary` and `secondary` are abilities, each with a `type`. Holding a key repeats an ability at one shared',
-    'rate for every ship (`combat.repeatsPerSecond` in `config/game.json`), so energy is what limits it. An ability that lasts',
+    'A ship\'s `primary` and `secondary` are abilities, each with a `type`. Holding a key repeats an ability at a rate',
+    'every ship shares (`combat.repeatsPerSecond` for primaries and the slower `combat.secondaryRepeatsPerSecond` for',
+    'secondaries, in `config/game.json`), so energy is what limits it. An ability that lasts',
     'a while (shield, buff, cloak, a grapple) can\'t be renewed while it is on; a held key fires it again once it runs out.');
   for (const type of ABILITY_TYPES) {
     const kind = ABILITIES[type];

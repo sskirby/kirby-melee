@@ -163,8 +163,10 @@ Any field you leave out of a ship falls back to a default.
 **[docs/config-reference.md](docs/config-reference.md)** lists every ship field and,
 for each of the 14 ability types, every field with its default and what it does.
 
-Holding a key repeats an ability at one shared rate for every ship
-(`combat.repeatsPerSecond` in `config/game.json`), so energy capacity and regen are
+Holding a key repeats an ability at a rate every ship shares
+(`combat.repeatsPerSecond` in `config/game.json` for the primary, and the slower
+`combat.secondaryRepeatsPerSecond` for the secondary, so one press doesn't use it
+twice), so energy capacity and regen are
 what limit how long a ship can keep firing; there are no per-ability cooldowns. An
 ability that lasts a while (shield, buff, cloak, a grapple's hold) can't be renewed
 while it is still on: pressing or holding does nothing until it runs out, and a held
