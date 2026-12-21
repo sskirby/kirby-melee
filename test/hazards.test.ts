@@ -252,3 +252,18 @@ test('ion jets push asteroids too, not only ships', () => {
   steps(w, jets.warning + 0.5);
   assert.ok(rock.vx > 0, `${rock.vx}`);
 });
+
+test('the computer pilot keeps further from a denser central body, which pulls harder', () => {
+  const think = (density: number) => {
+    const w = new World(weightless('planet'), [byId('red_marlin')], { seed: 3 });
+    w.theme.centralBody.density = density;
+    const s = w.ships[0];
+    // Just outside the gap it keeps from a plain planet, but inside the wider one it keeps from a black hole.
+    Object.assign(s, { x: w.centralBody.x + w.centralBody.r + s.r + calm.ai.centralBodySafetyMargin * 1.3, y: w.centralBody.y, vx: 0, vy: 0, angle: radians(Math.PI / 2) });
+    return new AIPilot(w, s).think();
+  };
+  const dense = think(1.6);
+  assert.equal(dense.right, true, 'turns to head out at a slant');
+  assert.equal(dense.thrust, true);
+  assert.notDeepEqual(think(1), dense, 'a plain planet at the same distance is no danger');
+});

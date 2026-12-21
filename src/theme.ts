@@ -27,6 +27,8 @@ export interface Theme {
     radius: number;
     mass: number;
     size: number;
+    /** The type's density (1 for a plain planet): how much harder it pulls than its size alone says. */
+    density: number;
     colors: Color[];
     atmosphereColor: Color;
     cloudColor?: Color;
@@ -72,7 +74,7 @@ export function fixedTheme(game: GameConfig): Theme {
     centralBody: {
       name: p.name, kind: p.kind ?? 'planet', look: p.look ?? 'terran', radius: p.radius, mass: p.mass,
       colors: p.colors, atmosphereColor: p.atmosphereColor, clouds: p.clouds ?? 0.75,
-      rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1,
+      rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1, density: 1,
     },
     asteroidCount: game.asteroids.count[0],
     asteroidField: fieldOf(game, game.asteroids.layout === 'random' ? undefined : game.asteroids.layout, () => 0),
@@ -200,6 +202,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
       radius: game.centralBody.radius * size,
       mass,
       size,
+      density: type.density ?? 1,
       colors: pal >= 0 ? type.palettes![pal] : base.centralBody.colors,
       atmosphereColor: atmos.length ? atmos[Math.max(0, pal) % atmos.length] : base.centralBody.atmosphereColor,
       cloudColor: type.cloudColor ?? '#ffffff',
