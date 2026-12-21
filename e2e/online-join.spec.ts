@@ -3,58 +3,18 @@
 // PeerJS is replaced by a stand-in the test drives, so no matchmaking server is needed.
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { Peer as PeerType } from 'peerjs';
+import { scriptedPeerJsScript } from './fakes/scripted-peerjs.ts';
 
-declare global {
-  interface Window {
-    /** The stand-in PeerJS peers made so far, newest last. */
-    __peers: FakePeer[];
-  }
-}
-
-interface FakePeer {
-  id?: string;
-  emit(event: string, arg?: unknown): void;
-  disconnected: boolean;
-  reconnects: number;
-  conns: { emit(event: string, arg?: unknown): void }[];
-}
-
-/** Every NetLink the dialog makes loads this stand-in for PeerJS. Peers open (reach the server) at once. */
+/** Every NetLink the dialog makes loads the scripted stand-in for PeerJS (e2e/fakes/scripted-peerjs.ts). */
 async function fakePeerJs(page: Page) {
+  await page.addScriptTag({ content: scriptedPeerJsScript });
   await page.evaluate(() => {
-    class Emitter {
-      handlers = new Map<string, ((arg?: unknown) => void)[]>();
-      on(ev: string, fn: (arg?: unknown) => void) { this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]); return this; }
-      // Like PeerJS's emitter, off() also takes back a once() by the function given to it.
-      once(ev: string, fn: (arg?: unknown) => void) { const w = Object.assign((a?: unknown) => { this.off(ev, w); fn(a); }, { fn }); return this.on(ev, w); }
-      off(ev: string, fn: (arg?: unknown) => void) {
-        this.handlers.set(ev, (this.handlers.get(ev) ?? []).filter((f) => f !== fn && (f as { fn?: unknown }).fn !== fn));
-        return this;
-      }
-      emit(ev: string, arg?: unknown) { for (const f of this.handlers.get(ev) ?? []) f(arg); }
-    }
-    class Peer extends Emitter {
-      id?: string;
-      destroyed = false;
-      disconnected = false;
-      reconnects = 0;
-      conns: Emitter[] = [];
-      constructor(id?: unknown) {
-        super();
-        this.id = typeof id === 'string' ? id : undefined;
-        window.__peers.push(this);
-        setTimeout(() => this.emit('open'));
-      }
-      connect() { const c = Object.assign(new Emitter(), { open: false, send() {}, close() {} }); this.conns.push(c); return c; }
-      destroy() { if (!this.destroyed) { this.destroyed = true; this.emit('close'); } }
-      reconnect() { this.disconnected = false; this.reconnects++; }
-    }
-    window.__peers = [];
     const lobby = window.kirbyMelee.lobby;
     const newLink = lobby.newLink.bind(lobby);
     lobby.newLink = (role) => {
       const link = newLink(role);
-      link.load = async () => { link.onStage('library'); return Peer as never; };
+      link.load = async () => { link.onStage('library'); return window.ScriptedPeer as unknown as typeof PeerType; };
       return link;
     };
   });
@@ -85,7 +45,7 @@ test('joining a code nobody hosts shows each step, says so, and is reported', as
   await page.fill('#join-code', 'abcde');
   await page.click('#online-join button[type=submit]');
   await expect(status(page)).toHaveText('Connecting to the host...');
-  await page.evaluate(() => window.__peers.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer kirby-melee-ABCDE' }));
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer kirby-melee-ABCDE' }));
   await expect(status(page)).toHaveText(/^No game with that code/);
   await expect(status(page)).toHaveClass(/text-error/);
 
@@ -105,7 +65,7 @@ test('a failed join from an invite link: the room code in the address stays out 
   await page.evaluate(() => history.replaceState(null, '', '/?join=QWXYZ&telemetry'));
   await page.evaluate(() => window.kirbyMelee.lobby.open('QWXYZ'));
   await expect(status(page)).toHaveText('Connecting to the host...');
-  await page.evaluate(() => window.__peers.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer kirby-melee-QWXYZ' }));
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer kirby-melee-QWXYZ' }));
   await expect.poll(() => sentry.find((b) => b.includes('No game with that code')) ?? '', { timeout: 15000 }).not.toBe('');
   expect(sentry.join('\n')).not.toContain('QWXYZ');
 });
@@ -117,7 +77,7 @@ test('a direct connection that cannot be made fails at once with what to try', a
   await page.fill('#join-code', 'abcde');
   await page.click('#online-join button[type=submit]');
   await expect(status(page)).toHaveText('Connecting to the host...');
-  await page.evaluate(() => window.__peers.at(-1)!.conns[0].emit('error', { type: 'negotiation-failed', message: 'Negotiation failed.' }));
+  await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('error', { type: 'negotiation-failed', message: 'Negotiation failed.' }));
   await expect(status(page)).toHaveText(/Could not open a direct connection.*phone hotspot/);
 });
 
@@ -145,20 +105,20 @@ test('a host that loses the matchmaking server says nobody can join, then that i
 
   // As PeerJS does: a network error, then the disconnect.
   const drop = () => page.evaluate(() => {
-    const p = window.__peers.at(-1)!;
+    const p = window.__peers!.at(-1)!;
     p.emit('error', { type: 'network', message: 'Lost connection to server.' });
     p.disconnected = true;
     p.emit('disconnected');
   });
   await drop();
   await expect(status(page)).toHaveText(/nobody can join right now. Reconnecting/);
-  await expect.poll(() => page.evaluate(() => window.__peers.at(-1)!.reconnects)).toBe(1);
-  await page.evaluate(() => window.__peers.at(-1)!.emit('open'));
+  await expect.poll(() => page.evaluate(() => window.__peers!.at(-1)!.reconnects)).toBe(1);
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('open'));
   await expect(status(page)).toHaveText('Waiting for your opponent to join...');
-  expect(await page.evaluate(() => (window.__peers.at(-1) as unknown as { destroyed: boolean }).destroyed), 'still the same room').toBe(false);
+  expect(await page.evaluate(() => window.__peers!.at(-1)!.destroyed), 'still the same room').toBe(false);
 
   await drop();
-  await page.evaluate(() => window.__peers.at(-1)!.emit('error', { type: 'unavailable-id', message: 'taken' }));
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'unavailable-id', message: 'taken' }));
   await expect(status(page)).toHaveText(/your room code stopped working/);
   await expect(page.locator('#room-code')).toHaveCount(0);
   await expect(page.locator('#btn-host'), 'free to host again').toBeVisible();
@@ -175,11 +135,9 @@ test('a host hears when someone could not get through, and keeps waiting (counte
   await expect(page.locator('#room-code')).toBeVisible();
   await page.evaluate(() => {
     // (Its connection fails before it opens, as when ICE finds no route between the two networks.)
-    const conn = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false,
-      on(ev: string, fn: (a?: unknown) => void) { this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]); },
-      send() {}, close() {} };
-    window.__peers.at(-1)!.emit('connection', conn);
-    for (const f of conn.handlers.get('error') ?? []) f({ type: 'negotiation-failed', message: 'failed' });
+    const conn = new window.ScriptedConnection();
+    window.__peers!.at(-1)!.emit('connection', conn);
+    conn.emit('error', { type: 'negotiation-failed', message: 'failed' });
   });
   await expect(status(page)).toHaveText(/Someone tried to join, but their connection never opened.*Still waiting/);
   await expect(page.locator('#room-code')).toBeVisible();
@@ -214,11 +172,8 @@ test('a second knock while the first has not opened takes the seat: the joiner w
   await expect(page.locator('#room-code')).toBeVisible();
   await page.evaluate(() => {
     const knock = () => {
-      const c = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false, sent: [] as unknown[],
-        on(ev: string, fn: (a?: unknown) => void) { this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]); },
-        emit(ev: string, a?: unknown) { for (const f of this.handlers.get(ev) ?? []) f(a); },
-        send(m: unknown) { this.sent.push(m); }, close() {} };
-      window.__peers.at(-1)!.emit('connection', c);
+      const c = new window.ScriptedConnection();
+      window.__peers!.at(-1)!.emit('connection', c);
       return c;
     };
     const first = knock(); // never opens: they gave up

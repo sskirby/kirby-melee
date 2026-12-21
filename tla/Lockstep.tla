@@ -10,6 +10,19 @@
 (* queue; messages can sit in it for any length of time, and every         *)
 (* browser runs at its own pace (a hidden tab stops running altogether).   *)
 (*                                                                         *)
+(* The players' keys ('in') go on a channel of their own that never        *)
+(* resends and keeps no order. Every frame, each player sends again all    *)
+(* the inputs the other has not acknowledged (each message says how far    *)
+(* its sender has the other's: `ack`), so an input lost on the way comes   *)
+(* in a later copy. The model takes that as given and leaves out the       *)
+(* copies and acknowledgements (test/net.test.ts covers those): an input   *)
+(* already scheduled reaches the other player at any later moment, in any  *)
+(* order, alongside the other messages, which keep their own order          *)
+(* (action RecvKey). That holds as long as the sender keeps sending them   *)
+(* until acknowledged, also once its own match is over (Game.frame), and   *)
+(* each lockstep takes only keys stamped with its own duel's seed: the     *)
+(* model plays one duel, so neither is in it.                              *)
+(*                                                                         *)
 (* What is left out: the world itself. A world is "the host's world at     *)
 (* this tick" or "drifted" (`bad`): floating-point maths can round         *)
 (* differently on another browser, so the guest's or spectator's copy can  *)
@@ -184,16 +197,12 @@ Advance(p) ==
                                                                  ELSE s.inp[p][k]],
                                    !.req = "N"]
              ELSE s
-      ch  == IF p = H THEN "HG" ELSE "GH"
-      msg == IF new THEN [i \in 1 .. (t - from + 1) |->
-                            <<ch, [type |-> "in", t |-> from + i - 1, v |-> s1.inp[p][from + i - 1]]>>]
-             ELSE <<>>
       can == s1.inp[Other(p)][s.tick] # None
       r   == IF can THEN FullStep(s1, p) ELSE [s |-> s1, out |-> <<>>]
   IN /\ s.tick < MaxTick
      /\ new \/ can
      /\ node' = [node EXCEPT ![p] = r.s]
-     /\ chan' = Send(chan, msg \o r.out)
+     /\ chan' = Send(chan, r.out)
      /\ sent' = IF new THEN [sent EXCEPT ![p] = t + 1] ELSE sent
      /\ feedHigh' = IF can /\ p = H /\ specReady THEN s.tick + 1 ELSE feedHigh
      /\ UNCHANGED <<specReady, joined, delay, retunes, presses, drifts>>
@@ -252,11 +261,17 @@ Deliver(c, m, s2, out, sr) ==
   /\ specReady' = sr
   /\ UNCHANGED <<joined, sent, delay, retunes, feedHigh, presses, drifts>>
 
-(* Lockstep.receive 'in': only for ticks near ours. *)
-RecvIn(c, me, m) ==
-  LET s == node[me]
-      drop == m.t < s.tick - History \/ m.t + 1 > s.tick + 2 * MaxDelay + History
-  IN Deliver(c, m, IF drop THEN s ELSE [s EXCEPT !.inp[Other(me)][m.t] = m.v], <<>>, specReady)
+(* Lockstep.receive 'in': player p's input for tick t reaches the other player, if it is for a tick near
+   theirs (one further on comes again in a later copy; one already played is no longer needed). *)
+RecvKey(p, t) ==
+  LET me == Other(p)
+      s  == node[me]
+  IN /\ t < sent[p]
+     /\ s.inp[p][t] = None
+     /\ t >= s.tick
+     /\ t + 1 <= s.tick + 2 * MaxDelay + History
+     /\ node' = [node EXCEPT ![me].inp[p][t] = node[p].inp[p][t]]
+     /\ UNCHANGED <<chan, specReady, joined, sent, delay, retunes, feedHigh, presses, drifts>>
 
 (* 'hash' at a guest or spectator. *)
 RecvHash(c, n, m) ==
@@ -270,11 +285,14 @@ RecvHash(c, n, m) ==
    far behind it has fallen. *)
 RecvSnap(c, n, m) ==
   LET s == node[n]
-      take == s.awaiting /\ ~s.pending.on /\ m.n >= s.tick - History + 1 /\ (n = S \/ m.n <= s.tick + History)
+      asked == s.awaiting /\ ~s.pending.on
+      \* Older than the input history (the keys, on a channel of their own, ran on ahead of it): ask again.
+      old == m.n < s.tick - History + 1
+      take == asked /\ ~old /\ (n = S \/ m.n <= s.tick + History)
       s2 == IF ~take THEN s
             ELSE IF m.n <= s.tick \/ n = S THEN [Apply(s, m.n, m.p) EXCEPT !.fed = IF m.n > @ THEN m.n ELSE @]
             ELSE [s EXCEPT !.pending = [on |-> TRUE, n |-> m.n, p |-> m.p]]
-  IN Deliver(c, m, s2, <<>>, specReady)
+  IN Deliver(c, m, s2, IF asked /\ old THEN << <<ToHost(n), [type |-> "resync"]>> >> ELSE <<>>, specReady)
 
 (* 'feed' at the spectator: both players' inputs for a tick. One too far ahead to keep means this
    spectator has fallen far behind (its tab was hidden, say): it asks for the host's world instead. *)
@@ -299,9 +317,7 @@ RecvMatch(m) ==
 Receive(c) ==
   /\ chan[c] # <<>>
   /\ LET m == Head(chan[c]) IN
-       CASE c = "HG" /\ m.type = "in"     -> RecvIn(c, G, m)
-         [] c = "GH" /\ m.type = "in"     -> RecvIn(c, H, m)
-         [] c \in {"HG", "HS"} /\ m.type = "hash" -> RecvHash(c, IF c = "HG" THEN G ELSE S, m)
+       CASE c \in {"HG", "HS"} /\ m.type = "hash" -> RecvHash(c, IF c = "HG" THEN G ELSE S, m)
          [] c \in {"HG", "HS"} /\ m.type = "snap" -> RecvSnap(c, IF c = "HG" THEN G ELSE S, m)
          [] c = "GH" /\ m.type = "resync" ->
               Deliver(c, m, node[H], << <<"HG", [type |-> "snap", n |-> node[H].tick, p |-> node[H].paused]>> >>, specReady)
@@ -321,6 +337,7 @@ Done ==
 
 Next ==
   \/ \E p \in {H, G} : Press(p) \/ Advance(p) \/ Lengthen(p) \/ Shorten(p)
+  \/ \E p \in {H, G}, t \in TickRange : RecvKey(p, t)
   \/ Watch \/ Join
   \/ \E n \in Copies : Drift(n)
   \/ \E c \in Chans : Receive(c)
@@ -360,13 +377,13 @@ ResyncAnswered ==
     node[n].awaiting => node[n].pending.on \/ InFlight(ToHost(n), "resync") \/ InFlight(FromHost(n), "snap")
 
 HasInput(n, q, t) == node[n].inp[q][t] # None
-InFlightIn(c, t) == \E i \in 1 .. Len(chan[c]) : chan[c][i].type = "in" /\ chan[c][i].t = t
 
-(* Every input a player still has to play is either here or on its way. Otherwise it waits forever.
-   (A spectator that waits forever shows up as a deadlock: it never reaches Done.) *)
+(* Every input a player still has to play is either here or still kept by the other player, who sends
+   it again every frame until it is acknowledged. Otherwise it waits forever. (A spectator that waits
+   forever shows up as a deadlock: it never reaches Done.) *)
 NoLostInputs ==
-  /\ \A t \in node[G].tick .. (sent[H] - 1) : HasInput(G, 0, t) \/ InFlightIn("HG", t)
-  /\ \A t \in node[H].tick .. (sent[G] - 1) : HasInput(H, 1, t) \/ InFlightIn("GH", t)
+  /\ \A t \in node[G].tick .. (sent[H] - 1) : HasInput(G, 0, t) \/ HasInput(H, 0, t)
+  /\ \A t \in node[H].tick .. (sent[G] - 1) : HasInput(H, 1, t) \/ HasInput(G, 1, t)
 
 TypeOK ==
   /\ \A n \in Nodes : node[n].tick \in 0 .. MaxTick

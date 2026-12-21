@@ -7,7 +7,11 @@
 // Lockstep keeps both simulations identical: each side sends only its key
 // presses, every key press is scheduled a fixed number of ticks in the
 // future, and a tick is simulated only once both players' input for it has
-// arrived. The host is player 1 and the authority: once a second the two
+// arrived. Keys travel on a channel of their own that never resends and
+// keeps no order (a lost packet on a reliable channel holds up every later
+// one until it is sent again, which stalls both games): instead, every
+// message repeats all the keys the other side hasn't said it has, so the
+// next one, a frame later, makes up for a lost one. The host is player 1 and the authority: once a second the two
 // sides compare a fingerprint of the world, and if they disagree (different
 // browsers can round floating-point maths differently) the host's world is
 // copied to the guest.
@@ -95,13 +99,27 @@ export class Lockstep {
   /** Ticks between world comparisons. */
   hashEvery: number;
   send: Send;
+  /**
+   * The seed of the world this lockstep plays, sent with every 'in'. Keys travel on a channel
+   * that keeps no order, so one from the duel before can arrive after this one has begun.
+   */
+  readonly seed: number;
   /** Ticks simulated so far. */
   tick = 0;
   /** Per player: tick -> packed input. */
   inputs: [Map<number, number>, Map<number, number>] = [new Map(), new Map()];
-  outbox: number[] = [];
-  /** Tick of outbox[0]. */
-  outStart: number;
+  /** One past the last tick this player's input is scheduled for. */
+  scheduledTo: number;
+  /** The first of this player's ticks the other side hasn't said it has: every 'in' sends from here on. */
+  acked: number;
+  /** The first of the other player's ticks whose input we don't have yet: every 'in' says so (its `ack`). */
+  theirsTo: number;
+  /**
+   * Keys came in since we last sent: say how far we have theirs, even with no keys of our own
+   * to send. Once a match ends one side may still be resending its last keys, and only an
+   * answer stops it.
+   */
+  owesAck = false;
   /** Guest: tick -> own fingerprint. */
   myHashes = new Map<number, number>();
   /** Guest: tick -> host fingerprint. */
@@ -132,6 +150,7 @@ export class Lockstep {
 
   constructor({ world, me, delayTicks, hashEvery, send }: { world: World; me: number; delayTicks: number; hashEvery: number; send: Send }) {
     this.world = world;
+    this.seed = world.seed;
     this.me = me;
     this.delayTicks = Math.max(1, delayTicks);
     this.hashEvery = Math.max(1, hashEvery);
@@ -139,7 +158,7 @@ export class Lockstep {
     this.them = 1 - me;
     // The first ticks, before anyone's input can arrive, are empty. (A spectator is fed them like any other.)
     if (me !== SPECTATOR) for (let t = 0; t < this.delayTicks; t++) { this.inputs[0].set(t, 0); this.inputs[1].set(t, 0); }
-    this.outStart = this.delayTicks;
+    this.scheduledTo = this.acked = this.theirsTo = me === SPECTATOR ? 0 : this.delayTicks;
   }
 
   get watching(): boolean { return this.me === SPECTATOR; }
@@ -177,12 +196,9 @@ export class Lockstep {
     return true;
   }
 
-  /** One past the last tick this player's input is scheduled for. */
-  get scheduledTo(): number { return this.outStart + this.outbox.length; }
-
   schedule(t: number, bits: number): void {
     this.inputs[this.me].set(t, bits);
-    this.outbox.push(bits);
+    this.scheduledTo = t + 1;
   }
 
   /**
@@ -240,12 +256,18 @@ export class Lockstep {
     return n;
   }
 
-  /** Send the inputs scheduled since the last flush. Call once per frame. */
+  /**
+   * Send every input the other side hasn't said it has, and how far we have theirs. Call once
+   * per frame: a frame that scheduled nothing new still sends again what may have been lost.
+   * Keep calling it after the match ends until the other side has them all (Game.frame), or
+   * one that lost our last keys could never play to the end.
+   */
   flush(): void {
-    if (!this.outbox.length) return;
-    this.send({ type: 'in', t: this.outStart, b: this.outbox, at: this.tick });
-    this.outStart += this.outbox.length;
-    this.outbox = [];
+    if (this.watching || (this.acked >= this.scheduledTo && !this.owesAck)) return;
+    this.owesAck = false;
+    const b: number[] = [];
+    for (let t = this.acked; t < this.scheduledTo; t++) b.push(this.inputs[this.me].get(t) ?? 0);
+    this.send({ type: 'in', w: this.seed, t: this.acked, b, at: this.tick, ack: this.theirsTo });
   }
 
   /** How many ticks the other player is behind us (roughly; includes network delay). */
@@ -256,13 +278,21 @@ export class Lockstep {
     switch (msg.type) {
       case 'in': {
         // Only whole tick numbers and input bit masks are taken from the other side.
-        const { t, b } = msg;
-        if (this.watching || !isInt(t) || !Array.isArray(b)) return true;
+        const { t, b, ack } = msg;
+        if (this.watching || !isInt(t) || !Array.isArray(b) || !isInt(ack)) return true;
+        // Only for this duel: a late one from the last (it started from tick 0 too) would fill in
+        // keys nobody pressed, and say it has ours when it doesn't, so we would stop sending them.
+        if (msg.w !== this.seed || ack > this.scheduledTo) return true;
         // ...and only for ticks near ours, so a flood can't pile up inputs that are never pruned.
         // (Their delay may be longer than ours, up to the most either may use.)
         if (t < this.tick - HISTORY_TICKS || t + b.length > this.tick + 2 * MAX_DELAY_TICKS + HISTORY_TICKS) return true;
         b.forEach((bits: unknown, i: number) => this.inputs[this.them].set(t + i, isInt(bits) ? bits & ALL_BITS : 0));
-        if (isInt(msg.at)) this.lastRemoteTick = msg.at;
+        if (b.length) this.owesAck = true;
+        while (this.inputs[this.them].has(this.theirsTo)) this.theirsTo++;
+        // Messages can arrive out of order: an older one says less.
+        if (isInt(msg.at)) this.lastRemoteTick = Math.max(this.lastRemoteTick, msg.at);
+        // They have all our inputs before `ack`: stop sending those (never past what we have scheduled).
+        this.acked = Math.max(this.acked, ack);
         return true;
       }
       case 'feed': {
@@ -297,8 +327,11 @@ export class Lockstep {
         // Only the guest (or a spectator) takes a snapshot, and only the one it asked for after a mismatch.
         const { n } = msg;
         if (this.me === 0 || !this.awaitingSnapshot || this.pendingSnapshot || !msg.s || typeof msg.s !== 'object') return true;
-        // Never older than our input history, which the replay on top of it needs.
-        if (!isInt(n) || n < this.tick - HISTORY_TICKS + 1) return true;
+        if (!isInt(n)) return true;
+        // Never older than our input history, which the replay on top of it needs. The keys travel
+        // on a channel of their own, so they can run on ahead of a snapshot held up on the way:
+        // ask for a newer one, or we would never ask again (tla/Lockstep.Resync.cfg).
+        if (n < this.tick - HISTORY_TICKS + 1) { this.awaitingSnapshot = false; this.askForSnapshot(); return true; }
         // Its state is checked as it loads (netstate.ts). A spectator schedules no input of its own,
         // so it jumps straight to a snapshot ahead of it, however far behind it has fallen; a guest
         // plays on to that tick first (it is never more than the input delay behind the host).
@@ -448,6 +481,17 @@ export type BrokerState = 'lost' | 'back' | 'gone';
 const RECONNECT_SECONDS = 2;
 
 /**
+ * The channel for the players' keys ('in' messages), opened on the same connection as
+ * PeerJS's own, so it works whenever that does. Set up the same way on both ends
+ * (negotiated, on a stream PeerJS never takes: it opens one channel, on stream 0 or 1),
+ * so there is nothing more to agree. It never resends and keeps no order (Lockstep.flush
+ * repeats what may have been lost).
+ */
+/** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
+export const KEYS_BUFFER_LIMIT = 4096;
+const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
+
+/**
  * The connection to the other player, through a PeerJS broker. The host's
  * NetLink also takes later callers as spectators (onSpectator), each on its
  * own PeerChannel.
@@ -456,6 +500,8 @@ export class NetLink implements Channel {
   net: NetConfig;
   peer: PeerType | null = null;
   conn: DataConnection | null = null;
+  /** The players' keys, alongside `conn` (KEYS_CHANNEL). */
+  keys: RTCDataChannel | null = null;
   /** The connection that took the seat, while it is still opening. */
   seat: DataConnection | null = null;
   /** Host: someone joined after the other player. Return false to turn them away. */
@@ -524,6 +570,8 @@ export class NetLink implements Channel {
         // knock that hasn't opened yet gives the seat up to the next one, though: a joiner who gave
         // up and tried again sends no word that the first try is over, and would be told "full".
         if (this.conn) {
+          // They can't know yet that they will only watch, so they wait for the keys channel too.
+          try { conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL); } catch { /* their join times out, as for any broken connection */ }
           conn.on('open', () => {
             if (this.onSpectator?.(new PeerChannel(conn))) return;
             conn.send({ type: 'full' });
@@ -626,7 +674,10 @@ export class NetLink implements Channel {
     });
   }
 
-  /** Wait for `conn` to open. The guest also listens for the broker saying there is no such host. */
+  /**
+   * Wait for `conn` to open, and the keys channel beside it. The guest also listens for the
+   * broker saying there is no such host.
+   */
   attach(conn: DataConnection, guest: boolean): Promise<void> {
     return new Promise((resolve, reject) => {
       const peer = this.peer!;
@@ -645,11 +696,44 @@ export class NetLink implements Channel {
         else if (!this.conn?.open) done(err);
       };
       if (guest) peer.on('error', onPeerError);
+      let keys: RTCDataChannel;
+      try {
+        keys = conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL);
+      } catch (err) {
+        done(err);
+        return;
+      }
+      // Ready once both are open, whichever opens first. (The other side may already talk on
+      // the first: the host sends its welcome as soon as PeerJS's channel opens.)
+      const ready = () => { if (!settled && this.conn === conn && this.keys === keys) done(); };
       conn.on('open', () => {
         if (settled) return;
         if (!guest && this.seat !== conn) { done(new JoinError('connect', 'replaced', 'Someone else knocked after them.')); return; }
         this.conn = conn;
-        done();
+        ready();
+      });
+      keys.addEventListener('open', () => {
+        if (settled || (!guest && this.seat !== conn)) return;
+        this.keys = keys;
+        ready();
+      });
+      // Closing either one ends the link. (The keys channel can't close on its own today: it
+      // goes with the connection they share. But if it ever did, the match would stall unseen.)
+      keys.addEventListener('close', () => {
+        if (this.conn !== conn || this.keys !== keys) return;
+        this.conn = null;
+        this.keys = null;
+        try { conn.close(); } catch { /* already gone */ }
+        this.onClose();
+      });
+      keys.addEventListener('message', (e: MessageEvent) => {
+        if (this.conn !== conn || this.keys !== keys || typeof e.data !== 'string') return;
+        let data: unknown;
+        try { data = JSON.parse(e.data); } catch { return; }
+        // Only keys come this way.
+        if (!isReceived(data) || data.type !== 'in') return;
+        if (this.#onMessage) this.#onMessage(data);
+        else this.#queue.push(data);
       });
       conn.on('data', (data) => {
         if (this.conn !== conn) return;
@@ -666,7 +750,7 @@ export class NetLink implements Channel {
         else this.#queue.push(data);
       });
       conn.on('close', () => {
-        if (this.conn === conn) { this.conn = null; this.onClose(); }
+        if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
         else done(new JoinError('connect', 'closed', NO_DIRECT)); // closed before it ever opened (PeerJS 1.5 doesn't say so today: the timeout catches that)
       });
       // Before it opens, an error is why it won't (ICE failed: no route between the two networks).
@@ -675,6 +759,13 @@ export class NetLink implements Channel {
   }
 
   send(msg: NetMessage): void {
+    if (msg.type === 'in') {
+      // Each message repeats every key not yet acknowledged, so when the link is choked a
+      // queue of them only adds to the jam: skip this frame's and send the next.
+      const keys = this.keys;
+      if (keys?.readyState === 'open' && keys.bufferedAmount <= KEYS_BUFFER_LIMIT) keys.send(JSON.stringify(msg));
+      return;
+    }
     if (this.conn?.open) this.conn.send(msg);
   }
 
@@ -682,6 +773,7 @@ export class NetLink implements Channel {
     const conn = this.conn;
     const peer = this.peer;
     this.conn = null; // a deliberate close is not reported through onClose
+    this.keys = null;
     this.peer = null; // ...nor through onBroker
     this.onSpectator = null;
     try { conn?.close(); } catch { /* already gone */ }

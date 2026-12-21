@@ -2,63 +2,13 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { NetLink, JoinError, joinError, NO_GAME, type BrokerState, type JoinStage } from '../src/net.ts';
+import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { withoutInviteCode } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
+import type { NetMessage } from '../src/protocol.ts';
+import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 
-/** PeerJS's emitter ignores an 'error' nobody listens for; Node's would throw. */
-class Emitter extends EventEmitter {
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
-    if (event === 'error' && !this.listenerCount('error')) return false;
-    return super.emit(event, ...args);
-  }
-}
-
-class FakeConn extends Emitter {
-  open = false;
-  sent: unknown[] = [];
-  send(m: unknown): void { this.sent.push(m); }
-  close(): void { if (this.open) { this.open = false; this.emit('close'); } }
-  /** The connection gets through. */
-  opens(): void { this.open = true; this.emit('open'); }
-}
-
-/** What the next peer does once made: the test's script for the matchmaking server. */
-let server: (peer: FakePeer) => void = (peer) => peer.emit('open');
-
-class FakePeer extends Emitter {
-  static made: FakePeer[] = [];
-  id: string | undefined;
-  destroyed = false;
-  disconnected = false;
-  reconnects = 0;
-  conns: FakeConn[] = [];
-  constructor(id?: unknown) {
-    super();
-    this.id = typeof id === 'string' ? id : undefined;
-    FakePeer.made.push(this);
-    queueMicrotask(() => server(this));
-  }
-  connect(): FakeConn {
-    const c = new FakeConn();
-    this.conns.push(c);
-    return c;
-  }
-  destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    this.emit('close');
-  }
-  reconnect(): void { this.disconnected = false; this.reconnects++; }
-  /** The link to the matchmaking server drops: PeerJS reports a network error, then disconnects. */
-  drop(): void {
-    this.emit('error', { type: 'network', message: 'Lost connection to server.' });
-    this.disconnected = true;
-    this.emit('disconnected');
-  }
-}
 
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
@@ -131,20 +81,20 @@ test('a connection that never opens times out at the connect step', async () => 
 });
 
 test('the matchmaking server: no answer, or an error, fail at the server step', async () => {
-  server = () => {}; // never opens
+  FakePeer.server = () => {}; // never opens
   let err = await failure(new TestLink().join('ABCDE'));
   assert.deepEqual([err.stage, err.kind], ['server', 'timeout']);
   assert.ok(FakePeer.made.at(-1)!.destroyed);
 
-  server = (peer) => peer.emit('error', { type: 'network', message: 'Lost connection to server.' });
+  FakePeer.server = (peer) => peer.emit('error', { type: 'network', message: 'Lost connection to server.' });
   err = await failure(new TestLink().join('ABCDE'));
   assert.deepEqual([err.stage, err.kind], ['server', 'network']);
   assert.match(err.message, /internet connection/);
 
-  server = (peer) => peer.emit('error', { type: 'browser-incompatible', message: '' });
+  FakePeer.server = (peer) => peer.emit('error', { type: 'browser-incompatible', message: '' });
   err = await failure(new TestLink().join('ABCDE'));
   assert.match(err.message, /This browser cannot/);
-  server = (peer) => peer.emit('open');
+  FakePeer.server = (peer) => peer.emit('open');
 });
 
 test('the host\'s answer: welcome, full, an older build, or silence', async () => {
@@ -256,6 +206,39 @@ test('a joiner who tries again while their first knock is still opening gets the
   await tick();
   assert.deepEqual([joined, first.sent, failed], [1, [], []]);
   assert.equal(link.conn, second as unknown);
+  link.close();
+});
+
+/** A guest that has joined a game as a player. */
+async function joined() {
+  const link = new TestLink();
+  const { result, conn } = await joining(link);
+  conn.opens();
+  await tick();
+  conn.emit('data', { type: 'welcome', role: 'play' });
+  await result;
+  return { link, conn, keys: conn.keys! };
+}
+
+test('the keys channel closing ends the link, as the connection closing does', async () => {
+  const { link, conn, keys } = await joined();
+  let closed = 0;
+  link.onClose = () => closed++;
+  keys.closes();
+  assert.equal(closed, 1);
+  assert.equal(link.conn, null);
+  assert.equal(conn.open, false, 'the connection beside it is closed too');
+});
+
+test('keys are not queued behind a choked link: the next frame\'s message says it all again', async () => {
+  const { link, keys } = await joined();
+  const msg: NetMessage = { type: 'in', w: 1, t: 12, b: [1], at: 0, ack: 12 };
+  keys.bufferedAmount = KEYS_BUFFER_LIMIT + 1;
+  link.send(msg);
+  assert.equal(keys.sent.length, 0);
+  keys.bufferedAmount = KEYS_BUFFER_LIMIT;
+  link.send(msg);
+  assert.equal(keys.sent.length, 1);
   link.close();
 });
 
