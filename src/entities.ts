@@ -21,7 +21,7 @@ export interface Body extends Moving {
   alive: boolean;
 }
 
-export interface Planet extends Moving { kind: 'planet'; r: number; mass: number }
+export interface CentralBody extends Moving { kind: 'centralBody'; r: number; mass: number }
 
 export interface Asteroid extends Body {
   kind: 'asteroid';
@@ -87,9 +87,9 @@ export interface Ship extends Body {
   trailMax: number;
   prev: Readonly<Partial<Input>>;
   heldShot: Record<Slot, boolean>;
-  planetHitCooldown: number;
+  centralBodyHitCooldown: number;
   /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */
-  crashedInto: { what: 'planet' | 'asteroid'; speed: number } | null;
+  crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
   thrusting: boolean;
   muzzleIndex: number;
 }
@@ -192,6 +192,31 @@ export interface Zone extends Moving {
   alive: boolean;
 }
 
+/**
+ * What a star or a black hole throws at ships, over and over: a calm spell,
+ * then a warning everyone can see for a few seconds, then the real thing
+ * (src/sim/hazards.ts). It sits at the central body's centre.
+ */
+export interface Hazard extends Point {
+  id: number;
+  kind: 'hazard';
+  /** A star's solar flare (disables ships) or a black hole's ion jets (push them away). */
+  type: 'flare' | 'jets';
+  phase: 'calm' | 'warning' | 'firing';
+  /** Seconds left in this phase. A firing flare ends instead when its front has gone its full reach. */
+  t: number;
+  /** The phase's length in seconds, so a view can tell how far along it is. */
+  duration: number;
+  /** Which way it points: the middle of the flare's wedge, or one of the two jets (the other points the opposite way). */
+  angle: Radians;
+  /** How far a flare's front has travelled from the centre. */
+  front: number;
+  /** Ids of the ships a flare has already caught (each is caught once). */
+  caught: number[];
+  color: Color;
+  alive: boolean;
+}
+
 /** One segment of a light wall, from (x, y) along (dx, dy). */
 export interface Wall extends Point {
   id: number;
@@ -226,6 +251,8 @@ export type SimEvent =
   | ({ type: 'buff'; id: number; color: Color })
   | ({ type: 'drain' | 'launch' | 'catch' | 'cloak' | 'heal' | 'phase' | 'board'; } & ShipAt)
   | ({ type: 'status'; kind: StatusKind } & ShipAt)
+  /** A star's flare or a black hole's jets start to build (warning) or let go (firing); `time` is how long that lasts. */
+  | ({ type: 'hazard'; hazard: 'flare' | 'jets'; phase: 'warning' | 'firing'; angle: Radians; time: number } & At)
   | ({ type: 'dock'; crew: number } & ShipAt)
   | ({ type: 'transform'; mode: number } & ShipAt)
   | ({ type: 'spool'; time: number } & ShipAt)

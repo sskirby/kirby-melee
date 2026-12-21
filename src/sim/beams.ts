@@ -30,7 +30,7 @@ export function fireBeam(
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
-    if (h.t.kind === 'planet') { stopT = h.at; break; }
+    if (h.t.kind === 'centralBody') { stopT = h.at; break; }
     const t = h.t;
     if (hitSet?.has(t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
     const { x: hx, y: hy } = ray.pointAt(h.at);
@@ -66,11 +66,11 @@ export function fireBeam(
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
 function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, allShots: boolean): { t: BeamTarget; at: number }[] {
   const hits: { t: BeamTarget; at: number }[] = [];
-  const targets: BeamTarget[] = [world.planet, ...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => (p.shootable || allShots) && p.owner.player !== s.player)];
+  const targets: BeamTarget[] = [world.centralBody, ...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => (p.shootable || allShots) && p.owner.player !== s.player)];
   for (const t of targets) {
-    if (t.kind !== 'planet' && !t.alive) continue;
-    // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the planet.
-    const reach = t.kind === 'planet' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
+    if (t.kind !== 'centralBody' && !t.alive) continue;
+    // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the central body.
+    const reach = t.kind === 'centralBody' ? 0 : beamReach(ab.look, drawn, ray.along(t), ab.range);
     if (ray.entry(t, t.r + reach, ab.range) === null) continue;
     // It stops where its line meets the target, or level with one it only grazes, not at the edge of its glow.
     const at = ray.entry(t, t.r, ab.range) ?? Math.max(0, Math.min(ab.range, ray.along(t)));

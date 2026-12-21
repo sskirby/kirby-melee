@@ -79,9 +79,9 @@ export const projectile = defineAbility<ProjectileAbility>({
       doc: 'Pulled gently toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed.',
       card: () => [['Drifts toward', 'the enemy']],
     },
-    gravity: { doc: 'The planet\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },
+    gravity: { doc: 'The central body\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },
     pierces: { doc: 'Passes through everything it hits, hitting each thing once.', label: 'Pierces' },
-    bounces: { doc: 'Ricochets off the planet and asteroids this many times.', label: 'Bounces' },
+    bounces: { doc: 'Ricochets off the central body and asteroids this many times.', label: 'Bounces' },
     sides: { doc: 'Fire the volley in each of these directions, in degrees off the nose: [90, -90] are broadsides, [180] fires backwards.', card: (s) => [['Fires', sidesWords(s)]] },
     burst: {
       doc: 'Breaks into shards at the end of its life (or on release, with burstOnRelease): { count, damage, speed, lifetime }.',

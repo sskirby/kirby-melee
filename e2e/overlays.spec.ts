@@ -124,16 +124,16 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
     // Fling player 2's ship, down to its last crew member, into the planet.
     const w = k.world!, s = w.ships[1];
     s.crew = 1; s.invuln = 0; s.shield = 0;
-    s.x = w.planet.x - w.planet.r - s.r - 2; s.y = w.planet.y; s.vx = 500; s.vy = 0;
+    s.x = w.centralBody.x - w.centralBody.r - s.r - 2; s.y = w.centralBody.y; s.vx = 500; s.vy = 0;
   });
   await tick(page, 200);
   await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
   const name = await page.evaluate(() => window.kirbyMelee.config.ships[1].name);
-  const planet = await page.evaluate(() => window.kirbyMelee.world!.theme.planet.name);
+  const body = await page.evaluate(() => window.kirbyMelee.world!.theme.centralBody.name);
   await expect(page.locator('#over .roast')).toHaveCount(1);
   const roast = await page.locator('#over .roast').textContent();
   expect(roast).not.toMatch(/[{}]/);
-  expect(roast!.includes(name) || roast!.includes(planet)).toBe(true);
+  expect(roast!.includes(name) || roast!.includes(body)).toBe(true);
 
   // Shot down: no roast.
   await page.getByRole('button', { name: /Rematch/ }).click();

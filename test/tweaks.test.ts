@@ -121,9 +121,9 @@ test('migrations run in order from the saved version, and say what they dropped'
 });
 
 test('migration 2: an absolute roasts.minSpeed is dropped with a warning, the rest of roasts is kept', () => {
-  const r = migrateTweaks({ 'config/game.json': { roasts: { minSpeed: 300, planet: ['Oops, {ship}.'] } } }, 1);
+  const r = migrateTweaks({ 'config/game.json': { roasts: { minSpeed: 300, asteroid: ['Oops, {ship}.'] } } }, 1);
   assert.equal(r.version, CONFIG_VERSION);
-  assert.deepEqual(r.files, { 'config/game.json': { roasts: { planet: ['Oops, {ship}.'] } } });
+  assert.deepEqual(r.files, { 'config/game.json': { roasts: { asteroid: ['Oops, {ship}.'] } } });
   assert.equal(r.warnings.length, 1);
   assert.match(r.warnings[0], /roasts\.minSpeed in config\/game\.json: .*topSpeedFraction/);
   assert.deepEqual(migrateTweaks({ 'config/game.json': { roasts: { minSpeed: 300 } } }, 1).files, {});
@@ -140,7 +140,7 @@ test('migration 3: ability cooldowns are dropped with a warning, the rest of the
 test('migration 4: asteroids.count becomes a range, and a tweaked variety.asteroidCount moves there', () => {
   const r = migrateTweaks({ 'config/game.json': { variety: { asteroidCount: [5, 8], planetSize: [1, 2] }, asteroids: { count: 30, minRadius: 10 } } }, 3);
   assert.equal(r.version, CONFIG_VERSION);
-  assert.deepEqual(r.files, { 'config/game.json': { variety: { planetSize: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } });
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodySize: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } }); // (migration 5 then renames planetSize)
   assert.equal(r.warnings.length, 0);
   // An exact count becomes [n, n].
   assert.deepEqual(migrateTweaks({ 'config/game.json': { asteroids: { count: 30 } } }, 3).files, { 'config/game.json': { asteroids: { count: [30, 30] } } });
@@ -158,6 +158,39 @@ test('migrated asteroid tweaks from the old format load and type-check', async (
     const { game } = await loadConfig(tweakedReadJson(fsRead, files));
     assert.ok(Array.isArray(game.asteroids.count) && game.asteroids.count.length === 2, JSON.stringify(tweak));
   }
+});
+
+test('migration 5: planet tweaks move to centralBody, with the fields named after it and the roast placeholder', () => {
+  const r = migrateTweaks({
+    'config/game.json': {
+      planet: { mass: 9000000, slingshot: { radius: 3 } },
+      variety: { planetSize: [1, 1.5], nebulaPalettes: 2 },
+      ai: { planetSafetyMargin: 50, reactionTime: 0.2 },
+      asteroids: { spawnMinDistanceFromPlanet: 400 },
+      roasts: { planet: ['{ship} met {planet}. {planet} won.'], asteroid: ['{ship} hit a rock near {planet}.'] },
+    },
+    'config/ships/a.json': { planet: 1 },
+  }, 4);
+  assert.equal(r.version, CONFIG_VERSION);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.files, {
+    'config/game.json': {
+      centralBody: { mass: 9000000, slingshot: { radius: 3 } },
+      variety: { centralBodySize: [1, 1.5], nebulaPalettes: 2 },
+      ai: { centralBodySafetyMargin: 50, reactionTime: 0.2 },
+      asteroids: { spawnMinDistanceFromCentralBody: 400 },
+      roasts: { centralBody: ['{ship} met {body}. {body} won.'], asteroid: ['{ship} hit a rock near {body}.'] },
+    },
+    'config/ships/a.json': { planet: 1 }, // only game.json is touched
+  });
+});
+
+test('migration 5: a tweaked list of planet types is kept, with a warning that it has no stars or black holes', () => {
+  // Arrays in a tweak replace the shipped list whole, so the new star and black hole types aren't in it.
+  const r = migrateTweaks({ 'config/game.json': { variety: { planetTypes: [{ type: 'ice' }] } } }, 4);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyTypes: [{ type: 'ice' }] } } });
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], /no stars or black holes/);
 });
 
 test('tweaks from a newer build are switched off, not overwritten', () => {

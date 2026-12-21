@@ -1,7 +1,8 @@
 // A simple computer pilot. Each tick it looks at the world and returns the same
 // input shape a keyboard player produces: { thrust, left, right, primary, secondary }.
 //
-// Priorities, in order: don't hit the planet, don't hit an asteroid, then fight.
+// Priorities, in order: don't hit the central body, get out of the way of its
+// flare or jets, don't hit an asteroid, then fight.
 
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
@@ -9,6 +10,7 @@ import type { World, Ship, Projectile } from './sim.ts';
 import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { inHazardPath } from './sim/hazards.ts';
 
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
@@ -20,8 +22,12 @@ const CLOAK_SPOTTING_RANGE = 160;
  */
 export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
 
-/** Leaving the planet: this far to the side of straight away from it. */
-const PLANET_ESCAPE_ANGLE = fromDegrees(50);
+/** Leaving the central body: this far to the side of straight away from it. */
+const ESCAPE_ANGLE = fromDegrees(50);
+/** Room to leave beyond the edge of a solar flare's wedge or an ion jet. */
+const HAZARD_MARGIN = 60;
+/** Raise a shield when a flare's front is this close behind us. */
+const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
 const ASTEROID_LOOK_AHEAD = 0.6;
 /** Count it as a hit if we'd pass this close to an asteroid's surface. */
@@ -43,8 +49,8 @@ const BREAK_AWAY_AIM = fromDegrees(120);
 const REVERSE_SPEED = 0.6;
 /** ...while already nearer than this share of our preferred range... */
 const REVERSE_TOO_CLOSE = 0.6;
-/** ...or when falling toward the planet inside this share of the safe distance. */
-const REVERSE_PLANET_SHARE = 0.8;
+/** ...or when falling toward the central body inside this share of the safe distance. */
+const REVERSE_FALL_SHARE = 0.8;
 /** With nobody to fight, cruise at this share of the speed of a circular orbit. */
 const CRUISE_ORBIT_SPEED = 0.9;
 /** Don't bother turning for less than this. */
@@ -65,16 +71,20 @@ interface Steering {
 class Situation {
   /** The enemy ship, or null when there is none we can see. */
   enemy: Ship | null;
-  /** About to hit the planet or an asteroid: getting clear comes before fighting. */
+  /** About to hit the central body or an asteroid: getting clear comes before fighting. */
   danger = false;
-  /** The danger is an asteroid, not the planet. */
+  /** The danger is an asteroid, not the central body. */
   asteroid = false;
-  /** The arrow from us to the planet, and its length. */
-  planetDx: number;
-  planetDy: number;
-  planetDistance: number;
-  /** Closer to the planet's centre than this is too close. */
-  planetSafeDistance: number;
+  /** The danger is the central body's flare or jets, not the body itself. */
+  hazard = false;
+  /** A solar flare's front is about to reach us. */
+  flareArriving = false;
+  /** The arrow from us to the central body, and its length. */
+  bodyDx: number;
+  bodyDy: number;
+  bodyDistance: number;
+  /** Closer to the central body's centre than this is too close. */
+  bodySafeDistance: number;
   /** Distance to what we are aiming at (the enemy or its decoy); Infinity with no enemy. */
   distance = Infinity;
   /** How far we'd have to turn to bring our weapon onto the aim point (which leads a moving target). */
@@ -90,12 +100,12 @@ class Situation {
   /** An ability wants our prow pointed straight at the enemy. */
   ramming = false;
 
-  constructor(enemy: Ship | null, planetDx: number, planetDy: number, planetSafeDistance: number) {
+  constructor(enemy: Ship | null, bodyDx: number, bodyDy: number, bodySafeDistance: number) {
     this.enemy = enemy;
-    this.planetDx = planetDx;
-    this.planetDy = planetDy;
-    this.planetDistance = Math.hypot(planetDx, planetDy);
-    this.planetSafeDistance = planetSafeDistance;
+    this.bodyDx = bodyDx;
+    this.bodyDy = bodyDy;
+    this.bodyDistance = Math.hypot(bodyDx, bodyDy);
+    this.bodySafeDistance = bodySafeDistance;
   }
 
   /** Is our weapon within `tolerance` of the aim point? */
@@ -118,9 +128,14 @@ class Situation {
     return Math.max(least, angularRadius(radius, this.distance));
   }
 
-  /** The planet danger (not an asteroid), with us inside `share` of the safe distance. */
-  fallingIntoPlanet(share: number): boolean {
-    return this.danger && !this.asteroid && this.planetDistance < this.planetSafeDistance * share;
+  /** The central body danger (not an asteroid), with us inside `share` of the safe distance. */
+  fallingIntoCentralBody(share: number): boolean {
+    return this.fromCentralBody() && this.bodyDistance < this.bodySafeDistance * share;
+  }
+
+  /** The danger is the central body itself: we are about to hit it. */
+  fromCentralBody(): boolean {
+    return this.danger && !this.asteroid && !this.hazard;
   }
 }
 
@@ -164,10 +179,11 @@ export class AIPilot {
     if (!s.alive) return out;
 
     const enemy = this.visibleEnemy();
-    const sit = new Situation(enemy, w.arena.dx(s, w.planet), w.arena.dy(s, w.planet), w.planet.r + s.r + this.cfg.planetSafetyMargin);
+    const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + s.r + this.cfg.centralBodySafetyMargin * w.theme.centralBody.density);
     const steer: Steering = { heading: null, thrust: false };
 
-    this.avoidPlanet(sit, steer);
+    this.avoidCentralBody(sit, steer);
+    if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) out.primary = this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
@@ -194,23 +210,48 @@ export class AIPilot {
     return enemy;
   }
 
-  /** Priority 1: if we are too close to the planet, or soon will be, head out sideways. */
-  avoidPlanet(sit: Situation, steer: Steering): void {
+  /** Priority 1: if we are too close to the central body, or soon will be, head out sideways. */
+  avoidCentralBody(sit: Situation, steer: Steering): void {
     const s = this.ship;
-    const { planetDx, planetDy, planetDistance, planetSafeDistance } = sit;
-    const approach = speedToward(s.vx, s.vy, planetDx, planetDy, planetDistance);
-    const timeToSurface = approach > 0 ? (planetDistance - planetSafeDistance) / approach : Infinity;
-    if (!(planetDistance < planetSafeDistance || timeToSurface < this.cfg.lookAheadTime)) return;
+    const { bodyDx, bodyDy, bodyDistance, bodySafeDistance } = sit;
+    const approach = speedToward(s.vx, s.vy, bodyDx, bodyDy, bodyDistance);
+    const timeToSurface = approach > 0 ? (bodyDistance - bodySafeDistance) / approach : Infinity;
+    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime)) return;
     sit.danger = true;
     // Leave at a slant, on whichever side we're already drifting toward.
-    const away = angleOf(-planetDx, -planetDy);
-    const driftingLeft = planetDx * s.vy - planetDy * s.vx > 0;
-    steer.heading = turned(away, times(PLANET_ESCAPE_ANGLE, driftingLeft ? -1 : 1));
+    const away = angleOf(-bodyDx, -bodyDy);
+    const driftingLeft = bodyDx * s.vy - bodyDy * s.vx > 0;
+    steer.heading = turned(away, times(ESCAPE_ANGLE, driftingLeft ? -1 : 1));
     steer.thrust = true;
   }
 
   /**
-   * Priority 2: turn aside from an asteroid we would hit within the look-ahead
+   * Priority 2: when the central body's flare is building or erupting, or its
+   * jets are about to fire or firing, and we are in the way, head out of the
+   * way, straight across its path. A flare whose front has already passed us
+   * can do no more.
+   */
+  avoidHazards(sit: Situation, steer: Steering): void {
+    const w = this.world, s = this.ship;
+    for (const h of w.hazards) {
+      if (h.phase === 'calm' || !inHazardPath(w, h, s, s.r, HAZARD_MARGIN)) continue;
+      const distance = w.arena.distance(h, s);
+      if (h.type === 'flare' && h.phase === 'firing') {
+        if (h.front - w.game.centralBody.solarFlares!.thickness > distance + s.r) continue;
+        sit.flareArriving = distance - s.r - h.front < FLARE_SHIELD_DISTANCE;
+      }
+      sit.danger = sit.hazard = true;
+      // Across the path, toward whichever side of its centre line we are on already.
+      const dx = w.arena.dx(h, s), dy = w.arena.dy(h, s);
+      const leftOfLine = dy * Math.cos(h.angle) - dx * Math.sin(h.angle) > 0;
+      steer.heading = turned(h.angle, leftOfLine ? QUARTER_TURN : times(QUARTER_TURN, -1));
+      steer.thrust = true;
+      return;
+    }
+  }
+
+  /**
+   * Priority 3: turn aside from an asteroid we would hit within the look-ahead
    * time. Returns whether to fire the main weapon at it.
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
@@ -231,7 +272,7 @@ export class AIPilot {
   }
 
   /**
-   * Priority 3: work out where to aim, and (unless we are busy avoiding
+   * Priority 4: work out where to aim, and (unless we are busy avoiding
    * something) turn there and keep to our preferred range.
    */
   fight(sit: Situation, steer: Steering, enemy: Ship): void {
@@ -271,11 +312,11 @@ export class AIPilot {
     if (distance < preferred * BREAK_AWAY_RANGE && speed < c.maxSpeed * BREAK_AWAY_SPEED && sit.aimedBeyond(BREAK_AWAY_AIM)) steer.thrust = true;
   }
 
-  /** Nobody to fight (or they're cloaked): cruise in a loose orbit round the planet. */
+  /** Nobody to fight (or they're cloaked): cruise in a loose orbit round the central body. */
   cruise(sit: Situation, steer: Steering): void {
     const w = this.world;
-    steer.heading = radians(angleOf(sit.planetDx, sit.planetDy) - QUARTER_TURN);
-    const orbitSpeed = Math.sqrt(w.GM / Math.max(sit.planetDistance, 1));
+    steer.heading = radians(angleOf(sit.bodyDx, sit.bodyDy) - QUARTER_TURN);
+    const orbitSpeed = Math.sqrt(w.GM / Math.max(sit.bodyDistance, 1));
     steer.thrust = speedOf(this.ship) < orbitSpeed * CRUISE_ORBIT_SPEED;
   }
 
@@ -298,21 +339,22 @@ export class AIPilot {
       case 'channel':
         return this.wantChannel(ab, sit);
       case 'shield':
+        if (affordable && sit.flareArriving) return true;
         if (!affordable || !enemy) return false;
         return this.incoming(0.3) || this.beamOnMe(enemy, distance);
       case 'blink':
         if (!affordable) return false;
         // A damaging dive goes straight through an enemy dead ahead.
         if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * 0.8))) return true;
-        // In danger from the planet: jump if we are pointing roughly away from it.
-        if (danger && !sit.asteroid) return within(normAngle(angleOf(-sit.planetDx, -sit.planetDy) - s.angle), fromDegrees(60));
+        // In danger from the central body: jump if we are pointing roughly away from it.
+        if (sit.fromCentralBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), fromDegrees(60));
         if (!enemy) return false;
         if (this.incoming(0.2)) return true;
         return distance > ab.distance + 120 && sit.aimedWithin(fromDegrees(10)) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
       case 'teleport':
         if (!affordable) return false;
         if (ab.destination === 'behindEnemy') return !!enemy && !danger && distance > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
-        if (sit.planetDistance < sit.planetSafeDistance * 0.7) return true;
+        if (sit.bodyDistance < sit.bodySafeDistance * 0.7) return true;
         return !!enemy && s.crew < s.crewMax * 0.35 && distance < 320;
       case 'summon':
         if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < 280));
@@ -327,7 +369,7 @@ export class AIPilot {
         return this.incoming(0.3) || (distance < 650 && s.energy >= s.cfg.energy.max * 0.85);
       case 'rewind':
         if (!affordable) return false;
-        return this.incoming(0.2) || sit.fallingIntoPlanet(0.8);
+        return this.incoming(0.2) || sit.fallingIntoCentralBody(0.8);
       case 'buff':
         if (!affordable) return false;
         if (ab.ramDamage) {
@@ -338,7 +380,7 @@ export class AIPilot {
           return sit.noseWithin(fromDegrees(12));
         }
         if (ab.evadeChance) return this.incoming(0.4) || this.beamOnMe(enemy, distance);
-        if (ab.zeroVelocity) return sit.fallingIntoPlanet(1);
+        if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
         if (danger) { sit.thrustOverride = true; return true; }
         return !!enemy && distance > 600 && sit.aimedWithin(fromDegrees(20));
       case 'area': {
@@ -359,14 +401,14 @@ export class AIPilot {
   }
 
   /**
-   * Reverse course without turning? Yes when it throws us clear of the planet,
+   * Reverse course without turning? Yes when it throws us clear of the central body,
    * or stops us flying into an enemy we are already close to while the guns
    * keep pointing at it. (Reversing to win back an enemy we are drifting away
    * from lost more fights than it won in the balance sim.)
    */
   wantReverse(sit: Situation): boolean {
     const s = this.ship;
-    if (sit.fallingIntoPlanet(REVERSE_PLANET_SHARE)) return speedToward(s.vx, s.vy, sit.planetDx, sit.planetDy, Math.max(sit.planetDistance, 1)) > 0;
+    if (sit.fallingIntoCentralBody(REVERSE_FALL_SHARE)) return speedToward(s.vx, s.vy, sit.bodyDx, sit.bodyDy, Math.max(sit.bodyDistance, 1)) > 0;
     if (!sit.enemy || sit.danger) return false;
     const fast = s.cfg.maxSpeed * REVERSE_SPEED;
     return sit.distance < sit.preferredRange * REVERSE_TOO_CLOSE && sit.closingSpeed > fast;

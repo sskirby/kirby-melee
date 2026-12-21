@@ -21,6 +21,7 @@ import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView, type SolidMesh } from './views/index.ts';
+import { starView, blackHoleView, type BodyView } from './fx/bodies.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
@@ -154,12 +155,15 @@ export class Renderer {
   builtTheme?: Theme;
   bgGroup?: THREE.Group;
   starMaterial?: THREE.ShaderMaterial;
-  planetHolder?: THREE.Group;
-  planetMesh!: SolidMesh;
+  centralBodyHolder?: THREE.Group;
+  /** What turns at the central body's rotationSpeed: a planet's surface, a star's, a black hole's horizon. */
+  centralBodyMesh!: THREE.Object3D;
   cloudMesh: SolidMesh | null = null;
+  /** A star's or black hole's animated look (src/fx/bodies.ts); null for a planet. */
+  bodyView: BodyView | null = null;
   /** Whether prepare() has run. */
   prepared = false;
-  /** The dashed ring marking the planet's slingshot zone (turns slowly). */
+  /** The dashed ring marking the central body's slingshot zone (turns slowly). */
   slingRing: THREE.Mesh | null = null;
   // Particles: positions and colors, MAX_PARTICLES of each, and the pool that keeps the live ones in front.
   pPos!: Float32Array;
@@ -308,8 +312,8 @@ export class Renderer {
   }
 
   /**
-   * Dress the arena for a match: sky, planet and asteroid color come from the
-   * match's theme (src/theme.ts), rolled from its seed. The sky and planet are
+   * Dress the arena for a match: sky, central body and asteroid color come from the
+   * match's theme (src/theme.ts), rolled from its seed. The sky and central body are
    * built at the next drawn frame (buildTheme), and only when the look changes,
    * since the textures take a moment to make: a world that is never drawn (a
    * demo replaced at once, online play with drawing off) costs nothing.
@@ -318,17 +322,17 @@ export class Renderer {
     this.theme = theme;
   }
 
-  /** Build the sky and planet for the current theme, at a drawn frame, if they don't match it yet. */
+  /** Build the sky and central body for the current theme, at a drawn frame, if they don't match it yet. */
   buildTheme(): void {
     this.theme ??= fixedTheme(this.game);
     const theme = this.theme;
     if (theme === this.builtTheme) return; // the usual case: checked every frame
     this.builtTheme = theme;
-    const key = JSON.stringify([theme.planet, theme.background]);
+    const key = JSON.stringify([theme.centralBody, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
     this.buildBackground(theme.background);
-    this.buildPlanet(theme.planet);
+    this.buildCentralBody(theme.centralBody);
   }
 
   buildBackground(bg: Theme['background']): void {
@@ -489,41 +493,21 @@ export class Renderer {
     this.skyStale = false;
   }
 
-  buildPlanet(p: Theme['planet']): void {
-    const at = this.game.planet;
-    if (this.planetHolder) { this.root.remove(this.planetHolder); disposeTree(this.planetHolder); }
+  buildCentralBody(p: Theme['centralBody']): void {
+    const at = this.game.centralBody;
+    if (this.centralBodyHolder) { this.root.remove(this.centralBodyHolder); disposeTree(this.centralBodyHolder); }
     const holder = new THREE.Group();
     holder.position.set(at.x, at.y, 0);
-    const tilt = new THREE.Group();
-    tilt.rotation.x = 0.45;
-    tilt.rotation.y = 0.2;
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, envMapIntensity: 0.15 });
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.radius, 96, 64), material);
-    // The surface is made in workers: until it arrives only the atmosphere shows (a moment at most).
-    mesh.visible = false;
-    tilt.add(mesh);
-    this.planetMesh = mesh;
     this.cloudMesh = null;
-    planetTextures(p).then(({ surface, clouds, emissive }) => {
-      if (this.planetHolder !== holder) { surface.dispose(); clouds?.dispose(); emissive?.dispose(); return; } // a newer planet replaced this one
-      material.map = surface;
-      if (emissive) Object.assign(material, { emissiveMap: emissive, emissive: new THREE.Color('#ffffff'), emissiveIntensity: p.glow || 1 });
-      material.needsUpdate = true;
-      mesh.visible = true;
-      if (clouds) {
-        this.cloudMesh = new THREE.Mesh(
-          new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
-          new THREE.MeshStandardMaterial({ map: clouds, color: p.cloudColor ?? '#ffffff', transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
-        );
-        this.cloudMesh.rotation.y = mesh.rotation.y;
-        tilt.add(this.cloudMesh);
-      }
-    }, (err) => console.error('Could not make the planet textures', err));
-
-    holder.add(tilt);
+    this.bodyView = null;
+    if (p.kind === 'planet') {
+      this.buildPlanet(p, holder);
+    } else {
+      this.bodyView = p.kind === 'star' ? starView(p) : blackHoleView(p);
+      holder.add(this.bodyView.obj);
+      this.centralBodyMesh = this.bodyView.spin;
+    }
     const atmoColor = p.atmosphereColor ?? '#6ab8ff';
-    holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
-    holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.025, 64, 48), atmosphereMaterial(atmoColor, { strength: 0.8, power: 3.5 })));
 
     // The slingshot zone: inside this dashed ring, thrust may pass top speed.
     const sling = at.slingshot && at.slingshot.radius > 0 ? at.slingshot.radius : 0;
@@ -542,7 +526,7 @@ export class Renderer {
     }
 
     if (this.game.render?.showGravityRings) {
-      // Ring spacing follows the planet's size; brightness hints at its pull.
+      // Ring spacing follows the body's size; brightness hints at its pull.
       const pull = Math.min(1.6, Math.max(0.6, p.mass / at.mass));
       for (const k of [2, 3.2, 4.6]) {
         if (sling && Math.abs(k - sling) < 0.5) continue; // the dashed slingshot ring stands in for it (by default the outer one)
@@ -554,8 +538,41 @@ export class Renderer {
         holder.add(ring);
       }
     }
-    this.planetHolder = holder;
+    this.centralBodyHolder = holder;
     this.root.add(holder);
+  }
+
+  /** A planet: a textured sphere (made in workers), clouds, and its atmosphere. */
+  buildPlanet(p: Theme['centralBody'], holder: THREE.Group): void {
+    const tilt = new THREE.Group();
+    tilt.rotation.x = 0.45;
+    tilt.rotation.y = 0.2;
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, envMapIntensity: 0.15 });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.radius, 96, 64), material);
+    // The surface is made in workers: until it arrives only the atmosphere shows (a moment at most).
+    mesh.visible = false;
+    tilt.add(mesh);
+    this.centralBodyMesh = mesh;
+    planetTextures(p).then(({ surface, clouds, emissive }) => {
+      if (this.centralBodyHolder !== holder) { surface.dispose(); clouds?.dispose(); emissive?.dispose(); return; } // a newer body replaced this one
+      material.map = surface;
+      if (emissive) Object.assign(material, { emissiveMap: emissive, emissive: new THREE.Color('#ffffff'), emissiveIntensity: p.glow || 1 });
+      material.needsUpdate = true;
+      mesh.visible = true;
+      if (clouds) {
+        this.cloudMesh = new THREE.Mesh(
+          new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
+          new THREE.MeshStandardMaterial({ map: clouds, color: p.cloudColor ?? '#ffffff', transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
+        );
+        this.cloudMesh.rotation.y = mesh.rotation.y;
+        tilt.add(this.cloudMesh);
+      }
+    }, (err) => console.error('Could not make the planet textures', err));
+
+    holder.add(tilt);
+    const atmoColor = p.atmosphereColor ?? '#6ab8ff';
+    holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
+    holder.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.025, 64, 48), atmosphereMaterial(atmoColor, { strength: 0.8, power: 3.5 })));
   }
 
   buildParticles(): void {
@@ -887,10 +904,11 @@ export class Renderer {
       f.material.opacity = f.opacity * f.t;
       return f.t < 1;
     });
-    const spin = ((this.theme.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
-    this.planetMesh.rotation.y += spin;
+    const spin = ((this.theme.centralBody.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
+    this.centralBodyMesh.rotation.y += spin;
     if (this.cloudMesh) this.cloudMesh.rotation.y += spin * 1.35;
     if (this.slingRing) this.slingRing.rotation.z += frameDt * 0.15;
+    this.bodyView?.update(this.time);
     this.time += frameDt;
     if (this.starMaterial) this.starMaterial.uniforms.time.value = this.time;
 
