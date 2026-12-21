@@ -193,6 +193,22 @@ test('migration 5: a tweaked list of planet types is kept, with a warning that i
   assert.match(r.warnings[0], /no stars or black holes/);
 });
 
+test('migration 6: tweaked "_doc" notes and combat.respawnInvulnerability are dropped, with a warning', () => {
+  const r = migrateTweaks({
+    'config/game.json': { _doc: 'mine', centralBody: { slingshot: { _doc: 'x', radius: 3 } }, render: { quality: { _doc: 'y' } }, combat: { respawnInvulnerability: 2, repeatsPerSecond: 6 } },
+    'config/teams.json': { _doc: 'z' },
+    'config/net.json': { maxSpectators: 2 },
+  }, 5);
+  assert.equal(r.version, CONFIG_VERSION);
+  assert.deepEqual(r.files, {
+    'config/game.json': { centralBody: { slingshot: { radius: 3 } }, combat: { repeatsPerSecond: 6 } },
+    'config/net.json': { maxSpectators: 2 },
+  });
+  assert.equal(r.warnings.length, 5);
+  assert.match(r.warnings.join('\n'), /_doc in config\/teams\.json/);
+  assert.match(r.warnings.join('\n'), /respawnInvulnerability/);
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);

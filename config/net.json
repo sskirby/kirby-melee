@@ -1,5 +1,4 @@
 {
-  "_doc": "Online play (two browsers, peer to peer over WebRTC). See the Online play section of the README.",
   "peerjs": {},
   "roomPrefix": "kirby-melee-",
   "roomCodeLength": 5,

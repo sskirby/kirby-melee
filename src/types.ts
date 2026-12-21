@@ -238,7 +238,7 @@ export interface GameConfig {
   };
   collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
   roasts?: RoastsConfig;
-  combat: { friendlyFire?: boolean; projectileArmTime: number; respawnInvulnerability?: number; repeatsPerSecond?: number };
+  combat: { friendlyFire?: boolean; projectileArmTime: number; repeatsPerSecond?: number };
   match: { startPositions: StartPosition[]; startOrbiting?: boolean; endDelay: number };
   ai: {
     aimErrorDegrees: Degrees;

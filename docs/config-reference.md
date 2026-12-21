@@ -1,11 +1,21 @@
-# Config reference: ships and abilities
+# Config reference
 
-<!-- Generated from src/ship-fields.ts and src/abilities/ by `mise run docs`. Edit those, not this file. -->
+<!-- Generated from src/ship-fields.ts, src/abilities/ and src/config-fields/ by `mise run docs`. Edit those, not this file. -->
 
-Each ship is one file, `config/ships/<id>.json`. Any field a ship leaves out takes its default.
-The in-game config editor (Tweak config) shows these notes for the field under the cursor.
+What every field in `config/` does. The in-game config editor (Tweak config) shows these notes for the field under the cursor.
+In a field's name, `[]` stands for any item of a list and `*` for any key.
+
+- [Ship fields](#ship-fields) and [abilities](#abilities): `config/ships/<id>.json`
+- [`config/game.json`](#configgamejson)
+- [`config/controls.json`](#configcontrolsjson)
+- [`config/sound.json`](#configsoundjson)
+- [`config/net.json`](#confignetjson)
+- [`config/teams.json`](#configteamsjson)
+- [`config/ships/index.json`](#configshipsindexjson)
 
 ## Ship fields
+
+One ship: how it flies, fights and looks. Any field it leaves out takes its default. Each ship is one file, `config/ships/<id>.json`.
 
 | Field | What it does |
 |---|---|
@@ -312,3 +322,259 @@ One random effect per use, picked by weight.
 | `whaleRadius` | `40` | "whale": how big the whale is. |
 | `whaleDistance` | `260` | "whale": how far ahead of the enemy it appears. |
 | `jumpDistance` | `600` | "jump": the least distance from the enemy it lands. |
+
+## `config/game.json`
+
+The rules of the fight and how the arena looks. Units: distance in arena units, time in seconds, angles in degrees.
+
+| Field | What it does |
+|---|---|
+| `physics` | The simulation's step and its gravity. |
+| `physics.timestep` | Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more. |
+| `physics.gravitationalConstant` | Gravity's strength: the central body's pull is this times its mass, over the distance squared. |
+| `physics.gravitySoftening` | Softens gravity close to the centre, as if this distance were added to every distance, so nothing gets an endless kick passing through the middle. |
+| `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do. |
+| `arena` | The arena's size. It wraps around: fly off one edge and you come back on the opposite one. |
+| `arena.width` | Arena width. |
+| `arena.height` | Arena height. |
+| `centralBody` | The planet, star or black hole in the middle. With variety on, each match rolls its own type, size and colours; these are the base it rolls from. |
+| `centralBody.name` | Its name, used by the roasts ({body}) when variety is off. |
+| `centralBody.radius` | Its radius (variety multiplies it by centralBodySize). |
+| `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's density). |
+| `centralBody.x` | Where its centre is, across. |
+| `centralBody.y` | Where its centre is, up. |
+| `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
+| `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
+| `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
+| `centralBody.slingshot` | The dashed ring around the central body: inside it, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. |
+| `centralBody.slingshot.radius` | The zone's size, in central-body radii (0 = off). |
+| `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
+| `centralBody.colors` | Surface colours with variety off: [low, mid, high, accent] (for a terran planet: ocean, land, highland, ice). |
+| `centralBody.atmosphereColor` | Colour of the glow around it (#hex) with variety off. |
+| `centralBody.rotationSpeed` | How fast it spins, degrees per second (looks only). |
+| `centralBody.seed` | The seed for its surface pattern with variety off: change it for another planet of the same look. |
+| `centralBody.look` | Which texture generator draws it with variety off: terran, water, ice, magma or gas. |
+| `centralBody.kind` | What it is with variety off: planet, star (fires solar flares) or blackHole (fires ion jets). Its mass is used as given, so raise it to make a star or black hole pull harder. |
+| `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. |
+| `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
+| `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. |
+| `centralBody.solarFlares.spreadDegrees` | How wide the flare's wedge is, edge to edge. |
+| `centralBody.solarFlares.reach` | How far from the star's centre the flare's front travels (never past the arena's nearer edges). |
+| `centralBody.solarFlares.speed` | How fast the front rolls outward, units per second. |
+| `centralBody.solarFlares.thickness` | How deep the front is: a ship inside this band behind it is caught. |
+| `centralBody.solarFlares.disableSeconds` | Seconds a caught ship is disabled: no steering, thrust or weapons. |
+| `centralBody.solarFlares.color` | The flare's colour (#hex). |
+| `centralBody.ionJets` | What a black hole throws at ships: jets both ways along a slowly turning axis that push anything that falls in gravity (ships, drones, asteroids, kinetic shots) outward. |
+| `centralBody.ionJets.interval` | Seconds of calm between one burst and the next warning: [min, max]. |
+| `centralBody.ionJets.warning` | Seconds the jets glow faintly along their axis before they fire. |
+| `centralBody.ionJets.duration` | Seconds the jets fire. |
+| `centralBody.ionJets.width` | How wide each jet is. |
+| `centralBody.ionJets.reach` | How far from the centre each jet reaches (never past the arena's nearer edges). |
+| `centralBody.ionJets.push` | Push at the base of a jet, units per second per second. It falls in a straight line to nothing at the far end. |
+| `centralBody.ionJets.precessionDegreesPerSecond` | How fast the jets' axis turns, degrees per second. |
+| `centralBody.ionJets.color` | The jets' colour (#hex). |
+| `asteroids` | The rocks: how many, how big, how tough, and how they are laid out. |
+| `asteroids.count` | How many rocks a match starts with: a [min, max] range rolled per match ([n, n] for exactly n). |
+| `asteroids.minRadius` | Smallest rock radius. |
+| `asteroids.maxRadius` | Largest rock radius. |
+| `asteroids.density` | A rock's mass is this times its radius squared: heavier rocks shove ships harder and hurt more. |
+| `asteroids.hpPerRadius` | A rock's hit points per unit of radius (at least 1), so big rocks take more shooting. |
+| `asteroids.splitMinRadius` | A destroyed rock at least this big breaks into fragments. |
+| `asteroids.fragments` | How many smaller rocks a big one breaks into (0 = none). |
+| `asteroids.respawnDelay` | Seconds before a destroyed rock comes back (with respawn on). |
+| `asteroids.spawnMinDistanceFromCentralBody` | A shower's rocks start the match at least this far from the central body. |
+| `asteroids.color` | Rock colour (#hex) with variety off. |
+| `asteroids.respawn` | Whether destroyed rocks come back, respawnDelay seconds later. |
+| `asteroids.layout` | How they are laid out: belt, shower, or "random" to roll one of layouts per match by weight. |
+| `asteroids.layouts` | The settings of each layout. |
+| `asteroids.layouts.belt` | A ring round the central body, all orbiting the same way. Its reach stays 100 inside the arena's nearer edges and outside the biggest central body's slingshot ring; an arena with no room for one gets a shower. A ship whose start position the belt would cover starts just inside or outside it instead. |
+| `asteroids.layouts.belt.weight` | How often "random" picks the belt, against the other layouts' weights. |
+| `asteroids.layouts.belt.radius` | Distance of the ring's middle from the central body's centre: a [min, max] range rolled per match. |
+| `asteroids.layouts.belt.width` | How wide the ring is. |
+| `asteroids.layouts.belt.orbitalFraction` | Each rock's speed as a share of a circular orbit's there: [min, max]. Under 1 drifts inward, over 1 outward. |
+| `asteroids.layouts.shower` | Rocks streaking across the arena, all roughly the same way. One that reaches the far edge shrinks away as a new one grows in at the upwind edge; shot rocks come back there too, following respawn and respawnDelay. |
+| `asteroids.layouts.shower.weight` | How often "random" picks the shower, against the other layouts' weights. |
+| `asteroids.layouts.shower.speed` | How fast the rocks fly: a [min, max] range. |
+| `asteroids.layouts.shower.spread` | How far, in degrees, each rock's course may stray from the shower's heading, either way. |
+| `variety` | Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colours and the sky. |
+| `variety.enabled` | false always uses centralBody as set above. The asteroids' count and layout are rolled either way. |
+| `variety.centralBodySize` | The central body's radius multiplier: a [min, max] range. |
+| `variety.massExponent` | mass = centralBody.mass x size ^ massExponent. 3 keeps the same density at every size, so bigger bodies pull harder. |
+| `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky uses. |
+| `variety.centralBodyTypes` | The kinds of central body a match can roll. One is picked per match by weight. |
+| `variety.centralBodyTypes[].type` | The type's name (and its look, when it has no look of its own). |
+| `variety.centralBodyTypes[].kind` | planet (the default), star or blackHole. Stars fire centralBody.solarFlares, black holes centralBody.ionJets, and both are drawn their own way. |
+| `variety.centralBodyTypes[].density` | Mass multiplier on top of the size rule: a denser body pulls harder without being bigger (default 1). The computer pilot keeps further from it too. |
+| `variety.centralBodyTypes[].look` | Which texture generator draws a planet: terran, water, ice, magma or gas (default: the type's name). |
+| `variety.centralBodyTypes[].weight` | How often this type comes up, against the others' weights (default 1). |
+| `variety.centralBodyTypes[].names` | Names to pick from, for the roasts ({body}). |
+| `variety.centralBodyTypes[].palettes` | Colour sets, one picked per match: [low, mid, high, accent] for a planet, [deep, mid, bright, sunspot] for a star, and a black hole's accretion disc [hot, warm, cool, photon ring]. |
+| `variety.centralBodyTypes[].atmosphereColors` | Glow colours (#hex): the one at the same position as the picked palette is used (wrapping round). |
+| `variety.centralBodyTypes[].cloudColor` | Cloud colour (#hex, default white). |
+| `variety.centralBodyTypes[].clouds` | How cloudy, 0 to 1 (default 0.75). |
+| `variety.centralBodyTypes[].land` | Shifts the coastline of terran and water planets: higher is more land. |
+| `variety.centralBodyTypes[].iceCaps` | Where polar ice starts on terran and water planets, as the sine of the latitude (1 = none). |
+| `variety.centralBodyTypes[].glow` | How brightly a magma planet's lava glows. |
+| `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default centralBody.rotationSpeed). |
+| `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex). |
+| `collisions` | Bumps between ships, asteroids and drones. |
+| `collisions.restitution` | How bouncy: 0 = dead stop, 1 = no speed lost. |
+| `collisions.damagePerSpeed` | Ship against ship: crew lost = closing speed (how fast the two come together, along the line between their centres) x this, at least 1. |
+| `collisions.minDamageSpeed` | Nothing is hurt when the closing speed is under this. |
+| `collisions.asteroidDamagePerImpulse` | Ship against asteroid: crew lost (and rock hit points lost) = closing speed x reduced mass x this, where reduced mass = shipMass x rockMass / (shipMass + rockMass), so light ships and small rocks hurt less. Rounded, so a knock worth under half a crew does nothing. |
+| `roasts` | A joke in the end-of-round caption about a ship that flew itself to death into the central body or an asteroid. One line is picked at random per crashed ship; {ship}, {body} and {speed} are filled in. |
+| `roasts.enabled` | false turns them off. |
+| `roasts.topSpeedFraction` | Only a crash at this share of the ship's own top speed (maxSpeed) or faster gets a roast, counting only the speed straight into what it hit: 0.5 = half. |
+| `roasts.centralBody` | Lines for crashing into the central body. |
+| `roasts.asteroid` | Lines for crashing into an asteroid. |
+| `combat` | Rules every ship fights by. |
+| `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
+| `combat.projectileArmTime` | Seconds before a shot can hit the ship that fired it. Mines arm after twice this. |
+| `combat.repeatsPerSecond` | How often a held key repeats an ability, the same for every ship. Energy is the only other limit: there are no per-ability cooldowns. |
+| `match` | How a match starts and ends. |
+| `match.startPositions` | Where each player starts: one { x, y, angle } per player. |
+| `match.startPositions[].x` | Start position, across. |
+| `match.startPositions[].y` | Start position, up. |
+| `match.startPositions[].angle` | Which way the ship faces at the start, in degrees (0 = right, counter-clockwise). |
+| `match.startOrbiting` | Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in. |
+| `match.endDelay` | Seconds the match keeps running after a ship dies, before the result shows. |
+| `ai` | The computer pilot. |
+| `ai.aimErrorDegrees` | How far off its aim wanders, re-rolled every reactionTime seconds. |
+| `ai.reactionTime` | Seconds between its decisions: how often it re-plans and re-rolls its aim error. |
+| `ai.centralBodySafetyMargin` | How much room beyond the central body's surface it wants, multiplied by the body's density, so it keeps further from a star or black hole that pulls harder. |
+| `ai.lookAheadTime` | How many seconds ahead it looks for a crash. |
+| `ai.superweaponCharge` | How full the battery must be (0 to 1) before it fires a beam that drains the battery. |
+| `ai.minimumAimToleranceDegrees` | How far off its aim is always allowed to be when it fires, per kind of weapon. A big or close target already allows more, and homing shots, all-round bursts and sweeping beams have their own rules. Raise a number and it fires more loosely at small or distant targets; lower it and it holds fire until it is lined up. |
+| `ai.minimumAimToleranceDegrees.shot` | A plain shot, before any spread is added. |
+| `ai.minimumAimToleranceDegrees.chargedShot` | Letting go of a held charge. |
+| `ai.minimumAimToleranceDegrees.beam` | A straight beam. |
+| `ai.minimumAimToleranceDegrees.burn` | A held close-range burn. |
+| `ai.minimumAimToleranceDegrees.dive` | A damaging blink. |
+| `render` | How the arena is drawn: camera, sky, glow and effects. Looks only: none of it changes a fight. |
+| `render.cameraFov` | The camera's field of view, in degrees (smaller is flatter, more like a map). |
+| `render.starCount` | Background stars. |
+| `render.showGravityRings` | Faint rings round the central body hinting at its pull. |
+| `render.playerColors` | Each player's colour (#hex): their ring, their panel and their name. |
+| `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. |
+| `render.camera` | How the camera follows the fight. |
+| `render.camera.minViewHeight` | The camera never zooms in closer than this much arena showing, top to bottom. |
+| `render.camera.margin` | Room kept round the ships at the edge of the view. |
+| `render.camera.followSpeed` | How quickly the camera catches up with the ships (higher is snappier). |
+| `render.bloom` | The glow round bright things. |
+| `render.bloom.strength` | How strong the glow is (0 = none). |
+| `render.bloom.radius` | How far the glow spreads. |
+| `render.bloom.threshold` | How bright something must be to glow (0 to 1). |
+| `render.quality` | How the arena is drawn on desktops and laptops (high) and on phones and tablets (low), whose GPUs are much slower. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate. |
+| `render.quality.high` | Settings for desktops and laptops. |
+| `render.quality.low` | Settings for phones and tablets (touch screens). |
+| `render.quality.*.maxPixelRatio` | The most screen pixels drawn per page pixel. |
+| `render.quality.*.bloom` | The glow: a few full-screen blurs every frame (strength and look in render.bloom). |
+| `render.quality.*.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
+| `render.galaxyCount` | Galaxies in the sky. |
+| `render.distantGalaxyCount` | Small, faint, far-off galaxies in the sky. |
+| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match. |
+| `render.explosion` | How a ship explodes. |
+| `render.explosion.maxPieces` | The biggest parts of the ship that fly off. |
+| `render.explosion.extraShards` | Extra jagged hull fragments. |
+| `render.explosion.debrisSpeed` | Outward speed of the pieces, a [min, max] range, added to the ship's own velocity. |
+| `render.explosion.debrisSpin` | How fast the pieces tumble, a [min, max] range in radians per second. |
+| `render.explosion.debrisLife` | Seconds before a piece burns out, a [min, max] range. |
+| `render.explosion.fireballPuffs` | Puffs of flame in the fireball. |
+| `render.explosion.secondaryBlasts` | Smaller blasts that follow the first one. |
+| `render.explosion.sparks` | Sparks thrown out. |
+| `render.explosion.smoke` | Whether burning pieces trail smoke. |
+
+## `config/controls.json`
+
+The keyboard keys. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values).
+
+| Field | What it does |
+|---|---|
+| `players` | Each player's keys, Player 1 first. Online, either set flies your ship. |
+| `players[].thrust` | Fire the engine. In the menu: pick the previous ship (in a team battle, raise your budget). |
+| `players[].down` | Only used in the menu: pick the next ship (in a team battle, lower your budget). Optional: right also picks the next ship. |
+| `players[].left` | Turn left (counter-clockwise). In the menu: pick the previous ship (in a team battle, draw a new team). |
+| `players[].right` | Turn right (clockwise). In the menu: pick the next ship (in a team battle, draw a new team). |
+| `players[].primary` | Use the ship's first ability. In the menu: ready (press again to un-ready). |
+| `players[].secondary` | Use the ship's second (special) ability. In the menu: switch the player between human and computer. |
+| `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `mute` | Turn sound off and on. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+
+## `config/sound.json`
+
+Sound effects, synthesized live with Web Audio (no audio files). Preview every sound at /tools/sound-board.html (dev server). Browsers only allow audio after a key press or click, so the game is silent until then.
+
+| Field | What it does |
+|---|---|
+| `enabled` | false turns all sound off. |
+| `masterVolume` | Overall volume, 0 to 1. |
+| `menuVolume` | The computer demo behind the menu plays at this share of masterVolume. |
+| `stereoWidth` | How far a sound pans toward the side of the screen it comes from, 0 (centred) to 1. |
+| `master` | Shapes everything that plays. |
+| `master.lowpass` | Cuts frequencies above this (Hz) to tame harsh highs (0 = off). |
+| `master.bassBoost` | Boost, in dB, below 200 Hz for body (0 = off). |
+| `master.compressor` | Keeps stacked explosions from clipping. |
+| `master.reverb` | Gives every sound a tail in a big, dark space (false turns it off). |
+| `master.reverb.seconds` | How long the tail lasts. |
+| `master.reverb.damping` | How dark the tail is: frequencies above this (Hz) fade faster. |
+| `master.reverb.send` | How much of each sound goes into the reverb, 0 to 1, unless its recipe says otherwise. |
+| `master.reverb.volume` | How loud the reverb is. |
+| `bumpMaxVolumeSpeed` | A collision at this closing speed or faster plays the bump at full volume; slower ones are quieter. |
+| `hitMaxVolumeDamage` | A shot doing this much damage plays its hit at full volume. |
+| `hitMinVolume` | The volume of a hit that does no damage (0 to 1); hits in between scale up to full. |
+| `vary` | Each play picks a factor within ± these fractions, so rapid fire doesn't sound robotic. The default for every one-shot; a recipe's own vary replaces it, and false turns it off. |
+| `vary.pitch` | How far the pitch may vary, as a fraction. |
+| `vary.filter` | How far the filter cutoffs may vary, as a fraction. |
+| `vary.volume` | How far the volume may vary, as a fraction. |
+| `events` | Which sound (a name from sounds, or false for silence) plays when something happens. ability.<type> plays when a ship uses an ability, ability.projectile.<look> for a kind of shot; a ship's ability can override it with "sound". hit, deflect and impact can be split by weapon: the most specific one listed plays (hit.<look>, hit.beam or hit.blast, then hit.kinetic or hit.energy, then hit). thrust, tractor and channelBeam are loops played while they last. |
+| `events.*` | The sound (a name from sounds, or false for silence) for this event. See events for how the names work. |
+| `sounds` | The recipes, by name: layers of oscillators or noise with filters, envelopes and effects. Every field is in the README's Sound section. |
+
+## `config/net.json`
+
+Online play: two browsers, peer to peer over WebRTC. Only key presses cross the network; both run the same simulation, and each press takes effect a moment later (the input delay) on both screens.
+
+| Field | What it does |
+|---|---|
+| `peerjs` | Options for new Peer() (PeerJS). Empty uses the free PeerJS cloud broker and its STUN/TURN servers. Set host, port, path and secure to use your own PeerServer, and config.iceServers for your own STUN/TURN servers. |
+| `peerjs.*` | An option for new Peer() (PeerJS): host, port, path, secure, or config (with iceServers). |
+| `roomPrefix` | Put before the room code to make the broker id, keeping this game apart from other PeerJS apps. Both players need the same one. |
+| `roomCodeLength` | How many characters a room code has. |
+| `roomCodeAlphabet` | The characters a room code is made of (no 0/O or 1/I/L by default, so codes are easy to read out). |
+| `inputDelayMs` | How long after a key press it takes effect, at the start of a match before the ping is known (and always, with adaptiveDelay off). Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits. |
+| `adaptiveDelay` | Each player's delay follows the lag: half the slowest round trip but one in the last delayWindowSeconds, plus delayMarginMs. It grows at once and shrinks smoothly. Online, the host's settings for this and the four below apply to both players. |
+| `minInputDelayMs` | The least the adaptive delay goes down to. |
+| `maxInputDelayMs` | The most the adaptive delay goes up to. Past about twice this, the game stutters again. |
+| `delayMarginMs` | Added to half the round trip, for the frame a message waits to be sent and read, and for jitter. |
+| `delayWindowSeconds` | How far back, in seconds, the slowest round trip counts. |
+| `hashCheckSeconds` | How often the two sides compare a fingerprint of the world. If they disagree, the host's world is copied to the guest. |
+| `waitingNoticeSeconds` | Show "Waiting for opponent..." after the game has stalled this long. |
+| `connectTimeoutSeconds` | Give up connecting after this long. |
+| `pingSeconds` | How often to measure the round trip (shown at the bottom of the screen, and setting the delay). |
+| `maxSpectators` | How many people can watch a game. Each one costs the host a little upload. |
+
+## `config/teams.json`
+
+Team battles: each player gets a random team of ships whose balance scores add up to at most their budget. Duels are fought one at a time; the winner stays in and faces the other team's next ship.
+
+| Field | What it does |
+|---|---|
+| `defaultBudget` | The budget each player starts with, in balance-score points. |
+| `minBudget` | The smallest budget a player can pick. |
+| `maxBudget` | The largest budget a player can pick. |
+| `budgetStep` | How far one key press moves the budget. |
+| `allowDuplicates` | true lets a team hold more than one of the same ship. |
+| `duplicateGap` | With duplicates allowed, at least this many other ships fight between two copies of the same ship. |
+| `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept. |
+| `survivorKeepsCrew` | false repairs the winner of a duel to full crew before its next one. |
+| `survivorKeepsEnergy` | true carries the winner's energy into its next duel instead of refilling it. |
+| `intermissionSeconds` | How long the standings show before the next duel starts on its own (Enter skips the wait). |
+
+## `config/ships/index.json`
+
+Which ships appear in the ship picker.
+
+| Field | What it does |
+|---|---|
+| `ships` | Ship ids, in picker order. To add a ship, add its file to config/ships/ (Copy ship on a ship's page does both) and its id here. |

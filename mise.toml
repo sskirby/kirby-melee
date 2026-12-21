@@ -54,5 +54,5 @@ description = "Re-record test/golden/replays.json after a change that is meant t
 run = "RECORD_REPLAYS=1 node --test test/net.test.ts"
 
 [tasks.docs]
-description = "Regenerate docs/config-reference.md from the ship and ability field descriptions in src/"
+description = "Regenerate docs/config-reference.md from the config field descriptions in src/"
 run = "node tools/write-docs.ts"

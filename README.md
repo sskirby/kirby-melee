@@ -142,43 +142,13 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - If a tweak stops the game from starting, the error screen offers to start without
   tweaks (or add `?notweaks` to the URL) or to delete them.
 
-- `config/game.json`: arena size, physics timestep, gravity, the central body (the planet in the middle), asteroids,
-  collision damage, start positions, AI skill, camera zoom and colors.
-  `roasts` holds the jokes the result screen makes about a ship that crashed into
-  the central body or an asteroid at `topSpeedFraction` of its top speed or faster ({ship}, {body} and {speed}
-  are filled in; add your own lines, or set `enabled` to `false`).
-  `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
-  star count; `render.quality` sets how desktops (`high`) and phones and tablets
-  (`low`) draw: pixel ratio, bloom, multisampling (`?quality=high` / `?quality=low`
-  forces either, `?fps` shows the frame rate); `centralBody.colors` and `centralBody.seed`
-  shape the procedurally generated planet.
-  `centralBody.slingshot` is the dashed ring around it: inside `radius` of its radii,
-  thrust may push a ship past its top speed, by 1x at the ring rising in a straight line
-  to `maxSpeedMultiplier` times at its surface (elsewhere thrust stops at top
-  speed). So a slow ship can dive, burn at the bottom and fling itself out of a heavy
-  body's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
-  0 to turn it off.
-  `asteroids.count` is a [min, max] range rolled per match (`[n, n]` for exactly n), and
-  `asteroids.layout` is `belt`, `shower` or `random` (one of `asteroids.layouts`
-  per match, by `weight`); each layout's settings are in `asteroids.layouts` (see its `_doc`).
-  The code is in `src/sim/asteroids.ts`.
-  `variety` rolls each match's look from its seed (set `enabled` to `false` to always
-  use the configured central body; the asteroids' count and layout are rolled either way): `centralBodySize` (radius multiplier range),
-  `massExponent` (mass = `centralBody.mass` × size^exponent; 3 = same density, so bigger
-  bodies pull harder), `nebulaPalettes` (how many of
-  `render.nebulaPalettes` one sky uses) and `centralBodyTypes`, each with a `look` (`terran`,
-  `water`, `ice`, `magma`, `gas`), `weight`, `names`, `palettes`, `atmosphereColors`,
-  `clouds`, `cloudColor`, `land`, `iceCaps`, `glow`, `rotationSpeed` and `asteroidColors`;
-  `kind` (`planet`, `star` or `blackHole`) and `density` (mass multiplier) make a type a star
-  or a black hole. `centralBody.kind` does the same with `variety` off.
-  `centralBody.solarFlares` and `centralBody.ionJets` set the stars' and black holes' hazards:
-  how long the calm spell (`interval`, [min, max]) and the warning last, how far they reach,
-  how wide they are, how long a flare disables a ship (`disableSeconds`) and how hard a jet
-  pushes (`push`, falling to nothing at its far end). The code is in `src/sim/hazards.ts`.
-  The code is in `src/theme.ts`.
-  `render.explosion` tunes ship explosions: `maxPieces`, `extraShards`, `debrisSpeed`,
-  `debrisSpin`, `debrisLife` ([min, max] ranges), `fireballPuffs`, `secondaryBlasts`,
-  `sparks`, `smoke` (defaults in `src/explosions.ts`).
+**[docs/config-reference.md](docs/config-reference.md)** says what every field in every
+file does (the config editor shows the same note for the field under the cursor):
+
+- `config/game.json`: the arena, physics and gravity, the central body (a planet, star or
+  black hole) and its hazards, asteroids, collision damage, start positions, the computer
+  pilot, the roasts on the result screen, and how it all looks (`render`). `variety` rolls
+  each match's central body, asteroid colours and sky from its seed.
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/sound.json`: sound effects (see [Sound](#sound)).
@@ -190,8 +160,7 @@ Any field you leave out of a ship falls back to a default.
 ### Ships and abilities
 
 **[docs/config-reference.md](docs/config-reference.md)** lists every ship field and,
-for each of the 14 ability types, every field with its default and what it does. The
-config editor shows the same notes for the field under the cursor.
+for each of the 14 ability types, every field with its default and what it does.
 
 Holding a key repeats an ability at one shared rate for every ship
 (`combat.repeatsPerSecond` in `config/game.json`), so energy capacity and regen are
@@ -306,17 +275,7 @@ starts (Enter skips the wait). Rematch replays the same teams; Change teams goes
 to the menu. Team battles work online too: each player sets their own budget, and the
 host's simulation decides how each duel ended.
 
-`config/teams.json` settings:
-
-| Field | Meaning |
-|---|---|
-| `defaultBudget`, `minBudget`, `maxBudget`, `budgetStep` | Budget range in balance-score points, and how far one key press moves it |
-| `allowDuplicates` | `true` lets a team hold more than one of the same ship |
-| `duplicateGap` | With duplicates allowed, at least this many other ships fight between two copies of the same ship |
-| `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept |
-| `survivorKeepsCrew` | `false` repairs the winner of a duel to full crew before its next one |
-| `survivorKeepsEnergy` | `true` carries the winner's energy into its next duel instead of refilling it |
-| `intermissionSeconds` | How long the standings show before the next duel starts on its own |
+Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-reference.md#configteamsjson).
 
 ## Online play
 
@@ -347,23 +306,7 @@ two sides compare a fingerprint of the world; if they disagree (different browse
 can round floating-point maths differently) the host's world is copied to the guest.
 Both players need the same game version and config files, or the game refuses to start.
 
-`config/net.json` settings:
-
-| Field | Meaning |
-|---|---|
-| `peerjs` | Options for `new Peer()`. Empty uses the PeerJS cloud broker and its STUN/TURN servers. Set `host`, `port`, `path`, `secure` to use your own [PeerServer](https://github.com/peers/peerjs-server), and `config.iceServers` for your own STUN/TURN servers |
-| `roomPrefix` | Prepended to the room code to make the broker id (keeps us apart from other PeerJS apps) |
-| `roomCodeLength`, `roomCodeAlphabet` | Shape of room codes (no 0/O or 1/I/L by default) |
-| `inputDelayMs` | How long after a key press it takes effect, at the start of a match before the ping is known (and always, with `adaptiveDelay` off). Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits |
-| `adaptiveDelay` | Each player's delay follows the lag: half the slowest round trip but one in the last `delayWindowSeconds`, plus `delayMarginMs`. It grows at once and shrinks smoothly. Online, the host's settings for this and the four below apply to both players |
-| `minInputDelayMs`, `maxInputDelayMs` | The range the delay stays within. Past about twice the most, the game stutters again |
-| `delayMarginMs` | Added to half the round trip, for the frame a message waits to be sent and read, and for jitter |
-| `delayWindowSeconds` | How far back the slowest round trip counts |
-| `hashCheckSeconds` | How often the two sides compare worlds |
-| `waitingNoticeSeconds` | Show "Waiting for opponent..." after stalling this long |
-| `connectTimeoutSeconds` | Give up connecting after this long |
-| `pingSeconds` | How often to measure the round trip (shown at the bottom of the screen, and setting the delay) |
-| `maxSpectators` | How many people can watch a game. Each one costs the host a little upload |
+Every `config/net.json` setting is in [docs/config-reference.md](docs/config-reference.md#confignetjson).
 
 Some networks (strict corporate firewalls, some mobile carriers) block direct
 connections; the PeerJS defaults include a TURN relay that usually gets around that.
@@ -397,7 +340,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
 | `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
-| `src/ship-fields.ts`, `src/config-docs.ts`, `src/jsonpath.ts` | What each ship field does; the field help in the config editor and `docs/config-reference.md` |
+| `src/ship-fields.ts`, `src/config-fields/`, `src/config-docs.ts`, `src/jsonpath.ts` | What each config field does (ships, then every other file); the field help in the config editor and `docs/config-reference.md` |
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
 | `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |

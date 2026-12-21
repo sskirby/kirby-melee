@@ -1,5 +1,4 @@
 {
-  "_doc": "Sound effects, synthesized live with Web Audio (no audio files). 'events' says which sound plays when something happens; 'sounds' holds the recipes. See README 'Sound' for every field, and preview every sound at /tools/sound-board.html (dev server). A ship ability can override its sound with \"sound\": \"<name>\" or silence itself with \"sound\": false.",
   "enabled": true,
   "masterVolume": 0.8,
   "menuVolume": 0.35,

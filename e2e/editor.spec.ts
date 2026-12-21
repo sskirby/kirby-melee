@@ -235,8 +235,13 @@ test('the editor explains the field under the cursor', async ({ page }) => {
   await putCursorOn('"energyCost"');
   await expect(help.locator('.field')).toHaveText('primary.energyCost');
   await expect(help.locator('.doc')).toContainText('Energy each use takes');
-  // Other files explain themselves with their _doc.
+  // So does every other file, field by field.
   await selectFile(page, 'config/teams.json');
   await putCursorOn('"defaultBudget"');
-  await expect(help.locator('.doc')).toContainText('Team battles');
+  await expect(help.locator('.field')).toHaveText('defaultBudget');
+  await expect(help.locator('.doc')).toContainText('The budget each player starts with');
+  await selectFile(page, 'config/game.json');
+  await putCursorOn('"gravitySoftening"');
+  await expect(help.locator('.field')).toHaveText('physics.gravitySoftening');
+  await expect(help.locator('.doc')).toContainText('Softens gravity');
 });
