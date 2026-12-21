@@ -29,6 +29,9 @@ function $<T extends HTMLElement = HTMLElement>(sel: string): T {
 }
 const DEFAULT_COLORS: Color[] = ['#4fd1ff', '#ff7a59'];
 
+/** No ships, for `Renderer.revealCloaked` outside a local pause. */
+const NO_SHIPS: ReadonlySet<number> = new Set();
+
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over';
 export type Overlay = 'menu' | 'pause' | 'over' | 'between' | 'online' | 'tweaks' | null;
 export type Mode = 'duel' | 'team';
@@ -566,8 +569,18 @@ export class Game {
       if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
       return;
     }
-    if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); this.sound.reset(); }
+    if (this.state === 'playing') {
+      this.state = 'paused';
+      this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
+      this.setOverlay('pause');
+      this.sound.reset();
+    }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
+  }
+
+  /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
+  playersShips(): ReadonlySet<number> {
+    return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {})).map((s) => s.id));
   }
 
   /** An online match paused by either player. */
@@ -705,6 +718,7 @@ export class Game {
     // so the ships stay where the pause screen leaves them clear.
     const still = !running || this.onlinePaused;
     if (still) this.renderer.shake = 0;
+    this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     if (this.rendering) this.renderer.render(this.world, still ? 0 : dt);
     this.sound.setAmbient(this.state === 'menu');
     if (running) {

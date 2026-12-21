@@ -173,7 +173,7 @@ export class ShipView implements EntityView<Ship> {
     for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + this.host.rng() * 0.5 : 0.12, 1);
     m.update(world.time, e);
 
-    const cloaked = e.cloak > 0;
+    const cloaked = e.cloak > 0 && !this.host.revealCloaked.has(e.id);
     // A holo-field makes the ship shimmer in and out of view.
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;

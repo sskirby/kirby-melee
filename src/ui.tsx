@@ -276,7 +276,7 @@ const CardHead = ({ name, role, score }: { name: string; role?: string; score: n
 
 function Pause({ g }: GameProps) {
   const ships = g.world?.ships ?? [];
-  // The ships show through the pause screen, so players can find theirs: the holes follow the window's size.
+  // The ships show through the pause screen's dimming, so players can find theirs: the holes follow the window's size.
   const [, resized] = useState(0);
   useEffect(() => {
     const onResize = () => resized((n) => n + 1);

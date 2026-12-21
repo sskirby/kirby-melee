@@ -22,7 +22,7 @@ async function pixels(page: Page, png: Buffer): Promise<number[]> {
   return data;
 }
 
-test('pausing leaves both ships fully visible, even under the pause menu', async ({ page }) => {
+test('pausing leaves both ships clear of the dimming, under the pause menu\'s buttons and words', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
     const k = window.kirbyMelee;
@@ -50,13 +50,23 @@ test('pausing leaves both ships fully visible, even under the pause menu', async
   const spots = await page.evaluate(() => window.kirbyMelee.renderer.shipSpots(window.kirbyMelee.world!));
   expect(spots).toHaveLength(2);
 
-  // The menu is over the ships, so without the holes they would be hidden or dimmed.
+  // What the pause screen draws (its words, buttons and cards), as boxes: those stay on top of the ships.
+  const drawn = await page.evaluate(() => [...document.querySelectorAll('#pause *:not(.veil)')].flatMap((el) => {
+    const css = getComputedStyle(el);
+    const paints = css.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(css.borderTopWidth) > 0
+      || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
+    const r = el.getBoundingClientRect();
+    return paints ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];
+  }));
   const quit = (await page.locator('#btn-quit').boundingBox())!;
+  // The Quit button is over a ship.
   expect(spots.some((s) => s.x + s.r > quit.x && s.x - s.r < quit.x + quit.width && s.y + s.r > quit.y && s.y - s.r < quit.y + quit.height)).toBe(true);
 
   const width = 640;
   const inside = (x: number, y: number) => spots.some((s) => Math.hypot(x - s.x, y - s.y) < s.r * 0.9);
-  let shipDiff = 0, shipPixels = 0, restDiff = 0, restPixels = 0;
+  const under = (x: number, y: number, b: { x: number; y: number; width: number; height: number }) =>
+    x >= b.x - 1 && x <= b.x + b.width + 1 && y >= b.y - 1 && y <= b.y + b.height + 1;
+  const sum = { clear: [0, 0], covered: [0, 0], quit: [0, 0], rest: [0, 0] };
   // Every pixel round the ships; every fourth row and column elsewhere is plenty.
   for (let y = 0; y < 400; y++) {
     for (let x = 0; x < width; x++) {
@@ -64,24 +74,45 @@ test('pausing leaves both ships fully visible, even under the pause menu', async
       if (!ship && (x % 4 || y % 4)) continue;
       const i = (y * width + x) * 4;
       const d = Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1]) + Math.abs(before[i + 2] - after[i + 2]);
-      if (ship) { shipDiff += d; shipPixels++; } else { restDiff += d; restPixels++; }
+      const part = !ship ? sum.rest : under(x, y, quit) ? sum.quit : drawn.some((b) => under(x, y, b)) ? sum.covered : sum.clear;
+      part[0] += d; part[1]++;
     }
   }
-  // Round each ship (hull, ring and gauges) the picture is just as it was; elsewhere the pause screen is over it.
-  expect(shipDiff / shipPixels).toBeLessThan(1);
-  expect(restDiff / restPixels).toBeGreaterThan(5);
+  const mean = ([d, n]: number[]) => d / n;
+  // Round each ship (hull, ring and gauges) the picture is just as it was, except where the pause screen's
+  // words and buttons are: the Quit button is drawn over the ship. Elsewhere the dimming is over everything.
+  expect(sum.clear[1]).toBeGreaterThan(1000);
+  expect(mean(sum.clear)).toBeLessThan(1);
+  expect(mean(sum.quit)).toBeGreaterThan(20);
+  expect(mean(sum.rest)).toBeGreaterThan(5);
 
   // The holes follow the window when it changes size.
   await page.setViewportSize({ width: 800, height: 400 });
   const moved = await page.evaluate(() => window.kirbyMelee.renderer.shipSpots(window.kirbyMelee.world!));
   expect(moved[0].x).toBeGreaterThan(spots[0].x + 50);
-  await expect.poll(() => page.locator('#pause').evaluate((el) => el.style.maskImage)).toContain(`at ${Math.round(moved[0].x)}px ${Math.round(moved[0].y)}px`);
+  await expect.poll(() => page.locator('#pause .veil').evaluate((el) => (el as HTMLElement).style.maskImage)).toContain(`at ${Math.round(moved[0].x)}px ${Math.round(moved[0].y)}px`);
 
-  // A cloaked ship gets no hole: its hull isn't drawn, and a clear circle would show where it hides.
+  // A cloaked ship of one of the players is drawn in full while a local match is paused, with its hole, so its
+  // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see the next test and online.spec.ts.)
   const cloaked = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.world!.ships[1].cloak = 1;
-    return k.renderer.shipSpots(k.world!).length;
+    const k = window.kirbyMelee, s = k.world!.ships[1];
+    s.cloak = 1;
+    k.tick(1 / 60);
+    const view = k.renderer.views.get(s.id) as unknown as { model: { body: { visible: boolean } } };
+    const seen = { spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible };
+    k.togglePause();
+    k.tick(1 / 60);
+    return { paused: seen, playing: { spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible } };
   });
-  expect(cloaked).toBe(1);
+  expect(cloaked).toEqual({ paused: { spots: 2, hull: true }, playing: { spots: 1, hull: false } });
+});
+
+test('a local pause shows only the players\' own ships when cloaked, not the computer\'s', async ({ page }) => {
+  await openGame(page);
+  const shown = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+    return [...k.playersShips()].map((id) => k.world!.ships.findIndex((s) => s.id === id));
+  });
+  expect(shown).toEqual([0]);
 });

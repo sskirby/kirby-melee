@@ -115,6 +115,7 @@ export class Renderer {
   /** Camera center and visible height, eased each frame. */
   view: { x: number; y: number; h: number };
   shake = 0;
+  revealCloaked: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
   cameraAt = new THREE.Vector3();
   aspect = 1;
@@ -288,13 +289,15 @@ export class Renderer {
   get texturesPending(): number { return jobsInFlight(); }
 
   /**
-   * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen leaves
-   * these clear). A cloaked ship has none: its hull isn't drawn, and a clear circle would show where it hides.
+   * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen's dimming
+   * leaves these clear). A cloaked ship has none unless it is drawn in full (`revealCloaked`): a clear circle would
+   * show where it hides.
    */
   shipSpots(world: World): Spot[] {
     const ships = world.ships.flatMap((s) => {
       const view = this.views.get(s.id) as ShipView | undefined;
-      return s.alive && s.cloak <= 0 && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
+      const seen = s.cloak <= 0 || this.revealCloaked.has(s.id);
+      return s.alive && seen && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
     });
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }

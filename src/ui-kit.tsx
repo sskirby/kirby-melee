@@ -25,16 +25,20 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
  */
 export function Overlay({ id, dim = 'light', clear, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[] }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
-  return <div id={id} style={clear?.length ? holes(clear) : undefined}
-              className={cx('absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto py-3 backdrop-blur-[1px]', veil)}>{children}</div>;
+  return (
+    <div id={id} className="isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto py-3">
+      {/* The dimming, behind what the overlay holds; `clear` cuts holes in it (and only in it). */}
+      <div className={cx('veil fixed inset-0 -z-10 backdrop-blur-[1px]', veil)} style={clear?.length ? holes(clear) : undefined} />
+      {children}
+    </div>);
 }
 
 /** How far a hole in an overlay fades from clear to solid, in pixels. */
 const HOLE_FADE = 10;
 
 /**
- * A mask that cuts a round hole through a layer (its veil, blur and whatever
- * it holds) at each spot, so what is under them shows as it is. Each hole is
+ * A mask that cuts a round hole through a layer (its colour and blur) at each
+ * spot, so what is under them shows as it is. Each hole is
  * a layer of the mask, solid outside its circle; together they keep only what
  * all of them keep.
  */

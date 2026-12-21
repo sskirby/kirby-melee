@@ -420,10 +420,15 @@ test('either player pauses an online match for both, and either resumes it', asy
     r.shake = 12;
     const view = { ...r.view };
     for (let i = 0; i < 5; i++) k.tick(1 / 60);
+    // Online, a cloaked ship stays hidden while paused, even the player's own: no hole shows where it is.
+    k.world!.ships.forEach((s) => { s.cloak = 1; });
+    k.tick(1 / 60);
+    const holes = r.shipSpots(k.world!).length;
+    k.world!.ships.forEach((s) => { s.cloak = 0; });
     k.setRendering(false);
-    return { moved: r.view.x - view.x, shake: r.shake };
+    return { moved: r.view.x - view.x, shake: r.shake, holes };
   });
-  expect(still).toEqual({ moved: 0, shake: 0 });
+  expect(still).toEqual({ moved: 0, shake: 0, holes: 0 });
 
   // The host resumes from the keyboard: Enter on the highlighted Resume.
   await host.page.keyboard.press('Enter');
