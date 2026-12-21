@@ -46,7 +46,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
   if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
   s.energy -= ab.energyCost;
-  s.cd[slot] = world.repeatInterval;
+  s.cd[slot] = world.repeatInterval[slot];
   return true;
 }
 

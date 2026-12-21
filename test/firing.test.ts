@@ -33,6 +33,33 @@ test('holding fire repeats at the shared rate for every ship', () => {
   }
 });
 
+test('a secondary pressed for a third of a second is used once, and a held one repeats twice a second', () => {
+  const cases = ['starwing_brawler', 'teardrop_probe', 'formic_breaker', 'concord_explorer', 'polite_disagreement', 'paradox_box'];
+  for (const id of cases) {
+    const uses = (heldFor: number) => {
+      const { w, s } = duel(id, 'iron_swarm');
+      let n = 0;
+      w.onEvent = (e) => { if (e.type === 'ability' && e.id === s.id && e.slot === 'secondary') n++; };
+      for (let i = 0; i < 1.4 / w.dt; i++) {
+        s.crew = s.cfg.crew; s.energy = s.cfg.energy.max;
+        w.step([{ secondary: i < heldFor / w.dt }]);
+      }
+      return n;
+    };
+    assert.equal(uses(1 / 3), 1, `${id}: one press`);
+    assert.equal(uses(1.4), 3, `${id}: held`);
+  }
+});
+
+test('a secondary\'s wait between uses leaves the primary free to fire', () => {
+  const { w, s } = duel('starwing_brawler', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  const before = w.projectiles.length;
+  w.step([{ primary: true }]);
+  assert.equal(w.projectiles.length, before + 1);
+  assert.ok(s.cd.secondary > s.cd.primary);
+});
+
 test('energy, not a cooldown, limits firing', () => {
   const { w, s } = duel('chrome_raider', 'iron_swarm');
   s.angle = radians(Math.PI / 2);
