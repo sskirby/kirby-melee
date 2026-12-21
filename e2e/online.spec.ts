@@ -600,6 +600,51 @@ test('a "ready" the guest sent before the match began does not start the rematch
   await guest.context.close();
 });
 
+test('each player is told when the other wants a rematch, and a "ready" outlasts the other going back to the picker', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const bothOver = async () => {
+    await destroy(host, 1);
+    await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  };
+  const readies = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks.map((x) => x.ready));
+  for (const [asks, other, seat] of [[host, guest, 0], [guest, host, 1]] as const) {
+    await bothOver();
+    await asks.page.click('#btn-rematch');
+    await expect(asks.page.locator('#over')).toContainText('Waiting for your opponent...');
+    await expect(other.page.locator('#over')).toContainText('Your opponent wants a rematch.');
+    // The other one looks at the ships first: the picker shows who is ready, on both screens.
+    await other.page.click('#btn-menu');
+    await expect.poll(async () => [await readies(asks), await readies(other)]).toEqual([[!seat, !!seat], [!seat, !!seat]]);
+    await other.page.evaluate(() => window.kirbyMelee.online!.setReady());
+    await expect.poll(async () => { await run(host, guest, 2); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  }
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a guest stays ready when the host changes its tweaks and puts them back before the guest has loaded them', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  const guestReady = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks[1].ready);
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(() => guestReady(host)).toBe(true);
+  // The guest only ever loads the last of the two: the config it has already.
+  await host.page.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    o.configHash = 'other tweaks';
+    o.configChanged();
+  });
+  expect(await guestReady(host), 'until the guest says it has the tweaks').toBe(false);
+  await expect.poll(() => guestReady(host)).toBe(true);
+  expect(await guestReady(guest)).toBe(true);
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
+  await host.context.close();
+  await guest.context.close();
+});
+
 test('the host changes its tweaks after the others joined: the guest and spectators get them, and so does a spectator who arrives mid-match', async ({ browser }) => {
   const host = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
   const guest = await player(browser, { [TALON]: { crew: 1 } });

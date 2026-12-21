@@ -312,7 +312,8 @@ export class Game {
   showMenu() {
     this.endTracking('quit');
     this.teamMatch = null;
-    for (const p of this.picks) p.ready = false;
+    // Online, only this player goes back to the picker: the other may be ready already, and still is.
+    this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
     if (this.online) { this.online.lock = null; this.online.sendPick(); }
     this.setOverlay('menu');
     this.startDemo();
