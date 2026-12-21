@@ -2,76 +2,13 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
 import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { withoutInviteCode } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
 import type { NetMessage } from '../src/protocol.ts';
+import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 
-/** PeerJS's emitter ignores an 'error' nobody listens for; Node's would throw. */
-class Emitter extends EventEmitter {
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
-    if (event === 'error' && !this.listenerCount('error')) return false;
-    return super.emit(event, ...args);
-  }
-}
-
-/** The keys channel NetLink adds on the connection: it opens with it. */
-class FakeChannel extends EventTarget {
-  readyState: RTCDataChannelState = 'connecting';
-  bufferedAmount = 0;
-  sent: string[] = [];
-  send(m: string): void { this.sent.push(m); }
-  opens(): void { this.readyState = 'open'; this.dispatchEvent(new Event('open')); }
-  closes(): void { this.readyState = 'closed'; this.dispatchEvent(new Event('close')); }
-}
-
-class FakeConn extends Emitter {
-  open = false;
-  sent: unknown[] = [];
-  keys: FakeChannel | null = null;
-  peerConnection = { createDataChannel: () => (this.keys = new FakeChannel()) };
-  send(m: unknown): void { this.sent.push(m); }
-  close(): void { if (this.open) { this.open = false; this.emit('close'); } }
-  /** The connection gets through: PeerJS's channel, and the keys channel beside it. */
-  opens(): void { this.open = true; this.emit('open'); this.keys?.opens(); }
-}
-
-/** What the next peer does once made: the test's script for the matchmaking server. */
-let server: (peer: FakePeer) => void = (peer) => peer.emit('open');
-
-class FakePeer extends Emitter {
-  static made: FakePeer[] = [];
-  id: string | undefined;
-  destroyed = false;
-  disconnected = false;
-  reconnects = 0;
-  conns: FakeConn[] = [];
-  constructor(id?: unknown) {
-    super();
-    this.id = typeof id === 'string' ? id : undefined;
-    FakePeer.made.push(this);
-    queueMicrotask(() => server(this));
-  }
-  connect(): FakeConn {
-    const c = new FakeConn();
-    this.conns.push(c);
-    return c;
-  }
-  destroy(): void {
-    if (this.destroyed) return;
-    this.destroyed = true;
-    this.emit('close');
-  }
-  reconnect(): void { this.disconnected = false; this.reconnects++; }
-  /** The link to the matchmaking server drops: PeerJS reports a network error, then disconnects. */
-  drop(): void {
-    this.emit('error', { type: 'network', message: 'Lost connection to server.' });
-    this.disconnected = true;
-    this.emit('disconnected');
-  }
-}
 
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
@@ -144,20 +81,20 @@ test('a connection that never opens times out at the connect step', async () => 
 });
 
 test('the matchmaking server: no answer, or an error, fail at the server step', async () => {
-  server = () => {}; // never opens
+  FakePeer.server = () => {}; // never opens
   let err = await failure(new TestLink().join('ABCDE'));
   assert.deepEqual([err.stage, err.kind], ['server', 'timeout']);
   assert.ok(FakePeer.made.at(-1)!.destroyed);
 
-  server = (peer) => peer.emit('error', { type: 'network', message: 'Lost connection to server.' });
+  FakePeer.server = (peer) => peer.emit('error', { type: 'network', message: 'Lost connection to server.' });
   err = await failure(new TestLink().join('ABCDE'));
   assert.deepEqual([err.stage, err.kind], ['server', 'network']);
   assert.match(err.message, /internet connection/);
 
-  server = (peer) => peer.emit('error', { type: 'browser-incompatible', message: '' });
+  FakePeer.server = (peer) => peer.emit('error', { type: 'browser-incompatible', message: '' });
   err = await failure(new TestLink().join('ABCDE'));
   assert.match(err.message, /This browser cannot/);
-  server = (peer) => peer.emit('open');
+  FakePeer.server = (peer) => peer.emit('open');
 });
 
 test('the host\'s answer: welcome, full, an older build, or silence', async () => {

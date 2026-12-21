@@ -6,30 +6,7 @@ import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 import { PROTOCOL_VERSION, type NetMessage } from '../src/protocol.ts';
 import type { TweakFiles } from '../src/types.ts';
-
-/** The stand-in for a NetLink: messages go through the test (window.__relay) to the other page's deliver(). */
-interface FakeLink {
-  send(m: NetMessage): void;
-  close(): void;
-  onClose: (() => void) | null;
-  deliver(m: NetMessage): void;
-  onMessage: ((m: NetMessage) => void) | null;
-  onSpectator?: ((ch: FakeLink) => boolean) | null;
-}
-
-declare global {
-  interface Window {
-    __link: FakeLink;
-    __relay(json: string): Promise<void>;
-    /** On the host: its channel to the spectator (`__spec`, `__spec2`... for more). */
-    __spec: FakeLink;
-    __relaySpec(json: string): Promise<void>;
-  }
-}
-
-/** The host's channel to a spectator and the relay it sends through: '' for the first spectator, '2' for a second. */
-type SpecName = `__spec${string}`;
-type RelayName = `__relaySpec${string}`;
+import { fakeLink, type FakeLink, type SpecName, type RelayName } from './fakes/relay-link.ts';
 
 
 interface Player { page: Page; context: Awaited<ReturnType<Browser['newContext']>>; errors: string[] }
@@ -67,22 +44,6 @@ async function connect(host: Player, guest: Player) {
   }
   for (const [i, page] of pages.entries()) await page.evaluate((me) => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, me, 'TEST'), i);
 }
-
-/** A fake link on this page (window[name]) that sends through window[relay] and queues what arrives until someone listens. */
-const fakeLink = (page: Page, name: '__link' | SpecName, relay: '__relay' | RelayName) => page.evaluate(([name, relay]) => {
-  const queue: NetMessage[] = [];
-  let handler: ((m: NetMessage) => void) | null = null;
-  const w = window as unknown as Record<string, unknown>;
-  w[name] = {
-    send: (m: NetMessage) => (w[relay] as (json: string) => Promise<void>)(JSON.stringify(m)),
-    close() {},
-    onClose: null,
-    onSpectator: null,
-    deliver: (m: NetMessage) => (handler ? handler(m) : queue.push(m)),
-    get onMessage() { return handler; },
-    set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
-  } satisfies FakeLink;
-}, [name, relay] as const);
 
 /**
  * Another page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers.

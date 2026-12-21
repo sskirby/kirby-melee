@@ -3,33 +3,11 @@
 // PeerJS's DataConnection by `FakeDataConnection`: its own channel, reliable and ordered as
 // `reliable: true` makes it, on a real RTCPeerConnection that NetLink can open more channels on.
 //
-// These classes run in the page, not in the test: `fakePeerJsScript` is their source, for
-// page.addInitScript, and puts `FakePeer` and `FakeDataConnection` on the window. (So no
-// static fields: the test runner's compiler moves those out of the class, and its source.)
-
-/** PeerJS's event emitter (eventemitter3): on, once, off, emit. */
-class Emitter {
-  handlers = new Map<string, ((arg?: unknown) => void)[]>();
-
-  on(ev: string, fn: (arg?: unknown) => void) {
-    this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]);
-    return this;
-  }
-
-  once(ev: string, fn: (arg?: unknown) => void) {
-    const wrapper = Object.assign((a?: unknown) => { this.off(ev, wrapper); fn(a); }, { fn });
-    return this.on(ev, wrapper);
-  }
-
-  off(ev: string, fn: (arg?: unknown) => void) {
-    this.handlers.set(ev, (this.handlers.get(ev) ?? []).filter((f) => f !== fn && (f as { fn?: unknown }).fn !== fn));
-    return this;
-  }
-
-  emit(ev: string, arg?: unknown) {
-    for (const f of this.handlers.get(ev) ?? []) f(arg);
-  }
-}
+// These classes run in the page, not in the test: `fakePeerJsScript` is their source (and the
+// emitter's), for page.addInitScript, and puts `FakePeer` and `FakeDataConnection` on the
+// window. So no static fields (the test runner's compiler moves those out of the class, and so
+// out of its source), and nothing imported but the emitter, whose source goes along.
+import { Emitter } from './emitter.ts';
 
 /** PeerJS's DataConnection. */
 class FakeDataConnection extends Emitter {

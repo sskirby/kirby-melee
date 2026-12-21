@@ -69,6 +69,11 @@ an ability as its exact type.
   `openGame` stops it before the first frame, so nothing is drawn (no
   textures or ship models built) until a test ticks with rendering on; turn
   rendering off (`setRendering(false)`) when a test only checks state.
+- Stand-ins for what tests can't use for real (PeerJS, a GPU that builds shaders in the
+  background, the link between two pages) each live in a file of their own: `e2e/fakes/` for
+  the browser tests, `test/fakes/` for the unit tests. A fake that runs in the page goes there
+  as its classes' source text (see `e2e/fakes/peerjs.ts`), so it imports nothing but
+  `e2e/fakes/emitter.ts` and has no static fields.
 - Keep the whole wait short (the goal is under two minutes). The saved-world
   test in `test/net.test.ts` spreads its matchups over one worker per core
   (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side.

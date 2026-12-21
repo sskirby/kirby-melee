@@ -1,9 +1,9 @@
 // The players' keys go on a WebRTC data channel of their own, on the connection PeerJS opens,
 // that never resends and keeps no order; everything else stays on PeerJS's reliable one. Here
 // two NetLinks (and a spectator's) connect for real, through RTCPeerConnections in one page,
-// with PeerJS played by e2e/fake-peerjs.ts.
+// with PeerJS played by e2e/fakes/peerjs.ts.
 import { test, expect, openGame } from './fixtures.ts';
-import { fakePeerJsScript } from './fake-peerjs.ts';
+import { fakePeerJsScript } from './fakes/peerjs.ts';
 import type { Peer as PeerType } from 'peerjs';
 import type { NetLink } from '../src/net.ts';
 import type { NetMessage } from '../src/protocol.ts';
