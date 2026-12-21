@@ -8,6 +8,7 @@ import { byId, duel, run, hold } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
 import type { Ability } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
+import { shootDown } from '../src/sim/projectiles.ts';
 
 test('a singularity opens a gravity well that pulls ships in', () => {
   const { w, s, t } = duel('singularity_frigate', 'dominion_wedge');
@@ -128,4 +129,68 @@ test('each area pulse is drawn the way it works, unless its config picks a look'
   assert.equal(lookOf('polite_disagreement'), 'glyphs');
   const cfg = byId('concord_explorer');
   assert.equal(lookOf('concord_explorer', { ...cfg, secondary: { ...cfg.secondary, look: 'plain' } as Ability }), 'plain');
+});
+
+/** The Bastion Carrier fires its flak ring with the dominion wedge `at` this far to its right, and steps until the first shells burst. */
+function flakVolley(at: number) {
+  const d = duel('bastion_carrier', 'dominion_wedge');
+  const { w, t } = d;
+  t.x = at;
+  w.step([{ primary: true }]);
+  for (let i = 0; i < 1 / w.dt && !w.zones.length; i++) w.step([{}]);
+  return { ...d, flak: ability(d.s.cfg, 'primary', 'projectile').flak! };
+}
+
+test('a flak shell bursts at the end of its life into a cloud that hits each enemy once', () => {
+  const { w, s, t, flak } = flakVolley(1500);
+  const shells = ability(s.cfg, 'primary', 'projectile');
+  assert.equal(w.zones.length, shells.count, 'every shell of the ring burst');
+  assert.ok(w.zones.every((z) => z.look === 'flak' && z.radius === flak.radius));
+  assert.ok(Math.abs(w.time - shells.lifetime) < 2 * w.dt, `burst at ${w.time}`);
+  const cloud = w.zones[0];
+  const crew = t.crew;
+  t.x = cloud.x; t.y = cloud.y;
+  hold(w, flak.duration / 2, [{}], t);
+  assert.equal(crew - t.crew, flak.damage, 'hit once however long it stays');
+  run(w, flak.duration);
+  assert.equal(w.zones.length, 0, 'the clouds clear');
+});
+
+test('a flak shell that touches an enemy bursts there, without hitting it twice', () => {
+  const { w, s, t, flak } = flakVolley(250);
+  assert.ok(w.time < ability(s.cfg, 'primary', 'projectile').lifetime - 0.1, `burst at ${w.time}`);
+  assert.equal(w.zones.length, 1);
+  hold(w, flak.duration, [{}], t);
+  assert.equal(t.cfg.crew - t.crew, flak.damage);
+});
+
+test('a flak cloud shreds the enemy shots that fly into it and spares its own side', () => {
+  const { w, s, t, flak } = flakVolley(1500);
+  const [home, target] = w.zones;
+  // The enemy fires from outside the ring straight in through one cloud...
+  const ox = s.x, oy = s.y;
+  const out = Math.hypot(target.x - ox, target.y - oy);
+  const ux = (target.x - ox) / out, uy = (target.y - oy) / out;
+  t.x = target.x + ux * (flak.radius + 120); t.y = target.y + uy * (flak.radius + 120);
+  t.angle = radians(Math.atan2(-uy, -ux)); t.vx = t.vy = 0;
+  // ...while the carrier sits in another of its own.
+  s.x = home.x; s.y = home.y; s.vx = s.vy = 0;
+  const crew = s.crew;
+  w.step([{}, { primary: true }]);
+  const incoming = w.projectiles.filter((p) => p.owner === t);
+  assert.ok(incoming.length > 0);
+  hold(w, 0.4, [{}], s);
+  assert.ok(incoming.every((p) => !p.alive), 'the enemy shots were shot down');
+  assert.ok(incoming.every((p) => Math.hypot(p.x - target.x, p.y - target.y) <= flak.radius + p.r + 20), 'in the cloud');
+  assert.equal(s.crew, crew, 'the carrier is not hurt by its own flak');
+});
+
+test('a flak shell that is shot down bursts', () => {
+  const { w, s } = duel('bastion_carrier', 'dominion_wedge');
+  w.step([{ primary: true }]);
+  const shell = w.projectiles.find((p) => p.owner === s)!;
+  shootDown(w, shell);
+  assert.equal(w.zones.length, 1);
+  assert.equal(w.zones[0].look, 'flak');
+  assert.equal(w.zones[0].x, shell.x);
 });

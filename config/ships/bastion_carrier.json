@@ -26,7 +26,7 @@
   "primary": {
     "name": "Flak Screen",
     "type": "projectile",
-    "energyCost": 4,
+    "energyCost": 6,
     "color": "#ffd27a",
     "speed": 500,
     "inheritVelocity": true,
@@ -38,7 +38,12 @@
     "look": "slug",
     "count": 6,
     "spread": 360,
-    "destroysProjectiles": true
+    "destroysProjectiles": true,
+    "flak": {
+      "radius": 45,
+      "damage": 1,
+      "duration": 0.6
+    }
   },
   "secondary": {
     "name": "Launch Strike Fighters",

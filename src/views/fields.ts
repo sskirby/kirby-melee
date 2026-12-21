@@ -1,8 +1,8 @@
-// Things that fill an area or stand in space: gravity wells, psionic storms
-// and light walls. Their shaders and shapes are in src/fx.
+// Things that fill an area or stand in space: gravity wells, psionic storms,
+// flak clouds and light walls. Their shaders and shapes are in src/fx.
 
 import * as THREE from 'three';
-import { wellView, stormView, type FieldView } from '../fx/fields.ts';
+import { wellView, stormView, flakView, type FieldView } from '../fx/fields.ts';
 import { WallSegment } from '../fx/beams.ts';
 import { FULL_TURN } from '../angles.ts';
 import type { Wall, Well, World, Zone } from '../sim.ts';
@@ -54,6 +54,22 @@ export class StormView implements EntityView<Zone> {
   }
 
   update(e: Zone, world: World): void { this.field.update(world.time, lifeLeft(e)); }
+
+  dispose(): void { this.field.dispose(); }
+}
+
+export class FlakView implements EntityView<Zone> {
+  obj: THREE.Object3D;
+  field: FieldView;
+
+  constructor(host: ViewHost, e: Zone) {
+    this.field = flakView(e.color, e.radius, e.id);
+    this.obj = this.field.obj;
+    host.root.add(this.obj);
+  }
+
+  /** Posed by the cloud's own age, not the match clock (see flakView). */
+  update(e: Zone): void { this.field.update(e.duration - e.t, lifeLeft(e)); }
 
   dispose(): void { this.field.dispose(); }
 }

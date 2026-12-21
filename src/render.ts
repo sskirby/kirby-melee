@@ -728,6 +728,12 @@ export class Renderer {
         case 'zone':
           this.explosions.wave(e.x, e.y, e.radius, e.color, 0.4);
           break;
+        case 'flak':
+          // A shell bursts: a flash, then shrapnel flying out through its cloud.
+          this.flash(e.x, e.y, e.radius * 0.3, '#ffb060', 0.1);
+          this.explosions.sparkBurst(e.x, e.y, 14, e.radius * 3, 0, 0);
+          this.shakeAtLeast(1.5);
+          break;
         case 'subvert':
           this.spawnParticles(e.x, e.y, 14, e.color, 90, 0.4);
           this.flash(e.x, e.y, 18, e.color, 0.2);
