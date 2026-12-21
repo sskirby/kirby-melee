@@ -41,41 +41,34 @@ const GAUGE_TRACK_OPACITY = 0.05;
 /**
  * Crew and energy as two arcs just outside the player ring: crew round the
  * left side, energy round the right, each filling from the bottom up. They
- * stay put on screen however the ship turns.
+ * stay put on screen however the ship turns. One ring-shaped mesh draws both
+ * (one draw call), its shader picking the side and how much of it is lit.
  */
 class Gauges {
-  group = new THREE.Group();
-  crew: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial>;
-  energy: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial>;
+  mesh: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial>;
+  u: Record<'crew' | 'energy' | 'opacity', THREE.IUniform<number>>;
 
   /** `inner` and `width` are in the ship's own units (its radius is 1). */
   constructor(inner: number, width: number) {
-    // The right half of a circle, from just right of the bottom round to just right of the top.
-    const span = Math.PI - 2 * GAUGE_END_GAP;
-    const shape = new THREE.RingGeometry(inner, inner + width, 32, 1, -Math.PI / 2 + GAUGE_END_GAP, span);
-    const gauge = (color: string) => new THREE.Mesh(shape, new THREE.ShaderMaterial({
+    this.u = { crew: { value: 1 }, energy: { value: 1 }, opacity: { value: 1 } };
+    this.mesh = new THREE.Mesh(new THREE.RingGeometry(inner, inner + width, 64), new THREE.ShaderMaterial({
       uniforms: {
-        color: { value: new THREE.Color(color) }, full: { value: 1 }, opacity: { value: 1 },
-        start: { value: -Math.PI / 2 + GAUGE_END_GAP }, span: { value: span },
-        fillOpacity: { value: GAUGE_OPACITY }, trackOpacity: { value: GAUGE_TRACK_OPACITY },
+        ...this.u,
+        crewColor: { value: new THREE.Color(GAUGE_COLORS.crew) }, energyColor: { value: new THREE.Color(GAUGE_COLORS.energy) },
+        endGap: { value: GAUGE_END_GAP }, fillOpacity: { value: GAUGE_OPACITY }, trackOpacity: { value: GAUGE_TRACK_OPACITY },
       },
       vertexShader: GAUGE_VERTEX, fragmentShader: GAUGE_FRAGMENT,
-      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      transparent: true, depthWrite: false,
     }));
-    this.energy = gauge(GAUGE_COLORS.energy);
-    // Crew is the same arc mirrored onto the left side.
-    this.crew = gauge(GAUGE_COLORS.crew);
-    this.crew.scale.x = -1;
-    this.group.add(this.crew, this.energy);
-    this.group.position.z = -0.5;
+    this.mesh.position.z = -0.5;
   }
 
   /** Show this much crew and energy (0 to 1 each), this bright, on a ship turned `angle` radians. */
   update(crew: number, energy: number, opacity: number, angle: number): void {
-    this.group.rotation.z = -angle; // undo the ship's turn, so crew stays on the left of the screen
-    this.crew.material.uniforms.full.value = clamp01(crew);
-    this.energy.material.uniforms.full.value = clamp01(energy);
-    this.crew.material.uniforms.opacity.value = this.energy.material.uniforms.opacity.value = opacity;
+    this.mesh.rotation.z = -angle; // undo the ship's turn, so crew stays on the left of the screen
+    this.u.crew.value = clamp01(crew);
+    this.u.energy.value = clamp01(energy);
+    this.u.opacity.value = opacity;
   }
 }
 
@@ -86,15 +79,25 @@ void main() {
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 
-/** Lit along the arc up to `full` of its length, a faint track after that. */
+/**
+ * Each half of the ring (crew on the left, energy on the right) runs from just
+ * off the bottom to just off the top, leaving `endGap` radians clear each side
+ * of both. It is lit up to its share and a faint track after that.
+ */
 const GAUGE_FRAGMENT = /* glsl */ `
-uniform vec3 color;
-uniform float full, opacity, start, span, fillOpacity, trackOpacity;
+uniform vec3 crewColor, energyColor;
+uniform float crew, energy, opacity, endGap, fillOpacity, trackOpacity;
 varying vec2 vAt;
+const float HALF_PI = 1.5707963;
 void main() {
-  float along = (atan(vAt.y, vAt.x) - start) / span;
+  bool left = vAt.x < 0.0;
+  // Angle up from the bottom of the ring, round this side: 0 at the bottom, pi at the top.
+  float up = atan(vAt.y, abs(vAt.x)) + HALF_PI;
+  float along = (up - endGap) / (2.0 * HALF_PI - 2.0 * endGap);
+  if (along < 0.0 || along > 1.0) discard;
+  float full = left ? crew : energy;
   bool lit = along <= full && full > 0.0;
-  gl_FragColor = lit ? vec4(color, fillOpacity * opacity) : vec4(vec3(1.0), trackOpacity * opacity);
+  gl_FragColor = lit ? vec4(left ? crewColor : energyColor, fillOpacity * opacity) : vec4(vec3(1.0), trackOpacity * opacity);
 }`;
 
 export class ShipView implements EntityView<Ship> {
@@ -126,7 +129,7 @@ export class ShipView implements EntityView<Ship> {
     if (r.showShipGauges !== false) {
       const ringOuter = 1.3 + 6.5 / e.r;
       model.gauges = new Gauges(ringOuter + GAUGE_GAP / e.r, GAUGE_WIDTH / e.r);
-      model.root.add(model.gauges.group);
+      model.root.add(model.gauges.mesh);
     }
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.charge.position.set(1.1, 0, 0.3);
@@ -156,8 +159,8 @@ export class ShipView implements EntityView<Ship> {
     m.body.visible = !cloaked && !phasing;
     const ringOpacity = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
     if (m.ring) m.ring.material.opacity = ringOpacity;
-    // A cloaked ship's gauges fade with its ring.
-    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, ringOpacity / RING_OPACITY, e.angle);
+    // A cloaked ship's gauges fade to no brighter than its ring.
+    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle);
     this.showCharge(e, world.time);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
