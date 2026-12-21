@@ -44,7 +44,7 @@ interface Debris {
   obj: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   vx: number; vy: number; vz: number;
   axis: THREE.Vector3; spin: number; t: number; life: number; scale: THREE.Vector3; burn: number; size: number;
-  /** Its shape is this piece's to free: a part of a merged hull, which nothing else draws. */
+  /** Its shape is this piece's to free: a part of a merged hull, which is never drawn while the ship is whole. */
   ownShape: boolean;
 }
 interface Blast { t: number; x: number; y: number; size: number; vx: number; vy: number }
@@ -134,6 +134,13 @@ function flameColor(k: number, out: THREE.Color): THREE.Color {
 
 const range = (rng: Rng, [a, b]: Range) => a + rng() * (b - a);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
+
+/** A material of its own for a piece of wreckage. A shape without corner colours would be drawn black by a material that asks for them. */
+function wreckOf(material: THREE.MeshStandardMaterial, geometry: THREE.BufferGeometry): THREE.MeshStandardMaterial {
+  const wreck = material.clone();
+  wreck.vertexColors &&= !!geometry.attributes.color;
+  return wreck;
+}
 
 export class Explosions {
   root: THREE.Object3D;
@@ -296,7 +303,7 @@ export class Explosions {
     parts.sort((a, b) => b.r - a.r);
     let hullMat: THREE.MeshStandardMaterial | null = null;
     for (const { geometry, material, matrix, own } of parts.slice(0, c.maxPieces)) {
-      const piece = new THREE.Mesh(geometry, material.clone());
+      const piece = new THREE.Mesh(geometry, wreckOf(material, geometry));
       new THREE.Matrix4().multiplyMatrices(rootInv, matrix).decompose(piece.position, piece.quaternion, piece.scale);
       hullMat ??= material;
       this.addDebris(piece, x, y, size, vx, vy, own);
@@ -305,7 +312,7 @@ export class Explosions {
     if (hullMat) {
       box.setFromObject(body);
       for (let i = 0; i < c.extraShards; i++) {
-        const piece = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(SHARD, hullMat.clone());
+        const piece = new THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>(SHARD, wreckOf(hullMat, SHARD));
         const k = size * (0.03 + rng() * 0.05);
         piece.scale.set(k * (0.6 + rng()), k * (0.4 + rng() * 0.5), k * (0.2 + rng() * 0.3));
         piece.position.set(lerp(box.min.x, box.max.x, rng()), lerp(box.min.y, box.max.y, rng()), 0);

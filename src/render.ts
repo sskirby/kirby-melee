@@ -21,6 +21,7 @@ import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
+import { ShipYard } from './ship-yard.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView, type SolidMesh } from './views/index.ts';
 import { starView, blackHoleView, type BodyView } from './fx/bodies.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
@@ -132,6 +133,8 @@ export class Renderer {
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
   pulses: Pulses;
+  /** Ship models built ahead of the match that needs them. */
+  shipYard = new ShipYard();
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
   /** Short-lived meshes (beams, flashes). */
@@ -774,7 +777,6 @@ export class Renderer {
     }
   }
 
-  /** What the beam effects (src/fx/beams.ts) draw with. */
   /** The view that draws an entity, made now if this is the first time it is asked for. */
   viewOf(e: Drawable): EntityView<Drawable> {
     let view = this.views.get(e.id);
@@ -783,6 +785,7 @@ export class Renderer {
   }
   modelOf(ship: Ship): ShipModel { return (this.viewOf(ship) as ShipView).model; }
 
+  /** What the beam effects (src/fx/beams.ts) draw with. */
   get fxHost(): FxHost {
     return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena };
   }

@@ -143,7 +143,7 @@ function boxUV(geo: THREE.BufferGeometry, sx: number, sy: number, sz: number, de
  * built ship's would; parts elsewhere each start at their own place in the
  * tile, the same place for a port part and its starboard twin.
  */
-function layPlating(group: THREE.Object3D, density: number): void {
+export function layPlating(group: THREE.Object3D, density: number): void {
   group.updateMatrixWorld(true);
   const laid = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const s = new THREE.Vector3(), at = new THREE.Vector3(), turn = new THREE.Quaternion();
@@ -457,6 +457,7 @@ export function copyShipModel(model: ShipModel, look: (material: THREE.Material)
   };
   const body = copy(model.body) as THREE.Group;
   body.visible = true;
+  body.rotation.set(0, 0, 0); // (the first one may be banking into a turn)
   const root = new THREE.Group();
   root.scale.copy(model.root.scale);
   root.add(body);
@@ -476,8 +477,11 @@ export function copyShipModel(model: ShipModel, look: (material: THREE.Material)
   };
 }
 
+/** What a ship's model depends on. */
+export type ModelledShip = Pick<ShipConfig, 'model' | 'radius' | 'id' | 'secondary'>;
+
 /** Build a ship mesh group sized so its body roughly fills the collision radius. */
-export function buildShipModel(cfg: Pick<ShipConfig, 'model' | 'radius' | 'id' | 'secondary'>): ShipModel {
+export function buildShipModel(cfg: ModelledShip): ShipModel {
   const m = cfg.model;
   const { group, engines, update, blinkers } = buildHull(cfg);
   const size = cfg.radius * (m.scale ?? 1);

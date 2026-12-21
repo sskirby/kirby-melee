@@ -42,7 +42,8 @@ plates, masts...) and the curved shapes in `src/hulls/shapes.ts`. `buildShipMode
 that keeps still into one mesh per material (`src/hull-merge.ts`), so another part costs next to nothing but another
 material costs a draw call; wrap whatever the hull's `update` moves, scales or hides in `k.moving(...)` and any
 material it changes in `k.live(...)` (`test/ship-models.test.ts` checks that, and each hull's triangles, draw calls
-and reach). Hull plating textures are in `src/plating.ts`, organic and alien skins in `src/surfacegen.ts`. Look at a
+and reach). The
+ships of the next match are built while a menu is up (`src/ship-yard.ts`, ordered by `Game.orderShips`). Hull plating textures are in `src/plating.ts`, organic and alien skins in `src/surfacegen.ts`. Look at a
 hull in `/tools/ship-gallery.html?only=<ship id>` (dev server). Simulation tests are
 grouped by feature (`test/weapons.test.ts`, `beams`, `fields`, `drones`,
 `movement`, `firing`, `world`); set up worlds with `duel`, `run` and `hold` from

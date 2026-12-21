@@ -29,7 +29,7 @@ export const battleship: HullBuilder = (m, k) => {
 
   // Hull: grey sides with a bulwark round the deck, a red keel below the waterline.
   k.mesh(loft(LINES.map(([x, w, d]) => [x, [[0, -0.03], [w * 0.93, -0.03], [w, d * 0.5], [w * 1.02, d], [w * 1.02 - 0.004, d + 0.02], [w - 0.014, d + 0.02], [w - 0.018, d], [0, d]]])), H, [0, 0, 0], g);
-  k.mesh(loft(LINES.map(([x, w, , b]) => [x, [[0, b], [w * 0.3, b], [w * 0.7, b * 0.72], [w * 0.96, -0.035], [0, -0.025]]])), red, [0, 0, 0], g);
+  k.mesh(loft(LINES.map(([x, w, , b]) => [x * 0.994, [[0, b], [w * 0.3, b], [w * 0.7, b * 0.72], [w * 0.96, -0.035], [0, -0.025]]])), red, [0, 0, 0], g);
   k.mesh(loft(LINES.slice(1, -1).map(([x, w, d]) => [x, [[0, d - 0.01], [w - 0.03, d - 0.01], [w - 0.03, d + 0.004], [0, d + 0.004]]])), plank, [0, 0, 0], g);
   // Deck seams across the planks, closer toward the bow, and a breakwater.
   for (let i = 0; i < 30; i++) {
@@ -44,7 +44,7 @@ export const battleship: HullBuilder = (m, k) => {
     const a = (i / 12) * PI * 2;
     k.mesh(new THREE.BoxGeometry(0.07, 0.008, 0.012), metal, [1.035, Math.sin(a) * 0.076, 0.01 + Math.cos(a) * 0.076], g).rotation.x = -a;
   }
-  const muzzle = k.moving(k.mesh(new THREE.RingGeometry(0.045, 0.07, 32).rotateY(PI / 2), k.live(k.glow('#7fe0ff', 1.4, 0.8)), [1.012, 0, 0.01], g));
+  const muzzle = k.mesh(new THREE.RingGeometry(0.045, 0.07, 32).rotateY(PI / 2), k.live(k.glow('#7fe0ff', 1.4, 0.8)), [1.012, 0, 0.01], g);
   k.mesh(new THREE.CircleGeometry(0.048, 24).rotateY(PI / 2), k.dark({ color: '#05070a' }), [1.008, 0, 0.01], g);
   k.mesh(k.slab(k.mirrored([[0.98, 0], [0.97, 0.04], [0.91, 0.055], [0.89, 0.03], [0.89, 0]]), 0.02, 0.01), H, [0, 0, 0.115], g);
   row(k, g, [0.965, 0, 0.138], [0.905, 0, 0.138], 4, [0.01, 0.07, 0.01], metal);

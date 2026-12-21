@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { AbilityFx } from '../fx/auras.ts';
 import type { FxHost } from '../fx/beams.ts';
 import type { ShipModel } from '../models.ts';
+import type { ShipYard } from '../ship-yard.ts';
 import type { Ship, World } from '../sim.ts';
 import type { Theme } from '../theme.ts';
 import type { Color, GameConfig, StatusKind } from '../types.ts';
@@ -43,6 +44,8 @@ export interface ViewHost {
   revealCloaked: ReadonlySet<number>;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx: AbilityFx;
+  /** Where a ship's model comes from. */
+  shipYard: ShipYard;
   /** The model a ship is drawn with, made now if it isn't in the arena yet. */
   modelOf(ship: Ship): ShipModel;
   /** What the beam effects (src/fx/beams.ts) draw with. */

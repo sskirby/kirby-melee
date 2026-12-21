@@ -74,6 +74,7 @@ export const scrapper: HullBuilder = (m, k) => {
     // Tusks, hooked round from the cheeks (one of them lost its tip to somebody).
     const long = side > 0 ? 1 : 0.72;
     k.mesh(k.taperTube([V3(0.52, side * 0.34, -0.02), V3(0.64, side * 0.44, 0), V3(0.64 + 0.2 * long, side * 0.46, 0.03), V3(0.64 + 0.38 * long, side * 0.37, 0.05)], 0.042, side > 0 ? 0.004 : 0.02, 24, 12), bone, [0, 0, 0], g);
+    if (side < 0) k.mesh(new THREE.IcosahedronGeometry(0.021, 0), bone, [0.64 + 0.38 * long, side * 0.37, 0.05], g); // the stump
     collar(k, g, [0.655, side * 0.442, 0.003], 0.04, 0.03, metal);
     k.mesh(k.rbox(0.13, 0.08, 0.14, 0.02), rust, [0.51, side * 0.345, -0.01], g);
   }

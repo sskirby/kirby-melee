@@ -89,7 +89,7 @@ export const reaver: HullBuilder = (m, k) => {
   for (let i = 0; i < 12; i++) {
     const side = i % 2 ? 1 : -1, x = 0.62 - i * 0.092, y = side * (i < 2 ? 0.27 : 0.285), l = 0.11 + r() * 0.13, up = (r() - 0.4) * 0.08;
     k.mesh(k.taperTube([V3(x, y - side * 0.03, -0.05), V3(x + l * 0.2, y + side * l * 0.55, -0.05 + up * 0.4), V3(x + l * 0.65, y + side * l, -0.05 + up)], 0.019, 0.002, 10, 7), l > 0.18 ? blood : metal, [0, 0, 0], g);
-    k.mesh(k.rbox(0.055, 0.03, 0.06, 0.006), black, [x, y, -0.05], g);
+    k.mesh(k.rbox(0.055, 0.03, 0.06, 0.006), black, [x, y + side * 0.004, -0.05], g);
   }
 
   // The wheelhouse, off to one side of the spine, armoured down to a slit, with the aerials that still work.

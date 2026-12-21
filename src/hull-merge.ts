@@ -33,7 +33,7 @@ export function markLive<T extends THREE.Material>(m: T): T {
 const looks = new WeakMap<THREE.Material, string>();
 /** The same for two materials that draw alike, so their meshes can be one. */
 function lookOf(m: THREE.Material): string {
-  if (m.userData.live) return m.uuid;
+  if (m.userData.live || Object.hasOwn(m, 'onBeforeCompile')) return m.uuid; // (a shader of its own can't be compared)
   const known = looks.get(m);
   if (known) return known;
   const out: string[] = [m.type];
@@ -84,7 +84,7 @@ export function mergeHull(root: THREE.Object3D): void {
     for (const o of [...parent.children]) {
       if (o.userData.moving) { movers.push(o); continue; }
       take(o);
-      if (o instanceof THREE.Mesh) {
+      if (o instanceof THREE.Mesh && !Array.isArray(o.material)) {
         const look = `${lookOf(o.material)};${o.renderOrder}`;
         let batch = batches.get(look);
         if (!batch) batches.set(look, batch = { material: o.material, meshes: [] });

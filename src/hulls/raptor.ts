@@ -109,6 +109,6 @@ export const raptor: HullBuilder = (m, k) => {
     k.mesh(new THREE.SphereGeometry(0.018, 12, 8), k.glow(m.engine, 1.8), [0.26, 0.9, 0], wing);
     k.navLight(wing, [-0.27, 0.9, 0.02], NAV(side), side > 0 ? 0 : 0.5);
   }
-  const engines = [[-0.77, 0.12, 0, 0.07], [-0.77, -0.12, 0, 0.07]];
+  const engines = [1, -1].map((side) => k.nozzle(g, -0.7, side * 0.12, 0, 0.062, 0.1));
   return { group: g, engines };
 };

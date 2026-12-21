@@ -75,7 +75,7 @@ export const improbable: HullBuilder = (m, k) => {
 
   // The wind-up key: a stem in a gold escutcheon, and two rings for a grip.
   egg.put(k.mesh(k.disc([[0.06, -0.01], [0.06, 0.004], [0.045, 0.012], [0, 0.014]], 32), gold, [0, 0, 0], g), -0.46, 0);
-  const key = k.moving(new THREE.Group());
+  const key = new THREE.Group();
   egg.put(key, -0.46, 0);
   g.add(key);
   const grip = new THREE.Group(); // (its own group: `key` stays leaning with the hull while this turns)

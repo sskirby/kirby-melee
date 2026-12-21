@@ -2,7 +2,7 @@
 // crew and energy gauges, charge glow, fallback buff halo, held beam, klaw chain).
 
 import * as THREE from 'three';
-import { buildShipModel, type ShipModel } from '../models.ts';
+import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { clamp } from '../util.ts';
@@ -124,7 +124,7 @@ export class ShipView implements EntityView<Ship> {
 
   constructor(host: ViewHost, e: Ship) {
     this.host = host;
-    const model = buildShipModel(e.cfg) as ShipParts;
+    const model = host.shipYard.take(e.cfg) as ShipParts;
     const r: Partial<GameConfig['render']> = host.game.render ?? {};
     if (r.showPlayerRings !== false) {
       // A faint ring in the player's color, so mirror matches stay readable.

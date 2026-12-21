@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import type { HullBuilder } from './kit.ts';
 import { collar, hatch, row, steel } from './parts.ts';
+import { radiusAt } from './shapes.ts';
+import { lerp } from '../curves.ts';
 
 export const saucer: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -71,15 +73,20 @@ export const saucer: HullBuilder = (m, k) => {
   }
 
   // Secondary hull: collars, a shuttle bay aft, and the deflector dish in its housing.
-  k.mesh(k.lathe([[-0.86, 0], [-0.86, 0.05], [-0.82, 0.075], [-0.7, 0.115], [-0.45, 0.14], [-0.2, 0.145], [0.02, 0.125], [0.1, 0.1], [0.12, 0.08], [0.06, 0.07], [0.05, 0]], 40), H, [0, 0, -0.14], g).scale.z = 0.85;
+  const lower: [number, number][] = [[-0.86, 0], [-0.86, 0.05], [-0.82, 0.075], [-0.7, 0.115], [-0.45, 0.14], [-0.2, 0.145], [0.02, 0.125], [0.1, 0.1], [0.12, 0.08], [0.06, 0.07], [0.05, 0]];
+  k.mesh(k.lathe(lower, 40), H, [0, 0, -0.14], g).scale.z = 0.85;
   for (const [x, r] of [[-0.62, 0.127], [-0.3, 0.145], [-0.05, 0.136]]) collar(k, g, [x, 0, -0.14], r, 0.02, shade, 0.85);
   k.mesh(new THREE.TorusGeometry(0.088, 0.012, 8, 36).rotateY(PI / 2), k.plain('#a06a3c', { metalness: 0.7 }), [0.11, 0, -0.14], g);
   k.mesh(new THREE.SphereGeometry(0.074, 24, 12).scale(0.35, 1, 0.9), k.glow(m.engine, 1.8), [0.075, 0, -0.14], g);
   k.mesh(new THREE.BoxGeometry(0.03, 0.09, 0.05), k.glow('#ffd9a0', 0.9), [-0.85, 0, -0.13], g);
-  for (const side of [1, -1]) k.windows(g, [-0.02, side * 0.105, -0.075], [-0.62, side * 0.095, -0.075], 18, 0.008);
+  for (let i = 0; i < 18; i++) {
+    // (Each window where the hull's side is at that height.)
+    const x = lerp(-0.02, -0.62, i / 17), y = Math.sqrt(radiusAt(lower, x) ** 2 - (0.065 / 0.85) ** 2);
+    for (const side of [1, -1]) k.windows(g, [x, side * y, -0.075], [x, side * y, -0.075], 1, 0.008);
+  }
   const neck = k.mesh(k.slab(k.outline([[0.05, 0], [-0.35, 0], [-0.25, 0.2], [0.15, 0.2]]), 0.08, 0.02), H, [-0.05, 0, -0.14], g);
   neck.rotation.x = PI / 2;
-  row(k, g, [-0.42, 0, 0.0], [-0.72, 0, -0.03], 9, [0.014, 0.05, 0.02], shade);
+  row(k, g, [-0.42, 0, -0.013], [-0.72, 0, -0.041], 9, [0.014, 0.05, 0.02], shade);
 
   const engines = [];
   for (const side of [1, -1]) {

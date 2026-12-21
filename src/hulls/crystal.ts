@@ -34,7 +34,7 @@ export const crystal: HullBuilder = (m, k) => {
       }));
     }
     const face = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, tone: number) => {
-      for (const p of [a, b, c]) {
+      for (const p of [a, c, b]) {
         pos.push(p.x, p.y, p.z);
         const shade = deep.clone().lerp(pale, Math.min(1, Math.max(0, 0.15 + (p.x / len + 0.5) * 0.85))).multiplyScalar(tone);
         col.push(shade.r, shade.g, shade.b);
@@ -63,7 +63,7 @@ export const crystal: HullBuilder = (m, k) => {
     c.renderOrder = 2;
     return c;
   };
-  /** A straight strut of the lattice, with a lit node at its far end. */
+  /** A straight strut of the lattice. */
   const strut = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
     const s = k.mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 6), frame, a.clone().lerp(b, 0.5).toArray(), g);
     s.quaternion.setFromUnitVectors(V3(0, 1, 0), b.clone().sub(a).normalize());
@@ -123,6 +123,11 @@ export const crystal: HullBuilder = (m, k) => {
     grow(orbit, [Math.cos(a) * 0.3, Math.sin(a) * 0.3, big ? 0.2 : 0.23], V3(-Math.sin(a), Math.cos(a), 0), big ? 0.17 : 0.09, big ? 0.032 : 0.018, 3);
   }
   g.add(orbit);
-  const engines = [[-0.95, 0, 0, 0.1]];
+  // The drive: a crystal grown backwards from the great one's root, held in a ring, with the flame at its point.
+  grow(g, [-0.68, 0, 0], V3(-1, 0, 0), 0.44, 0.085, 5);
+  k.mesh(k.lathe([[-0.38, 0], [-0.2, 0.03], [0.1, 0.02], [0.2, 0]], 6), vein, [-0.5, 0, 0], g);
+  k.mesh(new THREE.TorusGeometry(0.1, 0.012, 6, 6).rotateY(PI / 2), frame, [-0.74, 0, 0], g);
+  for (const a of [0, PI / 2, PI, -PI / 2]) strut(V3(-0.74, Math.cos(a) * 0.1, Math.sin(a) * 0.1), V3(-0.52, Math.cos(a) * 0.13, Math.sin(a) * 0.1), 0.009);
+  const engines = [[-0.86, 0, 0, 0.07]];
   return { group: g, engines, update(t) { orbit.rotation.z = t * 1.2; heart.rotation.z = -t * 2; heart.scale.setScalar(1 + 0.15 * wave(t, 4)); } };
 };

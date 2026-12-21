@@ -74,6 +74,7 @@ export const thargoid: HullBuilder = (m, k) => {
     return [Math.cos(a) * r, Math.sin(a) * r, lerp(hub[i][1], hub[i + 1][1], f) + 0.004 * Math.cos(a * 32) * (u > 0.75 ? 1 : 0)];
   }, (u, v) => deep.clone().lerp(mid, clamp01(0.4 + noise.fbm(Math.cos(v * PI * 2) * 3, Math.sin(v * PI * 2) * 3, u * 4, 3))).lerp(pale, Math.abs(u - 0.2) < 0.06 || Math.abs(u - 0.58) < 0.06 ? 0.9 : 0)), shell, [0, 0, 0], g);
   k.mesh(sculpt(16, 64, (u, v) => { const r = 0.49 * (1 - u), a = v * PI * 2; return [Math.cos(a) * r, Math.sin(a) * r, -0.02 - 0.1 * Math.sqrt(1 - (1 - u) ** 2) - 0.012 * Math.cos(a * 8) * u * (1 - u) * 4]; }, (u, v) => deep.clone().lerp(mid, 0.5 + 0.4 * Math.cos(v * PI * 16))), shell, [0, 0, 0], g);
+  k.mesh(k.disc([[0.15, 0.05], [0.12, 0.03], [0, 0.02]], 40), k.dark({ color: '#120d18' }), [0, 0, 0], g); // the well the heart sits in
   // Hexagonal cells round it, one in three dark.
   const wall = k.lathe([[0, 1], [0.7, 1], [0.8, 0.86], [0.3, 0.74], [0.3, 0]], 6).rotateY(-PI / 2);
   for (let i = 0; i < 24; i++) {
