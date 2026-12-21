@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 test.use({ viewport: { width: 320, height: 200 } });
 
 /** Each ship's start ring after `seconds` of a fresh duel: whether it shows, and how far through it is. */
-async function ringsAfter(page: Page, seconds: number, setup = ''): Promise<({ visible: boolean; k: number; alpha: number } | null)[]> {
+async function ringsAfter(page: Page, seconds: number, setup = ''): Promise<({ visible: boolean; k: number; alpha: number; end: number; width: number; plain: [number, number] } | null)[]> {
   return page.evaluate(([seconds, setup]) => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
@@ -16,13 +16,28 @@ async function ringsAfter(page: Page, seconds: number, setup = ''): Promise<({ v
     const steps = Math.max(1, Math.round(seconds * 60));
     for (let i = 0; i < steps; i++) k.tick(1 / 60);
     return k.world!.ships.map((s) => {
-      const h = (k.renderer.views.get(s.id) as unknown as { highlight?: { mesh: { visible: boolean; material: { uniforms: { uK: { value: number }; uAlpha: { value: number } } } } } }).highlight;
-      return h ? { visible: h.mesh.visible, k: h.mesh.material.uniforms.uK.value, alpha: h.mesh.material.uniforms.uAlpha.value } : null;
+      type Uniforms = Record<'uK' | 'uAlpha' | 'uEnd' | 'uW', { value: number }>;
+      const view = k.renderer.views.get(s.id) as unknown as {
+        highlight?: { mesh: { visible: boolean; scale: { x: number }; material: { uniforms: Uniforms } } };
+        model: { root: { scale: { x: number } }; ring: { geometry: { parameters: { innerRadius: number; outerRadius: number } } } };
+      };
+      const h = view.highlight;
+      if (!h) return null;
+      const u = h.mesh.material.uniforms, size = view.model.root.scale.x, quad = h.mesh.scale.x * size; // world units per quad unit
+      const { innerRadius, outerRadius } = view.model.ring.geometry.parameters;
+      return {
+        visible: h.mesh.visible, k: u.uK.value, alpha: u.uAlpha.value,
+        // Where it ends, and the plain ring it ends on, in world units.
+        end: u.uEnd.value * quad, width: u.uW.value * 2 * quad, plain: [innerRadius * size, outerRadius * size] as [number, number],
+      };
     });
   }, [seconds, setup] as const);
 }
 
 test('each ship\'s ring starts wide and closes in at the start of a duel, then goes', async ({ page }) => {
+  // A shader that fails to compile is only a console error in three.js.
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await openGame(page);
   const early = await ringsAfter(page, 0.1);
   expect(early.map((r) => r?.visible), 'both ships show it as the duel starts').toEqual([true, true]);
@@ -30,6 +45,9 @@ test('each ship\'s ring starts wide and closes in at the start of a duel, then g
     expect(r!.k).toBeGreaterThan(0);
     expect(r!.k).toBeLessThan(0.2);
     expect(r!.alpha, 'at full strength').toBe(1);
+    const [inner, outer] = r!.plain;
+    expect(r!.end, 'it ends on the middle of the plain player ring').toBeCloseTo((inner + outer) / 2, 3);
+    expect(r!.width, 'as thick as the plain ring').toBeCloseTo(outer - inner, 3);
   }
   const fading = await ringsAfter(page, 1.5);
   for (const r of fading) {
@@ -38,6 +56,7 @@ test('each ship\'s ring starts wide and closes in at the start of a duel, then g
   }
   const later = await ringsAfter(page, 2);
   expect(later.map((r) => r?.visible), 'gone once it is over').toEqual([false, false]);
+  expect(errors, 'no errors drawing it').toEqual([]);
 });
 
 test('the start ring follows its setting, needs the player rings, and hides a cloaked ship', async ({ page }) => {

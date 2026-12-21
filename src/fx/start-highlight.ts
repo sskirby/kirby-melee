@@ -26,6 +26,7 @@ const THICKNESS = 0.03;
  * each a little later and fainter than the one before.
  */
 const BODY = /* glsl */ `
+  if (r > 1.0) discard; // the quad's corners, past the widest ring
   float glow = 0.0;
   for (int i = 0; i <= ${ECHOES}; i++) {
     float fi = float(i);
