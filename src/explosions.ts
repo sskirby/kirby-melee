@@ -12,6 +12,7 @@ import { makeRng, type Rng } from './util.ts';
 import type { Color, GameConfig, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
 import { freeMaterial, markShared } from './dispose.ts';
+import { ParticlePool, type Particle } from './particle-pool.ts';
 import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
 
 /** render.explosion in config/game.json. */
@@ -45,7 +46,7 @@ interface Debris {
 }
 interface Blast { t: number; x: number; y: number; size: number; vx: number; vy: number }
 interface Shockwave { obj: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; t: number; duration: number; radius: number }
-interface Particle { life: number; max: number; x: number; y: number; vx: number; vy: number }
+interface Mote extends Particle { max: number; vx: number; vy: number }
 
 export const EXPLOSION_DEFAULTS: ExplosionConfig = {
   maxPieces: 22,           // biggest parts of the ship that fly off
@@ -64,6 +65,10 @@ const SHARD = markShared(new THREE.TetrahedronGeometry(1, 0));
 
 const MAX_SPARKS = 1500;
 const MAX_SMOKE = 1200;
+/** How long a spark's streak is, in seconds of its flight. */
+const SPARK_TAIL = 0.05;
+/** How far from its position a puff of trail smoke reaches (its sprite is 16 across). */
+const SMOKE_REACH = 16;
 
 /** Soft, noisy puffs of flame or smoke: grey on transparent, tinted per sprite. */
 function puffTextures(count = 3, N = 256) {
@@ -147,14 +152,12 @@ export class Explosions {
   sPos!: Float32Array;
   sCol!: Float32Array;
   sparkLines!: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
-  sData!: Particle[];
-  sNext = 0;
+  sparks!: ParticlePool<Mote>;
   // Smoke: the same, MAX_SMOKE of each.
   mPos!: Float32Array;
   mCol!: Float32Array;
   smokePoints!: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
-  mData!: Particle[];
-  mNext = 0;
+  smoke!: ParticlePool<Mote>;
 
   constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles) {
     this.root = root;
@@ -169,13 +172,12 @@ export class Explosions {
     const g = new THREE.BufferGeometry();
     this.sPos = new Float32Array(MAX_SPARKS * 6);
     this.sCol = new Float32Array(MAX_SPARKS * 6);
-    g.setAttribute('position', new THREE.BufferAttribute(this.sPos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.sCol, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(this.sPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.sCol, 3).setUsage(THREE.DynamicDrawUsage));
     this.sparkLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.sparkLines.frustumCulled = false;
+    this.sparkLines.visible = false;
     this.root.add(this.sparkLines);
-    this.sData = Array.from({ length: MAX_SPARKS }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0 }));
-    this.sNext = 0;
+    this.sparks = new ParticlePool(MAX_SPARKS, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0 }));
   }
 
   // Smoke trail particles: dark, soft, normally blended so they dim what's behind.
@@ -183,13 +185,12 @@ export class Explosions {
     const g = new THREE.BufferGeometry();
     this.mPos = new Float32Array(MAX_SMOKE * 3);
     this.mCol = new Float32Array(MAX_SMOKE * 4);
-    g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4));
+    g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4).setUsage(THREE.DynamicDrawUsage));
     this.smokePoints = new THREE.Points(g, new THREE.PointsMaterial({ size: 16, map: this.puffs[0], vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
-    this.smokePoints.frustumCulled = false;
+    this.smokePoints.visible = false;
     this.root.add(this.smokePoints);
-    this.mData = Array.from({ length: MAX_SMOKE }, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0 }));
-    this.mNext = 0;
+    this.smoke = new ParticlePool(MAX_SMOKE, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0 }));
   }
 
   /** Blow up a ship: `body` is its model group, (vx, vy) its velocity. */
@@ -252,7 +253,7 @@ export class Explosions {
 
   sparkBurst(x: number, y: number, count: number, speed: number, vx: number, vy: number): void {
     for (let i = 0; i < count; i++) {
-      const d = this.sData[this.sNext++ % MAX_SPARKS];
+      const d = this.sparks.add();
       const a = this.rng() * FULL_TURN, s = speed * (0.25 + this.rng() * 0.75);
       d.x = x; d.y = y;
       d.vx = vx + Math.cos(a) * s; d.vy = vy + Math.sin(a) * s;
@@ -398,42 +399,43 @@ export class Explosions {
   }
 
   smokeAt(x: number, y: number, vx: number, vy: number): void {
-    const i = this.mNext++ % MAX_SMOKE;
-    const d = this.mData[i];
+    const d = this.smoke.add();
+    d.x = x; d.y = y;
     d.vx = vx + (this.rng() - 0.5) * 20; d.vy = vy + (this.rng() - 0.5) * 20;
     d.max = d.life = 0.9 + this.rng() * 0.8;
-    this.mPos.set([x, y, 4], i * 3);
   }
 
   updateSparks(dt: number): void {
-    for (let i = 0; i < MAX_SPARKS; i++) {
-      const d = this.sData[i];
-      if (d.life <= 0) { this.sCol.fill(0, i * 6, i * 6 + 6); continue; }
-      d.life -= dt;
-      const k = Math.max(0, d.life / d.max);
-      const slow = Math.pow(0.5, dt);
+    const pos = this.sPos, col = this.sCol;
+    const slow = Math.pow(0.5, dt);
+    let longest = 0;
+    this.sparks.step(dt, (d, i) => {
+      const k = d.life / d.max;
       d.vx *= slow; d.vy *= slow;
       d.x += d.vx * dt; d.y += d.vy * dt;
-      this.sPos.set([d.x, d.y, 9, d.x - d.vx * 0.05, d.y - d.vy * 0.05, 9], i * 6);
+      const tailX = d.vx * SPARK_TAIL, tailY = d.vy * SPARK_TAIL;
+      longest = Math.max(longest, Math.abs(tailX), Math.abs(tailY));
+      const o = i * 6;
+      pos[o] = d.x; pos[o + 1] = d.y; pos[o + 2] = 9;
+      pos[o + 3] = d.x - tailX; pos[o + 4] = d.y - tailY; pos[o + 5] = 9;
       // Head white-yellow, tail orange, both fading.
-      this.sCol.set([2.2 * k, 1.8 * k, 1.0 * k, 1.2 * k, 0.4 * k, 0.1 * k], i * 6);
-    }
-    this.sparkLines.geometry.attributes.position.needsUpdate = true;
-    this.sparkLines.geometry.attributes.color.needsUpdate = true;
+      col[o] = 2.2 * k; col[o + 1] = 1.8 * k; col[o + 2] = 1.0 * k;
+      col[o + 3] = 1.2 * k; col[o + 4] = 0.4 * k; col[o + 5] = 0.1 * k;
+    });
+    this.sparks.show(this.sparkLines, 2, longest * Math.SQRT2);
   }
 
   updateSmoke(dt: number): void {
-    for (let i = 0; i < MAX_SMOKE; i++) {
-      const d = this.mData[i];
-      if (d.life <= 0) { this.mCol[i * 4 + 3] = 0; continue; }
-      d.life -= dt;
-      const k = Math.max(0, d.life / d.max);
-      this.mPos[i * 3] += d.vx * dt;
-      this.mPos[i * 3 + 1] += d.vy * dt;
-      this.mCol.set([0.12, 0.11, 0.1, 0.5 * k], i * 4);
-    }
-    this.smokePoints.geometry.attributes.position.needsUpdate = true;
-    this.smokePoints.geometry.attributes.color.needsUpdate = true;
+    const pos = this.mPos, col = this.mCol;
+    this.smoke.step(dt, (d, i) => {
+      const k = d.life / d.max;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      pos[i * 3] = d.x; pos[i * 3 + 1] = d.y; pos[i * 3 + 2] = 4;
+      const o = i * 4;
+      col[o] = 0.12; col[o + 1] = 0.11; col[o + 2] = 0.1; col[o + 3] = 0.5 * k;
+    });
+    this.smoke.show(this.smokePoints, 1, SMOKE_REACH);
   }
 
   clear(): void {
@@ -441,7 +443,7 @@ export class Explosions {
     for (const d of this.debris) { this.root.remove(d.obj); freeMaterial(d.obj.material); }
     for (const w of this.waves) { this.root.remove(w.obj); w.obj.geometry.dispose(); freeMaterial(w.obj.material); }
     this.sprites = []; this.debris = []; this.waves = []; this.pending = [];
-    for (const d of this.sData) d.life = 0;
-    for (const d of this.mData) d.life = 0;
+    this.sparks.clear();
+    this.smoke.clear();
   }
 }

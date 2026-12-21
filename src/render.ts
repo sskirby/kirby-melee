@@ -2,8 +2,8 @@
 // we give each entity a view (src/views) that follows it, and turn sim events
 // into effects.
 //
-// Wraparound is drawn by rendering the world up to nine times, shifted by one arena
-// width/height in each direction, so ships crossing an edge appear on both sides;
+// Wraparound is drawn by rendering the world up to nine times, seen from one arena
+// width/height away in each direction, so ships crossing an edge appear on both sides;
 // copies too far from the view to show anything are skipped.
 
 import * as THREE from 'three';
@@ -16,6 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prepareSurfaces } from './models.ts';
 import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
+import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
@@ -25,7 +26,7 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { FULL_TURN } from './angles.ts';
+import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp, shareClosed } from './curves.ts';
@@ -33,9 +34,11 @@ import { rampUp, shareClosed } from './curves.ts';
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
 
-interface Particle { life: number; max: number; vx: number; vy: number; r: number; g: number; b: number }
+interface Spark extends Particle { max: number; vx: number; vy: number; r: number; g: number; b: number }
 
 const MAX_PARTICLES = 4000;
+/** How far from its position a particle's glow can reach (its sprite is 9 across). */
+const PARTICLE_REACH = 9;
 
 /** Free the GPU side (geometry, materials, textures) of everything under obj. */
 function disposeTree(obj: THREE.Object3D): void {
@@ -71,6 +74,15 @@ function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
 const WRAP_MARGIN = 1300;
 
+/** The camera layer for what is drawn only into the baked sky (see Renderer.bakeSky). */
+const BAKE_LAYER = 1;
+/** How far in front of the background camera the baked sky hangs: about where the clouds were. */
+const SKY_DISTANCE = 1750;
+/** The baked sky's height in pixels. The clouds are soft (512 pixels each across more than the whole view), so this loses nothing. */
+const SKY_PIXELS = 512;
+/** How far the background camera drifts for each unit the arena's camera moves, for a hint of parallax. */
+const SKY_DRIFT = 0.08;
+
 /** What one renderer hands the next: see Renderer.handOver. */
 interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture | null }
 
@@ -100,6 +112,8 @@ export class Renderer {
   /** Camera center and visible height, eased each frame. */
   view: { x: number; y: number; h: number };
   shake = 0;
+  /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
+  cameraAt = new THREE.Vector3();
   aspect = 1;
   bgScene = new THREE.Scene();
   scene = new THREE.Scene();
@@ -116,6 +130,20 @@ export class Renderer {
   views = new Map<number, EntityView<Drawable>>();
   /** Short-lived meshes (beams, flashes). */
   effects: Effect[] = [];
+  /** The sky's clouds. They are only ever drawn into the sky picture. */
+  nebulas: THREE.Mesh[] = [];
+  /** The clouds blended into one picture, and the one plane that shows it (see bakeSky). */
+  skyTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  skyCamera = new THREE.PerspectiveCamera();
+  sky = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+    // Added to what is behind it as it stands: the clouds' own transparency is already in the picture's colours.
+    map: this.skyTarget.texture, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+  }));
+  /** The screen shape the sky picture was last taken for (0: not yet, for this sky). */
+  skyAspect = 0;
+  /** A cloud has arrived or changed brightness since the picture was taken. */
+  skyStale = false;
+  onContextRestored: () => void;
   /** Nebulas fading in after their textures arrive. */
   fadeIns: { material: THREE.MeshBasicMaterial; opacity: number; t: number }[] = [];
   geo: { bolt: THREE.SphereGeometry; beam: THREE.BoxGeometry; flash: THREE.SphereGeometry; ring: THREE.RingGeometry };
@@ -137,12 +165,11 @@ export class Renderer {
   prepared = false;
   /** The dashed ring marking the central body's slingshot zone (turns slowly). */
   slingRing: THREE.Mesh | null = null;
-  // Particles: positions, colors and state, MAX_PARTICLES of each.
+  // Particles: positions and colors, MAX_PARTICLES of each, and the pool that keeps the live ones in front.
   pPos!: Float32Array;
   pCol!: Float32Array;
   particles!: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
-  pData!: Particle[];
-  pNext = 0;
+  pool!: ParticlePool<Spark>;
   rng!: Rng;
 
   /** `gpu`: a GPU context and environment map handed over by an earlier renderer (see handOver). */
@@ -151,7 +178,10 @@ export class Renderer {
     this.arena = new Arena(game.arena.width, game.arena.height);
     this.canvas = canvas;
 
-    this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
+    // No antialiasing on the canvas itself: everything reaches it through the
+    // composer's last pass, one flat picture with no edges to smooth (the
+    // arena's edges are smoothed in the composer's buffer: quality.multisample).
+    this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
     keepShadersOf(this.gl);
     const draw = drawSettings(game);
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));
@@ -167,8 +197,13 @@ export class Renderer {
     this.camera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera.position.set(0, 0, 1000);
+    this.sky.visible = false;
+    this.bgScene.add(this.sky);
     this.view = { x: 0, y: 0, h: this.arena.height };
     this.scene.add(this.root);
+    // drawScenes draws the scene several times a frame with nothing in it
+    // moving in between, so it places everything itself, once.
+    this.scene.matrixWorldAutoUpdate = false;
 
     // Lighting: a warm key "sun", a cool rim from the opposite side, soft fill,
     // and a studio environment map so metal hulls catch highlights.
@@ -207,6 +242,9 @@ export class Renderer {
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
+    // A GPU that was reset has lost the sky picture: take it again.
+    this.onContextRestored = () => { this.skyStale = true; };
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   /**
@@ -217,11 +255,13 @@ export class Renderer {
    */
   handOver(): Gpu {
     window.removeEventListener('resize', this.onResize);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.explosions.clear();
     disposeTree(this.scene);
     disposeTree(this.bgScene);
     this.composer.dispose();
     this.bloomPass.dispose();
+    this.skyTarget.dispose();
     return { gl: this.gl, environment: this.scene.environment };
   }
 
@@ -302,8 +342,10 @@ export class Renderer {
     const bgGroup = new THREE.Group();
     this.bgGroup = bgGroup;
     this.bgScene.add(bgGroup);
+    this.nebulas = [];
+    this.skyAspect = 0;
 
-    // Nebulas: big soft planes at different depths, so they drift at different rates.
+    // Nebulas: big soft planes, drawn into one picture of the sky (see bakeSky).
     const all = r.nebulaPalettes ?? [
       ['#1a0b3a', '#5b2a86', '#c04f9e', '#ff9a8b'],
       ['#06213a', '#11698e', '#19a7a8', '#b8f3e0'],
@@ -335,6 +377,8 @@ export class Renderer {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(pl.s, pl.s), material);
       // The cloud is made in a worker: show the plane once it arrives, fading in.
       m.visible = false;
+      m.layers.set(BAKE_LAYER);
+      this.nebulas.push(m);
       nebulaTexture(pal, seed).then((map) => {
         if (this.bgGroup !== bgGroup) { map.dispose(); return; } // the sky changed meanwhile
         material.map = map;
@@ -406,6 +450,47 @@ export class Renderer {
       depthWrite: false,
     });
     bgGroup.add(new THREE.Points(g, this.starMaterial));
+  }
+
+  /**
+   * Blend the sky's clouds into one picture. They are big soft sheets that
+   * each cover most of the screen, so drawing them one over the other every
+   * frame would fill the screen seven times before anything in the arena is
+   * drawn; the picture fills it once. It is taken from the middle of the
+   * arena, a little wider than the view so it still covers it wherever the
+   * camera drifts, and taken again when a cloud arrives or fades in, when the
+   * window changes shape, and after the GPU was reset.
+   */
+  bakeSky(): void {
+    if (!this.nebulas.length || !Number.isFinite(this.aspect) || this.aspect <= 0) return;
+    if (!this.skyStale && this.skyAspect === this.aspect) return;
+    const gl = this.gl, cam = this.skyCamera;
+    // Half the view at the picture's distance, plus as far as the background camera can drift.
+    const halfH = SKY_DISTANCE * Math.tan(fromDegrees(this.fov) / 2);
+    const h = halfH + (this.arena.height / 2) * SKY_DRIFT, w = halfH * this.aspect + (this.arena.width / 2) * SKY_DRIFT;
+    cam.fov = toDegrees(times(angularRadius(h, SKY_DISTANCE), 2));
+    cam.aspect = w / h;
+    cam.near = this.bgCamera.near;
+    cam.far = this.bgCamera.far;
+    cam.position.set(0, 0, this.bgCamera.position.z);
+    cam.updateProjectionMatrix();
+    cam.layers.set(BAKE_LAYER);
+    this.skyTarget.setSize(Math.round((SKY_PIXELS * w) / h), SKY_PIXELS);
+
+    const before = gl.getRenderTarget(), color = gl.getClearColor(new THREE.Color()), alpha = gl.getClearAlpha();
+    gl.setRenderTarget(this.skyTarget);
+    gl.setClearColor('#000000', 1);
+    gl.clear();
+    gl.render(this.bgScene, cam);
+    // Back to where we were first: three.js fits the clear colour to whatever is being drawn into when it is set.
+    gl.setRenderTarget(before);
+    gl.setClearColor(color, alpha);
+
+    this.sky.scale.set(2 * w, 2 * h, 1);
+    this.sky.position.z = this.bgCamera.position.z - SKY_DISTANCE;
+    this.sky.visible = true;
+    this.skyAspect = this.aspect;
+    this.skyStale = false;
   }
 
   buildCentralBody(p: Theme['centralBody']): void {
@@ -494,15 +579,15 @@ export class Renderer {
     const g = new THREE.BufferGeometry();
     this.pPos = new Float32Array(MAX_PARTICLES * 3);
     this.pCol = new Float32Array(MAX_PARTICLES * 3);
-    g.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3));
+    // (Dynamic: rewritten every frame.)
+    g.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3).setUsage(THREE.DynamicDrawUsage));
     this.particles = new THREE.Points(g, new THREE.PointsMaterial({
       size: 9, map: this.sprite, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
     }));
-    this.particles.frustumCulled = false;
+    this.particles.visible = false;
     this.root.add(this.particles);
-    this.pData = Array.from({ length: MAX_PARTICLES }, () => ({ life: 0, max: 1, vx: 0, vy: 0, r: 0, g: 0, b: 0 }));
-    this.pNext = 0;
+    this.pool = new ParticlePool(MAX_PARTICLES, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0, r: 0, g: 0, b: 0 }));
     this.rng = makeRng(99);
     this.abilityFx = new AbilityFx(this.root, this.spawnParticles.bind(this), this.arena);
   }
@@ -512,8 +597,7 @@ export class Renderer {
   spawnParticles(x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx = 0, baseVy = 0): void {
     const c = new THREE.Color(color);
     for (let i = 0; i < count; i++) {
-      const idx = this.pNext++ % MAX_PARTICLES;
-      const d = this.pData[idx];
+      const d = this.pool.add();
       const a = this.rng() * FULL_TURN;
       const s = speed * (0.2 + this.rng() * 0.8);
       d.vx = baseVx + Math.cos(a) * s;
@@ -521,9 +605,8 @@ export class Renderer {
       d.max = d.life = life * (0.5 + this.rng() * 0.5);
       const v = 0.7 + this.rng() * 0.3;
       d.r = c.r * v * 1.8; d.g = c.g * v * 1.8; d.b = c.b * v * 1.8;
-      this.pPos[idx * 3] = x;
-      this.pPos[idx * 3 + 1] = y;
-      this.pPos[idx * 3 + 2] = 5;
+      d.x = x;
+      d.y = y;
     }
   }
 
@@ -745,19 +828,19 @@ export class Renderer {
   }
 
   updateParticles(dt: number): void {
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      const d = this.pData[i];
-      if (d.life <= 0) { this.pCol[i * 3] = this.pCol[i * 3 + 1] = this.pCol[i * 3 + 2] = 0; continue; }
-      d.life -= dt;
-      const k = Math.max(0, d.life / d.max);
-      this.pPos[i * 3] += d.vx * dt;
-      this.pPos[i * 3 + 1] += d.vy * dt;
-      this.pCol[i * 3] = d.r * k;
-      this.pCol[i * 3 + 1] = d.g * k;
-      this.pCol[i * 3 + 2] = d.b * k;
-    }
-    this.particles.geometry.attributes.position.needsUpdate = true;
-    this.particles.geometry.attributes.color.needsUpdate = true;
+    const pos = this.pPos, col = this.pCol;
+    this.pool.step(dt, (d, i) => {
+      const k = d.life / d.max;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      pos[i * 3] = d.x;
+      pos[i * 3 + 1] = d.y;
+      pos[i * 3 + 2] = 5;
+      col[i * 3] = d.r * k;
+      col[i * 3 + 1] = d.g * k;
+      col[i * 3 + 2] = d.b * k;
+    });
+    this.pool.show(this.particles, 1, PARTICLE_REACH);
   }
 
   dropEffect(fx: Effect): void {
@@ -787,7 +870,7 @@ export class Renderer {
     this.explosions.clear();
     this.abilityFx.clear();
     this.pulses.clear();
-    for (const d of this.pData) d.life = 0;
+    this.pool.clear();
   }
 
   // ---------------------------------------------------------------- draw
@@ -815,6 +898,7 @@ export class Renderer {
     }
     this.updateParticles(frameDt);
     this.updateEffects(frameDt);
+    if (this.fadeIns.length) this.skyStale = true;
     this.fadeIns = this.fadeIns.filter((f) => {
       f.t = Math.min(1, f.t + frameDt / 0.6);
       f.material.opacity = f.opacity * f.t;
@@ -835,8 +919,9 @@ export class Renderer {
     this.camera.position.set(this.view.x + sx, this.view.y + sy, height);
     this.camera.lookAt(this.view.x + sx, this.view.y + sy, 0);
     // Stars drift slowly with the camera for a hint of parallax.
-    this.bgCamera.position.set(this.view.x * 0.08, this.view.y * 0.08, 1000);
-    this.bgCamera.lookAt(this.view.x * 0.08, this.view.y * 0.08, 0);
+    this.bgCamera.position.set(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 1000);
+    this.bgCamera.lookAt(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 0);
+    this.bakeSky();
 
     this.composer.render(frameDt);
   }
@@ -844,15 +929,20 @@ export class Renderer {
   /** The sky, then each copy of the arena (for wraparound) that reaches into view. Called by the composer's first pass. */
   drawScenes(): void {
     this.gl.render(this.bgScene, this.bgCamera);
+    // Work out where everything is once, not once per copy (see the constructor).
+    this.scene.updateMatrixWorld();
+    const at = this.cameraAt.copy(this.camera.position);
     const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
     for (const ox of [-this.arena.width, 0, this.arena.width]) {
       if (Math.abs(ox - this.view.x) > this.arena.width / 2 + hw + WRAP_MARGIN) continue;
       for (const oy of [-this.arena.height, 0, this.arena.height]) {
         if (Math.abs(oy - this.view.y) > this.arena.height / 2 + hh + WRAP_MARGIN) continue;
-        this.root.position.set(ox, oy, 0);
+        // Moving the camera the other way shows the same picture as moving the
+        // world, and leaves everything in the world where it was.
+        this.camera.position.set(at.x - ox, at.y - oy, at.z);
         this.gl.render(this.scene, this.camera);
       }
     }
-    this.root.position.set(0, 0, 0);
+    this.camera.position.copy(at);
   }
 }
