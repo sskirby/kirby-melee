@@ -7,6 +7,12 @@ import type { Page } from '@playwright/test';
 // Tiny: this counts what is drawn, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
 
+/** Change the window's size, and wait until the game has seen it (the resize event comes a moment later). */
+async function resizeTo(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.waitForFunction((aspect) => Math.abs(window.kirbyMelee.renderer.aspect - aspect) < 1e-6, width / height);
+}
+
 /** Start a duel between two computer pilots and draw its first frame. */
 async function startFight(page: Page): Promise<void> {
   await openGame(page);
@@ -114,7 +120,7 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
     return r.nebulas.every((m) => m.visible) && !r.fadeIns.length && !r.skyStale;
   }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
   // Big enough to compare pictures.
-  await page.setViewportSize({ width: 480, height: 300 });
+  await resizeTo(page, 480, 300);
   const sky = await page.evaluate(async () => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
     // Only the sky, from the middle of the arena (where the picture is taken from), standing still.
@@ -185,7 +191,7 @@ test('the sky picture is taken again for a window of another shape or a reset GP
   await count();
   expect((await count()).n, 'nothing changed: the picture is kept').toBe(0);
 
-  await page.setViewportSize({ width: 200, height: 320 });
+  await resizeTo(page, 200, 320);
   const tall = await count();
   expect(tall.n).toBe(1);
   expect(tall.aspect).toBeCloseTo(200 / 320, 5);
