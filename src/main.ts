@@ -62,20 +62,22 @@ async function boot() {
   // Saved config tweaks apply on top of the files in config/. ?notweaks skips them for one visit.
   const store = new TweakStore();
   const tweaksOff = new URLSearchParams(location.search).has('notweaks');
-  const tweaks = tweaksOff ? {} : store.load();
+  const saved = store.load(); // once: it says what an update of the tweaks had to drop (store.warnings) only the first time
+  const tweaks = tweaksOff ? {} : saved;
   const tweaked = Object.keys(tweaks).length;
   let game: Game, where = 'config';
   try {
     const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
     if (tweaked) checkPlayable(config); // the game's own files always are (test/playable.test.ts)
     where = 'start';
-    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(store.load()).length });
+    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
     // Saved tweaks that had to be updated for a new config format, and lost something on the way.
-    if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
+    if (store.warnings.length) game.toast(store.warnings.join(' '), 15000);
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     await afterPaint();
-    game.start();
+    // Once it runs, an error in a frame ends the loop for good: the same way out. (The error goes on to the browser, so it is reported as any other.)
+    game.start((err) => showFatal(err, game.tweaks.tweaked ? store : null, 'The game stopped'));
   } catch (err) {
     const noWebGL = err instanceof NoWebGLError; // no fault of the tweaks
     showFatal(err, tweaked && !noWebGL ? store : null);
@@ -112,11 +114,12 @@ function afterPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 }
 
-function showFatal(err: unknown, store: TweakStore | null) {
+function showFatal(err: unknown, store: TweakStore | null, title = 'Could not start') {
   console.error(err);
   // A saved tweak broke the config: offer a way out without opening the console.
   const go = (change: (u: URL) => void) => { const u = new URL(location.href); change(u); u.searchParams.delete('join'); location.assign(u.href); };
   renderFatal($('#ui'), {
+    title,
     message: String((err as Error)?.message ?? err),
     store,
     onNoTweaks: () => go((u) => u.searchParams.set('notweaks', '')),
@@ -155,6 +158,7 @@ export class Game {
   ui: Ui;
   editor!: ConfigEditor;
   last = 0;
+  onStopped?: (err: unknown) => void;
   manual = false;
   rendering = true;
   betweenTimer = 0;
@@ -203,7 +207,9 @@ export class Game {
   /** Redraw the menus, overlays and HUD frame from the game's state (see ui.tsx). */
   render() { this.ui.render(); }
 
-  start() {
+  /** Run, starting with the menu's demo. `onStopped`: a frame threw this error, and no more will come. */
+  start(onStopped: (err: unknown) => void) {
+    this.onStopped = onStopped;
     this.startDemo();
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
@@ -677,7 +683,13 @@ export class Game {
       f.frames = 0;
       f.since = now;
     }
-    if (!this.manual) this.tick(dt);
+    try {
+      if (!this.manual) this.tick(dt);
+    } catch (err) {
+      this.sound.reset();
+      this.onStopped?.(err);
+      throw err;
+    }
     requestAnimationFrame((t) => this.frame(t));
   }
 

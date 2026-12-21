@@ -314,6 +314,12 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   await g.evaluate((xss) => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'config/ships/talon_interceptor.json': { score: xss } }, config: 'x' }), XSS);
   await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  // ...so are tweaks without a section the game needs...
+  await connect(host, guest);
+  await expect.poll(() => g.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await g.evaluate(() => { const k = window.kirbyMelee; k.toastText = null; k.render(); void k.online!.receive({ type: 'tweaks', files: { 'config/game.json': { render: null } }, config: 'x' }); });
+  await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
+  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // ...and so is a file outside config/.
   await connect(host, guest);
   await expect.poll(() => g.evaluate(() => !!window.kirbyMelee.online)).toBe(true);

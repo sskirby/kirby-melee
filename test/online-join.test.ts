@@ -316,6 +316,8 @@ test('invite codes stay out of addresses sent in reports', () => {
   assert.equal(withoutInviteCode('https://x/?join=ABCDE&telemetry'), 'https://x/?telemetry');
   assert.equal(withoutInviteCode('https://x/?a=1&join=AB&b=2#h'), 'https://x/?a=1&b=2#h');
   assert.equal(withoutInviteCode('https://x/?quality=low'), 'https://x/?quality=low');
+  assert.equal(withoutInviteCode('https://x/?join=AB&join=CD&b=2'), 'https://x/?b=2');
+  assert.equal(withoutInviteCode('Failed https://x/?a=1&join=ABCDE\n  at f (a.js:1)'), 'Failed https://x/?a=1&\n  at f (a.js:1)', 'the text after an address stays');
 });
 
 test('invite codes stay out of everything else in a report, however deep', () => {

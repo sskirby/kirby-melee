@@ -80,13 +80,14 @@ function disposeTree(obj: THREE.Object3D): void {
 /**
  * How to draw on this device: game.json render.quality.low on phones and
  * tablets, whose GPUs can't fill a high-density screen through bloom and
- * multisampling at a steady frame rate, and .high elsewhere. ?quality=low or
+ * multisampling at a steady frame rate, and .high elsewhere (or whichever one there is). ?quality=low or
  * ?quality=high in the address forces either.
  */
 function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
   const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
-  return { lowPower, ...game.render.quality[lowPower ? 'low' : 'high'] };
+  const { low, high } = game.render.quality;
+  return { lowPower, ...(lowPower ? low ?? high : high ?? low) };
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */

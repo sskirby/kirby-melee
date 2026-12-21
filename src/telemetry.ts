@@ -99,7 +99,7 @@ async function loadSentry(): Promise<void> {
 
 /** An address with any invite code (?join=CODE) taken out. */
 export function withoutInviteCode(url: string): string {
-  return url.replace(/([?&])join=[^&#]*&?/g, '$1').replace(/[?&](#|$)/, '$1');
+  return url.replace(/([?&])(?:join=[^&#\s]*&?)+/g, '$1').replace(/[?&](#|$)/, '$1');
 }
 
 /** Any text with invite codes taken out: of an address, or of PeerJS's name for a room (net.json roomPrefix + CODE), which its errors quote. */

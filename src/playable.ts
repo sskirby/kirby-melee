@@ -5,46 +5,52 @@
 // Pure data and simulation: no DOM or three.js, so it also runs under Node for the tests.
 
 import { World } from './sim.ts';
-import { AIPilot } from './ai.ts';
 import { ConfigError } from './schema.ts';
-import type { CentralBodyKind, CentralBodyType, Config, GameConfig } from './types.ts';
+import type { AsteroidLayout, CentralBodyKind, CentralBodyType, Config, GameConfig } from './types.ts';
 
 /**
- * The parts of config/game.json the game can't do without. (The rest have fallbacks.) The trial fight below
+ * The parts of config/game.json the game can't do without. (The rest have fallbacks.) The trial fights below
  * would trip over most of them, but not by name, and nothing outside the drawing code reads `render`.
  */
-const NEEDED = [
-  'physics', 'arena', 'centralBody', 'asteroids', 'collisions', 'combat', 'match', 'ai',
-  'render', 'render.quality', 'render.quality.high', 'render.quality.low',
-];
+const NEEDED = ['physics', 'arena', 'centralBody', 'asteroids', 'collisions', 'combat', 'match', 'ai', 'render', 'render.quality'];
 
-/** How long the trial fights run: long enough for every step of the simulation and the computer pilot to run. */
-const TRIAL_TICKS = 60;
+/** How long each trial fight runs. What is missing shows in the first few ticks, if building the fight doesn't trip over it. */
+const TRIAL_TICKS = 5;
+
+const isSection = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Throws a readable error if the game could not start, or fight a match, with this config. */
 export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>): void {
   for (const path of NEEDED) {
     const value = path.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], game);
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new ConfigError(`config/game.json: the game needs a "${path}" section`);
+    if (!isSection(value)) throw new ConfigError(`config/game.json: the game needs a "${path}" section`);
   }
+  const { high, low } = game.render.quality;
+  if (!isSection(high ?? low)) throw new ConfigError('config/game.json: the game needs a "render.quality.high" or "render.quality.low" section');
   try {
-    for (const trial of oneOfEachKind(game)) {
+    for (const trial of trials(game)) {
       const world = new World(trial, [ships[0], ships[1] ?? ships[0]], { seed: 1 });
-      const pilots = world.ships.map((s) => new AIPilot(world, s));
-      for (let i = 0; i < TRIAL_TICKS; i++) world.step(pilots.map((p) => p.update()));
+      for (let i = 0; i < TRIAL_TICKS; i++) world.step([]);
+      const numbers = [world.time, ...[...world.ships, ...world.asteroids].flatMap((o) => [o.x, o.y, o.vx, o.vy])];
+      if (!numbers.every(Number.isFinite)) throw new Error('a number it needs is missing or impossible, so nothing in it has a place');
     }
   } catch (e) {
     throw new ConfigError(`a trial fight with it failed: ${(e as Error).message}`);
   }
 }
 
-/** This config once for each kind of central body a match can roll, with only that one to roll: each kind has rules of its own. */
-function oneOfEachKind(game: GameConfig): GameConfig[] {
+/** This config with only one thing left to roll, for each kind of central body and each asteroid layout a match can get: each has rules of its own. */
+function trials(game: GameConfig): GameConfig[] {
   const types = new Map<CentralBodyKind, CentralBodyType>();
   for (const type of game.variety?.centralBodyTypes ?? []) {
     const kind = type.kind ?? 'planet';
     if (!types.has(kind)) types.set(kind, type);
   }
-  if (!types.size) return [game];
-  return [...types.values()].map((type) => ({ ...game, variety: { ...game.variety, centralBodyTypes: [type] } }));
+  const { layout, layouts } = game.asteroids;
+  const rolled = layout && layout !== 'random' ? [] : Object.keys(layouts ?? {}) as AsteroidLayout[];
+  return [
+    game,
+    ...[...types.values()].map((type) => ({ ...game, variety: { ...game.variety, centralBodyTypes: [type] } })),
+    ...rolled.map((layout) => ({ ...game, asteroids: { ...game.asteroids, layout } })),
+  ];
 }

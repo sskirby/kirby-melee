@@ -546,12 +546,23 @@ export class ConfigEditor {
     for (const [path, text] of drafts) if (this.drafts.get(path) === text) this.drafts.delete(path);
   }
 
+  /** The tweaks saved in this browser at this moment, to save others on top of. Throws if that would lose some. */
+  stored(): TweakFiles {
+    const files = this.store.load();
+    if (this.store.newer) throw new Error('Your saved tweaks come from a newer version of the game; saving here would overwrite them.');
+    return files;
+  }
+
   async saveDrafts(drafts: Map<string, string>, live: boolean): Promise<void> {
-    const saved = this.store.load(); // as they are now: another tab may have saved some since this one opened the editor
-    if (this.store.newer) { this.status('Your saved tweaks come from a newer version of the game; saving here would overwrite them.', true); return; }
     let files: TweakFiles;
     try {
-      files = await this.candidate(saved, drafts);
+      // On top of what is saved now, not when the editor opened: another tab may have saved some since.
+      // Checking takes a while, so if another tab saves meanwhile, start again from that.
+      for (let saved = this.stored(), now; ; saved = now) {
+        files = await this.candidate(saved, drafts);
+        now = this.stored();
+        if (JSON.stringify(now) === JSON.stringify(saved)) break;
+      }
       this.store.save(files);
     } catch (e) {
       this.failed(e as Error);

@@ -19,6 +19,7 @@
 // shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
+import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
@@ -556,7 +557,9 @@ export class OnlineSession {
       const m = migrateTweaks(files, configVersion ?? 1);
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
-      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
+      const config = await loadConfig(tweakedReadJson(browserReadJson, files));
+      if (Object.keys(files).length) checkPlayable(config);
+      loaded = config;
     } catch (err) {
       console.error(err);
     }
