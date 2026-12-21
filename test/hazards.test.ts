@@ -225,7 +225,7 @@ test('the computer pilot ignores a flare whose front has passed it, and shields 
 });
 
 test('a hazard never reaches past the arena\'s nearer edges, where the short way round turns back', () => {
-  // Reaches tweaked past half the arena's height (1080): before, a jet pushed a ship over the
+  // Reaches tweaked past half the arena's height: before, a jet pushed a ship over the
   // top edge and then, measured the short way, the other jet pushed it straight back.
   const half = Math.min(calm.arena.width, calm.arena.height) / 2;
   const game = weightless('blackHole');
