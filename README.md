@@ -148,7 +148,8 @@ file does (the config editor shows the same note for the field under the cursor)
 - `config/game.json`: the arena, physics and gravity, the central body (a planet, star or
   black hole) and its hazards, asteroids, collision damage, start positions, the computer
   pilot, the roasts on the result screen, and how it all looks (`render`). `variety` rolls
-  each match's central body, asteroid colours and sky from its seed.
+  each match's central body, asteroid colours and sky from its seed, and `hazardLevels`
+  sets what the menu's Hazards switch (low, normal, high) multiplies.
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
 - `config/sound.json`: sound effects (see [Sound](#sound)).

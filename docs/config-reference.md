@@ -418,6 +418,10 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].glow` | How brightly a magma planet's lava glows. |
 | `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default centralBody.rotationSpeed). |
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex). |
+| `hazardLevels` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodySize reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |
+| `hazardLevels.low` | The multiplier for low hazards (default 0.5). |
+| `hazardLevels.normal` | The multiplier for normal hazards (default 1: the config as written). |
+| `hazardLevels.high` | The multiplier for high hazards (default 2). |
 | `collisions` | Bumps between ships, asteroids and drones. |
 | `collisions.restitution` | How bouncy: 0 = dead stop, 1 = no speed lost. |
 | `collisions.damagePerSpeed` | Ship against ship: crew lost = closing speed (how fast the two come together, along the line between their centres) x this, at least 1. |

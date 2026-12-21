@@ -5,13 +5,15 @@
 //     recorded ones in test/golden/replays.json (see there).
 // Each worker also flies the AI-vs-AI matchups it is given, so the AI's decisions
 // are covered by the recording too. The test spreads every matchup over one worker
-// per core. Not a test file itself (`node --test` runs *.test.ts).
+// per core. Matchups take turns at each hazard level (low, normal, high), so all
+// three are recorded. Not a test file itself (`node --test` runs *.test.ts).
 import { parentPort, workerData } from 'node:worker_threads';
 import { isDeepStrictEqual } from 'node:util';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
+import { HAZARD_LEVELS } from '../src/hazard-level.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import type { Input } from '../src/types.ts';
 
@@ -30,8 +32,9 @@ const { game, ships } = await loadConfig(readJson);
 const { pairs, aiPairs } = workerData as { pairs: [number, number][]; aiPairs: [number, number][] };
 const out: ReplayResult = { failures: [], hashes: {} };
 for (const [i, j] of pairs) {
-  const a = new World(game, [ships[i], ships[j]], { seed: i * 31 + j });
-  const b = new World(game, [ships[i], ships[j]], { seed: 999 });
+  const hazardLevel = HAZARD_LEVELS[(i + j) % HAZARD_LEVELS.length];
+  const a = new World(game, [ships[i], ships[j]], { seed: i * 31 + j, hazardLevel });
+  const b = new World(game, [ships[i], ships[j]], { seed: 999, hazardLevel });
   const p1 = randomInputs(i * 7 + j), p2 = randomInputs(i * 7 + j + 1000);
   const inputs: Input[][] = Array.from({ length: SAVE_AT + RUN_ON }, () => [p1(), p2()]);
   for (let t = 0; t < SAVE_AT; t++) { a.step(inputs[t]); a.events.length = 0; }
@@ -43,7 +46,7 @@ for (const [i, j] of pairs) {
   else if (!isDeepStrictEqual(saveWorld(b), saveWorld(a))) out.failures.push(`${name}: saved states differ`);
 }
 for (const [i, j] of aiPairs) {
-  const world = new World(game, [ships[i], ships[j]], { seed: 5000 + i * 31 + j });
+  const world = new World(game, [ships[i], ships[j]], { seed: 5000 + i * 31 + j, hazardLevel: HAZARD_LEVELS[(i + j) % HAZARD_LEVELS.length] });
   const pilots = world.ships.map((s) => new AIPilot(world, s));
   for (let t = 0; t < AI_TICKS; t++) { world.step(pilots.map((p) => p.update())); world.events.length = 0; }
   out.hashes[`ai: ${ships[i].id} vs ${ships[j].id}`] = hashWorld(world);

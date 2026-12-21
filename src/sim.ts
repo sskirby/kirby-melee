@@ -9,6 +9,7 @@ import { Arena } from './arena.ts';
 import { degrees, toRadians, type Radians } from './angles.ts';
 import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
+import { withHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { abilityOfType } from './abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
@@ -31,6 +32,8 @@ export interface WorldOptions {
   seed?: number;
   /** Defaults to one rolled from the seed. */
   theme?: Theme;
+  /** How many hazards the arena has (default normal): scales `game` for this match (src/hazard-level.ts). */
+  hazardLevel?: HazardLevel;
   /** Per-player starting crew (null or missing = full), used by team battles to carry damage over. */
   crew?: (number | null | undefined)[];
   /** Per-player starting energy (null or missing = full). */
@@ -75,6 +78,7 @@ export class World {
 
   /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
   constructor(game: GameConfig, ships: ShipConfig[], opts: WorldOptions = {}) {
+    game = withHazardLevel(game, opts.hazardLevel ?? 'normal');
     this.game = game;
     this.arena = new Arena(game.arena.width, game.arena.height);
     this.dt = game.physics.timestep;

@@ -1,0 +1,65 @@
+// How busy the arena is: the hazard level picked on the menu (low, normal or
+// high) scales the config for one match. Each level is a multiplier from
+// game.json `hazardLevels`; the multiplier makes stars and black holes come
+// up more often (their weight), lets the central body grow bigger (the top of
+// its size range, by the square root of the multiplier, since gravity grows
+// with the cube of the size),
+// makes flares and jets come more often (m times as many a minute: their calm
+// spell shrinks to fit), and makes more
+// asteroids (their count) come back sooner (their respawn delay).
+//
+// Pure data: no three.js, so the headless simulator can use it too.
+
+import { reachIn } from './sim/hazards.ts';
+import type { GameConfig, Range } from './types.ts';
+
+export type HazardLevel = 'low' | 'normal' | 'high';
+
+/** The levels, as the menu lists them. */
+export const HAZARD_LEVELS: readonly HazardLevel[] = ['low', 'normal', 'high'];
+
+/** Multipliers used when game.json has no `hazardLevels` (or leaves one out). */
+export const DEFAULT_HAZARD_MULTIPLIERS: Readonly<Record<HazardLevel, number>> = { low: 0.5, normal: 1, high: 2 };
+
+export const isHazardLevel = (v: unknown): v is HazardLevel => (HAZARD_LEVELS as readonly unknown[]).includes(v);
+
+/** The multiplier a level stands for in this config. */
+export function hazardMultiplier(game: GameConfig, level: HazardLevel): number {
+  const m = game.hazardLevels?.[level] ?? DEFAULT_HAZARD_MULTIPLIERS[level];
+  return Number.isFinite(m) && m > 0 ? m : DEFAULT_HAZARD_MULTIPLIERS[level];
+}
+
+/**
+ * `game` with its hazards scaled for `level`. At a multiplier of 1 (normal)
+ * it is `game` itself, untouched, so a normal match is exactly what the config says.
+ */
+export function withHazardLevel(game: GameConfig, level: HazardLevel): GameConfig {
+  const m = hazardMultiplier(game, level);
+  if (m === 1) return game;
+  const g = structuredClone(game);
+  const v = g.variety;
+  if (v?.centralBodyTypes) {
+    // Only the kinds that have a hazard: planets keep their weight.
+    for (const t of v.centralBodyTypes) if (t.kind === 'star' || t.kind === 'blackHole') t.weight = (t.weight ?? 1) * m;
+  }
+  if (v?.centralBodySize) {
+    // Only how far the range reaches past 1x, and by the square root: a 2x size
+    // would be 8x the pull, and even 1.5x is more than the slowest ships can climb out of.
+    const [lo, hi] = v.centralBodySize;
+    if (hi > 1) v.centralBodySize = [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))];
+  }
+  // A whole cycle (calm, warning, then the flare or the jets) takes 1/m as long, so they
+  // come m times as often; only the calm spell can give, and it can't go below nothing.
+  const cb = g.centralBody, quicker = (interval: Range, rest: number): Range =>
+    [Math.max(0, (interval[0] + rest) / m - rest), Math.max(0, (interval[1] + rest) / m - rest)];
+  // A flare lasts as long as its front takes to roll from the surface to its reach (a body of the configured size).
+  if (cb.solarFlares) {
+    const f = cb.solarFlares;
+    f.interval = quicker(f.interval, f.warning + (reachIn(g.arena, f.reach) - cb.radius) / f.speed);
+  }
+  if (cb.ionJets) cb.ionJets.interval = quicker(cb.ionJets.interval, cb.ionJets.warning + cb.ionJets.duration);
+  const a = g.asteroids;
+  a.count = [Math.round(a.count[0] * m), Math.round(a.count[1] * m)];
+  a.respawnDelay /= m;
+  return g;
+}

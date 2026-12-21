@@ -19,6 +19,7 @@ import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { placeShipTip } from './ui-layout.ts';
+import { HAZARD_LEVELS } from './hazard-level.ts';
 import type { Game } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -110,10 +111,13 @@ function Menu({ g }: GameProps) {
   return (
     <Overlay id="menu" dim="dark">
       <Logo />
-      <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
-        {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
-          <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
-        <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi && !g.spectating ? `${keyLabel(controls.mode)} switches` : ''}</span>
+      <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2">
+        <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
+          {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
+            <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
+          <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi && !g.spectating ? `${keyLabel(controls.mode)} switches` : ''}</span>
+        </div>
+        <HazardPicker g={g} />
       </div>
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. */}
       <p className="m-0 h-14 w-[620px] text-center text-sm opacity-75">{team
@@ -136,6 +140,17 @@ function Menu({ g }: GameProps) {
         : <Hint className="hint main">Esc pauses. <b>Tweak config</b> changes ships and rules.{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}
     </Overlay>);
 }
+
+/** How many hazards the arena has: low, normal or high (game.json hazardLevels). */
+const HazardPicker = ({ g }: GameProps) => (
+  <div id="hazard-level" className="flex w-80 items-center gap-2.5 [--pc:var(--color-gold)]">
+    <span className="text-sm whitespace-nowrap opacity-75">Hazards</span>
+    <div className="flex flex-1">
+      {HAZARD_LEVELS.map((level) => (
+        <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
+                      onClick={(e) => { e.currentTarget.blur(); g.setHazardLevel(level); }}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
+    </div>
+  </div>);
 
 function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;
