@@ -29,7 +29,7 @@ import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { RANDOM_SHIP } from './ui.tsx';
 import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
-import type { Config, Input, TweakFiles } from './types.ts';
+import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
 
 /** Host: one spectator's connection. */
 interface Spectator {
@@ -210,7 +210,7 @@ export class OnlineSession {
   lock: Lockstep | null = null;
   /** Round-trip time in ms, once measured. */
   rtt: number | null = null;
-  /** The round trips measured lately (net.delayWindowSeconds), oldest first: the longest sets the input delay. */
+  /** The round trips measured lately (delayWindowSeconds), oldest first: the slowest but one sets the input delay. */
   rtts: number[] = [];
   /** performance.now() of the last message. */
   heard = performance.now();
@@ -667,19 +667,26 @@ export class OnlineSession {
     const net = this.game.config.net;
     this.rtt = ms;
     this.rtts.push(ms);
-    const keep = Math.max(1, Math.ceil(net.delayWindowSeconds / net.pingSeconds));
+    const keep = Math.max(1, Math.ceil(this.tuning().delayWindowSeconds / net.pingSeconds));
     if (this.rtts.length > keep) this.rtts.splice(0, this.rtts.length - keep);
+  }
+
+  /** The settings the input delay follows: in a match, the host's (sent with the start); else our own. */
+  tuning(): DelayTuning {
+    return this.start?.tune ?? this.game.config.net;
   }
 
   /**
    * The input delay, in ticks, for the lag lately: enough for the slowest round trip
-   * in the last net.delayWindowSeconds. Fixed at net.inputDelayMs when
-   * net.adaptiveDelay is off, or before the first ping comes back.
+   * in the last delayWindowSeconds but one (a single late answer is more often a long
+   * frame here or there, compiling shaders say, than the network). Fixed at
+   * net.inputDelayMs when adaptiveDelay is off, or before the first ping comes back.
    */
   wantedDelay(): number {
-    const g = this.game, net = g.config.net, dt = g.config.game.physics.timestep;
-    if (!net.adaptiveDelay || !this.rtts.length) return Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(net.inputDelayMs / 1000 / dt)));
-    return inputDelayFor(Math.max(...this.rtts), net, dt);
+    const g = this.game, tune = this.tuning(), dt = g.config.game.physics.timestep;
+    if (!tune.adaptiveDelay || !this.rtts.length) return Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(g.config.net.inputDelayMs / 1000 / dt)));
+    const slowest = this.rtts.slice().sort((a, b) => b - a);
+    return inputDelayFor(slowest[Math.min(1, slowest.length - 1)], tune, dt);
   }
 
   /** Host: once both players are ready, pick a seed and start the same match on both screens. */
@@ -696,6 +703,7 @@ export class OnlineSession {
       teams: g.mode === 'team' ? g.picks.map((p) => p.team) : null,
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
       delayTicks: this.wantedDelay(),
+      tune: pickTuning(g.config.net),
     };
     this.link.send({ type: 'start', ...start, config: this.configHash });
     this.beginMatch(start);
@@ -707,6 +715,8 @@ export class OnlineSession {
     const ships = checkTeam(msg.ships, isShip, 2);
     if (!ships || ships.length !== 2) return null;
     const { seed, delayTicks } = msg;
+    const tune = checkTuning(msg.tune);
+    if (!tune) return null;
     if (!isInt(seed) || seed < 0 || seed > 0xffffffff) return null;
     if (!isInt(delayTicks) || delayTicks < 1 || delayTicks > MAX_DELAY_TICKS) return null;
     let teams: string[][] | null = null;
@@ -716,7 +726,7 @@ export class OnlineSession {
       if (teams.length !== 2) return null;
     }
     const mode: MatchMode = teams ? 'team' : 'duel';
-    return { seed, mode, ships, teams, delayTicks };
+    return { seed, mode, ships, teams, delayTicks, tune };
   }
 
   /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle). */
@@ -795,7 +805,7 @@ export class OnlineSession {
     // Don't bank more than a quarter second while waiting, or we'd fast-forward in a burst.
     g.acc = Math.min(g.acc + dt, 0.25);
     let steps = 0, waiting = false;
-    if (g.config.net.adaptiveDelay) lock.retune(this.wantedDelay());
+    if (this.tuning().adaptiveDelay) lock.retune(this.wantedDelay());
     // A spectator plays the ticks it's fed in real time, but catches up faster when it falls behind
     // (arriving mid-match, or a hiccup on the way): it keeps no more than the input delay in hand.
     const behind = () => lock.watching && lock.backlog > 2 * lock.delayTicks;
@@ -878,4 +888,18 @@ export class OnlineSession {
 /** Fingerprint of the config both sides must share. */
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {
   return hashText(JSON.stringify({ game, ships, teams }));
+}
+
+/** Host: the input delay settings a start carries to the guest (StartInfo.tune). */
+function pickTuning({ adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds }: NetConfig): DelayTuning {
+  return { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds };
+}
+
+/** Guest: the host's input delay settings, checked; null if they are not sensible numbers. */
+function checkTuning(t: unknown): DelayTuning | null {
+  if (!t || typeof t !== 'object') return null;
+  const { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } = t as Record<string, unknown>;
+  const ms = [minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds];
+  if (typeof adaptiveDelay !== 'boolean' || !ms.every((v) => isNum(v) && v >= 0 && v <= 60_000)) return null;
+  return { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } as DelayTuning;
 }

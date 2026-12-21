@@ -33,7 +33,7 @@ const NET_DEFAULTS: NetConfig = {
   roomCodeLength: 5,
   roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   inputDelayMs: 100,          // your keys take effect this much later, on both screens at once (to start with, if adaptiveDelay)
-  adaptiveDelay: true,        // each player's delay follows the lag: half the slowest recent round trip, plus delayMarginMs
+  adaptiveDelay: true,        // each player's delay follows the lag: half the slowest recent round trip (but one), plus delayMarginMs; online, the host's settings apply
   minInputDelayMs: 50,
   maxInputDelayMs: 300,
   delayMarginMs: 30,          // for the frame a message waits to be sent and read, and for jitter

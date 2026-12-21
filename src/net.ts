@@ -20,7 +20,7 @@ import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
-import type { Input, NetConfig } from './types.ts';
+import type { DelayTuning, Input, NetConfig } from './types.ts';
 
 type Send = (msg: NetMessage) => void;
 type Snapshot = { n: number; s: WorldState; p?: unknown };
@@ -66,9 +66,11 @@ export function unpackInput(b: number): Input {
  * two delays together cover the round trip, so each covers half of it, plus a margin
  * for the frame a message waits to be sent and read, and for jitter.
  */
-export function inputDelayFor(rttMs: number, net: Pick<NetConfig, 'minInputDelayMs' | 'maxInputDelayMs' | 'delayMarginMs'>, dt: number): number {
-  const ms = Math.max(net.minInputDelayMs, Math.min(net.maxInputDelayMs, rttMs / 2 + net.delayMarginMs));
-  return Math.max(1, Math.min(MAX_DELAY_TICKS, Math.ceil(ms / 1000 / dt)));
+export function inputDelayFor(rttMs: number, net: Pick<DelayTuning, 'minInputDelayMs' | 'maxInputDelayMs' | 'delayMarginMs'>, dt: number): number {
+  const ticks = (ms: number) => ms / 1000 / dt;
+  // (The limits to the nearest tick: a timestep of 0.008333 makes 50 ms a hair over 6 ticks.)
+  const t = Math.max(Math.round(ticks(net.minInputDelayMs)), Math.min(Math.round(ticks(net.maxInputDelayMs)), Math.ceil(ticks(rttMs / 2 + net.delayMarginMs))));
+  return Math.max(1, Math.min(MAX_DELAY_TICKS, t));
 }
 
 /** FNV-1a of a string: used to check both players loaded the same game and ship config. */
@@ -119,6 +121,8 @@ export class Lockstep {
   pausedBy = -1;
   /** What this player asks for with their next input: pause, resume, or nothing. */
   request: 'pause' | 'resume' | null = null;
+  /** The last advance found its tick already scheduled (the delay had just shrunk), so it sent no keys. */
+  skipped = false;
   /** Called (not during a resync replay) when the match pauses or resumes. */
   onPause: () => void = () => {};
   /** Host: called with both players' packed inputs as each tick is played, for spectators. */
@@ -159,7 +163,8 @@ export class Lockstep {
     const t = this.tick + this.delayTicks;
     let next = this.scheduledTo;
     // After the delay shrinks, ticks up to t are already scheduled: this tick's keys wait for the next.
-    if (next <= t) {
+    this.skipped = next > t;
+    if (!this.skipped) {
       // After it grows, the keys held last carry on through the gap (without asking to pause again).
       const held = (this.inputs[this.me].get(next - 1) ?? 0) & CONTROL_BITS;
       for (; next < t; next++) this.schedule(next, held);
@@ -182,16 +187,19 @@ export class Lockstep {
 
   /**
    * Aim for an input delay of `ticks`. A longer delay starts at once (the next input goes
-   * further ahead, and the last one fills the gap). A shorter one comes a tick per call, and
-   * this is called once a frame: each frame plays two ticks (at 60 frames a second), and
-   * skipping one of them is what shortens the delay, so every frame's keys are still sent.
+   * further ahead, and the last one fills the gap). A shorter one comes a tick at a time
+   * (this is called once a frame): the next advance finds its tick already scheduled and
+   * sends no keys. At 60 frames a second a frame plays two ticks, so the frame's keys still
+   * go with the other; on a faster screen a frame plays one, so it shrinks no faster than
+   * every other advance, and a key change is never more than a frame late.
    */
   retune(ticks: number): void {
     if (this.watching) return;
     const want = Math.max(1, Math.min(MAX_DELAY_TICKS, Math.round(ticks)));
     if (want > this.delayTicks) this.delayTicks = want;
-    // (Not while a skip from the last one is still to come: a stall would pile them up.)
-    else if (want < this.delayTicks && this.scheduledTo <= this.tick + this.delayTicks) this.delayTicks--;
+    // Not while a skip from the last one is still to come (a stall would pile them up), nor
+    // right after one (on a screen fast enough to play a tick a frame, no keys would go at all).
+    else if (want < this.delayTicks && this.scheduledTo <= this.tick + this.delayTicks && !this.skipped) this.delayTicks--;
   }
 
   stepOnce(): void {

@@ -180,12 +180,30 @@ test('a longer delay carries the held keys through the gap; a shorter one skips 
   assert.ok(lock.delayTicks <= 600, 'never past MAX_DELAY_TICKS');
 });
 
+test('on a screen that plays one tick a frame, a shrinking delay still sends keys at least every other frame', () => {
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const lock = new Lockstep({ world, me: 0, delayTicks: 30, hashEvery: 60, send: () => {} });
+  let run = 0, longest = 0;
+  for (let f = 0; f < 200; f++) {
+    lock.retune(6);
+    lock.inputs[1].set(lock.tick, 0);
+    const before = lock.scheduledTo;
+    assert.ok(lock.advance({ thrust: f % 2 === 0, left: false, right: false, primary: false, secondary: false }));
+    lock.flush();
+    run = lock.scheduledTo === before ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+  assert.equal(lock.delayTicks, 6);
+  assert.equal(longest, 1, 'never two frames in a row without sending keys');
+});
+
 test('the input delay covers half the slowest round trip plus a margin, within limits', () => {
   const net = { minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30 };
   const dt = 1 / 120;
   assert.equal(inputDelayFor(172, net, dt), 14); // 86 + 30 = 116 ms
   assert.equal(inputDelayFor(20, net, dt), 6); // at least 50 ms
   assert.equal(inputDelayFor(5000, net, dt), 36); // at most 300 ms
+  assert.equal(inputDelayFor(20, net, game.physics.timestep), 6, 'the limits to the nearest tick (the timestep is not exactly 1/120 s)');
 });
 
 test('a guest that drifts is corrected from the host', () => {

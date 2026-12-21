@@ -206,7 +206,9 @@ Lengthen(p) ==
   /\ retunes' = retunes + 1
   /\ UNCHANGED <<node, chan, specReady, joined, sent, feedHigh, presses, drifts>>
 
-(* Lockstep.retune, to a shorter delay: a tick at a time, and not while the last one's skip is still to come. *)
+(* Lockstep.retune, to a shorter delay: a tick at a time, and not while the last one's skip is still to come.
+   (The code also waits for an advance that sent keys after a skip; that only keeps keys fresh, so the
+   model allows more than the code does.) *)
 Shorten(p) ==
   /\ retunes < MaxRetunes
   /\ node[p].tick < MaxTick

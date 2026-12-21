@@ -591,6 +591,8 @@ test('the input delay follows the ping: a quick link starts and plays with a sho
   await connect(host, guest);
   // Pings go out once a second in real time; wait for both sides to have measured one.
   for (const p of [host, guest]) await expect.poll(() => p.page.evaluate(() => window.kirbyMelee.online!.rtts.length), { timeout: 10_000 }).toBeGreaterThan(0);
+  // The relay here is slowed by the test stepping both pages in turn: from now on, say every round trip takes 20 ms.
+  for (const p of [host, guest]) await p.page.evaluate(() => { const o = window.kirbyMelee.online!; o.rtts = [20]; o.measured = () => {}; });
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 90);
@@ -599,9 +601,10 @@ test('the input delay follows the ping: a quick link starts and plays with a sho
     return { start: o.start!.delayTicks, now: o.lock!.delayTicks };
   });
   const [h, g] = [await delays(host), await delays(guest)];
-  expect(h.start).toBeLessThan(12); // 12 ticks = net.inputDelayMs (100 ms), what a match started with before
-  expect(g.start).toBe(h.start);
-  for (const d of [h, g]) expect(d.now).toBeLessThan(12);
+  // 10 + 30 ms is under net.minInputDelayMs: 50 ms, 6 ticks (12 = net.inputDelayMs, what every match used to start with).
+  expect(h.start).toBe(6);
+  expect(g.start).toBe(6);
+  for (const d of [h, g]) expect(d.now).toBe(6);
   const [hs, gs] = [await state(host), await state(guest)];
   expect(hs.state).toBe('playing');
   expect(gs.resyncs).toBe(0);

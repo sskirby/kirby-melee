@@ -327,8 +327,8 @@ server, and the PeerJS library loads (from the game's own site) the first time y
 Only key presses cross the network. Both browsers run the same simulation from the
 same seed, and each key press takes effect a moment later on both screens (the input
 delay), so the fight is identical everywhere and neither player is favoured. The delay
-follows the lag: each player's is half the slowest round trip of the last few seconds,
-plus a margin, so a game on a laggy link plays on smoothly with softer controls rather
+follows the lag: each player's is half the slowest round trip of the last ten seconds
+(but one, which is more often a long frame than the network), plus a margin, so a game on a laggy link plays on smoothly with softer controls rather
 than stuttering, and one on a quick link feels snappier. The bottom of the screen shows
 the ping and the delay. Once a second the
 two sides compare a fingerprint of the world; if they disagree (different browsers
@@ -343,7 +343,7 @@ Both players need the same game version and config files, or the game refuses to
 | `roomPrefix` | Prepended to the room code to make the broker id (keeps us apart from other PeerJS apps) |
 | `roomCodeLength`, `roomCodeAlphabet` | Shape of room codes (no 0/O or 1/I/L by default) |
 | `inputDelayMs` | How long after a key press it takes effect, at the start of a match before the ping is known (and always, with `adaptiveDelay` off). Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits |
-| `adaptiveDelay` | Each player's delay follows the lag: half the slowest round trip in the last `delayWindowSeconds`, plus `delayMarginMs`. It grows at once and shrinks smoothly |
+| `adaptiveDelay` | Each player's delay follows the lag: half the slowest round trip but one in the last `delayWindowSeconds`, plus `delayMarginMs`. It grows at once and shrinks smoothly. Online, the host's settings for this and the four below apply to both players |
 | `minInputDelayMs`, `maxInputDelayMs` | The range the delay stays within. Past about twice the most, the game stutters again |
 | `delayMarginMs` | Added to half the round trip, for the frame a message waits to be sent and read, and for jitter |
 | `delayWindowSeconds` | How far back the slowest round trip counts |

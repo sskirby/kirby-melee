@@ -6,10 +6,10 @@
 // the type checker won't let unchecked values through.
 
 import type { WorldState } from './netstate.ts';
-import type { TweakFiles } from './types.ts';
+import type { DelayTuning, TweakFiles } from './types.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 9; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config
+export const PROTOCOL_VERSION = 10; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: each player's input delay follows the ping, tuned by the host's settings in the start
 
 export type MatchMode = 'duel' | 'team';
 
@@ -68,7 +68,13 @@ export type SessionMessage =
   | { type: 'match'; start: StartInfo; duels: { crew: number[]; energy: (number | null)[] }[]; n: number; s?: WorldState; p: boolean };
 
 /** What the host sends to start a match. */
-export interface StartInfo { seed: number; mode: MatchMode; ships: string[]; teams: string[][] | null; delayTicks: number }
+export interface StartInfo {
+  seed: number; mode: MatchMode; ships: string[]; teams: string[][] | null;
+  /** The input delay both players start with... */
+  delayTicks: number;
+  /** ...and the host's settings each tunes its own by after that, so neither plays with a shorter one than the host allows. */
+  tune: DelayTuning;
+}
 
 export type NetMessage = LockstepMessage | SessionMessage;
 
