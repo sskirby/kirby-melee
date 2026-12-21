@@ -1,13 +1,15 @@
-// What the camera shows: the box it frames round the live ships. The renderer
-// eases toward it every frame; the simulation asks it whether a shower rock is
-// out of everyone's sight, so rocks are only ever removed where nobody sees
-// them go. The simulation can't know a player's window, so it asks about every
-// window shape the game is played in (phones are held landscape), and gives the
-// camera some room for lagging behind the ships.
+// What the camera shows: the box it frames round the live ships, and how it
+// eases toward that box. The renderer's camera follows the ships this way, and
+// the simulation follows them the same way (World.sight) to tell whether a
+// shower rock is out of everyone's sight, so rocks are only ever removed where
+// nobody sees them go. The simulation can't know a player's window, so it
+// follows the ships for the widest and the squarest windows the game is played
+// in, which between them see all that any other window does.
 
 import type { Arena } from './arena.ts';
 import type { Point } from './entities.ts';
 import type { CameraConfig, GameConfig } from './types.ts';
+import { shareClosed } from './curves.ts';
 
 /** The camera's settings, with defaults for any missing from config/game.json. */
 export function cameraConfig(game: GameConfig): CameraConfig {
@@ -42,26 +44,57 @@ export function frameShips(arena: Arena, ships: readonly (Point & { r: number })
   return { x: a.x + (minX + maxX) / 2, y: a.y + (minY + maxY) / 2, width: height * aspect, height };
 }
 
-/** The squarest window the game is played on (an iPad). */
-const SQUAREST = 4 / 3;
-/** The widest window the game is played on (an ultrawide monitor). */
-const WIDEST = 21 / 9;
-/**
- * How far past the framed box the camera may still be showing, since it eases
- * toward the box rather than jumping: a ship at top speed is about this far
- * ahead of the camera.
- */
-const CAMERA_LAG = 300;
+/** Where a camera is looking: its centre and the height of arena it shows. */
+export interface View { x: number; y: number; h: number }
 
 /**
- * Whether something of radius r at p is out of sight on every screen: outside
- * the widest view any window shape would frame round these ships (wide windows
- * see furthest sideways, square ones furthest up and down), plus the camera's
- * lag. Never true with no ships to frame, since the camera then shows it all.
+ * Ease a camera's view `dt` seconds toward a frame (or, with none, toward the
+ * whole arena where it is), the way it follows the ships: all the way at once
+ * when `snap`. The view's centre is kept inside the arena.
  */
-export function outOfSight(arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig, p: Point & { r: number }): boolean {
-  const wide = frameShips(arena, ships, cam, WIDEST), square = frameShips(arena, ships, cam, SQUAREST);
-  if (!wide || !square) return false;
-  return Math.abs(arena.dx(wide, p)) > wide.width / 2 + CAMERA_LAG + p.r
-    || Math.abs(arena.dy(square, p)) > square.height / 2 + CAMERA_LAG + p.r;
+export function follow(view: View, frame: Frame | null, arena: Arena, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+  const tx = frame?.x ?? view.x, ty = frame?.y ?? view.y, th = frame?.height ?? maxViewHeight(arena, aspect);
+  const k = snap ? 1 : shareClosed(cam.followSpeed, dt);
+  view.x += arena.shortX(tx - view.x) * k;
+  view.y += arena.shortY(ty - view.y) * k;
+  view.h += (th - view.h) * k;
+  // Keep the camera centre inside the arena so the nine copies always cover the view.
+  view.x = arena.shortX(view.x);
+  view.y = arena.shortY(view.y);
+}
+
+/** The squarest window the game is played in (a desktop window snapped to half a screen); phones held upright are asked to turn sideways. */
+export const SQUAREST = 3 / 4;
+/** The widest window the game is played in (a 32:9 monitor). */
+export const WIDEST = 32 / 9;
+/** Room for what the camera shows past its view: shake, and the gap between the simulation's step and the screen's frame. */
+const SLACK = 100;
+
+/**
+ * Where every player's camera might be looking, followed in the simulation:
+ * the camera on the widest window, which sees furthest sideways, and on the
+ * squarest, which sees furthest up and down. Every other window shape's view
+ * lies inside the two (its width and height are between theirs, and all of
+ * them have the same centre).
+ */
+export interface Sight { wide: View; square: View }
+
+/** Views for a match that is just starting, snapped onto the ships as the camera is. */
+export function newSight(arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig): Sight {
+  const sight = { wide: { x: 0, y: 0, h: 0 }, square: { x: 0, y: 0, h: 0 } };
+  followShips(sight, arena, ships, cam, 0, true);
+  return sight;
+}
+
+/** Ease the views `dt` seconds toward the live ships, as the players' cameras do. */
+export function followShips(sight: Sight, arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig, dt: number, snap = false): void {
+  follow(sight.wide, frameShips(arena, ships, cam, WIDEST), arena, cam, WIDEST, dt, snap);
+  follow(sight.square, frameShips(arena, ships, cam, SQUAREST), arena, cam, SQUAREST, dt, snap);
+}
+
+/** Whether something of radius r at p is out of sight on every player's screen. */
+export function outOfSight(arena: Arena, sight: Sight, p: Point & { r: number }): boolean {
+  const { wide, square } = sight;
+  return Math.abs(arena.dx(wide, p)) > wide.h * WIDEST / 2 + SLACK + p.r
+    || Math.abs(arena.dy(square, p)) > square.h / 2 + SLACK + p.r;
 }

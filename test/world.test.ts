@@ -9,7 +9,7 @@ import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
-import { cameraConfig, outOfSight } from '../src/framing.ts';
+import { follow, frameShips, newSight, outOfSight } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -254,6 +254,7 @@ function field(layout: 'belt' | 'shower', seed: number, { count = [20, 20] as [n
 const WATCH_SPOT = { x: -1100, y: 500 };
 function watched(w: World, at = WATCH_SPOT): World {
   w.ships.forEach((s, i) => { s.alive = true; s.x = at.x + i * 150; s.y = at.y; s.vx = s.vy = 0; });
+  w.sight = newSight(w.arena, w.ships, w.camera); // the cameras start on them, as at a match's start
   return w;
 }
 
@@ -265,7 +266,37 @@ function stepWatched(w: World): void {
 }
 
 /** Whether a rock is out of sight of both ships on every screen shape. */
-const unseen = (w: World, a: Asteroid) => outOfSight(w.arena, w.ships.filter((s) => s.alive), cameraConfig(w.game), a);
+const unseen = (w: World, a: Asteroid) => outOfSight(w.arena, w.sight, a);
+
+/**
+ * Players' cameras on windows of every shape the game is played in, following
+ * the ships as the renderer does, frame by frame at 60 fps.
+ */
+function playerCameras(w: World) {
+  const aspects = [3 / 4, 4 / 3, 16 / 9, 21 / 9, 32 / 9];
+  const live = () => w.ships.filter((s) => s.alive);
+  const views = aspects.map((aspect) => {
+    const view = { x: 0, y: 0, h: 0 };
+    follow(view, frameShips(w.arena, live(), w.camera, aspect), w.arena, w.camera, aspect, 0, true);
+    return { aspect, view };
+  });
+  return {
+    /** Follow the ships for one simulation step's worth of frames. */
+    follow: () => { for (const { aspect, view } of views) follow(view, frameShips(w.arena, live(), w.camera, aspect), w.arena, w.camera, aspect, w.dt); },
+    /** The window shape that shows any of this rock, if one does. */
+    seeing: (a: Asteroid) => views.find(({ aspect, view }) =>
+      Math.abs(w.arena.dx(view, a)) < view.h * aspect / 2 + a.r && Math.abs(w.arena.dy(view, a)) < view.h / 2 + a.r)?.aspect,
+  };
+}
+
+/** Rocks that started to leave in sight of a player this step, with the window shape that saw each go. */
+function seenLeaving(w: World, step: () => void, cameras: ReturnType<typeof playerCameras>): string[] {
+  const going = new Set(w.asteroids.filter((a) => a.leaving).map((a) => a.id));
+  step();
+  cameras.follow();
+  return w.asteroids.filter((a) => a.leaving && !going.has(a.id) && cameras.seeing(a) !== undefined)
+    .map((a) => `rock ${a.id} at ${a.x.toFixed(0)}, ${a.y.toFixed(0)} (seen on a ${cameras.seeing(a)!.toFixed(2)} window)`);
+}
 
 test('an asteroid belt is a ring round the planet, all orbiting the same way, and stays one', () => {
   const belt = game.asteroids.layouts!.belt!;
@@ -416,6 +447,42 @@ test('a shower rock that wraps in sight of a ship keeps flying, whole, until it 
   assert.ok(a.leaving, 'it leaves once out of sight');
   assert.ok(unseen(w, a));
   assert.equal(w.asteroids.filter((r) => !r.leaving).length, 1, 'and a new one comes in for it');
+});
+
+test('no shower rock starts to leave on a player\'s screen when a ship dies and the camera swings to the other', () => {
+  const w = watched(field('shower', 9, { count: [30, 30], respawn: false }));
+  // Far apart, so the cameras are zoomed out over both; then one dies and they close in on the other.
+  w.ships[0].x = -1500; w.ships[1].x = 300; w.ships[1].y = -400;
+  w.sight = newSight(w.arena, w.ships, w.camera);
+  const cameras = playerCameras(w);
+  const step = () => stepWatched(w);
+  for (let i = 0; i < 20 / w.dt; i++) assert.deepEqual(seenLeaving(w, step, cameras), [], 'before');
+  w.ships[1].alive = false;
+  const step1 = () => { const at = [w.ships[0].x, w.ships[0].y]; w.step([]); [w.ships[0].x, w.ships[0].y] = at; w.ships[0].vx = w.ships[0].vy = 0; };
+  let left = 0;
+  w.onEvent = () => {};
+  for (let i = 0; i < 20 / w.dt; i++) {
+    const before = w.asteroids.filter((a) => a.leaving).length;
+    assert.deepEqual(seenLeaving(w, step1, cameras), [], `${(i * w.dt).toFixed(2)} s after the death`);
+    if (w.asteroids.filter((a) => a.leaving).length > before) left++;
+  }
+  assert.ok(left > 5, `only ${left} steps had rocks leave once the camera settled on the survivor`);
+});
+
+test('in AI fights no shower rock starts to leave on any player\'s screen, however the ships fly, teleport or die', () => {
+  const showers = { ...game, asteroids: { ...game.asteroids, layout: 'shower' as const, count: [20, 20] as [number, number] } };
+  let left = 0;
+  for (const [a, b] of [['chrome_raider', 'fold_navigator'], ['umbral_weaver', 'teardrop_probe'], ['polite_disagreement', 'talon_interceptor']]) {
+    const w = new World(showers, [byId(a), byId(b)], { seed: 3 });
+    const ai = w.ships.map((s) => new AIPilot(w, s));
+    const cameras = playerCameras(w);
+    for (let i = 0; i < 90 / w.dt && !w.over; i++) {
+      const going = w.asteroids.filter((r) => r.leaving).length;
+      assert.deepEqual(seenLeaving(w, () => w.step(ai.map((p) => p.update())), cameras), [], `${a} vs ${b} at ${w.time.toFixed(2)} s`);
+      left += Math.max(0, w.asteroids.filter((r) => r.leaving).length - going);
+    }
+  }
+  assert.ok(left > 20, `only ${left} rocks left`);
 });
 
 test('with no ships to frame, the camera shows the whole arena, so shower rocks wrap and stay', () => {

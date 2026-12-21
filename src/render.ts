@@ -26,11 +26,11 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { cameraConfig, frameShips, maxViewHeight } from './framing.ts';
+import { cameraConfig, follow, frameShips, maxViewHeight } from './framing.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
-import { rampUp, shareClosed } from './curves.ts';
+import { rampUp } from './curves.ts';
 
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
@@ -286,16 +286,8 @@ export class Renderer {
 
   /** Frame both ships (taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
-    const c = this.camCfg;
-    const frame = frameShips(this.arena, world ? world.ships.filter((s) => s.alive) : [], c, this.aspect);
-    const tx = frame?.x ?? this.view.x, ty = frame?.y ?? this.view.y, th = frame?.height ?? this.maxViewHeight();
-    const k = snap ? 1 : shareClosed(c.followSpeed, dt);
-    this.view.x += this.arena.shortX(tx - this.view.x) * k;
-    this.view.y += this.arena.shortY(ty - this.view.y) * k;
-    this.view.h += (th - this.view.h) * k;
-    // Keep the camera centre inside the arena so the nine copies always cover the view.
-    this.view.x = this.arena.shortX(this.view.x);
-    this.view.y = this.arena.shortY(this.view.y);
+    const ships = world ? world.ships.filter((s) => s.alive) : [];
+    follow(this.view, frameShips(this.arena, ships, this.camCfg, this.aspect), this.arena, this.camCfg, this.aspect, dt, snap);
   }
 
   /**

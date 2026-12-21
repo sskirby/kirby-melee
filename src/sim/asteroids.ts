@@ -9,7 +9,7 @@ import { FULL_TURN, degrees, radians, toRadians, turned, times } from '../angles
 import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
-import { cameraConfig, outOfSight } from '../framing.ts';
+import { outOfSight } from '../framing.ts';
 
 /** Keep a new rock at least this far from a ship's hull. */
 const SHIP_CLEARANCE = 160;
@@ -130,7 +130,7 @@ function showerEntry(world: World, r: number): Moving {
 
 /** Whether a rock here is out of sight on every player's screen (see outOfSight in src/framing.ts). */
 function hidden(world: World, rock: Point & { r: number }): boolean {
-  return outOfSight(world.arena, world.ships.filter((s) => s.alive), cameraConfig(world.game), rock);
+  return outOfSight(world.arena, world.sight, rock);
 }
 
 /**
