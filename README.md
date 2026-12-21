@@ -324,6 +324,7 @@ page into a video (needs Playwright and ffmpeg).
 | `tools/simulate.ts` | Balance simulator |
 | `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
+| `tools/verify-kit.ts` | Plays the built game in a headless browser and takes stills and clips, for checking a change by eye (the `/verify` skill) |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
 | `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |
 | `test/` | `npm test`. Simulation tests are grouped by what they test (`world`, `firing`, `weapons`, `beams`, `fields`, `drones`, `movement`); `test/arena.ts` sets up their worlds |
