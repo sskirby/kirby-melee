@@ -477,8 +477,9 @@ export class OnlineSession {
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
-        // A "ready" from before the guest had our latest tweaks, or given at another hazard level, was for another game.
-        const current = this.guestConfig === this.configHash && msg.hazards === g.hazardLevel;
+        // A "ready" from before the guest had our latest tweaks (the host knows: guestConfig), or given at
+        // another hazard level, was for another game.
+        const current = (this.me === 1 || this.guestConfig === this.configHash) && msg.hazards === g.hazardLevel;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -495,7 +496,14 @@ export class OnlineSession {
         else this.waitingStart = { start, config: String(msg.config) };
         break;
       }
-      case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
+      case 'mode': {
+        if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        const before = g.mode;
+        g.setMode(msg.mode, { fromNet: true });
+        // Our "ready" (cleared) was for the mode before: let the other side know, as one may have crossed this.
+        if (g.mode !== before) this.sendPick();
+        break;
+      }
       case 'hazards': {
         if (this.watching) break;
         this.hostMovedOn(); // or we would miss the level
@@ -555,8 +563,10 @@ export class OnlineSession {
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
     if (loaded && hash === this.configHash && this.settled) {
-      // Tweaks we already play with (the host sent them again, or saved the same config): just say so.
+      // Tweaks we already play with (the host sent them again, or saved the same config): just say so,
+      // and whether we are ready, which the host forgot when it saved.
       this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash });
+      this.sendPick();
       if (this.watching) this.link.send({ type: 'watch' });
       return;
     }

@@ -24,7 +24,8 @@
 (* another level is not taken, the host says the level back after taking  *)
 (* the guest's (so changes that cross settle on one), and a start names    *)
 (* its level.                                                              *)
-(* Left out: spectators, leaving, pausing.                                 *)
+(* Left out: spectators, leaving, pausing, switching between duels and     *)
+(* team battles.                                                           *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, TLC
 
@@ -211,16 +212,19 @@ HostTweak ==
   /\ tweaks' = tweaks + 1
   /\ hcfg' = 1 - hcfg   \* two configs, so the host can also go back to the one before
   /\ acked' = NoCfg
+  /\ ready' = [ready EXCEPT ![H] = FALSE]
   /\ seen' = [seen EXCEPT ![H].r = FALSE]
   /\ chan' = Push(Push(chan, H, [type |-> "tweaks", cfg |-> 1 - hcfg]), H,
                   [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> 1 - hcfg, lvl |-> lvl[H]])
-  /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+  /\ UNCHANGED <<st, m, k, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                  gcfg, mixed, editing, opens, loading, waiting>>
 
-(* Closing the editor: back in the picker, still not ready. *)
+(* Closing the editor: back in the picker (Game.showMenu), not ready. *)
 CloseEditor ==
   /\ editing /\ editing' = FALSE
-  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, chan, stale,
+  /\ ready' = [ready EXCEPT ![H] = FALSE]
+  /\ chan' = Push(chan, H, [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> hcfg, lvl |-> lvl[H]])
+  /\ UNCHANGED <<st, m, k, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                  hcfg, gcfg, acked, tweaks, mixed, opens, loading, waiting>>
 
 (* The guest begins match `msg`: beginMatch, whatever it was doing. *)
@@ -229,6 +233,7 @@ GuestBegin(msg) ==
   /\ m' = [m EXCEPT ![G] = msg.m]
   /\ k' = [k EXCEPT ![G] = 0]
   /\ ready' = [ready EXCEPT ![G] = FALSE]
+  /\ seen' = [seen EXCEPT ![G].r = FALSE]
   /\ wover' = [wover EXCEPT ![G] = FALSE]
   /\ nextMe' = [nextMe EXCEPT ![G] = FALSE]
   /\ nextThem' = [nextThem EXCEPT ![G] = FALSE]
@@ -240,14 +245,15 @@ GuestBegin(msg) ==
   /\ lvl' = [lvl EXCEPT ![G] = msg.lvl]   \* the host's, for this match
 
 (* Guest: the latest tweaks it got have loaded (useHostTweaks). It says hello with them; if they are
-   what it plays with already, that is all. Otherwise it switches, and starts a match that waited for
+   what it plays with already, it only says again if it is ready. Otherwise it switches, and starts a match that waited for
    them, or goes back to the picker (unready). *)
 GuestLoaded ==
   /\ loading # NoCfg
   /\ loading' = NoCfg
   /\ IF loading = gcfg
-     THEN /\ chan' = Push(chan, G, [type |-> "hello", cfg |-> gcfg])
-          /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, grace, drift, gcfg, mixed, waiting, lvl, held>>
+     THEN /\ chan' = Push(Push(chan, G, [type |-> "hello", cfg |-> gcfg]), G,
+                             [type |-> "pick", ready |-> ready[G], round |-> m[G], cfg |-> gcfg, lvl |-> lvl[G]])
+          /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, grace, drift, gcfg, mixed, waiting, lvl, held>>
      ELSE /\ gcfg' = loading
           /\ IF waiting.type = "start" /\ waiting.cfg = loading
              THEN /\ chan' = Push(chan, G, [type |-> "hello", cfg |-> loading])
@@ -258,17 +264,17 @@ GuestLoaded ==
                   /\ ready' = [ready EXCEPT ![G] = FALSE]
                   /\ waiting' = NoStart
                   /\ held' = None
-                  /\ UNCHANGED <<m, k, nextMe, nextThem, wover, grace, drift, mixed, lvl>>
-  /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, levels>>
+                  /\ UNCHANGED <<m, k, seen, nextMe, nextThem, wover, grace, drift, mixed, lvl>>
+  /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, levels>>
 
-(* A player leaves the result screen for the picker (Game.showMenu): nobody is ready, and it says so. *)
+(* A player leaves the result screen for the picker (Game.showMenu): it is not ready, and says so. The
+   other may be, and still is. *)
 LeaveResult(p) ==
   /\ st[p] = "over"
   /\ st' = [st EXCEPT ![p] = "menu"]
   /\ ready' = [ready EXCEPT ![p] = FALSE]
-  /\ seen' = [seen EXCEPT ![p].r = FALSE]
   /\ chan' = Push(chan, p, [type |-> "pick", ready |-> FALSE, round |-> m[p], cfg |-> IF p = H THEN hcfg ELSE gcfg, lvl |-> lvl[p]])
-  /\ UNCHANGED <<m, k, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale, cfgVars>>
+  /\ UNCHANGED <<m, k, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale, cfgVars>>
 
 (* A player changes the hazard level in the picker (Game.setHazardLevel): neither is ready any more. *)
 ChangeLevel(p) ==
@@ -317,8 +323,8 @@ Receive(p) ==
                /\ IF msg.cfg = gcfg
                   THEN UNCHANGED gcfg /\ GuestBegin(msg)
                   ELSE /\ waiting' = msg
-                       /\ UNCHANGED <<st, m, k, ready, wover, nextMe, nextThem, grace, drift, gcfg, mixed, lvl, held>>
-               /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, loading, levels>>
+                       /\ UNCHANGED <<st, m, k, ready, seen, wover, nextMe, nextThem, grace, drift, gcfg, mixed, lvl, held>>
+               /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, loading, levels>>
           [] msg.type \in {"duel", "over"} ->  \* guest: the host's word on how the duel or match ended
                /\ chan' = c1
                /\ IF st[G] = "playing" /\ msg.m = m[G] /\ (msg.type = "over" \/ msg.k = k[G])
@@ -387,4 +393,6 @@ FreshReady == ~stale
 SameConfig == ~mixed
 (* Once nothing is on its way, both pickers show the same hazard level. *)
 LevelsAgree == Done => lvl[H] = lvl[G]
+(* Once nothing is on its way, each screen shows the other player ready or not as they are. *)
+ReadyShown == Done => \A p \in Ps : seen[p].r = ready[Other(p)]
 =============================================================================
