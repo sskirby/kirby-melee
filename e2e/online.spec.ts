@@ -455,7 +455,16 @@ async function duelUnderway(browser: Browser) {
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 30);
-  for (const p of [host, guest]) await p.page.evaluate(() => { window.kirbyMelee.online!.lock!.hashEvery = 1e9; });
+  for (const p of [host, guest]) await p.page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.online!.lock!.hashEvery = 1e9;
+    // Note the ending as it is shown: the ships drift on behind the result, and may still hit something.
+    const show = k.showResult;
+    k.showResult = () => {
+      show.call(k);
+      (window as unknown as { __ending: Ending }).__ending = { state: k.state, winner: k.world!.winner, crew: k.world!.ships.map((s) => s.crew) };
+    };
+  });
   return { host, guest };
 }
 
@@ -465,10 +474,9 @@ const destroy = (p: Player, i: number, ticks = 1) => p.page.evaluate(([i, ticks]
   w.ships[i].alive = false;
   w.endTimer = (ticks - 0.5) * w.dt; // half a tick short, so rounding can't add one
 }, [i, ticks] as const);
-const ending = (p: Player) => p.page.evaluate(() => {
-  const g = window.kirbyMelee;
-  return { state: g.state, winner: g.world!.winner, crew: g.world!.ships.map((s) => s.crew) };
-});
+/** How this browser's match ended, as it was when the result came up (kept by duelUnderway). */
+interface Ending { state: string; winner: number | null; crew: number[] }
+const ending = (p: Player) => p.page.evaluate(() => (window as unknown as { __ending: Ending }).__ending);
 
 test('a duel ends with the host\'s result on both screens, even when the guest\'s world drifted at the end', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
@@ -508,8 +516,8 @@ test('a guest that lost the host\'s last keys still plays to the end: the host s
     return { tick: lock.tick, lastKeys: lock.scheduledTo };
   });
   // The host's duel ends two ticks after that. It gets there on the keys the guest sent before it was
-  // held up, which reach at least the shortest input delay (6 ticks) further; any later and it would
-  // be held up as well, its duel still going.
+  // held up, which reach at least the shortest input delay (6 ticks) further. (Were its end past those keys,
+  // it would be held up as well, its duel still going.)
   await destroy(host, 1, lastKeys + 2 - tick);
   await expect.poll(async () => { await run(host, guest, 5); return [(await state(host)).state, (await state(guest)).tick]; }, { timeout: 60_000 }).toEqual(['over', lastKeys]);
   await run(host, guest, 5);
