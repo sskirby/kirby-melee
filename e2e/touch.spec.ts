@@ -171,6 +171,20 @@ test('the pause button works while a thumb is on the stick or a button, and a ta
   expect(await state()).toBe('paused');
   expect(await seen()).toEqual({ toggles: before.toggles + 1, clicks: before.clicks });
 
+  // Online the button stays up until both sides pause: no click may follow the tap there either, asking again.
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, w = window as unknown as { __toggles: number };
+    k.togglePause();
+    (window as unknown as { __toggle: () => void }).__toggle = k.togglePause;
+    k.togglePause = () => { w.__toggles++; };
+  });
+  const asked = (await seen()).toggles;
+  await page.locator('#touch-pause').tap();
+  await expect.poll(async () => (await seen()).toggles).toBe(asked + 1);
+  await page.waitForTimeout(400);
+  expect(await seen()).toEqual({ toggles: asked + 1, clicks: before.clicks });
+  await page.evaluate(() => { window.kirbyMelee.togglePause = (window as unknown as { __toggle: () => void }).__toggle; window.kirbyMelee.togglePause(); });
+
   // A click with no touch (a screen reader, a mouse) pauses too.
   await page.evaluate(() => window.kirbyMelee.togglePause());
   await page.locator('#touch-pause').evaluate((el: HTMLElement) => el.click());

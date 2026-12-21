@@ -122,8 +122,8 @@ function Menu({ g }: GameProps) {
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor.saving
-        ? <p className="saving m-0 h-14 w-[620px] text-center text-sm font-bold text-gold">Loading your saved tweaks. No match can start until they have loaded.</p>
-        : <p className="m-0 h-14 w-[620px] text-center text-sm opacity-75">{team
+        ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] text-center text-sm font-bold text-gold">Loading your saved tweaks. No match can start until they have loaded.</p>
+        : <p className="m-0 h-14 w-[760px] max-w-[96vw] text-center text-sm opacity-75">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
       <div id="players" className="flex max-w-[96vw] gap-7">{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
@@ -216,10 +216,14 @@ function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const mine = !g.online || i === g.online.me;
   const selected = useRef<HTMLLIElement>(null);
-  // Scrolls the list alone: scrollIntoView would also scroll the menu behind it, which is taller than a phone's screen.
+  const drawn = useRef(false);
+  // Shows the picked ship by scrolling its list alone, so the menu opens at its top and a tap doesn't move it.
+  // With the keys, the menu scrolls too if it has to: in a short window the card may be below the edge.
   useLayoutEffect(() => {
     const card = selected.current, list = card?.parentElement;
     if (card && list) list.scrollTop += scrollToShow(card.getBoundingClientRect(), list.getBoundingClientRect());
+    if (drawn.current && mine && !g.touchUi) card?.scrollIntoView({ block: 'nearest' });
+    drawn.current = true;
   }, [pick.ship]);
   return (
     <CardList className={cx('ships', listHeight(g))}>
@@ -516,7 +520,7 @@ export function netInfoText(o: OnlineSession): string {
 function NetInfo({ g }: GameProps) {
   if (!g.online) return null;
   return (
-    <Float id="net-info" at="bottom" className="flex items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
+    <Float id="net-info" at="bottom" className="flex w-max max-w-[96vw] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
       <span>{netInfoText(g.online)}</span> <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>
     </Float>);
 }
@@ -654,8 +658,8 @@ function ShipTip({ g }: GameProps) {
       document.documentElement.removeEventListener('mouseleave', hide);
     };
   }, []);
-  // The row can go with a redraw (a new team, the next duel of a team battle starting), and its card goes with it.
-  useLayoutEffect(() => { if (hover && !hover.el.isConnected) hide(); });
+  // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
+  useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
@@ -688,7 +692,7 @@ function Stat({ label, v, unit }: { label: string; v: unknown; unit?: string }) 
   return (
     <div className={cx('stat flex justify-between gap-2 border-b border-rule leading-[18px]', label.length + value.length > COLUMN_CHARS && 'col-span-2')}>
       <span className="opacity-65">{label}</span>
-      <span className={cx('text-right', value.length <= COLUMN_CHARS && 'font-bold')}>{value}</span>
+      <span className={cx('min-w-0 text-right wrap-anywhere', value.length <= COLUMN_CHARS && 'font-bold')}>{value}</span>
     </div>);
 }
 /** Dense: a short stat moves up into the gap that a full-width one leaves beside the stat before it. */

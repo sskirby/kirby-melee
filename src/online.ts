@@ -265,7 +265,10 @@ export class OnlineSession {
     // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
     link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
     link.onMessage = (msg) => this.receive(msg);
-    link.onClose = () => game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' });
+    link.onClose = () => {
+      if (game.online !== this) return; // we left first: close() hangs up a moment later, and the player may be in another match by now
+      game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' });
+    };
     if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });

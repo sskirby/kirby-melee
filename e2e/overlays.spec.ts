@@ -262,9 +262,10 @@ test('Esc closes Play online while the room code box has focus', async ({ page }
   await expect(page.locator('#menu')).toBeVisible();
 });
 
-test('picking a ship with the keys scrolls its list to it', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+for (const height of [720, 500]) test(`picking a ship with the keys keeps it in sight, in a window ${height}px high`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height });
   await openGame(page);
+  expect(await page.locator('#menu').evaluate((el) => el.scrollTop)).toBe(0);
   for (const [key, times] of [['KeyS', 12], ['KeyW', 9], ['KeyW', 6]] as const) { // down, up, and round to the end
     for (let i = 0; i < times; i++) { await page.keyboard.press(key); await tick(page); }
     const { card, list } = await page.locator('#players .player').first().evaluate((el) => {
@@ -273,5 +274,55 @@ test('picking a ship with the keys scrolls its list to it', async ({ page }) => 
     });
     expect(card.top, `${times} × ${key}`).toBeGreaterThanOrEqual(list.top - 1);
     expect(card.bottom, `${times} × ${key}`).toBeLessThanOrEqual(list.bottom + 1);
+    expect(card.top, `${times} × ${key}`).toBeGreaterThanOrEqual(-1);
+    expect(card.bottom, `${times} × ${key}`).toBeLessThanOrEqual(height + 1);
   }
+});
+
+test('the buttons that say Esc answer to it when the pause key is another one', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/controls.json': { pause: 'KeyP' } } });
+  const state = () => page.evaluate(() => window.kirbyMelee.state);
+  const press = async (key: string) => { await page.keyboard.press(key); await tick(page); };
+  const start = () => page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [[ids[0], ids[1]], [ids[2]]], humans: [true, true], seed: 1 });
+  });
+  const kill = async (i: number) => { await page.evaluate((i) => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[i], 999); }, i); await tick(page, 200); };
+  await start();
+  await press('KeyP');
+  await expect(page.locator('#btn-resume')).toContainText('(Esc)');
+  await press('Escape');
+  expect(await state()).toBe('playing');
+  await kill(0);
+  await expect(page.locator('#btn-between-quit')).toContainText('(Esc)');
+  await press('Escape');
+  expect(await state()).toBe('menu');
+  await start();
+  await kill(1);
+  await expect(page.locator('#btn-menu')).toContainText('(Esc)');
+  await press('Escape');
+  expect(await state()).toBe('menu');
+});
+
+test('the stat card goes when its row becomes another ship\'s', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await page.locator('#players .player').nth(1).locator('.team-list li').first().hover();
+  await expect(page.locator('#ship-tip')).toBeVisible();
+  // As when an online opponent draws a new team.
+  await page.evaluate(() => { const k = window.kirbyMelee, p = k.picks[1]; p.team = [k.config.ships.find((s) => s.id !== p.team[0])!.id, ...p.team.slice(1)]; k.render(); });
+  await expect(page.locator('#ship-tip')).toHaveCount(0);
+});
+
+test('a mod\'s very long word wraps inside the stat card', async ({ page }) => {
+  await openGame(page);
+  const id = await page.evaluate(() => {
+    const k = window.kirbyMelee, ship = k.config.ships.find((s) => s.secondary?.type === 'transform')!;
+    Object.assign(ship.secondary!, { modes: ['W'.repeat(60), 'Guardian'] });
+    return ship.id;
+  });
+  await page.locator('#players .player').first().locator(`.ships li[data-id="${id}"]`).hover();
+  const tip = page.locator('#ship-tip');
+  await expect(tip).toContainText('WWWW');
+  expect(await tip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });

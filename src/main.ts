@@ -686,20 +686,25 @@ export class Game {
   /** Skip drawing (tests that only check game state run much faster without it). */
   setRendering(on = true) { this.rendering = on; }
 
+  /** The pause key was pressed, or Esc: the buttons say "(Esc)" whatever the pause key is. */
+  pausePressed(): boolean {
+    return this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape');
+  }
+
   tick(dt: number): void {
     // The config editor owns the keyboard (it closes itself on Esc).
     if (this.editor.isOpen) {
-      if (this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape')) this.editor.close();
+      if (this.pausePressed()) this.editor.close();
       this.keys.clearPressed();
     }
     if (this.overlay === 'online') {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
-      if (this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape')) this.leaveOnline();
+      if (this.pausePressed()) this.leaveOnline();
       if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
       this.keys.clearPressed();
     }
-    if (this.keys.consume(this.config.controls.pause)) {
+    if (this.pausePressed()) {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between') this.quitMatch();
