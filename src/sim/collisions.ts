@@ -63,7 +63,7 @@ export function collide(world: World): void {
   const ships = world.ships.filter((s) => s.alive);
   planetHits(world, ships);
   shipsBump(world, ships);
-  const rocks = world.asteroids.filter((a) => a.alive);
+  const rocks = world.solidAsteroids();
   rocksBump(world, ships, rocks);
   dronesBumpRocks(world, rocks);
   dronesLatchOn(world, ships);
@@ -83,7 +83,7 @@ function planetHits(world: World, ships: Ship[]): void {
       world.emit({ type: 'impact', x: s.x, y: s.y, color: '#ffffff' });
     }
   }
-  for (const a of world.asteroids) {
+  for (const a of world.solidAsteroids()) {
     if (world.arena.touching(a, world.planet)) destroyAsteroid(world, a, false);
   }
   for (const d of world.drones) {
@@ -229,7 +229,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
     }
   }
   if (!p.alive) return;
-  for (const a of world.asteroids) {
+  for (const a of world.solidAsteroids()) {
     if (!a.alive || p.hits?.has(a.id)) continue;
     if (world.arena.touching(p, a)) {
       if (p.explode) { detonate(world, p); break; }

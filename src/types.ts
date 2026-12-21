@@ -10,6 +10,30 @@ export type Color = string;
 /** [min, max] */
 export type Range = [number, number];
 
+/** The ways a match's asteroids can be laid out (config `asteroids.layouts`). */
+export type AsteroidLayout = 'belt' | 'shower';
+
+export interface AsteroidLayouts {
+  /** A ring round the planet, all orbiting the same way. */
+  belt?: {
+    weight?: number;
+    /** The ring's middle, in arena units from the planet's centre: rolled per match in this range. */
+    radius: Range;
+    /** How wide the ring is. */
+    width: number;
+    /** Speed as a share of the speed for a circular orbit there. */
+    orbitalFraction: Range;
+  };
+  /** Rocks streaking across the arena, all roughly the same way. One that reaches the far edge shrinks away as a new one grows in at the upwind edge; destroyed ones follow asteroids.respawn. */
+  shower?: {
+    weight?: number;
+    /** How fast they fly, at random in this range. */
+    speed: Range;
+    /** How far each one's course may stray from the shower's heading, either way. */
+    spread: Degrees;
+  };
+}
+
 // ---------------------------------------------------------------- abilities
 
 export type StatusKind = 'invert' | 'freeze' | 'shutdown';
@@ -137,7 +161,8 @@ export interface GameConfig {
     look?: string;
   };
   asteroids: {
-    count: number;
+    /** How many asteroids a match starts with: a [min, max] range rolled per match ([n, n] for exactly n). */
+    count: Range;
     minRadius: number;
     maxRadius: number;
     density: number;
@@ -145,16 +170,18 @@ export interface GameConfig {
     splitMinRadius: number;
     fragments: number;
     respawnDelay: number;
-    orbitalFraction: Range;
+    /** A shower's rocks start the match at least this far from the planet. */
     spawnMinDistanceFromPlanet: number;
     color?: Color;
     respawn?: boolean;
+    /** How the asteroids are laid out: one of `layouts`, or "random" to roll one per match by weight. */
+    layout?: AsteroidLayout | 'random';
+    layouts?: AsteroidLayouts;
   };
   variety?: {
     enabled?: boolean;
     planetSize?: Range;
     massExponent?: number;
-    asteroidCount?: Range;
     nebulaPalettes?: number;
     planetTypes?: PlanetType[];
   };

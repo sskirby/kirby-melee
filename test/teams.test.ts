@@ -10,7 +10,7 @@ import type { Slot } from '../src/types.ts';
 
 const { game, ships, teams: rules } = await loadConfig(readJson);
 const byId = (id: string) => shipById(ships, id);
-const quiet = { ...game, asteroids: { ...game.asteroids, count: 0 } };
+const quiet = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as [number, number] } };
 
 test('teams.json loads with defaults', () => {
   assert.equal(typeof rules.defaultBudget, 'number');

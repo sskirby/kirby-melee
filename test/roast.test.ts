@@ -6,7 +6,7 @@ import { roasts } from '../src/roast.ts';
 import { readJson } from './helpers.ts';
 
 const { game: config, ships } = await loadConfig(readJson);
-const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, count: 0 } };
+const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, count: [0, 0] as [number, number] } };
 const planetName = game.planet.name;
 
 /** A ship (ship 0 by default), down to one crew, flies at the planet at `share` of its top speed; returns the world after the crash. */

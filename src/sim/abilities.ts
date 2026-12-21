@@ -298,7 +298,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  */
 export function dive(world: World, s: Ship, ab: BlinkAbility, distance: number): void {
   const path = new Ray(world.arena, s.x, s.y, s.angle);
-  const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => p.owner.player !== s.player)];
+  const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.owner.player !== s.player)];
   for (const t of pool) {
     if (!t.alive) continue;
     const entry = path.entry(t, t.r + s.r * 0.7, distance);
@@ -390,7 +390,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
     if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d); continue; }
     push(d);
   }
-  for (const a of world.asteroids) push(a, 0.5);
+  for (const a of world.solidAsteroids()) push(a, 0.5);
   for (const p of world.projectiles) {
     if (p.owner.player === s.player) continue;
     if (world.arena.distance(s, p) > ab.radius + p.r) continue;
