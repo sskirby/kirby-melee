@@ -29,10 +29,12 @@ export interface Asteroid extends Body {
   maxHp: number;
   /**
    * How much of a rock is there, 0 to 1 (missing = all of it): a new rock grows
-   * in, and a shower rock shrinks away once it has crossed the far edge.
+   * in, and a shower rock shrinks away once it has wrapped and is out of sight.
    * Nothing hits or bumps a rock until it's whole (World.solidAsteroids).
    */
   presence?: number;
+  /** A shower rock that has gone over an edge and wrapped round: it leaves once nobody can see it. */
+  lapped?: boolean;
   /** A shower rock on its way out: shrinking, and no longer counted as one of the match's rocks. */
   leaving?: boolean;
 }
