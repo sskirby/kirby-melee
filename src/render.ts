@@ -26,10 +26,12 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
+import { cameraConfig, follow, frameShips, maxViewHeight } from './framing.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
-import { rampUp, shareClosed } from './curves.ts';
+import { rampUp } from './curves.ts';
+import { ShaderGate } from './shader-gate.ts';
 
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
@@ -119,6 +121,8 @@ export class Renderer {
   scene = new THREE.Scene();
   root = new THREE.Group();
   composer: EffectComposer;
+  /** Builds new shaders ahead of the frame that draws them. */
+  shaders: ShaderGate;
   bloomPass: UnrealBloomPass;
   /** Drawing with game.json render.quality.low (a phone or tablet). */
   lowPower: boolean;
@@ -193,7 +197,7 @@ export class Renderer {
 
     const fov = game.render?.cameraFov ?? 32;
     this.fov = fov;
-    this.camCfg = { minViewHeight: 800, margin: 260, followSpeed: 3, ...(game.render?.camera ?? {}) };
+    this.camCfg = cameraConfig(game);
     this.camera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera.position.set(0, 0, 1000);
@@ -232,6 +236,7 @@ export class Renderer {
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
     this.pulses = new Pulses(this.root);
+    this.shaders = new ShaderGate(this.gl);
 
     this.geo = {
       bolt: markShared(new THREE.SphereGeometry(1, 8, 6)),
@@ -280,35 +285,13 @@ export class Renderer {
 
   /** Largest visible height that never shows more than one copy of the arena. */
   maxViewHeight(): number {
-    return Math.min(this.arena.height, this.arena.width / this.aspect);
+    return maxViewHeight(this.arena, this.aspect);
   }
 
   /** Frame both ships (taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
-    const c = this.camCfg;
     const ships = world ? world.ships.filter((s) => s.alive) : [];
-    let tx = this.view.x, ty = this.view.y, th = this.maxViewHeight();
-    if (ships.length) {
-      const a = ships[0];
-      let sx = 0, sy = 0, minX = 0, maxX = 0, minY = 0, maxY = 0;
-      for (const s of ships) {
-        const dx = this.arena.dx(a, s), dy = this.arena.dy(a, s);
-        sx += dx; sy += dy;
-        minX = Math.min(minX, dx - s.r); maxX = Math.max(maxX, dx + s.r);
-        minY = Math.min(minY, dy - s.r); maxY = Math.max(maxY, dy + s.r);
-      }
-      tx = a.x + (minX + maxX) / 2;
-      ty = a.y + (minY + maxY) / 2;
-      const needH = Math.max(maxY - minY + 2 * c.margin, (maxX - minX + 2 * c.margin) / this.aspect);
-      th = Math.min(this.maxViewHeight(), Math.max(c.minViewHeight, needH));
-    }
-    const k = snap ? 1 : shareClosed(c.followSpeed, dt);
-    this.view.x += this.arena.shortX(tx - this.view.x) * k;
-    this.view.y += this.arena.shortY(ty - this.view.y) * k;
-    this.view.h += (th - this.view.h) * k;
-    // Keep the camera centre inside the arena so the nine copies always cover the view.
-    this.view.x = this.arena.shortX(this.view.x);
-    this.view.y = this.arena.shortY(this.view.y);
+    follow(this.view, frameShips(this.arena, ships, this.camCfg, this.aspect), this.arena, this.camCfg, this.aspect, dt, snap);
   }
 
   /**
@@ -928,21 +911,30 @@ export class Renderer {
 
   /** The sky, then each copy of the arena (for wraparound) that reaches into view. Called by the composer's first pass. */
   drawScenes(): void {
-    this.gl.render(this.bgScene, this.bgCamera);
-    // Work out where everything is once, not once per copy (see the constructor).
-    this.scene.updateMatrixWorld();
-    const at = this.cameraAt.copy(this.camera.position);
-    const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
-    for (const ox of [-this.arena.width, 0, this.arena.width]) {
-      if (Math.abs(ox - this.view.x) > this.arena.width / 2 + hw + WRAP_MARGIN) continue;
-      for (const oy of [-this.arena.height, 0, this.arena.height]) {
-        if (Math.abs(oy - this.view.y) > this.arena.height / 2 + hh + WRAP_MARGIN) continue;
-        // Moving the camera the other way shows the same picture as moving the
-        // world, and leaves everything in the world where it was.
-        this.camera.position.set(at.x - ox, at.y - oy, at.z);
-        this.gl.render(this.scene, this.camera);
+    // New materials are built before they are drawn, and wait out of sight until they are ready
+    // (src/shader-gate.ts). Built here, with the composer's buffer bound as it will be for the
+    // draw: a shader made for another target (the screen) would be another shader.
+    try {
+      this.shaders.hold(this.bgScene, this.bgCamera);
+      this.shaders.hold(this.scene, this.camera);
+      this.gl.render(this.bgScene, this.bgCamera);
+      // Work out where everything is once, not once per copy (see the constructor).
+      this.scene.updateMatrixWorld();
+      const at = this.cameraAt.copy(this.camera.position);
+      const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
+      for (const ox of [-this.arena.width, 0, this.arena.width]) {
+        if (Math.abs(ox - this.view.x) > this.arena.width / 2 + hw + WRAP_MARGIN) continue;
+        for (const oy of [-this.arena.height, 0, this.arena.height]) {
+          if (Math.abs(oy - this.view.y) > this.arena.height / 2 + hh + WRAP_MARGIN) continue;
+          // Moving the camera the other way shows the same picture as moving the
+          // world, and leaves everything in the world where it was.
+          this.camera.position.set(at.x - ox, at.y - oy, at.z);
+          this.gl.render(this.scene, this.camera);
+        }
       }
+      this.camera.position.copy(at);
+    } finally {
+      this.shaders.release();
     }
-    this.camera.position.copy(at);
   }
 }
