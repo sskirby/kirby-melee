@@ -2,11 +2,12 @@
 
 import { loadConfig, browserReadJson, readJsonWithin } from './config.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
+import { checkPlayable } from './playable.ts';
 import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { AIPilot } from './ai.ts';
-import { Renderer } from './render.ts';
+import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
@@ -62,21 +63,25 @@ async function boot() {
   const store = new TweakStore();
   const tweaksOff = new URLSearchParams(location.search).has('notweaks');
   const tweaks = tweaksOff ? {} : store.load();
-  let config: Config;
+  const tweaked = Object.keys(tweaks).length;
+  let game: Game, where = 'config';
   try {
-    config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
+    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
+    if (tweaked) checkPlayable(config); // the game's own files always are (test/playable.test.ts)
+    where = 'start';
+    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(store.load()).length });
+    // Saved tweaks that had to be updated for a new config format, and lost something on the way.
+    if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
+    // Show the menu before building the demo battle behind it (ship models,
+    // sky and central-body textures, shaders), which keeps the page busy for a while.
+    await afterPaint();
+    game.start();
   } catch (err) {
-    showFatal(err, Object.keys(tweaks).length ? store : null);
-    reportError(err, { where: 'config', tweaked: Object.keys(tweaks).length ? 'yes' : 'no' });
+    const noWebGL = err instanceof NoWebGLError; // no fault of the tweaks
+    showFatal(err, tweaked && !noWebGL ? store : null);
+    reportError(err, { where: noWebGL ? 'webgl' : where, tweaked: tweaked ? 'yes' : 'no' });
     return;
   }
-  const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
-  // Saved tweaks that had to be updated for a new config format, and lost something on the way.
-  if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
-  // Show the menu before building the demo battle behind it (ship models,
-  // sky and central-body textures, shaders), which keeps the page busy for a while.
-  await afterPaint();
-  game.start();
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.

@@ -3,6 +3,7 @@ import { test, expect, openGame, waitForGame, savedTweaks } from './fixtures.ts'
 import { readFile } from 'node:fs/promises';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { Page } from '@playwright/test';
+import type { TweakFiles } from '../src/types.ts';
 
 const TALON = 'config/ships/talon_interceptor.json';
 
@@ -281,6 +282,89 @@ test('a tweak that breaks startup offers a way out', async ({ page }) => {
   await Promise.all([page.waitForEvent('load'), page.click('#btn-fatal-reset')]);
   await waitForGame(page);
   expect(await savedTweaks(page)).toBeNull();
+});
+
+/** Import these tweaks from a file, in the open editor. */
+const importTweaks = (page: Page, files: TweakFiles) => page.setInputFiles('#tweaks .import-file', {
+  name: 'tweaks.json', mimeType: 'application/json',
+  buffer: Buffer.from(JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: CONFIG_VERSION, files })),
+});
+
+for (const section of ['match', 'arena', 'centralBody', 'render']) {
+  test(`saved tweaks without the ${section} section offer a way out`, async ({ page }) => {
+    await openGame(page, { tweaks: { 'config/game.json': { [section]: null } }, wait: false });
+    await expect(page.locator('#fatal pre')).toHaveText(`config/game.json: the game needs a "${section}" section`);
+    await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
+  });
+}
+
+test('saving or importing a config without a section the game needs is refused', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, 'config/game.json');
+  await importTweaks(page, { 'config/game.json': { render: null } });
+  await expect(page.locator('#tweaks .status')).toHaveText(/needs a "render" section/);
+  const game = JSON.parse(await editorText(page));
+  delete game.match;
+  await setEditorText(page, JSON.stringify(game));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/needs a "match" section/);
+  expect(await savedTweaks(page)).toBeNull();
+});
+
+test('an error after the menu is up offers a way out in its place, which the keyboard can press', async ({ page }) => {
+  // boot() waits for a frame with the menu showing, then starts the game: make that throw, the first time the page loads.
+  await page.addInitScript(() => {
+    if (location.search.includes('notweaks')) return;
+    window.requestAnimationFrame = () => { throw new Error('startup test error'); };
+  });
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText('startup test error');
+  await expect(page.locator('#menu')).toHaveCount(0);
+  await page.locator('#btn-fatal-notweaks').focus();
+  await Promise.all([page.waitForEvent('load'), page.keyboard.press('Enter')]);
+  await waitForGame(page);
+  expect(page.url()).toContain('notweaks');
+});
+
+test('a browser without WebGL is told so, and its tweaks are not blamed', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return type.startsWith('webgl') ? null : getContext.call(this, type, ...rest);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText(/can't show 3D graphics.*hardware acceleration.*another browser/);
+  await expect(page.locator('#fatal button')).toHaveCount(0);
+});
+
+test('a browser that blocks saved data still starts the game, and saving tweaks says why it cannot', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('Access is denied for this document.', 'SecurityError'); } });
+  });
+  await openGame(page);
+  await expect(page.locator('#menu')).toBeVisible();
+  await openEditor(page, TALON);
+  const edited = withCrew(await editorText(page), 30);
+  await setEditorText(page, edited);
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/block saved data/);
+  expect(await editorText(page)).toBe(edited);
+  await expect(page.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toBeVisible(); // still there to save
+});
+
+test('a save keeps what another tab saved since the editor opened', async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, 'config/teams.json');
+  await setEditorText(other, (await editorText(other)).replace(/"defaultBudget": \d+/, '"defaultBudget": 41'));
+  await saveAndReload(other);
+
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await saveAndReload(page);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

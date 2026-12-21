@@ -308,6 +308,39 @@ test('TweakStore migrates old saved tweaks once and saves them back', () => {
   assert.deepEqual(parseTweaks(mem.get('kirby-melee.tweaks')!, TEST_MIGRATIONS).files, { 'config/ships/new.json': { crew: 5 } });
 });
 
+/** Old saved tweaks that TEST_MIGRATIONS has an update for. */
+const OLD_TWEAKS = JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, files: { 'config/ships/old.json': { crew: 5 } } });
+
+test('old tweaks are updated even when the browser has no room to save them back', () => {
+  const mem = new Map([['kirby-melee.tweaks', OLD_TWEAKS]]);
+  const full = { ...memoryStorage(mem), setItem: () => { throw new Error('The quota has been exceeded.'); } };
+  const store = new TweakStore(full, undefined, TEST_MIGRATIONS);
+  assert.deepEqual(store.load(), { 'config/ships/new.json': { crew: 5 } });
+  assert.equal(mem.get('kirby-melee.tweaks'), OLD_TWEAKS, 'still there for next time');
+  assert.throws(() => store.save({ 'config/game.json': {} }), /would not save your tweaks: The quota/);
+});
+
+test('a browser that blocks saved data has no tweaks, and says so when asked to save some', (t) => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { throw new Error('Access is denied for this document.'); } });
+  t.after(() => { if (before) Object.defineProperty(globalThis, 'localStorage', before); else delete (globalThis as { localStorage?: unknown }).localStorage; });
+  const store = new TweakStore();
+  assert.deepEqual(store.load(), {});
+  assert.throws(() => store.save({ 'config/game.json': {} }), /set to block saved data/);
+  store.save({});
+  store.clear();
+});
+
+test('a store that held tweaks from a newer build can be saved to once they are gone', () => {
+  const mem = new Map([['kirby-melee.tweaks', JSON.stringify({ ...exportTweaks({ 'config/game.json': {} }), configVersion: CONFIG_VERSION + 1 })]]);
+  const store = new TweakStore(memoryStorage(mem));
+  store.load();
+  assert.equal(store.newer, true);
+  mem.clear(); // reset in another tab
+  store.load();
+  assert.equal(store.newer, false);
+});
+
 test('the editor gives up on a config file that never comes, and says which', async (t) => {
   t.mock.method(globalThis, 'fetch', (_path: string, { signal }: RequestInit) => new Promise((_, reject) => { signal!.addEventListener('abort', () => reject(signal!.reason)); }));
   const alive = setTimeout(() => {}, 5000); // the time limit alone doesn't keep Node running

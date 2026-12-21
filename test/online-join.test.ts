@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
-import { withoutInviteCode } from '../src/telemetry.ts';
+import { withoutInviteCode, withoutInviteCodes } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
 import type { NetMessage } from '../src/protocol.ts';
 import { FakeConn, FakePeer } from './fakes/peerjs.ts';
@@ -316,4 +316,9 @@ test('invite codes stay out of addresses sent in reports', () => {
   assert.equal(withoutInviteCode('https://x/?join=ABCDE&telemetry'), 'https://x/?telemetry');
   assert.equal(withoutInviteCode('https://x/?a=1&join=AB&b=2#h'), 'https://x/?a=1&b=2#h');
   assert.equal(withoutInviteCode('https://x/?quality=low'), 'https://x/?quality=low');
+});
+
+test('invite codes stay out of everything else in a report, however deep', () => {
+  const span = { name: '/', attributes: { 'url.full': { value: 'https://x/?join=ABCDE' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-ABCDE' }], release: 'kirby-melee-tweaks' };
+  assert.deepEqual(withoutInviteCodes(span), { name: '/', attributes: { 'url.full': { value: 'https://x/' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-(room)' }], release: 'kirby-melee-tweaks' });
 });

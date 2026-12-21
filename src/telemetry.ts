@@ -81,7 +81,7 @@ async function loadSentry(): Promise<void> {
       dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
       // Nor which game: an invite link's room code (?join=) stays out of reports.
       beforeSend: (event) => withoutInviteCodes(event),
-      beforeSendTransaction: (event) => withoutInviteCodes(event),
+      beforeSendSpan: (span) => withoutInviteCodes(span), // page loads and matches: sent span by span, not as events
       beforeBreadcrumb: (crumb) => withoutInviteCodes(crumb),
     });
     s.setTag('quality', deviceQuality());
@@ -102,10 +102,15 @@ export function withoutInviteCode(url: string): string {
   return url.replace(/([?&])join=[^&#]*&?/g, '$1').replace(/[?&](#|$)/, '$1');
 }
 
-/** A Sentry event or breadcrumb with invite codes taken out of every address in it (page address, navigation, requests). */
-function withoutInviteCodes<T>(value: T): T {
+/** Any text with invite codes taken out: of an address, or of PeerJS's name for a room (net.json roomPrefix + CODE), which its errors quote. */
+function withoutRoom(text: string): string {
+  return (text.includes('join=') ? withoutInviteCode(text) : text).replace(/\bkirby-melee-[A-Z0-9]+\b/g, 'kirby-melee-(room)');
+}
+
+/** A Sentry event, span or breadcrumb with invite codes taken out of all the text in it (page address, navigation, requests, console messages). */
+export function withoutInviteCodes<T>(value: T): T {
   try {
-    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' && v.includes('join=') ? withoutInviteCode(v) : v)) as T;
+    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' ? withoutRoom(v) : v)) as T;
   } catch {
     return value; // not plain data (nothing Sentry builds itself): leave it
   }
@@ -120,7 +125,7 @@ export function reportError(err: unknown, context: Record<string, string> = {}):
 
 /** Count a page view (GoatCounter). */
 function pageView(): void {
-  send({ p: location.pathname, t: document.title, r: document.referrer });
+  send({ p: location.pathname, t: document.title, r: withoutInviteCode(document.referrer) });
 }
 
 /** Count something that happened, by name: shows up as an event in GoatCounter ("match/duel", "match/online"...). */
@@ -137,7 +142,7 @@ function send(params: Record<string, string>): void {
   });
   // An image request, as GoatCounter's own script makes: no script to load, works with any CORS setup.
   const img = new Image();
-  img.referrerPolicy = 'no-referrer-when-downgrade';
+  img.referrerPolicy = 'origin'; // not the whole address, which may hold an invite code
   img.src = `${GOATCOUNTER}?${q}`;
 }
 

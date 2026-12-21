@@ -1,0 +1,41 @@
+// What a config must have for the game to start (src/playable.ts), beyond every value having the right type.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkPlayable } from '../src/playable.ts';
+import { loadConfig } from '../src/config.ts';
+import { readJson } from './helpers.ts';
+import type { GameConfig } from '../src/types.ts';
+
+const config = await loadConfig(readJson);
+/** The shipped config, with its game.json changed. */
+const withGame = (change: (game: GameConfig) => void) => {
+  const game = structuredClone(config.game);
+  change(game);
+  return { ...config, game };
+};
+const without = (key: string) => withGame((game) => { delete (game as unknown as Record<string, unknown>)[key]; });
+
+test('the shipped config can be played, and so can one ship on its own', () => {
+  checkPlayable(config);
+  checkPlayable({ ...config, ships: config.ships.slice(0, 1) });
+});
+
+test('a game.json without a section the game needs is refused, naming the section', () => {
+  for (const key of ['physics', 'arena', 'centralBody', 'asteroids', 'collisions', 'combat', 'match', 'ai', 'render']) {
+    assert.throws(() => checkPlayable(without(key)), new RegExp(`needs a "${key}" section`), key);
+  }
+  assert.throws(() => checkPlayable(withGame((game) => { delete (game.render.quality as Partial<typeof game.render.quality>).low; })), /needs a "render\.quality\.low" section/);
+});
+
+test('sections the game has fallbacks for may be left out', () => {
+  for (const key of ['variety', 'hazardMultipliers', 'roasts']) checkPlayable(without(key));
+  checkPlayable(withGame((game) => { delete game.centralBody.solarFlares; delete game.centralBody.ionJets; }));
+});
+
+test('a config that breaks a fight is refused, whichever kind of central body it takes', () => {
+  assert.throws(() => checkPlayable(withGame((game) => { game.match.startPositions = []; })), /trial fight/);
+  for (const hazard of ['solarFlares', 'ionJets'] as const) {
+    const broken = withGame((game) => { delete (game.centralBody[hazard] as Partial<{ interval: unknown }>).interval; });
+    assert.throws(() => checkPlayable(broken), /trial fight/, hazard);
+  }
+});

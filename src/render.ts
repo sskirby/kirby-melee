@@ -34,6 +34,21 @@ import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts'
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
 
+/** The browser can't draw 3D graphics, whatever the config says. */
+export class NoWebGLError extends Error {}
+
+/** A WebGL context on `canvas`. Throws a NoWebGLError if the browser has none to give. */
+function openGpu(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  try {
+    // No antialiasing on the canvas itself: everything reaches it through the
+    // composer's last pass, one flat picture with no edges to smooth (the
+    // arena's edges are smoothed in the composer's buffer: quality.multisample).
+    return new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+  } catch (cause) {
+    throw new NoWebGLError('This browser can\'t show 3D graphics (WebGL 2), which the game needs. Turn on hardware acceleration in the browser\'s settings and restart it, or try another browser.', { cause });
+  }
+}
+
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
 
@@ -184,10 +199,7 @@ export class Renderer {
     this.arena = new Arena(game.arena.width, game.arena.height);
     this.canvas = canvas;
 
-    // No antialiasing on the canvas itself: everything reaches it through the
-    // composer's last pass, one flat picture with no edges to smooth (the
-    // arena's edges are smoothed in the composer's buffer: quality.multisample).
-    this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+    this.gl = gpu?.gl ?? openGpu(canvas);
     keepShadersOf(this.gl);
     const draw = drawSettings(game);
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));
