@@ -2,6 +2,7 @@
 // flickers and smooth following, for what you see and hear. Pure numbers in,
 // numbers out; nothing here allocates.
 
+import { FULL_TURN } from './angles.ts';
 import { clamp } from './util.ts';
 
 /** `x` kept between 0 and 1. */
@@ -23,6 +24,17 @@ export function rampDown(t: number, over: number): number { return Math.max(0, 1
  * phases don't pulse in step. `1 + 0.1 * wave(time, 8)` is a 10% throb.
  */
 export function wave(time: number, rate: number, phase = 0): number { return Math.sin(time * rate + phase); }
+
+/**
+ * How far into its beat (radians, for `Math.cos` or a shader) a pulse is that
+ * quickens from `from` to `to` beats a second over `over` seconds, `elapsed`
+ * seconds after it began at the start of a beat. Use this for any pulse whose
+ * rate changes: `wave(time, rate)` with a changing rate jumps along the wave by
+ * the whole of `time` at every change, so it flashes faster the older `time` is.
+ */
+export function quickening(elapsed: number, over: number, from: number, to: number): number {
+  return FULL_TURN * (from * elapsed + (to - from) * elapsed * elapsed / (2 * over));
+}
 
 /**
  * `from` moved toward `to`, closing a fixed share of the gap each second, so it
