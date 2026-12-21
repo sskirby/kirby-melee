@@ -721,7 +721,8 @@ export class NetLink implements Channel {
         if (err === undefined) resolve();
         else reject(joinError('connect', err));
       };
-      const timer = setTimeout(() => done(new JoinError('connect', 'timeout', NO_DIRECT)), this.net.connectTimeoutSeconds * 1000);
+      // The host also waits for an older joiner's connection that opens late, then for the ask that never comes.
+      const timer = setTimeout(() => done(new JoinError('connect', 'timeout', NO_DIRECT)), this.net.connectTimeoutSeconds * 1000 + (guest ? 0 : this.askWaitMs));
       const onPeerError = (err: PeerError<string>) => {
         if (err?.type === 'peer-unavailable') done(err);
         else if (!this.conn?.open) done(err);
@@ -792,8 +793,14 @@ export class NetLink implements Channel {
         else this.#queue.push(data);
       });
       conn.on('close', () => {
-        if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
-        else done(new JoinError('connect', 'closed', NO_DIRECT)); // closed before it ever opened (PeerJS 1.5 doesn't say so today: the timeout catches that)
+        if (settled) {
+          if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
+          return;
+        }
+        // Closed before the link was ready: before it ever opened (PeerJS 1.5 doesn't say so
+        // today: the timeout catches that), or while the host waited for them to ask.
+        if (this.conn === conn) { this.conn = null; this.keys = null; }
+        done(new JoinError('connect', 'closed', NO_DIRECT));
       });
       // Before it opens, an error is why it won't (ICE failed: no route between the two networks).
       conn.on('error', (err) => { if (!settled) done(err); });

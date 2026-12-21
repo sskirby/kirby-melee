@@ -263,6 +263,37 @@ test('a joiner that never asks (a page from before) is answered anyway after a m
   link.close();
 });
 
+test('a joiner who leaves while the host waits for them to ask frees the seat at once, and says they left', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  FakePeer.made = [];
+  await link.host(() => {});
+  const guest = new FakeConn();
+  FakePeer.made.at(-1)!.emit('connection', guest);
+  guest.opens();
+  guest.close();
+  await tick();
+  assert.deepEqual([failed.map((e) => [e.stage, e.kind]), link.seat, link.conn], [[['connect', 'closed']], null, null]);
+  link.close();
+});
+
+test('an older joiner whose connection opens just before the host would give up is still welcomed', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 0.2 }); // gives up after 200 ms, answers 50 ms after opening
+  let joined = 0;
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  FakePeer.made = [];
+  await link.host(() => joined++);
+  const guest = new FakeConn();
+  FakePeer.made.at(-1)!.emit('connection', guest);
+  await sleep(180);
+  guest.opens();
+  await sleep(100);
+  assert.deepEqual([joined, failed, guest.sent], [1, [], [{ type: 'welcome', role: 'play' }]]);
+  link.close();
+});
+
 test('the joiner asks as soon as its connection opens', async () => {
   const { result, conn } = await joining(new TestLink());
   conn.opens();
