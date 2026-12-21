@@ -143,7 +143,7 @@ export function updateOngoing(world: World, s: Ship): void {
     sw.t += dt;
     const k = rampUp(sw.t, sw.ab.sweepTime);
     const angle = turned(s.angle, toRadians(degrees(sw.ab.sweepArc / 2 - sw.ab.sweepArc * k)));
-    fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult ?? 1 });
+    fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
     if (k >= 1) s.sweep = null;
   }
   if (s.spool) {

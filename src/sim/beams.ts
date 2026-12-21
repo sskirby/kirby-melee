@@ -27,6 +27,7 @@ export function fireBeam(
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
+  const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
@@ -35,7 +36,7 @@ export function fireBeam(
     if (hitSet?.has(t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
-    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); continue; }
+    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); dodged.add(h.t.id); continue; }
     if (!ab.pierces) stopT = h.at;
     hitSet?.add(h.t.id);
     if (h.t.kind === 'projectile') { shootDown(world, h.t, hx, hy); }
@@ -61,7 +62,7 @@ export function fireBeam(
     if (!ab.pierces) break;
   }
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
-  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet);
+  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
   return stopT;
 }
 
@@ -83,11 +84,12 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
 
 /**
  * A chain beam (chain {jumps, range}) arcs on from the first thing it hit to the
- * nearest other enemy ship, drone, shootable shot or asteroid, `jumps` times.
+ * nearest other enemy ship, drone, shootable shot or asteroid, `jumps` times,
+ * passing over the ships that `dodged` the beam itself.
  */
-export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Asteroid, dmg: number, hitSet: Set<number> | null): void {
+export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Asteroid, dmg: number, hitSet: Set<number> | null, dodged: ReadonlySet<number>): void {
   const chain = ab.chain!;
-  const done = new Set([from.id]);
+  const done = new Set([from.id, ...dodged]);
   let last: Point & { id: number } = from;
   for (let j = 0; j < chain.jumps; j++) {
     let next: Target | Asteroid | Projectile | null = null, nd = Infinity;

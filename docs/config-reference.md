@@ -121,8 +121,8 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 | `chargeTime` | `0` | Seconds it charges after the key press before it fires. |
 | `sweepArc` | `0` | Degrees the beam sweeps across over sweepTime, hitting each target once. 0 = a straight shot. |
 | `pierces` | `false` | Goes through everything in its path instead of stopping at the first hit. |
-| `crewStolen` | `0` | Crew the ship gains for each hit on an enemy ship (up to its maximum). |
-| `energyDrain` | `0` | Energy the target ship loses on a hit. |
+| `crewStolen` | `0` | Crew the ship gains for each hit on an enemy ship (up to its maximum), unless a shield or invulnerability stops it. |
+| `energyDrain` | `0` | Energy the target ship loses on a hit, unless a shield or invulnerability stops it. |
 | `autoAim` |  | Fires at the nearest enemy shot, drone or ship in range, whichever way the ship faces. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
 | `chain` |  | Arcs on from what it hits to more targets: { jumps, range }. |

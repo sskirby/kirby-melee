@@ -7,7 +7,7 @@ import { ability } from './helpers.ts';
 import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
-import type { Input } from '../src/types.ts';
+import type { Ability, Input } from '../src/types.ts';
 import { radians, degrees, toRadians } from '../src/angles.ts';
 
 test('tractor beam pulls the enemy closer', () => {
@@ -235,6 +235,25 @@ test('a holo-field lets psionic arcs pass too, and they leap on from there', () 
   assert.equal(rockHits, tries);
 });
 
+test('a ship that dodges a psionic beam is not hit by the arc of the same beam', () => {
+  let dodged = 0;
+  for (let seed = 0; seed < 50; seed++) {
+    const w = new World(still, [byId('psion_arbiter'), byId('wraithsong_corsair')], { seed });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 600; s.vx = s.vy = 0; s.angle = radians(0);
+    t.x = 200; t.y = 600; t.vx = t.vy = 0;
+    t.buff = { ab: ability(t.cfg, 'secondary', 'buff'), t: 3 };
+    w.spawnAsteroid({ r: 15, x: 280, y: 600, vx: 0, vy: 0 }); // right behind it, for the arc to leap back from
+    let phased = false;
+    w.onEvent = (e: SimEvent) => { if (e.type === 'phase') phased = true; };
+    w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    if (!phased) continue;
+    dodged++;
+    assert.equal(t.crew, t.cfg.crew, `seed ${seed}`);
+  }
+  assert.ok(dodged > 10, `${dodged} dodged`);
+});
+
 test('a sweeping beam keeps the damage bonus it was fired with', () => {
   const lost = (cloaked: boolean) => {
     const cfg = { ...byId('umbral_weaver'), secondary: byId('kharr_raptor').secondary };
@@ -268,10 +287,22 @@ test('a ship that jumps while laying a light wall starts a new one where it land
   assert.ok(t.x < 0, 'they swapped');
   assert.ok(wall < 30, `swapped: ${wall}`);
 
-  // A modded Lightjet with a blink.
-  const blinker = { ...byId('grid_lightjet'), primary: byId('umbral_weaver').secondary };
-  const { w: w2 } = duel('grid_lightjet', 'dominion_wedge', { aCfg: blinker, bCfg: { ...byId('dominion_wedge') } });
-  w2.ships[0].y = 900; w2.ships[0].vx = 200;
-  const blinked = longest(w2, (i) => [{ primary: i === 30, secondary: true }]);
-  assert.ok(blinked < 30, `blinked: ${blinked}`);
+  // Modded Lightjets that can blink, fold in behind the enemy, jump away at random or go back in time.
+  const fold = byId('fold_navigator').secondary as object;
+  const jumps: Record<string, object> = {
+    blink: byId('umbral_weaver').secondary!,
+    fold: { ...fold, spoolTime: 0 },
+    'random jump': { ...fold, spoolTime: 0, destination: 'random' },
+    rewind: { ...byId('paradox_box').secondary!, seconds: 0.4 },
+  };
+  for (const [name, primary] of Object.entries(jumps)) {
+    const { w: w2, s: jet, t: other } = duel('grid_lightjet', 'dominion_wedge', { aCfg: { ...byId('grid_lightjet'), primary: primary as Ability } });
+    jet.y = 900; jet.vx = 300; other.x = -900; other.y = 900;
+    other.angle = radians(Math.PI / 2); // facing across, so a wall stretched to behind it wouldn't be used up by hitting it
+    let blinks = 0;
+    w2.onEvent = (e: SimEvent) => { if (e.type === 'blink') blinks++; };
+    const blinked = longest(w2, (i) => [{ primary: i === 60, secondary: true }]);
+    assert.equal(blinks, 1, name);
+    assert.ok(blinked < 30, `${name}: ${blinked}`);
+  }
 });

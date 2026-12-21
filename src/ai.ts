@@ -406,13 +406,13 @@ export class AIPilot {
 
   /**
    * Would a blink leave us clear of the central body? If we are already falling
-   * into it, anywhere further out than here will do. (A blink that would end
+   * into it, anywhere will do: want() then only jumps when pointed away from it. (A blink that would end
    * inside the body comes out right beside it, so that is no safer.)
    */
   safeLanding(ab: BlinkAbility, sit: Situation): boolean {
     const w = this.world, s = this.ship;
     const landing = w.arena.distance(w.arena.pointFrom(s, s.angle, ab.distance), w.centralBody);
-    return landing >= sit.bodySafeDistance + BLINK_LANDING_ROOM || (sit.fromCentralBody() && landing > sit.bodyDistance);
+    return landing >= sit.bodySafeDistance + BLINK_LANDING_ROOM || sit.fromCentralBody();
   }
 
   /**
