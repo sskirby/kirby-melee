@@ -23,7 +23,7 @@
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
-import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
+import { isInt, isReceived, PROTOCOL_VERSION, type NetMessage, type Received } from './protocol.ts';
 import type { DelayTuning, Input, NetConfig } from './types.ts';
 
 type Send = (msg: NetMessage) => void;
@@ -406,22 +406,52 @@ export interface Channel {
   onSpectator?: ((ch: Channel) => boolean) | null;
 }
 
+/** How often the host says its first answer to a joiner again, until they say something (`answer`). */
+export const ANSWER_REPEAT_MS = 250;
+
+/**
+ * Host: give someone who has just joined our first answer (`welcome` or `full`), and say it again
+ * every ANSWER_REPEAT_MS until they say anything back, the connection closes, or `giveUpMs` has
+ * passed (they have given up waiting by then). Chromium now and then loses the first message sent
+ * on a channel the other side has just opened: it is never sent, though the channel is open (about
+ * one join in a hundred, with the page busy). The joiner takes the first answer and drops the rest.
+ */
+export function answer(conn: DataConnection, msg: NetMessage, giveUpMs: number): void {
+  const say = () => { if (conn.open) conn.send(msg); };
+  const stop = () => {
+    clearInterval(again);
+    clearTimeout(giveUp);
+    conn.off('data', stop);
+    conn.off('close', stop);
+  };
+  const again = setInterval(say, ANSWER_REPEAT_MS);
+  const giveUp = setTimeout(stop, giveUpMs);
+  conn.on('data', stop);
+  conn.on('close', stop);
+  say();
+}
+
 /** Host: the connection to one spectator. */
 export class PeerChannel implements Channel {
   conn: DataConnection;
   closed = false;
   onMessage: (msg: Received) => void = () => {};
   onClose: () => void = () => {};
+  /** How long a joiner waits for our welcome (`answer`). */
+  answerMs: number;
 
-  constructor(conn: DataConnection) {
+  constructor(conn: DataConnection, answerMs: number) {
     this.conn = conn;
+    this.answerMs = answerMs;
     conn.on('data', (data) => { if (!this.closed && isReceived(data)) this.onMessage(data); });
     conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
     conn.on('error', () => {});
   }
 
   send(msg: NetMessage): void {
-    if (this.conn.open) this.conn.send(msg);
+    // The first thing they hear, said until they answer: it can be lost (see `answer`).
+    if (msg.type === 'welcome') answer(this.conn, msg, this.answerMs);
+    else if (this.conn.open) this.conn.send(msg);
   }
 
   close(): void {
@@ -523,6 +553,9 @@ export class NetLink implements Channel {
     this.net = net;
   }
 
+  /** How long a joiner waits for the host's first answer. */
+  get answerMs(): number { return this.net.connectTimeoutSeconds * 1000; }
+
   get onMessage(): (msg: Received) => void { return this.#onMessage ?? (() => {}); }
   set onMessage(fn: (msg: Received) => void) {
     this.#onMessage = fn;
@@ -573,8 +606,8 @@ export class NetLink implements Channel {
           // They can't know yet that they will only watch, so they wait for the keys channel too.
           try { conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL); } catch { /* their join times out, as for any broken connection */ }
           conn.on('open', () => {
-            if (this.onSpectator?.(new PeerChannel(conn))) return;
-            conn.send({ type: 'full' });
+            if (this.onSpectator?.(new PeerChannel(conn, this.answerMs))) return;
+            answer(conn, { type: 'full' }, this.answerMs);
             setTimeout(() => conn.close(), 500);
           });
           return;
@@ -582,7 +615,7 @@ export class NetLink implements Channel {
         const before = this.seat;
         this.seat = conn;
         try { before?.close(); } catch { /* already gone */ }
-        conn.on('open', () => { if (this.seat === conn) conn.send({ type: 'welcome', role: 'play' }); });
+        conn.on('open', () => { if (this.seat === conn) answer(conn, { type: 'welcome', role: 'play' }, this.answerMs); });
         this.attach(conn, false).then(() => onConnected(), (err) => {
           try { conn.close(); } catch { /* already gone */ }
           if (this.seat !== conn) return; // someone knocked after them, and has the seat
@@ -739,13 +772,17 @@ export class NetLink implements Channel {
         if (this.conn !== conn) return;
         if (!isReceived(data)) return; // not a message this build knows
         const w = this.#welcome;
-        if (w) {
+        // The host says its welcome until it hears from us (`answer`): the first one that comes is the one.
+        if (!w && data.type === 'welcome') return;
+        if (w && (data.type === 'welcome' || data.type === 'full' || (data.type === 'hello' && data.v !== PROTOCOL_VERSION))) {
           this.#welcome = null;
           if (data.type === 'welcome') w.resolve(data.role === 'watch' ? 'watch' : 'play');
           else if (data.type === 'full') w.reject(new JoinError('answer', 'full', 'That game is full.'));
           else w.reject(new JoinError('answer', 'version', 'You and the host are running different versions of the game. Both reload the page, then host and join again.'));
           return;
         }
+        // Anything else before the welcome: the welcome itself was lost, and the host has gone on
+        // to what follows it. Kept for the session, as the welcome is coming again.
         if (this.#onMessage) this.#onMessage(data);
         else this.#queue.push(data);
       });
