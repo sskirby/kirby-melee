@@ -34,7 +34,7 @@ test('holding fire repeats at the shared rate for every ship', () => {
   }
 });
 
-test('a secondary pressed for a third of a second is used once, and a held one repeats twice a second', () => {
+test('a secondary pressed for just under a quarter of a second is used once, and a held one repeats four times a second', () => {
   const cases = ['starwing_brawler', 'teardrop_probe', 'formic_breaker', 'concord_explorer', 'polite_disagreement', 'paradox_box'];
   for (const id of cases) {
     const uses = (heldFor: number) => {
@@ -47,12 +47,12 @@ test('a secondary pressed for a third of a second is used once, and a held one r
       }
       return n;
     };
-    assert.equal(uses(1 / 3), 1, `${id}: one press`);
-    assert.equal(uses(1.4), 3, `${id}: held`);
+    assert.equal(uses(0.24), 1, `${id}: one press`);
+    assert.equal(uses(1.4), 6, `${id}: held`);
   }
 });
 
-test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 2 a second if left out', () => {
+test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 4 a second if left out', () => {
   const usesInASecond = (rate?: number) => {
     const w = new World({ ...calm, combat: { ...calm.combat, secondaryRepeatsPerSecond: rate } }, [byId('starwing_brawler'), byId('iron_swarm')], { seed: 1 });
     const s = w.ships[0];
@@ -62,19 +62,26 @@ test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 
     return n;
   };
   assert.equal(usesInASecond(5), 5);
-  assert.equal(usesInASecond(undefined), 2);
+  assert.equal(usesInASecond(undefined), 4);
 });
 
-test('one press drops a cloak and leaves it down until the key is pressed again', () => {
+test('pressing or holding the cloak key while cloaked does nothing until the cloak runs out', () => {
   const { w, s } = duel('kharr_raptor', 'iron_swarm');
   w.step([{ secondary: true }]);
   run(w, 1);
-  assert.ok(s.cloak > 0);
+  const seen: string[] = [];
+  w.onEvent = (e) => { if ('id' in e && e.id === s.id) seen.push(e.type); };
   s.energy = s.cfg.energy.max;
-  run(w, 0.8, [{ secondary: true }]);
-  assert.equal(s.cloak, 0);
-  w.step([{}]);
-  w.step([{ secondary: true }]);
+  const left = s.cloak;
+  run(w, 0.5, [{ secondary: true }]);
+  assert.ok(s.cloak > 0 && s.cloak < left);
+  assert.equal(s.energy, s.cfg.energy.max);
+  assert.ok(!seen.includes('decloak') && !seen.includes('cloak'), seen.join());
+  // Still held when it runs out: cloaks again, once.
+  while (s.cloak > w.dt) w.step([{ secondary: true }]);
+  s.energy = s.cfg.energy.max;
+  run(w, 0.5, [{ secondary: true }]);
+  assert.deepEqual(seen.filter((e) => e === 'decloak' || e === 'cloak'), ['decloak', 'cloak']);
   assert.ok(s.cloak > 0);
 });
 

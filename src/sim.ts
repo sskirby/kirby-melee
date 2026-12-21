@@ -93,7 +93,7 @@ export class World {
     // repeat slower, so a press that lasts a moment too long uses one only once.
     this.repeatInterval = {
       primary: 1 / (game.combat?.repeatsPerSecond ?? 8),
-      secondary: 1 / (game.combat?.secondaryRepeatsPerSecond ?? 2),
+      secondary: 1 / (game.combat?.secondaryRepeatsPerSecond ?? 4),
     };
     this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
     this.rng = makeRng(this.seed);

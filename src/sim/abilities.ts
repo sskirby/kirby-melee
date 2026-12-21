@@ -52,17 +52,14 @@ export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
   return true;
 }
 
-/** `pressed` is true on the step the key went down (for toggles). */
+/** `pressed` is true on the step the key went down (for transformations). */
 export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): boolean {
   const ab = s.cfg[slot];
   if (!ab) return false;
   if (s.spool || s.charging) return false;
 
-  if (ab.type === 'cloak' && s.cloak > 0) {
-    // The press that drops the cloak is used up: the key has to come up before it can cloak again.
-    if (pressed) { decloak(world, s); s.heldShot[slot] = true; }
-    return false;
-  }
+  // A cloak comes off by attacking or when it runs out, never by its own key.
+  if (ab.type === 'cloak' && s.cloak > 0) return false;
   if (ab.type === 'shield' && s.shield > 0) return false;
   if (ab.type === 'buff' && s.buff) return false;
   if (ab.type === 'beam' && s.sweep) return false;

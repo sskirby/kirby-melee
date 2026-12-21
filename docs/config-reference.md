@@ -270,7 +270,7 @@ A pulse around the ship that pushes things away. It can also wipe out enemy ener
 
 ### `cloak`
 
-Invisible until it attacks, gets hit, presses the key again, or runs out.
+Invisible until it attacks, gets hit, or runs out.
 
 | Field | Default | What it does |
 |---|---|---|
