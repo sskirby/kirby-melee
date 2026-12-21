@@ -10,7 +10,7 @@ import type { DelayTuning, TweakFiles } from './types.ts';
 import type { HazardLevel } from './hazard-level.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 14; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view); 13: where the players' cameras look (World.sight) in snapshots, which decides when shower rocks leave; 14: keys on a channel of their own that never resends, each message repeating what the other side has not acknowledged, stamped with its duel's seed
+export const PROTOCOL_VERSION = 15; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view); 13: where the players' cameras look (World.sight) in snapshots, which decides when shower rocks leave; 14: keys on a channel of their own that never resends, each message repeating what the other side has not acknowledged, stamped with its duel's seed; 15: the joiner asks first ('ask'), and the host answers only then
 
 export type MatchMode = 'duel' | 'team';
 
@@ -57,7 +57,8 @@ export type SessionMessage =
   | { type: 'full' }
   /**
    * Joiner, first thing on a new connection: do I play or watch? The host answers it ('welcome' or 'full'). Taken by
-   * NetLink, never passed on, so not in TYPES (and an older host drops it as unknown).
+   * NetLink, never passed on, so not in TYPES (and an older host drops it as unknown). The host
+   * says nothing to a page that never asks (one from before version 15).
    */
   | { type: 'ask' }
   /** Host, first thing on a new connection, once the joiner asks: are you the other player, or a spectator? */

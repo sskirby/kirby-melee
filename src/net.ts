@@ -406,33 +406,24 @@ export interface Channel {
   onSpectator?: ((ch: Channel) => boolean) | null;
 }
 
-/** Host: how long to wait for a joiner to ask before answering anyway (an older joiner never asks). */
-export const ASK_WAIT_MS = 3000;
-
 /**
- * Host: answer whoever is on `conn` once they ask, or once they have been open `waitMs`
- * without a word. Chromium now and then never sends what the host says on a connection the
- * joiner has just opened, though it is open: everything sent in that moment is lost (about one
- * join in a hundred with the page busy), while nothing is once the joiner's first message has come.
+ * Host: answer whoever is on `conn` once they ask. Chromium now and then never sends what the
+ * host says on a connection the joiner has just opened, though it is open: everything sent in
+ * that moment is lost (about one join in a hundred with the page busy), while nothing is once the
+ * joiner's first message has come.
  */
-export function whenAsked(conn: DataConnection, waitMs: number, answer: () => void): void {
+export function whenAsked(conn: DataConnection, answer: () => void): void {
   let opened = false, asked = false, done = false;
-  let wait: ReturnType<typeof setTimeout> | undefined;
   const go = () => {
-    if (done || !opened || !conn.open) return;
+    if (done || !opened || !asked || !conn.open) return;
     done = true;
-    clearTimeout(wait);
     conn.off('data', onData);
     answer();
   };
   const onData = () => { asked = true; go(); };
   conn.on('data', onData);
-  conn.on('open', () => {
-    opened = true;
-    if (asked) go();
-    else wait = setTimeout(go, waitMs);
-  });
-  conn.on('close', () => { done = true; clearTimeout(wait); conn.off('data', onData); });
+  conn.on('open', () => { opened = true; go(); });
+  conn.on('close', () => { done = true; conn.off('data', onData); });
 }
 
 /** Host: the connection to one spectator. */
@@ -552,9 +543,6 @@ export class NetLink implements Channel {
     this.net = net;
   }
 
-  /** Host: how long to wait for a joiner to ask (`whenAsked`): well inside the joiner's own wait for our answer. */
-  get askWaitMs(): number { return Math.min(ASK_WAIT_MS, this.net.connectTimeoutSeconds * 250); }
-
   get onMessage(): (msg: Received) => void { return this.#onMessage ?? (() => {}); }
   set onMessage(fn: (msg: Received) => void) {
     this.#onMessage = fn;
@@ -604,7 +592,7 @@ export class NetLink implements Channel {
         if (this.conn) {
           // They can't know yet that they will only watch, so they wait for the keys channel too.
           try { conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL); } catch { /* their join times out, as for any broken connection */ }
-          whenAsked(conn, this.askWaitMs, () => {
+          whenAsked(conn, () => {
             if (this.onSpectator?.(new PeerChannel(conn))) return;
             conn.send({ type: 'full' });
             setTimeout(() => conn.close(), 500);
@@ -721,8 +709,7 @@ export class NetLink implements Channel {
         if (err === undefined) resolve();
         else reject(joinError('connect', err));
       };
-      // The host also waits for an older joiner's connection that opens late, then for the ask that never comes.
-      const timer = setTimeout(() => done(new JoinError('connect', 'timeout', NO_DIRECT)), this.net.connectTimeoutSeconds * 1000 + (guest ? 0 : this.askWaitMs));
+      const timer = setTimeout(() => done(new JoinError('connect', 'timeout', NO_DIRECT)), this.net.connectTimeoutSeconds * 1000);
       const onPeerError = (err: PeerError<string>) => {
         if (err?.type === 'peer-unavailable') done(err);
         else if (!this.conn?.open) done(err);
@@ -741,7 +728,7 @@ export class NetLink implements Channel {
       let welcomed = guest;
       const ready = () => { if (!settled && welcomed && this.conn === conn && this.keys === keys) done(); };
       if (!guest) {
-        whenAsked(conn, this.askWaitMs, () => {
+        whenAsked(conn, () => {
           if (settled || this.seat !== conn) return;
           conn.send({ type: 'welcome', role: 'play' });
           welcomed = true;

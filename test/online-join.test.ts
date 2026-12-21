@@ -248,21 +248,6 @@ test('the host answers only once the joiner asks: Chromium can lose what it says
   link.close();
 });
 
-test('a joiner that never asks (a page from before) is answered anyway after a moment', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 0.2 }); // answered after 50 ms
-  let joined = 0;
-  FakePeer.made = [];
-  await link.host(() => joined++);
-  const guest = new FakeConn();
-  FakePeer.made.at(-1)!.emit('connection', guest);
-  guest.opens();
-  await sleep(20);
-  assert.deepEqual(guest.sent, []);
-  await sleep(60);
-  assert.deepEqual([guest.sent, joined], [[{ type: 'welcome', role: 'play' }], 1]);
-  link.close();
-});
-
 test('a joiner who leaves while the host waits for them to ask frees the seat at once, and says they left', async () => {
   const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
   const failed: JoinError[] = [];
@@ -275,22 +260,6 @@ test('a joiner who leaves while the host waits for them to ask frees the seat at
   guest.close();
   await tick();
   assert.deepEqual([failed.map((e) => [e.stage, e.kind]), link.seat, link.conn], [[['connect', 'closed']], null, null]);
-  link.close();
-});
-
-test('an older joiner whose connection opens just before the host would give up is still welcomed', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 0.2 }); // gives up after 200 ms, answers 50 ms after opening
-  let joined = 0;
-  const failed: JoinError[] = [];
-  link.onKnockFailed = (e) => failed.push(e);
-  FakePeer.made = [];
-  await link.host(() => joined++);
-  const guest = new FakeConn();
-  FakePeer.made.at(-1)!.emit('connection', guest);
-  await sleep(180);
-  guest.opens();
-  await sleep(100);
-  assert.deepEqual([joined, failed, guest.sent], [1, [], [{ type: 'welcome', role: 'play' }]]);
   link.close();
 });
 
