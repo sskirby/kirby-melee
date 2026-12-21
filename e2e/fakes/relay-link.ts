@@ -10,6 +10,8 @@ export interface FakeLink {
   close(): void;
   onClose: (() => void) | null;
   deliver(m: NetMessage): void;
+  /** How many messages wait for someone to listen. */
+  readonly queued: number;
   onMessage: ((m: NetMessage) => void) | null;
   onSpectator?: ((ch: FakeLink) => boolean) | null;
 }
@@ -39,6 +41,7 @@ export const fakeLink = (page: Page, name: '__link' | SpecName, relay: '__relay'
     onClose: null,
     onSpectator: null,
     deliver: (m: NetMessage) => (handler ? handler(m) : queue.push(m)),
+    get queued() { return queue.length; },
     get onMessage() { return handler; },
     set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
   } satisfies FakeLink;
