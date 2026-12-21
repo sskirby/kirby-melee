@@ -176,6 +176,10 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   how wide they are, how long a flare disables a ship (`disableSeconds`) and how hard a jet
   pushes (`push`, falling to nothing at its far end). The code is in `src/sim/hazards.ts`.
   The code is in `src/theme.ts`.
+  `hazardLevels` are the Hazards switch's low, normal and high multipliers: more or
+  fewer stars and black holes, flares and jets more or less often, more or fewer asteroids
+  coming back sooner or later, and a bigger or smaller largest central body (see its `_doc`;
+  the code is in `src/hazard-level.ts`).
   `render.explosion` tunes ship explosions: `maxPieces`, `extraShards`, `debrisSpeed`,
   `debrisSpin`, `debrisLife` ([min, max] ranges), `fireballPuffs`, `secondaryBlasts`,
   `sparks`, `smoke` (defaults in `src/explosions.ts`).

@@ -163,6 +163,12 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await run(host, guest, 5, spectator);
   for (const p of [s, host.page, guest.page]) expect(await p.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
 
+  // The guest turns the hazards up: the host and the spectator follow (the spectator can't change it).
+  await guest.page.evaluate(() => window.kirbyMelee.setHazardLevel('high'));
+  await run(host, guest, 2, spectator);
+  for (const p of [s, host.page]) await expect.poll(() => p.evaluate(() => window.kirbyMelee.hazardLevel)).toBe('high');
+  await expect(s.locator('#hazard-level button').first()).toBeDisabled();
+
   // A rematch starts on the spectator's screen too, from its first tick.
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
@@ -170,6 +176,8 @@ test('someone who joins after the guest watches the match live, with the host\'s
   const [h2, sp2] = [await state(host), await state(spectator)];
   expect(sp2).toMatchObject({ state: 'playing', ships: h2.ships, resyncs: 0 });
   expect(h2.ships![0]).toBe('talon_interceptor');
+  // ...played with the hazards the players picked, on every screen.
+  for (const p of [host, guest, spectator]) expect(await p.page.evaluate(() => window.kirbyMelee.world!.game.asteroids.respawnDelay)).toBe(await host.page.evaluate(() => window.kirbyMelee.config.game.asteroids.respawnDelay / 2));
 
   // So does a team battle, with the same teams.
   for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.showMenu());

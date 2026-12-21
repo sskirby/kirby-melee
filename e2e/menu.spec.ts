@@ -1,5 +1,5 @@
 // Smoke tests: the game boots, a match starts, and the modes switch.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, waitForGame } from './fixtures.ts';
 
 test.use({ viewport: { width: 640, height: 400 } });
 
@@ -29,6 +29,27 @@ test('the team battle tab shows teams', async ({ page }) => {
   expect(team.length).toBeGreaterThan(0);
   await expect(page.locator('#players .player').first().locator('.team-list li')).toHaveCount(team.length);
   await expect(page.locator('#players .ships')).toHaveCount(0);
+});
+
+test('the hazards switch sets the arena\'s hazards for the next match, and the browser remembers it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 }); // the whole menu on screen
+  await openGame(page);
+  const pressed = page.locator('#hazard-level button[aria-pressed="true"]');
+  await expect(pressed).toHaveText('Normal');
+  const respawnDelay = () => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [false, false], seed: 1 });
+    return k.world!.game.asteroids.respawnDelay;
+  });
+  const normal = await respawnDelay();
+  expect(normal).toBe(await page.evaluate(() => window.kirbyMelee.config.game.asteroids.respawnDelay));
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await page.locator('#hazard-level button[data-level="high"]').click();
+  await expect(pressed).toHaveText('High');
+  expect(await respawnDelay()).toBe(normal / 2);
+  await page.reload();
+  await waitForGame(page);
+  await expect(pressed).toHaveText('High');
 });
 
 test('scrollbars are dark', async ({ page }) => {

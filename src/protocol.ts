@@ -7,9 +7,10 @@
 
 import type { WorldState } from './netstate.ts';
 import type { DelayTuning, TweakFiles } from './types.ts';
+import type { HazardLevel } from './hazard-level.ts';
 
 /** Bumped whenever the messages below change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 11; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start
+export const PROTOCOL_VERSION = 12; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view)
 
 export type MatchMode = 'duel' | 'team';
 
@@ -43,6 +44,8 @@ export type SessionMessage =
   | ({ type: 'start'; config: string } & StartInfo)
   /** Host: the menu switched between duel and team battle. */
   | { type: 'mode'; mode: MatchMode }
+  /** Either player: the menu's hazard level changed. */
+  | { type: 'hazards'; level: HazardLevel }
   /** Host, team battles: how duel k ended. */
   | { type: 'duel'; k: number; crew: number[]; energy: (number | null)[] }
   /** Host, duel matches: the match ended at tick n, and this is the world then, so every screen shows the same result. */
@@ -59,7 +62,7 @@ export type SessionMessage =
   /** Spectator: my config matches the host's now, start showing me the game. */
   | { type: 'watch' }
   /** Host to spectators: the picker as it stands, and whether the host is in it (not on the result screen). */
-  | { type: 'view'; mode: MatchMode; menu: boolean; picks: PickView[] }
+  | { type: 'view'; mode: MatchMode; hazards: HazardLevel; menu: boolean; picks: PickView[] }
   /**
    * Host to spectators: a match or team-battle duel is running. `start` is what
    * the guest got, `duels` the team battle's results so far, and `s` the world
@@ -70,6 +73,8 @@ export type SessionMessage =
 /** What the host sends to start a match. */
 export interface StartInfo {
   seed: number; mode: MatchMode; ships: string[]; teams: string[][] | null;
+  /** How many hazards the arena has. */
+  hazards: HazardLevel;
   /** The input delay both players start with... */
   delayTicks: number;
   /** ...and the host's settings each tunes its own by after that, so neither plays with a shorter one than the host allows. */
@@ -83,7 +88,7 @@ export type Received = NetMessage extends infer M ? M extends NetMessage
   ? { type: M['type'] } & { [K in Exclude<keyof M, 'type'>]?: unknown }
   : never : never;
 
-const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over'] satisfies NetMessage['type'][]);
+const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'hazards', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over'] satisfies NetMessage['type'][]);
 
 /** Is this data from the other browser a message we know? */
 export function isReceived(data: unknown): data is Received {
