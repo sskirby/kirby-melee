@@ -332,7 +332,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `physics` | The simulation's step and its gravity. |
 | `physics.timestep` | Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more. |
 | `physics.gravitationalConstant` | Gravity's strength: the central body's pull is this times its mass, over the distance squared. |
-| `physics.gravitySoftening` | Softens gravity close to the centre, as if this distance were added to every distance, so nothing gets an endless kick passing through the middle. |
+| `physics.gravitySoftening` | Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle. |
 | `physics.absoluteMaxSpeed` | Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do. |
 | `arena` | The arena's size. It wraps around: fly off one edge and you come back on the opposite one. |
 | `arena.width` | Arena width. |
@@ -347,10 +347,11 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
 | `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
 | `centralBody.slingshot` | The dashed ring around the central body: inside it, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. |
-| `centralBody.slingshot.radius` | The zone's size, in central-body radii (0 = off). |
+| `centralBody.slingshot.radius` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
 | `centralBody.colors` | Surface colours with variety off: [low, mid, high, accent] (for a terran planet: ocean, land, highland, ice). |
 | `centralBody.atmosphereColor` | Colour of the glow around it (#hex) with variety off. |
+| `centralBody.clouds` | How cloudy it is with variety off, 0 to 1. |
 | `centralBody.rotationSpeed` | How fast it spins, degrees per second (looks only). |
 | `centralBody.seed` | The seed for its surface pattern with variety off: change it for another planet of the same look. |
 | `centralBody.look` | Which texture generator draws it with variety off: terran, water, ice, magma or gas. |
@@ -400,7 +401,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.enabled` | false always uses centralBody as set above. The asteroids' count and layout are rolled either way. |
 | `variety.centralBodySize` | The central body's radius multiplier: a [min, max] range. |
 | `variety.massExponent` | mass = centralBody.mass x size ^ massExponent. 3 keeps the same density at every size, so bigger bodies pull harder. |
-| `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky uses. |
+| `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky uses (0 = all of them). |
 | `variety.centralBodyTypes` | The kinds of central body a match can roll. One is picked per match by weight. |
 | `variety.centralBodyTypes[].type` | The type's name (and its look, when it has no look of its own). |
 | `variety.centralBodyTypes[].kind` | planet (the default), star or blackHole. Stars fire centralBody.solarFlares, black holes centralBody.ionJets, and both are drawn their own way. |
@@ -442,7 +443,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `ai.aimErrorDegrees` | How far off its aim wanders, re-rolled every reactionTime seconds. |
 | `ai.reactionTime` | Seconds between its decisions: how often it re-plans and re-rolls its aim error. |
 | `ai.centralBodySafetyMargin` | How much room beyond the central body's surface it wants, multiplied by the body's density, so it keeps further from a star or black hole that pulls harder. |
-| `ai.lookAheadTime` | How many seconds ahead it looks for a crash. |
+| `ai.lookAheadTime` | How many seconds ahead it looks for a crash into the central body. |
 | `ai.superweaponCharge` | How full the battery must be (0 to 1) before it fires a beam that drains the battery. |
 | `ai.minimumAimToleranceDegrees` | How far off its aim is always allowed to be when it fires, per kind of weapon. A big or close target already allows more, and homing shots, all-round bursts and sweeping beams have their own rules. Raise a number and it fires more loosely at small or distant targets; lower it and it holds fire until it is lined up. |
 | `ai.minimumAimToleranceDegrees.shot` | A plain shot, before any spread is added. |
@@ -467,12 +468,15 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.quality` | How the arena is drawn on desktops and laptops (high) and on phones and tablets (low), whose GPUs are much slower. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate. |
 | `render.quality.high` | Settings for desktops and laptops. |
 | `render.quality.low` | Settings for phones and tablets (touch screens). |
-| `render.quality.*.maxPixelRatio` | The most screen pixels drawn per page pixel. |
-| `render.quality.*.bloom` | The glow: a few full-screen blurs every frame (strength and look in render.bloom). |
-| `render.quality.*.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
+| `render.quality.high.maxPixelRatio` | The most screen pixels drawn per page pixel. |
+| `render.quality.high.bloom` | The glow: a few full-screen blurs every frame (strength and look in render.bloom). |
+| `render.quality.high.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
+| `render.quality.low.maxPixelRatio` | The most screen pixels drawn per page pixel. |
+| `render.quality.low.bloom` | The glow: a few full-screen blurs every frame (strength and look in render.bloom). |
+| `render.quality.low.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
 | `render.galaxyCount` | Galaxies in the sky. |
 | `render.distantGalaxyCount` | Small, faint, far-off galaxies in the sky. |
-| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match. |
+| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). With variety on, variety.nebulaPalettes of them are picked per match; otherwise all are used. |
 | `render.explosion` | How a ship explodes. |
 | `render.explosion.maxPieces` | The biggest parts of the ship that fly off. |
 | `render.explosion.extraShards` | Extra jagged hull fragments. |
@@ -497,7 +501,7 @@ The keyboard keys. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowU
 | `players[].right` | Turn right (clockwise). In the menu: pick the next ship (in a team battle, draw a new team). |
 | `players[].primary` | Use the ship's first ability. In the menu: ready (press again to un-ready). |
 | `players[].secondary` | Use the ship's second (special) ability. In the menu: switch the player between human and computer. |
-| `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, it quits the battle (online: leaves the game). Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mute` | Turn sound off and on. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
@@ -527,7 +531,7 @@ Sound effects, synthesized live with Web Audio (no audio files). Preview every s
 | `vary.pitch` | How far the pitch may vary, as a fraction. |
 | `vary.filter` | How far the filter cutoffs may vary, as a fraction. |
 | `vary.volume` | How far the volume may vary, as a fraction. |
-| `events` | Which sound (a name from sounds, or false for silence) plays when something happens. ability.<type> plays when a ship uses an ability, ability.projectile.<look> for a kind of shot; a ship's ability can override it with "sound". hit, deflect and impact can be split by weapon: the most specific one listed plays (hit.<look>, hit.beam or hit.blast, then hit.kinetic or hit.energy, then hit). thrust, tractor and channelBeam are loops played while they last. |
+| `events` | Which sound (a name from sounds, or false for silence) plays when something happens. ability.<type> plays when a ship uses an ability (beams use the beam event instead), ability.projectile.<look> for a kind of shot; a ship's ability can override it with "sound". hit, deflect and impact can be split by weapon: the most specific one listed plays (hit.<look>, hit.beam or hit.blast, then hit.kinetic or hit.energy, then hit). thrust, tractor, channelBeam and lightWall are loops played while they last. |
 | `events.*` | The sound (a name from sounds, or false for silence) for this event. See events for how the names work. |
 | `sounds` | The recipes, by name: layers of oscillators or noise with filters, envelopes and effects. Every field is in the README's Sound section. |
 
@@ -541,7 +545,7 @@ Online play: two browsers, peer to peer over WebRTC. Only key presses cross the 
 | `peerjs.*` | An option for new Peer() (PeerJS): host, port, path, secure, or config (with iceServers). |
 | `roomPrefix` | Put before the room code to make the broker id, keeping this game apart from other PeerJS apps. Both players need the same one. |
 | `roomCodeLength` | How many characters a room code has. |
-| `roomCodeAlphabet` | The characters a room code is made of (no 0/O or 1/I/L by default, so codes are easy to read out). |
+| `roomCodeAlphabet` | The characters a room code is made of (no 0/O or 1/I/L by default, so codes are easy to read out). Use only capital letters and digits: a typed code loses anything else. |
 | `inputDelayMs` | How long after a key press it takes effect, at the start of a match before the ping is known (and always, with adaptiveDelay off). Higher hides more lag but feels softer; if a player's ping is over about twice this, the game stutters while it waits. |
 | `adaptiveDelay` | Each player's delay follows the lag: half the slowest round trip but one in the last delayWindowSeconds, plus delayMarginMs. It grows at once and shrinks smoothly. Online, the host's settings for this and the four below apply to both players. |
 | `minInputDelayMs` | The least the adaptive delay goes down to. |

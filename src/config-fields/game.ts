@@ -4,13 +4,20 @@
 
 import type { FileDocs } from './index.ts';
 
+/** render.quality.high and .low have the same fields. */
+const quality = (level: 'high' | 'low') => ({
+  [`render.quality.${level}.maxPixelRatio`]: 'The most screen pixels drawn per page pixel.',
+  [`render.quality.${level}.bloom`]: 'The glow: a few full-screen blurs every frame (strength and look in render.bloom).',
+  [`render.quality.${level}.multisample`]: 'A 4x multisampled HDR buffer, for smooth edges.',
+});
+
 export const GAME_DOCS: FileDocs = {
   about: 'The rules of the fight and how the arena looks. Units: distance in arena units, time in seconds, angles in degrees.',
   fields: {
     physics: 'The simulation\'s step and its gravity.',
     'physics.timestep': 'Seconds of game time per simulation step (0.008333 is 120 steps a second). Smaller is more precise and costs more.',
     'physics.gravitationalConstant': 'Gravity\'s strength: the central body\'s pull is this times its mass, over the distance squared.',
-    'physics.gravitySoftening': 'Softens gravity close to the centre, as if this distance were added to every distance, so nothing gets an endless kick passing through the middle.',
+    'physics.gravitySoftening': 'Softens gravity close to the centre: the pull is worked out as if the distance were √(distance² + this²), so nothing gets an endless kick passing through the middle.',
     'physics.absoluteMaxSpeed': 'Nothing moves faster than this, whatever gravity, thrust or the slingshot zone do.',
 
     arena: 'The arena\'s size. It wraps around: fly off one edge and you come back on the opposite one.',
@@ -27,10 +34,11 @@ export const GAME_DOCS: FileDocs = {
     'centralBody.damagePerSpeed': 'Crew a ship loses per unit of speed it hits the central body at.',
     'centralBody.minDamage': 'The least crew a ship loses when it hits the central body hard enough to hurt.',
     'centralBody.slingshot': 'The dashed ring around the central body: inside it, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out.',
-    'centralBody.slingshot.radius': 'The zone\'s size, in central-body radii (0 = off).',
+    'centralBody.slingshot.radius': 'The zone\'s size, in central-body radii (1 or less = off; the ring is drawn for anything above 0).',
     'centralBody.slingshot.maxSpeedMultiplier': 'How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone\'s edge, so the closer you dive, the faster you leave.',
     'centralBody.colors': 'Surface colours with variety off: [low, mid, high, accent] (for a terran planet: ocean, land, highland, ice).',
     'centralBody.atmosphereColor': 'Colour of the glow around it (#hex) with variety off.',
+    'centralBody.clouds': 'How cloudy it is with variety off, 0 to 1.',
     'centralBody.rotationSpeed': 'How fast it spins, degrees per second (looks only).',
     'centralBody.seed': 'The seed for its surface pattern with variety off: change it for another planet of the same look.',
     'centralBody.look': 'Which texture generator draws it with variety off: terran, water, ice, magma or gas.',
@@ -82,7 +90,7 @@ export const GAME_DOCS: FileDocs = {
     'variety.enabled': 'false always uses centralBody as set above. The asteroids\' count and layout are rolled either way.',
     'variety.centralBodySize': 'The central body\'s radius multiplier: a [min, max] range.',
     'variety.massExponent': 'mass = centralBody.mass x size ^ massExponent. 3 keeps the same density at every size, so bigger bodies pull harder.',
-    'variety.nebulaPalettes': 'How many of render.nebulaPalettes each match\'s sky uses.',
+    'variety.nebulaPalettes': 'How many of render.nebulaPalettes each match\'s sky uses (0 = all of them).',
     'variety.centralBodyTypes': 'The kinds of central body a match can roll. One is picked per match by weight.',
     'variety.centralBodyTypes[].type': 'The type\'s name (and its look, when it has no look of its own).',
     'variety.centralBodyTypes[].kind': 'planet (the default), star or blackHole. Stars fire centralBody.solarFlares, black holes centralBody.ionJets, and both are drawn their own way.',
@@ -129,7 +137,7 @@ export const GAME_DOCS: FileDocs = {
     'ai.aimErrorDegrees': 'How far off its aim wanders, re-rolled every reactionTime seconds.',
     'ai.reactionTime': 'Seconds between its decisions: how often it re-plans and re-rolls its aim error.',
     'ai.centralBodySafetyMargin': 'How much room beyond the central body\'s surface it wants, multiplied by the body\'s density, so it keeps further from a star or black hole that pulls harder.',
-    'ai.lookAheadTime': 'How many seconds ahead it looks for a crash.',
+    'ai.lookAheadTime': 'How many seconds ahead it looks for a crash into the central body.',
     'ai.superweaponCharge': 'How full the battery must be (0 to 1) before it fires a beam that drains the battery.',
     'ai.minimumAimToleranceDegrees': 'How far off its aim is always allowed to be when it fires, per kind of weapon. A big or close target already allows more, and homing shots, all-round bursts and sweeping beams have their own rules. Raise a number and it fires more loosely at small or distant targets; lower it and it holds fire until it is lined up.',
     'ai.minimumAimToleranceDegrees.shot': 'A plain shot, before any spread is added.',
@@ -155,12 +163,11 @@ export const GAME_DOCS: FileDocs = {
     'render.quality': 'How the arena is drawn on desktops and laptops (high) and on phones and tablets (low), whose GPUs are much slower. Add ?quality=high or ?quality=low to the page address to force either on any device, and ?fps to show the frame rate.',
     'render.quality.high': 'Settings for desktops and laptops.',
     'render.quality.low': 'Settings for phones and tablets (touch screens).',
-    'render.quality.*.maxPixelRatio': 'The most screen pixels drawn per page pixel.',
-    'render.quality.*.bloom': 'The glow: a few full-screen blurs every frame (strength and look in render.bloom).',
-    'render.quality.*.multisample': 'A 4x multisampled HDR buffer, for smooth edges.',
+    ...quality('high'),
+    ...quality('low'),
     'render.galaxyCount': 'Galaxies in the sky.',
     'render.distantGalaxyCount': 'Small, faint, far-off galaxies in the sky.',
-    'render.nebulaPalettes': 'Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match.',
+    'render.nebulaPalettes': 'Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). With variety on, variety.nebulaPalettes of them are picked per match; otherwise all are used.',
     'render.explosion': 'How a ship explodes.',
     'render.explosion.maxPieces': 'The biggest parts of the ship that fly off.',
     'render.explosion.extraShards': 'Extra jagged hull fragments.',

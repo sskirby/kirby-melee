@@ -63,24 +63,27 @@ function patterns(docs: FileDocs): [string[], string][] {
   return list;
 }
 
+/** Does a pattern start like `prefix`, and go deeper than it? */
+const extends_ = (segs: string[], prefix: JsonPath) => segs.length > prefix.length && prefix.every((k, i) => matchesSegment(segs[i], k));
+
 /**
  * What the field at `path` is for: its own description, or the nearest one
- * above it (an item of a list, a colour in a palette). A key the file's
- * descriptions don't know, where its neighbours are described, is one the
- * game ignores.
+ * above it (an item of a list, a colour in a palette). A key the descriptions
+ * don't know, where its neighbours are described, is one the game ignores.
  */
 export function describeField(docs: FileDocs, path: JsonPath): { field: string; doc: string } | null {
   const list = patterns(docs);
+  for (let k = 0; k < path.length; k++) {
+    if (typeof path[k] !== 'string') continue;
+    const parent = path.slice(0, k), here = path.slice(0, k + 1);
+    if (list.some(([segs]) => extends_(segs, parent)) && !list.some(([segs]) => matches(segs.slice(0, k + 1), here) && segs.length > k)) {
+      return { field: pathLabel(here), doc: 'Not a setting the game knows: it ignores it.' };
+    }
+  }
   for (let n = path.length; n > 0; n--) {
     const at = path.slice(0, n);
     const hit = list.find(([segs]) => matches(segs, at));
-    if (!hit) continue;
-    const next = path[n];
-    if (typeof next === 'string' && list.some(([segs]) => segs.length === n + 1 && matches(segs.slice(0, n), at))) {
-      return { field: pathLabel(path.slice(0, n + 1)), doc: 'Not a setting the game knows: it ignores it.' };
-    }
-    return { field: pathLabel(at), doc: hit[1] };
+    if (hit) return { field: pathLabel(at), doc: hit[1] };
   }
-  if (typeof path[0] === 'string') return { field: path[0], doc: 'Not a setting the game knows: it ignores it.' };
   return null;
 }

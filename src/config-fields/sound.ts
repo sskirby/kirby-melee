@@ -26,7 +26,7 @@ export const SOUND_DOCS: FileDocs = {
     'vary.pitch': 'How far the pitch may vary, as a fraction.',
     'vary.filter': 'How far the filter cutoffs may vary, as a fraction.',
     'vary.volume': 'How far the volume may vary, as a fraction.',
-    events: 'Which sound (a name from sounds, or false for silence) plays when something happens. ability.<type> plays when a ship uses an ability, ability.projectile.<look> for a kind of shot; a ship\'s ability can override it with "sound". hit, deflect and impact can be split by weapon: the most specific one listed plays (hit.<look>, hit.beam or hit.blast, then hit.kinetic or hit.energy, then hit). thrust, tractor and channelBeam are loops played while they last.',
+    events: 'Which sound (a name from sounds, or false for silence) plays when something happens. ability.<type> plays when a ship uses an ability (beams use the beam event instead), ability.projectile.<look> for a kind of shot; a ship\'s ability can override it with "sound". hit, deflect and impact can be split by weapon: the most specific one listed plays (hit.<look>, hit.beam or hit.blast, then hit.kinetic or hit.energy, then hit). thrust, tractor, channelBeam and lightWall are loops played while they last.',
     'events.*': 'The sound (a name from sounds, or false for silence) for this event. See events for how the names work.',
     sounds: 'The recipes, by name: layers of oscillators or noise with filters, envelopes and effects. Every field is in the README\'s Sound section.',
   },

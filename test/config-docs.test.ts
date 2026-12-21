@@ -50,7 +50,7 @@ test('the config editor explains every field of the other files too', () => {
   assert.deepEqual(at('config/controls.json', ['players', 1, 'thrust'])?.field, 'players[1].thrust');
   assert.equal(at('config/game.json', ['variety', 'centralBodyTypes', 3, 'glow'])?.field, 'variety.centralBodyTypes[3].glow');
   assert.equal(at('config/sound.json', ['events', 'ability.projectile.bolt'])?.doc, FILE_DOCS['config/sound.json'].fields['events.*']);
-  assert.equal(at('config/game.json', ['render', 'quality', 'low', 'bloom'])?.doc, FILE_DOCS['config/game.json'].fields['render.quality.*.bloom']);
+  assert.equal(at('config/game.json', ['render', 'quality', 'low', 'bloom'])?.doc, FILE_DOCS['config/game.json'].fields['render.quality.low.bloom']);
   // A value deeper than any description shows the nearest one above it.
   assert.equal(at('config/game.json', ['variety', 'centralBodyTypes', 0, 'palettes', 1, 2])?.field, 'variety.centralBodyTypes[0].palettes');
   assert.equal(at('config/sound.json', ['sounds', 'blaster', 'freq'])?.field, 'sounds');
@@ -59,6 +59,27 @@ test('the config editor explains every field of the other files too', () => {
   assert.match(at('config/net.json', ['nonsense'])!.doc, /ignores it/);
   // The whole file.
   assert.deepEqual(at('config/net.json', []), { field: 'config/net.json', doc: FILE_DOCS['config/net.json'].about });
+});
+
+test('review fixes: optional fields are real, and typos inside lists or fixed sections are flagged', () => {
+  const at = (file: string, path: JsonPath) => fieldHelp(file, path, null)!;
+  assert.doesNotMatch(at('config/game.json', ['centralBody', 'clouds']).doc, /ignores it/);
+  assert.deepEqual(at('config/controls.json', ['players', 0, 'thurst']), { field: 'players[0].thurst', doc: 'Not a setting the game knows: it ignores it.' });
+  assert.match(at('config/game.json', ['variety', 'centralBodyTypes', 2, 'nonsense']).doc, /ignores it/);
+  assert.match(at('config/game.json', ['render', 'quality', 'medium', 'bloom']).doc, /ignores it/);
+  assert.equal(at('config/game.json', ['render', 'quality', 'medium', 'bloom']).field, 'render.quality.medium');
+});
+
+test('review fixes: descriptions say what the code does at the edges', () => {
+  const game = FILE_DOCS['config/game.json'].fields, sound = FILE_DOCS['config/sound.json'].fields;
+  assert.match(game['centralBody.slingshot.radius'], /1 or less = off/); // sim.ts slingshotMultiplier
+  assert.match(game['physics.gravitySoftening'], /√/);
+  assert.match(game['ai.lookAheadTime'], /central body/); // asteroids use ASTEROID_LOOK_AHEAD
+  assert.match(game['render.nebulaPalettes'], /otherwise/); // variety off: all of them
+  assert.match(sound.events, /lightWall/);
+  assert.match(sound.events, /beam event/);
+  assert.match(FILE_DOCS['config/net.json'].fields.roomCodeAlphabet, /capital letters and digits/);
+  assert.match(FILE_DOCS['config/controls.json'].fields.pause, /Between duels/);
 });
 
 /** Every path in a JSON value, written the way the descriptions name them ('players[].thrust'), up to `stop`. */

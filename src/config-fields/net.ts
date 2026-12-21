@@ -9,7 +9,7 @@ export const NET_DOCS: FileDocs = {
     'peerjs.*': 'An option for new Peer() (PeerJS): host, port, path, secure, or config (with iceServers).',
     roomPrefix: 'Put before the room code to make the broker id, keeping this game apart from other PeerJS apps. Both players need the same one.',
     roomCodeLength: 'How many characters a room code has.',
-    roomCodeAlphabet: 'The characters a room code is made of (no 0/O or 1/I/L by default, so codes are easy to read out).',
+    roomCodeAlphabet: 'The characters a room code is made of (no 0/O or 1/I/L by default, so codes are easy to read out). Use only capital letters and digits: a typed code loses anything else.',
     inputDelayMs: 'How long after a key press it takes effect, at the start of a match before the ping is known (and always, with adaptiveDelay off). Higher hides more lag but feels softer; if a player\'s ping is over about twice this, the game stutters while it waits.',
     adaptiveDelay: 'Each player\'s delay follows the lag: half the slowest round trip but one in the last delayWindowSeconds, plus delayMarginMs. It grows at once and shrinks smoothly. Online, the host\'s settings for this and the four below apply to both players.',
     minInputDelayMs: 'The least the adaptive delay goes down to.',

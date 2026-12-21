@@ -29,6 +29,7 @@
       "#e8e8f0"
     ],
     "atmosphereColor": "#6ab8ff",
+    "clouds": 0.75,
     "rotationSpeed": 6,
     "seed": 42,
     "look": "terran",
