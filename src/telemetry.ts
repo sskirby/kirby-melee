@@ -178,6 +178,8 @@ export class MatchStats {
 
 /** A wait on the other player this long is a hitch a player notices. */
 const HITCH_MS = 100;
+/** An input delay over this (the fixed delay online play used to have) counts toward high_delay_share. */
+const HIGH_DELAY_MS = 100;
 /** A wait this long is the other player away (their tab hidden: it stops playing), not lag. */
 const AWAY_MS = 3000;
 
@@ -196,6 +198,9 @@ export class NetStats {
   worstWaitMs = 0;
   /** Waits of AWAY_MS or more: the other player was away, so these count in none of the above. */
   aways = 0;
+  /** Milliseconds of play (paused and away time left out), and how much of it had an input delay over HIGH_DELAY_MS. */
+  playMs = 0;
+  highDelayMs = 0;
   /** Each round trip measured (once a second), in milliseconds. */
   pings: number[] = [];
   /** The input delay when each round trip came back, in milliseconds. */
@@ -203,6 +208,8 @@ export class NetStats {
   /** The running wait: how long it has gone on, and the play it has cost (ms). */
   private wait = 0;
   private lost = 0;
+  /** The running wait's share of playMs and highDelayMs: counted once it ends, unless the other player was away. */
+  private waitHigh = 0;
   private duel: { resyncs: number } | null = null;
   private resyncsBefore = 0;
 
@@ -212,13 +219,20 @@ export class NetStats {
   /**
    * One frame of play that took `ms` and played `played` ms of the match: `waited` if it
    * stopped short for want of the other player's keys (all of the frame or part of it).
-   * `duel` is the running duel's Lockstep, for its resync count.
+   * `delayMs` is this player's input delay. `duel` is the running duel's Lockstep, for its resync count.
    */
-  frame(ms: number, played: number, waited: boolean, duel: { resyncs: number }): void {
+  frame(ms: number, played: number, waited: boolean, delayMs: number, duel: { resyncs: number }): void {
     if (duel !== this.duel) { this.resyncsBefore = this.resyncs; this.duel = duel; }
-    if (!waited) { this.endWait(); return; }
+    const high = delayMs > HIGH_DELAY_MS + 0.5 ? ms : 0; // (12 ticks of 0.008333 s is 100 ms, give or take)
+    if (!waited) {
+      this.endWait();
+      this.playMs += ms;
+      this.highDelayMs += high;
+      return;
+    }
     this.wait += ms;
     this.lost += Math.max(0, ms - played);
+    this.waitHigh += high;
   }
 
   /** A round trip took `pingMs`, with the input delay at `delayMs`. */
@@ -231,11 +245,13 @@ export class NetStats {
   endWait(): void {
     if (this.wait >= AWAY_MS) this.aways++;
     else {
+      this.playMs += this.wait;
+      this.highDelayMs += this.waitHigh;
       this.waitSeconds += this.lost / 1000;
       if (this.wait >= HITCH_MS) this.hitches++;
       this.worstWaitMs = Math.max(this.worstWaitMs, this.wait);
     }
-    this.wait = this.lost = 0;
+    this.wait = this.lost = this.waitHigh = 0;
   }
 }
 
@@ -295,7 +311,7 @@ export function onlineNumbers(stats: MatchStats): Record<string, number> | null 
   n.endWait();
   const round = (x: number) => Math.round(x);
   return {
-    wait_share: stats.seconds ? Math.round((n.waitSeconds / stats.seconds) * 1000) / 1000 : 0,
+    wait_share: n.playMs ? Math.round((n.waitSeconds * 1000 / n.playMs) * 1000) / 1000 : 0,
     wait_seconds: Math.round(n.waitSeconds * 10) / 10,
     hitches: n.hitches,
     worst_wait_ms: round(n.worstWaitMs),
@@ -305,11 +321,12 @@ export function onlineNumbers(stats: MatchStats): Record<string, number> | null 
     worst_delay_ms: round(Math.max(0, ...n.delays)),
     resyncs: n.resyncs,
     aways: n.aways,
+    high_delay_share: n.playMs ? Math.round((n.highDelayMs / n.playMs) * 1000) / 1000 : 0,
   };
 }
 
 const ONLINE_UNITS: Record<string, string> = {
-  wait_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
+  wait_share: 'ratio', high_delay_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
   ping_ms: 'millisecond', worst_ping_ms: 'millisecond', delay_ms: 'millisecond', worst_delay_ms: 'millisecond',
 };
 

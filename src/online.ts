@@ -820,7 +820,7 @@ export class OnlineSession {
     this.flushFeed();
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
     // Paused time is left out of the match stats (Game.frame).
-    if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, steps * world.dt * 1000, waiting, lock);
+    if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, steps * world.dt * 1000, waiting, lock.delayTicks * world.dt * 1000, lock);
     if (!g.teamMatch) {
       // Duel: the host says how it ended. The others' worlds could be a hair off (a drift in the
       // last second, too late for a resync), and would show another winner or never end at all.
