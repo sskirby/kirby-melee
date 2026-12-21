@@ -22,7 +22,11 @@ async function selectFile(page: Page, path: string) {
 }
 
 const editorText = (page: Page) => page.locator('#tweaks textarea').inputValue();
-const setEditorText = (page: Page, text: string) => page.locator('#tweaks textarea').fill(text);
+/** Put this text in the editor. (Set at once, as fill() types it in: Chromium takes 15 s over the longest file.) */
+const setEditorText = (page: Page, text: string) => page.locator('#tweaks textarea').evaluate((t, text) => {
+  (t as HTMLTextAreaElement).value = text;
+  t.dispatchEvent(new Event('input', { bubbles: true }));
+}, text);
 const shipCfg = (page: Page, id: string) => page.evaluate((i) => window.kirbyMelee.shipById(i), id);
 
 async function saveAndReload(page: Page) {

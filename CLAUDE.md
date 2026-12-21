@@ -76,7 +76,9 @@ an ability as its exact type.
   `e2e/fakes/emitter.ts` and has no static fields.
 - Keep the whole wait short (the goal is under two minutes). The saved-world
   test in `test/net.test.ts` spreads its matchups over one worker per core
-  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side.
+  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side, and splits the UI tests over
+  four machines that each run one test at a time. Its log lists how long each test took: keep one that draws
+  under about 10 seconds there, so that a slow machine can't run it out of time.
 
 ## Trying the game in a browser
 

@@ -16,7 +16,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}/`,
     viewport: { width: 1400, height: 900 },
-    trace: 'retain-on-failure',
+    trace: 'off', // recording slows drawing tests by half: add `--trace on` to look into a failure (CI does, for the tests that failed)
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } } }],
   webServer: {

@@ -29,9 +29,15 @@ jobs:
       - name: Model-check the online protocol
         run: mise run tla
 
+  # Four machines, each running a quarter of the tests one at a time: software GL uses every core,
+  # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
@@ -39,11 +45,16 @@ jobs:
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
       - name: UI tests # builds the game first (playwright.config.ts webServer)
-        run: npx playwright test
+        id: ui
+        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1
+      # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
+      - name: Run the failed tests again, recording traces (the job still fails)
+        if: failure() && steps.ui.conclusion == 'failure'
+        run: npx playwright test --last-failed --workers 1 --trace on
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             playwright-report/
             test-results/
