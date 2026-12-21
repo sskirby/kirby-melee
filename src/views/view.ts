@@ -38,6 +38,8 @@ export interface ViewHost {
   spawnParticles(x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number): void;
   /** A shared material for this colour: `glow` adds light, `solid` is lit metal. */
   material(color: Color, kind: 'glow' | 'solid'): THREE.Material;
+  /** Ships drawn in full although cloaked: a player's own, while a local match is paused, so they can find it. */
+  revealCloaked: ReadonlySet<number>;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx: AbilityFx;
   /** What the beam effects (src/fx/beams.ts) draw with. */

@@ -98,3 +98,28 @@ export function outOfSight(arena: Arena, sight: Sight, p: Point & { r: number })
   return Math.abs(arena.dx(wide, p)) > wide.h * WIDEST / 2 + SLACK + p.r
     || Math.abs(arena.dy(square, p)) > square.h / 2 + SLACK + p.r;
 }
+
+/** A circle on the screen: its centre and radius in CSS pixels, from the window's top left. */
+export interface Spot { x: number; y: number; r: number }
+
+/**
+ * Where things of radius r show on a window `width` by `height` pixels whose
+ * camera has this view: one spot for each copy of each thing in sight (a thing
+ * near an edge of the arena can show at both sides of the screen). The camera
+ * looks straight down, so the arena's y goes up the screen.
+ */
+export function screenSpots(arena: Arena, view: View, width: number, height: number, things: readonly (Point & { r: number })[]): Spot[] {
+  const scale = height / view.h, halfW = width / 2 / scale, halfH = view.h / 2;
+  const spots: Spot[] = [];
+  for (const p of things) {
+    const dx = arena.dx(view, p), dy = arena.dy(view, p);
+    for (const x of [dx, dx - arena.width, dx + arena.width]) {
+      if (Math.abs(x) > halfW + p.r) continue;
+      for (const y of [dy, dy - arena.height, dy + arena.height]) {
+        if (Math.abs(y) > halfH + p.r) continue;
+        spots.push({ x: width / 2 + x * scale, y: height / 2 - y * scale, r: p.r * scale });
+      }
+    }
+  }
+  return spots;
+}

@@ -76,6 +76,10 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
     await expect(sheet).toContainText(`Primary: ${s.primary!.name}`);
     await expect(sheet).toContainText(`Special: ${s.secondary!.name}`);
   }
+  // The sheets are a little see-through, so a ship under one still shows (the hover card isn't).
+  const alpha = await page.locator('#pause .pause-ship.p0').evaluate((el) => Number(/\/ ([\d.]+)\)$/.exec(getComputedStyle(el).backgroundColor)?.[1]));
+  expect(alpha).toBeGreaterThan(0.6);
+  expect(alpha).toBeLessThan(0.85);
   const [left, menu, right] = await Promise.all(['.pause-ship.p0', '#btn-resume', '.pause-ship.p1']
     .map(async (sel) => (await page.locator(`#pause ${sel}`).boundingBox())!.x));
   expect(left).toBeLessThan(menu);

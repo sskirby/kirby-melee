@@ -116,6 +116,8 @@ export class ShipView implements EntityView<Ship> {
   chain: KlawChain;
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
   highlight?: StartHighlight;
+  /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
+  reach: number;
   /** How hard the ship has been turning lately, which the hull rolls with. */
   bank = 0;
   lastAngle?: number;
@@ -147,6 +149,8 @@ export class ShipView implements EntityView<Ship> {
       model.gauges = new Gauges(ringOuter + GAUGE_GAP / e.r, GAUGE_WIDTH / e.r);
       model.root.add(model.gauges.mesh);
     }
+    // The model is scaled up to the ship's size; the hull stays inside the ring.
+    this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.charge.position.set(1.1, 0, 0.3);
     model.charge.visible = false;
@@ -169,7 +173,7 @@ export class ShipView implements EntityView<Ship> {
     for (const flame of m.flames) flame.scale.set(1, e.thrusting ? 0.7 + this.host.rng() * 0.5 : 0.12, 1);
     m.update(world.time, e);
 
-    const cloaked = e.cloak > 0;
+    const cloaked = e.cloak > 0 && !this.host.revealCloaked.has(e.id);
     // A holo-field makes the ship shimmer in and out of view.
     const phasing = (e.buff?.ab.evadeChance ?? 0) > 0 && wave(world.time, 53, e.id) > 0.55;
     m.body.visible = !cloaked && !phasing;
@@ -182,7 +186,7 @@ export class ShipView implements EntityView<Ship> {
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
     // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
-    const drawn = this.host.abilityFx.ship(m, e, world, frameDt);
+    const drawn = this.host.abilityFx.ship(m, e, world, frameDt, e.cloak > 0 && !cloaked);
     const halo = e.buff && !drawn ? e.buff.ab : null;
     this.shutdownSparks(e);
     m.halo.visible = !!halo;
