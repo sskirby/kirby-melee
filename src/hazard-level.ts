@@ -4,12 +4,14 @@
 // up more often (their weight), lets the central body grow bigger (the top of
 // its size range, by the square root of the multiplier, since gravity grows
 // with the cube of the size),
-// makes flares and jets come more often (their calm spell), and makes more
+// makes flares and jets come more often (m times as many a minute: their calm
+// spell shrinks to fit), and makes more
 // asteroids (their count) come back sooner (their respawn delay).
 //
 // Pure data: no three.js, so the headless simulator can use it too.
 
-import type { GameConfig } from './types.ts';
+import { reachIn } from './sim/hazards.ts';
+import type { GameConfig, Range } from './types.ts';
 
 export type HazardLevel = 'low' | 'normal' | 'high';
 
@@ -46,10 +48,16 @@ export function withHazardLevel(game: GameConfig, level: HazardLevel): GameConfi
     const [lo, hi] = v.centralBodySize;
     if (hi > 1) v.centralBodySize = [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))];
   }
-  const cb = g.centralBody;
-  for (const hazard of [cb.solarFlares, cb.ionJets]) {
-    if (hazard) hazard.interval = [hazard.interval[0] / m, hazard.interval[1] / m];
+  // A whole cycle (calm, warning, then the flare or the jets) takes 1/m as long, so they
+  // come m times as often; only the calm spell can give, and it can't go below nothing.
+  const cb = g.centralBody, quicker = (interval: Range, rest: number): Range =>
+    [Math.max(0, (interval[0] + rest) / m - rest), Math.max(0, (interval[1] + rest) / m - rest)];
+  // A flare lasts as long as its front takes to roll from the surface to its reach (a body of the configured size).
+  if (cb.solarFlares) {
+    const f = cb.solarFlares;
+    f.interval = quicker(f.interval, f.warning + (reachIn(g.arena, f.reach) - cb.radius) / f.speed);
   }
+  if (cb.ionJets) cb.ionJets.interval = quicker(cb.ionJets.interval, cb.ionJets.warning + cb.ionJets.duration);
   const a = g.asteroids;
   a.count = [Math.round(a.count[0] * m), Math.round(a.count[1] * m)];
   a.respawnDelay /= m;

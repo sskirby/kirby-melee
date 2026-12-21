@@ -38,13 +38,13 @@ export type SessionMessage =
   | { type: 'tweaks'; files: TweakFiles; configVersion: number; config: string }
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
-  /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match. */
-  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number }
+  /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match, and `hazards` the level its sender saw, so a "ready" that crossed a change of level is not taken either. */
+  | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number; hazards: HazardLevel }
   /** Host: both are ready, start this match, under the config with this hash (the guest waits for it if its tweaks are still loading). */
   | ({ type: 'start'; config: string } & StartInfo)
   /** Host: the menu switched between duel and team battle. */
   | { type: 'mode'; mode: MatchMode }
-  /** Either player: the menu's hazard level changed. */
+  /** Either player: the menu's hazard level changed. The host says its level back after taking the guest's, so two changes that cross settle on one. */
   | { type: 'hazards'; level: HazardLevel }
   /** Host, team battles: how duel k ended. */
   | { type: 'duel'; k: number; crew: number[]; energy: (number | null)[] }

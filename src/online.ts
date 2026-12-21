@@ -474,8 +474,8 @@ export class OnlineSession {
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
-        // A "ready" from before the guest had our latest tweaks was for another game.
-        const current = this.guestConfig === this.configHash;
+        // A "ready" from before the guest had our latest tweaks, or given at another hazard level, was for another game.
+        const current = this.guestConfig === this.configHash && msg.hazards === g.hazardLevel;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -493,7 +493,17 @@ export class OnlineSession {
         break;
       }
       case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
-      case 'hazards': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setHazardLevel(msg.level, { fromNet: true }); break;
+      case 'hazards': {
+        if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        const before = g.hazardLevel;
+        g.setHazardLevel(msg.level, { fromNet: true });
+        if (g.hazardLevel === before) break;
+        // Host: say back what it is now, so two changes that cross on the way settle on the host's last.
+        if (this.me === 0) this.link.send({ type: 'hazards', level: g.hazardLevel });
+        // Our "ready" (cleared) was for the level before: let the other side know.
+        this.sendPick();
+        break;
+      }
       // Team battles: the host's word on how each duel ended, so both screens agree.
       case 'duel': {
         if (this.me === 0 || !g.teamMatch || msg.k !== g.teamMatch.duels.length || !g.world) break;
@@ -647,7 +657,7 @@ export class OnlineSession {
   sendPick(): void {
     if (this.watching) return;
     const p = this.game.picks[this.me];
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches });
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, hazards: this.game.hazardLevel });
     this.syncView();
   }
 

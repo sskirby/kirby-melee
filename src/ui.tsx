@@ -111,7 +111,7 @@ function Menu({ g }: GameProps) {
   return (
     <Overlay id="menu" dim="dark">
       <Logo />
-      <div className="flex items-center gap-10">
+      <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2">
         <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
           {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
             <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}

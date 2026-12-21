@@ -152,8 +152,11 @@ test('normal hazards are the config as written; low and high scale the hazards b
     });
     const [lo, hi] = config.variety!.centralBodySize!;
     assert.deepEqual(g.variety!.centralBodySize, [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))]);
+    // Calm spells shrink (or grow) so whole cycles come m times as often.
     for (const k of ['solarFlares', 'ionJets'] as const) {
-      assert.deepEqual(g.centralBody[k]!.interval, config.centralBody[k]!.interval.map((s) => s / m));
+      const [a, b] = g.centralBody[k]!.interval, [a0, b0] = config.centralBody[k]!.interval;
+      assert.ok(m > 1 ? a < a0 / m && b < b0 / m : a > a0 / m && b > b0 / m, `${k} ${a}-${b}`);
+      assert.ok(a >= 0 && a <= b);
     }
     assert.deepEqual(g.asteroids.count, config.asteroids.count.map((n) => Math.round(n * m)));
     assert.equal(g.asteroids.respawnDelay, config.asteroids.respawnDelay / m);
@@ -186,11 +189,31 @@ test('a world built at a hazard level plays by it: more stars and black holes, r
   assert.ok(Math.abs(normal.hazardous / 300 - 4 / 9) < 0.08, String(normal.hazardous));
 });
 
-test('a star flares twice as often at high hazards', () => {
-  const star = structuredClone(rollTheme(config, 1));
-  star.centralBody.kind = 'star';
-  const firstCalm = (level: 'normal' | 'high', seed: number) => new World(config, [ships[0], ships[1]], { seed, theme: star, hazardLevel: level }).hazards[0].t;
-  for (let seed = 1; seed <= 20; seed++) assert.ok(Math.abs(firstCalm('high', seed) - firstCalm('normal', seed) / 2) < 1e-9);
+test('stars flare and black holes jet m times as often a minute at a level of m', () => {
+  // Counted over whole cycles: calm spell, warning, then the flare or jets.
+  const perMinute = (kind: 'star' | 'blackHole', level: 'low' | 'normal' | 'high') => {
+    let warnings = 0, minutes = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const theme = structuredClone(rollTheme(config, seed));
+      theme.centralBody.kind = kind;
+      theme.asteroidCount = 0;
+      const w = new World(config, [], { seed, theme, hazardLevel: level });
+      for (let t = 0; t < 240 / w.dt; t++) {
+        w.step([]);
+        warnings += w.events.filter((e) => e.type === 'hazard' && e.phase === 'warning').length;
+        w.events.length = 0;
+      }
+      minutes += 4;
+    }
+    return warnings / minutes;
+  };
+  for (const kind of ['star', 'blackHole'] as const) {
+    const normal = perMinute(kind, 'normal');
+    for (const level of ['low', 'high'] as const) {
+      const ratio = perMinute(kind, level) / normal;
+      assert.ok(Math.abs(ratio / hazardMultiplier(config, level) - 1) < 0.15, `${kind} ${level}: ${ratio.toFixed(2)}x as often`);
+    }
+  }
 });
 
 test('the world uses the rolled centralBody: size, gravity and asteroid count', () => {

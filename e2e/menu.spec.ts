@@ -52,6 +52,16 @@ test('the hazards switch sets the arena\'s hazards for the next match, and the b
   await expect(pressed).toHaveText('High');
 });
 
+test('the mode and hazards switches fit across a small phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await openGame(page);
+  for (const sel of ['#mode-tabs', '#hazard-level']) {
+    const box = (await page.locator(sel).boundingBox())!;
+    expect(box.x, sel).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, sel).toBeLessThanOrEqual(667);
+  }
+});
+
 test('scrollbars are dark', async ({ page }) => {
   await openGame(page);
   for (const [mode, sel] of [['duel', '#players .ships'], ['team', '#players .team-list']]) {
