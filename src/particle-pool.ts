@@ -1,0 +1,87 @@
+// Short-lived particles (sparks, exhaust, smoke) drawn as one batch of points
+// or lines. The live ones are kept packed at the front of the batch, so only
+// those are stepped, sent to the GPU and drawn: most of the time that is a few
+// dozen out of thousands of places.
+
+import * as THREE from 'three';
+
+/** What every particle has: seconds left to live, and where it is. */
+export interface Particle { life: number; x: number; y: number }
+
+export class ParticlePool<P extends Particle> {
+  /** Every place in the batch. The first `live` hold the particles alive now. */
+  items: P[];
+  live = 0;
+  /** Which live particle a new one replaces once every place is taken. */
+  private recycle = 0;
+  /** The box around the live particles, from the last `step`. */
+  private minX = 0; private maxX = 0; private minY = 0; private maxY = 0;
+
+  constructor(max: number, make: () => P) {
+    this.items = Array.from({ length: max }, make);
+  }
+
+  /** A particle to fill in (set its `life` above zero). When the pool is full it takes the place of one still alive. */
+  add(): P {
+    if (this.live < this.items.length) return this.items[this.live++];
+    return this.items[this.recycle++ % this.items.length];
+  }
+
+  /**
+   * Age the live particles by `dt` seconds and drop those whose time is up.
+   * `write(p, i)` is called for each survivor, to move it and write it into
+   * place `i` of the batch's arrays.
+   */
+  step(dt: number, write: (p: P, i: number) => void): void {
+    const items = this.items;
+    this.minX = this.minY = Infinity;
+    this.maxX = this.maxY = -Infinity;
+    let i = 0;
+    while (i < this.live) {
+      const p = items[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        // The last live one takes this place (and is looked at next).
+        const last = --this.live;
+        items[i] = items[last];
+        items[last] = p;
+        continue;
+      }
+      write(p, i);
+      if (p.x < this.minX) this.minX = p.x;
+      if (p.x > this.maxX) this.maxX = p.x;
+      if (p.y < this.minY) this.minY = p.y;
+      if (p.y > this.maxY) this.maxY = p.y;
+      i++;
+    }
+  }
+
+  /** Forget every particle. */
+  clear(): void {
+    for (let i = 0; i < this.live; i++) this.items[i].life = 0;
+    this.live = 0;
+  }
+
+  /**
+   * Have `batch` draw the live particles and nothing else: `vertices` is how
+   * many points each one takes in the batch's arrays, and `reach` how far
+   * from its position it can be drawn (its size, a streak's tail). Only the
+   * live part of each array is sent to the GPU, the batch is hidden when
+   * nothing is alive, and it is skipped wherever the live ones are out of view.
+   */
+  show(batch: THREE.Points | THREE.LineSegments, vertices: number, reach: number): void {
+    const geo = batch.geometry;
+    batch.visible = this.live > 0;
+    if (!this.live) return;
+    geo.setDrawRange(0, this.live * vertices);
+    for (const name in geo.attributes) {
+      const a = geo.attributes[name] as THREE.BufferAttribute;
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.live * vertices * a.itemSize);
+      a.needsUpdate = true;
+    }
+    const sphere = geo.boundingSphere ??= new THREE.Sphere();
+    sphere.center.set((this.minX + this.maxX) / 2, (this.minY + this.maxY) / 2, 0);
+    sphere.radius = Math.hypot(this.maxX - this.minX, this.maxY - this.minY) / 2 + reach;
+  }
+}
