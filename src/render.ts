@@ -31,6 +31,7 @@ import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angle
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
+import { ShaderGate } from './shader-gate.ts';
 
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
@@ -120,6 +121,8 @@ export class Renderer {
   scene = new THREE.Scene();
   root = new THREE.Group();
   composer: EffectComposer;
+  /** Builds new shaders ahead of the frame that draws them. */
+  shaders: ShaderGate;
   bloomPass: UnrealBloomPass;
   /** Drawing with game.json render.quality.low (a phone or tablet). */
   lowPower: boolean;
@@ -233,6 +236,7 @@ export class Renderer {
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
     this.pulses = new Pulses(this.root);
+    this.shaders = new ShaderGate(this.gl);
 
     this.geo = {
       bolt: markShared(new THREE.SphereGeometry(1, 8, 6)),
@@ -907,21 +911,30 @@ export class Renderer {
 
   /** The sky, then each copy of the arena (for wraparound) that reaches into view. Called by the composer's first pass. */
   drawScenes(): void {
-    this.gl.render(this.bgScene, this.bgCamera);
-    // Work out where everything is once, not once per copy (see the constructor).
-    this.scene.updateMatrixWorld();
-    const at = this.cameraAt.copy(this.camera.position);
-    const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
-    for (const ox of [-this.arena.width, 0, this.arena.width]) {
-      if (Math.abs(ox - this.view.x) > this.arena.width / 2 + hw + WRAP_MARGIN) continue;
-      for (const oy of [-this.arena.height, 0, this.arena.height]) {
-        if (Math.abs(oy - this.view.y) > this.arena.height / 2 + hh + WRAP_MARGIN) continue;
-        // Moving the camera the other way shows the same picture as moving the
-        // world, and leaves everything in the world where it was.
-        this.camera.position.set(at.x - ox, at.y - oy, at.z);
-        this.gl.render(this.scene, this.camera);
+    // New materials are built before they are drawn, and wait out of sight until they are ready
+    // (src/shader-gate.ts). Built here, with the composer's buffer bound as it will be for the
+    // draw: a shader made for another target (the screen) would be another shader.
+    try {
+      this.shaders.hold(this.bgScene, this.bgCamera);
+      this.shaders.hold(this.scene, this.camera);
+      this.gl.render(this.bgScene, this.bgCamera);
+      // Work out where everything is once, not once per copy (see the constructor).
+      this.scene.updateMatrixWorld();
+      const at = this.cameraAt.copy(this.camera.position);
+      const hh = this.view.h / 2 + Math.abs(this.shake), hw = hh * this.aspect;
+      for (const ox of [-this.arena.width, 0, this.arena.width]) {
+        if (Math.abs(ox - this.view.x) > this.arena.width / 2 + hw + WRAP_MARGIN) continue;
+        for (const oy of [-this.arena.height, 0, this.arena.height]) {
+          if (Math.abs(oy - this.view.y) > this.arena.height / 2 + hh + WRAP_MARGIN) continue;
+          // Moving the camera the other way shows the same picture as moving the
+          // world, and leaves everything in the world where it was.
+          this.camera.position.set(at.x - ox, at.y - oy, at.z);
+          this.gl.render(this.scene, this.camera);
+        }
       }
+      this.camera.position.copy(at);
+    } finally {
+      this.shaders.release();
     }
-    this.camera.position.copy(at);
   }
 }
