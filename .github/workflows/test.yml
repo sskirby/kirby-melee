@@ -37,7 +37,7 @@ jobs:
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +50,7 @@ jobs:
         run: npx playwright install chromium # (without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
-        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1
+        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1 --repeat-each 5
       # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
       - name: Run the failed tests again, recording traces (the job still fails)
         if: failure() && steps.ui.conclusion == 'failure'
