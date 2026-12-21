@@ -80,6 +80,14 @@ an ability as its exact type.
   four machines that each run one test at a time. Its log lists how long each test took: keep one that draws
   under about 30 seconds there, half the limit, so that a slow machine can't run it out of time.
 
+## Reviewing a change
+
+Run the `/adversarial-review` skill (`.claude/skills/adversarial-review/SKILL.md`)
+on every PR before reporting it ready, whatever it changes: independent reviewers
+look for problems, other agents try to disprove each one, and the survivors are
+posted on the PR. Every bug you fix needs a test that fails without the fix.
+Then run `/verify`, on the code as fixed.
+
 ## Verifying a change
 
 Run the `/verify` skill (`.claude/skills/verify/SKILL.md`) on every PR before
