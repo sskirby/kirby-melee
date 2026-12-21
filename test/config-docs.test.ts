@@ -76,7 +76,7 @@ test('review fixes: descriptions say what the code does at the edges', () => {
   assert.match(game['centralBody.slingshot.radius'], /1 or less = off/); // sim.ts slingshotMultiplier
   assert.match(game['physics.gravitySoftening'], /√/);
   assert.match(game['ai.lookAheadTime'], /central body/); // asteroids use ASTEROID_LOOK_AHEAD
-  assert.match(game['render.nebulaPalettes'], /otherwise/); // variety off: all of them
+  assert.match(game['render.nebulaPalettes'], /all of them when that is 0/); // theme.ts: nPal 0 -> null
   assert.match(sound.events, /lightWall/);
   assert.match(sound.events, /beam event/);
   assert.match(FILE_DOCS['config/net.json'].fields.roomCodeAlphabet, /capital letters and digits/);

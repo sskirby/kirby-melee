@@ -388,7 +388,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `asteroids.layouts.shower.weight` | How often "random" picks the shower, against the other layouts' weights. |
 | `asteroids.layouts.shower.speed` | How fast the rocks fly: a [min, max] range. |
 | `asteroids.layouts.shower.spread` | How far, in degrees, each rock's course may stray from the shower's heading, either way. |
-| `variety` | Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colours and the sky. For the same central body every match, leave one type in centralBodyTypes (or give the others weight 0) and set centralBodySize to [1, 1]. |
+| `variety` | Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colours and the sky. For the same kind, size and pull every match, leave one type in centralBodyTypes (or give the others weight 0) and set centralBodySize to [1, 1]; give that type one name and one palette for the same look too. |
 | `variety.centralBodySize` | The central body's radius multiplier: a [min, max] range. |
 | `variety.massExponent` | mass = centralBody.mass x size ^ massExponent. 3 keeps the same density at every size, so bigger bodies pull harder. |
 | `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky uses (0 = all of them). |
@@ -470,7 +470,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.quality.low.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
 | `render.galaxyCount` | Galaxies in the sky. |
 | `render.distantGalaxyCount` | Small, faint, far-off galaxies in the sky. |
-| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). With variety on, variety.nebulaPalettes of them are picked per match; otherwise all are used. |
+| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match (all of them when that is 0). |
 | `render.explosion` | How a ship explodes. |
 | `render.explosion.maxPieces` | The biggest parts of the ship that fly off. |
 | `render.explosion.extraShards` | Extra jagged hull fragments. |

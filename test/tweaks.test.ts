@@ -6,6 +6,8 @@ import { loadConfig } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
 import type { TweakStorage } from '../src/tweaks.ts';
+import type { GameConfig } from '../src/types.ts';
+import { rollTheme } from '../src/theme.ts';
 
 const fsRead = async (path: string) => {
   let text: string;
@@ -210,7 +212,7 @@ test('migration 6: tweaked "_doc" notes and combat.respawnInvulnerability are dr
 });
 
 test('migration 7: the central body\'s look tweaks are dropped, and switching variety off becomes a single type at size 1', () => {
-  // Variety on: the look fields did nothing, so they go (with a warning each); variety.enabled: true goes quietly.
+  // Variety on: the look fields were ignored (or a fallback no shipped type needed), so they go (with a warning each); variety.enabled: true goes quietly.
   const on = migrateTweaks({ 'config/game.json': { centralBody: { name: 'Mine', clouds: 0.2, mass: 9000000 }, asteroids: { color: '#123456', count: [3, 4] }, variety: { enabled: true } } }, 6);
   assert.equal(on.version, CONFIG_VERSION);
   assert.deepEqual(on.files, { 'config/game.json': { centralBody: { mass: 9000000 }, asteroids: { count: [3, 4] } } });
@@ -236,6 +238,34 @@ test('migration 7: the central body\'s look tweaks are dropped, and switching va
 
   // Switching it back on alone leaves nothing.
   assert.deepEqual(migrateTweaks({ 'config/game.json': { variety: { enabled: true } } }, 6).files, {});
+
+  // A deleted variety, or an emptied (or deleted) list of types, also gave the fixed body.
+  for (const variety of [null, { centralBodyTypes: [] }, { centralBodyTypes: null }]) {
+    const r = migrateTweaks({ 'config/game.json': { variety } }, 6);
+    const v = (r.files['config/game.json'] as { variety: { centralBodyTypes: { names: string[] }[]; centralBodySize: number[] } }).variety;
+    assert.deepEqual(v.centralBodyTypes.map((t) => t.names), [['Kirby Prime']], JSON.stringify(variety));
+    assert.deepEqual(v.centralBodySize, [1, 1]);
+  }
+
+  // Tweaks the switch made dormant, and that the fixed body replaces, are named in a warning.
+  const lost = migrateTweaks({ 'config/game.json': { variety: { enabled: false, centralBodyTypes: [{ type: 'mine' }], centralBodySize: [2, 3] } } }, 6);
+  assert.equal(lost.warnings.length, 3);
+  assert.match(lost.warnings.join('\n'), /variety\.centralBodyTypes list was replaced/);
+  assert.match(lost.warnings.join('\n'), /variety\.centralBodySize was set to \[1, 1\]/);
+});
+
+test('migration 7: a player who switched variety off still gets their old fixed body every match', async () => {
+  const shipped = await fsRead('config/game.json') as GameConfig;
+  const mine = { centralBody: { kind: 'star', mass: 10000000, clouds: null }, variety: { enabled: false } };
+  const game = mergePatch(shipped, migrateTweaks({ 'config/game.json': mine }, 6).files['config/game.json']) as GameConfig;
+  for (const seed of [1, 2, 3]) {
+    const b = rollTheme(game, seed).centralBody;
+    assert.deepEqual(
+      { name: b.name, kind: b.kind, look: b.look, radius: b.radius, mass: b.mass, colors: b.colors, atmosphereColor: b.atmosphereColor, clouds: b.clouds, rotationSpeed: b.rotationSpeed },
+      { name: 'Kirby Prime', kind: 'star', look: 'terran', radius: 90, mass: 10000000, colors: ['#2b6fb3', '#3f8f5a', '#c9b27a', '#e8e8f0'], atmosphereColor: '#6ab8ff', clouds: 0.75, rotationSpeed: 6 },
+    );
+    assert.equal(rollTheme(game, seed).asteroidColor, '#8a8178');
+  }
 });
 
 test('tweaks from a newer build are switched off, not overwritten', () => {

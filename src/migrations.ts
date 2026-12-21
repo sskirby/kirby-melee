@@ -101,9 +101,14 @@ export const MIGRATIONS: Migration[] = [
       const looks = ['name', 'colors', 'atmosphereColor', 'clouds', 'rotationSpeed', 'seed', 'look', 'kind'];
       for (const path of m.paths(game)) {
         const patch = m.files[path];
-        const off = getAt(patch, ['variety', 'enabled']) === false;
+        // Switched off, or no types left (a deleted variety or an emptied list): both gave the fixed body.
+        const variety = getAt(patch, ['variety']), types = getAt(patch, ['variety', 'centralBodyTypes']);
+        const off = getAt(patch, ['variety', 'enabled']) === false || variety === null || types === null || (Array.isArray(types) && !types.length);
         takeAt(patch, ['variety', 'enabled']);
         if (off) {
+          if (Array.isArray(types) && types.length) m.warn('Your tweaked variety.centralBodyTypes list was replaced by your fixed central body, since variety was switched off');
+          const size = getAt(patch, ['variety', 'centralBodySize']);
+          if (size !== undefined && size !== null) m.warn('Your tweaked variety.centralBodySize was set to [1, 1], since variety was switched off');
           // Keep their one fixed body: it becomes the only type, at size 1.
           const mine = (key: string, at = ['centralBody', key]): Json => getAt(patch, at) ?? shipped[key];
           const look = mine('look') as string;

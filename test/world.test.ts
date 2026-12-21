@@ -216,6 +216,17 @@ test('stars flare and black holes jet m times as often a minute at a level of m'
   }
 });
 
+test('a type that leaves its looks out gets the defaults, and no types at all gives a plain grey planet', () => {
+  const bare = rollTheme({ ...game, variety: { ...game.variety, centralBodyTypes: [{ type: 'rock' }] } }, 1);
+  assert.deepEqual(
+    { name: bare.centralBody.name, kind: bare.centralBody.kind, look: bare.centralBody.look, colors: bare.centralBody.colors, atmosphereColor: bare.centralBody.atmosphereColor, clouds: bare.centralBody.clouds, rotationSpeed: bare.centralBody.rotationSpeed, asteroidColor: bare.asteroidColor },
+    { name: 'rock', kind: 'planet', look: 'rock', colors: ['#555555', '#888888', '#aaaaaa', '#dddddd'], atmosphereColor: '#ffffff', clouds: 0.75, rotationSpeed: 6, asteroidColor: '#888888' },
+  );
+  const none = rollTheme({ ...game, variety: { ...game.variety, centralBodyTypes: [] } }, 1).centralBody;
+  assert.equal(none.look, 'terran');
+  assert.deepEqual(none.colors, ['#555555', '#888888', '#aaaaaa', '#dddddd']);
+});
+
 test('the world uses the rolled centralBody: size, gravity and asteroid count', () => {
   const w = new World(config, [ships[0], ships[1]], { seed: 12345 });
   const t = rollTheme(config, 12345);

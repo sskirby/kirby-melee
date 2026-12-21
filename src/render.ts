@@ -227,8 +227,8 @@ export class Renderer {
     this.composer.addPass(new OutputPass());
 
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
-    // first drawn frame builds it (buildTheme), falling back to the config's
-    // fixed theme if nothing set one.
+    // first drawn frame builds it (buildTheme), falling back to the look seed 0
+    // rolls if nothing set one.
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
     this.pulses = new Pulses(this.root);
