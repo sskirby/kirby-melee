@@ -58,7 +58,7 @@ test('invalid JSON and configs the game cannot load are refused', async ({ page 
   await openGame(page);
   await openEditor(page, 'config/game.json');
   const text = await editorText(page);
-  await setEditorText(page, text.replace('"width": 3840', '"width": 3840,,'));
+  await setEditorText(page, text.replace('"width": 4800', '"width": 4800,,'));
   await page.click('#tweaks .btn-save');
   await expect(page.locator('#tweaks .status')).toHaveText(/not valid JSON/);
 
@@ -104,7 +104,7 @@ test('restore default and reset all', async ({ page }) => {
   await Promise.all([page.waitForEvent('load'), page.click('#tweaks .btn-reset')]);
   await waitForGame(page);
   expect(await savedTweaks(page)).toBeNull();
-  expect(await page.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(3840);
+  expect(await page.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(4800);
 });
 
 test('copy a ship into a new one that can be picked', async ({ page }) => {
