@@ -12,11 +12,11 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0, // a test that needs a retry to pass is a bug to fix, not to hide
-  reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: `http://localhost:${PORT}/`,
     viewport: { width: 1400, height: 900 },
-    trace: 'retain-on-failure',
+    trace: 'off', // recording slows drawing tests by half: add `--trace on` to look into a failure (CI does, for the tests that failed)
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 900 } } }],
   webServer: {
