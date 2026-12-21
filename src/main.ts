@@ -4,6 +4,7 @@ import { loadConfig, browserReadJson } from './config.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
+import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { AIPilot } from './ai.ts';
 import { Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
@@ -80,6 +81,20 @@ async function boot() {
   if (join) game.lobby.open(join);
 }
 
+const HAZARD_STORAGE_KEY = 'kirbyMelee.hazards';
+
+/** The hazard level this browser last picked (normal the first time). */
+function loadHazardLevel(): HazardLevel {
+  try {
+    const saved = localStorage.getItem(HAZARD_STORAGE_KEY);
+    return isHazardLevel(saved) ? saved : 'normal';
+  } catch { return 'normal'; } // private mode
+}
+
+function saveHazardLevel(level: HazardLevel): void {
+  try { localStorage.setItem(HAZARD_STORAGE_KEY, level); } catch { /* private mode */ }
+}
+
 /** `n` out of `max`, as a whole percentage. */
 const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
@@ -115,6 +130,8 @@ export class Game {
   acc: number;
   picks: PlayerPick[];
   mode: Mode;
+  /** How many hazards the arena has (picked on the menu, remembered in this browser; online, both players share one). */
+  hazardLevel: HazardLevel = loadHazardLevel();
   teamMatch: TeamMatch | null;
   teamSeed?: number;
   overlay: Overlay;
@@ -190,6 +207,19 @@ export class Game {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
       if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+    }
+    this.render();
+  }
+
+  /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
+  setHazardLevel(level: unknown, { fromNet = false } = {}): void {
+    if (!isHazardLevel(level)) return;
+    if (this.spectating && !fromNet) return; // only the players choose
+    if (level !== this.hazardLevel) {
+      this.hazardLevel = level;
+      for (const p of this.picks) p.ready = false;
+      if (!fromNet) saveHazardLevel(level);
+      if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
     }
     this.render();
   }
@@ -369,7 +399,7 @@ export class Game {
 
   newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
     this.renderer.reset();
-    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy });
+    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel });
     this.world = world;
     this.renderer.setTheme(world.theme);
     this.sound.reset();
@@ -700,6 +730,7 @@ export class Game {
     const o = this.online;
     this.online = null;
     o?.close();
+    this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
     // A guest who played with the host's config goes back to their own.
     if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
     if (quiet) { this.render(); return; }

@@ -331,7 +331,7 @@
       {
         "type": "star",
         "kind": "star",
-        "weight": 1,
+        "weight": 2,
         "density": 1.3,
         "names": [
           "Helios",
@@ -375,7 +375,7 @@
       {
         "type": "blackHole",
         "kind": "blackHole",
-        "weight": 1,
+        "weight": 2,
         "density": 1.6,
         "names": [
           "The Maw",
@@ -408,6 +408,12 @@
         ]
       }
     ]
+  },
+  "hazardLevels": {
+    "_doc": "The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell, interval, shrinks or grows to fit, never below nothing: the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodySize reaches past 1x is multiplied by its square root (so 1.25 becomes about 1.35 at 2x: gravity grows with the cube of the size, and much bigger bodies would hold the slowest ships for good). normal is the config as written when it is 1.",
+    "low": 0.5,
+    "normal": 1,
+    "high": 2
   },
   "collisions": {
     "_doc": "Bumps. restitution: how bouncy (0 = dead stop, 1 = no speed lost). Nothing is hurt when the closing speed (how fast two things come together, along the line between their centres) is under minDamageSpeed. Ship against ship: crew lost = closing speed * damagePerSpeed. Ship against asteroid: crew lost (and rock HP lost) = closing speed * reduced mass * asteroidDamagePerImpulse, where reduced mass = shipMass * rockMass / (shipMass + rockMass), so light ships and small rocks hurt less; rounded, so a knock worth under half a crew does nothing. Every other damaging bump costs at least 1.",

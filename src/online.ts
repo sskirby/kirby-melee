@@ -24,6 +24,7 @@ import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
+import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { RANDOM_SHIP } from './ui.tsx';
@@ -267,7 +268,7 @@ export class OnlineSession {
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
     // Both sides start in the host's mode.
-    if (me === 0) link.send({ type: 'mode', mode: game.mode });
+    if (me === 0) { link.send({ type: 'mode', mode: game.mode }); link.send({ type: 'hazards', level: game.hazardLevel }); }
     this.pingTimer = setInterval(() => {
       if (game.online !== this) return;
       link.send({ type: 'ping', ts: performance.now() });
@@ -413,7 +414,7 @@ export class OnlineSession {
   /** Host: the picker as spectators see it. */
   view(): NetMessage {
     const g = this.game;
-    return { type: 'view', mode: g.mode, menu: g.state === 'menu', picks: g.picks.map((p) => ({ ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team })) };
+    return { type: 'view', mode: g.mode, hazards: g.hazardLevel, menu: g.state === 'menu', picks: g.picks.map((p) => ({ ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team })) };
   }
 
   /** Host: the running match for spectators; `now` sends the world as it is (for someone arriving mid-match). */
@@ -473,8 +474,8 @@ export class OnlineSession {
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
-        // A "ready" from before the guest had our latest tweaks was for another game.
-        const current = this.guestConfig === this.configHash;
+        // A "ready" from before the guest had our latest tweaks, or given at another hazard level, was for another game.
+        const current = this.guestConfig === this.configHash && msg.hazards === g.hazardLevel;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -492,6 +493,17 @@ export class OnlineSession {
         break;
       }
       case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
+      case 'hazards': {
+        if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        const before = g.hazardLevel;
+        g.setHazardLevel(msg.level, { fromNet: true });
+        if (g.hazardLevel === before) break;
+        // Host: say back what it is now, so two changes that cross on the way settle on the host's last.
+        if (this.me === 0) this.link.send({ type: 'hazards', level: g.hazardLevel });
+        // Our "ready" (cleared) was for the level before: let the other side know.
+        this.sendPick();
+        break;
+      }
       // Team battles: the host's word on how each duel ended, so both screens agree.
       case 'duel': {
         if (this.me === 0 || !g.teamMatch || msg.k !== g.teamMatch.duels.length || !g.world) break;
@@ -574,6 +586,7 @@ export class OnlineSession {
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
     if (g.state !== 'menu' && g.state !== 'over') return;
     g.setMode(msg.mode, { fromNet: true });
+    g.setHazardLevel(msg.hazards, { fromNet: true });
     const t = g.config.teams;
     msg.picks.forEach((sent: unknown, i) => {
       const v = (sent ?? {}) as { ship?: unknown; ready?: unknown; budget?: unknown; team?: unknown };
@@ -644,7 +657,7 @@ export class OnlineSession {
   sendPick(): void {
     if (this.watching) return;
     const p = this.game.picks[this.me];
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches });
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, hazards: this.game.hazardLevel });
     this.syncView();
   }
 
@@ -703,6 +716,7 @@ export class OnlineSession {
       mode: g.mode,
       ships: g.picks.map((p) => g.resolveShip(p.ship)), // the host draws Random picks for both
       teams: g.mode === 'team' ? g.picks.map((p) => p.team) : null,
+      hazards: g.hazardLevel,
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
       delayTicks: this.wantedDelay(),
       tune: pickTuning(g.config.net),
@@ -716,7 +730,8 @@ export class OnlineSession {
     const isShip = (id: string) => !!this.game.shipById(id);
     const ships = checkTeam(msg.ships, isShip, 2);
     if (!ships || ships.length !== 2) return null;
-    const { seed, delayTicks } = msg;
+    const { seed, delayTicks, hazards } = msg;
+    if (!isHazardLevel(hazards)) return null;
     const tune = checkTuning(msg.tune);
     if (!tune) return null;
     if (!isInt(seed) || seed < 0 || seed > 0xffffffff) return null;
@@ -728,13 +743,14 @@ export class OnlineSession {
       if (teams.length !== 2) return null;
     }
     const mode: MatchMode = teams ? 'team' : 'duel';
-    return { seed, mode, ships, teams, delayTicks, tune };
+    return { seed, mode, ships, teams, hazards, delayTicks, tune };
   }
 
   /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle). */
   beginMatch(start: StartInfo, results: DuelResult[] = []): void {
     const { seed, mode, ships, teams } = start;
     const g = this.game;
+    g.hazardLevel = start.hazards; // the host's, for this match (and the team battle's duels)
     ships.forEach((id, i) => { if (g.picks[i].ship !== RANDOM_SHIP) g.picks[i].ship = id; g.picks[i].human = true; });
     for (const p of g.picks) p.ready = false;
     this.matches++;
