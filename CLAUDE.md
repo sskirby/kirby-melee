@@ -45,11 +45,14 @@ an ability as its exact type.
 
 ## Tests
 
+- Every bug you fix, whoever found it, needs a test that fails without the fix. Changing an
+  existing test is fine as long as it still covers what it did.
 - `mise run test`: unit tests (`test/*.test.ts`, plain `node --test`).
 - `mise run e2e`: browser UI tests (`e2e/*.spec.ts`, Playwright Test). First
   time: `npx playwright install chromium`. They build the game and serve
   `dist/` on port 8790 (`node tools/serve.ts --built 8790`), so they test
-  what ships. No network access is needed.
+  what ships. No network access is needed. Set `E2E_PORT` to run them in two
+  checkouts at once; on the same port, one tests the other's build.
 - `mise run typecheck`: `tsc` over everything (no output files).
 - Every matchup is replayed and its end state compared with the fingerprints
   in `test/golden/replays.json` (`test/net.test.ts`), so a refactor that
@@ -79,6 +82,16 @@ an ability as its exact type.
   (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side, and splits the UI tests over
   four machines that each run one test at a time. Its log lists how long each test took: keep one that draws
   under about 30 seconds there, half the limit, so that a slow machine can't run it out of time.
+
+## Reviewing a change
+
+Run the `/adversarial-review` skill (`.claude/skills/adversarial-review/SKILL.md`)
+on every PR before reporting it ready, whatever it changes: independent reviewers
+look for problems, other agents try to disprove each one, and the survivors are
+posted on the PR and fixed.
+Bugs that were already on `main` and aren't worth fixing in the PR go on the
+backlog (GitHub issues labelled `backlog`) and are listed in the report.
+Then run `/verify`, on the code as fixed.
 
 ## Verifying a change
 
