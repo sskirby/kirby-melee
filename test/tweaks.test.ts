@@ -254,6 +254,12 @@ test('migration 7: the central body\'s look tweaks are dropped, and switching va
   assert.match(lost.warnings.join('\n'), /variety\.centralBodySize was set to \[1, 1\]/);
 });
 
+test('migration 7: a tweaked type\'s density becomes densityMultiplier', () => {
+  const r = migrateTweaks({ 'config/game.json': { variety: { centralBodyTypes: [{ type: 'star', kind: 'star', density: 2 }, { type: 'ice' }] } } }, 6);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyTypes: [{ type: 'star', kind: 'star', densityMultiplier: 2 }, { type: 'ice' }] } } });
+  assert.deepEqual(r.warnings, []);
+});
+
 test('migration 7: a player who switched variety off still gets their old fixed body every match', async () => {
   const shipped = await fsRead('config/game.json') as GameConfig;
   const mine = { centralBody: { kind: 'star', mass: 10000000, clouds: null }, variety: { enabled: false } };

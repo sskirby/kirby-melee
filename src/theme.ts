@@ -27,8 +27,8 @@ export interface Theme {
     radius: number;
     mass: number;
     size: number;
-    /** The type's density (1 for a plain planet): how much harder it pulls than its size alone says. */
-    density: number;
+    /** The type's densityMultiplier (1 for a plain planet): how much harder it pulls than its size alone says. */
+    densityMultiplier: number;
     colors: Color[];
     atmosphereColor: Color;
     cloudColor?: Color;
@@ -170,7 +170,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   const size = lo + (hi - lo) * rng();
   // Same density at every size: mass grows with volume, so a bigger body pulls harder.
   // A denser kind (a star, a black hole) pulls harder again at the same size.
-  const mass = game.centralBody.mass * samePower(size, v.massExponent ?? 3) * (type.density ?? 1);
+  const mass = game.centralBody.mass * samePower(size, v.massExponent ?? 3) * (type.densityMultiplier ?? 1);
 
   const palettes = game.render?.nebulaPalettes ?? [];
   const nPal = Math.min(palettes.length, v.nebulaPalettes ?? 3);
@@ -190,7 +190,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
       radius: game.centralBody.radius * size,
       mass,
       size,
-      density: type.density ?? 1,
+      densityMultiplier: type.densityMultiplier ?? 1,
       colors: pal >= 0 ? type.palettes![pal] : DEFAULT_COLORS,
       atmosphereColor: atmos.length ? atmos[Math.max(0, pal) % atmos.length] : '#ffffff',
       cloudColor: type.cloudColor ?? '#ffffff',

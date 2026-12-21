@@ -90,7 +90,7 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
+    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, a type\'s density is now densityMultiplier, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
     run: (m) => {
       const game = 'config/game.json';
       // What these fields shipped as, for a player who switched variety off and left some of them alone.
@@ -123,6 +123,14 @@ export const MIGRATIONS: Migration[] = [
         }
         if (!Object.keys(patch as object).length) delete m.files[path];
       }
+      // A type's density was always a multiplier on the mass: it says so now.
+      m.transform(game, 'variety.centralBodyTypes', (types) => Array.isArray(types)
+        ? types.map((t) => {
+          if (!isObj(t) || !('density' in t)) return t;
+          const { density, ...rest } = t;
+          return { ...rest, densityMultiplier: density };
+        })
+        : types);
       const why = 'the central body\'s looks come from variety.centralBodyTypes now: tweak the types there instead';
       for (const key of looks) m.drop(game, `centralBody.${key}`, why);
       m.drop(game, 'asteroids.color', 'rock colours come from variety.centralBodyTypes[].asteroidColors now');

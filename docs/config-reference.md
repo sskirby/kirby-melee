@@ -339,7 +339,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `arena.height` | Arena height. |
 | `centralBody` | The planet, star or black hole in the middle: where it sits, how hard it pulls and hits, and the hazards a star or black hole throws. Each match rolls its type, look and size from variety (see there); radius and mass here are for a size of 1. |
 | `centralBody.radius` | Its radius (variety multiplies it by centralBodySize). |
-| `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's density). |
+| `centralBody.mass` | Its mass, which sets how hard it pulls (variety scales it with the size and the type's densityMultiplier). |
 | `centralBody.x` | Where its centre is, across. |
 | `centralBody.y` | Where its centre is, up. |
 | `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
@@ -395,7 +395,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes` | The kinds of central body a match can roll. One is picked per match by weight. |
 | `variety.centralBodyTypes[].type` | The type's name (and its look, when it has no look of its own). |
 | `variety.centralBodyTypes[].kind` | planet (the default), star or blackHole. Stars fire centralBody.solarFlares, black holes centralBody.ionJets, and both are drawn their own way. |
-| `variety.centralBodyTypes[].density` | Mass multiplier on top of the size rule: a denser body pulls harder without being bigger (default 1). The computer pilot keeps further from it too. |
+| `variety.centralBodyTypes[].densityMultiplier` | Multiplies the mass (and so the density) at the same size: a denser body pulls harder without being bigger (default 1). The computer pilot keeps further from it too. |
 | `variety.centralBodyTypes[].look` | Which texture generator draws a planet: terran, water, ice, magma or gas (default: the type's name). |
 | `variety.centralBodyTypes[].weight` | How often this type comes up, against the others' weights (default 1). |
 | `variety.centralBodyTypes[].names` | Names to pick from, for the roasts ({body}) (default: the type's name). |
@@ -436,7 +436,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `ai` | The computer pilot. |
 | `ai.aimErrorDegrees` | How far off its aim wanders, re-rolled every reactionTime seconds. |
 | `ai.reactionTime` | Seconds between its decisions: how often it re-plans and re-rolls its aim error. |
-| `ai.centralBodySafetyMargin` | How much room beyond the central body's surface it wants, multiplied by the body's density, so it keeps further from a star or black hole that pulls harder. |
+| `ai.centralBodySafetyMargin` | How much room beyond the central body's surface it wants, multiplied by its type's densityMultiplier, so it keeps further from a star or black hole that pulls harder. |
 | `ai.lookAheadTime` | How many seconds ahead it looks for a crash into the central body. |
 | `ai.superweaponCharge` | How full the battery must be (0 to 1) before it fires a beam that drains the battery. |
 | `ai.minimumAimToleranceDegrees` | How far off its aim is always allowed to be when it fires, per kind of weapon. A big or close target already allows more, and homing shots, all-round bursts and sweeping beams have their own rules. Raise a number and it fires more loosely at small or distant targets; lower it and it holds fire until it is lined up. |

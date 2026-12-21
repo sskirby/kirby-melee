@@ -165,7 +165,7 @@ export interface CentralBodyType {
   /** planet (default), star or blackHole. Stars fire solar flares, black holes ion jets. */
   kind?: CentralBodyKind;
   /** Mass multiplier on top of the size rule: denser bodies pull harder without being bigger (default 1). */
-  density?: number;
+  densityMultiplier?: number;
   look?: string;
   weight?: number;
   names?: string[];

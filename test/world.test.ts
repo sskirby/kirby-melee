@@ -128,7 +128,7 @@ test('each match rolls its planet and asteroids from the seed', () => {
     assert.equal(p.kind, rolled.kind ?? 'planet');
     assert.ok(p.size >= centralBodySize[0] && p.size <= centralBodySize[1], `size ${p.size}`);
     assert.ok(Math.abs(p.radius - config.centralBody.radius * p.size) < 1e-9);
-    assert.ok(Math.abs(p.mass - config.centralBody.mass * p.size ** massExponent * (rolled.density ?? 1)) < 1e-3);
+    assert.ok(Math.abs(p.mass - config.centralBody.mass * p.size ** massExponent * (rolled.densityMultiplier ?? 1)) < 1e-3);
     assert.ok(a.asteroidCount >= count[0] && a.asteroidCount <= count[1]);
     counts.add(a.asteroidCount);
     layouts.add(a.asteroidField.layout);
@@ -485,7 +485,7 @@ test('a planet\'s mass is multiplied out rather than left to Math.pow', () => {
     const { size, mass, type } = rollTheme(config, seed).centralBody;
     let power = 1;
     for (let i = 0; i < exponent; i++) power *= size;
-    const density = config.variety!.centralBodyTypes!.find((t) => t.type === type)!.density ?? 1;
+    const density = config.variety!.centralBodyTypes!.find((t) => t.type === type)!.densityMultiplier ?? 1;
     assert.equal(mass, config.centralBody.mass * power * density);
   }
 });
@@ -499,7 +499,7 @@ test('every ship can climb out of the heaviest central body from a standstill', 
   const hazardous = withHazardLevel(config, highest);
   const [, size] = hazardous.variety!.centralBodySize!;
   assert.ok(size > config.variety!.centralBodySize![1], 'more hazards, bigger bodies');
-  const density = Math.max(...config.variety!.centralBodyTypes!.map((t) => t.density ?? 1));
+  const density = Math.max(...config.variety!.centralBodyTypes!.map((t) => t.densityMultiplier ?? 1));
   assert.ok(density > 1, 'stars and black holes are denser than planets');
   const theme = structuredClone(rollTheme(config, 1));
   theme.centralBody.kind = 'planet';
