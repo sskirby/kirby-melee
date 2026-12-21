@@ -1,0 +1,110 @@
+// What a star's flare and a black hole's jets look like while they build
+// (src/views/hazard.ts): a slow pulse however long the match has run, and a
+// flare's wedge that fills outward until it erupts.
+import { test, expect, openGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
+import type { CentralBodyKind } from '../src/types.ts';
+
+// Small, but enough that the lines a hazard is drawn with are not lost between pixels.
+test.use({ viewport: { width: 600, height: 600 } });
+
+/**
+ * Draw a hazard's warning on its own, `matchTime` seconds into a match, at each
+ * of these moments (seconds into the warning). For each picture: how bright it
+ * is along the hazard's middle line, from the body's centre (the start of the
+ * list) to its full reach (the end).
+ */
+async function drawWarning(page: Page, kind: CentralBodyKind, matchTime: number, moments: number[]) {
+  return page.evaluate(({ kind, matchTime, moments }) => {
+    const k = window.kirbyMelee;
+    for (let seed = 1; seed < 500; seed++) {
+      k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+      if (k.world!.theme.centralBody.kind === kind) break;
+    }
+    const w = k.world!;
+    k.setRendering(true);
+    k.tick(1 / 60);
+    const h = w.hazards[0], view = k.renderer.views.get(h.id)!, gl = k.renderer.gl;
+    const mesh = view.obj!;
+    mesh.removeFromParent();
+    mesh.visible = true; // the shader gate may still be holding it back
+    const reach = mesh.scale.x, size = 600;
+    const camera = k.renderer.skyCamera.clone();
+    // Straight above the body, seeing exactly the hazard's reach each way.
+    camera.layers.set(0); // the sky's camera sees only the sky
+    camera.fov = 90; camera.aspect = 1; camera.near = 1; camera.far = reach * 2;
+    camera.position.set(0, 0, reach); camera.rotation.set(0, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    const copy = document.createElement('canvas');
+    copy.width = copy.height = size;
+    const ctx = copy.getContext('2d', { willReadFrequently: true })!;
+    h.phase = 'warning'; h.duration = 3; h.angle = 0 as typeof h.angle;
+    gl.setRenderTarget(null);
+    gl.setClearColor('#000000');
+    return moments.map((t) => {
+      w.time = matchTime + t; h.t = h.duration - t;
+      view.update(h, w, 1 / 60);
+      gl.clear();
+      gl.render(mesh, camera);
+      ctx.drawImage(gl.domElement, 0, 0, size, size);
+      // Three pixels deep: the jets' line is thin.
+      const { data } = ctx.getImageData(size / 2, size / 2 - 1, size / 2, 3);
+      const line = new Array<number>(size / 2).fill(0);
+      for (let i = 0; i < data.length; i += 4) line[(i / 4) % line.length] += data[i] + data[i + 1] + data[i + 2];
+      return line;
+    });
+  }, { kind, matchTime, moments });
+}
+
+/** How many times these brightnesses, one a frame, flash: peak and fall back by a tenth of the brightness around them. */
+function flashes(values: number[]): number {
+  // Against the average of the half second or so around each: the whole warning brightens as it goes.
+  const steady = values.map((v, i) => {
+    const near = values.slice(Math.max(0, i - 20), i + 21);
+    return v / (near.reduce((a, b) => a + b) / near.length);
+  });
+  let count = 0, rising = true, extreme = steady[0];
+  for (const v of steady) {
+    if (rising ? v > extreme : v < extreme) extreme = v;
+    else if (Math.abs(v - extreme) > 0.1) {
+      if (rising) count++;
+      rising = !rising;
+      extreme = v;
+    }
+  }
+  return count;
+}
+
+for (const kind of ['star', 'blackHole'] as const) {
+  test(`a ${kind}'s warning pulses slowly however long the match has run`, async ({ page }) => {
+    await openGame(page);
+    const moments = Array.from({ length: 180 }, (_, i) => i / 60);
+    for (const matchTime of [5, 300]) {
+      const lines = await drawWarning(page, kind, matchTime, moments);
+      // One patch of it, a quarter of the way out.
+      const seen = lines.map((line) => line.slice(line.length * 0.2, line.length * 0.3).reduce((a, b) => a + b));
+      expect(Math.min(...seen), 'something is drawn').toBeGreaterThan(0);
+      const count = flashes(seen);
+      expect(count, `${matchTime} s into a match it pulses`).toBeGreaterThanOrEqual(3);
+      expect(count, `${matchTime} s into a match it never flashes fast`).toBeLessThanOrEqual(6);
+    }
+  });
+}
+
+test('a flare\'s wedge fills outward from the star, reaching the far edge as it erupts', async ({ page }) => {
+  await openGame(page);
+  const pictures = await drawWarning(page, 'star', 100, [0.75, 1.5, 2.25, 2.95]);
+  // The fill's leading edge is the brightest thing on the middle line, clear of the glow on the star.
+  const edges = pictures.map((line) => {
+    const from = Math.round(line.length * 0.3);
+    let best = from;
+    for (let i = from; i < line.length; i++) if (line[i] > line[best]) best = i;
+    return best / line.length;
+  });
+  for (let i = 1; i < edges.length; i++) expect(edges[i], `${edges}`).toBeGreaterThan(edges[i - 1] + 0.1);
+  expect(edges[3], `${edges}`).toBeGreaterThan(0.9);
+  // Inside the edge it is brighter than beyond it.
+  const half = pictures[1], edge = Math.round(edges[1] * half.length);
+  expect(half[edge - 20]).toBeGreaterThan(half[edge + 20] * 1.5);
+});

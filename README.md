@@ -20,7 +20,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - Some matches are fought round a **star** or a **black hole** instead: denser than a planet,
   so they pull harder without being bigger, and each has a hazard you can see coming a few
   seconds ahead. A star's solar flare swells on its surface and marks the wedge it will sweep,
-  then erupts and disables every ship its front catches (a shield keeps it out). A black hole's
+  which fills outward as a countdown, then erupts and disables every ship its front catches (a shield keeps it out). A black hole's
   ion jets point both ways along a slowly turning axis; they glow before they fire, then push
   ships, asteroids and kinetic shots away along them.
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant), star or black hole,

@@ -351,7 +351,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
 | `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. |
 | `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
-| `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. |
+| `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. The wedge fills outward as the time runs out. |
 | `centralBody.solarFlares.spreadDegrees` | How wide the flare's wedge is, edge to edge. |
 | `centralBody.solarFlares.reach` | How far from the star's centre the flare's front travels (never past the arena's nearer edges). |
 | `centralBody.solarFlares.speed` | How fast the front rolls outward, units per second. |
