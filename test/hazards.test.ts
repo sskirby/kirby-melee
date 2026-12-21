@@ -1,0 +1,202 @@
+// Stars' solar flares and black holes' ion jets (src/sim/hazards.ts).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { World, type Hazard, type SimEvent } from '../src/sim.ts';
+import { degrees, radians } from '../src/angles.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
+import { inHazardPath } from '../src/sim/hazards.ts';
+import { AIPilot } from '../src/ai.ts';
+import { byId, calm } from './arena.ts';
+import type { CentralBodyKind, GameConfig } from '../src/types.ts';
+
+/** No gravity, no asteroids, ships at rest: only the hazard moves them. */
+const weightless = (kind: CentralBodyKind): GameConfig => ({
+  ...calm,
+  physics: { ...calm.physics, gravitationalConstant: 0 },
+  match: { ...calm.match, startOrbiting: false },
+  centralBody: { ...calm.centralBody, kind },
+});
+const flares = calm.centralBody.solarFlares!;
+const jets = calm.centralBody.ionJets!;
+
+/** A world round a `kind` of central body, its ships parked at (x, y), and its hazard just starting its warning, pointing along +x. */
+function around(kind: CentralBodyKind | GameConfig, ...at: [number, number][]) {
+  const game = typeof kind === 'string' ? weightless(kind) : kind;
+  const cfgs = at.map(() => byId('red_marlin'));
+  const w = new World(game, cfgs, { seed: 3 });
+  at.forEach(([x, y], i) => Object.assign(w.ships[i], { x, y, vx: 0, vy: 0, angle: radians(Math.PI / 2) }));
+  const h = w.hazards[0];
+  const warning = w.hazards[0].type === 'flare' ? flares.warning : jets.warning;
+  Object.assign(h, { phase: 'warning', t: warning, duration: warning, angle: radians(0) });
+  return { w, h, ships: w.ships };
+}
+
+/** Steps for `seconds`, collecting the hazard events. */
+function steps(w: World, seconds: number): SimEvent[] {
+  const seen: SimEvent[] = [];
+  for (let i = 0; i < Math.round(seconds / w.dt); i++) { w.step([]); seen.push(...w.drainEvents().filter((e) => e.type === 'hazard')); }
+  return seen;
+}
+
+test('a star flares, a black hole fires jets, a planet does neither', () => {
+  assert.equal(new World(weightless('planet'), [byId('red_marlin')], { seed: 1 }).hazards.length, 0);
+  assert.equal(new World(weightless('star'), [byId('red_marlin')], { seed: 1 }).hazards[0].type, 'flare');
+  assert.equal(new World(weightless('blackHole'), [byId('red_marlin')], { seed: 1 }).hazards[0].type, 'jets');
+  // The calm spell before the first one comes from the configured interval.
+  for (let seed = 1; seed < 20; seed++) {
+    const h = new World(weightless('star'), [byId('red_marlin')], { seed }).hazards[0];
+    assert.equal(h.phase, 'calm');
+    assert.ok(h.t >= flares.interval[0] && h.t <= flares.interval[1], `${h.t}`);
+  }
+});
+
+test('after its calm spell a flare starts to warn, somewhere round the star', () => {
+  const { w, h } = around('star', [0, 600]);
+  const angles = new Set<number>();
+  for (let n = 0; n < 5; n++) {
+    Object.assign(h, { phase: 'calm', t: w.dt / 2 });
+    const warned = steps(w, w.dt);
+    assert.deepEqual(warned.map((e) => e.type === 'hazard' && [e.hazard, e.phase]), [['flare', 'warning']]);
+    assert.equal(h.phase, 'warning');
+    assert.equal(h.t, flares.warning);
+    angles.add(h.angle);
+  }
+  assert.equal(angles.size, 5, 'a new direction each time');
+});
+
+test('a flare warns for its warning time, then disables the ships in its wedge as its front passes', () => {
+  // One ship in the flare's way, one beside the wedge, both at the same distance.
+  const { w, h, ships: [inWay, aside] } = around('star', [500, 0], [0, 500]);
+  // All through the warning nothing happens to anyone.
+  const during = steps(w, flares.warning - w.dt);
+  assert.deepEqual(during, []);
+  assert.equal(inWay.status.shutdown, 0);
+  // Then it erupts, and the front reaches the ship 500 out.
+  const fired = steps(w, 2 * w.dt);
+  assert.deepEqual(fired.map((e) => e.type === 'hazard' && e.phase), ['firing']);
+  steps(w, (500 - inWay.r - flares.thickness / 2 - w.centralBody.r) / flares.speed);
+  assert.equal(inWay.status.shutdown, 0, 'not before the front gets there');
+  steps(w, (inWay.r + flares.thickness) / flares.speed);
+  assert.ok(inWay.status.shutdown > flares.disableSeconds - 0.3, `disabled for ${inWay.status.shutdown}`);
+  assert.equal(aside.status.shutdown, 0, 'the ship beside the wedge is left alone');
+  // Disabled means no steering, thrust or weapons.
+  const before = inWay.angle, energy = inWay.energy;
+  w.step([{ thrust: true, left: true, primary: true }]);
+  assert.equal(inWay.angle, before);
+  assert.equal(inWay.vx, 0);
+  assert.ok(inWay.energy >= energy);
+  // It runs its course and goes calm again for a spell from the interval.
+  steps(w, flares.reach / flares.speed);
+  assert.equal(h.phase, 'calm');
+  assert.ok(h.t <= flares.interval[1] && h.t > flares.interval[0] - flares.reach / flares.speed);
+});
+
+test('a flare catches each ship once, and a shield keeps it out', () => {
+  const { w, h, ships: [shielded, open] } = around('star', [400, 30], [700, -30]);
+  shielded.shield = 99;
+  steps(w, flares.warning + w.dt);
+  assert.equal(h.phase, 'firing');
+  let statusEvents = 0;
+  for (let i = 0; i < 1 / w.dt; i++) { w.step([]); statusEvents += w.drainEvents().filter((e) => e.type === 'status').length; }
+  assert.equal(shielded.status.shutdown, 0);
+  assert.ok(open.status.shutdown > 0);
+  assert.equal(statusEvents, 1, 'caught once, not on every step the front overlaps it');
+});
+
+test('a flare beyond its reach does nothing', () => {
+  const { w, ships: [far] } = around('star', [flares.reach + byId('red_marlin').radius + 20, 0]);
+  steps(w, flares.warning + flares.reach / flares.speed + 0.5);
+  assert.equal(far.status.shutdown, 0);
+});
+
+test('ion jets push ships out along both jets only while they fire, harder near the base', () => {
+  const near = 300, far = 900;
+  // Held still, so the ships stay inside the jets (the turning axis has its own test).
+  const game = weightless('blackHole');
+  game.centralBody.ionJets = { ...jets, precessionDegreesPerSecond: degrees(0) };
+  const { w, h, ships: [right, left, outer, off] } = around(game, [near, 0], [-near, 0], [far, 0], [0, 400]);
+  steps(w, jets.warning);
+  assert.equal(h.phase, 'warning');
+  for (const s of [right, left, outer, off]) assert.equal(s.vx, 0, 'no push during the warning');
+  steps(w, 0.5);
+  assert.equal(h.phase, 'firing');
+  assert.ok(right.vx > 0, 'pushed outward along the +x jet');
+  assert.ok(left.vx < 0, 'and along the other jet, the opposite way');
+  assert.ok(Math.abs(left.vx + right.vx) < 1e-6 * right.vx, 'equally hard both ways');
+  assert.ok(outer.vx > 0 && outer.vx < right.vx, 'gentler toward the far end');
+  assert.equal(off.vx, 0); assert.equal(off.vy, 0);
+  // Base push * (1 - distance / reach), for half a second.
+  assert.ok(Math.abs(right.vx - jets.push * (1 - near / jets.reach) * 0.5) < jets.push * 0.05, `${right.vx}`);
+  steps(w, jets.duration);
+  assert.equal(h.phase, 'calm');
+  const settled = right.vx;
+  steps(w, 0.5);
+  assert.equal(right.vx, settled, 'nothing once the jets stop');
+});
+
+test('the jets\' axis keeps turning at its precession rate', () => {
+  const { w, h } = around('blackHole', [0, 600]);
+  steps(w, 2);
+  assert.ok(Math.abs(h.angle - (jets.precessionDegreesPerSecond * 2 * Math.PI) / 180) < 1e-3, `${h.angle}`);
+});
+
+test('inHazardPath: in a flare\'s wedge within reach, or inside either jet', () => {
+  const { w, h } = around('star', [0, 600]);
+  assert.ok(inHazardPath(w, h, { x: 500, y: 0 }, 10));
+  assert.ok(!inHazardPath(w, h, { x: -500, y: 0 }, 10));
+  assert.ok(!inHazardPath(w, h, { x: 0, y: 500 }, 10));
+  assert.ok(!inHazardPath(w, h, { x: flares.reach + 50, y: 0 }, 10));
+  assert.ok(inHazardPath(w, h, { x: flares.reach + 50, y: 0 }, 10, 60), 'a margin widens it');
+  const j: Hazard = { ...h, type: 'jets' };
+  const b = around('blackHole', [0, 600]);
+  assert.ok(inHazardPath(b.w, { ...j, x: 0, y: 0 }, { x: -700, y: 20 }, 10));
+  assert.ok(!inHazardPath(b.w, { ...j, x: 0, y: 0 }, { x: 300, y: jets.width / 2 + 30 }, 10));
+});
+
+test('a saved world carries its hazard: both sides flare at the same moment', () => {
+  const a = around('star', [500, 0]).w;
+  steps(a, 1);
+  const b = new World(weightless('star'), [byId('red_marlin')], { seed: 99 });
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  assert.equal(hashWorld(b), hashWorld(a));
+  steps(a, flares.warning + 1);
+  steps(b, flares.warning + 1);
+  assert.deepEqual(b.hazards, a.hazards);
+  assert.equal(b.ships[0].status.shutdown, a.ships[0].status.shutdown);
+  assert.ok(a.ships[0].status.shutdown > 0);
+});
+
+test('the computer pilot heads across a flare\'s path while it builds, and out of a jet', () => {
+  for (const kind of ['star', 'blackHole'] as const) {
+    // Above the line the hazard points along, nose already pointing up (straight across its path).
+    const { w, h, ships: [s] } = around(kind, [500, 20]);
+    const pilot = new AIPilot(w, s);
+    assert.deepEqual(pilot.think(), { thrust: true, left: false, right: false, primary: false, secondary: false }, kind);
+    // Below the line, it turns the other way.
+    Object.assign(s, { y: -20 });
+    const below = pilot.think();
+    assert.ok(below.left || below.right, `${kind}: turns to head down`);
+    // Calm: nothing to get away from, so it just cruises (here: not burning straight up).
+    Object.assign(s, { y: 20 });
+    h.phase = 'calm';
+    assert.notDeepEqual(pilot.think(), { thrust: true, left: false, right: false, primary: false, secondary: false }, `${kind}: calm`);
+  }
+});
+
+test('the computer pilot ignores a flare whose front has passed it, and shields against one about to hit', () => {
+  const { w, h, ships: [s] } = around('star', [500, 0]);
+  Object.assign(h, { phase: 'firing', front: 900 });
+  const passed = new AIPilot(w, s).think();
+  h.phase = 'calm';
+  assert.deepEqual(passed, new AIPilot(w, s).think(), 'flies as if there were no flare');
+  h.phase = 'firing';
+  h.front = 300;
+  assert.notDeepEqual(new AIPilot(w, s).think(), passed, 'but dodges one still on its way');
+
+  const t = new World(weightless('star'), [byId('tomb_scythe')], { seed: 3 });
+  const ship = Object.assign(t.ships[0], { x: 500, y: 0, vx: 0, vy: 0 });
+  Object.assign(t.hazards[0], { phase: 'firing', angle: radians(0), front: 500 - ship.r - 100 });
+  const slot = ship.cfg.primary?.type === 'shield' ? 'primary' : 'secondary';
+  assert.equal(ship.cfg[slot]?.type, 'shield');
+  assert.equal(new AIPilot(t, ship).think()[slot], true);
+});

@@ -33,7 +33,30 @@
     "atmosphereColor": "#6ab8ff",
     "rotationSpeed": 6,
     "seed": 42,
-    "look": "terran"
+    "look": "terran",
+    "kind": "planet",
+    "solarFlares": {
+      "_doc": "A star (kind star) throws solar flares. After a calm spell of interval [min, max] seconds, a flare builds for warning seconds as a growing glow on the star's surface and a faint wedge spreadDegrees wide showing where it will go, then erupts: its front rolls outward at speed (units per second) to reach units from the star's centre, and any ship within thickness behind the front is disabled for disableSeconds (no steering, thrust or weapons). A shield or invulnerability keeps it out.",
+      "interval": [6, 10],
+      "warning": 3,
+      "spreadDegrees": 40,
+      "reach": 1100,
+      "speed": 1500,
+      "thickness": 180,
+      "disableSeconds": 2.5,
+      "color": "#ffb347"
+    },
+    "ionJets": {
+      "_doc": "A black hole (kind blackHole) fires ion jets both ways along an axis that turns at precessionDegreesPerSecond. After a calm spell of interval [min, max] seconds, the jets glow faintly along the axis for warning seconds, then fire for duration seconds: anything that falls in gravity (ships, drones, asteroids, kinetic shots) inside a jet, width wide and reaching reach units from the centre, is pushed outward, by push (units per second per second) at the base falling to nothing at the far end.",
+      "interval": [6, 10],
+      "warning": 3,
+      "duration": 2.5,
+      "width": 140,
+      "reach": 1200,
+      "push": 450,
+      "precessionDegreesPerSecond": 6,
+      "color": "#8fd8ff"
+    }
   },
   "asteroids": {
     "_doc": "count: how many rocks a match starts with, a [min, max] range rolled per match ([n, n] for exactly n). respawn: whether destroyed rocks come back, respawnDelay seconds later. layout: how they are laid out, one of layouts or \"random\" to roll one per match by weight. belt: a ring round the central body, width wide, its middle a distance from the central body's centre rolled per match in radius, all orbiting the same way (radius is held to what the arena allows: the belt's reach stays 100 inside its nearer edges and its inner edge outside the biggest central body's slingshot ring, and an arena with no room for a belt gets a shower; orbitalFraction: speed as a share of a circular orbit's); ships whose start position the belt would reach start just inside or just outside it instead (whichever is nearer and fits), on the same line from the central body. shower: rocks streaking across the arena all roughly the same way, starting at least spawnMinDistanceFromCentralBody from the central body, at a speed in its range, each straying up to spread degrees from the shower's heading; one that reaches the far edge shrinks away as a new one grows in at the upwind edge; shot rocks come back there too, following respawn and respawnDelay.",
@@ -76,7 +99,7 @@
     }
   },
   "variety": {
-    "_doc": "Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colors and the sky. enabled: false always uses the central body as set above (centralBody) (the asteroids' count and layout are rolled either way: see asteroids). centralBodySize: radius multiplier range. massExponent: mass = centralBody.mass * size^massExponent (3 = same density at every size, so bigger bodies pull harder). nebulaPalettes: how many of render.nebulaPalettes each match's sky uses. centralBodyTypes: look (terran, water, ice, magma, gas) picks the texture generator; one of palettes ([low, mid, high, accent]) is picked per match, with the atmosphereColors entry at the same position (wrapping); clouds 0-1; land shifts the coastline and iceCaps (sine of the latitude where polar ice starts, 1 = none) sets the ice for terran/water; glow is lava brightness for magma; weight is how often the type comes up.",
+    "_doc": "Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colors and the sky. enabled: false always uses the central body as set above (centralBody) (the asteroids' count and layout are rolled either way: see asteroids). centralBodySize: radius multiplier range. massExponent: mass = centralBody.mass * size^massExponent (3 = same density at every size, so bigger bodies pull harder). nebulaPalettes: how many of render.nebulaPalettes each match's sky uses. centralBodyTypes: look (terran, water, ice, magma, gas) picks the texture generator; one of palettes ([low, mid, high, accent]) is picked per match, with the atmosphereColors entry at the same position (wrapping); clouds 0-1; land shifts the coastline and iceCaps (sine of the latitude where polar ice starts, 1 = none) sets the ice for terran/water; glow is lava brightness for magma; weight is how often the type comes up. kind is planet (the default), star or blackHole: stars fire centralBody.solarFlares and black holes centralBody.ionJets, and both are drawn their own way (palettes: a star's [deep, mid, bright, sunspot] colours and a black hole's accretion disc [hot, warm, cool, photon ring]). density multiplies the mass on top of the size rule, so a denser kind pulls harder without being bigger.",
     "enabled": true,
     "centralBodySize": [
       0.75,
@@ -303,6 +326,86 @@
           "#8a8178",
           "#7a7068",
           "#90867a"
+        ]
+      },
+      {
+        "type": "star",
+        "kind": "star",
+        "weight": 1,
+        "density": 1.3,
+        "names": [
+          "Helios",
+          "Sol Invictus",
+          "Ember Crown",
+          "Lantern",
+          "Vesta"
+        ],
+        "palettes": [
+          [
+            "#ff8a1a",
+            "#ffc040",
+            "#fff0b0",
+            "#c84a10"
+          ],
+          [
+            "#ff5a1a",
+            "#ff9a3a",
+            "#ffd080",
+            "#a02a08"
+          ],
+          [
+            "#ffd060",
+            "#fff0a0",
+            "#ffffff",
+            "#d88a30"
+          ]
+        ],
+        "atmosphereColors": [
+          "#ffb347",
+          "#ff7a2a",
+          "#fff0a0"
+        ],
+        "rotationSpeed": 3,
+        "asteroidColors": [
+          "#6a5a50",
+          "#5a4c44",
+          "#7a6450"
+        ]
+      },
+      {
+        "type": "blackHole",
+        "kind": "blackHole",
+        "weight": 1,
+        "density": 1.6,
+        "names": [
+          "The Maw",
+          "Charybdis",
+          "Null Point",
+          "Abyssal Eye"
+        ],
+        "palettes": [
+          [
+            "#fff4e0",
+            "#ffb060",
+            "#c04a20",
+            "#ffe8c0"
+          ],
+          [
+            "#e8f4ff",
+            "#80b8ff",
+            "#4050c0",
+            "#d0e8ff"
+          ]
+        ],
+        "atmosphereColors": [
+          "#ff9a50",
+          "#7ab0ff"
+        ],
+        "rotationSpeed": 40,
+        "asteroidColors": [
+          "#5a5868",
+          "#4a4a58",
+          "#686474"
         ]
       }
     ]

@@ -1,7 +1,8 @@
 // A simple computer pilot. Each tick it looks at the world and returns the same
 // input shape a keyboard player produces: { thrust, left, right, primary, secondary }.
 //
-// Priorities, in order: don't hit the central body, don't hit an asteroid, then fight.
+// Priorities, in order: don't hit the central body, get out of the way of its
+// flare or jets, don't hit an asteroid, then fight.
 
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
@@ -9,6 +10,7 @@ import type { World, Ship, Projectile } from './sim.ts';
 import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { inHazardPath } from './sim/hazards.ts';
 
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
@@ -22,6 +24,10 @@ export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: de
 
 /** Leaving the central body: this far to the side of straight away from it. */
 const ESCAPE_ANGLE = fromDegrees(50);
+/** Room to leave beyond the edge of a solar flare's wedge or an ion jet. */
+const HAZARD_MARGIN = 60;
+/** Raise a shield when a flare's front is this close behind us. */
+const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
 const ASTEROID_LOOK_AHEAD = 0.6;
 /** Count it as a hit if we'd pass this close to an asteroid's surface. */
@@ -69,6 +75,10 @@ class Situation {
   danger = false;
   /** The danger is an asteroid, not the central body. */
   asteroid = false;
+  /** The danger is the central body's flare or jets, not the body itself. */
+  hazard = false;
+  /** A solar flare's front is about to reach us. */
+  flareArriving = false;
   /** The arrow from us to the central body, and its length. */
   bodyDx: number;
   bodyDy: number;
@@ -120,7 +130,12 @@ class Situation {
 
   /** The central body danger (not an asteroid), with us inside `share` of the safe distance. */
   fallingIntoCentralBody(share: number): boolean {
-    return this.danger && !this.asteroid && this.bodyDistance < this.bodySafeDistance * share;
+    return this.fromCentralBody() && this.bodyDistance < this.bodySafeDistance * share;
+  }
+
+  /** The danger is the central body itself: we are about to hit it. */
+  fromCentralBody(): boolean {
+    return this.danger && !this.asteroid && !this.hazard;
   }
 }
 
@@ -168,6 +183,7 @@ export class AIPilot {
     const steer: Steering = { heading: null, thrust: false };
 
     this.avoidCentralBody(sit, steer);
+    if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) out.primary = this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
@@ -210,7 +226,32 @@ export class AIPilot {
   }
 
   /**
-   * Priority 2: turn aside from an asteroid we would hit within the look-ahead
+   * Priority 2: when the central body's flare is building or erupting, or its
+   * jets are about to fire or firing, and we are in the way, head out of the
+   * way, straight across its path. A flare whose front has already passed us
+   * can do no more.
+   */
+  avoidHazards(sit: Situation, steer: Steering): void {
+    const w = this.world, s = this.ship;
+    for (const h of w.hazards) {
+      if (h.phase === 'calm' || !inHazardPath(w, h, s, s.r, HAZARD_MARGIN)) continue;
+      const distance = w.arena.distance(h, s);
+      if (h.type === 'flare' && h.phase === 'firing') {
+        if (h.front - w.game.centralBody.solarFlares!.thickness > distance + s.r) continue;
+        sit.flareArriving = distance - s.r - h.front < FLARE_SHIELD_DISTANCE;
+      }
+      sit.danger = sit.hazard = true;
+      // Across the path, toward whichever side of its centre line we are on already.
+      const dx = w.arena.dx(h, s), dy = w.arena.dy(h, s);
+      const leftOfLine = dy * Math.cos(h.angle) - dx * Math.sin(h.angle) > 0;
+      steer.heading = turned(h.angle, leftOfLine ? QUARTER_TURN : times(QUARTER_TURN, -1));
+      steer.thrust = true;
+      return;
+    }
+  }
+
+  /**
+   * Priority 3: turn aside from an asteroid we would hit within the look-ahead
    * time. Returns whether to fire the main weapon at it.
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
@@ -231,7 +272,7 @@ export class AIPilot {
   }
 
   /**
-   * Priority 3: work out where to aim, and (unless we are busy avoiding
+   * Priority 4: work out where to aim, and (unless we are busy avoiding
    * something) turn there and keep to our preferred range.
    */
   fight(sit: Situation, steer: Steering, enemy: Ship): void {
@@ -298,6 +339,7 @@ export class AIPilot {
       case 'channel':
         return this.wantChannel(ab, sit);
       case 'shield':
+        if (affordable && sit.flareArriving) return true;
         if (!affordable || !enemy) return false;
         return this.incoming(0.3) || this.beamOnMe(enemy, distance);
       case 'blink':
@@ -305,7 +347,7 @@ export class AIPilot {
         // A damaging dive goes straight through an enemy dead ahead.
         if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * 0.8))) return true;
         // In danger from the central body: jump if we are pointing roughly away from it.
-        if (danger && !sit.asteroid) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), fromDegrees(60));
+        if (sit.fromCentralBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), fromDegrees(60));
         if (!enemy) return false;
         if (this.incoming(0.2)) return true;
         return distance > ab.distance + 120 && sit.aimedWithin(fromDegrees(10)) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);

@@ -13,6 +13,7 @@ import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, byId, duel, run } from './arena.ts';
 import type { Asteroid, Projectile } from '../src/sim.ts';
+import type { CentralBodyType } from '../src/types.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
 import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
@@ -122,9 +123,11 @@ test('each match rolls its planet and asteroids from the seed', () => {
     assert.deepEqual(a, b, 'same seed, same look');
     const p = a.centralBody;
     looks.add(p.type);
+    const rolled: CentralBodyType = centralBodyTypes.find((t) => t.type === p.type)!;
+    assert.equal(p.kind, rolled.kind ?? 'planet');
     assert.ok(p.size >= centralBodySize[0] && p.size <= centralBodySize[1], `size ${p.size}`);
     assert.ok(Math.abs(p.radius - config.centralBody.radius * p.size) < 1e-9);
-    assert.ok(Math.abs(p.mass - config.centralBody.mass * p.size ** massExponent) < 1e-3);
+    assert.ok(Math.abs(p.mass - config.centralBody.mass * p.size ** massExponent * (rolled.density ?? 1)) < 1e-3);
     assert.ok(a.asteroidCount >= count[0] && a.asteroidCount <= count[1]);
     counts.add(a.asteroidCount);
     layouts.add(a.asteroidField.layout);
@@ -387,20 +390,25 @@ test('a planet\'s mass is multiplied out rather than left to Math.pow', () => {
   const exponent = config.variety!.massExponent!;
   assert.ok(Number.isInteger(exponent), 'game.json keeps massExponent whole, so the mass is multiplied out');
   for (let seed = 1; seed <= 50; seed++) {
-    const { size, mass } = rollTheme(config, seed).centralBody;
+    const { size, mass, type } = rollTheme(config, seed).centralBody;
     let power = 1;
     for (let i = 0; i < exponent; i++) power *= size;
-    assert.equal(mass, config.centralBody.mass * power);
+    const density = config.variety!.centralBodyTypes!.find((t) => t.type === type)!.density ?? 1;
+    assert.equal(mass, config.centralBody.mass * power * density);
   }
 });
 
-test('every ship can climb out of the heaviest planet from a standstill', () => {
-  // Zealot Lantern used to be stuck for good on a big centralBody: thrust stopped at
-  // top speed, which is slower than the climb out needs.
+test('every ship can climb out of the heaviest central body from a standstill', () => {
+  // Zealot Lantern used to be stuck for good on a big central body: thrust stopped at
+  // top speed, which is slower than the climb out needs. The densest kind (a black hole)
+  // at the largest size is the hardest; its jets are left out, as they could only help or hinder by luck.
   const [, size] = config.variety!.centralBodySize!;
+  const density = Math.max(...config.variety!.centralBodyTypes!.map((t) => t.density ?? 1));
+  assert.ok(density > 1, 'stars and black holes are denser than planets');
   const theme = structuredClone(rollTheme(config, 1));
+  theme.centralBody.kind = 'planet';
   theme.centralBody.radius = config.centralBody.radius * size;
-  theme.centralBody.mass = config.centralBody.mass * size ** config.variety!.massExponent!;
+  theme.centralBody.mass = config.centralBody.mass * size ** config.variety!.massExponent! * density;
   theme.asteroidCount = 0;
   const stuck: string[] = [];
   for (const cfg of ships) {

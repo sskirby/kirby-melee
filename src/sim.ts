@@ -18,10 +18,11 @@ import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
+import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { updateShip, updateTether } from './sim/ships.ts';
 import type { BeamAbility, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -59,6 +60,8 @@ export class World {
   zones: Zone[] = [];
   /** Light-wall segments laid behind a ship. */
   walls: Wall[] = [];
+  /** A star's flares or a black hole's jets (none round a planet). */
+  hazards: Hazard[] = [];
   asteroidRespawnTimers: number[] = [];
   over = false;
   /** Player index, or -1 for a draw. */
@@ -86,6 +89,8 @@ export class World {
     const p = game.centralBody, tp = this.theme.centralBody;
     this.centralBody = { kind: 'centralBody', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
     this.GM = game.physics.gravitationalConstant * tp.mass;
+    const hazard = makeHazard(this);
+    if (hazard) this.hazards.push(hazard);
 
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
@@ -206,7 +211,7 @@ export class World {
     return 1 + (z.maxSpeedMultiplier - 1) * t;
   }
 
-  /** Pull a body toward the central body and any singularity wells in reach, for one step. */
+  /** Pull a body toward the central body and any singularity wells in reach, and push it along a firing ion jet, for one step. */
   applyGravity(e: Moving): void {
     const softening = this.game.physics.gravitySoftening;
     const dx = this.arena.dx(e, this.centralBody), dy = this.arena.dy(e, this.centralBody);
@@ -218,6 +223,11 @@ export class World {
       if (r2 > w.radius * w.radius) continue; // wells only pull out to their radius
       const k = pullPerDistance(w.GM, r2, w.softening);
       ax += wx * k; ay += wy * k;
+    }
+    if (this.hazards.length) {
+      const acc = { ax, ay };
+      addJetPush(this, e, acc);
+      ({ ax, ay } = acc);
     }
     kick(e, ax, ay, this.dt);
   }
@@ -259,6 +269,7 @@ export class World {
     }
     this.wells = this.wells.filter((w) => w.alive);
     updateZones(this);
+    updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });

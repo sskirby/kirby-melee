@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers', 'over', 'winner', 'endTimer'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const isList = (k: string) => (ENTITY_LISTS as readonly string[]).includes(k);
@@ -135,6 +135,8 @@ export function hashWorld(world: World): number {
   for (const z of world.zones) { mix(z.x); mix(z.y); mix(z.t); }
   mix(world.walls.length);
   for (const w of world.walls) { mix(w.x); mix(w.y); mix(w.t); }
+  // A match has its hazard from start to end, so its count needs no mixing (and planet matches hash as they always did).
+  for (const z of world.hazards) { mix(z.t); mix(z.angle); mix(z.front); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k] as Fields[]) {

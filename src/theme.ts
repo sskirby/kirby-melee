@@ -7,7 +7,7 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { FULL_TURN, radians, type Radians } from './angles.ts';
-import type { AsteroidLayout, Color, GameConfig } from './types.ts';
+import type { AsteroidLayout, CentralBodyKind, Color, GameConfig } from './types.ts';
 
 /** How one match's asteroids are laid out (see config asteroids.layouts). */
 export type AsteroidField =
@@ -21,6 +21,8 @@ export interface Theme {
   centralBody: {
     name: string;
     type?: string;
+    /** Planet, star or black hole: decides its hazard and how it is drawn. */
+    kind: CentralBodyKind;
     look: string;
     radius: number;
     mass: number;
@@ -68,7 +70,7 @@ export function fixedTheme(game: GameConfig): Theme {
   const p = game.centralBody;
   return {
     centralBody: {
-      name: p.name, look: p.look ?? 'terran', radius: p.radius, mass: p.mass,
+      name: p.name, kind: p.kind ?? 'planet', look: p.look ?? 'terran', radius: p.radius, mass: p.mass,
       colors: p.colors, atmosphereColor: p.atmosphereColor, clouds: p.clouds ?? 0.75,
       rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1,
     },
@@ -177,7 +179,8 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   const [lo, hi] = v.centralBodySize ?? [1, 1];
   const size = lo + (hi - lo) * rng();
   // Same density at every size: mass grows with volume, so a bigger body pulls harder.
-  const mass = game.centralBody.mass * samePower(size, v.massExponent ?? 3);
+  // A denser kind (a star, a black hole) pulls harder again at the same size.
+  const mass = game.centralBody.mass * samePower(size, v.massExponent ?? 3) * (type.density ?? 1);
 
   const palettes = game.render?.nebulaPalettes ?? [];
   const nPal = Math.min(palettes.length, v.nebulaPalettes ?? 3);
@@ -192,6 +195,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
     centralBody: {
       name: type.names?.length ? pick(rng, type.names) : base.centralBody.name,
       type: type.type,
+      kind: type.kind ?? 'planet',
       look: type.look ?? type.type,
       radius: game.centralBody.radius * size,
       mass,

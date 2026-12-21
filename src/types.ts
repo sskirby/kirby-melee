@@ -119,8 +119,53 @@ export interface ShipConfig {
 
 // ---------------------------------------------------------------- game.json
 
+/** What sits in the middle of the arena. */
+export type CentralBodyKind = 'planet' | 'star' | 'blackHole';
+
+/** game.json centralBody.solarFlares: what a star throws at ships (src/sim/hazards.ts). */
+export interface SolarFlareConfig {
+  /** Seconds of calm between one flare and the next warning: [min, max]. */
+  interval: Range;
+  /** Seconds the flare builds up on the star's surface, where everyone can see it, before it erupts. */
+  warning: number;
+  /** How wide the flare's wedge is, edge to edge. */
+  spreadDegrees: Degrees;
+  /** How far from the star's centre the flare's front travels before it fades. */
+  reach: number;
+  /** How fast the front travels outward, units per second. */
+  speed: number;
+  /** How deep the front is: a ship inside this band behind the front is caught. */
+  thickness: number;
+  /** Seconds a caught ship is disabled (every system off: no steering, thrust or weapons). A shield or invulnerability keeps it out. */
+  disableSeconds: number;
+  color: Color;
+}
+
+/** game.json centralBody.ionJets: what a black hole throws at ships (src/sim/hazards.ts). */
+export interface IonJetConfig {
+  /** Seconds of calm between one burst and the next warning: [min, max]. */
+  interval: Range;
+  /** Seconds the jets glow faintly along their axis before they fire. */
+  warning: number;
+  /** Seconds the jets fire. */
+  duration: number;
+  /** How wide each jet is. */
+  width: number;
+  /** How far from the black hole's centre each jet reaches. */
+  reach: number;
+  /** Push at the base of a jet, units per second per second; it falls in a straight line to 0 at the far end. */
+  push: number;
+  /** How fast the jets' axis turns, degrees per second (they point both ways along it). */
+  precessionDegreesPerSecond: Degrees;
+  color: Color;
+}
+
 export interface CentralBodyType {
   type: string;
+  /** planet (default), star or blackHole. Stars fire solar flares, black holes ion jets. */
+  kind?: CentralBodyKind;
+  /** Mass multiplier on top of the size rule: denser bodies pull harder without being bigger (default 1). */
+  density?: number;
   look?: string;
   weight?: number;
   names?: string[];
@@ -159,6 +204,12 @@ export interface GameConfig {
     rotationSpeed?: number;
     seed?: number;
     look?: string;
+    /** planet (default), star or blackHole: what sits in the middle when variety is off. */
+    kind?: CentralBodyKind;
+    /** Stars' flares. */
+    solarFlares?: SolarFlareConfig;
+    /** Black holes' jets. */
+    ionJets?: IonJetConfig;
   };
   asteroids: {
     /** How many asteroids a match starts with: a [min, max] range rolled per match ([n, n] for exactly n). */
