@@ -6,8 +6,8 @@ import { plane, type FxMesh } from './shaders.ts';
 import { clamp01, rampDown } from '../curves.ts';
 import type { Color } from '../types.ts';
 
-/** How wide the ring starts, in world units (the closest the camera comes shows about 700 units top to bottom). */
-export const START_RADIUS = 600;
+/** How wide the ring starts, in world units (the closest the camera comes shows about 700 units top to bottom, so it starts a little under halfway to the edge). */
+export const START_RADIUS = 300;
 /** How many fading copies follow the ring in. */
 const ECHOES = 6;
 /** How far behind each copy runs, as a share of the time the ring takes to close. */
@@ -17,7 +17,7 @@ const CLOSING = 0.65;
 /** The share of the effect's time spent fading away at the end, into the plain ring. */
 const FADE = 0.25;
 /** How thick the ring is next to how wide it is, while it is large (it ends as thin as the plain ring). */
-const THICKNESS = 0.03;
+const THICKNESS = 0.015;
 
 /**
  * In quad units (-1..1 = START_RADIUS): `uK` is how far through the effect it
