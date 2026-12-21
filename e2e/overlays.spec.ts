@@ -67,6 +67,27 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(keys).toContainText('A  DTurn');
   await expect(keys).toContainText('WThrust');
   await expect(page.locator('#pause-keys .p1')).toHaveCount(0);
+  // Both fighting ships' full stat sheets, the computer's too, on their players' sides.
+  const ships = await page.evaluate(() => window.kirbyMelee.config.ships.slice(0, 2));
+  for (const [i, s] of ships.entries()) {
+    const sheet = page.locator(`#pause .pause-ship.p${i}`);
+    await expect(sheet.locator('h3')).toContainText(s.name);
+    await expect(sheet).toContainText(`Player ${i + 1}${i ? ' (CPU)' : ''}`);
+    await expect(sheet).toContainText(`Primary: ${s.primary!.name}`);
+    await expect(sheet).toContainText(`Special: ${s.secondary!.name}`);
+  }
+  const [left, menu, right] = await Promise.all(['.pause-ship.p0', '#btn-resume', '.pause-ship.p1']
+    .map(async (sel) => (await page.locator(`#pause ${sel}`).boundingBox())!.x));
+  expect(left).toBeLessThan(menu);
+  expect(menu).toBeLessThan(right);
+  // Too narrow for three columns: the sheets go side by side under the menu.
+  await page.setViewportSize({ width: 900, height: 700 });
+  const box = (sel: string) => page.locator(`#pause ${sel}`).boundingBox().then((b) => b!);
+  const [quit, p0, p1] = await Promise.all([box('#btn-quit'), box('.pause-ship.p0'), box('.pause-ship.p1')]);
+  expect(p0.y).toBeGreaterThan(quit.y);
+  expect(p1.y).toBe(p0.y);
+  expect(p0.x).toBeLessThan(p1.x);
+  await page.setViewportSize({ width: 1400, height: 900 });
   await page.getByRole('button', { name: /Resume/ }).click();
   await expect(page.locator('#pause')).toHaveCount(0);
 
@@ -76,6 +97,27 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
   await page.getByRole('button', { name: /Change ships/ }).click();
   await expect(page.locator('#menu')).toBeVisible();
+});
+
+test('two players\' pause cards stay three across, or both go under the menu, beside a scrollbar', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 1 });
+  });
+  await tick(page, 2);
+  await page.keyboard.press('Escape');
+  await tick(page);
+  await expect(page.locator('#pause .pause-ship.p1')).toContainText('Player 2');
+  await expect(page.locator('#pause .pause-ship.p1')).not.toContainText('(CPU)');
+  // The test browser hides scrollbars; a desktop one takes about 15px off a short screen that scrolls.
+  await page.addStyleTag({ content: '#pause { padding-right: 15px }' });
+  const box = (sel: string) => page.locator(`#pause ${sel}`).boundingBox().then((b) => b!);
+  for (const width of [1200, 1215, 1240, 1300]) {
+    await page.setViewportSize({ width, height: 400 });
+    const [p0, p1] = await Promise.all([box('.pause-ship.p0'), box('.pause-ship.p1')]);
+    expect(p1.y, `at ${width}px`).toBe(p0.y);
+  }
 });
 
 test('either player quits a paused duel from the keyboard', async ({ page }) => {
