@@ -57,37 +57,46 @@ async function drawWarning(page: Page, kind: CentralBodyKind, matchTime: number,
   }, { kind, matchTime, moments });
 }
 
-/** How many times these brightnesses, one a frame, flash: peak and fall back by a tenth of the brightness around them. */
-function flashes(values: number[]): number {
-  // Against the average of the half second or so around each: the whole warning brightens as it goes.
+/** Pictures a second of a warning. */
+const RATE = 20;
+
+/** When (seconds) these brightnesses, RATE a second, flash: peak and fall back by a tenth of the brightness around them. */
+function flashes(values: number[]): number[] {
+  // Against the average of the three quarters of a second around each: the whole warning brightens as it goes.
   const steady = values.map((v, i) => {
-    const near = values.slice(Math.max(0, i - 20), i + 21);
+    const near = values.slice(Math.max(0, i - 7), i + 8);
     return v / (near.reduce((a, b) => a + b) / near.length);
   });
-  let count = 0, rising = true, extreme = steady[0];
-  for (const v of steady) {
-    if (rising ? v > extreme : v < extreme) extreme = v;
-    else if (Math.abs(v - extreme) > 0.1) {
-      if (rising) count++;
+  const peaks: number[] = [];
+  let rising = true, extreme = 0;
+  steady.forEach((v, i) => {
+    if (rising ? v > steady[extreme] : v < steady[extreme]) extreme = i;
+    else if (Math.abs(v - steady[extreme]) > 0.1) {
+      if (rising) peaks.push(extreme / RATE);
       rising = !rising;
-      extreme = v;
+      extreme = i;
     }
-  }
-  return count;
+  });
+  return peaks;
 }
 
 for (const kind of ['star', 'blackHole'] as const) {
-  test(`a ${kind}'s warning pulses slowly however long the match has run`, async ({ page }) => {
+  test(`a ${kind}'s warning pulses slowly, quickening, however long the match has run`, async ({ page }) => {
     await openGame(page);
-    const moments = Array.from({ length: 180 }, (_, i) => i / 60);
+    const moments = Array.from({ length: 3 * RATE }, (_, i) => i / RATE);
     for (const matchTime of [5, 300]) {
       const lines = await drawWarning(page, kind, matchTime, moments);
       // One patch of it, a quarter of the way out.
       const seen = lines.map((line) => line.slice(line.length * 0.2, line.length * 0.3).reduce((a, b) => a + b));
       expect(Math.min(...seen), 'something is drawn').toBeGreaterThan(0);
-      const count = flashes(seen);
+      const peaks = flashes(seen), count = peaks.length;
       expect(count, `${matchTime} s into a match it pulses`).toBeGreaterThanOrEqual(3);
       expect(count, `${matchTime} s into a match it never flashes fast`).toBeLessThanOrEqual(6);
+      // Only the jets': a flare's fill crosses the patch as well, which looks like one more flash.
+      if (kind === 'blackHole') {
+        const gaps = peaks.slice(1).map((t, i) => t - peaks[i]);
+        expect(gaps.at(-1), `it quickens: ${peaks}`).toBeLessThan(gaps[0] - 1.5 / RATE);
+      }
     }
   });
 }
