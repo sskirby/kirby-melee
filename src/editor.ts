@@ -44,6 +44,8 @@ export interface ConfigEditorOptions {
   /** The loaded ships (for names in the file list). */
   ships: Pick<ShipConfig, 'id' | 'name'>[];
   onClose?: () => void;
+  /** No save is under way any more: its tweaks apply now, or could not be used. */
+  onSettled?: () => void;
   store?: TweakStore;
   reload?: (url: string) => void;
 }
@@ -53,6 +55,7 @@ export class ConfigEditor {
   readJson: ReadJson;
   ships: Pick<ShipConfig, 'id' | 'name'>[];
   onClose?: () => void;
+  onSettled?: () => void;
   store: TweakStore;
   reload: (url: string) => void;
   /**
@@ -60,6 +63,8 @@ export class ConfigEditor {
    * which applies them in place and says what happened.
    */
   live: ((files: TweakFiles) => Promise<string>) | null = null;
+  /** Saves (or imports, or resets) still being checked or applied. They go on when the editor closes. */
+  savesUnderWay = 0;
   /** Path -> server file (or null if the server has none). */
   base = new Map<string, Json>();
   /** Path -> unsaved text. */
@@ -75,11 +80,12 @@ export class ConfigEditor {
   marksQueued = false;
   lineCount = 0;
 
-  constructor({ root, readJson, ships, onClose, store = new TweakStore(), reload = (url) => location.assign(url) }: ConfigEditorOptions) {
+  constructor({ root, readJson, ships, onClose, onSettled, store = new TweakStore(), reload = (url) => location.assign(url) }: ConfigEditorOptions) {
     this.root = root;
     this.readJson = readJson;
     this.ships = ships;
     this.onClose = onClose;
+    this.onSettled = onSettled;
     this.store = store;
     this.reload = reload;
     this.build();
@@ -143,19 +149,19 @@ export class ConfigEditor {
       const undo = (e.target as Element).closest<HTMLElement>('[data-hunk]');
       if (undo) this.restoreHunk(Number(undo.dataset.hunk));
     });
-    $(r, '.btn-save').addEventListener('click', () => this.saveAndReload());
+    $(r, '.btn-save').addEventListener('click', () => this.whileSaving(() => this.saveAndReload()));
     $(r, '.btn-close').addEventListener('click', () => this.close());
     $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
     $(r, '.btn-copy').addEventListener('click', () => this.copyShip());
     $(r, '.btn-export').addEventListener('click', () => this.exportFile());
     $(r, '.btn-import').addEventListener('click', () => $(r, '.import-file').click());
-    $(r, '.import-file').addEventListener('change', (e) => this.importFile((e.target as HTMLInputElement).files?.[0]));
+    $(r, '.import-file').addEventListener('change', (e) => this.whileSaving(() => this.importFile((e.target as HTMLInputElement).files?.[0])));
     $(r, '.btn-reset').addEventListener('click', (e) => this.resetAll(e.currentTarget as HTMLButtonElement));
   }
 
   onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') { e.preventDefault(); this.close(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.saveAndReload(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); void this.whileSaving(() => this.saveAndReload()); }
     else if (e.key === 'Tab' && e.target === this.text) {
       e.preventDefault();
       this.text.setRangeText('  ', this.text.selectionStart, this.text.selectionEnd, 'end');
@@ -491,6 +497,19 @@ export class ConfigEditor {
     }
   }
 
+  /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */
+  get saving(): boolean { return this.savesUnderWay > 0; }
+
+  async whileSaving(work: () => Promise<void>): Promise<void> {
+    this.savesUnderWay++;
+    try {
+      await work();
+    } finally {
+      this.savesUnderWay--;
+      if (!this.saving) this.onSettled?.();
+    }
+  }
+
   async saveAndReload(): Promise<void> {
     if (this.store.newer) { this.status('Your saved tweaks come from a newer version of the game; saving here would overwrite them.', true); return; }
     let files: TweakFiles;
@@ -574,6 +593,6 @@ export class ConfigEditor {
     }
     this.store.clear();
     this.drafts.clear();
-    void this.use({}, 'All tweaks removed');
+    void this.whileSaving(() => this.use({}, 'All tweaks removed'));
   }
 }

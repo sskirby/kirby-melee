@@ -664,6 +664,127 @@ test('the host changes its tweaks after the others joined: the guest and spectat
   for (const p of [host, guest, watcher, late]) await p.context.close();
 });
 
+/** Hold back every config file this page asks for from now on, until the returned function is called. */
+async function holdConfig(page: Page): Promise<() => void> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/config/**', async (route) => { await released; await route.continue(); });
+  return release;
+}
+
+/** The host opens the editor, writes this as the Talon's file, saves, and closes the editor at once. */
+async function saveTalonAndClose(h: Page, change: (talon: Record<string, unknown>) => object) {
+  await h.click('#btn-tweaks');
+  await h.locator(`#tweaks .files button[title^="${TALON}"]`).click();
+  await expect(h.locator('#tweaks .path')).toHaveText(TALON);
+  const talon = JSON.parse(await h.locator('#tweaks textarea').inputValue());
+  const release = await holdConfig(h);
+  await h.locator('#tweaks textarea').fill(JSON.stringify(change(talon), null, 2));
+  await h.click('#tweaks .btn-save');
+  await h.click('#tweaks .btn-close');
+  await expect(h.locator('#tweaks')).toBeHidden();
+  return release;
+}
+
+const talonCrew = (p: Player) => p.page.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew);
+const readyUp = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+
+test('the host saves tweaks and closes the editor before they have loaded: no match starts until they apply', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await run(host, guest, 2);
+  const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30 }));
+  await run(host, guest, 2);
+  await readyUp(guest);
+  await readyUp(host);
+  await run(host, guest, 5);
+  expect((await state(host)).state).toBe('menu');
+
+  // They load: both players ready up again, for the new rules, with a demo still flying behind the host's picker.
+  release();
+  for (const p of [host, guest]) await expect.poll(() => talonCrew(p), CONFIG_SWITCH).toBe(30);
+  await run(host, guest, 5);
+  expect(await host.page.evaluate(() => { const k = window.kirbyMelee; return { state: k.state, demo: !!k.world, ready: k.picks[0].ready }; })).toEqual({ state: 'menu', demo: true, ready: false });
+  for (const p of [host, guest]) await p.page.evaluate(() => { const k = window.kirbyMelee; k.picks[k.online!.me].ship = 'talon_interceptor'; k.online!.sendPick(); });
+  await run(host, guest, 2);
+  await readyUp(host);
+  await readyUp(guest);
+  await run(host, guest, 60);
+  for (const p of [host, guest]) {
+    expect(await state(p)).toMatchObject({ state: 'playing', resyncs: 0 });
+    expect(await p.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.crew))).toEqual([30, 30]);
+    expect(p.errors).toEqual([]);
+  }
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('both players ready while the host\'s save is checked: the match starts once the game turns the tweaks down', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await run(host, guest, 2);
+  const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, color: '#not-a-color' }));
+  await run(host, guest, 2);
+  await readyUp(guest);
+  await readyUp(host);
+  await run(host, guest, 5);
+  expect((await state(host)).state).toBe('menu');
+  release();
+  await expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  for (const p of [host, guest]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('the host\'s game ends while its tweaks load: a match it starts on its own plays on, and the next one has them', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await run(host, guest, 2);
+  const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30 }));
+  const crews = () => host.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.crew));
+  const start = () => host.page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['talon_interceptor', 'talon_interceptor'], humans: [true, true] }));
+  await host.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  const before = await talonCrew(host);
+  await start();
+  release();
+  await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.tweaks.tweaked)).toBe(1);
+  await host.page.evaluate(() => { for (let i = 0; i < 10; i++) window.kirbyMelee.tick(1 / 60); });
+  expect((await state(host)).state).toBe('playing');
+  expect(await crews()).toEqual([before, before]);
+  await start(); // as a rematch does
+  expect(await crews()).toEqual([30, 30]);
+  expect(host.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a host that joins another game while its tweaks load plays with that host\'s config, and has its own tweaks back after', async ({ browser }) => {
+  const one = await player(browser);
+  const two = await player(browser, { [TALON]: { crew: 7 } });
+  await connect(one, two);
+  await expect.poll(() => talonCrew(two), CONFIG_SWITCH).toBe(await talonCrew(one));
+  await run(one, two, 2);
+  const release = await saveTalonAndClose(one.page, (talon) => ({ ...talon, crew: 30 }));
+  for (const p of [one, two]) await p.page.evaluate(() => { const k = window.kirbyMelee; if (k.online) k.leaveOnline(); });
+  // Now the other way round. A guest reads the config files too, so let them through and hold back only the applying of the save.
+  await one.page.evaluate(() => {
+    const k = window.kirbyMelee, apply = k.applyTweaks.bind(k);
+    k.applyTweaks = async (files) => { await new Promise<void>((go) => { (window as unknown as { __go: () => void }).__go = go; }); return apply(files); };
+    k.editor.live = (files) => k.applyTweaks(files);
+  });
+  release();
+  await connect(two, one);
+  await expect.poll(() => talonCrew(one), CONFIG_SWITCH).toBe(7);
+  await expect.poll(() => one.page.evaluate(() => typeof (window as unknown as { __go?: unknown }).__go)).toBe('function');
+  await one.page.evaluate(() => (window as unknown as { __go: () => void }).__go());
+  await expect.poll(() => one.page.evaluate(() => window.kirbyMelee.ownConfig.ships.find((s) => s.id === 'talon_interceptor')!.crew)).toBe(30);
+  expect(await talonCrew(one)).toBe(7);
+  await one.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  expect(await talonCrew(one)).toBe(30);
+  for (const p of [one, two]) expect(p.errors).toEqual([]);
+  for (const p of [one, two]) await p.context.close();
+});
+
 test('the input delay follows the ping: a quick link starts and plays with a shorter delay than the fixed 100 ms', async ({ browser }) => {
   const host = await player(browser);
   const guest = await player(browser);

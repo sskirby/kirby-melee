@@ -16,14 +16,15 @@
 (* a match, drift and resync, how a duel or match ends (the host's word),  *)
 (* team battles' duel results and the Next handshake between duels, and   *)
 (* the host changing its config tweaks in the editor between matches: no   *)
-(* match starts while it edits, the guest loads the tweaks (taking time;   *)
-(* only the latest counts) and says hello with the config it now has, the  *)
-(* host starts only once that is its own, and a start names its config, so *)
-(* a guest still loading waits for it. Also either player changing the   *)
-(* hazard level in the picker: it unreadies both, a "ready" given at       *)
-(* another level is not taken, the host says the level back after taking  *)
-(* the guest's (so changes that cross settle on one), and a start names    *)
-(* its level.                                                              *)
+(* match starts while it edits or while what it saved loads (it may close  *)
+(* the editor meanwhile, and the save may fail), the guest loads the       *)
+(* tweaks (taking time; only the latest counts) and says hello with the    *)
+(* config it now has, the host starts only once that is its own, and a     *)
+(* start names its config, so a guest still loading waits for it. Also     *)
+(* either player changing the hazard level in the picker: it unreadies     *)
+(* both, a "ready" given at another level is not taken, the host says the  *)
+(* level back after taking the guest's (so changes that cross settle on    *)
+(* one), and a start names its level.                                      *)
 (* Left out: spectators, leaving, pausing.                                 *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, TLC
@@ -57,13 +58,14 @@ VARIABLES st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
           tweaks,  \* times the host saved tweaks
           mixed,   \* a match began on the guest's screen under another config than the host's
           editing, \* the host has the config editor open
+          saving,  \* the host's saved tweaks are being checked and loaded
           opens,   \* times the host opened it
           loading, \* guest: the latest tweaks it is loading
           waiting, \* guest: a start that came while its tweaks were loading
           lvl,     \* each player's hazard level: 0 or 1
           levels   \* times a player changed it
 
-cfgVars == <<hcfg, gcfg, acked, tweaks, mixed, editing, opens, loading, waiting>>
+cfgVars == <<hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, loading, waiting>>
 lvlVars == <<lvl, levels>>
 vars == <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
           fate, result, grace, toggles, chan, stale, cfgVars, lvlVars>>
@@ -86,7 +88,7 @@ Init ==
   /\ chan = [c \in {"HG", "GH"} |-> <<>>]
   /\ stale = FALSE
   /\ hcfg = 0 /\ gcfg = 0 /\ acked = 0 /\ tweaks = 0 /\ mixed = FALSE
-  /\ editing = FALSE /\ opens = 0 /\ loading = NoCfg /\ waiting = NoStart
+  /\ editing = FALSE /\ saving = FALSE /\ opens = 0 /\ loading = NoCfg /\ waiting = NoStart
   /\ lvl = [p \in Ps |-> 0] /\ levels = 0
 
 Running(p) == st[p] = "playing"
@@ -99,7 +101,7 @@ Push(c, p, msg) == [c EXCEPT ![Out(p)] = Append(@, msg)]
    next match on both screens. `c` is the queues as they stand; `sn` is the guest's pick as the host
    last took it (`cfg` and `lvl` are ghosts: the config and level the guest had when it sent it). *)
 HostMaybe(rdy, sn, c) ==
-  IF rdy /\ sn.r /\ acked = hcfg /\ ~editing /\ m[H] < MaxMatches
+  IF rdy /\ sn.r /\ acked = hcfg /\ ~editing /\ ~saving /\ m[H] < MaxMatches
   THEN /\ st' = [st EXCEPT ![H] = "playing"]
        /\ m' = [m EXCEPT ![H] = @ + 1]
        /\ k' = [k EXCEPT ![H] = 0]
@@ -200,26 +202,41 @@ OpenEditor ==
   /\ ready' = [ready EXCEPT ![H] = FALSE]
   /\ chan' = Push(chan, H, [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> hcfg, lvl |-> lvl[H]])
   /\ UNCHANGED <<m, k, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
-                 hcfg, gcfg, acked, tweaks, mixed, loading, waiting>>
+                 hcfg, gcfg, acked, tweaks, mixed, saving, loading, waiting>>
 
-(* Save & apply (Game.applyTweaks, OnlineSession.configChanged): nobody is ready any more, only a
+(* Save & apply: the tweaks are checked and loaded, which takes time; the editor may close meanwhile. *)
+SaveTweaks ==
+  /\ editing /\ ~saving /\ tweaks < MaxTweaks
+  /\ tweaks' = tweaks + 1
+  /\ saving' = TRUE
+  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, chan, stale,
+                 hcfg, gcfg, acked, mixed, editing, opens, loading, waiting>>
+
+(* The game can't use what was saved: nothing changes, and a match both are ready for starts
+   (ConfigEditor.onSettled; HostMaybe with saving off). *)
+SaveFailed ==
+  /\ saving /\ saving' = FALSE
+  /\ HostMaybe(ready[H], seen[H], chan)
+  /\ UNCHANGED <<drift, drifts, fate, result, toggles, hcfg, gcfg, acked, tweaks, mixed, editing, opens, loading, waiting>>
+
+(* They have loaded (Game.applyTweaks, OnlineSession.configChanged): nobody is ready any more, only a
    hello sent after these tweaks counts, and the guest gets them. *)
 HostTweak ==
-  /\ editing /\ tweaks < MaxTweaks
-  /\ tweaks' = tweaks + 1
+  /\ saving /\ saving' = FALSE
   /\ hcfg' = 1 - hcfg   \* two configs, so the host can also go back to the one before
   /\ acked' = NoCfg
+  /\ ready' = [ready EXCEPT ![H] = FALSE]
   /\ seen' = [seen EXCEPT ![H].r = FALSE]
   /\ chan' = Push(Push(chan, H, [type |-> "tweaks", cfg |-> 1 - hcfg]), H,
                   [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> 1 - hcfg, lvl |-> lvl[H]])
-  /\ UNCHANGED <<st, m, k, ready, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
-                 gcfg, mixed, editing, opens, loading, waiting>>
+  /\ UNCHANGED <<st, m, k, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                 gcfg, tweaks, mixed, editing, opens, loading, waiting>>
 
-(* Closing the editor: back in the picker, still not ready. *)
+(* Closing the editor: back in the picker, not ready. What it saved may still be loading. *)
 CloseEditor ==
   /\ editing /\ editing' = FALSE
   /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, chan, stale,
-                 hcfg, gcfg, acked, tweaks, mixed, opens, loading, waiting>>
+                 hcfg, gcfg, acked, tweaks, mixed, saving, opens, loading, waiting>>
 
 (* The guest begins match `msg`: beginMatch, whatever it was doing. *)
 GuestBegin(msg) ==
@@ -255,7 +272,7 @@ GuestLoaded ==
                   /\ ready' = [ready EXCEPT ![G] = FALSE]
                   /\ waiting' = NoStart
                   /\ UNCHANGED <<m, k, nextMe, nextThem, wover, grace, drift, mixed, lvl>>
-  /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, levels>>
+  /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, levels>>
 
 (* A player changes the hazard level in the picker (Game.setHazardLevel): neither is ready any more. *)
 ChangeLevel(p) ==
@@ -288,7 +305,7 @@ Receive(p) ==
                   THEN UNCHANGED gcfg /\ GuestBegin(msg)
                   ELSE /\ waiting' = msg
                        /\ UNCHANGED <<st, m, k, ready, wover, nextMe, nextThem, grace, drift, gcfg, mixed, lvl>>
-               /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, opens, loading, levels>>
+               /\ UNCHANGED <<seen, drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, loading, levels>>
           [] msg.type \in {"duel", "over"} ->  \* guest: the host's word on how the duel or match ended
                /\ chan' = c1
                /\ IF st[G] = "playing" /\ msg.m = m[G] /\ (msg.type = "over" \/ msg.k = k[G])
@@ -308,12 +325,12 @@ Receive(p) ==
                /\ chan' = c1
                /\ loading' = msg.cfg
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
-                              hcfg, gcfg, acked, tweaks, mixed, editing, opens, waiting, lvlVars>>
+                              hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, waiting, lvlVars>>
           [] msg.type = "hello" ->   \* host: the guest's config; tweaks again if it isn't ours (newer ones came since)
                /\ acked' = msg.cfg
                /\ chan' = IF msg.cfg # hcfg THEN Push(c1, H, [type |-> "tweaks", cfg |-> hcfg]) ELSE c1
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
-                              hcfg, gcfg, tweaks, mixed, editing, opens, loading, waiting, lvlVars>>
+                              hcfg, gcfg, tweaks, mixed, editing, saving, opens, loading, waiting, lvlVars>>
           [] msg.type = "hazards" ->  \* the other player's level, taken in the picker or on the result screen
                /\ IF st[p] \in {"menu", "over"} /\ msg.lvl # lvl[p]
                   THEN /\ lvl' = [lvl EXCEPT ![p] = msg.lvl]
@@ -336,7 +353,7 @@ Done ==
 Next ==
   \/ \E p \in Ps : (Toggle(p) \/ Rematch(p) \/ WorldEnd(p) \/ NextReady(p)) /\ UNCHANGED lvlVars
   \/ \E p \in Ps : Receive(p) \/ ChangeLevel(p)
-  \/ (Drift \/ Resync \/ OpenEditor \/ HostTweak \/ CloseEditor) /\ UNCHANGED lvlVars
+  \/ (Drift \/ Resync \/ OpenEditor \/ SaveTweaks \/ SaveFailed \/ HostTweak \/ CloseEditor) /\ UNCHANGED lvlVars
   \/ GuestLoaded
   \/ Done /\ UNCHANGED vars
 

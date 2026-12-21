@@ -311,6 +311,7 @@ export class Game {
 
   showMenu() {
     this.endTracking('quit');
+    if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during a match (applyTweaks)
     this.teamMatch = null;
     for (const p of this.picks) p.ready = false;
     if (this.online) { this.online.lock = null; this.online.sendPick(); }
@@ -327,7 +328,7 @@ export class Game {
   // ---------------------------------------------------------------- config tweaks
 
   setupEditor() {
-    this.editor = new ConfigEditor({ root: $('#tweaks'), readJson: browserReadJson, ships: this.config.ships, onClose: () => this.showMenu() });
+    this.editor = new ConfigEditor({ root: $('#tweaks'), readJson: browserReadJson, ships: this.config.ships, onClose: () => this.showMenu(), onSettled: () => this.online?.maybeStart() });
   }
 
   /**
@@ -354,7 +355,7 @@ export class Game {
   openEditor() {
     if (this.online && this.online.me !== 0) return;
     this.editor.live = this.online ? (files) => this.applyTweaks(files) : null;
-    // Online, no match starts while the host edits (OnlineSession.maybeStart): its "ready" is off until it's back in the picker.
+    // Online, no match starts while the host edits, or until what it saved applies (OnlineSession.maybeStart). Its "ready" is off until it's back in the picker.
     if (this.online) { this.picks[0].ready = false; this.online.sendPick(); }
     this.setOverlay('tweaks');
     this.editor.open();
@@ -363,19 +364,24 @@ export class Game {
   /**
    * Online host: play with newly saved tweaks without reloading (that would drop the connection),
    * and send them to the guest and spectators. Returns what happened, for the editor to say.
+   * They take time to load, and the host may have closed the editor or left the game meanwhile: then
+   * a match it plays on its own, or a game it joined as a guest, goes on as it is, and they apply after it.
    */
   async applyTweaks(files: TweakFiles): Promise<string> {
     const loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
     const n = Object.keys(files).length;
     this.tweaks = { ...this.tweaks, files, tweaked: n, tweaksOff: false, saved: n };
     this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams };
-    this.useGameConfig(this.ownConfig);
+    const hosting = this.online?.me === 0;
+    if (hosting || (!this.online && this.state === 'menu')) {
+      this.useGameConfig(this.ownConfig);
+      if (this.overlay !== 'tweaks') this.startDemo(); // the editor has closed: the menu shows a demo again
+    }
     this.editor.ships = loaded.ships;
     // Keys, sounds and connection settings are set up once, as the page loads.
     const later = (['controls', 'sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
-    const online = !!this.online;
     this.online?.configChanged();
-    return (online ? 'Sent to your opponent and anyone watching.' : 'They apply from the next match.')
+    return (hosting ? 'Sent to your opponent and anyone watching.' : 'They apply from the next match.')
       + (later ? ' Changes to controls, sound or online play take effect when you next load the page.' : '');
   }
 
@@ -429,6 +435,7 @@ export class Game {
   startMatch({ ships, teams, humans, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; seed?: number } = {}): void {
     // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
     if (this.online && !ships && !teams) { this.online.setReady(); return; }
+    if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during the last match (applyTweaks)
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
     for (const p of this.picks) p.ready = false;

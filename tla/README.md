@@ -45,7 +45,8 @@ Three browsers (host, guest, one spectator), covering:
 for a rematch, starting a match, how each duel ends (including a drift too
 late for a resync to fix), team battles' duel results and the Next handshake
 between duels, and the host changing its config tweaks in the editor between
-matches (while the guest's copy of them takes time to load), and either
+matches (they take time to load, here and then for the guest, and the host may
+close the editor meanwhile), and either
 player changing the hazard level in the picker. The
 lockstep is abstracted to "a copy can only play on while the other side still
 sends inputs". It leaves out spectators, leaving and pausing.
