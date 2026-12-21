@@ -49,7 +49,8 @@ export class World {
   dt: number;
   /** The camera's settings, for following the ships as the players' cameras do. */
   camera: CameraConfig;
-  repeatInterval: number;
+  /** Least time between two uses of each ability, seconds. */
+  repeatInterval: Record<Slot, number>;
   seed: number;
   rng: Rng;
   theme: Theme;
@@ -87,9 +88,13 @@ export class World {
     this.game = game;
     this.arena = new Arena(game.arena.width, game.arena.height);
     this.dt = game.physics.timestep;
-    // Holding a key repeats an ability at one shared rate for every ship;
-    // energy is the only other limit (there are no per-ability cooldowns).
-    this.repeatInterval = 1 / (game.combat?.repeatsPerSecond ?? 8);
+    // Holding a key repeats an ability at a rate every ship shares; energy is
+    // the only other limit (there are no per-ability cooldowns). Secondaries
+    // repeat slower, so a press that lasts a moment too long uses one only once.
+    this.repeatInterval = {
+      primary: 1 / (game.combat?.repeatsPerSecond ?? 8),
+      secondary: 1 / (game.combat?.secondaryRepeatsPerSecond ?? 4),
+    };
     this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
     this.rng = makeRng(this.seed);
     // This match's central body, asteroids and sky (see src/theme.ts).

@@ -43,13 +43,14 @@ Three browsers (host, guest, one spectator), covering:
 
 `OnlineSession` in `src/online.ts`, host and guest: readying in the picker and
 for a rematch, starting a match, how each duel ends (including a drift too
-late for a resync to fix), team battles' duel results and the Next handshake
-between duels, and the host changing its config tweaks in the editor between
-matches (they take time to load, here and then for the guest, and the host may
-close the editor meanwhile), and either
-player changing the hazard level in the picker. The
-lockstep is abstracted to "a copy can only play on while the other side still
-sends inputs". It leaves out spectators, leaving and pausing.
+late for a resync to fix, or a guest that lacks the host's last keys), leaving
+the result screen, team battles' duel results and the Next handshake between
+duels, and the host changing its config tweaks in the editor between matches
+(they take time to load, for the host, who may close the editor meanwhile, and
+then for the guest), and either player changing the hazard level in the
+picker. The lockstep is abstracted to "a copy can only play on while the other
+side still sends inputs". It leaves out spectators, leaving, pausing, and
+switching between duels and team battles.
 
 | Property | Meaning |
 | --- | --- |
@@ -57,6 +58,8 @@ sends inputs". It leaves out spectators, leaving and pausing.
 | `FreshReady` | A match only starts on a "ready" the guest gave after the last match began, under the host's latest config and at the host's hazard level |
 | `SameConfig` | Every match starts on both screens under the same config |
 | `LevelsAgree` | Once nothing is on its way, both pickers show the same hazard level |
+| `ReadyShown` | Once nothing is on its way, each player is shown as ready or not on the other's screen as on their own |
+| `ReadyStarts` | Once nothing is on its way and the host is done with its config, a match both players are ready for has started |
 | no deadlock | Every match reaches its end on both screens (a guest left waiting shows up here) |
 
 ## Models

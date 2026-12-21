@@ -49,8 +49,9 @@ One ship: how it flies, fights and looks. Any field it leaves out takes its defa
 
 ## Abilities
 
-A ship's `primary` and `secondary` are abilities, each with a `type`. Holding a key repeats an ability at one shared
-rate for every ship (`combat.repeatsPerSecond` in `config/game.json`), so energy is what limits it. An ability that lasts
+A ship's `primary` and `secondary` are abilities, each with a `type`. Holding a key repeats an ability at a rate
+every ship shares (`combat.repeatsPerSecond` for primaries and the slower `combat.secondaryRepeatsPerSecond` for
+secondaries, in `config/game.json`), so energy is what limits it. An ability that lasts
 a while (shield, buff, cloak, a grapple) can't be renewed while it is on; a held key fires it again once it runs out.
 
 ### `projectile`
@@ -269,7 +270,7 @@ A pulse around the ship that pushes things away. It can also wipe out enemy ener
 
 ### `cloak`
 
-Invisible until it attacks, gets hit, presses the key again, or runs out.
+Invisible until it attacks, gets hit, or runs out.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -351,7 +352,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
 | `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. |
 | `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
-| `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. |
+| `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. The wedge fills outward as the time runs out. |
 | `centralBody.solarFlares.spreadDegrees` | How wide the flare's wedge is, edge to edge. |
 | `centralBody.solarFlares.reach` | How far from the star's centre the flare's front travels (never past the arena's nearer edges). |
 | `centralBody.solarFlares.speed` | How fast the front rolls outward, units per second. |
@@ -360,7 +361,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.solarFlares.color` | The flare's colour (#hex). |
 | `centralBody.ionJets` | What a black hole throws at ships: jets both ways along a slowly turning axis that push anything that falls in gravity (ships, drones, asteroids, kinetic shots) outward. |
 | `centralBody.ionJets.interval` | Seconds of calm between one burst and the next warning: [min, max]. |
-| `centralBody.ionJets.warning` | Seconds the jets glow faintly along their axis before they fire. |
+| `centralBody.ionJets.warning` | Seconds the jets glow along their axis, between faint bands showing where they will go, before they fire. The bands fill outward as the time runs out. |
 | `centralBody.ionJets.duration` | Seconds the jets fire. |
 | `centralBody.ionJets.width` | How wide each jet is. |
 | `centralBody.ionJets.reach` | How far from the centre each jet reaches (never past the arena's nearer edges). |
@@ -426,7 +427,8 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `combat` | Rules every ship fights by. |
 | `combat.friendlyFire` | Whether a ship's own shots can hit it (once they are projectileArmTime old). |
 | `combat.projectileArmTime` | Seconds before a shot can hit the ship that fired it. Mines arm after twice this. |
-| `combat.repeatsPerSecond` | How often a held key repeats an ability, the same for every ship. Energy is the only other limit: there are no per-ability cooldowns. |
+| `combat.repeatsPerSecond` | The most times a second a ship can use its primary ability, held down or tapped, the same for every ship. Energy is the only other limit: there are no per-ability cooldowns. |
+| `combat.secondaryRepeatsPerSecond` | The same for the secondary ability. Keep it low: a press that lasts longer than one turn of it uses the ability twice. A transformation flips once per press, at up to repeatsPerSecond. |
 | `match` | How a match starts and ends. |
 | `match.startPositions` | Where each player starts: one { x, y, angle } per player. |
 | `match.startPositions[].x` | Start position, across. |

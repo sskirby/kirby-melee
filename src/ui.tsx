@@ -134,7 +134,8 @@ function Menu({ g }: GameProps) {
       {g.spectating
         ? <Hint className="spectating">You're watching this game. The match starts when both players are ready.</Hint>
         : g.online
-        ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
+        // No match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection.
+        ? g.editor.saving ? <Hint className="saving">Loading your saved tweaks. No match can start until they have loaded.</Hint> : <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
         : g.touchUi
         ? <Hint className="hint main">Tap a ship to pick it and see its stats. <b>Tweak config</b> changes ships and rules.</Hint>
         : <Hint className="hint main">Esc pauses. <b>Tweak config</b> changes ships and rules.{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}

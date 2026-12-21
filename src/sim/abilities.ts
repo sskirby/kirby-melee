@@ -46,20 +46,20 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
   if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
   s.energy -= ab.energyCost;
-  s.cd[slot] = world.repeatInterval;
+  // A transformation flips once per press, so it needs no slower rate to keep one press from
+  // using it twice, and a quick second press to flip back should count.
+  s.cd[slot] = world.repeatInterval[ab.type === 'transform' ? 'primary' : slot];
   return true;
 }
 
-/** `pressed` is true on the step the key went down (for toggles). */
+/** `pressed` is true on the step the key went down (for transformations). */
 export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): boolean {
   const ab = s.cfg[slot];
   if (!ab) return false;
   if (s.spool || s.charging) return false;
 
-  if (ab.type === 'cloak' && s.cloak > 0) {
-    if (pressed) decloak(world, s);
-    return false;
-  }
+  // A cloak comes off by attacking or when it runs out, never by its own key.
+  if (ab.type === 'cloak' && s.cloak > 0) return false;
   if (ab.type === 'shield' && s.shield > 0) return false;
   if (ab.type === 'buff' && s.buff) return false;
   if (ab.type === 'beam' && s.sweep) return false;

@@ -465,6 +465,7 @@ export class OnlineSession {
       case 'pick': {
         // A pick sent before the latest start belongs to the match that has begun since: its "ready" is spent.
         if (this.watching || msg.round !== this.matches) break;
+        this.hostMovedOn();
         const pick = g.picks[them];
         const t = g.config.teams;
         const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || g.shipById(msg.ship)) ? msg.ship : pick.ship;
@@ -476,8 +477,9 @@ export class OnlineSession {
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
-        // A "ready" from before the guest had our latest tweaks, or given at another hazard level, was for another game.
-        const current = this.guestConfig === this.configHash && msg.hazards === g.hazardLevel;
+        // A "ready" from before the guest had our latest tweaks (the host knows: guestConfig), or given at
+        // another hazard level, was for another game.
+        const current = (this.me === 1 || this.guestConfig === this.configHash) && msg.hazards === g.hazardLevel;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -494,9 +496,18 @@ export class OnlineSession {
         else this.waitingStart = { start, config: String(msg.config) };
         break;
       }
-      case 'mode': if (!this.watching && (g.state === 'menu' || g.state === 'over')) g.setMode(msg.mode, { fromNet: true }); break;
-      case 'hazards': {
+      case 'mode': {
         if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        const before = g.mode;
+        g.setMode(msg.mode, { fromNet: true });
+        // Our "ready" (cleared) was for the mode before: let the other side know, as one may have crossed this.
+        if (g.mode !== before) this.sendPick();
+        break;
+      }
+      case 'hazards': {
+        if (this.watching) break;
+        this.hostMovedOn(); // or we would miss the level
+        if (g.state !== 'menu' && g.state !== 'over') break;
         const before = g.hazardLevel;
         g.setHazardLevel(msg.level, { fromNet: true });
         if (g.hazardLevel === before) break;
@@ -552,8 +563,10 @@ export class OnlineSession {
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
     if (loaded && hash === this.configHash && this.settled) {
-      // Tweaks we already play with (the host sent them again, or saved the same config): just say so.
+      // Tweaks we already play with (the host sent them again, or saved the same config): just say so,
+      // and whether we are ready, which the host forgot when it saved.
       this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash });
+      this.sendPick();
       if (this.watching) this.link.send({ type: 'watch' });
       return;
     }
@@ -871,10 +884,17 @@ export class OnlineSession {
     this.reachFinal();
   }
 
-  /** Guest or spectator: once this screen has played up to the host's last tick, show the host's ending. */
-  reachFinal(): void {
+  /**
+   * The other player sent something from the picker or the result screen. If we are the guest and have
+   * the host's ending but still lack its last keys, show the ending without them: once back at the
+   * picker, the host no longer sends them again, and we could never play to the end.
+   */
+  hostMovedOn(): void { this.reachFinal(true); }
+
+  /** Guest or spectator: once this screen has played up to the host's last tick (or `now`, wherever it is), show the host's ending. */
+  reachFinal(now = false): void {
     const g = this.game, f = this.final;
-    if (!f || !this.lock || this.lock.tick < f.n) return;
+    if (!f || !this.lock || (!now && this.lock.tick < f.n)) return;
     this.final = null;
     try {
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);

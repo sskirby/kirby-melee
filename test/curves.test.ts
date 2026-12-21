@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approach, clamp01, drain, lerp, rampDown, rampUp, shareClosed, wave } from '../src/curves.ts';
+import { approach, clamp01, drain, lerp, quickening, rampDown, rampUp, shareClosed, wave } from '../src/curves.ts';
 import { FULL_TURN } from '../src/angles.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
@@ -31,6 +31,16 @@ test('a wave swings between -1 and 1, once every full turn of rate times time', 
   near(wave(1, (FULL_TURN * 3) / 4), -1); // three quarters: the bottom
   near(wave(0, 3, FULL_TURN / 4), 1);    // a phase starts it part-way through
   near(wave(2.5, 4), wave(2.5 + FULL_TURN / 4, 4)); // and it repeats
+});
+
+test('a quickening pulse speeds up steadily from its first rate to its last', () => {
+  const beats = (t: number) => quickening(t, 3, 1, 2) / FULL_TURN;
+  near(beats(0), 0);
+  near(beats(3), 4.5); // three seconds at 1.5 beats a second on average
+  const rate = (t: number) => (beats(t + 0.001) - beats(t - 0.001)) / 0.002;
+  near(rate(0), 1);
+  near(rate(1.5), 1.5);
+  near(rate(3), 2);
 });
 
 test('approach closes the same share of the gap however the time is cut up', () => {

@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { ships, calm, duel } from './arena.ts';
+import { AIPilot } from '../src/ai.ts';
+import { ships, calm, duel, run, byId } from './arena.ts';
 import type { Ship } from '../src/sim.ts';
 import type { Input, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
@@ -31,6 +32,82 @@ test('holding fire repeats at the shared rate for every ship', () => {
     for (let i = 0; i < 120; i++) { world.step([{ primary: true }]); uses += world.events.filter((e) => e.type === 'ability' && e.id === ship.id).length; world.events.length = 0; }
     assert.equal(uses, 8, ship.cfg.id);
   }
+});
+
+test('a secondary pressed for just under a quarter of a second is used once, and a held one repeats four times a second', () => {
+  const cases = ['starwing_brawler', 'teardrop_probe', 'formic_breaker', 'concord_explorer', 'polite_disagreement', 'paradox_box'];
+  for (const id of cases) {
+    const uses = (heldFor: number) => {
+      const { w, s } = duel(id, 'iron_swarm');
+      let n = 0;
+      w.onEvent = (e) => { if (e.type === 'ability' && e.id === s.id && e.slot === 'secondary') n++; };
+      for (let i = 0; i < 1.4 / w.dt; i++) {
+        s.crew = s.cfg.crew; s.energy = s.cfg.energy.max;
+        w.step([{ secondary: i < heldFor / w.dt }]);
+      }
+      return n;
+    };
+    assert.equal(uses(0.24), 1, `${id}: one press`);
+    assert.equal(uses(1.4), 6, `${id}: held`);
+  }
+});
+
+test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 4 a second if left out', () => {
+  const usesInASecond = (rate?: number) => {
+    const w = new World({ ...calm, combat: { ...calm.combat, secondaryRepeatsPerSecond: rate } }, [byId('starwing_brawler'), byId('iron_swarm')], { seed: 1 });
+    const s = w.ships[0];
+    let n = 0;
+    w.onEvent = (e) => { if (e.type === 'ability' && e.id === s.id) n++; };
+    for (let i = 0; i < 0.95 / w.dt; i++) { s.energy = s.cfg.energy.max; w.step([{ secondary: true }]); }
+    return n;
+  };
+  assert.equal(usesInASecond(5), 5);
+  assert.equal(usesInASecond(undefined), 4);
+});
+
+test('pressing or holding the cloak key while cloaked does nothing until the cloak runs out', () => {
+  const { w, s } = duel('kharr_raptor', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  run(w, 1);
+  const seen: string[] = [];
+  w.onEvent = (e) => { if ('id' in e && e.id === s.id) seen.push(e.type); };
+  s.energy = s.cfg.energy.max;
+  const left = s.cloak;
+  run(w, 0.5, [{ secondary: true }]);
+  assert.ok(s.cloak > 0 && s.cloak < left);
+  assert.equal(s.energy, s.cfg.energy.max);
+  assert.ok(!seen.includes('decloak') && !seen.includes('cloak'), seen.join());
+  // Still held when it runs out: cloaks again, once.
+  while (s.cloak > w.dt) w.step([{ secondary: true }]);
+  s.energy = s.cfg.energy.max;
+  run(w, 0.5, [{ secondary: true }]);
+  assert.deepEqual(seen.filter((e) => e === 'decloak' || e === 'cloak'), ['decloak', 'cloak']);
+  assert.ok(s.cloak > 0);
+});
+
+test('a transformation flips once per press, and a quick second press flips it back', () => {
+  const { w, s } = duel('variable_kestrel', 'iron_swarm');
+  run(w, 0.2, [{ secondary: true }]);
+  assert.equal(s.mode, 1);
+  w.step([{}]);
+  run(w, 0.8, [{ secondary: true }]);
+  assert.equal(s.mode, 0);
+});
+
+test('the computer pilot drives a ram on from the moment it starts, before another is ready', () => {
+  const { w, s } = duel('basilica_dreadnought', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  assert.ok(s.buff && s.cd.secondary > 0);
+  assert.equal(new AIPilot(w, s).update().thrust, true);
+});
+
+test('a secondary\'s wait between uses leaves the primary free to fire', () => {
+  const { w, s } = duel('starwing_brawler', 'iron_swarm');
+  w.step([{ secondary: true }]);
+  const before = w.projectiles.length;
+  w.step([{ primary: true }]);
+  assert.equal(w.projectiles.length, before + 1);
+  assert.ok(s.cd.secondary > s.cd.primary);
 });
 
 test('energy, not a cooldown, limits firing', () => {
