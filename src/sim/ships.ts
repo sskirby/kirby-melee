@@ -21,7 +21,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   s.cd.secondary = Math.max(0, s.cd.secondary - dt);
   s.shield = Math.max(0, s.shield - dt);
   s.invuln = Math.max(0, s.invuln - dt);
-  s.planetHitCooldown = Math.max(0, s.planetHitCooldown - dt);
+  s.centralBodyHitCooldown = Math.max(0, s.centralBodyHitCooldown - dt);
   s.energy = Math.min(c.energy.max, s.energy + c.energy.regenPerSecond * dt);
   if (s.cloak > 0) {
     s.cloak -= dt;
@@ -56,8 +56,8 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     kick(s, Math.cos(s.angle), Math.sin(s.angle), thrust * dt);
     // Thrust alone can't push past maxSpeed, but it can still steer.
     // Gravity (below) is free to sling you faster than that, and so is
-    // thrust inside the planet's slingshot zone, so even a slow ship can
-    // dive, burn and climb out of a heavy planet's pull.
+    // thrust inside the central body's slingshot zone, so even a slow ship can
+    // dive, burn and climb out of a heavy body's pull.
     let limit = Math.max(Math.min(before, c.maxSpeed * 2.5), maxSpeed);
     limit = Math.max(limit, maxSpeed * world.slingshotMultiplier(s));
     limitSpeed(s, limit);

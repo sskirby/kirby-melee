@@ -586,6 +586,11 @@ export class Sound {
         this.play(ev2sound.beam, ev.x);
         return;
       }
+      case 'hazard': {
+        // "hazard.flare.warning", "hazard.jets.firing"...: a build-up as long as the warning, then the blast.
+        this.play(ev2sound[`hazard.${ev.hazard}.${ev.phase}`], ev.x, { time: ev.time });
+        return;
+      }
       case 'hit': case 'impact': case 'deflect': {
         // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".
         let x: number | undefined = ev.x;

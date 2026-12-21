@@ -1,0 +1,155 @@
+// A star's solar flares and a black hole's ion jets (src/sim/hazards.ts),
+// drawn so players can see them coming:
+//
+//  - Flare. While it builds, a glow swells on the star's limb where it will
+//    erupt, and a faint wedge with dashed edges marks where it will go, pulsing
+//    faster as the eruption nears. Then a wall of fire rolls out along the
+//    wedge, leaving a fading glow behind it.
+//  - Jets. Between bursts a faint line shows the axis as it turns. While they
+//    build, the line brightens and flickers and the jets' edges are marked;
+//    then two beams of flowing plasma shoot out both ways.
+//
+// Each is one flat quad, as wide as the hazard's reach and turned to point
+// along it, with a small shader; colours are over-bright so the bloom glows.
+
+import * as THREE from 'three';
+import { freeTree } from '../dispose.ts';
+import { toRadians } from '../angles.ts';
+import { clamp01 } from '../curves.ts';
+import { reachIn } from '../sim/hazards.ts';
+import type { Hazard, World } from '../sim.ts';
+import type { EntityView, ViewHost } from './view.ts';
+
+const NOISE = /* glsl */ `
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
+    return v;
+  }
+`;
+
+const VERTEX = /* glsl */ `
+  varying vec2 vP;
+  void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`;
+
+/** Phases as the shaders number them. */
+const PHASE = { calm: 0, warning: 1, firing: 2 } as const;
+
+// Distances in the shaders are shares of the hazard's reach (the quad's half width).
+const FLARE = /* glsl */ `
+  uniform vec3 color; uniform float time, phase, k, front, thick, halfAngle, inner, line;
+  varying vec2 vP;
+  ${NOISE}
+  void main() {
+    float r = length(vP);
+    if (r > 1.0 || phase < 0.5) discard;
+    float a = atan(vP.y, vP.x);
+    float off = abs(a) - halfAngle;             // radians outside the wedge (negative inside)
+    if (off * r > line * 6.0) discard;          // nothing is drawn away from the wedge
+    float wedge = 1.0 - smoothstep(0.0, line / max(r, 0.05), off);
+    float outside = step(inner, r);
+    vec3 c = vec3(0.0);
+    if (phase < 1.5) {
+      // Building: a pulsing wedge, dashed edges flowing outward, the far edge, and a swelling glow on the limb.
+      float pulse = 0.6 + 0.4 * sin(time * (5.0 + 14.0 * k));
+      float fill = wedge * outside * (0.06 + 0.2 * k) * pulse * (1.0 - 0.6 * r);
+      float edges = exp(-pow(off * r / line, 2.0)) * outside * step(0.45, fract(r * 18.0 - time * 1.5)) * (0.25 + 0.75 * k) * (1.0 - 0.5 * r);
+      float far = exp(-pow((r - 1.0) / line, 2.0)) * wedge * (0.2 + 0.5 * k);
+      vec2 d = vP - vec2(inner, 0.0);
+      float swell = exp(-dot(d, d) / (0.0004 + 0.004 * k * k)) * (0.6 + 2.6 * k) * pulse;
+      c = color * (fill + edges + far) + mix(color, vec3(1.0), 0.5) * swell;
+    } else {
+      // Erupting: a band of fire at the front, a fading glow behind it.
+      float behind = front - r;
+      float band = step(0.0, behind) * (1.0 - smoothstep(0.0, thick, behind));
+      float flame = fbm(vec2(a * 14.0, r * 9.0 - time * 5.0));
+      float lit = band * (0.15 + 1.2 * smoothstep(0.3, 0.8, flame)) * (0.4 + 0.6 * (1.0 - behind / thick));
+      float trail = step(0.0, behind) * outside * 0.18 * (1.0 - k);
+      float edgeFade = 1.0 - smoothstep(-0.05, 0.02, off);
+      c = color * (lit * 0.9 + trail) * edgeFade * (1.0 - 0.5 * k);
+    }
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
+const JETS = /* glsl */ `
+  uniform vec3 color; uniform float time, phase, k, halfWidth, inner, line;
+  varying vec2 vP;
+  ${NOISE}
+  void main() {
+    float x = abs(vP.x), y = abs(vP.y);
+    if (x < inner || x > 1.0 || y > halfWidth + line * 6.0) discard; // nothing is drawn beside the jets
+    float taper = 1.0 - x;
+    float axis = exp(-pow(y / line, 2.0));
+    vec3 c;
+    if (phase < 0.5) {
+      // Calm: just a faint line along the axis, so players can watch it turn.
+      c = color * axis * 0.12 * taper;
+    } else if (phase < 1.5) {
+      // Building: the axis brightens and flickers, sparks run along it, and the jets' edges are marked.
+      float flicker = 0.7 + 0.3 * sin(time * (9.0 + 25.0 * k) + x * 30.0);
+      float sparks = smoothstep(0.75, 0.95, noise(vec2(x * 40.0 - time * 8.0, 0.0))) * exp(-pow(y / (line * 3.0), 2.0));
+      float edges = exp(-pow((y - halfWidth) / line, 2.0)) * step(0.5, fract(x * 22.0 - time * 2.0)) * (0.15 + 0.6 * k);
+      c = color * (axis * (0.25 + 1.6 * k) * flicker + sparks * 1.5 * k + edges) * taper;
+    } else {
+      // Firing: two beams of plasma flowing outward, a white-hot core, fading in and out.
+      float body = 1.0 - smoothstep(halfWidth * 0.55, halfWidth, y);
+      float flow = fbm(vec2(x * 10.0 - time * 7.0, y / halfWidth * 2.5));
+      float core = exp(-pow(y / (halfWidth * 0.18), 2.0));
+      float fade = smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.8, 1.0, k));
+      c = (color * body * (0.15 + 0.6 * flow) + vec3(1.0) * core * 0.5) * pow(taper, 0.8) * fade;
+    }
+    gl_FragColor = vec4(c, 1.0);
+  }
+`;
+
+export class HazardView implements EntityView<Hazard> {
+  obj: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  u: Record<string, THREE.IUniform>;
+  reach: number;
+
+  constructor(host: ViewHost, e: Hazard) {
+    const body = host.game.centralBody, radius = host.theme.centralBody.radius;
+    const flare = e.type === 'flare' ? body.solarFlares! : null, jets = e.type === 'jets' ? body.ionJets! : null;
+    this.reach = reachIn(host.game.arena, flare?.reach ?? jets!.reach);
+    this.u = {
+      color: { value: new THREE.Color(e.color).multiplyScalar(1.3) },
+      time: { value: 0 }, phase: { value: 0 }, k: { value: 0 }, front: { value: 0 },
+      thick: { value: (flare?.thickness ?? 0) / this.reach },
+      halfAngle: { value: flare ? toRadians(flare.spreadDegrees) / 2 : 0 },
+      halfWidth: { value: (jets?.width ?? 0) / 2 / this.reach },
+      inner: { value: radius / this.reach },
+      // About two units wide, whatever the reach.
+      line: { value: 2.5 / this.reach },
+    };
+    this.obj = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms: this.u, vertexShader: VERTEX, fragmentShader: flare ? FLARE : JETS,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    this.obj.scale.setScalar(this.reach);
+    this.obj.renderOrder = 3;
+    host.root.add(this.obj);
+  }
+
+  update(e: Hazard, world: World): void {
+    const u = this.u;
+    u.time.value = world.time;
+    u.phase.value = PHASE[e.phase];
+    u.k.value = e.phase === 'firing' && e.type === 'flare'
+      ? clamp01((e.front - world.centralBody.r) / (this.reach - world.centralBody.r))
+      : clamp01(1 - e.t / Math.max(e.duration, 1e-6));
+    u.front.value = e.front / this.reach;
+    // The body's own size comes from the match (the theme the view was built with may be the menu's).
+    u.inner.value = world.centralBody.r / this.reach;
+    this.obj.rotation.z = e.angle;
+  }
+
+  dispose(): void { freeTree(this.obj); }
+}

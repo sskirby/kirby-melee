@@ -18,7 +18,7 @@ export const SHIP_FIELDS: Record<keyof ShipConfig, string> = {
   mass: 'Mass, for collisions and for how hard kinetic shots and pulses shove it.',
   radius: 'Collision size. The model is scaled to it.',
   thrust: 'Acceleration under thrust, in units per second².',
-  maxSpeed: 'Top speed under thrust. Gravity (and thrust in the planet\'s slingshot zone) can take it faster.',
+  maxSpeed: 'Top speed under thrust. Gravity (and thrust in the central body\'s slingshot zone) can take it faster.',
   turnRate: 'Turn rate, in degrees per second.',
   model: 'How it looks: { type (the hull, previewed at /tools/ship-gallery.html), color (hull), accent (trim and glowing details), engine (flames), windows (optional), scale }.',
   ai: 'Settings for the computer pilot: { preferredRange (the distance it tries to fight at) }.',
