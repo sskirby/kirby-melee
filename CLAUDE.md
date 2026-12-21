@@ -82,7 +82,17 @@ an ability as its exact type.
   `e2e/fakes/emitter.ts` and has no static fields.
 - Keep the whole wait short (the goal is under two minutes). The saved-world
   test in `test/net.test.ts` spreads its matchups over one worker per core
-  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side.
+  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side, and splits the UI tests over
+  four machines that each run one test at a time. Its log lists how long each test took: keep one that draws
+  under about 30 seconds there, half the limit, so that a slow machine can't run it out of time.
+
+## Verifying a change
+
+Run the `/verify` skill (`.claude/skills/verify/SKILL.md`) on every PR before
+reporting it ready: play the change in a real browser, look at it, and attach
+stills or a short clip to the report. It runs on `tools/verify-kit.ts`, with
+throwaway scripts and pictures in `.verify/` (git-ignored; never commit them).
+A PR that changes nothing the page loads (docs, tests, CI) only says so.
 
 ## Trying the game in a browser
 
