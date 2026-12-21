@@ -35,11 +35,12 @@ outside the repository's folder (inside it, a running `mise run serve` reloads t
 git fetch https://github.com/sskirby/kirby-melee pull/<number>/head   # works from a fork too
 git worktree add --detach /tmp/review-<number>-<name> <sha>
 cd /tmp/review-<number>-<name> && npm ci
-E2E_PORT=<port> npx playwright test <spec>   # browser tests: a different port for each agent, from 8791 up
+E2E_PORT=<port> npx playwright test <spec>   # browser tests, on the agent's own port
 git worktree remove --force /tmp/review-<number>-<name>   # when it's done, run from your own checkout
 ```
 
-Give each agent its name and port. On the same port, one agent's tests can run against another's build.
+Give each agent its name and its own port: 20000 + 10 × the PR number, plus 1, 2, 3... (21141 is the first agent
+on PR 114). On the same port, one agent's tests can run against another's build, or another review's.
 
 **If the PR comes from someone you don't know**, read the whole diff before running any of it, `npm ci`
 included, since that runs install scripts from the PR. Look hardest at `package.json`, the lockfile,
@@ -51,8 +52,8 @@ Run two reviewers, without showing either the other's findings:
 
 1. **A fresh agent running the built-in `code-review` skill** in its checkout, at high effort, on the PR by number:
    `/code-review high <number> --include-pre-existing --include-nits --max-findings all`. (If the agent can't
-   use skills, run it yourself.) Always give the number: without one it may review
-   a different PR. Leave out `--comment` and `--fix`, since nothing has been challenged yet.
+   use skills, run it yourself. `--max-findings` sticks, so your next review in that session needs
+   `--max-findings default`.) Always give the number: without one it may review a different PR. Leave out `--comment` and `--fix`, since nothing has been challenged yet.
    If you don't have that skill, give a fresh agent the PR number and ask it for bugs and broken
    `CLAUDE.md` rules in the diff and the code it touches, with no briefing.
 2. **A fresh agent with your briefing**, told to break the change: run it, try the cases in the
@@ -107,7 +108,8 @@ gh api repos/sskirby/kirby-melee/pulls/<number>/reviews --input /tmp/review-<num
 - GitHub only takes comments on lines in the diff. For a line the PR deletes, use `"side": "LEFT"` and its
   old line number. Put a finding about any other line in the review's body, with its file and line.
 - **Never post a security hole that `main` already has**, in a review or an issue: the repository is public and
-  `main` is the live site. Tell the owner privately, and post it once the fix is live.
+  `main` is the live site. Tell the owner privately and skip step 5 for it, since a pushed test or fix gives it
+  away too: the owner decides how it gets fixed. Post it once the fix is live.
 - In the body, say how many findings there were, and give each dropped one a line with the reason.
 - If nothing survived, post the body anyway, so the PR shows it was reviewed.
 
