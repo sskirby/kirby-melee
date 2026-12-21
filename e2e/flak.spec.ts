@@ -30,9 +30,18 @@ test('a flak shell bursts into a cloud that is drawn while it hangs and freed wh
       k.tick(1 / 60);
       return w.zones.map((z) => ({ id: z.id, look: z.look, age: z.duration - z.t, parts: partsOf(z.id).map((c) => ({ order: c.renderOrder, type: c.material.type, time: c.material.uniforms?.time?.value })) }));
     };
-    const clear = () => { for (let i = 0; i < Math.ceil((flak!.duration + 0.3) * 60); i++) k.tick(1 / 60); };
+    // Only the frames that matter are drawn (software GL is slow on CI): the
+    // clouds hang undrawn, then one drawn frame takes away what has gone.
+    const clear = () => {
+      k.setRendering(false);
+      for (let i = 0; i < Math.ceil((flak!.duration + 0.3) * 60); i++) k.tick(1 / 60);
+      k.setRendering(true);
+      k.tick(1 / 60);
+    };
     // A first volley well into the match, so anything built once (shaders, pools) already is.
+    k.setRendering(false);
     for (let i = 0; i < 180; i++) k.tick(1 / 60);
+    k.setRendering(true);
     volley();
     clear();
     const before = k.renderer.gl.info.memory.geometries;
