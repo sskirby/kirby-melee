@@ -3,6 +3,7 @@
 // PeerJS is replaced by a stand-in the test drives, so no matchmaking server is needed.
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { Peer as PeerType } from 'peerjs';
 
 declare global {
   interface Window {
@@ -63,7 +64,7 @@ async function fakePeerJs(page: Page) {
     const newLink = lobby.newLink.bind(lobby);
     lobby.newLink = (role) => {
       const link = newLink(role);
-      link.load = async () => { link.onStage('library'); return Peer as never; };
+      link.load = async () => { link.onStage('library'); return Peer as unknown as typeof PeerType; };
       return link;
     };
   });

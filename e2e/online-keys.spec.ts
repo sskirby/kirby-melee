@@ -4,6 +4,7 @@
 // with PeerJS played by e2e/fake-peerjs.ts.
 import { test, expect, openGame } from './fixtures.ts';
 import { fakePeerJsScript } from './fake-peerjs.ts';
+import type { Peer as PeerType } from 'peerjs';
 import type { NetLink } from '../src/net.ts';
 import type { NetMessage } from '../src/protocol.ts';
 
@@ -22,7 +23,7 @@ async function hostAndJoin() {
   const NetLinkClass = k.lobby.newLink('host').constructor as new (net: typeof k.config.net) => NetLink;
   const make = () => {
     const link = new NetLinkClass({ ...k.config.net, connectTimeoutSeconds: 5 });
-    link.load = async () => window.FakePeer as never;
+    link.load = async () => window.FakePeer as unknown as typeof PeerType;
     return link;
   };
   const host = make(), guest = make(), spectator = make();
