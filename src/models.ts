@@ -10,9 +10,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { makeRng } from './util.ts';
+import { clamp, makeRng } from './util.ts';
 import { makeNoise, context2d } from './textures.ts';
-import { PLATING_SIZE, SKIN_SIZE, SKIN_KINDS, type SkinKind } from './surfacegen.ts';
+import { SKIN_SIZE, SKIN_KINDS, type SkinKind } from './surfacegen.ts';
+import { PLATING_SIZE, PLATING_KINDS, type PlatingKind } from './plating.ts';
+import { markLive, markMoving, mergeHull } from './hull-merge.ts';
 import { runJob } from './texture-jobs.ts';
 import { HULLS } from './hulls/index.ts';
 import type { Color, ModelConfig, ShipConfig } from './types.ts';
@@ -81,31 +83,38 @@ function fill(t: THREE.CanvasTexture, pixels: Uint8ClampedArray): void {
 
 const FLAT_NORMAL: [number, number, number] = [128, 128, 255];
 
-let platingTextures: { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } | null = null;
-/** Hull plating (see platingPixels in src/surfacegen.ts). Made in a worker:
- *  plain grey and flat until it arrives, which is usually before the first ship. */
-function plating(): { map: THREE.CanvasTexture; normal: THREE.CanvasTexture } {
-  if (platingTextures) return platingTextures;
-  const t = { map: placeholder(PLATING_SIZE, [217, 217, 217], THREE.SRGBColorSpace), normal: placeholder(PLATING_SIZE, FLAT_NORMAL, THREE.NoColorSpace) };
-  platingTextures = t;
-  runJob({ kind: 'plating' }).then((px) => { fill(t.map, px.map); fill(t.normal, px.normal); }, (err) => console.error('Could not make the plating texture', err));
+interface Plating { map: THREE.CanvasTexture; normal: THREE.CanvasTexture; finish: THREE.CanvasTexture }
+const platingTextures: Partial<Record<PlatingKind, Plating>> = {};
+/** Hull plating (see src/plating.ts). Made in a worker: plain grey and flat
+ *  until it arrives, which is usually before the first ship. */
+function plating(kind: PlatingKind): Plating {
+  const done = platingTextures[kind];
+  if (done) return done;
+  const t = {
+    map: placeholder(PLATING_SIZE, [217, 217, 217], THREE.SRGBColorSpace),
+    normal: placeholder(PLATING_SIZE, FLAT_NORMAL, THREE.NoColorSpace),
+    finish: placeholder(PLATING_SIZE, [255, 240, 204], THREE.NoColorSpace),
+  };
+  platingTextures[kind] = t;
+  runJob({ kind: 'plating', plating: kind }).then((px) => { fill(t.map, px.map); fill(t.normal, px.normal); fill(t.finish, px.finish); }, (err) => console.error(`Could not make the ${kind} plating texture`, err));
   return t;
 }
 
-const skinTextures: Partial<Record<SkinKind, THREE.CanvasTexture>> = {};
-/** A natural detail normal map (see skinPixels in src/surfacegen.ts), made in a worker: flat until it arrives. */
-function skin(kind: SkinKind): THREE.CanvasTexture {
+interface Skin { map: THREE.CanvasTexture | null; normal: THREE.CanvasTexture }
+const skinTextures: Partial<Record<SkinKind, Skin>> = {};
+/** A natural surface's maps (see skinPixels in src/surfacegen.ts), made in a worker: flat until they arrive. */
+function skin(kind: SkinKind): Skin {
   const done = skinTextures[kind];
   if (done) return done;
-  const t = placeholder(SKIN_SIZE, FLAT_NORMAL, THREE.NoColorSpace);
+  const t = { map: kind === 'rock' ? null : placeholder(SKIN_SIZE, [217, 217, 217], THREE.SRGBColorSpace), normal: placeholder(SKIN_SIZE, FLAT_NORMAL, THREE.NoColorSpace) };
   skinTextures[kind] = t;
-  runJob({ kind: 'skin', skin: kind }).then((px) => fill(t, px), (err) => console.error(`Could not make the ${kind} texture`, err));
+  runJob({ kind: 'skin', skin: kind }).then((px) => { fill(t.normal, px.normal); if (t.map && px.map) fill(t.map, px.map); }, (err) => console.error(`Could not make the ${kind} texture`, err));
   return t;
 }
 
 /** Start making every surface texture now (in the workers), so they're ready by the time the first ships are built. */
 export function prepareSurfaces(): void {
-  plating();
+  for (const kind of PLATING_KINDS) plating(kind);
   for (const kind of SKIN_KINDS) skin(kind);
 }
 
@@ -125,19 +134,102 @@ function boxUV(geo: THREE.BufferGeometry, sx: number, sy: number, sz: number, de
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
+/**
+ * Lay plating over every part under `group` whose material asks for it. Each
+ * face takes the flattest of the three box projections. A part on the ship's
+ * centre line is cut along it and its two halves mirror each other, as a
+ * built ship's would; parts elsewhere each start at their own place in the
+ * tile, the same place for a port part and its starboard twin.
+ */
+function layPlating(group: THREE.Object3D, density: number): void {
+  group.updateMatrixWorld(true);
+  const laid = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const s = new THREE.Vector3(), at = new THREE.Vector3(), turn = new THREE.Quaternion();
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.material.userData?.boxUV) return;
+    let geo = laid.get(o.geometry);
+    if (!geo) {
+      o.matrixWorld.decompose(at, turn, s);
+      const central = Math.abs(at.y) < 1e-4 && Math.abs(turn.x) + Math.abs(turn.z) < 1e-4;
+      const place = Math.abs(Math.round(at.x * 100) * 73 + Math.round(Math.abs(at.y) * 100) * 151 + Math.round(at.z * 100) * 37 + o.geometry.attributes.position.count * 7);
+      geo = plateUV(o.geometry, s.set(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)), density, (place % 97) / 97, (place % 89) / 89, central);
+      laid.set(o.geometry, geo);
+    }
+    o.geometry = geo;
+  });
+}
+
+/** `from` with its own corners for every face and box-projected UVs, `du`, `dv` into the tile; cut and mirrored along y = 0 if `central`. */
+function plateUV(from: THREE.BufferGeometry, scale: THREE.Vector3, density: number, du: number, dv: number, central: boolean): THREE.BufferGeometry {
+  let geo = from.index ? from.toNonIndexed() : from.clone();
+  if (central) geo = cutAlongMiddle(geo);
+  const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i).multiply(scale);
+    b.fromBufferAttribute(p, i + 1).multiply(scale);
+    c.fromBufferAttribute(p, i + 2).multiply(scale);
+    n.crossVectors(b.clone().sub(a), c.clone().sub(a));
+    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
+    [a, b, c].forEach((v, j) => {
+      const y = central ? Math.abs(v.y) : v.y;
+      const [u, w] = az >= ax && az >= ay ? [v.x, y] : ax >= ay ? [y, v.z] : [v.x, v.z];
+      uv[(i + j) * 2] = u * density + du;
+      uv[(i + j) * 2 + 1] = w * density + dv;
+    });
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geo;
+}
+
+/** Split every triangle that crosses y = 0, so that no face lies on both sides (`geo` has no index). */
+function cutAlongMiddle(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const names = Object.keys(geo.attributes);
+  const sizes = names.map((n) => geo.attributes[n].itemSize), stride = sizes.reduce((sum, n) => sum + n, 0);
+  const corner = (i: number) => names.flatMap((n, k) => Array.from({ length: sizes[k] }, (_, j) => geo.attributes[n].array[i * sizes[k] + j]));
+  const yAt = names.slice(0, names.indexOf('position')).reduce((sum, _, k) => sum + sizes[k], 0) + 1;
+  const out: number[] = [];
+  for (let i = 0; i < geo.attributes.position.count; i += 3) {
+    const tri = [corner(i), corner(i + 1), corner(i + 2)];
+    const ys = tri.map((v) => v[yAt]);
+    if (Math.min(...ys) > -1e-5 || Math.max(...ys) < 1e-5) { for (const v of tri) out.push(...v); continue; }
+    for (const side of [1, -1]) {
+      // The part of the triangle on this side: three or four corners.
+      const kept: number[][] = [];
+      tri.forEach((v, j) => {
+        const next = tri[(j + 1) % 3], y0 = v[yAt] * side, y1 = next[yAt] * side;
+        if (y0 >= 0) kept.push(v);
+        if (y0 * y1 < 0) kept.push(v.map((x, q) => (q === yAt ? 0 : lerp(x, next[q], y0 / (y0 - y1)))));
+      });
+      for (let j = 2; j < kept.length; j++) out.push(...kept[0], ...kept[j - 1], ...kept[j]);
+    }
+  }
+  const cut = new THREE.BufferGeometry(), count = out.length / stride;
+  let start = 0;
+  names.forEach((n, k) => {
+    const array = new Float32Array(count * sizes[k]);
+    for (let i = 0; i < count; i++) for (let j = 0; j < sizes[k]; j++) array[i * sizes[k] + j] = out[i * stride + start + j];
+    cut.setAttribute(n, new THREE.BufferAttribute(array, sizes[k]));
+    start += sizes[k];
+  });
+  return cut;
+}
+
 // ---------------------------------------------------------------- materials
 
-/** Plated hull. Keep roughness up around 0.45+: glossier big panels throw the
- *  sun's highlight past the bloom threshold and the hull flashes as it banks. */
-function hull(color: THREE.ColorRepresentation, { detail = 1, ...opts }: MaterialOptions & { detail?: number } = {}): THREE.MeshStandardMaterial {
-  const t = plating();
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.45, map: t.map, normalMap: t.normal, normalScale: V2(detail, detail), ...opts });
+/** Plated hull, of heavy `armour` unless told `plating: 'sleek'` or `'scrap'` (see src/plating.ts).
+ *  Keep roughness up around 0.45+: glossier big panels throw the sun's
+ *  highlight past the bloom threshold and the hull flashes as it banks. */
+function hull(color: THREE.ColorRepresentation, { detail = 1, plating: kind = 'armour', ...opts }: MaterialOptions & { detail?: number; plating?: PlatingKind } = {}): THREE.MeshStandardMaterial {
+  const t = plating(kind);
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.5, map: t.map, normalMap: t.normal, roughnessMap: t.finish, metalnessMap: t.finish, normalScale: V2(detail, detail), ...opts });
   m.userData.boxUV = true;
   return m;
 }
-/** Living surface with a wrinkled (`flesh`) or ridged (`chitin`) detail map. */
+/** Living surface (wrinkled `flesh`, ridged `chitin`...) or ornate alien metal: see skinPixels in src/surfacegen.ts. */
 function organic(kind: SkinKind, detail = 1, opts: THREE.MeshPhysicalMaterialParameters = {}, Material: typeof THREE.MeshStandardMaterial | typeof THREE.MeshPhysicalMaterial = THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
-  const m = new Material({ roughness: 0.4, metalness: 0.05, normalMap: skin(kind), normalScale: V2(detail, detail), ...opts });
+  const t = skin(kind);
+  const m = new Material({ roughness: 0.4, metalness: 0.05, map: t.map, normalMap: t.normal, normalScale: V2(detail, detail), ...opts });
   m.userData.boxUV = true;
   return m;
 }
@@ -240,13 +332,25 @@ function toolkit(m: ModelConfig, seed: number) {
   const blinkers: THREE.Mesh[] = [];
   const k = {
     rng, hull, organic, plain, dark, glass, glow, lathe, disc, outline, mirrored, slab, taperTube, lumpy, mesh, V3,
-    /** A bell nozzle facing -X with a glowing throat. Returns the flame anchor. */
+    /** Say that `update` moves, turns, scales or hides this object. Every other part is joined into a few big meshes and can't be moved afterwards. */
+    moving: markMoving,
+    /** Say that `update` changes this material (a pulsing light's opacity, say). */
+    live: markLive,
+    /** A bell nozzle facing -X: a flared, banded bell with a lip, vanes inside and a glowing throat. Returns the flame anchor. */
     nozzle(g: THREE.Object3D, x: number, y: number, z: number, r: number, len = r * 1.4): Engine {
-      const bell = mesh(lathe([[-len, r], [-len * 0.35, r * 0.82], [0, r * 0.6]], 16), dark({ side: THREE.DoubleSide }), [x, y, z], g);
-      const throat = new THREE.Mesh(new THREE.CircleGeometry(r * 0.78, 16), glow(m.engine, 1.8));
+      const metal = dark({ side: THREE.DoubleSide });
+      const bell = new THREE.Group();
+      bell.position.set(x, y, z);
+      g.add(bell);
+      mesh(lathe([[-len * 0.94, r * 0.88], [-len, r * 0.94], [-len, r], [-len * 0.9, r * 1.02], [-len * 0.35, r * 0.82], [0, r * 0.6]], 28), metal, [0, 0, 0], bell);
+      for (const t of [0.25, 0.5, 0.75]) mesh(new THREE.TorusGeometry(r * lerp(0.68, 0.98, t), r * 0.045, 5, 28), plain('#555b64', { metalness: 0.8 }), [-len * t, 0, 0], bell).rotation.y = PI / 2;
+      for (let i = 0; i < 8; i++) {
+        const vane = mesh(new THREE.BoxGeometry(len * 0.4, r * 0.05, r * 0.5), metal, [-len * 0.72, 0, 0], bell);
+        vane.rotation.x = (i / 8) * PI * 2;
+        vane.translateZ(r * 0.62);
+      }
+      const throat = mesh(new THREE.CircleGeometry(r * 0.8, 24), glow(m.engine, 1.8), [-len * 0.5, 0, 0], bell);
       throat.rotation.y = -PI / 2;
-      throat.position.set(-len * 0.55, 0, 0);
-      bell.add(throat);
       return [x - len, y, z, r];
     },
     /** A row of lit windows from a to b. */
@@ -261,30 +365,46 @@ function toolkit(m: ModelConfig, seed: number) {
     /** A blinking navigation light. */
     navLight(g: THREE.Object3D, pos: XYZ, color: Color, phase = 0): THREE.Mesh {
       const l = mesh(new THREE.SphereGeometry(0.025, 8, 6), glow(color, 2.5, 1), pos, g);
+      markMoving(l);
       l.userData.phase = phase;
       blinkers.push(l);
       return l;
     },
-    /** Little boxes of machinery scattered over a rectangle at height z. */
+    /** Machinery scattered over a rectangle at height z: stepped boxes, tanks lying down, stacks and domes, `n` of them (each side, if `mirror`). */
     greebles(g: THREE.Object3D, n: number, [x0, x1]: [number, number], [y0, y1]: [number, number], z: number, size = 0.06, mirror = true, material: THREE.Material | null = null): void {
       const mat = material ?? hull(m.color, { color: new THREE.Color(m.color).multiplyScalar(0.8) });
+      const metal = dark({ color: '#4a505a' });
       for (let i = 0; i < n; i++) {
         const w = size * (0.4 + rng()), l = size * (0.4 + rng()), h = size * (0.3 + rng() * 0.7);
-        const x = x0 + rng() * (x1 - x0), y = y0 + rng() * (y1 - y0);
-        const geo = new THREE.BoxGeometry(l, w, h);
-        mesh(geo, mat, [x, y, z + h / 2], g);
-        if (mirror) mesh(geo, mat, [x, -y, z + h / 2], g);
+        const x = x0 + rng() * (x1 - x0), y = y0 + rng() * (y1 - y0), kind = rng();
+        for (const side of mirror ? [1, -1] : [1]) {
+          const add = (geo: THREE.BufferGeometry, of: THREE.Material, dx: number, dy: number, dz: number) => mesh(geo, of, [x + dx, side * (y + dy), z + dz], g);
+          if (kind < 0.55) {
+            add(new THREE.BoxGeometry(l, w, h), mat, 0, 0, h / 2);
+            add(new THREE.BoxGeometry(l * 0.6, w * 0.6, h * 0.35), metal, 0, 0, h * 1.17);
+          } else if (kind < 0.8) {
+            const tank = new THREE.CapsuleGeometry(w * 0.32, l, 3, 10).rotateZ(PI / 2);
+            add(tank, mat, 0, 0, w * 0.25);
+            add(new THREE.BoxGeometry(l * 0.18, w * 0.72, w * 0.5), metal, 0, 0, w * 0.2);
+          } else {
+            add(new THREE.CylinderGeometry(w * 0.3, w * 0.36, h, 10).rotateX(PI / 2), metal, 0, 0, h / 2);
+            add(new THREE.SphereGeometry(w * 0.27, 10, 5, 0, PI * 2, 0, PI / 2).rotateX(PI / 2), mat, 0, 0, h);
+          }
+        }
       }
     },
-    /** A small gun turret: dome plus twin barrels pointing forward. */
+    /** A gun turret on a ring: a faceted house, a mantlet and twin barrels with muzzle collars, pointing forward. */
     turret(g: THREE.Object3D, [x, y, z]: XYZ, s = 0.05, angle = 0): THREE.Group {
-      const t = new THREE.Group();
+      const t = new THREE.Group(), metal = dark(), paint = hull(m.color, { color: new THREE.Color(m.color).multiplyScalar(0.62) });
       t.position.set(x, y, z);
       t.rotation.z = angle;
-      mesh(new THREE.SphereGeometry(s, 12, 6, 0, PI * 2, 0, PI / 2), dark(), [0, 0, 0], t).rotation.x = PI / 2;
+      mesh(new THREE.CylinderGeometry(s * 1.02, s * 1.1, s * 0.24, 20).rotateX(PI / 2), metal, [0, 0, s * 0.1], t);
+      mesh(slab(mirrored([[s * 0.95, 0], [s * 0.95, s * 0.42], [s * 0.35, s * 0.8], [-s * 0.6, s * 0.72], [-s * 0.95, s * 0.35], [-s * 0.95, 0]]), s * 0.42, s * 0.12, 1), paint, [0, 0, s * 0.45], t);
+      mesh(new THREE.BoxGeometry(s * 0.5, s * 0.5, s * 0.16), metal, [-s * 0.35, 0, s * 0.82], t);
       for (const side of [1, -1]) {
-        const b = mesh(new THREE.CylinderGeometry(s * 0.18, s * 0.18, s * 2.2, 6), dark(), [s * 1.1, side * s * 0.35, s * 0.4], t);
-        b.rotation.z = PI / 2;
+        mesh(new THREE.BoxGeometry(s * 0.34, s * 0.36, s * 0.34), metal, [s * 0.98, side * s * 0.36, s * 0.46], t);
+        mesh(new THREE.CylinderGeometry(s * 0.13, s * 0.17, s * 1.7, 10).rotateZ(-PI / 2), metal, [s * 1.85, side * s * 0.36, s * 0.46], t);
+        mesh(new THREE.CylinderGeometry(s * 0.2, s * 0.2, s * 0.3, 10).rotateZ(-PI / 2), metal, [s * 2.6, side * s * 0.36, s * 0.46], t);
       }
       g.add(t);
       return t;
@@ -303,30 +423,28 @@ export const MODEL_TYPES = Object.keys(HULLS);
 /** Shared building blocks for other procedural meshes (asteroids, drones, projectiles: see props.ts). */
 export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh, boxUV, makeNoise, mergeVertices };
 
-/** World units covered by one repeat of the plating texture. */
-const PLATING_TILE = 150;
+/** World units covered by one repeat of the plating texture, and the fewest and most repeats across a unit of the model. */
+const PLATING_TILE = 70;
+const PLATING_DENSITY = { min: 0.45, max: 0.95 };
 
 const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+/** A ship's hull just as its builder makes it, every part still separate: buildShipModel goes on from here. */
+export function buildHull(cfg: Pick<ShipConfig, 'model' | 'id'>): Hull & { blinkers: THREE.Mesh[] } {
+  const type = Object.hasOwn(HULLS, cfg.model.type) ? cfg.model.type : 'fighter';
+  const k = toolkit(cfg.model, seedOf(cfg.id ?? type));
+  return { ...HULLS[type](cfg.model, k), blinkers: k.blinkers };
+}
 
 /** Build a ship mesh group sized so its body roughly fills the collision radius. */
 export function buildShipModel(cfg: Pick<ShipConfig, 'model' | 'radius' | 'id' | 'secondary'>): ShipModel {
   const m = cfg.model;
-  const type = Object.hasOwn(HULLS, m.type) ? m.type : 'fighter';
-  const k = toolkit(m, seedOf(cfg.id ?? type));
-  const { group, engines, update } = HULLS[type](m, k);
+  const { group, engines, update, blinkers } = buildHull(cfg);
   const size = cfg.radius * (m.scale ?? 1);
   // One plating tile spans PLATING_TILE world units, so big ships show more
-  // panels; small ships still get at least one tile across. UVs are computed in
-  // model units, before the ship is scaled up.
-  const density = Math.max(size / PLATING_TILE, 0.5);
-  const s = new THREE.Vector3();
-  group.traverse((o) => {
-    if (o instanceof THREE.Mesh && o.material.userData?.boxUV && !o.geometry.userData.uvDone) {
-      o.getWorldScale(s);
-      boxUV(o.geometry, s.x, s.y, s.z, density);
-      o.geometry.userData.uvDone = true;
-    }
-  });
+  // (and so smaller) plates. UVs are computed in model units, before the ship is scaled up.
+  layPlating(group, clamp(size / PLATING_TILE, PLATING_DENSITY.min, PLATING_DENSITY.max));
+  mergeHull(group);
 
   const inner = new THREE.Group();
   inner.add(group);
@@ -350,7 +468,6 @@ export function buildShipModel(cfg: Pick<ShipConfig, 'model' | 'radius' | 'id' |
   shield.visible = false;
   group.add(shield);
 
-  const blinkers = k.blinkers;
   return {
     root: inner, body: group, flames, shield,
     /** Animate moving parts and blink the nav lights. */

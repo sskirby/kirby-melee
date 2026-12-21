@@ -12,6 +12,7 @@ import { makeRng, type Rng } from './util.ts';
 import type { Color, GameConfig, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
 import { freeMaterial, markShared } from './dispose.ts';
+import { partsOf } from './hull-merge.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
 
@@ -43,6 +44,8 @@ interface Debris {
   obj: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   vx: number; vy: number; vz: number;
   axis: THREE.Vector3; spin: number; t: number; life: number; scale: THREE.Vector3; burn: number; size: number;
+  /** Its shape is this piece's to free: a part of a merged hull, which nothing else draws. */
+  ownShape: boolean;
 }
 interface Blast { t: number; x: number; y: number; size: number; vx: number; vy: number }
 interface Shockwave { obj: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; t: number; duration: number; radius: number }
@@ -274,25 +277,29 @@ export class Explosions {
     this.root.updateMatrixWorld(true);
     body.updateMatrixWorld(true);
     const rootInv = this.root.matrixWorld.clone().invert();
-    const parts: { o: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; r: number }[] = [];
+    const parts: { geometry: THREE.BufferGeometry; material: THREE.MeshStandardMaterial; matrix: THREE.Matrix4; r: number; own: boolean }[] = [];
     const box = new THREE.Box3(), sphere = new THREE.Sphere();
     body.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
       // Solid hull parts only: lights, flames and the shield just vanish in the blast.
       if (!obj.material?.isMeshStandardMaterial) return;
-      const o = obj as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-      o.geometry.computeBoundingSphere();
-      sphere.copy(o.geometry.boundingSphere!).applyMatrix4(o.matrixWorld);
-      parts.push({ o, r: sphere.radius });
+      const material = obj.material as THREE.MeshStandardMaterial;
+      const add = (geometry: THREE.BufferGeometry, matrix: THREE.Matrix4, own: boolean) => {
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        parts.push({ geometry, material, matrix, own, r: sphere.copy(geometry.boundingSphere!).applyMatrix4(matrix).radius });
+      };
+      // A merged hull comes apart into what it was built from.
+      const pieces = partsOf(obj);
+      if (pieces) for (const p of pieces) add(p.geometry, new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, p.matrix), true);
+      else add(obj.geometry, obj.matrixWorld, false);
     });
     parts.sort((a, b) => b.r - a.r);
     let hullMat: THREE.MeshStandardMaterial | null = null;
-    for (const { o } of parts.slice(0, c.maxPieces)) {
-      const m = new THREE.Matrix4().multiplyMatrices(rootInv, o.matrixWorld);
-      const piece = new THREE.Mesh(o.geometry, o.material.clone());
-      m.decompose(piece.position, piece.quaternion, piece.scale);
-      hullMat ??= o.material;
-      this.addDebris(piece, x, y, size, vx, vy);
+    for (const { geometry, material, matrix, own } of parts.slice(0, c.maxPieces)) {
+      const piece = new THREE.Mesh(geometry, material.clone());
+      new THREE.Matrix4().multiplyMatrices(rootInv, matrix).decompose(piece.position, piece.quaternion, piece.scale);
+      hullMat ??= material;
+      this.addDebris(piece, x, y, size, vx, vy, own);
     }
     // Extra jagged fragments so even simple hulls shatter convincingly.
     if (hullMat) {
@@ -308,7 +315,7 @@ export class Explosions {
     }
   }
 
-  addDebris(piece: Debris['obj'], x: number, y: number, size: number, vx: number, vy: number): void {
+  addDebris(piece: Debris['obj'], x: number, y: number, size: number, vx: number, vy: number, ownShape = false): void {
     const c = this.cfg, rng = this.rng;
     let dx = piece.position.x - x, dy = piece.position.y - y;
     const len = Math.hypot(dx, dy);
@@ -325,8 +332,14 @@ export class Explosions {
       axis: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
       spin: range(rng, c.debrisSpin) * (rng() < 0.5 ? -1 : 1),
       t: 0, life: range(rng, c.debrisLife), scale: piece.scale.clone(),
-      burn: 0.5 + rng() * 0.5, size,
+      burn: 0.5 + rng() * 0.5, size, ownShape,
     });
+  }
+
+  freeDebris(d: Debris): void {
+    this.root.remove(d.obj);
+    freeMaterial(d.obj.material);
+    if (d.ownShape) d.obj.geometry.dispose();
   }
 
   update(dt: number): void {
@@ -367,7 +380,7 @@ export class Explosions {
     this.debris = this.debris.filter((d) => {
       d.t += dt;
       const k = d.t / d.life;
-      if (k >= 1) { this.root.remove(d.obj); freeMaterial(d.obj.material); return false; }
+      if (k >= 1) { this.freeDebris(d); return false; }
       const o = d.obj;
       o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
       o.rotateOnWorldAxis(d.axis, d.spin * dt);
@@ -440,7 +453,7 @@ export class Explosions {
 
   clear(): void {
     for (const p of this.sprites) { this.root.remove(p.obj); freeMaterial(p.obj.material); }
-    for (const d of this.debris) { this.root.remove(d.obj); freeMaterial(d.obj.material); }
+    for (const d of this.debris) this.freeDebris(d);
     for (const w of this.waves) { this.root.remove(w.obj); w.obj.geometry.dispose(); freeMaterial(w.obj.material); }
     this.sprites = []; this.debris = []; this.waves = []; this.pending = [];
     this.sparks.clear();
