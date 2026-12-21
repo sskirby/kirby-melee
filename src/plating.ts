@@ -216,7 +216,7 @@ function sleek(): PlatingPixels {
   const none = () => 0;
   carve(rng, 0, 0, N, N, 32, (w, h, depth) => w * h < 5000 || (depth > 5 && rng() < 0.35), (x, y, w, h) => {
     const tone = 0.93 + rng() * 0.17;
-    t.plate(x, y, w, h, { shade: tone, seam: 2, depth: 0.05, grime: 0.03, sheen: 0.72 + rng() * 0.28 }, none);
+    t.plate(x, y, w, h, { shade: tone, seam: 2, depth: 0.05, grime: 0.03, sheen: 0.86 + rng() * 0.14 }, none);
     // Soften the seams: these tiles nearly touch.
     for (let i = 0; i < w; i++) for (const j of [0, 1]) t.tone[at(x + i, y + j)] = 0.68;
     for (let j = 0; j < h; j++) for (const i of [0, 1]) t.tone[at(x + i, y + j)] = 0.68;

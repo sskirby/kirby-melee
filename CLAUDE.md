@@ -37,7 +37,13 @@ holds the state and the order of a step; what happens in a step is in
 `src/sim/<topic>.ts` as plain functions taking the world first
 (`updateProjectile(world, p)`), so add simulation code to the file for its topic. A ship's
 mesh is built by its hull type's file in `src/hulls/` (register a new one in
-`src/hulls/index.ts`), using the toolkit from `models.ts`. Simulation tests are
+`src/hulls/index.ts`), using the toolkit from `models.ts`, the detail parts in `src/hulls/parts.ts` (pipes, vents,
+plates, masts...) and the curved shapes in `src/hulls/shapes.ts`. `buildShipModel` joins every part
+that keeps still into one mesh per material (`src/hull-merge.ts`), so another part costs next to nothing but another
+material costs a draw call; wrap whatever the hull's `update` moves, scales or hides in `k.moving(...)` and any
+material it changes in `k.live(...)` (`test/ship-models.test.ts` checks that, and each hull's triangles, draw calls
+and reach). Hull plating textures are in `src/plating.ts`, organic and alien skins in `src/surfacegen.ts`. Look at a
+hull in `/tools/ship-gallery.html?only=<ship id>` (dev server). Simulation tests are
 grouped by feature (`test/weapons.test.ts`, `beams`, `fields`, `drones`,
 `movement`, `firing`, `world`); set up worlds with `duel`, `run` and `hold` from
 `test/arena.ts`, and use `ability(cfg, slot, type)` from `test/helpers.ts` to get
