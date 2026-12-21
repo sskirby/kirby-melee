@@ -806,6 +806,12 @@ test('the host saves tweaks and closes the editor before they have loaded: no ma
   await run(host, guest, 5);
   expect((await state(host)).state).toBe('menu');
   await expect(host.page.locator('#menu .saving')).toHaveText(/Loading your saved tweaks/); // why nothing starts
+  await host.page.setViewportSize({ width: 1280, height: 720 }); // and nothing covers it
+  expect(await host.page.locator('#menu .saving').evaluate((el) => {
+    const r = el.getBoundingClientRect(), bar = document.querySelector('#net-info')!.getBoundingClientRect();
+    return r.bottom <= bar.top;
+  })).toBe(true);
+  await host.page.setViewportSize({ width: 480, height: 320 });
 
   // They load: both players ready up again, for the new rules, with a demo still flying behind the host's picker.
   release();
@@ -882,19 +888,49 @@ test('every way of saving holds back an online match until it is done, and so do
   for (const p of [host, guest]) await p.context.close();
 });
 
-test('both players ready while the host\'s save is checked: the match starts once the game turns the tweaks down', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  await connect(host, guest);
-  await run(host, guest, 2);
-  const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, color: '#not-a-color' }));
+/** Both players ready up while the host's save is under way, and nothing starts. */
+async function readyMeanwhile(host: Player, guest: Player) {
   await run(host, guest, 2);
   await readyUp(guest);
   await readyUp(host);
   await run(host, guest, 5);
   expect((await state(host)).state).toBe('menu');
+}
+const bothPlaying = (host: Player, guest: Player) => expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+
+for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no answer/]] as const) {
+  test(`the host closes the editor on tweaks the game ${what}: it is told, and the match waits until it is ready again`, async ({ browser }) => {
+    const host = await player(browser);
+    const guest = await player(browser);
+    await connect(host, guest);
+    await run(host, guest, 2);
+    const refused = what === 'refuses';
+    // (a stalled download is given up on after 20 seconds: 2 here)
+    if (!refused) await host.page.evaluate(() => { const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(2000); });
+    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { color: '#not-a-color' } : {}) }));
+    await readyMeanwhile(host, guest);
+    if (refused) release();
+    await expect(host.page.locator('#toast')).toHaveText(/Your tweaks were not applied/);
+    await expect(host.page.locator('#toast')).toHaveText(reason);
+    await run(host, guest, 5);
+    expect((await state(host)).state).toBe('menu');
+    expect(await host.page.evaluate(() => window.kirbyMelee.picks.map((p) => p.ready))).toEqual([false, true]);
+    await readyUp(host);
+    await bothPlaying(host, guest);
+    for (const p of [host, guest]) expect(p.errors).toEqual([]);
+    for (const p of [host, guest]) await p.context.close();
+  });
+}
+
+test('both players ready while a save that changes nothing for the game loads: the match starts then', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await run(host, guest, 2);
+  const release = await saveTalonAndClose(host.page, (talon) => talon);
+  await readyMeanwhile(host, guest);
   release();
-  await expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  await bothPlaying(host, guest);
   for (const p of [host, guest]) expect(p.errors).toEqual([]);
   for (const p of [host, guest]) await p.context.close();
 });

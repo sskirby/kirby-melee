@@ -120,9 +120,12 @@ function Menu({ g }: GameProps) {
         <HazardPicker g={g} />
       </div>
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. */}
-      <p className="m-0 h-14 w-[620px] text-center text-sm opacity-75">{team
+      {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
+      {g.online && g.editor.saving
+        ? <p className="saving m-0 h-14 w-[620px] text-center text-sm font-bold text-gold">Loading your saved tweaks. No match can start until they have loaded.</p>
+        : <p className="m-0 h-14 w-[620px] text-center text-sm opacity-75">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
-        : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>
+        : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
       <div id="players" className="flex max-w-[96vw] gap-7">{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
         {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
@@ -134,8 +137,7 @@ function Menu({ g }: GameProps) {
       {g.spectating
         ? <Hint className="spectating">You're watching this game. The match starts when both players are ready.</Hint>
         : g.online
-        // No match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection.
-        ? g.editor.saving ? <Hint className="saving">Loading your saved tweaks. No match can start until they have loaded.</Hint> : <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
+        ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
         : g.touchUi
         ? <Hint className="hint main">Tap a ship to pick it and see its stats. <b>Tweak config</b> changes ships and rules.</Hint>
         : <Hint className="hint main">Esc pauses. <b>Tweak config</b> changes ships and rules.{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}

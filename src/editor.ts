@@ -44,6 +44,8 @@ export interface ConfigEditorOptions {
   /** The loaded ships (for names in the file list). */
   ships: Pick<ShipConfig, 'id' | 'name'>[];
   onClose?: () => void;
+  /** A save was refused or could not be loaded, for this reason. */
+  onFailed?: (reason: string) => void;
   /** No save is under way any more: its tweaks apply now, or could not be used. */
   onSettled?: () => void;
   store?: TweakStore;
@@ -55,6 +57,7 @@ export class ConfigEditor {
   readJson: ReadJson;
   ships: Pick<ShipConfig, 'id' | 'name'>[];
   onClose?: () => void;
+  onFailed?: (reason: string) => void;
   onSettled?: () => void;
   store: TweakStore;
   reload: (url: string) => void;
@@ -80,11 +83,12 @@ export class ConfigEditor {
   marksQueued = false;
   lineCount = 0;
 
-  constructor({ root, readJson, ships, onClose, onSettled, store = new TweakStore(), reload = (url) => location.assign(url) }: ConfigEditorOptions) {
+  constructor({ root, readJson, ships, onClose, onFailed, onSettled, store = new TweakStore(), reload = (url) => location.assign(url) }: ConfigEditorOptions) {
     this.root = root;
     this.readJson = readJson;
     this.ships = ships;
     this.onClose = onClose;
+    this.onFailed = onFailed;
     this.onSettled = onSettled;
     this.store = store;
     this.reload = reload;
@@ -500,6 +504,11 @@ export class ConfigEditor {
   /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */
   get saving(): boolean { return this.savesUnderWay > 0; }
 
+  failed({ message }: Error): void {
+    this.status(message, true);
+    this.onFailed?.(message);
+  }
+
   async whileSaving(work: () => Promise<void>): Promise<void> {
     this.savesUnderWay++;
     try {
@@ -516,7 +525,7 @@ export class ConfigEditor {
     try {
       files = await this.candidate();
     } catch (e) {
-      this.status((e as Error).message, true);
+      this.failed(e as Error);
       return;
     }
     this.store.save(files);
@@ -537,7 +546,7 @@ export class ConfigEditor {
       await this.select(this.current!); // the marks now show the saved file
       this.status(`${done}. ${said}`);
     } catch (e) {
-      this.status((e as Error).message, true);
+      this.failed(e as Error);
     }
   }
 
@@ -569,7 +578,7 @@ export class ConfigEditor {
       await this.check(files);
       this.store.save(files);
     } catch (e) {
-      this.status((e as Error).message, true);
+      this.failed(e as Error);
       return;
     }
     this.drafts.clear();

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks } from '../src/tweaks.ts';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
 import type { TweakStorage } from '../src/tweaks.ts';
@@ -306,4 +306,13 @@ test('TweakStore migrates old saved tweaks once and saves them back', () => {
   assert.deepEqual(store.load(), { 'config/ships/new.json': { crew: 5 } });
   assert.equal(JSON.parse(mem.get('kirby-melee.tweaks')!).configVersion, 3);
   assert.deepEqual(parseTweaks(mem.get('kirby-melee.tweaks')!, TEST_MIGRATIONS).files, { 'config/ships/new.json': { crew: 5 } });
+});
+
+test('the editor gives up on a config file that never comes, and says which', async (t) => {
+  t.mock.method(globalThis, 'fetch', (_path: string, { signal }: RequestInit) => new Promise((_, reject) => { signal!.addEventListener('abort', () => reject(signal!.reason)); }));
+  const alive = setTimeout(() => {}, 5000); // the time limit alone doesn't keep Node running
+  await assert.rejects(readJsonWithin(0.01)('config/net.json'), /config\/net\.json: no answer for 0\.01 seconds/);
+  clearTimeout(alive);
+  t.mock.method(globalThis, 'fetch', async () => new Response('{"a":1}'));
+  assert.deepEqual(await readJsonWithin(5)('config/net.json'), { a: 1 });
 });

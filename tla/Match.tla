@@ -216,9 +216,17 @@ SaveTweaks ==
   /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, chan, stale,
                  hcfg, gcfg, acked, mixed, editing, opens, loading, waiting>>
 
-(* The game can't use what was saved: nothing changes, and a match both are ready for starts
-   (ConfigEditor.onSettled). *)
+(* The game can't use what was saved, or can't load it: the host is told, and is not ready, as it
+   expected the new rules (Game.saveFailed). *)
 SaveFailed ==
+  /\ saving /\ saving' = FALSE
+  /\ ready' = [ready EXCEPT ![H] = FALSE]
+  /\ chan' = Push(chan, H, [type |-> "pick", ready |-> FALSE, round |-> m[H], cfg |-> hcfg, lvl |-> lvl[H]])
+  /\ UNCHANGED <<st, m, k, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                 hcfg, gcfg, acked, tweaks, mixed, editing, opens, loading, waiting>>
+
+(* What was saved changes nothing for the game: a match both are ready for starts (ConfigEditor.onSettled). *)
+SaveSame ==
   /\ saving /\ saving' = FALSE
   /\ HostMaybe(ready[H], seen[H], chan, FALSE)
   /\ UNCHANGED <<drift, drifts, fate, result, toggles, hcfg, gcfg, acked, tweaks, mixed, editing, opens, loading, waiting>>
@@ -391,7 +399,7 @@ Done ==
 Next ==
   \/ \E p \in Ps : (Toggle(p) \/ Rematch(p) \/ WorldEnd(p) \/ NextReady(p) \/ LeaveResult(p)) /\ UNCHANGED <<lvlVars, held>>
   \/ \E p \in Ps : Receive(p) \/ (ChangeLevel(p) /\ UNCHANGED held)
-  \/ (Drift \/ Resync \/ OpenEditor \/ SaveTweaks \/ SaveFailed \/ HostTweak \/ CloseEditor) /\ UNCHANGED <<lvlVars, held>>
+  \/ (Drift \/ Resync \/ OpenEditor \/ SaveTweaks \/ SaveFailed \/ SaveSame \/ HostTweak \/ CloseEditor) /\ UNCHANGED <<lvlVars, held>>
   \/ GuestLoaded
   \/ KeysArrive
   \/ Done /\ UNCHANGED vars

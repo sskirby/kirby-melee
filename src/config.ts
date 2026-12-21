@@ -4,7 +4,7 @@
 import { deepMerge } from './util.ts';
 import { checkConfig, checkShipIndex, ConfigError } from './schema.ts';
 import { ABILITIES, ABILITY_TYPES } from './abilities/index.ts';
-import type { Ability, AbilityType, Config, NetConfig, ReadJson, ShipConfig, TeamsConfig } from './types.ts';
+import type { Ability, AbilityType, Config, Json, NetConfig, ReadJson, ShipConfig, TeamsConfig } from './types.ts';
 
 /** For optional files: a missing one gets `fallback`, but a broken or refused one is still an error. */
 const optional = <T>(fallback: T) => (e: Error): Promise<T> | T => (e instanceof ConfigError || /not valid JSON/.test(e.message) ? Promise.reject(e) : fallback);
@@ -96,12 +96,25 @@ export async function loadConfig(readJson: ReadJson): Promise<Config> {
   return config;
 }
 
-export const browserReadJson: ReadJson = async (path) => {
-  const res = await fetch(path, { cache: 'no-cache' });
+async function fetchJson(path: string, signal?: AbortSignal): Promise<Json> {
+  const res = await fetch(path, { cache: 'no-cache', signal });
   if (!res.ok) throw new Error(`Could not load ${path} (${res.status})`);
   try {
     return await res.json();
   } catch (e) {
+    if (signal?.aborted) throw e;
     throw new Error(`${path} is not valid JSON: ${(e as Error).message}`);
+  }
+}
+
+export const browserReadJson: ReadJson = (path) => fetchJson(path);
+
+/** Like browserReadJson, but gives up on a file that has not come after `seconds`, for loads that others wait for. */
+export const readJsonWithin = (seconds: number): ReadJson => async (path) => {
+  const signal = AbortSignal.timeout(seconds * 1000);
+  try {
+    return await fetchJson(path, signal);
+  } catch (e) {
+    throw signal.aborted ? new Error(`Could not load ${path}: no answer for ${seconds} seconds`) : e;
   }
 };

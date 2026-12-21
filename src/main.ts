@@ -1,6 +1,6 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
-import { loadConfig, browserReadJson } from './config.ts';
+import { loadConfig, browserReadJson, readJsonWithin } from './config.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
@@ -118,6 +118,9 @@ function showFatal(err: unknown, store: TweakStore | null) {
     onReset: () => { store?.clear(); go((u) => u.searchParams.delete('notweaks')); },
   });
 }
+
+/** Reads config files for the editor: online matches wait for a save to finish, so it can't take for ever. */
+const savingReadJson = readJsonWithin(20);
 
 export class Game {
   config: Config;
@@ -329,7 +332,21 @@ export class Game {
   // ---------------------------------------------------------------- config tweaks
 
   setupEditor() {
-    this.editor = new ConfigEditor({ root: $('#tweaks'), readJson: browserReadJson, ships: this.config.ships, onClose: () => this.showMenu(), onSettled: () => { this.online?.maybeStart(); this.render(); } });
+    this.editor = new ConfigEditor({
+      root: $('#tweaks'),
+      readJson: savingReadJson,
+      ships: this.config.ships,
+      onClose: () => this.showMenu(),
+      onFailed: (reason) => this.saveFailed(reason),
+      onSettled: () => { this.online?.maybeStart(); this.render(); },
+    });
+  }
+
+  /** The editor could not save or apply its tweaks. If it has closed, the game says so, and the host is not ready: it expected the new rules. */
+  saveFailed(reason: string): void {
+    if (this.overlay === 'tweaks') return;
+    if (this.online?.me === 0) { this.picks[0].ready = false; this.online.sendPick(); }
+    this.toast(`Your tweaks were not applied. ${reason}`, 15000);
   }
 
   /**
@@ -369,7 +386,7 @@ export class Game {
    * a match it plays on its own, or a game it joined as a guest, goes on as it is, and they apply after it.
    */
   async applyTweaks(files: TweakFiles): Promise<string> {
-    const loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
+    const loaded = await loadConfig(tweakedReadJson(savingReadJson, files));
     const n = Object.keys(files).length;
     this.tweaks = { ...this.tweaks, files, tweaked: n, tweaksOff: false, saved: n };
     this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams };
