@@ -180,6 +180,7 @@ test('a second knock while the first has not opened takes the seat: the joiner w
     const second = knock();
     second.open = true;
     second.emit('open');
+    second.emit('data', { type: 'ask' });
     (window as unknown as Record<string, unknown>).__knocks = [first, second];
   });
   await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);

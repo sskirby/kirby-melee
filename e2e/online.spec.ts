@@ -49,13 +49,15 @@ async function connect(host: Player, guest: Player) {
  * Another page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers.
  * `n` tells apart the host's channels to several spectators ('', '2'...).
  */
-async function spectate(host: Player, spectator: Player, n = '') {
+async function spectate(host: Player, spectator: Player, n = '', { heardFirst = 0 } = {}) {
   const spec: SpecName = `__spec${n}`, relay: RelayName = `__relaySpec${n}`;
   await host.page.exposeFunction(relay, (msg: string) => spectator.page.evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
   await spectator.page.exposeFunction('__relay', (msg: string) => host.page.evaluate(([m, spec]) => (window as unknown as Record<string, FakeLink>)[spec].deliver(JSON.parse(m)), [msg, spec] as const));
   await fakeLink(host.page, spec, relay);
   await fakeLink(spectator.page, '__link', '__relay');
   expect(await host.page.evaluate((spec) => window.__link.onSpectator!((window as unknown as Record<string, FakeLink>)[spec]), spec)).toBe(true);
+  // The host's first words have reached the spectator before its session begins.
+  if (heardFirst) await expect.poll(() => spectator.page.evaluate(() => window.__link.queued)).toBe(heardFirst);
   await spectator.page.evaluate(() => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'TEST'));
 }
 
@@ -244,6 +246,16 @@ test('players on different game versions are turned away', async ({ browser }) =
   expect([params.has('join'), params.has('notelemetry')], 'the invite code goes, the rest stays').toEqual([false, true]);
   await host.context.close();
   await guest.context.close();
+});
+
+test('a spectator who heard the host\'s hello before its own session began still gets the view (as when its welcome was lost and came again)', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  const spectator = await player(browser);
+  await connect(host, guest);
+  await spectate(host, spectator, '', { heardFirst: 2 }); // welcome and hello
+  await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
+  for (const p of [host, guest, spectator]) await p.context.close();
 });
 
 test('the host, and a spectator, are told whose copy is older and what to do', async ({ browser }) => {
