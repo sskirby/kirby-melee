@@ -54,6 +54,10 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(page.locator('#hud .p0 .ship')).toHaveText(await page.evaluate(() => window.kirbyMelee.config.ships[0].name));
   await expect(page.locator('#hud .p1 .ship')).toContainText('(CPU)');
   await expect(page.locator('#hud .p0 .crew .label')).toHaveText(/^Crew \d+$/);
+  // Each player's bars are dark at the end their label is on.
+  const gradient = (p: string) => page.locator(`#hud ${p} .fill`).evaluateAll((els) => els.map((el) => /to \w+/.exec(getComputedStyle(el).backgroundImage)?.[0]));
+  expect(await gradient('.p0')).toEqual(['to right', 'to right']);
+  expect(await gradient('.p1')).toEqual(['to left', 'to left']);
 
   await page.keyboard.press('Escape');
   await tick(page);
@@ -216,6 +220,13 @@ test('every ship\'s stat card is written out in words', async ({ page }) => {
     await expect(tip).toContainText(name);
     const text = await tip.textContent();
     expect(text, id).not.toMatch(/\[object|undefined|NaN/);
+    // Laid out to be read: a value never touches its label, and only a long list takes more than a line or two.
+    const stats = await tip.locator('.stat').evaluateAll((rows) => rows.map((r) => {
+      const [label, value] = [...r.children].map((c) => c.getBoundingClientRect());
+      return { text: r.textContent, height: r.getBoundingClientRect().height, gap: value.left - label.right };
+    }));
+    expect(stats.length, id).toBeGreaterThan(8);
+    expect(stats.filter((r) => r.height > 60 || r.gap < 7), id).toEqual([]);
   }
 });
 
@@ -235,4 +246,32 @@ test('the mute key works on the Play online screen, but not while typing a room 
   await tick(page);
   expect(await muted()).toBe(!before);
   await expect(page.locator('#join-code')).toBeVisible(); // the dialog stays open
+});
+
+test('Esc closes Play online while the room code box has focus', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/controls.json': { pause: 'KeyP' } } }); // the button says Esc whatever the pause key is
+  await page.getByRole('button', { name: 'Play online' }).click();
+  await page.locator('#join-code').click();
+  await page.keyboard.type('pm'); // the pause and mute keys
+  await tick(page);
+  await expect(page.locator('#join-code')).toHaveValue('pm');
+  expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+  await page.keyboard.press('Escape');
+  await tick(page);
+  await expect(page.locator('#online')).toHaveCount(0);
+  await expect(page.locator('#menu')).toBeVisible();
+});
+
+test('picking a ship with the keys scrolls its list to it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openGame(page);
+  for (const [key, times] of [['KeyS', 12], ['KeyW', 9], ['KeyW', 6]] as const) { // down, up, and round to the end
+    for (let i = 0; i < times; i++) { await page.keyboard.press(key); await tick(page); }
+    const { card, list } = await page.locator('#players .player').first().evaluate((el) => {
+      const box = (sel: string) => { const r = el.querySelector(sel)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+      return { card: box('.ships li.sel'), list: box('.ships') };
+    });
+    expect(card.top, `${times} × ${key}`).toBeGreaterThanOrEqual(list.top - 1);
+    expect(card.bottom, `${times} × ${key}`).toBeLessThanOrEqual(list.bottom + 1);
+  }
 });

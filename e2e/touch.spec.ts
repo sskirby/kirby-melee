@@ -15,7 +15,7 @@ const tick = (page: Page, n = 1) => page.evaluate((n) => {
 const held = (page: Page) => page.evaluate(() => window.kirbyMelee.keys.player(0));
 
 type Point = { x: number; y: number; id: number };
-/** Real touches (pointerType "touch"), several at once: Playwright's touchscreen only taps. */
+/** Real touches (pointerType "touch"), several at once: Playwright's touchscreen only taps. A touchEnd lifts the fingers it names, or all of them if none. */
 const touch = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) =>
   cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
 
@@ -126,4 +126,101 @@ test('by touch the menus show no keys, and a tapped ship\'s stat card closes wit
   await expect(tip).toBeVisible();
   await page.locator('#menu h1').tap(); // anywhere else closes it too
   await expect(tip).toHaveCount(0);
+});
+
+test('the pause button works while a thumb is on the stick or a button, and a tap on its own pauses once', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 });
+    const w = window as unknown as { __toggles: number; __clicks: string[] };
+    w.__toggles = 0;
+    w.__clicks = [];
+    const toggle = k.togglePause;
+    k.togglePause = () => { w.__toggles++; toggle.call(k); };
+    document.addEventListener('click', (e) => w.__clicks.push((e.target as Element).id), true);
+  });
+  await tick(page);
+  const cdp = await page.context().newCDPSession(page);
+  const state = () => page.evaluate(() => window.kirbyMelee.state);
+  const seen = () => page.evaluate(() => { const w = window as unknown as { __toggles: number; __clicks: string[] }; return { toggles: w.__toggles, clicks: w.__clicks }; });
+  const pause = { ...await centre(page, '#touch-pause'), id: 2 };
+
+  for (const sel of ['#touch-stick', '#touch-primary']) {
+    const thumb = { ...await centre(page, sel), id: 1 };
+    await touch(cdp, 'touchStart', [thumb]);
+    await touch(cdp, 'touchStart', [thumb, pause]);
+    await touch(cdp, 'touchEnd', [pause]); // this finger lifts; the thumb stays
+    await expect.poll(state, sel).toBe('paused');
+    await touch(cdp, 'touchEnd', []);
+    await page.evaluate(() => window.kirbyMelee.togglePause());
+    await expect(page.locator('#touch-pause')).toBeVisible();
+  }
+
+  // A finger that slides off the button before lifting has changed its mind.
+  await touch(cdp, 'touchStart', [pause]);
+  await touch(cdp, 'touchMove', [{ ...pause, y: pause.y + 120 }]);
+  await touch(cdp, 'touchEnd', []);
+  expect(await state()).toBe('playing');
+
+  // One tap: paused once, and no click follows it onto the pause screen.
+  const before = await seen();
+  await page.locator('#touch-pause').tap();
+  await expect.poll(state).toBe('paused');
+  await page.waitForTimeout(400); // a click after a tap comes within 300 ms
+  expect(await state()).toBe('paused');
+  expect(await seen()).toEqual({ toggles: before.toggles + 1, clicks: before.clicks });
+
+  // A click with no touch (a screen reader, a mouse) pauses too.
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  await page.locator('#touch-pause').evaluate((el: HTMLElement) => el.click());
+  expect(await state()).toBe('paused');
+});
+
+test('the menu opens at its top, and picking a ship scrolls only the list', async ({ page }) => {
+  await openGame(page);
+  const menu = page.locator('#menu');
+  const top = () => menu.evaluate((el) => el.scrollTop);
+  expect(await top()).toBe(0);
+  const last = await page.evaluate(() => { const k = window.kirbyMelee; const id = k.config.ships.at(-1)!.id; k.choose(0, id); return id; });
+  expect(await top()).toBe(0);
+  const { card, list } = await page.locator('#players .ships').first().evaluate((el, id) => {
+    const box = (e: Element) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+    return { list: box(el), card: box(el.querySelector(`li[data-id="${id}"]`)!) };
+  }, last);
+  expect(card.top).toBeGreaterThanOrEqual(list.top - 1);
+  expect(card.bottom).toBeLessThanOrEqual(list.bottom + 1);
+});
+
+test('a stat card opened between two duels closes when the next one starts, not at each second of the countdown', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [[ids[0], ids[1]], [ids[2], ids[3]]], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[1], 999);
+  });
+  await tick(page, 200);
+  const row = page.locator('#between .teams li').first(), tip = page.locator('#ship-tip');
+  await row.tap();
+  await expect(tip).toBeVisible();
+  await tick(page, 90); // over a second: the countdown is redrawn
+  await expect(tip).toBeVisible();
+  await page.evaluate(() => { window.kirbyMelee.betweenTimer = 0.01; });
+  await tick(page, 2);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await expect(tip).toHaveCount(0);
+});
+
+test('typing a room code is not switching to a keyboard', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.lobby.open());
+  await page.locator('#join-code').tap();
+  await page.keyboard.type('ab');
+  await expect(page.locator('#join-code')).toHaveValue('ab');
+  expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(true);
+  await expect(page.locator('#btn-online-cancel')).toHaveText('Cancel');
+
+  await page.locator('#join-code').blur();
+  await page.keyboard.press('KeyW'); // outside a text box, a key is a key
+  expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(false);
 });

@@ -18,7 +18,7 @@ import { teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
-import { placeShipTip } from './ui-layout.ts';
+import { placeShipTip, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import type { Game } from './main.ts';
 import type { OnlineSession } from './online.ts';
@@ -109,7 +109,7 @@ function Menu({ g }: GameProps) {
   const muteKey = g.sound.status !== 'off' && controls.mute;
   const note = tweaksNote(g);
   return (
-    <Overlay id="menu" dim="dark">
+    <Overlay id="menu" dim="dark" bar={!!g.online}>
       <Logo />
       <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2">
         <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
@@ -209,13 +209,20 @@ function ReadyTag({ shown }: { shown: boolean }) {
     </div>);
 }
 
+/** The height of a column's ship list or team. Online it gives way on a short screen, so the hint under the picker fits above the status bar. */
+const listHeight = (g: Game) => (g.online ? 'h-[min(46vh,max(180px,100dvh-30rem))]' : 'h-[46vh]');
+
 function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const mine = !g.online || i === g.online.me;
   const selected = useRef<HTMLLIElement>(null);
-  useLayoutEffect(() => { selected.current?.scrollIntoView({ block: 'nearest' }); }, [pick.ship]);
+  // Scrolls the list alone: scrollIntoView would also scroll the menu behind it, which is taller than a phone's screen.
+  useLayoutEffect(() => {
+    const card = selected.current, list = card?.parentElement;
+    if (card && list) list.scrollTop += scrollToShow(card.getBoundingClientRect(), list.getBoundingClientRect());
+  }, [pick.ship]);
   return (
-    <CardList className="ships h-[46vh]">
+    <CardList className={cx('ships', listHeight(g))}>
       {g.duelChoices().map((id) => {
         const sel = id === pick.ship;
         const s = id === RANDOM_SHIP ? null : g.shipById(id);
@@ -232,7 +239,7 @@ function TeamPick({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const n = pick.team.length;
   return (
-    <div className="flex h-[46vh] min-h-0 flex-col gap-2">
+    <div className={cx('flex min-h-0 flex-col gap-2', listHeight(g))}>
       <div className="budget flex items-center gap-2">
         <Button className="min-w-[34px]" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
         <span className="val min-w-14 text-center text-3xl font-extrabold text-(--pc)">{pick.budget}</span>
@@ -288,7 +295,7 @@ function Pause({ g }: GameProps) {
     return () => window.removeEventListener('resize', onResize);
   }, []);
   return (
-    <Overlay id="pause" clear={g.world ? g.renderer.shipSpots(g.world) : []}>
+    <Overlay id="pause" bar={!!g.online} clear={g.world ? g.renderer.shipSpots(g.world) : []}>
       {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen (with room for a scrollbar) the sheets go side by side below it. */}
       <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
         <div className="flex basis-full flex-col items-center gap-3.5 xl:basis-auto">
@@ -361,7 +368,7 @@ function Over({ g }: GameProps) {
   const net = !o ? '' : o.watching ? 'Waiting for the players to start the next match...'
     : g.picks[o.me].ready ? 'Waiting for your opponent...' : g.picks[1 - o.me].ready ? 'Your opponent wants a rematch.' : '';
   return (
-    <Overlay id="over">
+    <Overlay id="over" bar={!!g.online}>
       <Title color={r.color}>{r.title}</Title>
       <Sub>{r.sub}</Sub>
       <Roasts g={g} />
@@ -410,7 +417,7 @@ function Between({ g }: GameProps) {
   const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
   const left = Math.max(0, Math.ceil(g.betweenTimer));
   return (
-    <Overlay id="between">
+    <Overlay id="between" bar={!!g.online}>
       {w < 0
         ? <><Title>Both ships destroyed</Title><Sub>{names[0]} and {names[1]} are gone.</Sub></>
         : (
@@ -486,7 +493,7 @@ function Online({ g }: GameProps) {
             <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.join(u.joinCode); }}>
               <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" maxLength={12} value={u.joinCode}
                      onChange={(e) => u.setJoinCode(e.target.value)}
-                     onKeyDown={(e) => e.stopPropagation() /* typing a code must not drive the ship picker behind the dialog */} />
+                     onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
               <Button type="submit">Join</Button>
             </form>
           </div>)}
@@ -565,7 +572,8 @@ function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
   const colors = kind === 'crew' ? 'from-[#2f9e5a] to-[#5fd68a]' : 'from-[#2a5fb8] to-[#5fa8ff]';
   return (
     <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5')}>
-      <div className={cx('fill absolute inset-y-0 bg-linear-to-r transition-[width] duration-100 ease-linear', right ? 'right-0' : 'left-0', colors)}></div>
+      {/* Dark at the label's end, on both sides. */}
+      <div className={cx('fill absolute inset-y-0 transition-[width] duration-100 ease-linear', right ? 'right-0 bg-linear-to-l' : 'left-0 bg-linear-to-r', colors)}></div>
       <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000]"></span>
     </div>);
 }
@@ -614,25 +622,25 @@ function SoundToggle({ g }: GameProps) {
 function ShipTip({ g }: GameProps) {
   const [hover, setHover] = useState<{ id: string; el: HTMLElement } | null>(null);
   const tip = useRef<HTMLDivElement>(null);
+  const shown = useRef<HTMLElement | null>(null);
+  const hide = () => { shown.current = null; setHover(null); };
   useEffect(() => {
-    let shown: HTMLElement | null = null;
     let touch = false; // the last pointer was a finger: a tap also fires mouseover, which must not open the card
     const pointer = (e: PointerEvent) => { touch = e.pointerType === 'touch'; };
     const tap = (e: MouseEvent) => {
       if (!touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
-      shown = el === shown ? null : el;
-      setHover(shown && { id: shown.dataset.tipShip ?? '', el: shown });
+      if (!el || el === shown.current) { hide(); return; }
+      shown.current = el;
+      setHover({ id: el.dataset.tipShip ?? '', el });
     };
     const over = (e: MouseEvent) => {
       if (touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
-      if (el === shown) return;
-      shown = el;
+      if (el === shown.current) return;
+      shown.current = el;
       setHover(el && { id: el.dataset.tipShip ?? '', el });
     };
-    // A list redraw (new team, budget change) can remove the hovered row.
-    const hide = () => { shown = null; setHover(null); };
     document.addEventListener('pointerdown', pointer, true);
     document.addEventListener('click', tap, true);
     document.addEventListener('mouseover', over);
@@ -646,6 +654,8 @@ function ShipTip({ g }: GameProps) {
       document.documentElement.removeEventListener('mouseleave', hide);
     };
   }, []);
+  // The row can go with a redraw (a new team, the next duel of a team battle starting), and its card goes with it.
+  useLayoutEffect(() => { if (hover && !hover.el.isConnected) hide(); });
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
@@ -670,9 +680,19 @@ function ShipTip({ g }: GameProps) {
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
 const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
-const Stat = ({ label, v, unit }: { label: string; v: unknown; unit?: string }) => (
-  <div className="flex justify-between border-b border-rule leading-[18px]"><span className="opacity-65">{label}</span><b>{fmt(v, unit)}</b></div>);
-const STATS = 'grid grid-cols-2 gap-x-3.5';
+/** How many characters fit on one line of a stat sheet's column. */
+const COLUMN_CHARS = 18;
+/** A stat: its label and value in one column, or across both when they are too long for that. A long value is text to read, so it isn't bold. */
+function Stat({ label, v, unit }: { label: string; v: unknown; unit?: string }) {
+  const value = fmt(v, unit);
+  return (
+    <div className={cx('stat flex justify-between gap-2 border-b border-rule leading-[18px]', label.length + value.length > COLUMN_CHARS && 'col-span-2')}>
+      <span className="opacity-65">{label}</span>
+      <span className={cx('text-right', value.length <= COLUMN_CHARS && 'font-bold')}>{value}</span>
+    </div>);
+}
+/** Dense: a short stat moves up into the gap that a full-width one leaves beside the stat before it. */
+const STATS = 'grid grid-flow-dense grid-cols-2 gap-x-3.5';
 
 function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
   if (!ab) return null;

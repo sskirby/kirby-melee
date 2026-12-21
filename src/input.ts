@@ -80,6 +80,8 @@ export function keyLabel(code: string): string {
     .replace('Equal', '=');
 }
 
+const isTextBox = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
+
 /**
  * Calls `onChange(true)` when the player starts using a touch screen and
  * `onChange(false)` when they press a key, so the on-screen controls show only
@@ -90,7 +92,8 @@ export function watchTouch(onChange: (touch: boolean) => void): boolean {
   let touch = window.matchMedia('(pointer: coarse)').matches;
   const set = (on: boolean) => { if (on !== touch) { touch = on; onChange(on); } };
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') set(true); }, { capture: true });
-  window.addEventListener('keydown', () => set(false), { capture: true });
+  // Typing in a text box says nothing: a phone's on-screen keyboard sends key presses too.
+  window.addEventListener('keydown', (e) => { if (!isTextBox(e.target)) set(false); }, { capture: true });
   // The first touch also asks for the whole screen, held sideways, where the
   // browser allows it (Android; iPhones get it by adding the game to the home screen).
   let asked = false; // once: a player who leaves full screen stays out

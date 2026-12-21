@@ -1,7 +1,7 @@
-// Where the ship stat card goes (src/ui-layout.ts).
+// Where the ship stat card goes, and how far a list scrolls to a card (src/ui-layout.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeShipTip } from '../src/ui-layout.ts';
+import { placeShipTip, scrollToShow } from '../src/ui-layout.ts';
 
 const screen = { width: 1400, height: 900 }, card = { width: 300, height: 400 };
 const row = (top: number) => ({ left: 0, top, width: 380, height: 80 });
@@ -20,4 +20,12 @@ test('it stays on screen: over its own column when there is no room beside it, a
   const p2 = placeShipTip({ card, row: row(-50), column: { left: 495, top: 0, width: 380, height: 400 }, screen: narrow });
   assert.equal(p2.left, 915 - 12 - 300); // pulled in from the right edge
   assert.equal(p2.top, -1); // a card taller than the room keeps its bottom on screen
+});
+
+test('a list scrolls just far enough to show a row, and not at all for one it shows already', () => {
+  const list = { top: 100, height: 200 };
+  assert.equal(scrollToShow({ top: 150, height: 50 }, list), 0);
+  assert.equal(scrollToShow({ top: 60, height: 50 }, list), -40); // above: its top comes to the list's top
+  assert.equal(scrollToShow({ top: 280, height: 50 }, list), 30); // below: its bottom comes to the list's bottom
+  assert.equal(scrollToShow({ top: 280, height: 250 }, list), 180); // taller than the list: from its top
 });
