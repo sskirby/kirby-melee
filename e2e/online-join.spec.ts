@@ -8,6 +8,8 @@ declare global {
   interface Window {
     /** The stand-in PeerJS peers made so far, newest last. */
     __peers: FakePeer[];
+    /** A stand-in for a connection's RTCPeerConnection: the channels made on it (the keys channel) open straight away. */
+    __pc(): { createDataChannel(): EventTarget };
   }
 }
 
@@ -45,11 +47,18 @@ async function fakePeerJs(page: Page) {
         window.__peers.push(this);
         setTimeout(() => this.emit('open'));
       }
-      connect() { const c = Object.assign(new Emitter(), { open: false, send() {}, close() {} }); this.conns.push(c); return c; }
+      connect() { const c = Object.assign(new Emitter(), { open: false, peerConnection: window.__pc(), send() {}, close() {} }); this.conns.push(c); return c; }
       destroy() { if (!this.destroyed) { this.destroyed = true; this.emit('close'); } }
       reconnect() { this.disconnected = false; this.reconnects++; }
     }
     window.__peers = [];
+    window.__pc = () => ({
+      createDataChannel: () => {
+        const ch = Object.assign(new EventTarget(), { readyState: 'connecting', send() {} });
+        setTimeout(() => { ch.readyState = 'open'; ch.dispatchEvent(new Event('open')); });
+        return ch;
+      },
+    });
     const lobby = window.kirbyMelee.lobby;
     const newLink = lobby.newLink.bind(lobby);
     lobby.newLink = (role) => {
@@ -175,7 +184,7 @@ test('a host hears when someone could not get through, and keeps waiting (counte
   await expect(page.locator('#room-code')).toBeVisible();
   await page.evaluate(() => {
     // (Its connection fails before it opens, as when ICE finds no route between the two networks.)
-    const conn = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false,
+    const conn = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false, peerConnection: window.__pc(),
       on(ev: string, fn: (a?: unknown) => void) { this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]); },
       send() {}, close() {} };
     window.__peers.at(-1)!.emit('connection', conn);
@@ -214,7 +223,7 @@ test('a second knock while the first has not opened takes the seat: the joiner w
   await expect(page.locator('#room-code')).toBeVisible();
   await page.evaluate(() => {
     const knock = () => {
-      const c = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false, sent: [] as unknown[],
+      const c = { handlers: new Map<string, ((a?: unknown) => void)[]>(), open: false, sent: [] as unknown[], peerConnection: window.__pc(),
         on(ev: string, fn: (a?: unknown) => void) { this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]); },
         emit(ev: string, a?: unknown) { for (const f of this.handlers.get(ev) ?? []) f(a); },
         send(m: unknown) { this.sent.push(m); }, close() {} };

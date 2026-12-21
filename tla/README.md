@@ -7,7 +7,9 @@ nothing goes wrong in any of them. Unit tests try one order each; this tries
 all of them.
 
 Both cover messages that take any time to arrive (each direction keeps its
-order, as PeerJS's reliable data channels do), browsers running at their own
+order, as PeerJS's reliable data channels do; in `Lockstep` the players' keys,
+which have a channel of their own that keeps no order and is made up for by
+sending again, arrive in any order), browsers running at their own
 pace, and a guest's world drifting from the host's (floating-point maths can
 round differently in another browser). Neither models the game itself: a world
 is either the host's or "drifted".
@@ -33,7 +35,7 @@ Three browsers (host, guest, one spectator), covering:
 | `ReplayComplete` | A resync's replay always finds the inputs it needs |
 | `PendingAhead` | A snapshot waiting for its tick is never passed by |
 | `ResyncAnswered` | Once a copy asks for the host's world, it is on its way; a copy never waits for one that will not come |
-| `NoLostInputs` | Every input a player still has to play is here or on its way |
+| `NoLostInputs` | Every input a player still has to play is here, or still kept by the other player to send again |
 | no deadlock | Everyone reaches the end of the match (a stuck spectator shows up here) |
 
 ## `Match.tla`: how a match ends, and the next begins
@@ -64,6 +66,7 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Lockstep.Players.cfg`: the two players, with pauses and a guest that drifts.
 - `Lockstep.Retune.cfg`: the two players retuning their input delays, and a guest that drifts.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
+- `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: its keys can run on past the snapshot it asked for.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
 - `Match.Team.cfg`: team battles of two duels, and rematches, with the host changing its tweaks once.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.

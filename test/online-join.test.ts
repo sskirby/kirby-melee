@@ -16,13 +16,22 @@ class Emitter extends EventEmitter {
   }
 }
 
+/** The keys channel NetLink adds on the connection: it opens with it. */
+class FakeChannel extends EventTarget {
+  readyState: RTCDataChannelState = 'connecting';
+  send(): void {}
+  opens(): void { this.readyState = 'open'; this.dispatchEvent(new Event('open')); }
+}
+
 class FakeConn extends Emitter {
   open = false;
   sent: unknown[] = [];
+  keys: FakeChannel | null = null;
+  peerConnection = { createDataChannel: () => (this.keys = new FakeChannel()) };
   send(m: unknown): void { this.sent.push(m); }
   close(): void { if (this.open) { this.open = false; this.emit('close'); } }
-  /** The connection gets through. */
-  opens(): void { this.open = true; this.emit('open'); }
+  /** The connection gets through: PeerJS's channel, and the keys channel beside it. */
+  opens(): void { this.open = true; this.emit('open'); this.keys?.opens(); }
 }
 
 /** What the next peer does once made: the test's script for the matchmaking server. */

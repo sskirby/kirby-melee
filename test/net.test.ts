@@ -8,6 +8,7 @@ import { World } from '../src/sim.ts';
 import { Lockstep, SPECTATOR, inputDelayFor, packInput, unpackInput } from '../src/net.ts';
 import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
+import { makeRng } from '../src/util.ts';
 import { headingOff, steerToward } from '../src/touch.ts';
 import { normAngle, turnIn } from '../src/angles.ts';
 import type { NetMessage } from '../src/protocol.ts';
@@ -62,13 +63,31 @@ test('every matchup plays out exactly as recorded', async () => {
   assert.deepEqual(changed, [], `${changed.length} fights no longer play out as recorded. If that is intended, run \`mise run record-replays\`.`);
 });
 
-/** Two Locksteps joined by a fake network that delivers each message `latency` frames later. */
-function pair({ latency = 3, delayTicks = 12, hashEvery = 60 } = {}) {
+/**
+ * Two Locksteps joined by a fake network that delivers each message `latency` frames later. Keys
+ * ('in') travel as on their own channel, which keeps no order and never resends: `lose` says
+ * whether to lose the nth key message each way, and `jitter` adds up to that many frames more
+ * to each (so they overtake each other).
+ */
+function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number): boolean => false, jitter = 0 } = {}) {
   const queues: { at: number; m: NetMessage }[][] = [[], []];
+  const keysSent = [0, 0];
+  const rng = makeRng(99);
   let frame = 0;
   const mk = (me: 0 | 1) => {
     const world = new World(game, [ships[2], ships[5]], { seed: 77 });
-    return new Lockstep({ world, me, delayTicks, hashEvery, send: (m: NetMessage) => queues[1 - me].push({ at: frame + latency, m: JSON.parse(JSON.stringify(m)) }) });
+    return new Lockstep({ world, me, delayTicks, hashEvery, send: (m: NetMessage) => {
+      let at = frame + latency;
+      if (m.type === 'in') {
+        if (lose(keysSent[me]++)) return;
+        at += Math.floor(rng() * (jitter + 1));
+      }
+      const q = queues[1 - me];
+      // In order of arrival (a message that left later but travels faster goes first).
+      let i = q.length;
+      while (i > 0 && q[i - 1].at > at) i--;
+      q.splice(i, 0, { at, m: JSON.parse(JSON.stringify(m)) });
+    } });
   };
   const sides = [mk(0), mk(1)];
   const inputs = [randomInputs(5), randomInputs(6)];
@@ -151,6 +170,44 @@ test('a longer input delay rides out lag that stalls the usual one', () => {
   assert.deepEqual(tuned.stalls, [0, 0]);
 });
 
+test('a lost key message is made up for by the next frame\'s, so losing one in five never stalls the game', () => {
+  const { sides, run, stalls, land } = pair({ latency: 3, lose: (n) => n % 5 === 2 });
+  run(600);
+  const [h, g] = sides;
+  assert.ok(h.tick > 1000 && g.tick > 1000, `ticks played: ${h.tick}, ${g.tick}`);
+  assert.deepEqual(stalls, [0, 0]);
+  land();
+  catchUp(h, g);
+  assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
+});
+
+test('keys lost and overtaking each other at random still give both players the same fight', () => {
+  const r = makeRng(5);
+  const { sides, run, targets, land } = pair({ latency: 2, jitter: 5, lose: () => r() < 0.3 });
+  run(300);
+  targets[0] = 20; targets[1] = 4; // the delays change while it happens
+  run(300);
+  const [h, g] = sides;
+  assert.ok(h.tick > 800 && g.tick > 800, `ticks played: ${h.tick}, ${g.tick}`);
+  land();
+  // What is still unacknowledged goes again on the next frame: one more, with nothing lost, lands it all.
+  sides.forEach((s) => s.flush());
+  land();
+  catchUp(h, g);
+  assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
+  assert.equal(g.resyncs, 0);
+});
+
+test('keys the other side has are not sent again: each message stays short', () => {
+  const sizes: number[] = [];
+  const { sides, run } = pair({ latency: 3 });
+  const send = sides[0].send;
+  sides[0].send = (m) => { if (m.type === 'in') sizes.push(m.b.length); send(m); };
+  run(300);
+  // A round trip is 6 frames (12 ticks) and the delay 12 ticks: about 24 ticks are ever unacknowledged.
+  assert.ok(Math.max(...sizes) <= 30, `longest: ${Math.max(...sizes)}`);
+});
+
 test('a longer delay carries the held keys through the gap; a shorter one skips a tick and still sends every frame\'s keys', () => {
   const world = new World(game, [ships[2], ships[5]], { seed: 77 });
   const sent: number[][] = [];
@@ -172,6 +229,7 @@ test('a longer delay carries the held keys through the gap; a shorter one skips 
   play({ right: true }); // tick 2 + 6 = 8 is already scheduled: nothing new
   assert.equal(lock.scheduledTo, 9);
   play({ right: true }); // tick 3 + 6 = 9
+  lock.receive({ type: 'in', t: lock.tick, b: [], at: 0, ack: 9 }); // the other side has had the first lot
   lock.flush();
   assert.deepEqual(sent[1], [packInput(keys({ right: true }))]);
   lock.retune(2);
@@ -239,6 +297,27 @@ test('a snapshot is only taken by a guest that asked for one', () => {
   g.receive({ ...tampered(g), n: g.tick + 1e9 });
   assert.equal(g.resyncs, 0, 'ticks far from ours are refused');
   assert.equal(g.pendingSnapshot, null);
+});
+
+test('a guest whose keys ran on past the snapshot it asked for asks again, and takes the next', () => {
+  const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const sent: string[] = [];
+  const g = new Lockstep({ world, me: 1, delayTicks: 4, hashEvery: 60, send: (m) => sent.push(m.type) });
+  const host = new World(game, [ships[2], ships[5]], { seed: 77 });
+  const snap = (n: number) => ({ type: 'snap' as const, n, s: JSON.parse(JSON.stringify(saveWorld(host))), p: false });
+  const idle: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
+  const play = (ticks: number) => { for (let i = 0; i < ticks; i++) { g.inputs[0].set(g.tick, 0); assert.ok(g.advance(idle)); } };
+  g.askForSnapshot();
+  const asked = g.tick;
+  // The host's answer is held up on its reliable channel while the keys keep coming on theirs.
+  play(1300);
+  sent.length = 0;
+  g.receive(snap(asked));
+  assert.deepEqual(sent, ['resync'], 'too old to replay from: it asks again');
+  assert.ok(g.awaitingSnapshot);
+  g.receive(snap(g.tick));
+  assert.equal(g.resyncs, 1, 'and takes the newer one');
+  assert.ok(!g.awaitingSnapshot);
 });
 
 test('a snapshot cannot reach object prototypes', () => {
