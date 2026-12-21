@@ -70,9 +70,9 @@ test('keys travel on their own unordered channel that never resends, and nothing
   expect(await page.evaluate(() => window.__links.got.host.map((m) => m.type))).not.toContain('resync');
 });
 
-test('a welcome lost on the way is said again: the guest and the spectator still get in', async ({ page }) => {
+test('the host says nothing until the joiner asks, so what Chromium loses before then is nothing: the guest and the spectator get in', async ({ page }) => {
   await page.addInitScript(fakePeerJsScript);
-  await page.addInitScript(() => { window.__fakeLosesFirst = true; });
+  await page.addInitScript(() => { window.__fakeLosesUntilHeard = true; });
   await openGame(page);
   expect(await page.evaluate(hostAndJoin)).toEqual(['play', 'watch']);
 });

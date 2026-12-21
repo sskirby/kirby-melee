@@ -55,7 +55,12 @@ export type SessionMessage =
   | { type: 'bye' }
   /** A host turning away someone when there is no room left, not even to watch. */
   | { type: 'full' }
-  /** Host, first thing on a new connection: are you the other player, or a spectator? */
+  /**
+   * Joiner, first thing on a new connection: do I play or watch? The host answers it ('welcome' or 'full'). Taken by
+   * NetLink, never passed on, so not in TYPES (and an older host drops it as unknown).
+   */
+  | { type: 'ask' }
+  /** Host, first thing on a new connection, once the joiner asks: are you the other player, or a spectator? */
   | { type: 'welcome'; role: 'play' | 'watch' }
   /** Host: how many spectators are watching. */
   | { type: 'watchers'; n: number }

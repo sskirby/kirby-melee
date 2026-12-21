@@ -2,11 +2,11 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, ANSWER_REPEAT_MS, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
+import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { withoutInviteCode } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
-import { PROTOCOL_VERSION, type NetMessage } from '../src/protocol.ts';
+import type { NetMessage } from '../src/protocol.ts';
 import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 
 
@@ -182,6 +182,7 @@ test('the host hears about a caller who could not get through, and the seat stay
   const second = new FakeConn();
   peer.emit('connection', second);
   second.opens();
+  second.emit('data', { type: 'ask' });
   await tick();
   assert.equal(joined, 1);
   assert.deepEqual(second.sent, [{ type: 'welcome', role: 'play' }]);
@@ -200,67 +201,74 @@ test('a joiner who tries again while their first knock is still opening gets the
   peer.emit('connection', first);
   peer.emit('connection', second);
   second.opens();
+  second.emit('data', { type: 'ask' });
   await tick();
   assert.deepEqual([joined, second.sent], [1, [{ type: 'welcome', role: 'play' }]]);
   first.opens(); // the abandoned try gets through after all: it doesn't take over
+  first.emit('data', { type: 'ask' });
   await tick();
   assert.deepEqual([joined, first.sent, failed], [1, [], []]);
   assert.equal(link.conn, second as unknown);
   link.close();
 });
 
-test('the host says its welcome again until the joiner says anything: Chromium can lose the first one', async () => {
+test('the host answers only once the joiner asks: Chromium can lose what it says on a connection before that', async () => {
   const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  let joined = 0;
   FakePeer.made = [];
-  await link.host(() => {});
+  await link.host(() => joined++);
   const peer = FakePeer.made.at(-1)!;
   const guest = new FakeConn();
   peer.emit('connection', guest);
   guest.opens();
-  await sleep(ANSWER_REPEAT_MS * 2.5);
-  const welcome = { type: 'welcome', role: 'play' };
-  assert.deepEqual(guest.sent, [welcome, welcome, welcome]);
-  guest.emit('data', { type: 'hello', v: PROTOCOL_VERSION, config: 'x' });
-  await sleep(ANSWER_REPEAT_MS * 2);
-  assert.equal(guest.sent.length, 3, 'heard from them: no more');
+  await sleep(20);
+  assert.deepEqual([guest.sent, joined], [[], 0], 'nothing said, and the session waits: nothing may come before the welcome');
+  guest.emit('data', { type: 'ask' });
+  await tick();
+  assert.deepEqual([guest.sent, joined], [[{ type: 'welcome', role: 'play' }], 1]);
 
-  // A spectator's welcome, and a "full", too.
-  let spectator: Channel | null = null;
-  link.onSpectator = (ch) => { spectator = ch; return true; };
+  // A spectator, and someone turned away, are answered when they ask too.
+  const spectators: Channel[] = [];
+  link.onSpectator = (ch) => { spectators.push(ch); return true; };
   const watcher = new FakeConn();
   peer.emit('connection', watcher);
   watcher.opens();
-  spectator!.send({ type: 'welcome', role: 'watch' });
-  spectator!.send({ type: 'hello', v: PROTOCOL_VERSION, config: 'x' });
+  await sleep(20);
+  assert.equal(spectators.length, 0);
+  watcher.emit('data', { type: 'ask' });
+  assert.equal(spectators.length, 1);
   link.onSpectator = () => false;
   const turnedAway = new FakeConn();
   peer.emit('connection', turnedAway);
   turnedAway.opens();
-  await sleep(ANSWER_REPEAT_MS * 1.5);
-  assert.deepEqual(watcher.sent.map((m) => (m as NetMessage).type), ['welcome', 'hello', 'welcome']);
-  assert.deepEqual(turnedAway.sent, [{ type: 'full' }, { type: 'full' }]);
-  watcher.close();
+  await sleep(20);
+  assert.deepEqual(turnedAway.sent, []);
+  turnedAway.emit('data', { type: 'ask' });
+  assert.deepEqual(turnedAway.sent, [{ type: 'full' }]);
   link.close();
 });
 
-test('a joiner whose welcome was lost keeps what the host says next, joins on the welcome that follows, and drops the repeats', async () => {
-  const link = new TestLink();
-  const { result, conn } = await joining(link);
-  conn.opens();
-  await tick();
-  // The host's session has begun: its hello and mode come before the welcome said again.
-  const hello: NetMessage = { type: 'hello', v: PROTOCOL_VERSION, config: 'x' };
-  const mode: NetMessage = { type: 'mode', mode: 'duel' };
-  conn.emit('data', hello);
-  conn.emit('data', mode);
-  conn.emit('data', { type: 'welcome', role: 'play' });
-  assert.deepEqual(await result, { code: 'ABCDE', role: 'play' });
-  conn.emit('data', { type: 'welcome', role: 'play' });
-  const got: unknown[] = [];
-  link.onMessage = (m) => got.push(m);
-  conn.emit('data', { type: 'welcome', role: 'play' });
-  assert.deepEqual(got, [hello, mode], 'in order, and no welcome');
+test('a joiner that never asks (a page from before) is answered anyway after a moment', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 0.2 }); // answered after 50 ms
+  let joined = 0;
+  FakePeer.made = [];
+  await link.host(() => joined++);
+  const guest = new FakeConn();
+  FakePeer.made.at(-1)!.emit('connection', guest);
+  guest.opens();
+  await sleep(20);
+  assert.deepEqual(guest.sent, []);
+  await sleep(60);
+  assert.deepEqual([guest.sent, joined], [[{ type: 'welcome', role: 'play' }], 1]);
   link.close();
+});
+
+test('the joiner asks as soon as its connection opens', async () => {
+  const { result, conn } = await joining(new TestLink());
+  conn.opens();
+  assert.deepEqual(conn.sent, [{ type: 'ask' }]);
+  conn.emit('data', { type: 'welcome', role: 'play' });
+  await result;
 });
 
 /** A guest that has joined a game as a player. */

@@ -261,10 +261,12 @@ export class OnlineSession {
   /** Both browsers are connected: start listening and say hello. Call once game.online is this session. */
   begin(): void {
     const { game, link, me } = this;
+    // Hello first: what the other side said before we listened is taken in as soon as we do, and
+    // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
+    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
     link.onMessage = (msg) => this.receive(msg);
     link.onClose = () => game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' });
     if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
-    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
     // Both sides start in the host's mode.
