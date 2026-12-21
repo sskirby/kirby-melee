@@ -293,7 +293,7 @@ test('the host, and a spectator, are told whose copy is older and what to do', a
 
   // The guest's copy is older: the host is told to host again, and has nothing to reload.
   await host.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hello', v: 1, config: 'x' }));
-  await expect(host.page.locator('#toast')).toHaveText(/Your opponent's copy of the game is older than yours. Ask them to reload the page, then host again/);
+  await expect(host.page.locator('#toast')).toHaveText(/Your opponent's copy of the game is older than yours. Ask them to reload the page, then host again and send them the new code/);
   await expect(host.page.locator('#btn-toast-action')).toHaveCount(0);
   for (const p of [host, guest, spectator]) await p.context.close();
 });
