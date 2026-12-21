@@ -667,6 +667,8 @@ export class OnlineSession {
     const net = this.game.config.net;
     this.rtt = ms;
     this.rtts.push(ms);
+    const g = this.game, lock = this.lock;
+    if (lock && g.state === 'playing' && !lock.paused) g.matchStats?.net?.measured(ms, lock.delayTicks * lock.world.dt * 1000);
     const keep = Math.max(1, Math.ceil(this.tuning().delayWindowSeconds / net.pingSeconds));
     if (this.rtts.length > keep) this.rtts.splice(0, this.rtts.length - keep);
   }
@@ -817,6 +819,8 @@ export class OnlineSession {
     lock.flush();
     this.flushFeed();
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
+    // Paused time is left out of the match stats (Game.frame).
+    if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, steps * world.dt * 1000, waiting, lock);
     if (!g.teamMatch) {
       // Duel: the host says how it ended. The others' worlds could be a hair off (a drift in the
       // last second, too late for a resync), and would show another winner or never end at all.

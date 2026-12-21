@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchStats, telemetryOn } from '../src/telemetry.ts';
+import { MatchStats, NetStats, onlineNumbers, telemetryOn } from '../src/telemetry.ts';
 
 test('only the live site reports, unless the address says otherwise', () => {
   const at = (hostname: string, search = '') => ({ hostname, search });
@@ -21,4 +21,38 @@ test('match stats count drawn frames and stutter, not hidden-tab gaps', () => {
   assert.equal(s.worst, 50);
   assert.ok(Math.abs(s.seconds - 1.05) < 1e-9);
   assert.ok(Math.abs(s.fps - 61 / 1.05) < 1e-9);
+});
+
+test('online match stats: play lost waiting on the other player, hitches, ping, delay and resyncs over every duel', () => {
+  const net = new NetStats();
+  const s = new MatchStats({ mode: 'team', players: 'online' }, net);
+  const duel1 = { resyncs: 0 }, duel2 = { resyncs: 0 };
+  // Frames of 20 ms that play `played` ms of the match; short of 20 means it waited.
+  const play = (frames: number, played: number, duel: { resyncs: number }) => {
+    for (let i = 0; i < frames; i++) { s.frame(20); net.frame(20, played, played < 20, duel); }
+  };
+  play(50, 20, duel1);
+  play(3, 0, duel1); // a 60 ms wait: not a hitch
+  play(10, 20, duel1);
+  play(8, 10, duel1); // 160 ms of half-speed play (80 ms lost): a hitch
+  duel1.resyncs = 2;
+  play(10, 20, duel2); // the next duel's Lockstep counts from 0 again
+  play(250, 0, duel2); // 5 s with nothing played: the other player is away, not lagging
+  play(5, 20, duel2);
+  play(6, 0, duel2); // 120 ms, still going when the match ends: a hitch
+  duel2.resyncs = 1;
+  for (const [ping, delay] of [[40, 50], [172, 117], [60, 50]]) net.measured(ping, delay);
+  assert.deepEqual(onlineNumbers(s), {
+    wait_share: Math.round((0.26 / s.seconds) * 1000) / 1000,
+    wait_seconds: 0.3,
+    hitches: 2,
+    worst_wait_ms: 160,
+    ping_ms: 60,
+    worst_ping_ms: 172,
+    delay_ms: 50,
+    worst_delay_ms: 117,
+    resyncs: 3,
+    aways: 1,
+  });
+  assert.equal(onlineNumbers(new MatchStats({ mode: 'duel' })), null, 'only online matches have them');
 });
