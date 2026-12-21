@@ -6,8 +6,8 @@
     "absoluteMaxSpeed": 900
   },
   "arena": {
-    "width": 3840,
-    "height": 2160
+    "width": 4800,
+    "height": 2700
   },
   "centralBody": {
     "radius": 90,

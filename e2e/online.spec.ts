@@ -251,7 +251,7 @@ test('the guest plays with the host\'s tweaks, in a duel and in a team battle, t
 
   // Leaving puts the guest's own config back.
   await g.evaluate(() => window.kirbyMelee.leaveOnline());
-  expect(await g.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(3840);
+  expect(await g.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(4800);
   expect(await g.evaluate(() => window.kirbyMelee.shipById('host_ship'))).toBeUndefined();
   expect(await g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew)).toBe(1);
 

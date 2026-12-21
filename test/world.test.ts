@@ -427,7 +427,11 @@ test('a meteor shower comes in at the upwind edge', () => {
   }
   assert.ok(arrivals > 5, `only ${arrivals} new rocks in 10 s`);
   // A rock that crossed the far edge shrinks away over a few steps rather than vanishing.
-  const leaving = w.asteroids.find((a) => a.leaving)!;
+  let leaving = w.asteroids.find((a) => a.leaving);
+  for (let i = 0; !leaving && i < 20 / w.dt; i++) {
+    w.step([]);
+    leaving = w.asteroids.find((a) => a.leaving);
+  }
   assert.ok(leaving, 'a rock on its way out');
   const before = leaving.presence!;
   w.step([]);
