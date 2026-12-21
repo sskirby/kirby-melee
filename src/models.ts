@@ -41,6 +41,8 @@ export interface ShipModel {
   flames: THREE.Mesh[];
   shield: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
   update(time: number, ship?: Ship): void;
+  /** The parts `update` moves, blinks or hides, in the order they were built. */
+  moving: THREE.Object3D[];
 }
 /** Settings shared by every three.js material constructor used here. */
 type MaterialOptions = THREE.MeshStandardMaterialParameters;
@@ -163,20 +165,20 @@ function layPlating(group: THREE.Object3D, density: number): void {
 function plateUV(from: THREE.BufferGeometry, scale: THREE.Vector3, density: number, du: number, dv: number, central: boolean): THREE.BufferGeometry {
   let geo = from.index ? from.toNonIndexed() : from.clone();
   if (central) geo = cutAlongMiddle(geo);
-  const p = geo.attributes.position, uv = new Float32Array(p.count * 2);
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
-  for (let i = 0; i < p.count; i += 3) {
-    a.fromBufferAttribute(p, i).multiply(scale);
-    b.fromBufferAttribute(p, i + 1).multiply(scale);
-    c.fromBufferAttribute(p, i + 2).multiply(scale);
-    n.crossVectors(b.clone().sub(a), c.clone().sub(a));
-    const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
-    [a, b, c].forEach((v, j) => {
-      const y = central ? Math.abs(v.y) : v.y;
-      const [u, w] = az >= ax && az >= ay ? [v.x, y] : ax >= ay ? [y, v.z] : [v.x, v.z];
-      uv[(i + j) * 2] = u * density + du;
-      uv[(i + j) * 2 + 1] = w * density + dv;
-    });
+  // (Plain numbers rather than vectors: this goes over every corner of every part as a ship is built.)
+  const p = geo.attributes.position.array, count = geo.attributes.position.count, uv = new Float32Array(count * 2);
+  const { x: sx, y: sy, z: sz } = scale;
+  for (let i = 0; i < count; i += 3) {
+    const o = i * 3;
+    const ux = (p[o + 3] - p[o]) * sx, uy = (p[o + 4] - p[o + 1]) * sy, uz = (p[o + 5] - p[o + 2]) * sz;
+    const vx = (p[o + 6] - p[o]) * sx, vy = (p[o + 7] - p[o + 1]) * sy, vz = (p[o + 8] - p[o + 2]) * sz;
+    const ax = Math.abs(uy * vz - uz * vy), ay = Math.abs(uz * vx - ux * vz), az = Math.abs(ux * vy - uy * vx);
+    for (let c = i; c < i + 3; c++) {
+      const x = p[c * 3] * sx, y = (central ? Math.abs(p[c * 3 + 1]) : p[c * 3 + 1]) * sy, z = p[c * 3 + 2] * sz;
+      const fromAbove = az >= ax && az >= ay, fromBow = !fromAbove && ax >= ay;
+      uv[c * 2] = (fromBow ? y : x) * density + du;
+      uv[c * 2 + 1] = (fromAbove ? y : z) * density + dv;
+    }
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return geo;
@@ -184,34 +186,33 @@ function plateUV(from: THREE.BufferGeometry, scale: THREE.Vector3, density: numb
 
 /** Split every triangle that crosses y = 0, so that no face lies on both sides (`geo` has no index). */
 function cutAlongMiddle(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  const names = Object.keys(geo.attributes);
-  const sizes = names.map((n) => geo.attributes[n].itemSize), stride = sizes.reduce((sum, n) => sum + n, 0);
-  const corner = (i: number) => names.flatMap((n, k) => Array.from({ length: sizes[k] }, (_, j) => geo.attributes[n].array[i * sizes[k] + j]));
-  const yAt = names.slice(0, names.indexOf('position')).reduce((sum, _, k) => sum + sizes[k], 0) + 1;
-  const out: number[] = [];
-  for (let i = 0; i < geo.attributes.position.count; i += 3) {
-    const tri = [corner(i), corner(i + 1), corner(i + 2)];
-    const ys = tri.map((v) => v[yAt]);
-    if (Math.min(...ys) > -1e-5 || Math.max(...ys) < 1e-5) { for (const v of tri) out.push(...v); continue; }
+  const position = geo.attributes.position, near = 1e-5;
+  const crosses = (i: number) => {
+    const a = position.getY(i), b = position.getY(i + 1), c = position.getY(i + 2);
+    return Math.min(a, b, c) < -near && Math.max(a, b, c) > near;
+  };
+  // Where each corner of the cut shape comes from: `t` of the way from corner `from` to corner `to` of the old one.
+  const from: number[] = [], to: number[] = [], t: number[] = [];
+  for (let i = 0; i < position.count; i += 3) {
+    if (!crosses(i)) { for (let j = i; j < i + 3; j++) { from.push(j); to.push(j); t.push(0); } continue; }
     for (const side of [1, -1]) {
       // The part of the triangle on this side: three or four corners.
-      const kept: number[][] = [];
-      tri.forEach((v, j) => {
-        const next = tri[(j + 1) % 3], y0 = v[yAt] * side, y1 = next[yAt] * side;
-        if (y0 >= 0) kept.push(v);
-        if (y0 * y1 < 0) kept.push(v.map((x, q) => (q === yAt ? 0 : lerp(x, next[q], y0 / (y0 - y1)))));
-      });
-      for (let j = 2; j < kept.length; j++) out.push(...kept[0], ...kept[j - 1], ...kept[j]);
+      const kept: [number, number, number][] = [];
+      for (let j = 0; j < 3; j++) {
+        const a = i + j, b = i + (j + 1) % 3, ya = position.getY(a) * side, yb = position.getY(b) * side;
+        if (ya >= 0) kept.push([a, a, 0]);
+        if (ya * yb < 0) kept.push([a, b, ya / (ya - yb)]);
+      }
+      for (let j = 2; j < kept.length; j++) for (const [a, b, along] of [kept[0], kept[j - 1], kept[j]]) { from.push(a); to.push(b); t.push(along); }
     }
   }
-  const cut = new THREE.BufferGeometry(), count = out.length / stride;
-  let start = 0;
-  names.forEach((n, k) => {
-    const array = new Float32Array(count * sizes[k]);
-    for (let i = 0; i < count; i++) for (let j = 0; j < sizes[k]; j++) array[i * sizes[k] + j] = out[i * stride + start + j];
-    cut.setAttribute(n, new THREE.BufferAttribute(array, sizes[k]));
-    start += sizes[k];
-  });
+  if (from.length === position.count) return geo;
+  const cut = new THREE.BufferGeometry();
+  for (const [name, { array, itemSize: n }] of Object.entries(geo.attributes)) {
+    const out = new Float32Array(from.length * n);
+    for (let i = 0; i < from.length; i++) for (let j = 0; j < n; j++) out[i * n + j] = lerp(array[from[i] * n + j], array[to[i] * n + j], t[i]);
+    cut.setAttribute(name, new THREE.BufferAttribute(out, n));
+  }
   return cut;
 }
 
@@ -436,6 +437,45 @@ export function buildHull(cfg: Pick<ShipConfig, 'model' | 'id'>): Hull & { blink
   return { ...HULLS[type](cfg.model, k), blinkers: k.blinkers };
 }
 
+/** What buildShipModel put in its models, as opposed to what has been hung on them since. */
+const ownParts = new WeakSet<THREE.Object3D>();
+
+/**
+ * A second ship that draws the same shapes as `model`, each part in the
+ * material `look` makes of its own, and whose moving parts follow the first
+ * one's. It costs next to nothing to make, where building a ship takes long
+ * enough to miss a frame. The shapes stay the first one's to free.
+ */
+export function copyShipModel(model: ShipModel, look: (material: THREE.Material) => THREE.Material): ShipModel {
+  const copies = new Map<THREE.Object3D, THREE.Object3D>();
+  const copy = (o: THREE.Object3D): THREE.Object3D => {
+    const c = o.clone(false);
+    if (c instanceof THREE.Mesh) c.material = look(c.material);
+    for (const child of o.children) if (ownParts.has(child)) c.add(copy(child));
+    copies.set(o, c);
+    return c;
+  };
+  const body = copy(model.body) as THREE.Group;
+  body.visible = true;
+  const root = new THREE.Group();
+  root.scale.copy(model.root.scale);
+  root.add(body);
+  const twin = <T extends THREE.Object3D>(o: T) => copies.get(o) as T;
+  const moving = model.moving.map(twin);
+  return {
+    root, body, moving, flames: model.flames.map(twin), shield: twin(model.shield),
+    update() {
+      moving.forEach((o, i) => {
+        const first = model.moving[i];
+        o.position.copy(first.position);
+        o.quaternion.copy(first.quaternion);
+        o.scale.copy(first.scale);
+        o.visible = first.visible;
+      });
+    },
+  };
+}
+
 /** Build a ship mesh group sized so its body roughly fills the collision radius. */
 export function buildShipModel(cfg: Pick<ShipConfig, 'model' | 'radius' | 'id' | 'secondary'>): ShipModel {
   const m = cfg.model;
@@ -468,8 +508,12 @@ export function buildShipModel(cfg: Pick<ShipConfig, 'model' | 'radius' | 'id' |
   shield.visible = false;
   group.add(shield);
 
+  // Everything the model is made of: effects add their own things to it later, which copies leave out.
+  const moving: THREE.Object3D[] = [];
+  group.traverse((o) => { ownParts.add(o); if (o.userData.moving) moving.push(o); });
+
   return {
-    root: inner, body: group, flames, shield,
+    root: inner, body: group, flames, shield, moving,
     /** Animate moving parts and blink the nav lights. */
     update(time: number, ship?: Ship) {
       for (const b of blinkers) b.visible = ((time * 0.8 + b.userData.phase) % 1) < 0.18;

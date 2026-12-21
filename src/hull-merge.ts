@@ -30,9 +30,12 @@ export function markLive<T extends THREE.Material>(m: T): T {
   return m;
 }
 
+const looks = new WeakMap<THREE.Material, string>();
 /** The same for two materials that draw alike, so their meshes can be one. */
 function lookOf(m: THREE.Material): string {
   if (m.userData.live) return m.uuid;
+  const known = looks.get(m);
+  if (known) return known;
   const out: string[] = [m.type];
   for (const [key, v] of Object.entries(m)) {
     if (key === 'uuid' || key === 'name' || key === 'version' || key === 'userData') continue;
@@ -41,7 +44,9 @@ function lookOf(m: THREE.Material): string {
     else if (v instanceof THREE.Vector2) out.push(`${key}:${v.x},${v.y}`);
     else if (typeof v === 'number' || typeof v === 'string' || typeof v === 'boolean') out.push(`${key}:${v}`);
   }
-  return out.join(';');
+  const look = out.join(';');
+  looks.set(m, look);
+  return look;
 }
 
 /** A copy of `geometry` placed by `matrix`, with just the attributes `names` and always an index, ready to be joined to others. */

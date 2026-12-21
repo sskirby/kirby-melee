@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { fakeCanvas } from './fakes/canvas.ts';
 import { markLive, markMoving, mergeHull, partsOf } from '../src/hull-merge.ts';
-import { buildHull, buildShipModel } from '../src/models.ts';
+import { buildHull, buildShipModel, copyShipModel } from '../src/models.ts';
 import type { ShipConfig } from '../src/types.ts';
 import type { Ship } from '../src/sim.ts';
 
@@ -91,6 +91,21 @@ test('a merged mesh remembers the parts it was made of, for the wreckage', () =>
   mergeHull(root);
   const red = meshesIn(root).find((m) => triangles(m) === 36)!;
   assert.deepEqual(partsOf(red)!.map((p) => Math.round(new THREE.Vector3().setFromMatrixPosition(p.matrix).x)), [0, 5, 20]);
+});
+
+test('a decoy draws its ship’s own shapes, moves as it does and leaves out effects hung on it', () => {
+  const ship = buildShipModel(ships.find((s) => s.id === 'hive_kraken')!);
+  const count = meshesIn(ship.root).length;
+  ship.body.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  meshesIn(ship.body)[0].add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+  const decoy = copyShipModel(ship, (m) => m.clone());
+  const theirs = new Set(meshesIn(ship.root).map((m) => m.geometry)), painted = new Set(meshesIn(ship.root).map((m) => m.material));
+  assert.equal(meshesIn(decoy.root).length, count);
+  assert.ok(meshesIn(decoy.root).every((m) => theirs.has(m.geometry) && !painted.has(m.material)));
+  ship.update(1.3);
+  decoy.update(1.3);
+  assert.ok(ship.moving.length > 10);
+  assert.deepEqual(decoy.moving.map((o) => [...o.quaternion.toArray(), o.visible]), ship.moving.map((o) => [...o.quaternion.toArray(), o.visible]));
 });
 
 for (const cfg of ships) {

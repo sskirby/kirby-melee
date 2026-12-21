@@ -13,7 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { prepareSurfaces } from './models.ts';
+import { prepareSurfaces, type ShipModel } from './models.ts';
 import { jobsInFlight } from './texture-jobs.ts';
 import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
@@ -29,7 +29,7 @@ import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { cameraConfig, follow, frameShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
-import type { World, SimEvent } from './sim.ts';
+import type { Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
@@ -775,6 +775,14 @@ export class Renderer {
   }
 
   /** What the beam effects (src/fx/beams.ts) draw with. */
+  /** The view that draws an entity, made now if this is the first time it is asked for. */
+  viewOf(e: Drawable): EntityView<Drawable> {
+    let view = this.views.get(e.id);
+    if (!view) { view = makeView(this, e); this.views.set(e.id, view); }
+    return view;
+  }
+  modelOf(ship: Ship): ShipModel { return (this.viewOf(ship) as ShipView).model; }
+
   get fxHost(): FxHost {
     return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena };
   }
@@ -820,8 +828,7 @@ export class Renderer {
     const live = new Set<number>();
     for (const e of drawables(world)) {
       live.add(e.id);
-      let view = this.views.get(e.id);
-      if (!view) { view = makeView(this, e); this.views.set(e.id, view); }
+      const view = this.viewOf(e);
       view.obj.position.set(e.x, e.y, 0);
       view.update(e, world, frameDt);
     }
