@@ -196,8 +196,8 @@ export interface GameConfig {
     restitution: number;
     damagePerSpeed: number;
     minDamage: number;
-    /** Inside `radius` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
-    slingshot?: { radius: number; maxSpeedMultiplier: number };
+    /** Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
+    slingshot?: { radiusMultiplier: number; maxSpeedMultiplier: number };
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;
     /** Black holes' jets. */
@@ -227,7 +227,7 @@ export interface GameConfig {
     centralBodyTypes?: CentralBodyType[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
-  hazardLevels?: Partial<Record<'low' | 'normal' | 'high', number>>;
+  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', number>>;
   collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
   roasts?: RoastsConfig;
   combat: { friendlyFire?: boolean; projectileArmTime: number; repeatsPerSecond?: number };

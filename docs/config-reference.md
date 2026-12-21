@@ -346,7 +346,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
 | `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
 | `centralBody.slingshot` | The dashed ring around the central body: inside it, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. |
-| `centralBody.slingshot.radius` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
+| `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
 | `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. |
 | `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
@@ -408,10 +408,10 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].glow` | How brightly a magma planet's lava glows. |
 | `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default 6; looks only). |
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex, default grey). |
-| `hazardLevels` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |
-| `hazardLevels.low` | The multiplier for low hazards (default 0.5). |
-| `hazardLevels.normal` | The multiplier for normal hazards (default 1: the config as written). |
-| `hazardLevels.high` | The multiplier for high hazards (default 2). |
+| `hazardMultipliers` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |
+| `hazardMultipliers.low` | The multiplier for low hazards (default 0.5). |
+| `hazardMultipliers.normal` | The multiplier for normal hazards (default 1: the config as written). |
+| `hazardMultipliers.high` | The multiplier for high hazards (default 2). |
 | `collisions` | Bumps between ships, asteroids and drones. |
 | `collisions.restitution` | How bouncy: 0 = dead stop, 1 = no speed lost. |
 | `collisions.damagePerSpeed` | Ship against ship: crew lost = closing speed (how fast the two come together, along the line between their centres) x this, at least 1. |

@@ -199,7 +199,7 @@ export class World {
   /** Whether a point is close enough to the central body for thrust to pass top speed. */
   inSlingshotZone(p: Point): boolean {
     const z = this.game.centralBody.slingshot;
-    return !!z && z.radius > 0 && this.arena.distance(p, this.centralBody) < this.centralBody.r * z.radius;
+    return !!z && z.radiusMultiplier > 0 && this.arena.distance(p, this.centralBody) < this.centralBody.r * z.radiusMultiplier;
   }
 
   /**
@@ -209,9 +209,9 @@ export class World {
    */
   slingshotMultiplier(p: Point): number {
     const z = this.game.centralBody.slingshot;
-    if (!z || z.radius <= 1) return 1;
+    if (!z || z.radiusMultiplier <= 1) return 1;
     const d = this.arena.distance(p, this.centralBody) / this.centralBody.r; // in central-body radii
-    const t = Math.min(1, Math.max(0, (z.radius - d) / (z.radius - 1)));
+    const t = Math.min(1, Math.max(0, (z.radiusMultiplier - d) / (z.radiusMultiplier - 1)));
     return 1 + (z.maxSpeedMultiplier - 1) * t;
   }
 

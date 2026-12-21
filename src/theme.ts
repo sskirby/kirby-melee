@@ -111,7 +111,7 @@ export function largestBeltRadius(game: GameConfig): number {
  */
 export function smallestBeltRadius(game: GameConfig): number {
   const biggest = (game.variety?.centralBodyRadiusMultiplier ?? [1, 1])[1];
-  return game.centralBody.radius * biggest * (game.centralBody.slingshot?.radius ?? 1) + game.asteroids.layouts!.belt!.width / 2;
+  return game.centralBody.radius * biggest * (game.centralBody.slingshot?.radiusMultiplier ?? 1) + game.asteroids.layouts!.belt!.width / 2;
 }
 
 function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {

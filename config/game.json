@@ -18,7 +18,7 @@
     "damagePerSpeed": 0.02,
     "minDamage": 1,
     "slingshot": {
-      "radius": 4.6,
+      "radiusMultiplier": 4.6,
       "maxSpeedMultiplier": 3
     },
     "solarFlares": {
@@ -389,7 +389,7 @@
       }
     ]
   },
-  "hazardLevels": {
+  "hazardMultipliers": {
     "low": 0.5,
     "normal": 1,
     "high": 2

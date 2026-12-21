@@ -510,7 +510,7 @@ export class Renderer {
     const atmoColor = p.atmosphereColor ?? '#6ab8ff';
 
     // The slingshot zone: inside this dashed ring, thrust may pass top speed.
-    const sling = at.slingshot && at.slingshot.radius > 0 ? at.slingshot.radius : 0;
+    const sling = at.slingshot && at.slingshot.radiusMultiplier > 0 ? at.slingshot.radiusMultiplier : 0;
     this.slingRing = null;
     if (sling) {
       const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });

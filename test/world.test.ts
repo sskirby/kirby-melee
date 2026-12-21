@@ -140,10 +140,10 @@ test('each match rolls its planet and asteroids from the seed', () => {
 
 test('normal hazards are the config as written; low and high scale the hazards by their multipliers', () => {
   assert.equal(withHazardLevel(config, 'normal'), config, 'normal (1x) changes nothing');
-  const custom = { ...config, hazardLevels: { low: 0.25, normal: 1, high: 3 } };
+  const custom = { ...config, hazardMultipliers: { low: 0.25, normal: 1, high: 3 } };
   for (const [game, level] of [[config, 'low'], [config, 'high'], [custom, 'low'], [custom, 'high']] as const) {
     const m = hazardMultiplier(game, level);
-    assert.equal(m, game.hazardLevels![level]);
+    assert.equal(m, game.hazardMultipliers![level]);
     const g = withHazardLevel(game, level);
     const types = (c: typeof config) => c.variety!.centralBodyTypes!;
     types(g).forEach((t, i) => {
@@ -166,7 +166,7 @@ test('normal hazards are the config as written; low and high scale the hazards b
   }
   assert.equal(config.asteroids.count[0], 10, 'the config is not changed in place');
   // A missing or broken multiplier falls back to the usual one.
-  const broken = { ...config, hazardLevels: { high: -1 } };
+  const broken = { ...config, hazardMultipliers: { high: -1 } };
   assert.equal(hazardMultiplier(broken, 'high'), 2);
   assert.equal(hazardMultiplier(broken, 'low'), 0.5);
 });
@@ -307,14 +307,14 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
   }
   // The ring itself starts outside the biggest planet's slingshot ring.
   const inner = belt.radius[0] - belt.width / 2;
-  assert.ok(inner > config.centralBody.radius * hi * config.centralBody.slingshot!.radius, `belt inner edge ${inner} inside the slingshot ring`);
+  assert.ok(inner > config.centralBody.radius * hi * config.centralBody.slingshot!.radiusMultiplier, `belt inner edge ${inner} inside the slingshot ring`);
 });
 
 test('the belt radius is held to what the arena allows', () => {
   const belt = config.asteroids.layouts!.belt!;
   assert.ok(belt.radius[1] <= largestBeltRadius(config), 'the shipped range fits the shipped arena');
   assert.ok(belt.radius[0] >= smallestBeltRadius(config), 'the shipped range clears the biggest slingshot ring');
-  const slingshot = config.centralBody.radius * config.variety!.centralBodyRadiusMultiplier![1] * config.centralBody.slingshot!.radius;
+  const slingshot = config.centralBody.radius * config.variety!.centralBodyRadiusMultiplier![1] * config.centralBody.slingshot!.radiusMultiplier;
   const withBelt = (arena: { width: number; height: number }, radius: [number, number]) =>
     ({ ...config, arena, asteroids: { ...config.asteroids, layout: 'belt' as const, layouts: { ...config.asteroids.layouts, belt: { ...belt, radius } } } });
   // Ask for far too big, or far too small, a belt: every roll still keeps its reach off the edges and the ring outside the slingshot ring.
@@ -436,7 +436,7 @@ test('a meteor shower comes in at the upwind edge', () => {
 
 test('thrust passes top speed only inside the slingshot zone', () => {
   const zone = config.centralBody.slingshot!;
-  assert.ok(zone.radius > 0 && zone.maxSpeedMultiplier > 1, 'game.json turns the slingshot on');
+  assert.ok(zone.radiusMultiplier > 0 && zone.maxSpeedMultiplier > 1, 'game.json turns the slingshot on');
   const noGravity = { ...calm, physics: { ...calm.physics, gravitationalConstant: 0 }, match: { ...calm.match, startOrbiting: false } };
   // Outside the zone, thrust stops at top speed.
   const far = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
@@ -448,7 +448,7 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   // Inside it, thrust keeps pushing: burn straight across the zone past the planet.
   const w = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
   const s = w.ships[0];
-  const x = w.centralBody.r + s.r + 10, edge = w.centralBody.r * zone.radius;
+  const x = w.centralBody.r + s.r + 10, edge = w.centralBody.r * zone.radiusMultiplier;
   s.x = w.centralBody.x - x; s.y = w.centralBody.y - Math.sqrt(edge * edge - x * x) * 0.95;
   s.vx = s.vy = 0; s.angle = radians(Math.PI / 2);
   assert.ok(w.inSlingshotZone(s));
@@ -461,10 +461,10 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   assert.ok(top <= s.cfg.maxSpeed * zone.maxSpeedMultiplier + 1e-6);
   // The cap rises in a straight line from 1x at the zone's edge to the full multiplier at the surface.
   const at = (radii: number) => w.slingshotMultiplier({ x: w.centralBody.x + w.centralBody.r * radii, y: w.centralBody.y });
-  assert.equal(at(zone.radius), 1);
-  assert.equal(at(zone.radius + 1), 1);
+  assert.equal(at(zone.radiusMultiplier), 1);
+  assert.equal(at(zone.radiusMultiplier + 1), 1);
   assert.ok(Math.abs(at(1) - zone.maxSpeedMultiplier) < 1e-9);
-  assert.ok(Math.abs(at((zone.radius + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
+  assert.ok(Math.abs(at((zone.radiusMultiplier + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
 });
 
 test('a planet\'s mass is multiplied out rather than left to Math.pow', () => {

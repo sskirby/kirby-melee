@@ -177,7 +177,7 @@ test('migration 5: planet tweaks move to centralBody, with the fields named afte
   assert.deepEqual(r.warnings, []);
   assert.deepEqual(r.files, {
     'config/game.json': {
-      centralBody: { mass: 9000000, slingshot: { radius: 3 } },
+      centralBody: { mass: 9000000, slingshot: { radiusMultiplier: 3 } },
       variety: { centralBodyRadiusMultiplier: [1, 1.5], nebulaPalettes: 2 },
       ai: { centralBodySafetyMargin: 50, reactionTime: 0.2 },
       asteroids: { spawnMinDistanceFromCentralBody: 400 },
@@ -203,7 +203,7 @@ test('migration 6: tweaked "_doc" notes and combat.respawnInvulnerability are dr
   }, 5);
   assert.equal(r.version, CONFIG_VERSION);
   assert.deepEqual(r.files, {
-    'config/game.json': { centralBody: { slingshot: { radius: 3 } }, combat: { repeatsPerSecond: 6 } },
+    'config/game.json': { centralBody: { slingshot: { radiusMultiplier: 3 } }, combat: { repeatsPerSecond: 6 } },
     'config/net.json': { maxSpectators: 2 },
   });
   assert.equal(r.warnings.length, 6);
@@ -257,6 +257,12 @@ test('migration 7: the central body\'s look tweaks are dropped, and switching va
 test('migration 7: variety.centralBodySize becomes centralBodyRadiusMultiplier', () => {
   const r = migrateTweaks({ 'config/game.json': { variety: { centralBodySize: [0.5, 2], nebulaPalettes: 2 } } }, 6);
   assert.deepEqual(r.files, { 'config/game.json': { variety: { centralBodyRadiusMultiplier: [0.5, 2], nebulaPalettes: 2 } } });
+  assert.deepEqual(r.warnings, []);
+});
+
+test('migration 7: centralBody.slingshot.radius becomes radiusMultiplier and hazardLevels becomes hazardMultipliers', () => {
+  const r = migrateTweaks({ 'config/game.json': { centralBody: { slingshot: { radius: 3, maxSpeedMultiplier: 2 } }, hazardLevels: { high: 3 } } }, 6);
+  assert.deepEqual(r.files, { 'config/game.json': { centralBody: { slingshot: { radiusMultiplier: 3, maxSpeedMultiplier: 2 } }, hazardMultipliers: { high: 3 } } });
   assert.deepEqual(r.warnings, []);
 });
 

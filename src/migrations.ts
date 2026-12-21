@@ -90,7 +90,7 @@ export const MIGRATIONS: Migration[] = [
     },
   },
   {
-    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, a type\'s density is now densityMultiplier and variety.centralBodySize is centralBodyRadiusMultiplier, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
+    note: 'the central body\'s looks (name, colours, kind...) and asteroids.color live only in variety.centralBodyTypes, a type\'s density is now densityMultiplier variety.centralBodySize is centralBodyRadiusMultiplier, centralBody.slingshot.radius is radiusMultiplier and hazardLevels is hazardMultipliers, and variety can no longer be switched off: one type at a size of [1, 1] gives the same body every match',
     run: (m) => {
       const game = 'config/game.json';
       // What these fields shipped as, for a player who switched variety off and left some of them alone.
@@ -125,6 +125,8 @@ export const MIGRATIONS: Migration[] = [
       }
       // Both were always multipliers: their names say so now.
       m.rename(game, 'variety.centralBodySize', 'variety.centralBodyRadiusMultiplier');
+      m.rename(game, 'centralBody.slingshot.radius', 'centralBody.slingshot.radiusMultiplier');
+      m.rename(game, 'hazardLevels', 'hazardMultipliers');
       m.transform(game, 'variety.centralBodyTypes', (types) => Array.isArray(types)
         ? types.map((t) => {
           if (!isObj(t) || !('density' in t)) return t;

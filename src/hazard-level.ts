@@ -1,6 +1,6 @@
 // How busy the arena is: the hazard level picked on the menu (low, normal or
 // high) scales the config for one match. Each level is a multiplier from
-// game.json `hazardLevels`; the multiplier makes stars and black holes come
+// game.json `hazardMultipliers`; the multiplier makes stars and black holes come
 // up more often (their weight), lets the central body grow bigger (the top of
 // its size range, by the square root of the multiplier, since gravity grows
 // with the cube of the size),
@@ -18,14 +18,14 @@ export type HazardLevel = 'low' | 'normal' | 'high';
 /** The levels, as the menu lists them. */
 export const HAZARD_LEVELS: readonly HazardLevel[] = ['low', 'normal', 'high'];
 
-/** Multipliers used when game.json has no `hazardLevels` (or leaves one out). */
+/** Multipliers used when game.json has no `hazardMultipliers` (or leaves one out). */
 export const DEFAULT_HAZARD_MULTIPLIERS: Readonly<Record<HazardLevel, number>> = { low: 0.5, normal: 1, high: 2 };
 
 export const isHazardLevel = (v: unknown): v is HazardLevel => (HAZARD_LEVELS as readonly unknown[]).includes(v);
 
 /** The multiplier a level stands for in this config. */
 export function hazardMultiplier(game: GameConfig, level: HazardLevel): number {
-  const m = game.hazardLevels?.[level] ?? DEFAULT_HAZARD_MULTIPLIERS[level];
+  const m = game.hazardMultipliers?.[level] ?? DEFAULT_HAZARD_MULTIPLIERS[level];
   return Number.isFinite(m) && m > 0 ? m : DEFAULT_HAZARD_MULTIPLIERS[level];
 }
 
