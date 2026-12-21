@@ -119,7 +119,7 @@ function showFatal(err: unknown, store: TweakStore | null) {
   });
 }
 
-/** Reads config files for the editor: online matches wait for a save to finish, so it can't take for ever. */
+/** Reads config files for the editor: later saves, and online matches, wait for a save to finish, so it can't take for ever. */
 const savingReadJson = readJsonWithin(20);
 
 export class Game {
@@ -336,6 +336,9 @@ export class Game {
       root: $('#tweaks'),
       readJson: savingReadJson,
       ships: this.config.ships,
+      apply: (files) => this.applyTweaks(files),
+      // The 'online' overlay: hosting or joining, perhaps with a connection on its way.
+      mayReload: () => !this.online && this.state === 'menu' && this.overlay !== 'online',
       onClose: () => this.showMenu(),
       onFailed: (reason) => this.saveFailed(reason),
       onSettled: () => { this.online?.maybeStart(); this.render(); },
@@ -372,7 +375,7 @@ export class Game {
   /** The config editor. Online only the host has it (in the picker), and saving there applies the tweaks without reloading. */
   openEditor() {
     if (this.online && this.online.me !== 0) return;
-    this.editor.live = this.online ? (files) => this.applyTweaks(files) : null;
+    this.editor.live = !!this.online;
     // Online, no match starts while the host edits, or until what it saved applies (OnlineSession.maybeStart). Its "ready" is off until it's back in the picker.
     if (this.online) { this.picks[0].ready = false; this.online.sendPick(); }
     this.setOverlay('tweaks');
@@ -380,8 +383,8 @@ export class Game {
   }
 
   /**
-   * Online host: play with newly saved tweaks without reloading (that would drop the connection),
-   * and send them to the guest and spectators. Returns what happened, for the editor to say.
+   * Play with newly saved tweaks without reloading (that would drop an online game, or a match started
+   * since they were saved); an online host sends them to the guest and spectators. Returns what happened, for the editor to say.
    * They take time to load, and the host may have closed the editor or left the game meanwhile: then
    * a match it plays on its own, or a game it joined as a guest, goes on as it is, and they apply after it.
    */
@@ -398,6 +401,7 @@ export class Game {
     this.editor.ships = loaded.ships;
     // Keys, sounds and connection settings are set up once, as the page loads.
     const later = (['controls', 'sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
+    if (later && this.overlay !== 'tweaks') this.toast('Your changes to controls, sound or online play take effect when you next load the page.'); // the editor is not there to say it
     this.online?.configChanged();
     return (hosting ? 'Sent to your opponent and anyone watching.' : 'They apply from the next match.')
       + (later ? ' Changes to controls, sound or online play take effect when you next load the page.' : '');
