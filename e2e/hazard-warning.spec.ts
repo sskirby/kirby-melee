@@ -1,6 +1,6 @@
 // What a star's flare and a black hole's jets look like while they build
 // (src/views/hazard.ts): a slow pulse however long the match has run, and a
-// flare's wedge that fills outward until it erupts.
+// marked area that fills outward until the hazard lets go.
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { CentralBodyKind } from '../src/types.ts';
@@ -12,10 +12,10 @@ test.use({ viewport: { width: 600, height: 600 } });
  * Draw a hazard's warning on its own, `matchTime` seconds into a match, at each
  * of these moments (seconds into the warning). For each picture: how bright it
  * is along the hazard's middle line, from the body's centre (the start of the
- * list) to its full reach (the end).
+ * list) to its full reach (the end), or `aside` pixels to the side of that line.
  */
-async function drawWarning(page: Page, kind: CentralBodyKind, matchTime: number, moments: number[]) {
-  return page.evaluate(({ kind, matchTime, moments }) => {
+async function drawWarning(page: Page, kind: CentralBodyKind, matchTime: number, moments: number[], aside = 0) {
+  return page.evaluate(({ kind, matchTime, moments, aside }) => {
     const k = window.kirbyMelee;
     for (let seed = 1; seed < 500; seed++) {
       k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
@@ -49,12 +49,12 @@ async function drawWarning(page: Page, kind: CentralBodyKind, matchTime: number,
       gl.render(mesh, camera);
       ctx.drawImage(gl.domElement, 0, 0, size, size);
       // Three pixels deep: the jets' line is thin.
-      const { data } = ctx.getImageData(size / 2, size / 2 - 1, size / 2, 3);
+      const { data } = ctx.getImageData(size / 2, size / 2 - 1 - aside, size / 2, 3);
       const line = new Array<number>(size / 2).fill(0);
       for (let i = 0; i < data.length; i += 4) line[(i / 4) % line.length] += data[i] + data[i + 1] + data[i + 2];
       return line;
     });
-  }, { kind, matchTime, moments });
+  }, { kind, matchTime, moments, aside });
 }
 
 /** Pictures a second of a warning. */
@@ -101,19 +101,22 @@ for (const kind of ['star', 'blackHole'] as const) {
   });
 }
 
-test('a flare\'s wedge fills outward from the star, reaching the far edge as it erupts', async ({ page }) => {
-  await openGame(page);
-  const pictures = await drawWarning(page, 'star', 100, [0.75, 1.5, 2.25, 2.95]);
-  // The fill's leading edge is the brightest thing on the middle line, clear of the glow on the star.
-  const edges = pictures.map((line) => {
-    const from = Math.round(line.length * 0.3);
-    let best = from;
-    for (let i = from; i < line.length; i++) if (line[i] > line[best]) best = i;
-    return best / line.length;
+for (const kind of ['star', 'blackHole'] as const) {
+  test(`a ${kind}'s warning fills outward, reaching the far edge as it lets go`, async ({ page }) => {
+    await openGame(page);
+    const pictures = await drawWarning(page, kind, 100, [0.75, 1.5, 2.25, 2.95], 10);
+    // Beside the middle line (where the jets have a bright axis), and clear of the glow on the star,
+    // the fill's leading edge is the brightest thing.
+    const edges = pictures.map((line) => {
+      const from = Math.round(line.length * 0.3);
+      let best = from;
+      for (let i = from; i < line.length; i++) if (line[i] > line[best]) best = i;
+      return best / line.length;
+    });
+    for (let i = 1; i < edges.length; i++) expect(edges[i], `${edges}`).toBeGreaterThan(edges[i - 1] + 0.1);
+    expect(edges[3], `${edges}`).toBeGreaterThan(0.9);
+    // Inside the edge it is brighter than beyond it.
+    const half = pictures[1], edge = Math.round(edges[1] * half.length);
+    expect(half[edge - 20]).toBeGreaterThan(half[edge + 20] * 1.5);
   });
-  for (let i = 1; i < edges.length; i++) expect(edges[i], `${edges}`).toBeGreaterThan(edges[i - 1] + 0.1);
-  expect(edges[3], `${edges}`).toBeGreaterThan(0.9);
-  // Inside the edge it is brighter than beyond it.
-  const half = pictures[1], edge = Math.round(edges[1] * half.length);
-  expect(half[edge - 20]).toBeGreaterThan(half[edge + 20] * 1.5);
-});
+}

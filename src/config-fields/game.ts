@@ -46,7 +46,7 @@ export const GAME_DOCS: FileDocs = {
     'centralBody.solarFlares.color': 'The flare\'s colour (#hex).',
     'centralBody.ionJets': 'What a black hole throws at ships: jets both ways along a slowly turning axis that push anything that falls in gravity (ships, drones, asteroids, kinetic shots) outward.',
     'centralBody.ionJets.interval': 'Seconds of calm between one burst and the next warning: [min, max].',
-    'centralBody.ionJets.warning': 'Seconds the jets glow faintly along their axis before they fire.',
+    'centralBody.ionJets.warning': 'Seconds the jets glow along their axis, between faint bands showing where they will go, before they fire. The bands fill outward as the time runs out.',
     'centralBody.ionJets.duration': 'Seconds the jets fire.',
     'centralBody.ionJets.width': 'How wide each jet is.',
     'centralBody.ionJets.reach': 'How far from the centre each jet reaches (never past the arena\'s nearer edges).',
