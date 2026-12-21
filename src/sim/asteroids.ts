@@ -1,19 +1,21 @@
 // Where asteroids come from and where they go: the match's asteroid field
 // (a belt or a shower, rolled in src/theme.ts) decides where a new
-// rock appears and how it moves; a shower's rocks leave at the far edge and
-// new ones come in upwind; destroyed rocks come back after a while if the
+// rock appears and how it moves; a shower's rocks wrap round like everything
+// else, and once they have, leave where nobody sees them go while new ones come
+// in upwind; destroyed rocks come back after a while if the
 // config says so (in a shower too, at the upwind edge). Breaking rocks up is in damage.ts.
 
 import { FULL_TURN, degrees, radians, toRadians, turned, times } from '../angles.ts';
 import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
+import { cameraConfig, outOfSight } from '../framing.ts';
 
 /** Keep a new rock at least this far from a ship's hull. */
 const SHIP_CLEARANCE = 160;
 /** Keep a new rock this far from the others already there. */
 const ROCK_CLEARANCE = 20;
-/** Seconds a new rock takes to grow in, or a shower rock to shrink away after crossing the far edge. */
+/** Seconds a new rock takes to grow in, or a shower rock to shrink away once it has wrapped and is out of sight. */
 const FADE = 0.4;
 /** At the start, a ship keeps at least this far from the belt's reach. */
 const START_CLEARANCE = 100;
@@ -109,22 +111,34 @@ function showerStart(world: World, r: number): Moving {
   return { ...p, ...showerVelocity(world) };
 }
 
-/** A new shower rock coming in at the edge upwind. */
+/**
+ * A new shower rock coming in at the edge upwind: out of sight if any spot
+ * there is, else anywhere on that edge clear of the central body, ships and rocks.
+ */
 function showerEntry(world: World, r: number): Moving {
   const v = showerVelocity(world);
-  let p: Point = { x: 0, y: 0 };
+  let p: Point = { x: 0, y: 0 }, clear: Point | null = null;
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     p = world.arena.entryPoint(v.vx, v.vy, world.rng(), world.rng());
     const rock = { ...p, r };
-    if (!world.arena.touching(rock, world.centralBody) && clearSpot(world, rock)) break;
+    if (world.arena.touching(rock, world.centralBody) || !clearSpot(world, rock)) continue;
+    if (hidden(world, rock)) return { ...p, ...v };
+    clear ??= p;
   }
-  return { ...p, ...v };
+  return { ...(clear ?? p), ...v };
+}
+
+/** Whether a rock here is out of sight on every player's screen (see outOfSight in src/framing.ts). */
+function hidden(world: World, rock: Point & { r: number }): boolean {
+  return outOfSight(world.arena, world.ships.filter((s) => s.alive), cameraConfig(world.game), rock);
 }
 
 /**
- * Move every asteroid. In a shower, a rock that goes over an edge has passed
- * through: it shrinks away and is gone, and a new one grows in upwind, so none
- * blinks in or out where the seam is on screen.
+ * Move every asteroid. In a shower, a rock that goes over an edge wraps round
+ * like anything else, but has passed through: once it is out of sight of every
+ * player it shrinks away and is gone, and a new one grows in upwind. So the
+ * shower keeps its heading, nobody sees a rock vanish, and none blinks in or
+ * out where the seam is on screen.
  */
 export function moveAsteroids(world: World): void {
   const shower = world.theme.asteroidField.layout === 'shower';
@@ -135,7 +149,8 @@ export function moveAsteroids(world: World): void {
     world.integrate(a, true);
     // One destroyed earlier in this step is not passing through: it respawns (or not) as any destroyed rock.
     if (!a.alive) continue;
-    if (shower && !a.leaving && world.arena.crossedEdge(before, a)) {
+    if (shower && world.arena.crossedEdge(before, a)) a.lapped = true;
+    if (a.lapped && !a.leaving && hidden(world, a)) {
       a.leaving = true;
       arriving++;
     }

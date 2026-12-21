@@ -26,6 +26,7 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
+import { cameraConfig, frameShips, maxViewHeight } from './framing.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -193,7 +194,7 @@ export class Renderer {
 
     const fov = game.render?.cameraFov ?? 32;
     this.fov = fov;
-    this.camCfg = { minViewHeight: 800, margin: 260, followSpeed: 3, ...(game.render?.camera ?? {}) };
+    this.camCfg = cameraConfig(game);
     this.camera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera.position.set(0, 0, 1000);
@@ -280,28 +281,14 @@ export class Renderer {
 
   /** Largest visible height that never shows more than one copy of the arena. */
   maxViewHeight(): number {
-    return Math.min(this.arena.height, this.arena.width / this.aspect);
+    return maxViewHeight(this.arena, this.aspect);
   }
 
   /** Frame both ships (taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
     const c = this.camCfg;
-    const ships = world ? world.ships.filter((s) => s.alive) : [];
-    let tx = this.view.x, ty = this.view.y, th = this.maxViewHeight();
-    if (ships.length) {
-      const a = ships[0];
-      let sx = 0, sy = 0, minX = 0, maxX = 0, minY = 0, maxY = 0;
-      for (const s of ships) {
-        const dx = this.arena.dx(a, s), dy = this.arena.dy(a, s);
-        sx += dx; sy += dy;
-        minX = Math.min(minX, dx - s.r); maxX = Math.max(maxX, dx + s.r);
-        minY = Math.min(minY, dy - s.r); maxY = Math.max(maxY, dy + s.r);
-      }
-      tx = a.x + (minX + maxX) / 2;
-      ty = a.y + (minY + maxY) / 2;
-      const needH = Math.max(maxY - minY + 2 * c.margin, (maxX - minX + 2 * c.margin) / this.aspect);
-      th = Math.min(this.maxViewHeight(), Math.max(c.minViewHeight, needH));
-    }
+    const frame = frameShips(this.arena, world ? world.ships.filter((s) => s.alive) : [], c, this.aspect);
+    const tx = frame?.x ?? this.view.x, ty = frame?.y ?? this.view.y, th = frame?.height ?? this.maxViewHeight();
     const k = snap ? 1 : shareClosed(c.followSpeed, dt);
     this.view.x += this.arena.shortX(tx - this.view.x) * k;
     this.view.y += this.arena.shortY(ty - this.view.y) * k;

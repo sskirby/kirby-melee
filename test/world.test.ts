@@ -9,6 +9,7 @@ import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
+import { cameraConfig, outOfSight } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -249,6 +250,23 @@ function field(layout: 'belt' | 'shower', seed: number, { count = [20, 20] as [n
   return w;
 }
 
+/** Both ships back in the field side by side at `at`, as players watching it: the camera frames them, so some of the arena is out of sight. */
+const WATCH_SPOT = { x: -1100, y: 500 };
+function watched(w: World, at = WATCH_SPOT): World {
+  w.ships.forEach((s, i) => { s.alive = true; s.x = at.x + i * 150; s.y = at.y; s.vx = s.vy = 0; });
+  return w;
+}
+
+/** Step, keeping the watching ships where they are and unharmed. */
+function stepWatched(w: World): void {
+  const at = w.ships.map((s) => [s.x, s.y] as const);
+  w.step([]);
+  w.ships.forEach((s, i) => { [s.x, s.y] = at[i]; s.vx = s.vy = 0; s.crew = s.crewMax; s.alive = true; });
+}
+
+/** Whether a rock is out of sight of both ships on every screen shape. */
+const unseen = (w: World, a: Asteroid) => outOfSight(w.arena, w.ships.filter((s) => s.alive), cameraConfig(w.game), a);
+
 test('an asteroid belt is a ring round the planet, all orbiting the same way, and stays one', () => {
   const belt = game.asteroids.layouts!.belt!;
   const radii = new Set<number>();
@@ -346,9 +364,9 @@ test('with the belt taken out of the config, every match is a shower', () => {
   }
 });
 
-test('a meteor shower streaks one way, and each rock that leaves is replaced at once', () => {
+test('a meteor shower streaks one way, and its rocks leave only once they have wrapped and are out of sight', () => {
   const shower = game.asteroids.layouts!.shower!;
-  const w = field('shower', 5, { respawn: false });
+  const w = watched(field('shower', 5, { respawn: false }));
   const f = w.theme.asteroidField;
   assert.equal(f.layout, 'shower');
   const heading = f.layout === 'shower' ? f.heading : radians(0);
@@ -359,18 +377,55 @@ test('a meteor shower streaks one way, and each rock that leaves is replaced at 
     assert.ok(speed >= shower.speed[0] && speed <= shower.speed[1]);
   }
   const first = new Set(w.asteroids.map((a) => a.id));
-  // Long enough for every rock to cross the arena: they are all new ones by then.
+  // Long enough for every rock to cross the arena and wrap: they are all new ones by then.
   // Rocks that hit the planet stay gone (respawn is off here); the rest are replaced as they leave.
-  let destroyed = 0;
+  let destroyed = 0, left = 0;
   w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'asteroid') destroyed++; };
-  for (let i = 0; i < 30 / w.dt; i++) {
-    w.step([]);
+  for (let i = 0; i < 40 / w.dt; i++) {
+    const going = new Set(w.asteroids.filter((a) => a.leaving).map((a) => a.id));
+    stepWatched(w);
+    for (const a of w.asteroids) {
+      if (!a.leaving || going.has(a.id)) continue;
+      left++;
+      assert.ok(a.lapped, `rock ${a.id} left before it wrapped round`);
+      assert.ok(unseen(w, a), `rock ${a.id} started to leave at ${a.x.toFixed(0)}, ${a.y.toFixed(0)}, in sight of the ships`);
+    }
     assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount - destroyed);
   }
+  assert.ok(left > 20, `only ${left} rocks left`);
   assert.ok(w.asteroids.every((a) => !first.has(a.id)), 'the first rocks have all passed through');
   // Most are still flying roughly the shower's way (the planet bends a few).
   const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread) + 0.5).length;
   assert.ok(onCourse >= w.asteroids.length * 0.7, `only ${onCourse} of ${w.asteroids.length} on course`);
+});
+
+test('a shower rock that wraps in sight of a ship keeps flying, whole, until it is out of sight', () => {
+  // The ships watch from just inside the right edge, so the seam there is on screen.
+  const w = watched(field('shower', 8, { count: [1, 1], respawn: false }), { x: game.arena.width / 2 - 300, y: 0 });
+  const a = w.asteroids[0];
+  // Just short of the right edge, beside the ships, heading out through it.
+  w.arena.place(a, w.arena.width / 2 - 1, 300);
+  a.vx = 250; a.vy = 0;
+  stepWatched(w);
+  assert.ok(a.x < 0, 'wrapped to the left edge');
+  assert.ok(a.lapped && !a.leaving && a.presence === undefined, 'still whole and in play');
+  assert.ok(!unseen(w, a), 'the test means it to be in sight');
+  assert.equal(w.solidAsteroids().length, 1);
+  let steps = 0;
+  while (!a.leaving && steps++ < 20 / w.dt) stepWatched(w);
+  assert.ok(a.leaving, 'it leaves once out of sight');
+  assert.ok(unseen(w, a));
+  assert.equal(w.asteroids.filter((r) => !r.leaving).length, 1, 'and a new one comes in for it');
+});
+
+test('with no ships to frame, the camera shows the whole arena, so shower rocks wrap and stay', () => {
+  const w = field('shower', 5, { respawn: false });
+  let destroyed = 0;
+  w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'asteroid') destroyed++; };
+  run(w, 20);
+  assert.ok(w.asteroids.some((a) => a.lapped), 'some rocks wrapped');
+  assert.ok(w.asteroids.every((a) => !a.leaving));
+  assert.equal(w.asteroids.length, w.theme.asteroidCount - destroyed);
 });
 
 test('destroyed rocks respawn after the delay, by default and in a shower too', () => {
@@ -404,18 +459,19 @@ test('a shower rock shot as it crosses the far edge is not counted as passing th
   assert.equal(w.asteroids.filter((r) => !r.leaving).length, w.theme.asteroidCount - 1, 'no replacement for a shot rock with respawn off');
 });
 
-test('a meteor shower comes in at the upwind edge', () => {
-  const w = field('shower', 6);
+test('a meteor shower comes in at the upwind edge, out of sight', () => {
+  const w = watched(field('shower', 6));
   const f = w.theme.asteroidField;
   const heading = f.layout === 'shower' ? f.heading : radians(0);
   const seen = new Set(w.asteroids.map((a) => a.id));
   let arrivals = 0;
-  for (let i = 0; i < 10 / w.dt; i++) {
-    w.step([]);
+  for (let i = 0; i < 20 / w.dt; i++) {
+    stepWatched(w);
     for (const a of w.asteroids) {
       if (seen.has(a.id)) continue;
       seen.add(a.id);
       arrivals++;
+      assert.ok(unseen(w, a), `arrived in sight, at ${a.x.toFixed(0)}, ${a.y.toFixed(0)}`);
       assert.ok((a.presence ?? 1) < 0.1, 'a new rock grows in rather than popping up');
       const atSide = Math.abs(Math.abs(a.x) - w.arena.width / 2) < 10, atEnd = Math.abs(Math.abs(a.y) - w.arena.height / 2) < 10;
       assert.ok(atSide || atEnd, `arrived at ${a.x}, ${a.y}, not at an edge`);
@@ -425,12 +481,13 @@ test('a meteor shower comes in at the upwind edge', () => {
       assert.ok(Math.cos(angleOf(a.vx, a.vy) - heading) > 0.9, 'flying the shower\'s way');
     }
   }
-  assert.ok(arrivals > 5, `only ${arrivals} new rocks in 10 s`);
-  // A rock that crossed the far edge shrinks away over a few steps rather than vanishing.
-  const leaving = w.asteroids.find((a) => a.leaving)!;
+  assert.ok(arrivals > 5, `only ${arrivals} new rocks in 20 s`);
+  // A rock that wrapped and went out of sight shrinks away over a few steps rather than vanishing.
+  let leaving: Asteroid | undefined;
+  for (let i = 0; i < 10 / w.dt && !(leaving = w.asteroids.find((a) => a.leaving)); i++) stepWatched(w);
   assert.ok(leaving, 'a rock on its way out');
   const before = leaving.presence!;
-  w.step([]);
+  stepWatched(w);
   assert.ok(!leaving.alive || leaving.presence! < before);
 });
 
