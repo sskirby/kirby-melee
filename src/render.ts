@@ -126,12 +126,12 @@ export class Renderer {
   builtTheme?: Theme;
   bgGroup?: THREE.Group;
   starMaterial?: THREE.ShaderMaterial;
-  planetHolder?: THREE.Group;
-  planetMesh!: SolidMesh;
+  centralBodyHolder?: THREE.Group;
+  centralBodyMesh!: SolidMesh;
   cloudMesh: SolidMesh | null = null;
   /** Whether prepare() has run. */
   prepared = false;
-  /** The dashed ring marking the planet's slingshot zone (turns slowly). */
+  /** The dashed ring marking the central body's slingshot zone (turns slowly). */
   slingRing: THREE.Mesh | null = null;
   // Particles: positions, colors and state, MAX_PARTICLES of each.
   pPos!: Float32Array;
@@ -268,8 +268,8 @@ export class Renderer {
   }
 
   /**
-   * Dress the arena for a match: sky, planet and asteroid color come from the
-   * match's theme (src/theme.ts), rolled from its seed. The sky and planet are
+   * Dress the arena for a match: sky, central body and asteroid color come from the
+   * match's theme (src/theme.ts), rolled from its seed. The sky and central body are
    * built at the next drawn frame (buildTheme), and only when the look changes,
    * since the textures take a moment to make: a world that is never drawn (a
    * demo replaced at once, online play with drawing off) costs nothing.
@@ -278,17 +278,17 @@ export class Renderer {
     this.theme = theme;
   }
 
-  /** Build the sky and planet for the current theme, at a drawn frame, if they don't match it yet. */
+  /** Build the sky and central body for the current theme, at a drawn frame, if they don't match it yet. */
   buildTheme(): void {
     this.theme ??= fixedTheme(this.game);
     const theme = this.theme;
     if (theme === this.builtTheme) return; // the usual case: checked every frame
     this.builtTheme = theme;
-    const key = JSON.stringify([theme.planet, theme.background]);
+    const key = JSON.stringify([theme.centralBody, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
     this.buildBackground(theme.background);
-    this.buildPlanet(theme.planet);
+    this.buildCentralBody(theme.centralBody);
   }
 
   buildBackground(bg: Theme['background']): void {
@@ -404,9 +404,9 @@ export class Renderer {
     bgGroup.add(new THREE.Points(g, this.starMaterial));
   }
 
-  buildPlanet(p: Theme['planet']): void {
-    const at = this.game.planet;
-    if (this.planetHolder) { this.root.remove(this.planetHolder); disposeTree(this.planetHolder); }
+  buildCentralBody(p: Theme['centralBody']): void {
+    const at = this.game.centralBody;
+    if (this.centralBodyHolder) { this.root.remove(this.centralBodyHolder); disposeTree(this.centralBodyHolder); }
     const holder = new THREE.Group();
     holder.position.set(at.x, at.y, 0);
     const tilt = new THREE.Group();
@@ -417,10 +417,10 @@ export class Renderer {
     // The surface is made in workers: until it arrives only the atmosphere shows (a moment at most).
     mesh.visible = false;
     tilt.add(mesh);
-    this.planetMesh = mesh;
+    this.centralBodyMesh = mesh;
     this.cloudMesh = null;
     planetTextures(p).then(({ surface, clouds, emissive }) => {
-      if (this.planetHolder !== holder) { surface.dispose(); clouds?.dispose(); emissive?.dispose(); return; } // a newer planet replaced this one
+      if (this.centralBodyHolder !== holder) { surface.dispose(); clouds?.dispose(); emissive?.dispose(); return; } // a newer body replaced this one
       material.map = surface;
       if (emissive) Object.assign(material, { emissiveMap: emissive, emissive: new THREE.Color('#ffffff'), emissiveIntensity: p.glow || 1 });
       material.needsUpdate = true;
@@ -457,7 +457,7 @@ export class Renderer {
     }
 
     if (this.game.render?.showGravityRings) {
-      // Ring spacing follows the planet's size; brightness hints at its pull.
+      // Ring spacing follows the body's size; brightness hints at its pull.
       const pull = Math.min(1.6, Math.max(0.6, p.mass / at.mass));
       for (const k of [2, 3.2, 4.6]) {
         if (sling && Math.abs(k - sling) < 0.5) continue; // the dashed slingshot ring stands in for it (by default the outer one)
@@ -469,7 +469,7 @@ export class Renderer {
         holder.add(ring);
       }
     }
-    this.planetHolder = holder;
+    this.centralBodyHolder = holder;
     this.root.add(holder);
   }
 
@@ -803,8 +803,8 @@ export class Renderer {
       f.material.opacity = f.opacity * f.t;
       return f.t < 1;
     });
-    const spin = ((this.theme.planet.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
-    this.planetMesh.rotation.y += spin;
+    const spin = ((this.theme.centralBody.rotationSpeed ?? 6) * Math.PI / 180) * frameDt;
+    this.centralBodyMesh.rotation.y += spin;
     if (this.cloudMesh) this.cloudMesh.rotation.y += spin * 1.35;
     if (this.slingRing) this.slingRing.rotation.z += frameDt * 0.15;
     this.time += frameDt;

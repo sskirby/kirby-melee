@@ -45,10 +45,10 @@ test('every ship config loads with both abilities', () => {
 
 test('ships that start orbiting stay in orbit for 10 seconds when idle', () => {
   const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
-  const r0 = w.arena.distance(w.ships[0], w.planet);
+  const r0 = w.arena.distance(w.ships[0], w.centralBody);
   for (let i = 0; i < 10 / w.dt; i++) w.step([]);
   assert.ok(w.ships.every((s) => s.alive));
-  assert.ok(Math.abs(w.arena.distance(w.ships[0], w.planet) - r0) < r0 * 0.05);
+  assert.ok(Math.abs(w.arena.distance(w.ships[0], w.centralBody) - r0) < r0 * 0.05);
 });
 
 test('ships wrap across the arena edge', () => {
@@ -111,8 +111,8 @@ test('a ramming prow deals its ram damage and takes none', () => {
 });
 
 test('each match rolls its planet and asteroids from the seed', () => {
-  const { planetSize, massExponent, planetTypes } = config.variety ?? {};
-  assert.ok(planetSize && massExponent && planetTypes, 'game.json sets every variety field');
+  const { centralBodySize, massExponent, centralBodyTypes } = config.variety ?? {};
+  assert.ok(centralBodySize && massExponent && centralBodyTypes, 'game.json sets every variety field');
   const count = config.asteroids.count;
   assert.ok(Array.isArray(count), 'game.json rolls the asteroid count from a range');
   const counts = new Set<number>(), layouts = new Set<string>();
@@ -120,28 +120,28 @@ test('each match rolls its planet and asteroids from the seed', () => {
   for (let seed = 1; seed <= 200; seed++) {
     const a = rollTheme(config, seed), b = rollTheme(config, seed);
     assert.deepEqual(a, b, 'same seed, same look');
-    const p = a.planet;
+    const p = a.centralBody;
     looks.add(p.type);
-    assert.ok(p.size >= planetSize[0] && p.size <= planetSize[1], `size ${p.size}`);
-    assert.ok(Math.abs(p.radius - config.planet.radius * p.size) < 1e-9);
-    assert.ok(Math.abs(p.mass - config.planet.mass * p.size ** massExponent) < 1e-3);
+    assert.ok(p.size >= centralBodySize[0] && p.size <= centralBodySize[1], `size ${p.size}`);
+    assert.ok(Math.abs(p.radius - config.centralBody.radius * p.size) < 1e-9);
+    assert.ok(Math.abs(p.mass - config.centralBody.mass * p.size ** massExponent) < 1e-3);
     assert.ok(a.asteroidCount >= count[0] && a.asteroidCount <= count[1]);
     counts.add(a.asteroidCount);
     layouts.add(a.asteroidField.layout);
   }
-  assert.deepEqual([...looks].sort(), planetTypes.map((t) => t.type).sort());
+  assert.deepEqual([...looks].sort(), centralBodyTypes.map((t) => t.type).sort());
   assert.equal(counts.size, count[1] - count[0] + 1, 'every count in the range comes up');
   assert.deepEqual([...layouts].sort(), ['belt', 'shower']);
 });
 
-test('the world uses the rolled planet: size, gravity and asteroid count', () => {
+test('the world uses the rolled centralBody: size, gravity and asteroid count', () => {
   const w = new World(config, [ships[0], ships[1]], { seed: 12345 });
   const t = rollTheme(config, 12345);
-  assert.equal(w.planet.r, t.planet.radius);
-  assert.equal(w.GM, config.physics.gravitationalConstant * t.planet.mass);
+  assert.equal(w.centralBody.r, t.centralBody.radius);
+  assert.equal(w.GM, config.physics.gravitationalConstant * t.centralBody.mass);
   assert.equal(w.asteroids.length, t.asteroidCount);
   const fixed = new World(game, [ships[0], ships[1]], { seed: 12345 });
-  assert.equal(fixed.planet.r, game.planet.radius);
+  assert.equal(fixed.centralBody.r, game.centralBody.radius);
   assert.equal(fixed.asteroids.length, rollTheme(game, 12345).asteroidCount, 'variety off still rolls the asteroid count');
   const exact = new World({ ...game, asteroids: { ...game.asteroids, count: [7, 7] as [number, number] } }, [ships[0], ships[1]], { seed: 12345 });
   assert.equal(exact.asteroids.length, 7, '[n, n] is an exact count');
@@ -166,10 +166,10 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
     radii.add(f.radius);
     const check = (slack: number) => {
       for (const a of w.asteroids) {
-        const d = w.arena.distance(a, w.planet);
+        const d = w.arena.distance(a, w.centralBody);
         assert.ok(Math.abs(d - f.radius) <= belt.width / 2 + slack, `seed ${seed}: rock ${d} from the planet`);
         // Which way round it goes: the sign of the cross product of position and velocity.
-        const turn = Math.sign(w.arena.dx(w.planet, a) * a.vy - w.arena.dy(w.planet, a) * a.vx);
+        const turn = Math.sign(w.arena.dx(w.centralBody, a) * a.vy - w.arena.dy(w.centralBody, a) * a.vx);
         assert.equal(turn, f.turn, `seed ${seed}: a rock going the wrong way round`);
       }
     };
@@ -183,7 +183,7 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
 
 test('the belt stays off the arena edges and out of the slingshot ring, and ships start clear of it', () => {
   const belt = config.asteroids.layouts!.belt!;
-  const [, hi] = config.variety!.planetSize!;
+  const [, hi] = config.variety!.centralBodySize!;
   const radii = Array.from({ length: 13 }, (_, i) => belt.radius[0] + ((belt.radius[1] - belt.radius[0]) * i) / 12);
   // Big and small hulls together, on small and big planets.
   for (const [radius, pair, seed] of radii.flatMap((r) => [[r, ['basilica_dreadnought', 'iron_swarm'], 1], [r, ['iron_swarm', 'dominion_wedge'], 2], [r, ['iron_swarm', 'iron_swarm'], 3]] as const)) {
@@ -196,30 +196,30 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
     assert.ok(reach.outer + 100 < Math.min(config.arena.width, config.arena.height) / 2, `a belt at ${radius} comes near the arena edge (${reach.outer})`);
     config.match.startPositions.forEach((p, i) => {
       const s = w.ships[i];
-      const d = w.arena.distance(w.planet, s);
+      const d = w.arena.distance(w.centralBody, s);
       assert.ok(d - s.r > reach.outer || d + s.r < reach.inner, `belt at ${radius}: ship ${i} starts ${d} from the planet, in the belt's reach ${reach.inner}-${reach.outer}`);
-      assert.ok(d > w.planet.r * 3, `belt at ${radius}: ship ${i} starts ${d} from the planet, too close`);
+      assert.ok(d > w.centralBody.r * 3, `belt at ${radius}: ship ${i} starts ${d} from the planet, too close`);
       // On the same line from the planet as its configured spot.
-      assert.ok(Math.abs(normAngle(w.arena.bearing(w.planet, s) - w.arena.bearing(w.planet, p))) < 1e-9);
+      assert.ok(Math.abs(normAngle(w.arena.bearing(w.centralBody, s) - w.arena.bearing(w.centralBody, p))) < 1e-9);
       // The ship isn't moved when the belt leaves its configured spot clear (by the biggest hull's size).
       const pd = Math.hypot(p.x, p.y), big = Math.max(...w.ships.map((x) => x.r));
       if (pd - big >= reach.outer + 100 || pd + big <= reach.inner - 100) assert.ok(Math.abs(s.x - p.x) < 1e-9 && Math.abs(s.y - p.y) < 1e-9);
     });
     // Both on the same side of the belt, nearer each other through the middle than round the arena's edges.
     const [a, b] = w.ships;
-    assert.equal(w.arena.distance(w.planet, a) < reach.inner, w.arena.distance(w.planet, b) < reach.inner, `belt at ${radius}: ships start on opposite sides of it`);
+    assert.equal(w.arena.distance(w.centralBody, a) < reach.inner, w.arena.distance(w.centralBody, b) < reach.inner, `belt at ${radius}: ships start on opposite sides of it`);
     assert.ok(Math.hypot(a.x - b.x, a.y - b.y) <= w.arena.distance(a, b) + 1e-6, `belt at ${radius}: ships start nearer round the edges`);
   }
   // The ring itself starts outside the biggest planet's slingshot ring.
   const inner = belt.radius[0] - belt.width / 2;
-  assert.ok(inner > config.planet.radius * hi * config.planet.slingshot!.radius, `belt inner edge ${inner} inside the slingshot ring`);
+  assert.ok(inner > config.centralBody.radius * hi * config.centralBody.slingshot!.radius, `belt inner edge ${inner} inside the slingshot ring`);
 });
 
 test('the belt radius is held to what the arena allows', () => {
   const belt = config.asteroids.layouts!.belt!;
   assert.ok(belt.radius[1] <= largestBeltRadius(config), 'the shipped range fits the shipped arena');
   assert.ok(belt.radius[0] >= smallestBeltRadius(config), 'the shipped range clears the biggest slingshot ring');
-  const slingshot = config.planet.radius * config.variety!.planetSize![1] * config.planet.slingshot!.radius;
+  const slingshot = config.centralBody.radius * config.variety!.centralBodySize![1] * config.centralBody.slingshot!.radius;
   const withBelt = (arena: { width: number; height: number }, radius: [number, number]) =>
     ({ ...config, arena, asteroids: { ...config.asteroids, layout: 'belt' as const, layouts: { ...config.asteroids.layouts, belt: { ...belt, radius } } } });
   // Ask for far too big, or far too small, a belt: every roll still keeps its reach off the edges and the ring outside the slingshot ring.
@@ -340,32 +340,32 @@ test('a meteor shower comes in at the upwind edge', () => {
 });
 
 test('thrust passes top speed only inside the slingshot zone', () => {
-  const zone = config.planet.slingshot!;
+  const zone = config.centralBody.slingshot!;
   assert.ok(zone.radius > 0 && zone.maxSpeedMultiplier > 1, 'game.json turns the slingshot on');
   const noGravity = { ...calm, physics: { ...calm.physics, gravitationalConstant: 0 }, match: { ...calm.match, startOrbiting: false } };
   // Outside the zone, thrust stops at top speed.
   const far = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
   const f = far.ships[0];
-  f.x = far.planet.x + 1000; f.y = far.planet.y; f.vx = f.vy = 0; f.angle = radians(Math.PI / 2);
+  f.x = far.centralBody.x + 1000; f.y = far.centralBody.y; f.vx = f.vy = 0; f.angle = radians(Math.PI / 2);
   let farTop = 0;
   for (let i = 0; i < 3 / far.dt; i++) { far.step([{ thrust: true }]); farTop = Math.max(farTop, Math.hypot(f.vx, f.vy)); }
   assert.ok(farTop <= f.cfg.maxSpeed + 1e-6, `outside: ${farTop} > ${f.cfg.maxSpeed}`);
   // Inside it, thrust keeps pushing: burn straight across the zone past the planet.
   const w = new World(noGravity, [byId('zealot_lantern')], { seed: 1 });
   const s = w.ships[0];
-  const x = w.planet.r + s.r + 10, edge = w.planet.r * zone.radius;
-  s.x = w.planet.x - x; s.y = w.planet.y - Math.sqrt(edge * edge - x * x) * 0.95;
+  const x = w.centralBody.r + s.r + 10, edge = w.centralBody.r * zone.radius;
+  s.x = w.centralBody.x - x; s.y = w.centralBody.y - Math.sqrt(edge * edge - x * x) * 0.95;
   s.vx = s.vy = 0; s.angle = radians(Math.PI / 2);
   assert.ok(w.inSlingshotZone(s));
   let top = 0;
-  while (w.inSlingshotZone(s) || s.y < w.planet.y) {
+  while (w.inSlingshotZone(s) || s.y < w.centralBody.y) {
     w.step([{ thrust: true }]);
     if (w.inSlingshotZone(s)) top = Math.max(top, Math.hypot(s.vx, s.vy));
   }
   assert.ok(top > s.cfg.maxSpeed * 1.2, `inside the zone thrust reached only ${top}`);
   assert.ok(top <= s.cfg.maxSpeed * zone.maxSpeedMultiplier + 1e-6);
   // The cap rises in a straight line from 1x at the zone's edge to the full multiplier at the surface.
-  const at = (radii: number) => w.slingshotMultiplier({ x: w.planet.x + w.planet.r * radii, y: w.planet.y });
+  const at = (radii: number) => w.slingshotMultiplier({ x: w.centralBody.x + w.centralBody.r * radii, y: w.centralBody.y });
   assert.equal(at(zone.radius), 1);
   assert.equal(at(zone.radius + 1), 1);
   assert.ok(Math.abs(at(1) - zone.maxSpeedMultiplier) < 1e-9);
@@ -387,29 +387,29 @@ test('a planet\'s mass is multiplied out rather than left to Math.pow', () => {
   const exponent = config.variety!.massExponent!;
   assert.ok(Number.isInteger(exponent), 'game.json keeps massExponent whole, so the mass is multiplied out');
   for (let seed = 1; seed <= 50; seed++) {
-    const { size, mass } = rollTheme(config, seed).planet;
+    const { size, mass } = rollTheme(config, seed).centralBody;
     let power = 1;
     for (let i = 0; i < exponent; i++) power *= size;
-    assert.equal(mass, config.planet.mass * power);
+    assert.equal(mass, config.centralBody.mass * power);
   }
 });
 
 test('every ship can climb out of the heaviest planet from a standstill', () => {
-  // Zealot Lantern used to be stuck for good on a big planet: thrust stopped at
+  // Zealot Lantern used to be stuck for good on a big centralBody: thrust stopped at
   // top speed, which is slower than the climb out needs.
-  const [, size] = config.variety!.planetSize!;
+  const [, size] = config.variety!.centralBodySize!;
   const theme = structuredClone(rollTheme(config, 1));
-  theme.planet.radius = config.planet.radius * size;
-  theme.planet.mass = config.planet.mass * size ** config.variety!.massExponent!;
+  theme.centralBody.radius = config.centralBody.radius * size;
+  theme.centralBody.mass = config.centralBody.mass * size ** config.variety!.massExponent!;
   theme.asteroidCount = 0;
   const stuck: string[] = [];
   for (const cfg of ships) {
     const w = new World(config, [cfg], { seed: 1, theme });
     const s = w.ships[0];
-    s.x = w.planet.x + w.planet.r + s.r + 1; s.y = w.planet.y; s.vx = s.vy = 0; s.angle = radians(0);
+    s.x = w.centralBody.x + w.centralBody.r + s.r + 1; s.y = w.centralBody.y; s.vx = s.vy = 0; s.angle = radians(0);
     let escaped = false;
     for (let i = 0; i < 30 / w.dt && !escaped; i++) {
-      const dx = s.x - w.planet.x, dy = s.y - w.planet.y;
+      const dx = s.x - w.centralBody.x, dy = s.y - w.centralBody.y;
       escaped = Math.hypot(dx, dy) > 800;
       // Aim 60 degrees off straight out, toward the way we're circling, and burn.
       const want = Math.atan2(dy, dx) + (Math.PI / 3) * (dx * s.vy - dy * s.vx >= 0 ? 1 : -1);

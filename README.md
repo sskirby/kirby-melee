@@ -136,31 +136,31 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - If a tweak stops the game from starting, the error screen offers to start without
   tweaks (or add `?notweaks` to the URL) or to delete them.
 
-- `config/game.json`: arena size, physics timestep, gravity, planet, asteroids,
+- `config/game.json`: arena size, physics timestep, gravity, the central body (the planet in the middle), asteroids,
   collision damage, start positions, AI skill, camera zoom and colors.
   `roasts` holds the jokes the result screen makes about a ship that crashed into
-  the planet or an asteroid at `topSpeedFraction` of its top speed or faster ({ship}, {planet} and {speed}
+  the central body or an asteroid at `topSpeedFraction` of its top speed or faster ({ship}, {body} and {speed}
   are filled in; add your own lines, or set `enabled` to `false`).
   `render` also sets the look: bloom strength, nebula color palettes, galaxy count,
   star count; `render.quality` sets how desktops (`high`) and phones and tablets
   (`low`) draw: pixel ratio, bloom, multisampling (`?quality=high` / `?quality=low`
-  forces either, `?fps` shows the frame rate); `planet.colors` and `planet.seed`
+  forces either, `?fps` shows the frame rate); `centralBody.colors` and `centralBody.seed`
   shape the procedurally generated planet.
-  `planet.slingshot` is the dashed ring around the planet: inside `radius` planet radii,
+  `centralBody.slingshot` is the dashed ring around it: inside `radius` of its radii,
   thrust may push a ship past its top speed, by 1x at the ring rising in a straight line
-  to `maxSpeedMultiplier` times at the planet's surface (elsewhere thrust stops at top
+  to `maxSpeedMultiplier` times at its surface (elsewhere thrust stops at top
   speed). So a slow ship can dive, burn at the bottom and fling itself out of a heavy
-  planet's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
+  body's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
   0 to turn it off.
   `asteroids.count` is a [min, max] range rolled per match (`[n, n]` for exactly n), and
   `asteroids.layout` is `belt`, `shower` or `random` (one of `asteroids.layouts`
   per match, by `weight`); each layout's settings are in `asteroids.layouts` (see its `_doc`).
   The code is in `src/sim/asteroids.ts`.
   `variety` rolls each match's look from its seed (set `enabled` to `false` to always
-  use the configured planet; the asteroids' count and layout are rolled either way): `planetSize` (radius multiplier range),
-  `massExponent` (mass = `planet.mass` × size^exponent; 3 = same density, so bigger
-  planets pull harder), `nebulaPalettes` (how many of
-  `render.nebulaPalettes` one sky uses) and `planetTypes`, each with a `look` (`terran`,
+  use the configured central body; the asteroids' count and layout are rolled either way): `centralBodySize` (radius multiplier range),
+  `massExponent` (mass = `centralBody.mass` × size^exponent; 3 = same density, so bigger
+  bodies pull harder), `nebulaPalettes` (how many of
+  `render.nebulaPalettes` one sky uses) and `centralBodyTypes`, each with a `look` (`terran`,
   `water`, `ice`, `magma`, `gas`), `weight`, `names`, `palettes`, `atmosphereColors`,
   `clouds`, `cloudColor`, `land`, `iceCaps`, `glow`, `rotationSpeed` and `asteroidColors`.
   The code is in `src/theme.ts`.
@@ -370,7 +370,7 @@ page into a video (needs Playwright and ffmpeg).
 | File | Role |
 |---|---|
 | `src/sim.ts`, `src/sim/` | Simulation, no DOM, runs in Node. `sim.ts` is the World (state, gravity, the order of a step); `src/sim/` holds what happens in a step, one file per topic: `ships`, `abilities`, `projectiles`, `beams`, `drones`, `fields`, `damage`, `collisions` |
-| `src/theme.ts` | Each match's look (planet type, size and gravity, asteroids, sky), rolled from the match seed |
+| `src/theme.ts` | Each match's look (central body type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts` and one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`); asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |

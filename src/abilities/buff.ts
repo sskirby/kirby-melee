@@ -30,7 +30,7 @@ export const buff = defineAbility<BuffAbility>({
     maxSpeedMultiplier: MULTIPLIER_FIELDS.maxSpeedMultiplier,
     ramDamage: { doc: 'The next hard collision with a ship deals this much; the rammer takes none, and the buff ends.', label: 'Ram damage' },
     evadeChance: { doc: 'Chance (0 to 1) that each enemy shot or beam hit passes through harmlessly.', label: 'Evade chance' },
-    ignoreGravity: { doc: 'The planet\'s gravity doesn\'t pull the ship.', label: 'Ignores gravity' },
+    ignoreGravity: { doc: 'The central body\'s gravity doesn\'t pull the ship.', label: 'Ignores gravity' },
     zeroVelocity: { doc: 'Stops the ship dead when it starts.', label: 'Stops dead' },
     turnMultiplier: MULTIPLIER_FIELDS.turnMultiplier,
     damageMultiplier: MULTIPLIER_FIELDS.damageMultiplier,

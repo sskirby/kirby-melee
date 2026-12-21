@@ -21,7 +21,7 @@ export interface Body extends Moving {
   alive: boolean;
 }
 
-export interface Planet extends Moving { kind: 'planet'; r: number; mass: number }
+export interface CentralBody extends Moving { kind: 'centralBody'; r: number; mass: number }
 
 export interface Asteroid extends Body {
   kind: 'asteroid';
@@ -87,9 +87,9 @@ export interface Ship extends Body {
   trailMax: number;
   prev: Readonly<Partial<Input>>;
   heldShot: Record<Slot, boolean>;
-  planetHitCooldown: number;
+  centralBodyHitCooldown: number;
   /** Set when a crash finished the ship off: what it hit and how fast (see src/roast.ts). */
-  crashedInto: { what: 'planet' | 'asteroid'; speed: number } | null;
+  crashedInto: { what: 'centralBody' | 'asteroid'; speed: number } | null;
   thrusting: boolean;
   muzzleIndex: number;
 }

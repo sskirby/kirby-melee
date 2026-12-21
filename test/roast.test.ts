@@ -7,14 +7,14 @@ import { readJson } from './helpers.ts';
 
 const { game: config, ships } = await loadConfig(readJson);
 const game = { ...config, variety: { ...config.variety, enabled: false }, asteroids: { ...config.asteroids, count: [0, 0] as [number, number] } };
-const planetName = game.planet.name;
+const bodyName = game.centralBody.name;
 
 /** A ship (ship 0 by default), down to one crew, flies at the planet at `share` of its top speed; returns the world after the crash. */
 function crash(share: number, cfg = game, seed = 1, ship = ships[0], speed = share * ship.maxSpeed) {
   const w = new World(cfg, [ship, ships[1]], { seed });
   const s = w.ships[0];
   s.crew = 1;
-  s.x = w.planet.x - w.planet.r - s.r - 2; s.y = w.planet.y;
+  s.x = w.centralBody.x - w.centralBody.r - s.r - 2; s.y = w.centralBody.y;
   s.vx = speed; s.vy = 0;
   for (let i = 0; i < 30 && s.alive; i++) w.step([]);
   return w;
@@ -24,10 +24,10 @@ test('a fast fatal crash into the planet is roasted', () => {
   const w = crash(0.9);
   const s = w.ships[0];
   assert.equal(s.alive, false);
-  assert.equal(s.crashedInto?.what, 'planet');
+  assert.equal(s.crashedInto?.what, 'centralBody');
   const lines = roasts(w, game.roasts);
   assert.equal(lines.length, 1);
-  assert.doesNotMatch(lines[0], /\{(ship|planet|speed)\}/, 'placeholders are filled in');
+  assert.doesNotMatch(lines[0], /\{(ship|body|speed)\}/, 'placeholders are filled in');
 });
 
 test('the same world always gets the same line, so both online players read it', () => {
@@ -48,7 +48,7 @@ test('a slow crash, a survivor or a ship shot down is not roasted', () => {
 test('roasts can be turned off or rewritten in config', () => {
   assert.deepEqual(roasts(crash(0.9), { ...game.roasts, enabled: false }), []);
   const w = crash(0.9);
-  assert.deepEqual(roasts(w, { planet: ['{ship} hit {planet} at {speed}'], topSpeedFraction: 0.1 }), [`${w.ships[0].cfg.name} hit ${planetName} at ${Math.round(w.ships[0].crashedInto!.speed)}`]);
+  assert.deepEqual(roasts(w, { centralBody: ['{ship} hit {body} at {speed}'], topSpeedFraction: 0.1 }), [`${w.ships[0].cfg.name} hit ${bodyName} at ${Math.round(w.ships[0].crashedInto!.speed)}`]);
 });
 
 test('a fatal asteroid crash is roasted too', () => {

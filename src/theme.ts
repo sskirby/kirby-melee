@@ -1,4 +1,4 @@
-// Each match's look: which kind of planet, how big (and so how heavy), how many
+// Each match's look: which kind of central body, how big (and so how heavy), how many
 // asteroids and what they look like, and which nebulas fill the sky. Rolled from
 // the match seed with its own generator, so both players of an online match get
 // the same arena and the simulation's own random numbers are left alone.
@@ -11,14 +11,14 @@ import type { AsteroidLayout, Color, GameConfig } from './types.ts';
 
 /** How one match's asteroids are laid out (see config asteroids.layouts). */
 export type AsteroidField =
-  /** turn: 1 = all orbit counter-clockwise, -1 = clockwise. radius: the ring's middle, from the planet's centre. */
+  /** turn: 1 = all orbit counter-clockwise, -1 = clockwise. radius: the ring's middle, from the central body's centre. */
   | { layout: 'belt'; turn: 1 | -1; radius: number }
   /** heading: the way the whole shower flies. */
   | { layout: 'shower'; heading: Radians };
 
-/** One match's planet, asteroids and sky. */
+/** One match's central body, asteroids and sky. */
 export interface Theme {
-  planet: {
+  centralBody: {
     name: string;
     type?: string;
     look: string;
@@ -63,11 +63,11 @@ export function samePower(base: number, exponent: number): number {
   return Math.fround(Math.pow(base, exponent));
 }
 
-/** The planet and asteroids exactly as config/game.json describes them, with no variation. */
+/** The central body and asteroids exactly as config/game.json describes them, with no variation. */
 export function fixedTheme(game: GameConfig): Theme {
-  const p = game.planet;
+  const p = game.centralBody;
   return {
-    planet: {
+    centralBody: {
       name: p.name, look: p.look ?? 'terran', radius: p.radius, mass: p.mass,
       colors: p.colors, atmosphereColor: p.atmosphereColor, clouds: p.clouds ?? 0.75,
       rotationSpeed: p.rotationSpeed ?? 6, seed: p.seed ?? 42, size: 1,
@@ -90,7 +90,7 @@ export const BELT_EDGE_MARGIN = 100;
 const swing = (f: number): number => (f * f >= 2 ? Infinity : (f * f) / (2 - f * f));
 
 /**
- * How near and how far from the planet's centre a belt whose middle is
+ * How near and how far from the central body's centre a belt whose middle is
  * `radius` out can reach: its edges and biggest rocks, swung in or out by its
  * slowest and fastest orbits.
  */
@@ -118,18 +118,18 @@ export function largestBeltRadius(game: GameConfig): number {
 
 /**
  * The smallest belt radius allowed: the ring's inner edge stays outside the
- * slingshot ring of the biggest planet a match can roll (or the planet itself,
- * with no slingshot), so a belt is never pulled in onto the planet.
+ * slingshot ring of the biggest central body a match can roll (or the central body itself,
+ * with no slingshot), so a belt is never pulled in onto the central body.
  */
 export function smallestBeltRadius(game: GameConfig): number {
-  const v = game.variety, biggest = v && v.enabled !== false && v.planetTypes?.length ? (v.planetSize ?? [1, 1])[1] : 1;
-  return game.planet.radius * biggest * (game.planet.slingshot?.radius ?? 1) + game.asteroids.layouts!.belt!.width / 2;
+  const v = game.variety, biggest = v && v.enabled !== false && v.centralBodyTypes?.length ? (v.centralBodySize ?? [1, 1])[1] : 1;
+  return game.centralBody.radius * biggest * (game.centralBody.slingshot?.radius ?? 1) + game.asteroids.layouts!.belt!.width / 2;
 }
 
 function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
   const belt = game.asteroids.layouts?.belt;
   const smallest = belt ? smallestBeltRadius(game) : 0, largest = belt ? largestBeltRadius(game) : 0;
-  // With no belt set up, or no room for one between the planet and this arena's edges, there's only the shower.
+  // With no belt set up, or no room for one between the central body and this arena's edges, there's only the shower.
   if (layout === 'shower' || !belt || smallest > largest) return { layout: 'shower', heading: radians(roll() * FULL_TURN) };
   const held = (r: number) => Math.min(Math.max(r, smallest), largest);
   const lo = held(belt.radius[0]), hi = held(belt.radius[1]);
@@ -138,7 +138,7 @@ function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () 
 
 /**
  * How many asteroids a match has and how they are laid out, rolled from its
- * seed (with its own generator, so the planet and sky rolls stay put).
+ * seed (with its own generator, so the central body and sky rolls stay put).
  */
 export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'asteroidCount' | 'asteroidField'> {
   const rng = makeRng((seed ^ 0x2545f491) >>> 0);
@@ -158,26 +158,26 @@ export function rollAsteroids(game: GameConfig, seed: number): Pick<Theme, 'aste
 
 /**
  * Roll a match's look from its seed. With `game.variety` missing or switched
- * off this is the configured planet and sky, with only the asteroids rolled
+ * off this is the configured central body and sky, with only the asteroids rolled
  * (their count and layout can be ranges and "random" in their own right).
  */
 export function rollTheme(game: GameConfig, seed: number): Theme {
   const v = game.variety;
   const base = { ...fixedTheme(game), ...rollAsteroids(game, seed) };
-  if (!v || v.enabled === false || !v.planetTypes?.length) return base;
+  if (!v || v.enabled === false || !v.centralBodyTypes?.length) return base;
 
   // A separate stream from the simulation's, so turning variety on or off
   // doesn't reshuffle everything else a seed produces.
   const rng = makeRng((seed ^ 0x5bd1e995) >>> 0);
-  const types = v.planetTypes;
+  const types = v.centralBodyTypes;
   const total = types.reduce((sum, t) => sum + (t.weight ?? 1), 0);
   let roll = rng() * total, type = types[types.length - 1];
   for (const t of types) { roll -= t.weight ?? 1; if (roll < 0) { type = t; break; } }
 
-  const [lo, hi] = v.planetSize ?? [1, 1];
+  const [lo, hi] = v.centralBodySize ?? [1, 1];
   const size = lo + (hi - lo) * rng();
-  // Same density at every size: mass grows with volume, so a bigger planet pulls harder.
-  const mass = game.planet.mass * samePower(size, v.massExponent ?? 3);
+  // Same density at every size: mass grows with volume, so a bigger body pulls harder.
+  const mass = game.centralBody.mass * samePower(size, v.massExponent ?? 3);
 
   const palettes = game.render?.nebulaPalettes ?? [];
   const nPal = Math.min(palettes.length, v.nebulaPalettes ?? 3);
@@ -189,21 +189,21 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   const atmos = type.atmosphereColors ?? [];
 
   return {
-    planet: {
-      name: type.names?.length ? pick(rng, type.names) : base.planet.name,
+    centralBody: {
+      name: type.names?.length ? pick(rng, type.names) : base.centralBody.name,
       type: type.type,
       look: type.look ?? type.type,
-      radius: game.planet.radius * size,
+      radius: game.centralBody.radius * size,
       mass,
       size,
-      colors: pal >= 0 ? type.palettes![pal] : base.planet.colors,
-      atmosphereColor: atmos.length ? atmos[Math.max(0, pal) % atmos.length] : base.planet.atmosphereColor,
+      colors: pal >= 0 ? type.palettes![pal] : base.centralBody.colors,
+      atmosphereColor: atmos.length ? atmos[Math.max(0, pal) % atmos.length] : base.centralBody.atmosphereColor,
       cloudColor: type.cloudColor ?? '#ffffff',
       clouds: type.clouds ?? 0.75,
       land: type.land,
       iceCaps: type.iceCaps,
       glow: type.glow ?? 0,
-      rotationSpeed: type.rotationSpeed ?? base.planet.rotationSpeed,
+      rotationSpeed: type.rotationSpeed ?? base.centralBody.rotationSpeed,
       seed: Math.floor(rng() * 1e6),
     },
     asteroidCount: base.asteroidCount,

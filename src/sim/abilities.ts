@@ -239,7 +239,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       const dir = sp > 30 ? courseOf(t!) : t!.angle;
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
       const at = world.arena.pointFrom(t!, dir, d);
-      if (world.arena.distance(at, world.planet) < world.planet.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
+      if (world.arena.distance(at, world.centralBody) < world.centralBody.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
       world.spawnAsteroid({ ...at, r, vx: t!.vx - Math.cos(dir) * 120, vy: t!.vy - Math.sin(dir) * 120 });
       break;
     }
@@ -276,11 +276,11 @@ export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
 
 export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   const from = { x: s.x, y: s.y };
-  // Never land inside the planet: keep going until clear of it.
+  // Never land inside the central body: keep going until clear of it.
   let d = ab.distance, landing: Point | null = null;
   for (let i = 0; i < 20 && !landing; i++) {
     const spot = world.arena.pointFrom(s, s.angle, d);
-    if (world.arena.distance(spot, world.planet) > world.planet.r + s.r + 10) landing = spot;
+    if (world.arena.distance(spot, world.centralBody) > world.centralBody.r + s.r + 10) landing = spot;
     else d += 40;
   }
   if (ab.pathDamage) dive(world, s, ab, landing ? d : 0);
@@ -317,7 +317,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
     // Fold space to just behind the enemy, matching its course and heading.
     const back = ab.behindDistance ?? 220;
     const c = world.arena.pointFrom(enemy, enemy.angle, -back);
-    if (world.arena.distance(c, world.planet) > world.planet.r + s.r + 30) {
+    if (world.arena.distance(c, world.centralBody) > world.centralBody.r + s.r + 30) {
       s.x = c.x; s.y = c.y;
       s.vx = enemy.vx; s.vy = enemy.vy;
       s.angle = enemy.angle;
@@ -328,8 +328,8 @@ export function jump(world: World, s: Ship, ab: JumpSpec): void {
   let best: Point | null = null, bestScore = -Infinity;
   for (let i = 0; i < 40; i++) {
     const c = { x: world.rng.range(-world.arena.width / 2, world.arena.width / 2), y: world.rng.range(-world.arena.height / 2, world.arena.height / 2) };
-    const dp = world.arena.distance(c, world.planet);
-    if (dp < world.planet.r + s.r + 120) continue;
+    const dp = world.arena.distance(c, world.centralBody);
+    if (dp < world.centralBody.r + s.r + 120) continue;
     const de = enemy ? world.arena.distance(c, enemy) : Infinity;
     const ok = de >= (ab.minDistanceFromEnemy ?? 0);
     const score = (ok ? 1e6 : 0) + Math.min(de, 5000) - i;

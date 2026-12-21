@@ -39,8 +39,8 @@ test('the config editor explains ship and ability fields, and _doc elsewhere', (
   assert.equal(fieldHelp(ship, ['nonsense'], marlin), null);
   const teams = { _doc: 'Team battles.', defaultBudget: 100 };
   assert.deepEqual(fieldHelp('config/teams.json', ['defaultBudget'], teams), { field: 'config/teams.json', doc: 'Team battles.' });
-  const game = { _doc: 'Rules.', planet: { slingshot: { _doc: 'Slingshot.', radius: 2 } } };
-  assert.deepEqual(fieldHelp('config/game.json', ['planet', 'slingshot', 'radius'], game), { field: 'planet.slingshot', doc: 'Slingshot.' });
+  const game = { _doc: 'Rules.', centralBody: { slingshot: { _doc: 'Slingshot.', radius: 2 } } };
+  assert.deepEqual(fieldHelp('config/game.json', ['centralBody', 'slingshot', 'radius'], game), { field: 'centralBody.slingshot', doc: 'Slingshot.' });
 });
 
 test('every ship\'s stat card has words for every setting (no [object Object])', () => {

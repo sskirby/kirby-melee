@@ -76,7 +76,7 @@ test('drones die on the planet and bounce off asteroids', () => {
   const { w, c } = carrierWorld();
   w.useAbility(c, 'secondary');
   const [d1, d2] = w.drones as [Drone, Drone];
-  d1.x = w.planet.x + w.planet.r - 2; d1.y = w.planet.y;
+  d1.x = w.centralBody.x + w.centralBody.r - 2; d1.y = w.centralBody.y;
   const a = w.spawnAsteroid({ x: 600, y: 600, vx: 0, vy: 0, r: 30 });
   d2.x = 600 - 30 - d2.r + 2; d2.y = 600; d2.vx = 300; d2.vy = 0;
   w.collide();

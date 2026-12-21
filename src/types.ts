@@ -14,10 +14,10 @@ export type Range = [number, number];
 export type AsteroidLayout = 'belt' | 'shower';
 
 export interface AsteroidLayouts {
-  /** A ring round the planet, all orbiting the same way. */
+  /** A ring round the central body, all orbiting the same way. */
   belt?: {
     weight?: number;
-    /** The ring's middle, in arena units from the planet's centre: rolled per match in this range. */
+    /** The ring's middle, in arena units from the central body's centre: rolled per match in this range. */
     radius: Range;
     /** How wide the ring is. */
     width: number;
@@ -119,7 +119,7 @@ export interface ShipConfig {
 
 // ---------------------------------------------------------------- game.json
 
-export interface PlanetType {
+export interface CentralBodyType {
   type: string;
   look?: string;
   weight?: number;
@@ -142,7 +142,7 @@ export interface StartPosition { x: number; y: number; angle: Degrees }
 export interface GameConfig {
   physics: { timestep: number; gravitationalConstant: number; gravitySoftening: number; absoluteMaxSpeed: number };
   arena: { width: number; height: number };
-  planet: {
+  centralBody: {
     name: string;
     radius: number;
     mass: number;
@@ -151,7 +151,7 @@ export interface GameConfig {
     restitution: number;
     damagePerSpeed: number;
     minDamage: number;
-    /** Inside `radius` planet radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
+    /** Inside `radius` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
     slingshot?: { radius: number; maxSpeedMultiplier: number };
     colors: Color[];
     atmosphereColor: Color;
@@ -170,8 +170,8 @@ export interface GameConfig {
     splitMinRadius: number;
     fragments: number;
     respawnDelay: number;
-    /** A shower's rocks start the match at least this far from the planet. */
-    spawnMinDistanceFromPlanet: number;
+    /** A shower's rocks start the match at least this far from the central body. */
+    spawnMinDistanceFromCentralBody: number;
     color?: Color;
     respawn?: boolean;
     /** How the asteroids are laid out: one of `layouts`, or "random" to roll one per match by weight. */
@@ -180,10 +180,10 @@ export interface GameConfig {
   };
   variety?: {
     enabled?: boolean;
-    planetSize?: Range;
+    centralBodySize?: Range;
     massExponent?: number;
     nebulaPalettes?: number;
-    planetTypes?: PlanetType[];
+    centralBodyTypes?: CentralBodyType[];
   };
   collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
   roasts?: RoastsConfig;
@@ -192,7 +192,7 @@ export interface GameConfig {
   ai: {
     aimErrorDegrees: Degrees;
     reactionTime: number;
-    planetSafetyMargin: number;
+    centralBodySafetyMargin: number;
     lookAheadTime: number;
     /** How full the battery must be before a battery-draining beam fires (default 0.8). */
     superweaponCharge?: number;
@@ -235,8 +235,8 @@ export interface RoastsConfig {
   enabled?: boolean;
   /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
   topSpeedFraction?: number;
-  /** Lines for crashing into the planet / an asteroid. {ship}, {planet} and {speed} are filled in. */
-  planet?: string[];
+  /** Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in. */
+  centralBody?: string[];
   asteroid?: string[];
 }
 

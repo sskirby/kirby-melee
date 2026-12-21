@@ -10,7 +10,7 @@ import { lureOf } from './drones.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
-import type { Body, Planet, Projectile, Ship } from '../entities.ts';
+import type { Body, CentralBody, Projectile, Ship } from '../entities.ts';
 
 export function updateProjectile(world: World, p: Projectile): void {
   const dt = world.dt;
@@ -287,7 +287,7 @@ export function afflict(world: World, s: Ship, p: Projectile): void {
   applyStatus(world, s, p.status, p.color);
 }
 
-/** A shot that stops against the planet: bombs blow, storms open, the rest just stop. */
+/** A shot that stops against the central body: bombs blow, storms open, the rest just stop. */
 export function stopShot(world: World, p: Projectile): void {
   if (p.explode) { detonate(world, p); return; }
   p.alive = false;
@@ -296,8 +296,8 @@ export function stopShot(world: World, p: Projectile): void {
   else if (p.zone) openZone(world, p);
 }
 
-/** Bounce a shot off a round body (planet or rock), mirror-like. */
-export function ricochet(world: World, p: Projectile, body: Body | Planet): void {
+/** Bounce a shot off a round body (central body or rock), mirror-like. */
+export function ricochet(world: World, p: Projectile, body: Body | CentralBody): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
   const d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const away = speedAlong(p, body, nx, ny); // negative while it is still heading in
