@@ -47,6 +47,7 @@ test('broken parts, and a message that never ends, are dropped, and the next mes
     'no text': [part(7), part('{}', true)],
     'no text at the end': [part(full), part(undefined, true)],
     'a part too long': [part(full + 'x'), part('{}', true)],
+    'a last part too long': [part(JSON.stringify(good) + ' '.repeat(PART_CHARS), true)],
     'a tiny part that is not the last': [part('{'), part('}', true)],
     'more than is ever kept': [...Array.from({ length: MAX_JOINED_CHARS / PART_CHARS + 1 }, () => part(' '.repeat(PART_CHARS))), part('{}', true)],
   };
@@ -86,6 +87,8 @@ const paradoxMirror = () => new World(config, [byId('paradox_box'), byId('parado
 
 test('a Paradox Box mirror match that drifts is corrected, though its world is too big for one message', async () => {
   const { host, guest, deliver } = await links();
+  let parts = 0;
+  guest.onPart = () => parts++;
   const [h, g] = [host, guest].map((link, me) => {
     const lock = new Lockstep({ world: paradoxMirror(), me, delayTicks: 12, hashEvery: 60, send: (m) => link.send(m) });
     link.onMessage = (m) => { lock.receive(m); };
@@ -104,6 +107,7 @@ test('a Paradox Box mirror match that drifts is corrected, though its world is t
   run(100);
   assert.equal(g.resyncs, 1);
   assert.equal(g.awaitingSnapshot, false);
+  assert.ok(parts >= 3, 'the guest hears that more is on its way');
   assert.equal(g.tick, h.tick);
   assert.equal(hashWorld(g.world), hashWorld(h.world));
   host.close(); guest.close();
@@ -115,6 +119,8 @@ test('a spectator\'s connection carries a big world too', () => {
   const sender = new PeerChannel(here as unknown as DataConnection), receiver = new PeerChannel(there as unknown as DataConnection);
   const got: unknown[] = [];
   receiver.onMessage = (m) => got.push(m);
+  let parts = 0;
+  receiver.onPart = () => parts++;
   const w = paradoxMirror();
   const inputs = [randomInputs(1), randomInputs(2)];
   for (let i = 0; i < 800; i++) w.step(inputs.map((next) => next()));
@@ -124,4 +130,5 @@ test('a spectator\'s connection carries a big world too', () => {
   sender.send({ type: 'ping', ts: 1 });
   for (const m of here.sent) there.emit('data', wire(m));
   assert.deepEqual(got, [wire(over), { type: 'ping', ts: 1 }], 'whole, and in order');
+  assert.equal(parts, here.sent.length - 2, 'each part but the last says there is more to come');
 });

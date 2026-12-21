@@ -1,5 +1,7 @@
 // The messages two browsers send each other in online play (see net.ts for the
-// connection and lockstep, online.ts for the session around a match).
+// connection and lockstep, online.ts for the session around a match). Long ones
+// travel in parts, which net.ts joins again before anyone here sees them
+// (message-parts.ts).
 //
 // What we send is typed exactly. What we receive is a Received: the other
 // browser could send anything, so its fields are `unknown` until checked, and

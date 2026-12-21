@@ -16,15 +16,17 @@ interface Part { type: 'part'; s: string; last: boolean }
 /**
  * Characters of JSON in a part; a message no longer than this goes whole. One
  * character takes at most 3 bytes to send (a quote or backslash in a part takes
- * 2, for its escape), so a part never reaches PeerJS's 16,300.
+ * 2, for its escape; half of an emoji cut in two takes 6, but only at a part's
+ * two ends), so a part never reaches PeerJS's 16,300.
  */
 export const PART_CHARS = 5000;
 
 /**
- * The longest message joined, in characters. More than a browser lets a page save
- * (about 5 million), so any tweaks a host can have fit.
+ * The longest message joined, in characters. Well above the most tweaks a guest takes
+ * (MAX_TWEAKS_BYTES in tweaks.ts), so that a host's that are too big still arrive, and
+ * the guest is told why it can't use them.
  */
-export const MAX_JOINED_CHARS = 8_000_000;
+export const MAX_JOINED_CHARS = 2_000_000;
 
 /** What to send for `msg`, in order: itself, or its parts if it is too long. */
 export function inParts(msg: NetMessage): (NetMessage | Part)[] {

@@ -403,6 +403,8 @@ export interface Channel {
   close(): void;
   onMessage: (msg: Received) => void;
   onClose: () => void;
+  /** Part of a long message came, with more to follow: nothing to read yet, but the other side is there. */
+  onPart?: () => void;
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator?: ((ch: Channel) => boolean) | null;
 }
@@ -432,6 +434,7 @@ export class PeerChannel implements Channel {
   conn: DataConnection;
   closed = false;
   onMessage: (msg: Received) => void = () => {};
+  onPart: () => void = () => {};
   onClose: () => void = () => {};
 
   constructor(conn: DataConnection) {
@@ -440,7 +443,8 @@ export class PeerChannel implements Channel {
     conn.on('data', (raw) => {
       if (this.closed) return;
       const data = joiner.take(raw);
-      if (isReceived(data)) this.onMessage(data);
+      if (data === undefined) this.onPart();
+      else if (isReceived(data)) this.onMessage(data);
     });
     conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
     conn.on('error', () => {});
@@ -533,6 +537,7 @@ export class NetLink implements Channel {
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator: ((ch: Channel) => boolean) | null = null;
   onClose: () => void = () => {};
+  onPart: () => void = () => {};
   /** Each step of hosting or joining as it begins. */
   onStage: (stage: JoinStage) => void = () => {};
   /** Host: the link to the matchmaking server dropped, came back, or is gone for good (the room code no longer works). */
@@ -775,7 +780,8 @@ export class NetLink implements Channel {
       conn.on('data', (raw) => {
         if (this.conn !== conn) return;
         const data = joiner.take(raw);
-        if (!isReceived(data)) return; // part of one still coming, or not a message this build knows
+        if (data === undefined) { this.onPart(); return; }
+        if (!isReceived(data)) return; // not a message this build knows
         const w = this.#welcome;
         if (w) {
           this.#welcome = null;

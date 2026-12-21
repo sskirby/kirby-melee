@@ -233,6 +233,8 @@ export class OnlineSession {
   start?: StartInfo;
   /** Team battles: how each duel of this match ended so far. */
   results: DuelResult[] = [];
+  /** Host: the config whose tweaks each connection was last sent. */
+  tweaksSent = new WeakMap<Channel, string>();
   /** Host: the spectators. */
   spectators: Spectator[] = [];
   /** Guest and spectators: how many are watching, as the host last said. */
@@ -265,7 +267,10 @@ export class OnlineSession {
     // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
     link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
     link.onMessage = (msg) => this.receive(msg);
-    link.onClose = () => game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' });
+    link.onPart = () => { this.heard = performance.now(); };
+    // (Not once we have left: the link stays open a moment longer, and the other side closing it then
+    // must not replace what we told the player.)
+    link.onClose = () => { if (game.online === this) game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' }); };
     if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
@@ -329,6 +334,7 @@ export class OnlineSession {
     const sp: Spectator = { ch, ready: false, config: '', heard: performance.now() };
     this.spectators.push(sp);
     ch.onMessage = (msg) => this.fromSpectator(sp, msg);
+    ch.onPart = () => { sp.heard = performance.now(); };
     ch.onClose = () => this.dropSpectator(sp);
     ch.send({ type: 'welcome', role: 'watch' });
     ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
@@ -351,7 +357,7 @@ export class OnlineSession {
       case 'hello':
         // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
         sp.config = typeof msg.config === 'string' ? msg.config : '';
-        if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) sp.ch.send(this.tweaksMessage());
+        if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) this.sendTweaks(sp.ch);
         break;
       case 'watch':
         // A watch from before our latest tweaks reached them waits for the hello that follows them.
@@ -379,9 +385,14 @@ export class OnlineSession {
     for (const sp of this.spectators) if (sp.ready) sp.ch.send(msg);
   }
 
-  /** Host: our tweaks, for someone whose config differs. */
-  tweaksMessage(): NetMessage {
-    return { type: 'tweaks', files: this.game.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash };
+  /**
+   * Host: send our tweaks to someone whose config differs, unless they are on their way already.
+   * (They can be big, so a page that keeps asking must not make us queue them again and again.)
+   */
+  sendTweaks(ch: Channel): void {
+    if (this.tweaksSent.get(ch) === this.configHash) return;
+    this.tweaksSent.set(ch, this.configHash);
+    ch.send({ type: 'tweaks', files: this.game.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash });
   }
 
   /**
@@ -395,12 +406,12 @@ export class OnlineSession {
     this.configHash = configHash(g.config);
     this.guestConfig = ''; // only a hello sent after these tweaks counts
     for (const p of g.picks) p.ready = false;
-    this.link.send(this.tweaksMessage());
+    this.sendTweaks(this.link);
     this.sendPick();
     for (const sp of this.spectators) {
       sp.ready = false; // until they say they have them, as when they arrived
       sp.config = '';
-      sp.ch.send(this.tweaksMessage());
+      this.sendTweaks(sp.ch);
     }
     this.sendWatchers();
   }
@@ -445,8 +456,8 @@ export class OnlineSession {
         if (this.me === 0) this.guestConfig = typeof msg.config === 'string' ? msg.config : '';
         if (msg.v === PROTOCOL_VERSION && msg.config !== this.configHash) {
           // Different config: the host sends its tweaks and the guest plays with them for this session.
-          // (Also when the guest has just loaded tweaks we have changed since: it gets the newer ones.)
-          if (this.me === 0) this.link.send(this.tweaksMessage());
+          // (A guest that has just loaded tweaks we have changed since was sent the newer ones as we saved them.)
+          if (this.me === 0) this.sendTweaks(this.link);
           break;
         }
         if (msg.v !== PROTOCOL_VERSION) {
