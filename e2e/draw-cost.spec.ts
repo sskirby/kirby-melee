@@ -104,7 +104,6 @@ test('only the live particles are drawn and sent to the GPU', async ({ page }) =
 });
 
 test('the sky clouds are blended into one picture, which looks the same as drawing each', async ({ page }) => {
-  await page.setViewportSize({ width: 480, height: 300 });
   await startFight(page);
   // From the first frame the clouds are only ever in the picture, so they never jump from their own places into it.
   expect(await page.evaluate(() => { const r = window.kirbyMelee.renderer; return r.sky.visible && r.nebulas.every((m) => !m.layers.isEnabled(0)); })).toBe(true);
@@ -113,7 +112,9 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
     const k = window.kirbyMelee, r = k.renderer;
     k.tick(1 / 10);
     return r.nebulas.every((m) => m.visible) && !r.fadeIns.length && !r.skyStale;
-  })).toBe(true);
+  }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
+  // Big enough to compare pictures.
+  await page.setViewportSize({ width: 480, height: 300 });
   const sky = await page.evaluate(async () => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
     // Only the sky, from the middle of the arena (where the picture is taken from), standing still.
@@ -179,6 +180,8 @@ test('the sky picture is taken again for a window of another shape or a reset GP
     r.bakes = 0;
     return { n, aspect: r.skyAspect, wide: r.sky.scale.x / r.sky.scale.y, size: [r.skyTarget.width, r.skyTarget.height] };
   });
+  // Every cloud has arrived (each arrival retakes the picture too).
+  await expect.poll(() => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 10); return k.renderer.nebulas.every((m) => m.visible); }), { timeout: 40_000 }).toBe(true);
   await count();
   expect((await count()).n, 'nothing changed: the picture is kept').toBe(0);
 
