@@ -113,3 +113,21 @@ test('every tab and home-screen icon the page names loads as an image', async ({
     expect(res.headers()['content-type'], url).toMatch(/^image\/(svg\+xml|png)/);
   }
 });
+
+test('a ship card\'s score badge stays one line tall when its role wraps', async ({ page }) => {
+  for (const width of [640, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openGame(page);
+    for (const [mode, sel] of [['duel', '#players .ships li'], ['team', '#players .team-list li']]) {
+      await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+      const heads = await page.locator(sel).evaluateAll((cards) => cards.map((c) => {
+        const head = c.firstElementChild!;
+        return { head: head.getBoundingClientRect().height, badge: head.lastElementChild!.getBoundingClientRect().height };
+      }));
+      expect(heads.length, `${mode} at ${width}px`).toBeGreaterThan(0);
+      expect(new Set(heads.map((h) => h.badge)), `${mode} at ${width}px`).toEqual(new Set([heads[0].badge]));
+      // At 640px some roles wrap (so the test sees the case it's about); at 1280px none do.
+      if (width === 640 && mode === 'duel') expect(heads.some((h) => h.head > h.badge * 1.5)).toBe(true);
+    }
+  }
+});

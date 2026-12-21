@@ -265,11 +265,12 @@ function RandomCard() {
   );
 }
 
-/** A card's first line: the name and role, and the balance score at the right. */
+/** A card's first line: the name and role, and the balance score at the right. A long role wraps
+ *  under the name; the score stays one line tall at the top, rather than stretching beside it. */
 const CardHead = ({ name, role, score }: { name: string; role?: string; score: number | string }) => (
-  <div className="flex justify-between">
+  <div className="flex items-start justify-between gap-2">
     <span className="name font-semibold">{name}{role && <> <Role>{role}</Role></>}</span>
-    <Badge title="Balance score" className={typeof score === 'number' ? '' : 'opacity-70'}>{score}</Badge>
+    <Badge title="Balance score" className={cx('flex-none', typeof score === 'number' ? '' : 'opacity-70')}>{score}</Badge>
   </div>);
 
 // ---------------------------------------------------------------- overlays
