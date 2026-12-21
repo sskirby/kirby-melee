@@ -513,7 +513,7 @@ export class AbilityFx {
    * renderer's halo is only for what it doesn't know. Status effects (reversed
    * controls, freeze, shutdown) are always drawn here, never with the halo.
    */
-  ship(model: AuraModel, e: Ship, world: World, dt: number): boolean {
+  ship(model: AuraModel, e: Ship, world: World, dt: number, revealed = false): boolean {
     let aura = this.auras.get(e.id);
     if (!aura || aura.model !== model) {
       aura = { model, seen: 0, layers: new Map(), history: [], lastTime: world.time };
@@ -724,7 +724,9 @@ export class AbilityFx {
       model.root.add(g);
       return { obj: g, mats: [mat] };
     });
-    if (haze) {
+    // A cloaked ship drawn in full while paused (see Renderer.revealCloaked) shows no haze over its hull.
+    if (haze && revealed) haze.obj.visible = false;
+    else if (haze) {
       const hazeLevel = haze.level;
       const mat = haze.mats[0];
       mat.uniforms.uTime.value = t;

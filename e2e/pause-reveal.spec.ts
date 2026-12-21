@@ -96,15 +96,18 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
   // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see the next test and online.spec.ts.)
   const cloaked = await page.evaluate(() => {
     const k = window.kirbyMelee, s = k.world!.ships[1];
-    s.cloak = 1;
-    k.tick(1 / 60);
     const view = k.renderer.views.get(s.id) as unknown as { model: { body: { visible: boolean } } };
-    const seen = { spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible };
+    const haze = () => (k.renderer.abilityFx.auras.get(s.id)?.layers.get('cloak')?.obj.visible ?? false);
+    const look = () => ({ spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible, haze: haze() });
+    k.togglePause();
+    s.cloak = 99;
+    for (let i = 0; i < 30; i++) k.tick(1 / 60);
+    const playing = look();
     k.togglePause();
     k.tick(1 / 60);
-    return { paused: seen, playing: { spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible } };
+    return { playing, paused: look() };
   });
-  expect(cloaked).toEqual({ paused: { spots: 2, hull: true }, playing: { spots: 1, hull: false } });
+  expect(cloaked).toEqual({ playing: { spots: 1, hull: false, haze: true }, paused: { spots: 2, hull: true, haze: false } });
 });
 
 test('a local pause shows only the players\' own ships when cloaked, not the computer\'s', async ({ page }) => {
