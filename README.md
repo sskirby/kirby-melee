@@ -339,6 +339,15 @@ Both players need the same game version and config files, or the game refuses to
 Some networks (strict corporate firewalls, some mobile carriers) block direct
 connections; the PeerJS defaults include a TURN relay that usually gets around that.
 
+If joining doesn't work, the Play online dialog says which step failed and what to try:
+a mistyped or expired code, the matchmaking server out of reach, or a network that
+blocks direct connections. The host's dialog says when someone tried to join but couldn't
+get through, and when its own link to the matchmaking server drops (nobody can join until
+it is back; if it doesn't come back, the code stops working and the host hosts again). If
+you loaded the page at different times and the site was updated in between, the one with
+the older copy is told so and offered a reload. The live site reports each failure, without
+the room code, to the error reports (see `src/telemetry.ts`).
+
 ## Balancing
 
 `npm run simulate` (or `node tools/simulate.ts 100 lancer bastion`) runs headless

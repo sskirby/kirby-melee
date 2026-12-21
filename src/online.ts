@@ -21,7 +21,8 @@
 import { loadConfig, browserReadJson } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, type Channel } from './net.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { countEvent, reportError } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
@@ -41,6 +42,23 @@ interface Spectator {
   heard: number;
 }
 
+/** What the dialog says while each step of hosting or joining is under way. */
+const STAGE_TEXT: Partial<Record<JoinStage, string>> = {
+  library: 'Loading online play...',
+  server: 'Contacting the matchmaking server...',
+  connect: 'Connecting to the host...',
+  answer: 'Connected. Waiting for the host to answer...',
+};
+const WAITING = 'Waiting for your opponent to join...';
+/** Seconds of trying to reach the host before the dialog says it is still trying. */
+const SLOW_CONNECT_SECONDS = 6;
+
+/** Tell the reports how hosting or joining failed (never the room code): an error in Sentry, a count in GoatCounter. */
+export function reportJoinFailure(role: 'host' | 'join' | 'watch', e: JoinError): void {
+  reportError(e, { where: 'online', role, stage: e.stage, kind: e.kind });
+  countEvent(`online/failed/${role}/${e.stage}/${e.kind}`);
+}
+
 /** The host / join dialog: a room code to share, or one to type. */
 export class OnlineLobby {
   game: Game;
@@ -52,6 +70,11 @@ export class OnlineLobby {
   error = false;
   /** The connection being made, until it connects or fails. */
   pending: NetLink | null = null;
+  /** Whether `pending` is hosting or joining. */
+  role: 'host' | 'join' = 'join';
+  /** The step `pending` is on. */
+  stage: JoinStage | null = null;
+  slowTimer?: ReturnType<typeof setTimeout>;
 
   constructor(game: Game) { this.game = game; }
 
@@ -73,8 +96,7 @@ export class OnlineLobby {
   }
 
   async host(): Promise<void> {
-    const link = this.newLink();
-    this.setStatus('Contacting the matchmaking server...');
+    const link = this.newLink('host');
     try {
       const code = await link.host(() => this.connected(link, 0, code));
       if (this.pending !== link) return;
@@ -82,15 +104,15 @@ export class OnlineLobby {
       url.search = `?join=${code}`;
       url.hash = '';
       Object.assign(this, { code, link: url.href });
-      this.setStatus('Waiting for your opponent to join...');
+      this.setStatus(WAITING);
+      countEvent('online/hosting');
     } catch (err) {
       this.failed(link, err);
     }
   }
 
   async join(raw: string): Promise<void> {
-    const link = this.newLink();
-    this.setStatus('Connecting...');
+    const link = this.newLink('join');
     try {
       const { code, role } = await link.join(raw);
       if (this.pending !== link) return;
@@ -100,33 +122,79 @@ export class OnlineLobby {
     }
   }
 
-  /** Drop a connection still being made. */
-  cancel(): void {
-    this.pending?.close();
+  /**
+   * Drop a connection still being made. `gaveUp`: the player closed the dialog or left while a join
+   * was still trying, which is a join that didn't work: count it (not as an error, they chose to).
+   */
+  cancel(gaveUp = true): void {
+    const link = this.pending;
+    if (!link) return;
+    if (gaveUp && this.role === 'join' && this.stage) countEvent(`online/gave-up/join/${this.stage}`);
     this.pending = null;
+    this.stage = null;
+    clearTimeout(this.slowTimer);
+    link.close();
   }
 
-  newLink(): NetLink {
-    this.cancel();
-    this.pending = new NetLink(this.game.config.net);
-    return this.pending;
+  newLink(role: 'host' | 'join'): NetLink {
+    this.cancel(false); // trying again is not giving up
+    const link = new NetLink(this.game.config.net);
+    Object.assign(this, { pending: link, role, stage: null });
+    link.onStage = (stage) => this.stageBegun(link, stage);
+    link.onBroker = (state) => this.brokerChanged(link, state);
+    link.onKnockFailed = (err) => this.knockFailed(link, err);
+    return link;
+  }
+
+  /** A step of hosting or joining began: say so, and if reaching the host drags on, that it is still trying. */
+  stageBegun(link: NetLink, stage: JoinStage): void {
+    if (this.pending !== link) return;
+    this.stage = stage;
+    clearTimeout(this.slowTimer);
+    this.setStatus(STAGE_TEXT[stage] ?? '');
+    if (stage !== 'connect') return;
+    this.slowTimer = setTimeout(() => {
+      if (this.pending !== link || this.stage !== 'connect') return;
+      this.setStatus(`Still trying to reach the host. Some networks block direct connections; this gives up after ${this.game.config.net.connectTimeoutSeconds} seconds.`);
+    }, SLOW_CONNECT_SECONDS * 1000);
+  }
+
+  /** Host, waiting for the other player: our link to the matchmaking server (which our room code lives on) changed. */
+  brokerChanged(link: NetLink, state: BrokerState): void {
+    if (this.pending !== link || this.code === null) return;
+    if (state === 'lost') this.setStatus('Lost touch with the matchmaking server, so nobody can join right now. Reconnecting...', true);
+    else if (state === 'back') this.setStatus(WAITING);
+    else this.failed(link, new JoinError('server', 'lost', 'Lost touch with the matchmaking server, so your room code stopped working. Check your internet connection, then host again.'));
+  }
+
+  /**
+   * Host: someone tried to take the seat, but their connection never opened. We keep waiting. Only
+   * counted, not reported as an error: from here a network that blocks it looks the same as a
+   * joiner who gave up (their own report says which).
+   */
+  knockFailed(link: NetLink, err: JoinError): void {
+    if (this.pending !== link) return;
+    countEvent(`online/knock-failed/${err.kind}`);
+    this.setStatus('Someone tried to join, but their connection never opened: they may have given up, or their network blocks direct connections '
+      + '(another network, such as a phone hotspot, can help). Still waiting for your opponent...', true);
   }
 
   connected(link: NetLink, me: number, code: string): void {
-    this.pending = null;
+    clearTimeout(this.slowTimer);
+    Object.assign(this, { pending: null, stage: null });
+    countEvent(`online/connected/${me === 0 ? 'host' : me === SPECTATOR ? 'watch' : 'join'}`);
     this.game.connectOnline(link, me, code);
   }
 
   failed(link: NetLink, err: unknown): void {
     if (this.pending !== link) return;
     console.error(err);
+    const e = joinError(this.stage ?? 'library', err);
+    clearTimeout(this.slowTimer);
+    Object.assign(this, { pending: null, stage: null, code: null, link: '' });
     link.close();
-    this.pending = null;
-    const e = err as { type?: string; message?: string } | null;
-    const msg = e?.type === 'browser-incompatible' ? 'This browser cannot do peer-to-peer connections.'
-      : /Failed to fetch|import/i.test(String(e?.message)) ? 'Could not load the online play library. Are you online?'
-        : String(e?.message ?? err);
-    this.setStatus(msg, true);
+    if (e.kind !== 'empty-code') reportJoinFailure(this.role, e);
+    this.setStatus(e.message, true);
   }
 }
 
@@ -203,12 +271,33 @@ export class OnlineSession {
       link.send({ type: 'ping', ts: performance.now() });
       const quiet = Math.max(5000, game.config.net.connectTimeoutSeconds * 500);
       if (performance.now() - this.heard > quiet) {
+        countEvent(`online/dropped/${this.role}`);
         game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Lost the connection to your opponent.' });
         return;
       }
       // Spectators ping us; one that has gone quiet has gone.
       for (const sp of this.spectators.slice()) if (performance.now() - sp.heard > quiet) { sp.ch.close(); this.dropSpectator(sp); }
     }, game.config.net.pingSeconds * 1000);
+  }
+
+  /** Who we are, as the reports name it. */
+  get role(): 'host' | 'join' | 'watch' { return this.me === 0 ? 'host' : this.watching ? 'watch' : 'join'; }
+
+  /**
+   * The other side's hello names another protocol version: one of us loaded the page before the
+   * site was updated. Say whose copy is older (protocol versions only go up), offer the older side
+   * a reload, and leave.
+   */
+  versionsDiffer(v: unknown): void {
+    const them = this.watching ? 'the host' : 'your opponent';
+    const mineOlder = isInt(v) && v > PROTOCOL_VERSION;
+    const theirsOlder = isInt(v) && v < PROTOCOL_VERSION;
+    const reason = mineOlder ? `Your copy of the game is older than ${them}'s. Reload the page for the latest version, then ${this.me === 0 ? 'host' : 'join'} again.`
+      : theirsOlder ? (this.me === 0 ? 'Your opponent\'s copy of the game is older than yours. Ask them to reload the page, then host again and send them the new code.'
+        : 'The host\'s copy of the game is older than yours. Ask them to reload the page and host again.')
+        : `You and ${them} are running different versions of the game. Both reload the page, then host and join again.`;
+    reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
+    this.game.leaveOnline({ reason, reload: !theirsOlder });
   }
 
   /** This browser is only watching. */
@@ -356,7 +445,7 @@ export class OnlineSession {
           break;
         }
         if (msg.v !== PROTOCOL_VERSION) {
-          g.leaveOnline({ reason: `You and ${this.watching ? 'the host' : 'your opponent'} are running different versions of the game. Both reload the page and try again.` });
+          this.versionsDiffer(msg.v);
         } else {
           this.settled = true;
           if (this.watching) this.link.send({ type: 'watch' });
@@ -453,7 +542,11 @@ export class OnlineSession {
       return;
     }
     if (!loaded || hash !== config) {
-      g.leaveOnline({ reason: !loaded ? 'Your opponent\'s config tweaks could not be used, so you left their game.' : 'You and your opponent are running different versions of the game (or of its config files). Both reload the page and try again.' });
+      const them = this.watching ? 'the host' : 'your opponent';
+      const reason = !loaded ? `The host's config tweaks could not be used, so you left their game.`
+        : `You and ${them} are running different versions of the game (or of its config files). Both reload the page, then the host hosts again and you join.`;
+      reportJoinFailure(this.role, new JoinError('hello', loaded ? 'config' : 'tweaks', reason));
+      g.leaveOnline({ reason, reload: !!loaded });
       return;
     }
     g.useGameConfig(loaded);

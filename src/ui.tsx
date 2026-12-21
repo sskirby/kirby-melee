@@ -79,7 +79,11 @@ function App({ g }: GameProps) {
       {ov === 'online' && <Online g={g} />}
       {g.online && <NetInfo g={g} />}
       {g.netWaiting() && <NetWait g={g} />}
-      {g.toastText && <Float id="toast" at="top" className="max-w-[560px] border-danger bg-toast px-3.5 py-2">{g.toastText}</Float>}
+      {g.toastText && (
+        <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
+          <span>{g.toastText}</span>
+          {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
+        </Float>)}
       <ShipTip g={g} />
       {touchP !== null && !g.onlinePaused && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
