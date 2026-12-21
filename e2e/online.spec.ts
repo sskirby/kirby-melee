@@ -459,8 +459,12 @@ async function duelUnderway(browser: Browser) {
   return { host, guest };
 }
 
-/** Destroy ship i in this browser's copy of the match, and skip the wait before the match ends. */
-const destroy = (p: Player, i: number) => p.page.evaluate((i) => { const w = window.kirbyMelee.world!; w.ships[i].alive = false; w.endTimer = w.dt; }, i);
+/** Destroy ship i in this browser's copy of the match, which then ends after `ticks` more (by default the next one), not the usual wait. */
+const destroy = (p: Player, i: number, ticks = 1) => p.page.evaluate(([i, ticks]) => {
+  const w = window.kirbyMelee.world!;
+  w.ships[i].alive = false;
+  w.endTimer = (ticks - 0.5) * w.dt; // half a tick short, so rounding can't add one
+}, [i, ticks] as const);
 const ending = (p: Player) => p.page.evaluate(() => {
   const g = window.kirbyMelee;
   return { state: g.state, winner: g.world!.winner, crew: g.world!.ships.map((s) => s.crew) };
@@ -494,21 +498,22 @@ test('a guest whose world drifted so its duel never ends still gets the host\'s 
 
 test('a guest that lost the host\'s last keys still plays to the end: the host sends them again after its match is over', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
-  // The host's keys stop getting through, and its duel ends before the guest has caught up.
-  await host.page.evaluate(() => {
+  // The host's keys stop getting through. The guest can play up to the last ones it was sent, then waits.
+  const { tick, lastKeys } = await host.page.evaluate(() => {
     const w = window as unknown as { __dropKeys: boolean };
     w.__dropKeys = true;
     const send = window.__link.send;
     window.__link.send = (m) => { if (m.type !== 'in' || !w.__dropKeys) send(m); };
+    const lock = window.kirbyMelee.online!.lock!;
+    return { tick: lock.tick, lastKeys: lock.scheduledTo };
   });
-  await run(host, guest, 10);
-  const [h, g] = [(await state(host)).tick!, (await state(guest)).tick!];
-  expect(h, 'the host plays on with the guest\'s keys; the guest is held up').toBeGreaterThan(g);
-  await destroy(host, 1);
-  await destroy(guest, 1);
-  await expect.poll(async () => { await run(host, guest, 5); return (await state(host)).state; }, { timeout: 60_000 }).toBe('over');
+  // The host's duel ends two ticks after that. It gets there on the keys the guest sent before it was
+  // held up, which reach at least the shortest input delay (6 ticks) further; any later and it would
+  // be held up as well, its duel still going.
+  await destroy(host, 1, lastKeys + 2 - tick);
+  await expect.poll(async () => { await run(host, guest, 5); return [(await state(host)).state, (await state(guest)).tick]; }, { timeout: 60_000 }).toEqual(['over', lastKeys]);
   await run(host, guest, 5);
-  expect((await state(guest)).state, 'the guest waits for keys that were lost').toBe('playing');
+  expect(await state(guest), 'the guest waits for keys that were lost').toMatchObject({ state: 'playing', tick: lastKeys });
   await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
   await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }, { timeout: 30_000 }).toBe('over');
   expect(await ending(guest)).toEqual(await ending(host));
