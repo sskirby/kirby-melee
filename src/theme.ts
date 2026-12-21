@@ -116,12 +116,23 @@ export function largestBeltRadius(game: GameConfig): number {
   return limit / Math.max(1, swing(f0), swing(f1)) - (belt.width / 2 + game.asteroids.maxRadius);
 }
 
+/**
+ * The smallest belt radius allowed: the ring's inner edge stays outside the
+ * slingshot ring of the biggest planet a match can roll (or the planet itself,
+ * with no slingshot), so a belt is never pulled in onto the planet.
+ */
+export function smallestBeltRadius(game: GameConfig): number {
+  const v = game.variety, biggest = v && v.enabled !== false && v.planetTypes?.length ? (v.planetSize ?? [1, 1])[1] : 1;
+  return game.planet.radius * biggest * (game.planet.slingshot?.radius ?? 1) + game.asteroids.layouts!.belt!.width / 2;
+}
+
 function fieldOf(game: GameConfig, layout: AsteroidLayout | undefined, roll: () => number): AsteroidField {
   const belt = game.asteroids.layouts?.belt;
-  const largest = belt ? largestBeltRadius(game) : 0;
-  // With no belt set up, or no room for one in this arena, there's only the shower.
-  if (layout === 'shower' || !belt || largest <= belt.width / 2) return { layout: 'shower', heading: radians(roll() * FULL_TURN) };
-  const hi = Math.min(belt.radius[1], largest), lo = Math.min(belt.radius[0], hi);
+  const smallest = belt ? smallestBeltRadius(game) : 0, largest = belt ? largestBeltRadius(game) : 0;
+  // With no belt set up, or no room for one between the planet and this arena's edges, there's only the shower.
+  if (layout === 'shower' || !belt || smallest > largest) return { layout: 'shower', heading: radians(roll() * FULL_TURN) };
+  const held = (r: number) => Math.min(Math.max(r, smallest), largest);
+  const lo = held(belt.radius[0]), hi = held(belt.radius[1]);
   return { layout: 'belt', turn: roll() < 0.5 ? 1 : -1, radius: lo + (hi - lo) * roll() };
 }
 

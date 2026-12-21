@@ -7,7 +7,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
-import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower } from '../src/theme.ts';
+import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -218,21 +218,28 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
 test('the belt radius is held to what the arena allows', () => {
   const belt = config.asteroids.layouts!.belt!;
   assert.ok(belt.radius[1] <= largestBeltRadius(config), 'the shipped range fits the shipped arena');
-  // Ask for far too big a belt in a smaller arena: every roll still keeps its reach off the edges.
-  for (const arena of [{ width: 3840, height: 2160 }, { width: 2400, height: 1600 }, { width: 1600, height: 2400 }]) {
-    const tweaked = { ...config, arena, asteroids: { ...config.asteroids, layout: 'belt' as const, layouts: { ...config.asteroids.layouts, belt: { ...belt, radius: [700, 5000] as [number, number] } } } };
-    const largest = largestBeltRadius(tweaked);
-    for (let seed = 1; seed <= 30; seed++) {
-      const f = rollTheme(tweaked, seed).asteroidField;
-      assert.equal(f.layout, 'belt');
-      if (f.layout !== 'belt') continue;
-      assert.ok(f.radius <= largest + 1e-9);
-      assert.ok(beltReachAt(tweaked, f.radius).outer + BELT_EDGE_MARGIN <= Math.min(arena.width, arena.height) / 2 + 1e-6, `${arena.width}x${arena.height}: belt at ${f.radius} too near the edge`);
+  assert.ok(belt.radius[0] >= smallestBeltRadius(config), 'the shipped range clears the biggest slingshot ring');
+  const slingshot = config.planet.radius * config.variety!.planetSize![1] * config.planet.slingshot!.radius;
+  const withBelt = (arena: { width: number; height: number }, radius: [number, number]) =>
+    ({ ...config, arena, asteroids: { ...config.asteroids, layout: 'belt' as const, layouts: { ...config.asteroids.layouts, belt: { ...belt, radius } } } });
+  // Ask for far too big, or far too small, a belt: every roll still keeps its reach off the edges and the ring outside the slingshot ring.
+  for (const arena of [{ width: 3840, height: 2160 }, { width: 3000, height: 2400 }, { width: 2400, height: 3000 }]) {
+    for (const radius of [[700, 5000], [10, 200], [10, 5000]] as [number, number][]) {
+      const tweaked = withBelt(arena, radius);
+      for (let seed = 1; seed <= 30; seed++) {
+        const f = rollTheme(tweaked, seed).asteroidField;
+        assert.equal(f.layout, 'belt');
+        if (f.layout !== 'belt') continue;
+        const reach = beltReachAt(tweaked, f.radius);
+        assert.ok(reach.outer + BELT_EDGE_MARGIN <= Math.min(arena.width, arena.height) / 2 + 1e-6, `${arena.width}x${arena.height}: belt at ${f.radius} too near the edge`);
+        assert.ok(f.radius - belt.width / 2 >= slingshot - 1e-6, `${arena.width}x${arena.height}: belt at ${f.radius} starts inside the slingshot ring`);
+      }
     }
   }
-  // An arena too small for any belt gets showers.
-  const tiny = { ...config, arena: { width: 600, height: 400 }, asteroids: { ...config.asteroids, layout: 'belt' as const } };
-  assert.equal(rollTheme(tiny, 1).asteroidField.layout, 'shower');
+  // An arena with no room for a belt between the slingshot ring and its edges gets showers.
+  for (const arena of [{ width: 2400, height: 1600 }, { width: 600, height: 400 }]) {
+    for (let seed = 1; seed <= 10; seed++) assert.equal(rollTheme(withBelt(arena, belt.radius), seed).asteroidField.layout, 'shower');
+  }
 });
 
 test('with the belt taken out of the config, every match is a shower', () => {
