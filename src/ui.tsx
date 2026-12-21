@@ -25,7 +25,7 @@ import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, Sub, SwitchButton, TextInput, Title,
+  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Sub, SwitchButton, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -275,11 +275,30 @@ const CardHead = ({ name, role, score }: { name: string; role?: string; score: n
 // ---------------------------------------------------------------- overlays
 
 function Pause({ g }: GameProps) {
+  const ships = g.world?.ships ?? [];
+  return (
+    <Overlay id="pause">
+      {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen the sheets go side by side below it. */}
+      <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
+        <div className="flex basis-full flex-col items-center gap-3.5 min-[1200px]:basis-auto">
+          <PauseMenu g={g} />
+        </div>
+        {ships.map((s, i) => (
+          <SheetBox key={i} color={g.colors[i]} className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'min-[1200px]:-order-1')}>
+            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">Player {i + 1}</div>
+            <ShipSheet s={s.cfg} />
+          </SheetBox>))}
+      </div>
+    </Overlay>);
+}
+
+/** The pause screen's title, buttons and keys. */
+function PauseMenu({ g }: GameProps) {
   const players = g.config.controls.players;
   const keys = (codes: (string | undefined)[]) => codes.filter((c): c is string => !!c).map(keyLabel).join(' / ');
   const up = keys(players.map((k) => k.thrust)), down = keys(players.map((k) => k.down));
   return (
-    <Overlay id="pause">
+    <>
       <Title>Paused</Title>
       {g.online?.lock && (g.spectating
         ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
@@ -288,7 +307,7 @@ function Pause({ g }: GameProps) {
       <Button id="btn-quit" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
-    </Overlay>);
+    </>);
 }
 
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
@@ -625,12 +644,12 @@ function ShipTip({ g }: GameProps) {
   const s = hover && g.shipById(hover.id);
   if (!s) return null;
   return (
-    <div id="ship-tip" ref={tip}
-         className={cx('fixed z-20 max-h-[calc(100dvh-24px)] w-[300px] overflow-y-auto rounded-lg border border-edge bg-sheet/96 px-3 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.6)]',
+    <SheetBox id="ship-tip" ref={tip}
+         className={cx('fixed z-20 max-h-[calc(100dvh-24px)] w-[300px] overflow-y-auto',
            !g.touchUi && 'pointer-events-none' /* by touch, a tap on the card closes it rather than reaching what's under it */)}>
       {g.touchUi && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
       <ShipSheet s={s} />
-    </div>);
+    </SheetBox>);
 }
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.

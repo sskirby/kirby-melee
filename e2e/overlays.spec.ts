@@ -67,6 +67,27 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   await expect(keys).toContainText('A  DTurn');
   await expect(keys).toContainText('WThrust');
   await expect(page.locator('#pause-keys .p1')).toHaveCount(0);
+  // Both fighting ships' full stat sheets, the computer's too, on their players' sides.
+  const ships = await page.evaluate(() => window.kirbyMelee.config.ships.slice(0, 2));
+  for (const [i, s] of ships.entries()) {
+    const sheet = page.locator(`#pause .pause-ship.p${i}`);
+    await expect(sheet.locator('h3')).toContainText(s.name);
+    await expect(sheet).toContainText(`Player ${i + 1}`);
+    await expect(sheet).toContainText(`Primary: ${s.primary!.name}`);
+    await expect(sheet).toContainText(`Special: ${s.secondary!.name}`);
+  }
+  const [left, menu, right] = await Promise.all(['.pause-ship.p0', '#btn-resume', '.pause-ship.p1']
+    .map(async (sel) => (await page.locator(`#pause ${sel}`).boundingBox())!.x));
+  expect(left).toBeLessThan(menu);
+  expect(menu).toBeLessThan(right);
+  // Too narrow for three columns: the sheets go side by side under the menu.
+  await page.setViewportSize({ width: 900, height: 700 });
+  const box = (sel: string) => page.locator(`#pause ${sel}`).boundingBox().then((b) => b!);
+  const [quit, p0, p1] = await Promise.all([box('#btn-quit'), box('.pause-ship.p0'), box('.pause-ship.p1')]);
+  expect(p0.y).toBeGreaterThan(quit.y);
+  expect(p1.y).toBe(p0.y);
+  expect(p0.x).toBeLessThan(p1.x);
+  await page.setViewportSize({ width: 1400, height: 900 });
   await page.getByRole('button', { name: /Resume/ }).click();
   await expect(page.locator('#pause')).toHaveCount(0);
 
