@@ -6,30 +6,7 @@ import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 import { PROTOCOL_VERSION, type NetMessage } from '../src/protocol.ts';
 import type { TweakFiles } from '../src/types.ts';
-
-/** The stand-in for a NetLink: messages go through the test (window.__relay) to the other page's deliver(). */
-interface FakeLink {
-  send(m: NetMessage): void;
-  close(): void;
-  onClose: (() => void) | null;
-  deliver(m: NetMessage): void;
-  onMessage: ((m: NetMessage) => void) | null;
-  onSpectator?: ((ch: FakeLink) => boolean) | null;
-}
-
-declare global {
-  interface Window {
-    __link: FakeLink;
-    __relay(json: string): Promise<void>;
-    /** On the host: its channel to the spectator (`__spec`, `__spec2`... for more). */
-    __spec: FakeLink;
-    __relaySpec(json: string): Promise<void>;
-  }
-}
-
-/** The host's channel to a spectator and the relay it sends through: '' for the first spectator, '2' for a second. */
-type SpecName = `__spec${string}`;
-type RelayName = `__relaySpec${string}`;
+import { fakeLink, type FakeLink, type SpecName, type RelayName } from './fakes/relay-link.ts';
 
 
 interface Player { page: Page; context: Awaited<ReturnType<Browser['newContext']>>; errors: string[] }
@@ -67,22 +44,6 @@ async function connect(host: Player, guest: Player) {
   }
   for (const [i, page] of pages.entries()) await page.evaluate((me) => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, me, 'TEST'), i);
 }
-
-/** A fake link on this page (window[name]) that sends through window[relay] and queues what arrives until someone listens. */
-const fakeLink = (page: Page, name: '__link' | SpecName, relay: '__relay' | RelayName) => page.evaluate(([name, relay]) => {
-  const queue: NetMessage[] = [];
-  let handler: ((m: NetMessage) => void) | null = null;
-  const w = window as unknown as Record<string, unknown>;
-  w[name] = {
-    send: (m: NetMessage) => (w[relay] as (json: string) => Promise<void>)(JSON.stringify(m)),
-    close() {},
-    onClose: null,
-    onSpectator: null,
-    deliver: (m: NetMessage) => (handler ? handler(m) : queue.push(m)),
-    get onMessage() { return handler; },
-    set onMessage(fn: ((m: NetMessage) => void) | null) { handler = fn; while (fn && queue.length) fn(queue.shift()!); },
-  } satisfies FakeLink;
-}, [name, relay] as const);
 
 /**
  * Another page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers.
@@ -251,7 +212,7 @@ test('the guest plays with the host\'s tweaks, in a duel and in a team battle, t
 
   // Leaving puts the guest's own config back.
   await g.evaluate(() => window.kirbyMelee.leaveOnline());
-  expect(await g.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(3840);
+  expect(await g.evaluate(() => window.kirbyMelee.config.game.arena.width)).toBe(4800);
   expect(await g.evaluate(() => window.kirbyMelee.shipById('host_ship'))).toBeUndefined();
   expect(await g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew)).toBe(1);
 
@@ -508,6 +469,31 @@ test('a guest whose world drifted so its duel never ends still gets the host\'s 
   await expect.poll(async () => { await run(host, guest, 10); return (await state(guest)).state; }, { timeout: 60_000 }).toBe('over');
   expect(await ending(guest)).toEqual(await ending(host));
   expect((await ending(guest)).winner).toBe(1);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a guest that lost the host\'s last keys still plays to the end: the host sends them again after its match is over', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  // The host's keys stop getting through, and its duel ends before the guest has caught up.
+  await host.page.evaluate(() => {
+    const w = window as unknown as { __dropKeys: boolean };
+    w.__dropKeys = true;
+    const send = window.__link.send;
+    window.__link.send = (m) => { if (m.type !== 'in' || !w.__dropKeys) send(m); };
+  });
+  await run(host, guest, 10);
+  const [h, g] = [(await state(host)).tick!, (await state(guest)).tick!];
+  expect(h, 'the host plays on with the guest\'s keys; the guest is held up').toBeGreaterThan(g);
+  await destroy(host, 1);
+  await destroy(guest, 1);
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(host)).state; }, { timeout: 60_000 }).toBe('over');
+  await run(host, guest, 5);
+  expect((await state(guest)).state, 'the guest waits for keys that were lost').toBe('playing');
+  await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }, { timeout: 30_000 }).toBe('over');
+  expect(await ending(guest)).toEqual(await ending(host));
+  expect([...host.errors, ...guest.errors]).toEqual([]);
   await host.context.close();
   await guest.context.close();
 });

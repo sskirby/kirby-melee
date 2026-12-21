@@ -1,0 +1,29 @@
+// The event emitter PeerJS's classes are built on (eventemitter3): on, once, off, emit. The fakes
+// of PeerJS, in the page (e2e/fakes/) and in Node (test/fakes/), all extend this one. Like
+// PeerJS's, it ignores an 'error' nobody listens for (Node's own EventEmitter would throw), and
+// off() also takes back a once() by the function given to it.
+//
+// It runs in the page from its source text (see e2e/fakes/peerjs.ts), so: no imports, no static
+// fields.
+export class Emitter {
+  handlers = new Map<string, ((arg?: unknown) => void)[]>();
+
+  on(ev: string, fn: (arg?: unknown) => void) {
+    this.handlers.set(ev, [...(this.handlers.get(ev) ?? []), fn]);
+    return this;
+  }
+
+  once(ev: string, fn: (arg?: unknown) => void) {
+    const wrapper = Object.assign((a?: unknown) => { this.off(ev, wrapper); fn(a); }, { fn });
+    return this.on(ev, wrapper);
+  }
+
+  off(ev: string, fn: (arg?: unknown) => void) {
+    this.handlers.set(ev, (this.handlers.get(ev) ?? []).filter((f) => f !== fn && (f as { fn?: unknown }).fn !== fn));
+    return this;
+  }
+
+  emit(ev: string, arg?: unknown) {
+    for (const f of this.handlers.get(ev) ?? []) f(arg);
+  }
+}
