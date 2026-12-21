@@ -566,7 +566,13 @@ export class Game {
       if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
       return;
     }
-    if (this.state === 'playing') { this.state = 'paused'; this.setOverlay('pause'); this.sound.reset(); }
+    if (this.state === 'playing') {
+      this.state = 'paused';
+      // A paused picture holds still (it would go on shaking where it stands), so the ships stay where the pause screen leaves them clear.
+      this.renderer.shake = 0;
+      this.setOverlay('pause');
+      this.sound.reset();
+    }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
   }
 

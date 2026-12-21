@@ -116,6 +116,8 @@ export class ShipView implements EntityView<Ship> {
   chain: KlawChain;
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
   highlight?: StartHighlight;
+  /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
+  reach: number;
   /** How hard the ship has been turning lately, which the hull rolls with. */
   bank = 0;
   lastAngle?: number;
@@ -147,6 +149,8 @@ export class ShipView implements EntityView<Ship> {
       model.gauges = new Gauges(ringOuter + GAUGE_GAP / e.r, GAUGE_WIDTH / e.r);
       model.root.add(model.gauges.mesh);
     }
+    // The model is scaled up to the ship's size; the hull stays inside the ring.
+    this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.charge.position.set(1.1, 0, 0.3);
     model.charge.visible = false;

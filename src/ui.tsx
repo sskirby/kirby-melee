@@ -276,8 +276,15 @@ const CardHead = ({ name, role, score }: { name: string; role?: string; score: n
 
 function Pause({ g }: GameProps) {
   const ships = g.world?.ships ?? [];
+  // The ships show through the pause screen, so players can find theirs: the holes follow the window's size.
+  const [, resized] = useState(0);
+  useEffect(() => {
+    const onResize = () => resized((n) => n + 1);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   return (
-    <Overlay id="pause">
+    <Overlay id="pause" clear={g.world ? g.renderer.shipSpots(g.world) : []}>
       {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen (with room for a scrollbar) the sheets go side by side below it. */}
       <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
         <div className="flex basis-full flex-col items-center gap-3.5 xl:basis-auto">
