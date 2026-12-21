@@ -16,7 +16,7 @@ Three jobs, done by different agents, so that nobody judges their own work:
 You often wrote the change, so you don't get to drop a finding because you disagree with it. Give
 your reason to its challenger and let them decide.
 
-If you were only asked to review someone else's PR, stop after step 4.
+If you were asked to review a PR, and not to finish or fix it, stop after step 4, whoever opened it.
 
 ## 1. Set up
 
@@ -28,16 +28,30 @@ The PR has to exist, because the findings go on it. Push everything, then:
   and where you'd attack it (the orders of events, ships, screen sizes or slow networks it may not have
   thought of). Give facts and places to look, not your belief that something is fine.
 
-Reviewers and challengers run code to prove things. Each works in its own checkout, never yours:
-`git fetch origin pull/<number>/head`, then `git worktree add --detach .claude/worktrees/<name> <sha>` and
-`npm ci` there. Remove the worktrees when you finish.
+Reviewers and challengers run code to prove things. Each works in its own checkout, never yours, and
+outside the repository's folder (inside it, a running `mise run serve` reloads the page of whoever is playing):
+
+```sh
+git fetch https://github.com/sskirby/kirby-melee pull/<number>/head   # works from a fork too
+git worktree add --detach /tmp/review-<number>-<name> <sha>
+cd /tmp/review-<number>-<name> && npm ci
+E2E_PORT=<port> npx playwright test <spec>   # browser tests: a different port for each agent, from 8791 up
+git worktree remove --force /tmp/review-<number>-<name>   # when it's done, run from your own checkout
+```
+
+Give each agent its name and port. On the same port, one agent's tests can run against another's build.
+
+**If the PR comes from someone you don't know**, read the whole diff before running any of it, `npm ci`
+included, since that runs install scripts from the PR. Look hardest at `package.json`, the lockfile,
+`mise.toml`, config files and `tools/`. Then ask the person you work for before you run it.
 
 ## 2. Find
 
 Run two reviewers, without showing either the other's findings:
 
-1. **The built-in `code-review` skill**, at high effort, on the PR by number:
-   `/code-review high <number> --include-pre-existing`. Always give the number: without one it may review
+1. **A fresh agent running the built-in `code-review` skill** in its checkout, at high effort, on the PR by number:
+   `/code-review high <number> --include-pre-existing --include-nits --max-findings all`. (If the agent can't
+   use skills, run it yourself.) Always give the number: without one it may review
    a different PR. Leave out `--comment` and `--fix`, since nothing has been challenged yet.
    If you don't have that skill, give a fresh agent the PR number and ask it for bugs and broken
    `CLAUDE.md` rules in the diff and the code it touches, with no briefing.
@@ -71,10 +85,10 @@ even that wasn't possible.
 ## 4. Post
 
 Post one review on the PR, before fixing anything, with each surviving finding as a comment on its line.
-Write it to a file outside the repository and send it:
+Write it to a file outside the repository, named after the PR, and send it:
 
 ```sh
-gh api repos/sskirby/kirby-melee/pulls/<number>/reviews --input /tmp/review.json
+gh api repos/sskirby/kirby-melee/pulls/<number>/reviews --input /tmp/review-<number>.json
 ```
 
 ```json
@@ -90,8 +104,10 @@ gh api repos/sskirby/kirby-melee/pulls/<number>/reviews --input /tmp/review.json
 
 - Open each comment with the problem in one bold sentence, then how to make it happen and what it
   does to the player. Say if it's **already on `main`**.
-- GitHub only takes comments on lines in the diff. Put a finding about any other line in the review's
-  body, with its file and line.
+- GitHub only takes comments on lines in the diff. For a line the PR deletes, use `"side": "LEFT"` and its
+  old line number. Put a finding about any other line in the review's body, with its file and line.
+- **Never post a security hole that `main` already has**, in a review or an issue: the repository is public and
+  `main` is the live site. Tell the owner privately, and post it once the fix is live.
 - In the body, say how many findings there were, and give each dropped one a line with the reason.
 - If nothing survived, post the body anyway, so the PR shows it was reviewed.
 
@@ -103,17 +119,25 @@ For each finding that stands:
 2. Fix it, and see the test pass.
 3. Reply to the comment with the commit and the test's name
    (`gh api repos/sskirby/kirby-melee/pulls/<number>/comments/<comment id>/replies -f body=...`).
+   For findings in the review's body, post one comment on the PR that says the same for each
+   (`gh api repos/sskirby/kirby-melee/issues/<number>/comments -f body=...`).
 
 - Extending an existing test is fine as long as it still covers what it did before.
 - A mistake in prose has nothing to test: fix it and say so in the reply. If a wrong
   command or list could be checked by a test, write the test.
-- For a bug that's already on `main`, fix it here if this change makes it worse or the fix is small and
-  in the same code. Otherwise leave it, and list it in your report so it isn't lost.
-- If you leave a finding unfixed, say why in the reply.
+- A bug that was **already on `main`** doesn't have to be fixed here if the fix is difficult or complex, would
+  bloat the PR, or the bug is very unlikely. Put it on the backlog instead: a GitHub issue labelled `backlog`
+  (look for one that already covers it first) saying what goes wrong, how to make it happen, and why it was
+  left. Link the issue in the reply.
+- If you leave any other finding unfixed, say why in the reply.
+
+Then have one fresh agent read the fixes and try to break them, as in step 3. Fix what it proves; go round
+again only if that took more than a few lines.
 
 ## 6. Finish
 
 Push the fixes and wait for CI. Then run `/verify` last, so its pictures show the code that will be merged.
 
 In the report that says the PR is ready, give one line on the review: how many findings survived,
-what was fixed, and anything left for someone to decide.
+what was fixed, and anything left for someone to decide. List every bug you put on the backlog, with a link
+to its issue, so the owner knows about it.

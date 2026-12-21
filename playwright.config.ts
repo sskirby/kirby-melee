@@ -1,9 +1,10 @@
 // Browser UI tests (e2e/*.spec.ts). Run with `mise run e2e` or `npx playwright test`.
-// They build the game and serve dist/ on a fixed port, so they test what ships and
-// never touch the servers you test by hand.
+// They build the game and serve dist/ on a port of their own, so they test what ships and
+// never touch the servers you test by hand. To run them in two checkouts at once, give each
+// its own E2E_PORT: on the same port, one would test the other's build.
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 8790;
+const PORT = Number(process.env.E2E_PORT || 8790);
 
 export default defineConfig({
   testDir: 'e2e',
