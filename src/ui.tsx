@@ -278,14 +278,14 @@ function Pause({ g }: GameProps) {
   const ships = g.world?.ships ?? [];
   return (
     <Overlay id="pause">
-      {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen the sheets go side by side below it. */}
+      {/* The menu in the middle, each fighting ship's full sheet beside it on its player's side; on a narrower screen (with room for a scrollbar) the sheets go side by side below it. */}
       <div className="flex max-w-full flex-wrap items-start justify-center gap-x-6 gap-y-3.5 px-3">
-        <div className="flex basis-full flex-col items-center gap-3.5 min-[1200px]:basis-auto">
+        <div className="flex basis-full flex-col items-center gap-3.5 xl:basis-auto">
           <PauseMenu g={g} />
         </div>
         {ships.map((s, i) => (
-          <SheetBox key={i} color={g.colors[i]} className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'min-[1200px]:-order-1')}>
-            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">Player {i + 1}</div>
+          <SheetBox key={i} color={g.colors[i]} className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
+            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">Player {i + 1}{playerTag(g, i)}</div>
             <ShipSheet s={s.cfg} />
           </SheetBox>))}
       </div>
@@ -510,14 +510,19 @@ function NetInfo({ g }: GameProps) {
  * bars and the "dead" fade change every frame, so Game.updateHud writes those
  * straight into the page and React leaves them alone.
  */
+/** Who flies player i's ship, after its name: " (CPU)", or online " (you)" / " (online)". */
+function playerTag(g: Game, i: number) {
+  const c = g.controllers[i];
+  return c && 'ai' in c ? ' (CPU)' : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
+}
+
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   const tm = g.teamMatch;
   return (
     <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
-        const c = g.controllers[i];
-        const tag = !ship ? '' : c && 'ai' in c ? ' (CPU)' : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
+        const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
             <div><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
