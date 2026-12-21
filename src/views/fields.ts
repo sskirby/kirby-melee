@@ -68,7 +68,8 @@ export class FlakView implements EntityView<Zone> {
     host.root.add(this.obj);
   }
 
-  update(e: Zone, world: World): void { this.field.update(world.time, lifeLeft(e)); }
+  /** Posed by the cloud's own age, not the match clock (see flakView). */
+  update(e: Zone): void { this.field.update(e.duration - e.t, lifeLeft(e)); }
 
   dispose(): void { this.field.dispose(); }
 }

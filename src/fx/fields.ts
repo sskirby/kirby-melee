@@ -260,6 +260,11 @@ const FLAK_FIRE = /* glsl */ `
   }
 `;
 
+/**
+ * A flak cloud. Its `update` takes the cloud's own age as `time`, not the
+ * match clock: the smoke's billows spread with it, so the puff looks the same
+ * at any point in a match.
+ */
 export function flakView(color: THREE.ColorRepresentation, radius: number, seed: number): FieldView {
   const u = {
     color: { value: new THREE.Color(color) }, time: { value: 0 }, fade: { value: 0 },
@@ -269,15 +274,16 @@ export function flakView(color: THREE.ColorRepresentation, radius: number, seed:
   const size = 2 * radius * FLAK_EXTENT;
   const smoke = new THREE.Mesh(new THREE.PlaneGeometry(size, size), shader(FLAK_SMOKE, u, THREE.NormalBlending));
   const fire = new THREE.Mesh(new THREE.PlaneGeometry(size, size), shader(FLAK_FIRE, u));
-  smoke.renderOrder = 1;
+  // The smoke goes down before every other see-through thing (sparks, flashes,
+  // shot glows), so it dims the space behind it but never the burst in it.
+  smoke.renderOrder = -1;
   fire.renderOrder = 2;
   g.add(smoke, fire);
-  g.position.z = 1;
   g.rotation.z = (seed % 13) * 0.48;
   return {
     obj: g,
-    update(t, life) {
-      u.time.value = t;
+    update(age, life) {
+      u.time.value = age;
       // Bursts to full size almost at once, then thins out and fades.
       u.bloom.value = 0.45 + 0.55 * rampUp(life, 0.1);
       u.heat.value = rampDown(life, 0.12);
