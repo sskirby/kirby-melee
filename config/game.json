@@ -428,7 +428,8 @@
   "combat": {
     "friendlyFire": true,
     "projectileArmTime": 0.25,
-    "repeatsPerSecond": 8
+    "repeatsPerSecond": 8,
+    "secondaryRepeatsPerSecond": 4
   },
   "match": {
     "startPositions": [

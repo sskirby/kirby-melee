@@ -516,8 +516,8 @@ test('a guest whose world drifted so its duel never ends still gets the host\'s 
   await guest.context.close();
 });
 
-test('a guest that lost the host\'s last keys still plays to the end: the host sends them again after its match is over', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
+/** End the host's match with its last keys lost on the way: the guest has its ending, but is held up short of it. */
+async function endWithoutLastKeys(host: Player, guest: Player) {
   // The host's keys stop getting through. The guest can play up to the last ones it was sent, then waits.
   const { tick, lastKeys } = await host.page.evaluate(() => {
     const w = window as unknown as { __dropKeys: boolean };
@@ -534,8 +534,44 @@ test('a guest that lost the host\'s last keys still plays to the end: the host s
   await expect.poll(async () => { await run(host, guest, 5); return [(await state(host)).state, (await state(guest)).tick]; }, { timeout: 60_000 }).toEqual(['over', lastKeys]);
   await run(host, guest, 5);
   expect(await state(guest), 'the guest waits for keys that were lost').toMatchObject({ state: 'playing', tick: lastKeys });
+}
+
+test('a guest that lost the host\'s last keys still plays to the end: the host sends them again after its match is over', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await endWithoutLastKeys(host, guest);
   await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
   await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }, { timeout: 30_000 }).toBe('over');
+  expect(await ending(guest)).toEqual(await ending(host));
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a guest that lost the host\'s last keys sees the ending once the host leaves the result screen, and can play again', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await endWithoutLastKeys(host, guest);
+  // Back at the picker the host no longer sends its keys again, so the guest can never play to the end.
+  await host.page.evaluate(() => window.kirbyMelee.showMenu());
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }).toBe('over');
+  expect(await ending(guest)).toEqual(await ending(host));
+  await expect(guest.page.locator('#over')).toContainText('You lose');
+  await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 5); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a guest that lost the host\'s last keys still takes a hazard level that comes with the match over', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await endWithoutLastKeys(host, guest);
+  // The guest changed the level just as the host started the match. That gets to the host only now, and it says it back.
+  await host.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hazards', level: 'high' }));
+  const level = (p: Player) => p.page.evaluate(() => window.kirbyMelee.hazardLevel);
+  await expect.poll(() => level(guest)).toBe('high');
+  expect(await level(host)).toBe('high');
+  expect((await state(guest)).state).toBe('over');
   expect(await ending(guest)).toEqual(await ending(host));
   expect([...host.errors, ...guest.errors]).toEqual([]);
   await host.context.close();
@@ -560,6 +596,74 @@ test('a "ready" the guest sent before the match began does not start the rematch
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 5);
   expect([(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('each player is told when the other wants a rematch, and a "ready" outlasts the other going back to the picker', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const bothOver = async () => {
+    await destroy(host, 1);
+    await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  };
+  const readies = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks.map((x) => x.ready));
+  for (const [asks, other, seat] of [[host, guest, 0], [guest, host, 1]] as const) {
+    await bothOver();
+    await asks.page.click('#btn-rematch');
+    await expect(asks.page.locator('#over')).toContainText('Waiting for your opponent...');
+    await expect(other.page.locator('#over')).toContainText('Your opponent wants a rematch.');
+    // The other one looks at the ships first: the picker shows who is ready, on both screens.
+    await other.page.click('#btn-menu');
+    await expect.poll(async () => [await readies(asks), await readies(other)]).toEqual([[!seat, !!seat], [!seat, !!seat]]);
+    await other.page.keyboard.press('KeyF'); // ready, by the fire key
+    await expect.poll(async () => { await run(host, guest, 2); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  }
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a "ready" that crosses the host switching to team battles does not count', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  const guestReady = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks[1].ready);
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(() => guestReady(host)).toBe(true);
+  // The host switches just before the guest's "ready" (for a duel) gets to it.
+  await host.page.evaluate(() => {
+    const k = window.kirbyMelee, p = k.picks[1];
+    k.setMode('team');
+    k.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0, hazards: k.hazardLevel });
+  });
+  await expect.poll(() => guestReady(guest)).toBe(false);
+  await expect.poll(() => guestReady(host)).toBe(false);
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  expect([(await state(host)).state, (await state(guest)).state]).toEqual(['menu', 'menu']);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('a guest stays ready when the host changes its tweaks and puts them back before the guest has loaded them', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  const guestReady = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks[1].ready);
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(() => guestReady(host)).toBe(true);
+  // The guest only ever loads the last of the two: the config it has already.
+  const meanwhile = await host.page.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    o.configHash = 'other tweaks';
+    o.configChanged();
+    return window.kirbyMelee.picks[1].ready;
+  });
+  expect(meanwhile, 'until the guest says it has the tweaks').toBe(false);
+  await expect.poll(() => guestReady(host)).toBe(true);
+  expect(await guestReady(guest)).toBe(true);
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
   await host.context.close();
   await guest.context.close();
 });
