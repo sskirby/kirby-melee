@@ -531,10 +531,11 @@ export class Renderer {
     if (sling) {
       const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });
       const dash = FULL_TURN / dashes;
-      // All the dashes in one shape, so the ring is one thing to draw, not 48.
-      const arcs = Array.from({ length: dashes }, (_, i) => new THREE.RingGeometry(r - 1.2, r + 1.2, 6, 1, i * dash, dash * 0.55));
-      const ring = new THREE.Mesh(mergeGeometries(arcs), mat);
-      for (const arc of arcs) arc.dispose();
+      // One shape for all the dashes: one draw, and it reaches the GPU whole
+      // (as separate meshes, each dash was uploaded only once it came into view).
+      const parts = Array.from({ length: dashes }, (_, i) => new THREE.RingGeometry(r - 1.2, r + 1.2, 6, 1, i * dash, dash * 0.55));
+      const ring = new THREE.Mesh(mergeGeometries(parts), mat);
+      for (const g of parts) g.dispose();
       ring.position.z = -p.radius;
       holder.add(ring);
       this.slingRing = ring;

@@ -137,6 +137,29 @@ test('migration 3: ability cooldowns are dropped with a warning, the rest of the
   assert.match(r.warnings[0], /primary\.cooldown in config\/ships\/red_marlin\.json: .*energy/);
 });
 
+test('migration 4: asteroids.count becomes a range, and a tweaked variety.asteroidCount moves there', () => {
+  const r = migrateTweaks({ 'config/game.json': { variety: { asteroidCount: [5, 8], planetSize: [1, 2] }, asteroids: { count: 30, minRadius: 10 } } }, 3);
+  assert.equal(r.version, CONFIG_VERSION);
+  assert.deepEqual(r.files, { 'config/game.json': { variety: { planetSize: [1, 2] }, asteroids: { count: [5, 8], minRadius: 10 } } });
+  assert.equal(r.warnings.length, 0);
+  // An exact count becomes [n, n].
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { asteroids: { count: 30 } } }, 3).files, { 'config/game.json': { asteroids: { count: [30, 30] } } });
+  // The scattered layout's orbitalFraction has nowhere to go: dropped, with a warning.
+  const dropped = migrateTweaks({ 'config/game.json': { asteroids: { orbitalFraction: [0.5, 1] } } }, 3);
+  assert.deepEqual(dropped.files, {});
+  assert.match(dropped.warnings[0], /asteroids\.orbitalFraction .*belt/);
+  // A deleted variety.asteroidCount (null in a merge patch) is not carried over as a deleted asteroids.count.
+  assert.deepEqual(migrateTweaks({ 'config/game.json': { variety: { asteroidCount: null } } }, 3).files['config/game.json'] ?? {}, {});
+});
+
+test('migrated asteroid tweaks from the old format load and type-check', async () => {
+  for (const tweak of [{ asteroids: { count: 30 } }, { variety: { asteroidCount: null } }, { variety: { asteroidCount: [5, 8] } }]) {
+    const { files } = migrateTweaks({ 'config/game.json': tweak }, 3);
+    const { game } = await loadConfig(tweakedReadJson(fsRead, files));
+    assert.ok(Array.isArray(game.asteroids.count) && game.asteroids.count.length === 2, JSON.stringify(tweak));
+  }
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);

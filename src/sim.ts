@@ -6,7 +6,7 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { FULL_TURN, degrees, toRadians, type Radians } from './angles.ts';
+import { degrees, toRadians, type Radians } from './angles.ts';
 import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { abilityOfType } from './abilities/index.ts';
@@ -14,7 +14,8 @@ import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
-import { damage, damageShip, damageAsteroid, updateAsteroidRespawn } from './sim/damage.ts';
+import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
+import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { updateProjectile } from './sim/projectiles.ts';
@@ -86,23 +87,27 @@ export class World {
     this.planet = { kind: 'planet', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
     this.GM = game.physics.gravitationalConstant * tp.mass;
 
+    // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
+    const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
     ships.forEach((cfg, i) => {
-      const s = this.makeShip(cfg, i);
+      const s = this.makeShip(cfg, i, biggestHull);
       const crew = opts.crew?.[i], energy = opts.energy?.[i];
       if (crew != null) s.crew = Math.max(1, Math.min(s.crewMax, crew));
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
       this.ships.push(s);
     });
-    for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid();
+    for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
   }
 
   // ---------------------------------------------------------------- spawning
 
-  makeShip(cfg: ShipConfig, player: number): Ship {
+  makeShip(cfg: ShipConfig, player: number, biggestHull = cfg.radius): Ship {
     const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
+    // Moved just inside or outside the belt if it would start in it.
+    const at = startClearOfBelt(this, start, biggestHull);
     const ship: Ship = {
       id: this.nextId++, kind: 'ship', player, cfg,
-      x: start.x, y: start.y, vx: 0, vy: 0,
+      x: at.x, y: at.y, vx: 0, vy: 0,
       angle: toRadians(start.angle ?? degrees(0)),
       r: cfg.radius, mass: cfg.mass,
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
@@ -138,31 +143,14 @@ export class World {
     return ship;
   }
 
-  /** A new asteroid: at a given place and speed, or somewhere clear on a rough orbit. */
-  spawnAsteroid(at?: Moving & { r: number }): Asteroid {
+  /**
+   * A new asteroid: at a given place and speed, or where the match's asteroid
+   * field puts one (src/sim/asteroids.ts), at the start of the match or arriving later.
+   */
+  spawnAsteroid(at?: Moving & { r: number }, when: 'start' | 'later' = 'later'): Asteroid {
     const a = this.game.asteroids;
-    const rng = this.rng;
-    const r = at?.r ?? rng.range(a.minRadius, a.maxRadius);
-    let x = 0, y = 0, vx: number, vy: number;
-    if (at) {
-      ({ x, y, vx, vy } = at);
-    } else {
-      // Pick a spot away from the planet and the ships, on a rough orbit.
-      const maxDist = Math.min(this.arena.width, this.arena.height) / 2 - r;
-      for (let tries = 0; tries < 30; tries++) {
-        const dist = rng.range(a.spawnMinDistanceFromPlanet, maxDist);
-        const th = rng() * FULL_TURN;
-        x = this.planet.x + Math.cos(th) * dist;
-        y = this.planet.y + Math.sin(th) * dist;
-        if (this.ships.every((s) => !s.alive || this.arena.distance(s, { x, y }) > 160 + s.r)) break;
-      }
-      const dx = x - this.planet.x, dy = y - this.planet.y;
-      const d = Math.hypot(dx, dy);
-      const v = Math.sqrt(this.GM / d) * rng.range(a.orbitalFraction[0], a.orbitalFraction[1]);
-      const dir = rng() < 0.5 ? 1 : -1;
-      vx = (-dy / d) * v * dir;
-      vy = (dx / d) * v * dir;
-    }
+    const r = at?.r ?? this.rng.range(a.minRadius, a.maxRadius);
+    const { x, y, vx, vy } = at ?? placeAsteroid(this, r, when);
     const ast: Asteroid = {
       id: this.nextId++, kind: 'asteroid',
       x, y, vx, vy, r,
@@ -173,6 +161,15 @@ export class World {
     };
     this.asteroids.push(ast);
     return ast;
+  }
+
+  /**
+   * The asteroids that can be hit and bumped into: alive, and not still
+   * growing in or shrinking away (those are drawn smaller, so they can't be
+   * touched until they're whole).
+   */
+  solidAsteroids(): Asteroid[] {
+    return this.asteroids.filter((a) => a.alive && a.presence === undefined);
   }
 
   // ---------------------------------------------------------------- helpers
@@ -267,7 +264,7 @@ export class World {
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
     for (const d of this.drones) if (d.alive) updateDrone(this, d);
-    for (const a of this.asteroids) this.integrate(a, true);
+    moveAsteroids(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
 
     collide(this);
@@ -276,7 +273,7 @@ export class World {
     this.drones = this.drones.filter((d) => d.alive);
     this.asteroids = this.asteroids.filter((a) => a.alive);
     this.walls = this.walls.filter((w) => w.alive);
-    updateAsteroidRespawn(this);
+    updateAsteroidSupply(this);
     this.checkEnd();
   }
 

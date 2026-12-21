@@ -44,6 +44,19 @@ export const MIGRATIONS: Migration[] = [
       }
     },
   },
+  {
+    note: 'asteroids.count is now a [min, max] range rolled every match, and replaces variety.asteroidCount; asteroids are laid out as a belt or a shower, so the scattered layout\'s asteroids.orbitalFraction is gone',
+    run: (m) => {
+      m.transform('config/game.json', 'asteroids.count', (n) => (typeof n === 'number' ? [n, n] : n));
+      // A deleted variety.asteroidCount (null in a merge patch) must not become a deleted asteroids.count.
+      m.transform('config/game.json', 'variety', (v) => {
+        if (isObj(v) && v.asteroidCount === null) delete v.asteroidCount;
+        return v;
+      });
+      m.rename('config/game.json', 'variety.asteroidCount', 'asteroids.count');
+      m.drop('config/game.json', 'asteroids.orbitalFraction', 'asteroids are now laid out as a belt or a shower: set asteroids.layouts.belt.orbitalFraction instead');
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

@@ -66,7 +66,7 @@ export function fireBeam(
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */
 function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, allShots: boolean): { t: BeamTarget; at: number }[] {
   const hits: { t: BeamTarget; at: number }[] = [];
-  const targets: BeamTarget[] = [world.planet, ...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => (p.shootable || allShots) && p.owner.player !== s.player)];
+  const targets: BeamTarget[] = [world.planet, ...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => (p.shootable || allShots) && p.owner.player !== s.player)];
   for (const t of targets) {
     if (t.kind !== 'planet' && !t.alive) continue;
     // A beam hurts whatever the bright part of its drawn band touches; only its line stops on the planet.
@@ -89,7 +89,7 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
   let last: Point & { id: number } = from;
   for (let j = 0; j < chain.jumps; j++) {
     let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
-    const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.asteroids, ...world.projectiles.filter((p) => p.shootable && p.owner.player !== s.player)];
+    const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.shootable && p.owner.player !== s.player)];
     for (const t of pool) {
       if (!t.alive || done.has(t.id) || hitSet?.has(t.id) || isCloaked(t)) continue;
       const d = world.arena.distance(last, t) - t.r;

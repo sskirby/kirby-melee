@@ -11,7 +11,12 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
   thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
-- **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Set `asteroids.respawn` to `true` to have new rocks drift in.
+- **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
+  Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
+  planet at a distance rolled per match, all orbiting the same way; ships that would start
+  in it start just inside or outside it instead) or a
+  **meteor shower** (rocks streaking across the arena, all roughly the same way, with a new
+  one coming in at the edge as each leaves; shot ones come back there too).
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant),
   up to 25% bigger or smaller with gravity to match, a different asteroid field and a
   new sky. It all comes from the match seed, so a replay or an online match shows the
@@ -147,10 +152,14 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   speed). So a slow ship can dive, burn at the bottom and fling itself out of a heavy
   planet's pull, and the closer it dares to dive, the faster it leaves. Set `radius` to
   0 to turn it off.
+  `asteroids.count` is a [min, max] range rolled per match (`[n, n]` for exactly n), and
+  `asteroids.layout` is `belt`, `shower` or `random` (one of `asteroids.layouts`
+  per match, by `weight`); each layout's settings are in `asteroids.layouts` (see its `_doc`).
+  The code is in `src/sim/asteroids.ts`.
   `variety` rolls each match's look from its seed (set `enabled` to `false` to always
-  use the configured planet and asteroids): `planetSize` (radius multiplier range),
+  use the configured planet; the asteroids' count and layout are rolled either way): `planetSize` (radius multiplier range),
   `massExponent` (mass = `planet.mass` × size^exponent; 3 = same density, so bigger
-  planets pull harder), `asteroidCount` ([min, max]), `nebulaPalettes` (how many of
+  planets pull harder), `nebulaPalettes` (how many of
   `render.nebulaPalettes` one sky uses) and `planetTypes`, each with a `look` (`terran`,
   `water`, `ice`, `magma`, `gas`), `weight`, `names`, `palettes`, `atmosphereColors`,
   `clouds`, `cloudColor`, `land`, `iceCaps`, `glow`, `rotationSpeed` and `asteroidColors`.

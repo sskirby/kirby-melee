@@ -36,7 +36,9 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
     k.setRendering(false);
     k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
     const loser = k.world!.ships[1];
-    loser.crew = 0; // player 2's ship is destroyed
+    // Player 2's ship is destroyed. (Setting crew to 0 only killed it when something
+    // happened to hit it soon after, which depended on where the match's asteroids were.)
+    k.world!.damageShip(loser, loser.crew);
     for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
   });
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('over');

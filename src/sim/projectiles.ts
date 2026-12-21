@@ -242,7 +242,7 @@ export function detonate(world: World, p: Projectile): void {
     for (const q of world.projectiles) {
       if (q.alive && q !== p && q.owner.player !== owner.player && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
     }
-    for (const a of world.asteroids) {
+    for (const a of world.solidAsteroids()) {
       if (!a.alive || done.has(a.id) || !inBlast(a)) continue;
       done.add(a.id);
       if (ex.chain) {

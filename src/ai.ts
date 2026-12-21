@@ -215,7 +215,7 @@ export class AIPilot {
    */
   avoidAsteroids(sit: Situation, steer: Steering): boolean {
     const w = this.world, s = this.ship;
-    for (const a of w.asteroids) {
+    for (const a of w.solidAsteroids()) {
       const dx = w.arena.dx(s, a), dy = w.arena.dy(s, a);
       const rvx = a.vx - s.vx, rvy = a.vy - s.vy;
       const t = timeOfClosestApproach(dx, dy, rvx, rvy);
