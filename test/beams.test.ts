@@ -7,7 +7,7 @@ import { ability } from './helpers.ts';
 import { still, byId, duel, run, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
-import { radians } from '../src/angles.ts';
+import { radians, degrees, toRadians } from '../src/angles.ts';
 
 test('tractor beam pulls the enemy closer', () => {
   const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
@@ -16,6 +16,21 @@ test('tractor beam pulls the enemy closer', () => {
   for (let i = 0; i < 30; i++) w.step([{ secondary: true }]);
   assert.ok(w.arena.distance(s, t) < d0 - 10);
   assert.ok(s.energy < s.cfg.energy.max);
+});
+
+test('the Dominion Wedge tractor reaches 800 and locks on whichever way the ship faces', () => {
+  assert.equal(ability(byId('dominion_wedge'), 'secondary', 'channel').range, 800);
+  // The enemy stays dead ahead at 750 while the Wedge faces each way in turn.
+  for (const facing of [0, 90, 180, 270]) {
+    const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
+    s.angle = toRadians(degrees(facing));
+    t.x = 750;
+    const d0 = w.arena.distance(s, t);
+    w.step([{ secondary: true }]);
+    assert.equal(s.tractorTarget, t, `facing ${facing}`);
+    for (let i = 0; i < 30; i++) w.step([{ secondary: true }]);
+    assert.ok(w.arena.distance(s, t) < d0 - 10, `pulled while facing ${facing}`);
+  }
 });
 
 test('siphon beam steals crew', () => {

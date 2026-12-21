@@ -473,7 +473,9 @@ export class AIPilot {
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
-    return distance < ab.range && distance > s.r + enemy.r + 60;
+    // A tractor reels the enemy in to where we like to fight, and no closer, so it
+    // keeps the energy for the guns once they are there.
+    return distance < ab.range && distance > Math.max(s.r + enemy.r + 60, sit.preferredRange);
   }
 
   /** Is any enemy shot or drone within `range` of us? */
