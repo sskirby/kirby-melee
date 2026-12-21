@@ -25,7 +25,7 @@ import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, gala
 import { fixedTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { FULL_TURN, fromDegrees } from './angles.ts';
+import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
 import type { World, SimEvent } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp, shareClosed } from './curves.ts';
@@ -129,9 +129,8 @@ export class Renderer {
   views = new Map<number, EntityView<Drawable>>();
   /** Short-lived meshes (beams, flashes). */
   effects: Effect[] = [];
-  /** The sky's clouds, and how many of their textures are still being made. */
+  /** The sky's clouds. They are only ever drawn into the sky picture. */
   nebulas: THREE.Mesh[] = [];
-  nebulasPending = 0;
   /** The clouds blended into one picture, and the one plane that shows it (see bakeSky). */
   skyTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
   skyCamera = new THREE.PerspectiveCamera();
@@ -139,8 +138,11 @@ export class Renderer {
     // Added to what is behind it as it stands: the clouds' own transparency is already in the picture's colours.
     map: this.skyTarget.texture, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
   }));
-  /** The screen shape the sky was baked for (0: not baked, the clouds are drawn one by one). */
+  /** The screen shape the sky picture was last taken for (0: not yet, for this sky). */
   skyAspect = 0;
+  /** A cloud has arrived or changed brightness since the picture was taken. */
+  skyStale = false;
+  onContextRestored: () => void;
   /** Nebulas fading in after their textures arrive. */
   fadeIns: { material: THREE.MeshBasicMaterial; opacity: number; t: number }[] = [];
   geo: { bolt: THREE.SphereGeometry; beam: THREE.BoxGeometry; flash: THREE.SphereGeometry; ring: THREE.RingGeometry };
@@ -236,6 +238,9 @@ export class Renderer {
     this.resize();
     this.onResize = () => this.resize();
     window.addEventListener('resize', this.onResize);
+    // A GPU that was reset has lost the sky picture: take it again.
+    this.onContextRestored = () => { this.skyStale = true; };
+    canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
   /**
@@ -246,6 +251,7 @@ export class Renderer {
    */
   handOver(): Gpu {
     window.removeEventListener('resize', this.onResize);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.explosions.clear();
     disposeTree(this.scene);
     disposeTree(this.bgScene);
@@ -334,9 +340,8 @@ export class Renderer {
     this.bgScene.add(bgGroup);
     this.nebulas = [];
     this.skyAspect = 0;
-    this.sky.visible = false;
 
-    // Nebulas: big soft planes at different depths, so they drift at different rates.
+    // Nebulas: big soft planes, drawn into one picture of the sky (see bakeSky).
     const all = r.nebulaPalettes ?? [
       ['#1a0b3a', '#5b2a86', '#c04f9e', '#ff9a8b'],
       ['#06213a', '#11698e', '#19a7a8', '#b8f3e0'],
@@ -356,7 +361,6 @@ export class Renderer {
     // noise seeds come out almost empty or very thick: keep looking until one
     // is in between, and dim the thicker ones so the sky never gets brighter
     // than the hand-picked one it replaced.
-    this.nebulasPending = placements.length;
     placements.forEach((pl, i) => {
       let seed = 1, full = 1;
       for (let tries = 0; tries < 40; tries++) {
@@ -369,19 +373,15 @@ export class Renderer {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(pl.s, pl.s), material);
       // The cloud is made in a worker: show the plane once it arrives, fading in.
       m.visible = false;
-      m.layers.enable(BAKE_LAYER);
+      m.layers.set(BAKE_LAYER);
       this.nebulas.push(m);
       nebulaTexture(pal, seed).then((map) => {
         if (this.bgGroup !== bgGroup) { map.dispose(); return; } // the sky changed meanwhile
-        this.nebulasPending--;
         material.map = map;
         material.needsUpdate = true;
         m.visible = true;
         this.fadeIns.push({ material, opacity: pl.o * Math.min(1, 0.7 / full), t: 0 });
-      }, (err) => {
-        if (this.bgGroup === bgGroup) this.nebulasPending--;
-        console.error('Could not make a nebula texture', err);
-      });
+      }, (err) => console.error('Could not make a nebula texture', err));
       m.position.set(pl.x + (rng() - 0.5) * 400, pl.y + (rng() - 0.5) * 300, pl.z);
       m.rotation.z = rng() * FULL_TURN;
       bgGroup.add(m);
@@ -449,21 +449,22 @@ export class Renderer {
   }
 
   /**
-   * Blend the sky's clouds into one picture, once they have all arrived and
-   * faded in. They are big soft sheets that each cover most of the screen, so
-   * drawing them one over the other every frame filled the screen seven times
-   * before anything in the arena was drawn; the picture fills it once. It is
-   * taken from the middle of the arena, a little wider than the view so it
-   * still covers it wherever the camera drifts, and taken again when the
-   * window changes shape.
+   * Blend the sky's clouds into one picture. They are big soft sheets that
+   * each cover most of the screen, so drawing them one over the other every
+   * frame would fill the screen seven times before anything in the arena is
+   * drawn; the picture fills it once. It is taken from the middle of the
+   * arena, a little wider than the view so it still covers it wherever the
+   * camera drifts, and taken again when a cloud arrives or fades in, when the
+   * window changes shape, and after the GPU was reset.
    */
   bakeSky(): void {
-    if (this.nebulasPending > 0 || this.fadeIns.length || this.skyAspect === this.aspect || !this.nebulas.length) return;
+    if (!this.nebulas.length || !Number.isFinite(this.aspect) || this.aspect <= 0) return;
+    if (!this.skyStale && this.skyAspect === this.aspect) return;
     const gl = this.gl, cam = this.skyCamera;
     // Half the view at the picture's distance, plus as far as the background camera can drift.
     const halfH = SKY_DISTANCE * Math.tan(fromDegrees(this.fov) / 2);
     const h = halfH + (this.arena.height / 2) * SKY_DRIFT, w = halfH * this.aspect + (this.arena.width / 2) * SKY_DRIFT;
-    cam.fov = (Math.atan(h / SKY_DISTANCE) * 360) / Math.PI;
+    cam.fov = toDegrees(times(angularRadius(h, SKY_DISTANCE), 2));
     cam.aspect = w / h;
     cam.near = this.bgCamera.near;
     cam.far = this.bgCamera.far;
@@ -477,15 +478,15 @@ export class Renderer {
     gl.setClearColor('#000000', 1);
     gl.clear();
     gl.render(this.bgScene, cam);
-    gl.setClearColor(color, alpha);
+    // Back to where we were first: three.js fits the clear colour to whatever is being drawn into when it is set.
     gl.setRenderTarget(before);
+    gl.setClearColor(color, alpha);
 
-    // From here on the clouds are only in the picture.
-    for (const m of this.nebulas) m.layers.set(BAKE_LAYER);
     this.sky.scale.set(2 * w, 2 * h, 1);
     this.sky.position.z = this.bgCamera.position.z - SKY_DISTANCE;
     this.sky.visible = true;
     this.skyAspect = this.aspect;
+    this.skyStale = false;
   }
 
   buildPlanet(p: Theme['planet']): void {
@@ -560,8 +561,9 @@ export class Renderer {
     const g = new THREE.BufferGeometry();
     this.pPos = new Float32Array(MAX_PARTICLES * 3);
     this.pCol = new Float32Array(MAX_PARTICLES * 3);
-    g.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3));
+    // (Dynamic: rewritten every frame.)
+    g.setAttribute('position', new THREE.BufferAttribute(this.pPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.pCol, 3).setUsage(THREE.DynamicDrawUsage));
     this.particles = new THREE.Points(g, new THREE.PointsMaterial({
       size: 9, map: this.sprite, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true,
     }));
@@ -878,6 +880,7 @@ export class Renderer {
     }
     this.updateParticles(frameDt);
     this.updateEffects(frameDt);
+    if (this.fadeIns.length) this.skyStale = true;
     this.fadeIns = this.fadeIns.filter((f) => {
       f.t = Math.min(1, f.t + frameDt / 0.6);
       f.material.opacity = f.opacity * f.t;

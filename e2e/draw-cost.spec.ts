@@ -103,39 +103,100 @@ test('only the live particles are drawn and sent to the GPU', async ({ page }) =
   expect(seen.sent.sort((a, b) => a - b)).toEqual([90, 90, 120, 120]);
 });
 
-test('the sky clouds are blended into one picture once they have arrived', async ({ page }) => {
+test('the sky clouds are blended into one picture, which looks the same as drawing each', async ({ page }) => {
+  await page.setViewportSize({ width: 480, height: 300 });
   await startFight(page);
+  // From the first frame the clouds are only ever in the picture, so they never jump from their own places into it.
+  expect(await page.evaluate(() => { const r = window.kirbyMelee.renderer; return r.sky.visible && r.nebulas.every((m) => !m.layers.isEnabled(0)); })).toBe(true);
   // The clouds are made in workers and fade in over the next frames.
-  await expect.poll(() => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 10); return k.renderer.sky.visible; })).toBe(true);
-  const sky = await page.evaluate(() => {
+  await expect.poll(() => page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer;
+    k.tick(1 / 10);
+    return r.nebulas.every((m) => m.visible) && !r.fadeIns.length && !r.skyStale;
+  })).toBe(true);
+  const sky = await page.evaluate(async () => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
-    const count = () => {
+    // Only the sky, from the middle of the arena (where the picture is taken from), standing still.
+    r.root.visible = false;
+    k.world!.ships.forEach((s) => { s.x = s.y = 0; });
+    r.updateCamera(k.world, 0, true);
+    r.shake = 0;
+    /** Draw a frame; return the sky's draw calls and the canvas's pixels. */
+    const draw = async () => {
       gl.info.autoReset = false;
       let calls = 0;
       const render = gl.render.bind(gl);
-      gl.render = (scene, camera) => { gl.info.reset(); render(scene, camera); if (scene === r.bgScene) calls += gl.info.render.calls; };
-      r.render(k.world, 1 / 60);
+      gl.render = (scene, camera) => { gl.info.reset(); render(scene, camera); if (scene === r.bgScene && camera === r.bgCamera) calls += gl.info.render.calls; };
+      r.render(k.world, 0);
       gl.render = render;
-      return calls;
+      const copy = new OffscreenCanvas(r.canvas.width, r.canvas.height).getContext('2d')!;
+      copy.drawImage(r.canvas, 0, 0);
+      return { calls, pixels: copy.getImageData(0, 0, r.canvas.width, r.canvas.height).data };
     };
-    const baked = count();
-    const clouds = r.nebulas.filter((m) => m.visible).length;
-    // What it replaces: every cloud drawn by itself each frame.
-    for (const m of r.nebulas) m.layers.enable(0);
+    const settled = await draw();
+    // A frame in which the picture is taken again must look no different.
+    r.skyStale = true;
+    const baking = await draw();
+    // What the picture replaces: every cloud drawn by itself.
+    for (const m of r.nebulas) m.layers.set(0);
     r.sky.visible = false;
-    r.skyAspect = r.aspect; // (keep it from baking again while we count)
-    const unbaked = count();
-    return { baked, unbaked, clouds, size: [r.skyTarget.width, r.skyTarget.height] };
+    r.bakeSky = () => {};
+    const each = await draw();
+    const differ = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+      let sum = 0, max = 0;
+      for (let i = 0; i < a.length; i++) { const d = Math.abs(a[i] - b[i]); sum += d; if (d > max) max = d; }
+      return { mean: sum / a.length, max };
+    };
+    let lit = 0;
+    for (let i = 0; i < each.pixels.length; i += 4) if (each.pixels[i] + each.pixels[i + 1] + each.pixels[i + 2] > 120) lit++;
+    return {
+      calls: { baked: settled.calls, each: each.calls }, clouds: r.nebulas.length, height: r.skyTarget.height,
+      litShare: lit / (each.pixels.length / 4), bakeFrame: differ(settled.pixels, baking.pixels), bakedVsEach: differ(settled.pixels, each.pixels),
+    };
   });
   expect(sky.clouds).toBeGreaterThan(3);
-  expect(sky.unbaked - sky.baked, 'one picture is drawn in place of every cloud').toBe(sky.clouds - 1);
-  expect(sky.size[1]).toBe(512);
+  expect(sky.calls.each - sky.calls.baked, 'one picture is drawn in place of every cloud').toBe(sky.clouds - 1);
+  expect(sky.height).toBe(512);
+  expect(sky.litShare, 'there are clouds to compare').toBeGreaterThan(0.05);
+  expect(sky.bakeFrame.max, 'the frame that takes the picture looks like any other').toBeLessThanOrEqual(1);
+  expect(sky.bakedVsEach.mean, 'the picture matches the clouds drawn one by one').toBeLessThan(0.5);
+  expect(sky.bakedVsEach.max).toBeLessThan(24);
+});
 
-  // A window of another shape gets a picture that covers it.
+test('the sky picture is taken again for a window of another shape or a reset GPU, and never for a window with no size', async ({ page }) => {
+  await startFight(page);
+  const count = () => page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer as typeof k.renderer & { bakes?: number };
+    if (r.bakes === undefined) {
+      r.bakes = 0;
+      const setSize = r.skyTarget.setSize.bind(r.skyTarget);
+      r.skyTarget.setSize = (w, h) => { r.bakes!++; setSize(w, h); };
+    }
+    for (const f of r.fadeIns) f.t = 1; // (no fades in progress, which also retake it)
+    r.render(k.world, 1 / 60);
+    r.render(k.world, 1 / 60);
+    const n = r.bakes;
+    r.bakes = 0;
+    return { n, aspect: r.skyAspect, wide: r.sky.scale.x / r.sky.scale.y, size: [r.skyTarget.width, r.skyTarget.height] };
+  });
+  await count();
+  expect((await count()).n, 'nothing changed: the picture is kept').toBe(0);
+
   await page.setViewportSize({ width: 200, height: 320 });
-  const again = await page.evaluate(() => { const k = window.kirbyMelee, r = k.renderer; r.render(k.world, 1 / 60); return { aspect: r.skyAspect, width: r.skyTarget.width, wide: r.sky.scale.x / r.sky.scale.y }; });
-  expect(again.aspect).toBeCloseTo(200 / 320, 5);
-  expect(again.wide, 'taller than wide now').toBeLessThan(1);
+  const tall = await count();
+  expect(tall.n).toBe(1);
+  expect(tall.aspect).toBeCloseTo(200 / 320, 5);
+  expect(tall.wide, 'taller than wide now').toBeLessThan(1);
+
+  // The GPU is reset (a phone does this to a tab left in the background): its picture is gone.
+  await page.evaluate(() => window.kirbyMelee.renderer.canvas.dispatchEvent(new Event('webglcontextrestored')));
+  expect((await count()).n).toBe(1);
+
+  // A window with no height or no size at all has no shape to take a picture for.
+  for (const aspect of [Infinity, NaN, 0]) {
+    const none = await page.evaluate((aspect) => { const r = window.kirbyMelee.renderer; r.aspect = aspect; r.skyStale = true; r.bakeSky(); return [r.skyTarget.width, r.skyTarget.height]; }, aspect);
+    expect(none, `aspect ${aspect}`).toEqual(tall.size);
+  }
 });
 
 test('the canvas has no antialiasing of its own, and the slingshot ring is one shape', async ({ page }) => {

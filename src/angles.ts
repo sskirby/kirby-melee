@@ -36,6 +36,9 @@ export function degrees(n: number): Degrees { return n as Degrees; }
 /** Degrees, as the config files give them, to radians. */
 export function toRadians(d: Degrees): Radians { return (d * RADIANS_PER_DEGREE) as Radians; }
 
+/** An angle in radians, as degrees (for three.js cameras, which take their field of view in degrees). */
+export function toDegrees(r: Radians): Degrees { return (r / RADIANS_PER_DEGREE) as Degrees; }
+
 /** An angle written in degrees in the code (`fromDegrees(90)` is a quarter turn), in radians. */
 export function fromDegrees(n: number): Radians { return (n * RADIANS_PER_DEGREE) as Radians; }
 

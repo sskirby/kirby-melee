@@ -172,8 +172,8 @@ export class Explosions {
     const g = new THREE.BufferGeometry();
     this.sPos = new Float32Array(MAX_SPARKS * 6);
     this.sCol = new Float32Array(MAX_SPARKS * 6);
-    g.setAttribute('position', new THREE.BufferAttribute(this.sPos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.sCol, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(this.sPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.sCol, 3).setUsage(THREE.DynamicDrawUsage));
     this.sparkLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     this.sparkLines.visible = false;
     this.root.add(this.sparkLines);
@@ -185,8 +185,8 @@ export class Explosions {
     const g = new THREE.BufferGeometry();
     this.mPos = new Float32Array(MAX_SMOKE * 3);
     this.mCol = new Float32Array(MAX_SMOKE * 4);
-    g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4));
+    g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4).setUsage(THREE.DynamicDrawUsage));
     this.smokePoints = new THREE.Points(g, new THREE.PointsMaterial({ size: 16, map: this.puffs[0], vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
     this.smokePoints.visible = false;
     this.root.add(this.smokePoints);
