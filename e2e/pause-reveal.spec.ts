@@ -98,7 +98,7 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
   // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see the next test and online.spec.ts.)
   const cloaked = await page.evaluate(() => {
     const k = window.kirbyMelee, s = k.world!.ships[1];
-    const view = k.renderer.views.get(s.id) as unknown as { model: { body: { visible: boolean } } };
+    const view = k.renderer.shipView(s.id)!;
     const haze = () => (k.renderer.abilityFx.auras.get(s.id)?.layers.get('cloak')?.obj.visible ?? false);
     const look = () => ({ spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible, haze: haze() });
     k.togglePause();

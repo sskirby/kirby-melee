@@ -416,6 +416,36 @@ test('the volume slider over the speaker button works at once, mutes at the bott
   expect(await sound()).toEqual({ volume: 1, muted: false });
 });
 
+test('a shot fired with its key is heard, and the mute key is remembered', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.keyboard.press('Shift'); // browsers only start audio after a key press or click
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready && window.kirbyMelee.sound.chimed); // past the "sound on" blip
+  const fire = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    // Only a sound that really starts counts: `play` answers null when nothing does.
+    const heard: string[] = (window as unknown as { heard: string[] }).heard = [];
+    const play = k.sound.play.bind(k.sound);
+    k.sound.play = (name, ...rest) => { const played = play(name, ...rest); if (name && played) heard.push(name); return played; };
+    k.tick(1 / 60);
+    return k.config.controls.players[0].primary;
+  });
+  expect(await heard(page), 'nothing is fired yet').toEqual([]);
+  await page.keyboard.down(fire);
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  await page.keyboard.up(fire);
+  expect(await heard(page)).toEqual(['railgun']); // the Bastion Carrier's main gun
+
+  await page.keyboard.press('KeyM');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); // the game reads its keys each frame
+  expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(true);
+  await page.reload();
+  await waitForGame(page);
+  expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(true);
+  await expect(page.locator('#sound-toggle')).toContainText('Muted');
+});
+
 test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move the slider once it has the focus', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
