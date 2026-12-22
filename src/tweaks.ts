@@ -27,6 +27,7 @@ export function mergePatch(target: Json, patch: Json): Json {
   if (!isObj(patch)) return structuredClone(patch);
   const out: Record<string, Json> = isObj(target) ? structuredClone(target) : {};
   for (const [k, v] of Object.entries(patch)) {
+    if (k === '__proto__') continue; // see deepMerge
     if (v === null) delete out[k];
     else out[k] = mergePatch(out[k], v);
   }
@@ -39,6 +40,7 @@ export function diffPatch(base: Json, edited: Json): Json {
   const patch: Record<string, Json> = {};
   for (const k of Object.keys(base)) if (!(k in edited)) patch[k] = null;
   for (const [k, v] of Object.entries(edited)) {
+    if (k === '__proto__') continue; // see deepMerge
     if (!(k in base)) { patch[k] = structuredClone(v); continue; }
     const d = diffPatch(base[k], v);
     if (d !== undefined) patch[k] = d;

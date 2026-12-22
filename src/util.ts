@@ -37,6 +37,8 @@ export function deepMerge(base: any, over: any): any {
   if (typeof base !== 'object' || base === null || Array.isArray(base)) return structuredClone(over);
   const out = structuredClone(base);
   for (const [k, v] of Object.entries(over)) {
+    // Setting this one swaps the object's prototype, whose fields the config checks don't see but the game would use.
+    if (k === '__proto__') continue;
     out[k] = k in base && typeof v === 'object' && v !== null && !Array.isArray(v) ? deepMerge(base[k], v) : structuredClone(v);
   }
   return out;

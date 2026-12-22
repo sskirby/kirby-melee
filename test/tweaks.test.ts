@@ -36,6 +36,19 @@ test('a saved tweak still picks up later changes to the fields it did not touch'
   assert.deepEqual(mergePatch({ crew: 10, thrust: 250 }, patch), { crew: 30, thrust: 250 });
 });
 
+test('a key named __proto__ cannot slip in settings past the checks', async () => {
+  // (JSON.parse, as for a saved or imported tweak: in an object literal, __proto__ is not a key.)
+  const sneaky = JSON.parse('{"crew": 30, "__proto__": {"crewMax": "lots"}, "energy": {"__proto__": {"start": "full"}}}');
+  const merged = mergePatch({ crew: 10, energy: { max: 5 } }, sneaky);
+  assert.deepEqual([merged.crew, merged.crewMax, merged.energy.start], [30, undefined, undefined]);
+  assert.equal(Object.getPrototypeOf(merged), Object.prototype);
+  assert.deepEqual(diffPatch({ crew: 10 }, JSON.parse('{"crew": 10, "__proto__": {"crewMax": 5}}')), undefined);
+  // Nor in a mod's own file.
+  const talon = 'config/ships/talon_interceptor.json';
+  const { ships } = await loadConfig(async (path) => (path === talon ? { ...(await fsRead(path)), ...JSON.parse('{"__proto__": {"extra": 1}}') } : fsRead(path)));
+  assert.equal((ships.find((s) => s.id === 'talon_interceptor') as unknown as { extra?: number }).extra, undefined);
+});
+
 test('findNull points at nulls, which a merge patch would read as deletes', () => {
   assert.equal(findNull({ a: { b: [1, null] } }), 'a.b[1]');
   assert.equal(findNull({ a: 1 }), null);
