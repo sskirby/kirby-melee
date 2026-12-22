@@ -76,7 +76,7 @@ test('review fixes: descriptions say what the code does at the edges', () => {
   assert.match(game['centralBody.slingshot.radiusMultiplier'], /1 or less = off/); // sim.ts slingshotMultiplier
   assert.match(game['physics.gravitySoftening'], /√/);
   assert.match(game['ai.lookAheadTime'], /central body/); // asteroids use ASTEROID_LOOK_AHEAD
-  assert.match(game['render.nebulaPalettes'], /all of them when that is 0/); // theme.ts: nPal 0 -> null
+  assert.match(game['variety.nebulaPalettes'], /up to 3.*0 = 3 neighbours/); // theme.ts: nPal 0 -> null, and SkyView then starts anywhere in the list
   assert.match(sound.events, /lightWall/);
   assert.match(sound.events, /beam event/);
   assert.match(FILE_DOCS['config/net.json'].fields.roomCodeAlphabet, /capital letters and digits/);

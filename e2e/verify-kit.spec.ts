@@ -43,10 +43,10 @@ test.describe('playing', () => {
     await v.still('sky');
     const sky = await v.page.evaluate(() => {
       const r = window.kirbyMelee.renderer;
-      return { state: window.kirbyMelee.state, pending: r.texturesPending, clouds: r.sky!.nebulas.map((m) => (m.material as unknown as { opacity: number }).opacity) };
+      return { state: window.kirbyMelee.state, pending: r.texturesPending, pictures: [r.sky!.picture, ...r.sky!.galaxies].map((m) => m.material.opacity) };
     });
     expect(sky).toMatchObject({ state: 'playing', pending: 0 });
-    for (const cloud of sky.clouds) expect(cloud).toBeGreaterThan(0.1);
+    for (const opacity of sky.pictures) expect(opacity).toBeGreaterThan(0.1);
   });
 
   test('time moves only while playing, with the keys held, and stills change nothing', async () => {

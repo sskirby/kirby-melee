@@ -93,8 +93,8 @@ floating-point operations, or the saved fights change.
 - Give anything new a true bounding shape, not `frustumCulled = false`: the arena
   is drawn once per wraparound copy in view, and each copy would pay for it.
 - Don't warm up shaders by hand. `src/shader-gate.ts` does it for whatever
-  `drawScenes` draws. The composer's passes and the sky bake are outside it, and
-  are built on the menu's first frames: add a new pass there, not mid-match.
+  `drawScenes` draws. The composer's passes are outside it, and are built on
+  the menu's first frames: add a new pass there, not mid-match.
 
 ## Tests
 
