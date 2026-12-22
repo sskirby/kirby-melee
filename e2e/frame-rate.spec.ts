@@ -174,3 +174,21 @@ test('nothing flickers in a paused picture', async ({ page }) => {
     });
   }
 });
+
+test('a cloud whose picture arrives while the game is paused still fades into the sky', async ({ page }) => {
+  await openGame(page);
+  const opacity = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer;
+    r.composer.render = () => {};
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
+    k.setRendering(true);
+    k.tick(1 / 60);
+    k.togglePause();
+    const material = r.nebulas[0].material as (typeof r.fadeIns)[number]['material'];
+    r.fadeIns = [{ material, opacity: 0.8, t: 0 }];
+    material.opacity = 0;
+    for (let i = 0; i < 60; i++) k.tick(1 / 60);
+    return material.opacity;
+  });
+  expect(opacity).toBeCloseTo(0.8, 5);
+});

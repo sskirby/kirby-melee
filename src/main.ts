@@ -751,7 +751,7 @@ export class Game {
     const still = !running || standstill;
     if (still) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt);
+    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt, dt);
     this.sound.setAmbient(this.state === 'menu');
     if (standstill) this.sound.reset();
     else if (running) {

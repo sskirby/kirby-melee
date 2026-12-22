@@ -923,7 +923,8 @@ export class Renderer {
     prepareSurfaces();
   }
 
-  render(world: World | null | undefined, frameDt: number): void {
+  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: clouds appearing as their textures arrive. */
+  render(world: World | null | undefined, frameDt: number, realDt = frameDt): void {
     this.prepare();
     this.buildTheme();
     if (world) {
@@ -934,7 +935,7 @@ export class Renderer {
     this.updateEffects(frameDt);
     if (this.fadeIns.length) this.skyStale = true;
     this.fadeIns = this.fadeIns.filter((f) => {
-      f.t = Math.min(1, f.t + frameDt / 0.6);
+      f.t = Math.min(1, f.t + realDt / 0.6);
       f.material.opacity = f.opacity * f.t;
       return f.t < 1;
     });
