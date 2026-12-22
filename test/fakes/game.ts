@@ -15,7 +15,7 @@ import type { Config, Input, ShipConfig } from '../../src/types.ts';
 /** What the session uses as it is in the Game. (Of the sound, keys and editor it uses only a little, below.) */
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
-  | 'duelChoices' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
+  | 'withinBudgets' | 'pickKeys' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
   | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -62,9 +62,8 @@ export class FakeGame implements Shared {
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = this.ownConfig = config;
     this.tweaks = tweaks;
-    const { defaultBudget, minBudget, maxBudget } = config.teams;
-    const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget));
-    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams) }));
+    const budget = this.withinBudgets(config.teams.defaultBudget);
+    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams), sort: 'score' as const, filter: '' }));
   }
 
   readonly fightTweaked = 'no';
@@ -87,7 +86,12 @@ export class FakeGame implements Shared {
     if (!cfg) throw new Error(`no ship "${id}"`);
     return cfg;
   }
-  duelChoices(): string[] { return [RANDOM_SHIP, ...this.config.ships.map((s) => s.id)]; }
+  withinBudgets(budget: number): number {
+    const { minBudget, maxBudget } = this.config.teams;
+    return Math.max(minBudget, Math.min(maxBudget, budget));
+  }
+  /** (Nobody picks by key here.) */
+  pickKeys(): boolean { return false; }
   /** Random is always the last ship here. */
   resolveShips(): string[] { return this.picks.map((p) => (p.ship === RANDOM_SHIP ? this.config.ships.at(-1)!.id : p.ship)); }
 
@@ -117,7 +121,7 @@ export class FakeGame implements Shared {
     this.teamMatch = null;
     for (const p of this.picks) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
-      const budget = Math.max(teams.minBudget, Math.min(teams.maxBudget, p.budget));
+      const budget = this.withinBudgets(p.budget);
       if (budget !== p.budget || !teamFits(p.team, budget, ships, teams)) Object.assign(p, { budget, team: drawTeam(ships, budget, teams) });
     }
   }

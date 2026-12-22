@@ -46,6 +46,9 @@ import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
 
+/** What a player picked, as another browser sent it: unchecked (OnlineSession.checkPick). */
+interface SentPick { ship?: unknown; budget?: unknown; team?: unknown }
+
 /** Host: one spectator's connection. */
 interface Spectator {
   ch: Channel;
@@ -900,13 +903,10 @@ export class OnlineSession {
         if (this.watching || msg.round !== this.matches) break;
         if (!this.hostMovedOn()) break;
         const pick = g.picks[them];
-        const t = g.config.teams;
-        const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || g.shipById(msg.ship)) ? msg.ship : pick.ship;
-        const budget = isNum(msg.budget) ? Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget))) : pick.budget;
-        const sent = checkTeam(msg.team, (id) => !!g.shipById(id));
+        const { ship, budget, team: sent } = this.checkPick(msg, pick);
         // A team worth more than its budget (or breaking the repeat rules) can only come from a
         // modified game: keep the last team shown and don't let them be ready.
-        const fits = !!sent && teamFits(sent, budget, g.config.ships, t);
+        const fits = !!sent && teamFits(sent, budget, g.config.ships, g.config.teams);
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         // Only what this mode plays with counts: a guest's team is drawn again when our tweaks reach it.
@@ -1099,16 +1099,22 @@ export class OnlineSession {
     if (!this.betweenMatches) return;
     g.setMode(msg.mode, { fromNet: true });
     g.setHazardLevel(msg.hazards, { fromNet: true });
-    const t = g.config.teams;
     msg.picks.forEach((sent: unknown, i) => {
-      const v = (sent ?? {}) as { ship?: unknown; ready?: unknown; budget?: unknown; team?: unknown };
-      const pick = g.picks[i];
-      if (typeof v.ship === 'string' && (v.ship === RANDOM_SHIP || g.shipById(v.ship))) pick.ship = v.ship;
-      if (isNum(v.budget)) pick.budget = Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(v.budget)));
-      pick.team = checkTeam(v.team, (id) => !!g.shipById(id)) ?? pick.team;
-      pick.ready = v.ready === true;
+      const v = (sent ?? {}) as SentPick & { ready?: unknown };
+      const pick = g.picks[i], { ship, budget, team } = this.checkPick(v, pick);
+      Object.assign(pick, { ship, budget, team: team ?? pick.team, ready: v.ready === true });
     });
     g.render();
+  }
+
+  /** A pick as another browser sent it, as far as it makes sense here: a ship or budget that doesn't is left as in `pick`, and such a team is null. */
+  checkPick(sent: SentPick, pick: PlayerPick): { ship: string; budget: number; team: string[] | null } {
+    const g = this.game, isShip = (id: string) => !!g.shipById(id);
+    return {
+      ship: typeof sent.ship === 'string' && (sent.ship === RANDOM_SHIP || isShip(sent.ship)) ? sent.ship : pick.ship,
+      budget: isNum(sent.budget) ? g.withinBudgets(Math.round(sent.budget)) : pick.budget,
+      team: checkTeam(sent.team, isShip),
+    };
   }
 
   /** Spectator: a match or duel is running. Build it the way the players did, then catch up to where the host is. */
@@ -1168,13 +1174,7 @@ export class OnlineSession {
     const g = this.game, keys = g.keys;
     let changed = false;
     for (const k of g.config.controls.players) {
-      if (g.mode === 'team') changed = g.teamPickKeys(pick, k) || changed;
-      else {
-        const ids = g.duelChoices(), idx = ids.indexOf(pick.ship);
-        const move = (d: number) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
-        if (keys.consumeRepeating(k.thrust) || keys.consumeRepeating(k.left)) move(-1);
-        if (keys.consumeRepeating(k.down) || keys.consumeRepeating(k.right)) move(1);
-      }
+      changed = g.pickKeys(pick, k) || changed;
       if (keys.consume(k.primary)) { pick.ready = !pick.ready; keys.ignoreUntilReleased(k.primary); changed = true; }
       keys.consume(k.secondary); // no human/computer switch online
     }

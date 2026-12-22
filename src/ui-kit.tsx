@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useRef } from 'react';
-import type { ComponentProps, CSSProperties, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
 
@@ -184,9 +184,9 @@ export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
 // ---------------------------------------------------------------- panels and cards
 
 /** A player's box with a coloured top edge: a picker column, a team list. */
-export function Panel({ color, className, children }: Children & { color: Color; className?: string }) {
+export function Panel({ color, className, children, ...props }: Omit<ComponentProps<'section'>, 'color'> & { color: Color }) {
   return (
-    <section className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
+    <section {...props} className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
       {children}
     </section>);
 }
@@ -208,8 +208,8 @@ export function SheetBox({ color, seeThrough, className, style, ...props }: Comp
 }
 
 /** A scrolling column of cards. */
-export const CardList = ({ className, children }: Children & { className: string }) =>
-  <ul className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
+export const CardList = ({ className, children, ref }: Children & { className: string; ref?: Ref<HTMLUListElement> }) =>
+  <ul ref={ref} className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
 
 /** A rounded number tag: a ship's balance score. */
 export const Badge = ({ title, className, children }: Children & { title?: string; className?: string }) =>
