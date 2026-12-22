@@ -10,7 +10,7 @@
 // writes directly every frame, and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
-import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
@@ -104,7 +104,7 @@ function App({ g }: GameProps) {
       {/* (While paused it has its place in the pause menu.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
       {g.toastText && (
-        <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
+        <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */)}>
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
@@ -146,7 +146,7 @@ function Menu({ g }: GameProps) {
           <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto', g.touchUi ? 'w-80' : 'w-88' /* room for the key hint */)}>
             {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={() => g.setMode(mode)}>{label}</SwitchButton>))}
-            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none]">{g.modeKey && !g.touchUi && !g.spectating ? `${keyLabel(g.modeKey)} switches` : ''}</span>
+            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] phone:[display:none]">{g.modeKey && !g.touchUi && !g.spectating ? `${keyLabel(g.modeKey)} switches` : ''}</span>
           </div>
           <HazardPicker g={g} />
         </div>
@@ -159,9 +159,9 @@ function Menu({ g }: GameProps) {
         : <p className="intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px] phone:[display:none]">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
-      <div id="players" className="flex max-w-[96vw] gap-7 phone:min-h-[200px]! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2" style={{ minHeight: leastPickerHeight(g) }}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
+      <div id="players" className="flex max-w-[96vw] gap-7 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2" style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
-      <div id="menu-bar" className="flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/60 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3">
+      <div id="menu-bar" className="flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3">
         <div className="flex items-center gap-3 phone:col-start-2">
           {!g.spectating && <Button id="btn-fight" big className={BAR_BUTTON} onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           {g.spectating && g.online?.waiting && <Button id="btn-take-seat" big className={BAR_BUTTON} onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>}
@@ -170,7 +170,11 @@ function Menu({ g }: GameProps) {
           {(!g.online || g.online.me === 0) && <Button id="btn-tweaks" className="phone:[display:none]" onClick={() => g.openEditor()}>Tweak config</Button>}
         </div>
         <div className="contents phone:col-start-1 phone:row-start-1 phone:block phone:text-2xs phone:leading-tight">
-          {note && <Note id="tweaks-note" className="opacity-90 phone:min-h-0">{note}</Note>}
+          {note && (
+            <Note id="tweaks-note" className="opacity-90 phone:min-h-0">{note}
+              {/* Tweaks saved on a phone need a way back out. */}
+              {g.tweaks.saved && (!g.online || g.online.me === 0) && <Button id="btn-tweaks-saved" className="ml-1.5 px-2 py-0.5 [display:none] phone:[display:inline-block]" onClick={() => g.openEditor()}>Change</Button>}
+            </Note>)}
           {g.homeHint && !g.online
             ? <HomeScreenHint g={g} />
             : g.spectating
@@ -273,7 +277,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
           {!o && <SkillPicker g={g} i={i} />}
         </div>
       </div>
-      <ReadyTag shown={!!pick.ready} />
+      <ReadyTag shown={!!pick.ready} low={!o} />
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
 }
@@ -300,10 +304,10 @@ function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
     </>);
 }
 
-/** Pops up in the corner of a player's column once they're ready. */
-function ReadyTag({ shown }: { shown: boolean }) {
+/** Pops up in the corner of a player's column once they're ready. `low`: on a phone the switches are in that corner, so in the one below. */
+function ReadyTag({ shown, low }: { shown: boolean; low: boolean }) {
   return (
-    <div className={cx('pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150 phone:top-1',
+    <div className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
                        shown ? 'scale-100 opacity-100' : 'scale-80 opacity-0')}>
       READY
     </div>);
@@ -317,6 +321,9 @@ function leastPickerHeight(g: Game): string {
   const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? (g.online ? 0 : 42 /* Skill */) : g.online ? 25 : 56 /* a line about the keys, and another or Skill */);
   return `calc(min(46vh, 180px) + ${rest}px)`;
 }
+
+/** On a phone, whose lists take what is left: enough for the switches and two cards (and the lines about the keys). */
+const leastPhonePickerHeight = (g: Game): string => `${160 + (g.touchUi ? 0 : 90)}px`;
 
 function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
@@ -345,6 +352,9 @@ function ShipList({ g, i }: PlayerProps) {
     </CardList>);
 }
 
+/** Words left out on the narrowest phones. */
+const ROOMY = 'phone:max-[700px]:[display:none]';
+
 function TeamPick({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const n = pick.team.length;
@@ -354,8 +364,8 @@ function TeamPick({ g, i }: PlayerProps) {
         <Button className="min-w-[34px]" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
         <span className="val min-w-14 text-center text-3xl phone:min-w-9 phone:text-xl font-extrabold text-(--pc)">{pick.budget}</span>
         <Button className="min-w-[34px]" title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>
-        <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts spent<br />{n} ship{n === 1 ? '' : 's'}</span>
-        <Button className="phone:px-2.5" title="Draw a new random team" onClick={() => g.reroll(i)}>New team</Button>
+        <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts<span className={ROOMY}> spent</span><br />{n} ship{n === 1 ? '' : 's'}</span>
+        <Button className="phone:px-2.5" title="Draw a new random team" onClick={() => g.reroll(i)}>New<span className={ROOMY}> team</span></Button>
       </div>
       <CardList className="team-list min-h-0 flex-1">
         {pick.team.map((id, j) => <Card key={j} data-tip-ship={id}><ShipCard s={g.ship(id)} /></Card>)}
@@ -447,9 +457,10 @@ function PauseMenu({ g }: GameProps) {
         {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
       </div>
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
-      <div className="flex items-center gap-3">
+      {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
+      <div className="relative">
         <Button id="btn-quit" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-        <FullScreenButton g={g}>Full screen</FullScreenButton>
+        <FullScreenButton g={g} className="absolute top-0 left-full ml-3 whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
       {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
@@ -606,11 +617,11 @@ function Online({ g }: GameProps) {
     catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
   };
   const share = async () => {
-    const { code } = u;
+    const { status } = u;
     try { await navigator.share({ title: 'Kirby Melee', text: 'Fight me in Kirby Melee!', url: u.link }); }
     catch (err) {
       const closed = err instanceof DOMException && (err.name === 'AbortError' || err.name === 'InvalidStateError' /* it is up already */);
-      if (!closed && u.code === code) u.setStatus('Could not share the link. Copy it instead.', true);
+      if (!closed && u.status === status /* or there is worse news */) u.setStatus('Could not share the link. Copy it instead.', true);
     }
   };
   return (

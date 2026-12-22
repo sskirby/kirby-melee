@@ -36,6 +36,8 @@ export class ScreenLight {
   constructor() {
     // The browser lets the screen sleep again whenever the page is hidden.
     document.addEventListener('visibilitychange', () => { void this.update(); });
+    // Safari refuses unless the page was just tapped, so a spectator who came by a link gets it with their first tap.
+    window.addEventListener('pointerup', () => { if (this.wanted) void this.update(); });
   }
 
   keepOn(on: boolean): void {

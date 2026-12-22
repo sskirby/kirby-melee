@@ -24,12 +24,12 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
  * A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more.
  * On a short screen (a phone held sideways) it scrolls, and its top never goes out of reach.
  * `bar`: a status bar (a Float) is at the bottom of the screen, so what the overlay holds ends above it.
- * `dense`: on a phone, less room is left between things and around them.
+ * `dense`: on a phone, less room is left between things and around them, and scrolling to something keeps it clear of a bar of buttons at the bottom.
  */
 export function Overlay({ id, dim = 'light', clear, bar, dense, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[]; bar?: boolean; dense?: boolean }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
   return (
-    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto pt-3', bar ? 'pb-14' : 'pb-3', dense && cx('phone:gap-1.5 phone:pt-1.5', bar ? 'phone:pb-12' : 'phone:pb-1.5'))}>
+    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto pt-3', bar ? 'pb-14' : 'pb-3', dense && cx('phone:gap-1.5 phone:pt-1.5', bar ? 'phone:scroll-pb-26' : 'phone:scroll-pb-14 phone:pb-1.5'))}>
       {/* The dimming, behind what the overlay holds; `clear` cuts holes in it (and only in it). */}
       <div className={cx('veil fixed inset-0 -z-10 backdrop-blur-[1px]', veil)} style={clear?.length ? holes(clear) : undefined} />
       {children}
@@ -54,7 +54,7 @@ export function holes(spots: readonly Spot[]): CSSProperties {
 /** The game's name, glowing. Smaller in a short window, and smaller still on a phone, where the smallest have no room for it. */
 export function Logo() {
   return (
-    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[640px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
+    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[660px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
       KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
     </h1>);
 }
