@@ -1,5 +1,5 @@
 // The central bodies that aren't planets (planets are textured spheres, built
-// in src/render.ts from src/textures.ts):
+// in src/views/central-body.ts from src/textures.ts):
 //
 //  - starView:      a star. A sphere of boiling, granulated plasma with dark
 //    sunspots and a darker limb, in over-bright colours so the bloom makes it
@@ -8,7 +8,7 @@
 //    white-hot photon ring, inside a spinning accretion disc whose inner
 //    matter orbits faster, so its arms wind up.
 //
-// Each returns its meshes (`obj`, centred on the body), the part the renderer
+// Each returns its meshes (`obj`, centred on the body), the part that view
 // spins (`spin`) and `update(time)`, called every drawn frame.
 
 import * as THREE from 'three';
@@ -16,7 +16,7 @@ import type { Theme } from '../theme.ts';
 
 export interface BodyView {
   obj: THREE.Group;
-  /** Turned by the renderer at the body's rotationSpeed. */
+  /** Turned at the body's rotationSpeed. */
   spin: THREE.Object3D;
   /** time: seconds since the renderer started. */
   update(time: number): void;

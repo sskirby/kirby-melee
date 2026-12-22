@@ -53,6 +53,7 @@ export interface View { x: number; y: number; h: number }
  * when `snap`. The view's centre is kept inside the arena.
  */
 export function follow(view: View, frame: Frame | null, arena: Arena, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+  if (Number.isNaN(aspect)) return; // a window of no size has nothing to show, and the view could never ease back from it
   const tx = frame?.x ?? view.x, ty = frame?.y ?? view.y, th = frame?.height ?? maxViewHeight(arena, aspect);
   const k = snap ? 1 : shareClosed(cam.followSpeed, dt);
   view.x += arena.shortX(tx - view.x) * k;

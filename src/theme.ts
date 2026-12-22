@@ -6,7 +6,7 @@
 // Pure data: no three.js, so the headless simulator can use it too.
 
 import { makeRng, type Rng } from './util.ts';
-import { FULL_TURN, radians, type Radians } from './angles.ts';
+import { FULL_TURN, degrees, radians, type Degrees, type Radians } from './angles.ts';
 import type { AsteroidLayout, CentralBodyKind, CentralBodyType, Color, GameConfig } from './types.ts';
 
 /** How one match's asteroids are laid out (see config asteroids.layouts). */
@@ -36,7 +36,7 @@ export interface Theme {
     land?: number;
     iceCaps?: number;
     glow?: number;
-    rotationSpeed: number;
+    rotationSpeed: Degrees;
     seed: number;
   };
   asteroidCount: number;
@@ -198,7 +198,7 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
       land: type.land,
       iceCaps: type.iceCaps,
       glow: type.glow ?? 0,
-      rotationSpeed: type.rotationSpeed ?? 6,
+      rotationSpeed: type.rotationSpeed ?? degrees(6),
       seed: Math.floor(rng() * 1e6),
     },
     ...asteroids,

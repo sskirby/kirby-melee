@@ -61,19 +61,30 @@ function keeps(m: THREE.Material): boolean {
  * Free the geometry and materials under `obj` that belong to it alone: what
  * `markShared` marked stays, and so does one material per shader (see
  * `keepShadersOf`). Textures stay too: the only ones on things in the arena
- * are the shared surface textures (plating, skins).
+ * are the shared surface textures (plating, skins). `pictures` frees them too,
+ * for what is drawn with pictures of its own (the sky, a planet); one behind a
+ * shader's uniform still stays.
  *
  * three.js copies `userData` when it clones a geometry or material, so a
  * clone of a shared one is marked too: clear the mark on a copy that is the
  * thing's own.
  */
-export function freeTree(obj: THREE.Object3D): void {
+export function freeTree(obj: THREE.Object3D, { pictures = false } = {}): void {
   obj.traverse((node) => {
     const o = node as Partial<THREE.Mesh>;
     if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
     const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
-    for (const m of mats) if (!m.userData.shared) freeMaterial(m);
+    for (const m of mats) {
+      if (m.userData.shared) continue;
+      if (pictures) freePictures(m);
+      freeMaterial(m);
+    }
   });
+}
+
+/** Free a material's textures, and let go of them, since the material itself may be kept for its shader. */
+function freePictures(m: THREE.Material & { map?: THREE.Texture | null; emissiveMap?: THREE.Texture | null }): void {
+  for (const k of ['map', 'emissiveMap'] as const) if (m[k]) { m[k].dispose(); m[k] = null; }
 }
 
 /** Free a material, unless it is the one kept for its shader (see `keepShadersOf`). */
