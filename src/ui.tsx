@@ -360,10 +360,10 @@ function TeamPick({ g, i }: PlayerProps) {
   const n = pick.team.length;
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      <div className="budget flex items-center gap-2">
-        <Button className="min-w-[34px]" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
+      <div className="budget flex items-center gap-2 phone:gap-1.5">
+        <Button className="min-w-[34px] phone:min-w-8 phone:px-2.5" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
         <span className="val min-w-14 text-center text-3xl phone:min-w-9 phone:text-xl font-extrabold text-(--pc)">{pick.budget}</span>
-        <Button className="min-w-[34px]" title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>
+        <Button className="min-w-[34px] phone:min-w-8 phone:px-2.5" title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>
         <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts<span className={ROOMY}> spent</span><br />{n} ship{n === 1 ? '' : 's'}</span>
         <Button className="phone:px-2.5" title="Draw a new random team" onClick={() => g.reroll(i)}>New<span className={ROOMY}> team</span></Button>
       </div>
