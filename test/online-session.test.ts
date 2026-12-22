@@ -1188,7 +1188,7 @@ test('a match sent to a guest who has begun one, or without saying how many had 
   match();
   assert.equal(s.guest.state, 'menu', 'it was lost from none');
   s.guestLink.back = true;
-  for (const odd of [{ round: 'x' }, { round: 0 }, { budgets: undefined }, { budgets: [100] }, { budgets: [100, '100'] }]) match(odd);
+  for (const odd of [{ round: 'x' }, { round: 0 }, { budgets: undefined }, { budgets: [100] }, { budgets: [100, '100'] }, { tally: undefined }, { tally: [1, 0, -1] }]) match(odd);
   assert.equal(s.guest.state, 'menu');
   match();
   assert.equal(s.guest.state, 'playing');
@@ -1970,6 +1970,45 @@ test('each player knows on the result screen that the other went back to the pic
     assert.deepEqual(seen(), [true, false]);
     assert.equal(r.guest.state, 'over');
   }
+});
+
+test('the running score is the same on every screen: also for whoever came late, or was lost and is back', async () => {
+  const r = await withToken();
+  const score = () => r.all((g) => [...g.tally.wins, g.tally.draws]);
+  finish(r);
+  r.ready();
+  r.run(30);
+  assert.deepEqual(score(), [[1, 0, 0], [1, 0, 0], [1, 0, 0]]);
+  // Someone comes to watch, and the guest's page reloads.
+  r.watch(await browser());
+  r.guest.online!.close(true);
+  r.settle();
+  const back = await backAgain(r);
+  assert.deepEqual(score(), Array(4).fill([1, 0, 0]));
+  back.online!.lock!.request = 'resume';
+  r.run(30);
+  finish(r);
+  assert.deepEqual(score(), Array(4).fill([2, 0, 0]));
+  // On the result screen, the match they missed counts once too.
+  r.watch(await browser());
+  r.settle();
+  assert.deepEqual(score(), Array(5).fill([2, 0, 0]));
+});
+
+test('the running score starts again with another opponent, though the result stays up with it until then', async () => {
+  const r = await duelUnderway();
+  r.watch(await browser());
+  r.settle();
+  r.run(30);
+  finish(r);
+  r.guest.leaveOnline();
+  r.settle();
+  assert.deepEqual(states(r), ['over', 'menu', 'over']);
+  assert.deepEqual(r.all((g) => g.tally.wins), [[1, 0], [0, 0], [1, 0]]);
+  r.join(await browser());
+  r.settle();
+  assert.equal(r.watchers[0].state, 'over', 'still reading the result');
+  assert.deepEqual(r.all((g) => g.tally.wins), [[0, 0], [0, 0], [0, 0]]);
 });
 
 test('someone who comes to watch between two duels, or once it is all over, sees how it stands', async () => {

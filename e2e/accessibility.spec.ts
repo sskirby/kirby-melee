@@ -102,7 +102,7 @@ test('messages and results reach a screen reader through a live region that is a
     k.world!.damageShip(k.world!.ships[1], 999);
     for (let i = 0; i < 1200 && k.state !== 'over'; i++) k.tick(1 / 60);
   });
-  const title = await page.locator('#over h1').innerText(), sub = await page.locator('#over h1 + p').innerText();
+  const title = await page.locator('#over h1').innerText(), sub = await page.locator('#over h1 + div > p:first-child').innerText();
   expect(title).toMatch(/^Player 1 wins!$/);
   await expect(heard(page)).toContainText(`${title} ${sub}`);
   await expect(heard(page)).toHaveAttribute('data-same', 'yes');

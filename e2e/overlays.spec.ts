@@ -102,7 +102,7 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   // Blow up player 2's ship: player 1 wins.
   await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
   await tick(page, 200);
-  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over h1')).toHaveText('You win!');
   await page.getByRole('button', { name: /Change ships/ }).click();
   await expect(page.locator('#menu')).toBeVisible();
 });
@@ -177,7 +177,7 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
     s.x = w.centralBody.x - w.centralBody.r - s.r - 2; s.y = w.centralBody.y; s.vx = 500; s.vy = 0;
   });
   await tick(page, 200);
-  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over h1')).toHaveText('You win!');
   const name = await page.evaluate(() => window.kirbyMelee.config.ships[1].name);
   const body = await page.evaluate(() => window.kirbyMelee.world!.theme.centralBody.name);
   await expect(page.locator('#over .roast')).toHaveCount(1);
@@ -190,8 +190,79 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
   await page.getByRole('button', { name: /Rematch/ }).click();
   await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
   await tick(page, 200);
-  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over h1')).toHaveText('You win!');
   await expect(page.locator('#over .roast')).toHaveCount(0);
+});
+
+test('the result screen keeps score over rematches, and speaks to the only human as "you"', async ({ page }) => {
+  await openGame(page);
+  const title = page.locator('#over h1'), tally = page.locator('#tally');
+  /** Destroy these players' ships and play on until the match is over. */
+  const lose = async (...losers: number[]) => {
+    await page.evaluate((losers) => { const w = window.kirbyMelee.world!; for (const i of losers) w.damageShip(w.ships[i], 999); }, losers);
+    await tick(page, 200);
+  };
+  const rematch = () => page.getByRole('button', { name: /Rematch/ }).click();
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+  });
+  await lose(0);
+  await expect(title).toHaveText('You lose');
+  await expect(tally).toHaveText('You 0 – 1 The computer');
+  await rematch();
+  await lose(1);
+  await expect(title).toHaveText('You win!');
+  await expect(tally).toHaveText('You 1 – 1 The computer');
+  await rematch();
+  await lose(0, 1);
+  await expect(tally).toHaveText('You 1 – 1 The computer, 1 draw');
+  await expect(page.locator('#announcer')).toContainText('Score: You 1, The computer 1, 1 draw.');
+
+  // Another ship keeps the count.
+  await page.getByRole('button', { name: /Change ships/ }).click();
+  const p2 = page.locator('#players .player').nth(1), fight = page.locator('#btn-fight');
+  await p2.locator('.ships li').nth(5).click();
+  await fight.click();
+  await lose(1);
+  await expect(tally).toHaveText('You 2 – 1 The computer, 1 draw');
+
+  // Watching the replay is no reason to read the score out again.
+  await page.locator('#announcer').evaluate((el) => {
+    new MutationObserver((all) => { for (const m of all) if (m.target.textContent?.includes('Score:')) el.dataset.again = 'yes'; }).observe(el, { subtree: true, childList: true, characterData: true });
+  });
+  await page.evaluate(() => window.kirbyMelee.watchReplay());
+  await expect.poll(async () => { await tick(page, 5); return page.evaluate(() => window.kirbyMelee.overlay); }).toBe('replay');
+  await page.evaluate(() => window.kirbyMelee.endReplay());
+  await expect(tally).toBeVisible();
+  await expect(page.locator('#announcer')).not.toHaveAttribute('data-again');
+
+  // A friend in the computer's seat is someone else to play.
+  await page.getByRole('button', { name: /Change ships/ }).click();
+  await p2.getByRole('button', { name: 'Human' }).click();
+  await fight.click();
+  await lose(0);
+  await expect(title).toHaveText('Player 2 wins!');
+  await expect(tally).toHaveText('Player 1 0 – 1 Player 2');
+});
+
+test('a team battle against the computer speaks to the only human as "you" too', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [[ids[0]], [ids[1], ids[2]]], humans: [true, false], seed: 1 });
+  });
+  const destroy = async (i: number) => {
+    await page.evaluate((i) => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[i], 999); }, i);
+    await tick(page, 200);
+  };
+  await destroy(1);
+  await expect(page.locator('#between h1')).toHaveText('You won the duel');
+  await expect(page.locator('#between .teams h3')).toHaveText(['Your team · 1 left', 'The computer\'s team · 1 left']);
+  await page.locator('#btn-next').click();
+  await destroy(0);
+  await expect(page.locator('#over h1')).toHaveText('Your team lost');
+  await expect(page.locator('#tally')).toHaveText('You 0 – 1 The computer');
 });
 
 test('the result screen counts boarders still on their way home', async ({ page }) => {

@@ -758,7 +758,10 @@ test('when the other player leaves, the fight or its result stays on screen unti
   await expect.poll(async () => { await run(host, guest, 2); return (await state(guest)).state; }).toBe('playing');
   await destroy(host, 1);
   await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  const wins = (p: Page) => p.evaluate(() => window.kirbyMelee.tally.wins);
+  expect([await wins(h), await wins(g)]).toEqual([[1, 0], [1, 0]]);
   await h.evaluate(() => window.kirbyMelee.leaveOnline());
+  expect(await wins(h), 'whoever plays here next starts at nothing').toEqual([0, 0]);
   const over = g.locator('#over');
   await expect(over).toContainText('Your opponent left the game.');
   await expect(over).toContainText('You lose');
@@ -1123,6 +1126,9 @@ test('a team battle online: each player hears that the other is ready, the secon
   await expect(host.page.locator('#over')).toContainText('Your team wins!');
   await expect(guest.page.locator('#over')).toContainText('Your team lost');
   await expect(spectator.page.locator('#over')).toContainText('Player 1\'s team wins!');
+  for (const [p, score] of [[host, 'You 1 – 0 Your opponent'], [guest, 'Your opponent 1 – 0 You'], [spectator, 'Player 1 1 – 0 Player 2']] as const) {
+    await expect(p.page.locator('#tally')).toHaveText(score);
+  }
 
   // The host goes back to the picker while the guest still looks at the result: the spectator follows the host.
   await host.page.keyboard.press('Escape');

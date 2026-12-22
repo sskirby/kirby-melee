@@ -8,6 +8,7 @@ import { Recording } from '../../src/replay.ts';
 import { OnlineSession } from '../../src/online.ts';
 import { RANDOM_SHIP } from '../../src/picks.ts';
 import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.ts';
+import { NO_TALLY, withResult, type Tally } from '../../src/tally.ts';
 import { isHazardLevel, type HazardLevel } from '../../src/hazard-level.ts';
 import type { Game, GameState, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
 import type { BrokerState, Channel } from '../../src/net.ts';
@@ -17,7 +18,7 @@ import type { Config, Input, ShipConfig } from '../../src/types.ts';
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'withinBudgets' | 'pickKeys' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld'>;
+  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld' | 'tally'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -31,6 +32,7 @@ export class FakeGame implements Shared {
   recording: Recording | null = null;
   resultWorld: World | null = null;
   acc = 0;
+  tally: Tally = NO_TALLY;
   picks: PlayerPick[];
   mode: Mode = 'duel';
   hazardLevel: HazardLevel = 'normal';
@@ -163,6 +165,7 @@ export class FakeGame implements Shared {
   showResult(): void {
     this.state = 'over';
     this.overlay = 'over';
+    this.tally = withResult(this.tally, (this.teamMatch ?? this.world)!.winner!);
     this.endings.push({ winner: this.world!.winner, crew: this.world!.ships.map((s) => s.crew) });
   }
 
@@ -211,6 +214,7 @@ export class FakeGame implements Shared {
     const o = this.online;
     this.online = null;
     o?.close();
+    if (o) this.tally = NO_TALLY;
     this.left = how;
     this.hazardLevel = 'normal';
     if (this.config.game !== this.ownConfig.game) this.useGameConfig(this.ownConfig);
