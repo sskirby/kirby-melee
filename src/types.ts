@@ -13,7 +13,7 @@ import type { ExplosionConfig } from './explosions.ts';
 /** @pattern ^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$ */
 export type Color = string;
 /**
- * A central body's four colours (what each one is for depends on its kind).
+ * A central body's colours (what each one is for depends on its kind).
  * @minItems 4
  */
 export type BodyPalette = Color[];

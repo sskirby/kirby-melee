@@ -72,14 +72,18 @@ test('seas glint, and what lights up at night suits the world', () => {
   for (const f of terran) for (let i = 3; i < f.surface.length; i += 4) assert.ok(f.surface[i] < 128 || f.relief[i] === 0, 'no city stands in the sea');
 });
 
-test('a gas giant has a great spot, turned to the eye at the start, and belts of its odd colours', () => {
+test('a gas giant has a great spot, in the north and turned to the eye at the start, and belts of its odd colours', () => {
   const plain = ['#808080', '#a0a0a0', '#606060', '#c0c0c0'], EYE = 4; // (the face towards the eye)
-  // How many pixels of the greys' neighbours are clearly more of one channel than of another.
+  // How many pixels are clearly more of one channel than of another.
   const tinted = ({ surface }: PlanetPixels, more: number, less: number) => { let n = 0; for (let i = 0; i < surface.length; i += 4) if (surface[i + more] > surface[i + less] + 60) n++; return n / (SIZE * SIZE); };
   for (const seed of [1, 7, 20, 31, 44]) {
-    const spotted = whole({ look: 'gas', colors: [...plain, '#ff0000', '#909090', '#707070'] }, seed).map((f) => tinted(f, 0, 2));
+    const red = whole({ look: 'gas', colors: [...plain, '#ff0000', '#909090', '#707070'] }, seed), spotted = red.map((f) => tinted(f, 0, 2));
     assert.ok(spotted[EYE] > 0.03 && spotted[EYE] < 0.25, `seed ${seed}: a red spot on ${spotted[EYE]} of the near side`);
     assert.ok(Math.max(spotted[1], spotted[2], spotted[3], spotted[5]) < 0.01, `seed ${seed}: and nowhere else, ${spotted}`);
+    // North is up: the spot stays clear of the rings, which cross the south.
+    let north = 0, south = 0;
+    red[EYE].surface.forEach((r, i, px) => { if (i % 4 === 0 && r > px[i + 2] + 60) { if (i < px.length / 2) north++; else south++; } });
+    assert.ok(north > south * 4, `seed ${seed}: ${north} pixels of the spot north of the equator, ${south} south`);
     const belts = whole({ look: 'gas', colors: [...plain, '#808080', '#ffff00', '#0000ff'] }, seed);
     const share = (more: number, less: number) => belts.reduce((sum, f) => sum + tinted(f, more, less), 0) / PLANET_FACES;
     assert.ok(share(0, 2) > 0.05 && share(2, 0) > 0.05, `seed ${seed}: warm belts on ${share(0, 2)}, cool ones on ${share(2, 0)}`);
