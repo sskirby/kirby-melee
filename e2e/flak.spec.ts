@@ -102,15 +102,16 @@ test('a modded flak shell that looks like a mine is shrunk too, and a full-size 
     k.tick(1 / 60);
     const shell = w.projectiles[0];
     const drawn = () => (k.renderer.views.get(shell.id) as unknown as { obj: { scale: { x: number } } }).obj.scale.x;
-    const small = drawn();
+    const small = drawn(), before = k.renderer.views.get(shell.id);
     // As after an online resync: the same id is now a shot that isn't a flak shell.
     shell.flak = null;
     w.loads++;
     k.renderer.render(w, 0);
-    return { small, full: drawn() };
+    return { small, full: drawn(), rebuilt: k.renderer.views.get(shell.id) !== before };
   });
   // A mine throbs by 15% around its size: 7 for the shell, 14 for the full shot.
   expect(seen.small).toBeGreaterThan(5.9);
   expect(seen.small).toBeLessThan(8.1);
   expect(seen.full).toBeGreaterThan(11.8);
+  expect(seen.rebuilt).toBe(true); // a mine resizes itself, so ask for the new view too
 });
