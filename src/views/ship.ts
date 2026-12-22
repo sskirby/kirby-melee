@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
+import { WayOutArrow } from '../fx/way-out.ts';
+import { onTheWayOut, wayOut, type Side } from '../way-out.ts';
 import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
@@ -135,6 +137,9 @@ export class ShipView implements EntityView<Ship> {
   sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
   highlight?: StartHighlight;
+  /** Shows a player stuck in the central body's well how to burn out of it, and which way round it last pointed. */
+  arrow: WayOutArrow;
+  side?: Side;
   /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
   reach: number;
   /** How hard the ship has been turning lately, which the hull rolls with. */
@@ -170,6 +175,8 @@ export class ShipView implements EntityView<Ship> {
     }
     // The model is scaled up to the ship's size; the hull stays inside the ring.
     this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
+    this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
+    model.root.add(this.arrow.mesh);
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.charge.position.set(1.1, 0, 0.3);
     model.charge.visible = false;
@@ -215,6 +222,9 @@ export class ShipView implements EntityView<Ship> {
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
     this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
+    const way = !cloaked && this.host.ownShips.has(e.id) ? wayOut(world, e, this.side) : null;
+    this.side = way?.side;
+    this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
     // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.

@@ -51,6 +51,8 @@ export interface ViewHost {
   material(color: Color, kind: 'glow' | 'solid'): THREE.Material;
   /** Ships drawn in full although cloaked: a player's own, while a local match is paused, so they can find it. */
   revealCloaked: ReadonlySet<number>;
+  /** The ships flown from this screen. */
+  ownShips: ReadonlySet<number>;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx: AbilityFx;
   /** Where a ship's model comes from. */
