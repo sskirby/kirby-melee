@@ -311,6 +311,22 @@ test('looking away, Esc and a rematch stop a replay', async ({ page }) => {
   expect(await page.evaluate(() => [window.kirbyMelee.state, window.kirbyMelee.replay])).toEqual(['playing', null]);
 });
 
+test('when the opponent leaves during a replay it plays on, and Esc still goes back to the result first', async ({ page }) => {
+  await openGame(page);
+  await fight(page);
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  await page.evaluate(() => window.kirbyMelee.stayBehind('Your opponent left the game.')); // as online play does
+  await play(page, 90); // past the moment in which keys do nothing
+  await expect(bar(page)).toBeVisible();
+  await press(page, 'Escape');
+  await expect(result(page)).toContainText('Your opponent left the game.');
+  await expect(page.locator('#btn-replay')).toBeVisible();
+  await play(page, 90);
+  await press(page, 'Escape');
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('menu');
+});
+
 test('a team battle\'s result replays its last duel', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.startMatch({ teams: [['talon_interceptor', 'talon_interceptor'], ['bastion_carrier', 'bastion_carrier']], seed: 5 }));

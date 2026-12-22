@@ -15,7 +15,7 @@ import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   inputDelayMs: 100, adaptiveDelay: true, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10,
-  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, maxSpectators: 8,
+  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, awaySeconds: 60, maxSpectators: 8,
 };
 /** For a test that waits for the timeout. The rest keep a long one, or a busy machine could time them out. */
 const IMPATIENT: NetConfig = { ...NET, connectTimeoutSeconds: 0.05 };
@@ -559,4 +559,31 @@ test('Join on a code of the wrong length drops the connection still being made',
   lobby.pending = { close: () => { closed = true; } } as unknown as NetLink;
   submit('abc');
   assert.deepEqual([closed, lobby.pending], [true, null]);
+});
+
+test('a link closed while the matchmaking server has yet to answer never calls the host or keeps a room', async () => {
+  for (const go of [(l: TestLink) => l.join('ABCDE'), (l: TestLink) => l.host(() => {})]) {
+    FakePeer.made = [];
+    FakePeer.server = () => {}; // the answer comes later
+    const link = new TestLink();
+    const result = go(link);
+    result.catch(() => {});
+    await tick(); await tick();
+    const peer = FakePeer.made.at(-1)!;
+    link.close();
+    peer.emit('open');
+    await failure(result);
+    assert.ok(peer.destroyed);
+    assert.deepEqual(peer.called, []);
+  }
+  FakePeer.server = (peer) => peer.emit('open');
+});
+
+test('a link closed while PeerJS is still loading makes no peer at all', async () => {
+  FakePeer.made = [];
+  const link = new TestLink();
+  const result = link.join('ABCDE');
+  link.close();
+  await failure(result);
+  assert.equal(FakePeer.made.length, 0);
 });

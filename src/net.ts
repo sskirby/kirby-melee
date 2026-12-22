@@ -56,8 +56,11 @@ const ALL_BITS = 127;
 /** The ship's controls alone, without a pause or resume request. */
 const CONTROL_BITS = 31;
 
+/** No key held. */
+const NO_INPUT = unpackInput(0);
+
 /** One of the two players, by number. */
-const isPlayer = (v: unknown): v is 0 | 1 => v === 0 || v === 1;
+export const isPlayer = (v: unknown): v is 0 | 1 => v === 0 || v === 1;
 
 /** Lockstep.me for someone watching the match: they play neither ship. */
 export const SPECTATOR = 2;
@@ -152,6 +155,8 @@ export class Lockstep {
   pausedBy = -1;
   /** What this player asks for with their next input: pause, resume, or nothing. */
   request: 'pause' | 'resume' | null = null;
+  /** The first tick a request to pause may go with (see pauseAgain). */
+  pauseFrom = 0;
   /** The last advance found its tick already scheduled (the delay had just shrunk), so it sent no keys. */
   skipped = false;
   /** Called (not during a resync replay) when the match pauses or resumes. */
@@ -193,21 +198,49 @@ export class Lockstep {
       this.stepOnce();
       return true;
     }
+    this.scheduleNext(local);
+    if (!this.inputs[this.them].has(this.tick)) return false;
+    this.stepOnce();
+    return true;
+  }
+
+  /** Schedule this tick's input, unless it already is. */
+  scheduleNext(local: Input): void {
     const t = this.tick + this.delayTicks;
     let next = this.scheduledTo;
     // After the delay shrinks, ticks up to t are already scheduled: this tick's keys wait for the next.
     this.skipped = next > t;
-    if (!this.skipped) {
-      // After it grows, the keys held last carry on through the gap (without asking to pause again).
-      const held = (this.inputs[this.me].get(next - 1) ?? 0) & CONTROL_BITS;
-      for (; next < t; next++) this.schedule(next, held);
-      const ask = this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
-      this.request = null;
-      this.schedule(t, packInput(local) | ask);
-    }
-    if (!this.inputs[this.them].has(this.tick)) return false;
-    this.stepOnce();
-    return true;
+    if (this.skipped) return;
+    // After it grows, the keys held last carry on through the gap (without asking to pause again).
+    const held = (this.inputs[this.me].get(next - 1) ?? 0) & CONTROL_BITS;
+    for (; next < t; next++) this.schedule(next, held);
+    const wait = this.request === 'pause' && t < this.pauseFrom;
+    const ask = wait ? 0 : this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
+    if (!wait) this.request = null;
+    this.schedule(t, packInput(local) | ask);
+  }
+
+  /**
+   * This player's page is going out of sight, where it plays no more ticks: ask for a pause right away, with no
+   * key held. (Where this tick's input has gone out already, the request waits for the page to come back:
+   * the other side stands still meanwhile for want of our keys.)
+   */
+  pauseNow(): void {
+    if (this.watching) return;
+    this.request = 'pause';
+    this.pauseFrom = 0;
+    this.scheduleNext(NO_INPUT);
+    this.flush();
+  }
+
+  /**
+   * This player's page is back: make sure of the pause. The one pauseNow asked for may have had no room, or have come
+   * before the other player's going on, in keys of theirs that we have yet to play: so ask once more, after those.
+   * It changes nothing if the match still stands.
+   */
+  pauseAgain(): void {
+    this.request = 'pause';
+    this.pauseFrom = this.theirsTo;
   }
 
   schedule(t: number, bits: number): void {
@@ -605,6 +638,8 @@ export class NetLink implements Channel {
   onBroker: (state: BrokerState) => void = () => {};
   /** Host: someone knocked to take the seat but their connection never opened. */
   onKnockFailed: (err: JoinError) => void = () => {};
+  /** close() was called: hosting or joining still on the way must go no further. */
+  #closed = false;
   #onMessage: ((msg: Received) => void) | null = null;
   /** Messages that arrived before anyone listened (between joining and the session starting). */
   #queue: Received[] = [];
@@ -646,7 +681,7 @@ export class NetLink implements Channel {
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = this.newCode();
       try {
-        this.peer = await this.openPeer(Peer, this.net.roomPrefix + code);
+        this.peer = await this.openWhileWanted(Peer, this.net.roomPrefix + code);
       } catch (err) {
         if ((err as PeerError<string>)?.type === 'unavailable-id') continue; // someone else has that code: roll again
         throw err;
@@ -752,7 +787,7 @@ export class NetLink implements Channel {
     const code = normalizeCode(rawCode);
     if (!code) throw new JoinError('connect', 'empty-code', 'Type the room code your friend sees.');
     const Peer = await this.load();
-    this.peer = await this.openPeer(Peer);
+    this.peer = await this.openWhileWanted(Peer);
     // Listening from the start: the host's answer can come the moment the connection opens.
     const welcome = new Promise<'play' | 'watch'>((resolve, reject) => { this.#welcome = { resolve, reject }; });
     welcome.catch(() => {}); // reported below, unless connecting fails first
@@ -769,6 +804,16 @@ export class NetLink implements Channel {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** openPeer, unless the link was closed before it or while the server was answering: close() had no peer to destroy then. */
+  async openWhileWanted(Peer: typeof PeerType, id?: string): Promise<PeerType> {
+    const closed = () => new JoinError('server', 'closed', 'Cancelled.');
+    if (this.#closed) throw closed();
+    const peer = await this.openPeer(Peer, id);
+    if (!this.#closed) return peer;
+    peer.destroy();
+    throw closed();
   }
 
   openPeer(Peer: typeof PeerType, id?: string): Promise<PeerType> {
@@ -921,6 +966,7 @@ export class NetLink implements Channel {
     this.keys = null;
     this.joined = false;
     this.peer = null; // ...nor through onBroker
+    this.#closed = true;
     this.onSpectator = null;
     this.#late = [];
     try { conn?.close(); } catch { /* already gone */ }

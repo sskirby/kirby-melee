@@ -21,7 +21,8 @@ joining (the joiner's `ask` and the host's answer, `welcome` or `full`) is left 
 Three browsers (host, guest, one spectator), covering:
 
 - a hidden tab that stops playing but keeps receiving,
-- either player pausing or resuming at any moment,
+- either player pausing or resuming at any moment, or pausing by looking away
+  (a page going out of sight asks for the pause at once, then stops playing),
 - either player lengthening or shortening its own input delay at any moment
   (the code follows the ping),
 - the fingerprint check that notices a drift, and the resync that copies the

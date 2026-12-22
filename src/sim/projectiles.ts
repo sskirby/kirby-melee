@@ -51,13 +51,17 @@ export function updateProjectile(world: World, p: Projectile): void {
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
-    // Pulled gently toward the enemy, keeping whatever speed it already had.
+    // Pulled toward flying straight at the enemy. A launch faster than maxSpeed keeps its speed if it is
+    // already heading there, and loses it in the turn if not. (A pull at the enemy itself would leave its
+    // sideways speed alone, and the shot could circle it for ever.)
     const target = lureOf(world, p.owner, p);
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));
-      const before = speedOf(p);
-      kick(p, world.arena.dx(p, target) / d, world.arena.dy(p, target) / d, p.drift.acceleration * dt);
-      limitSpeed(p, Math.max(before, p.drift.maxSpeed));
+      const before = speedOf(p), top = Math.max(before, p.drift.maxSpeed);
+      const wantX = (world.arena.dx(p, target) / d) * top - p.vx, wantY = (world.arena.dy(p, target) / d) * top - p.vy;
+      const change = hypot(wantX, wantY);
+      if (change > 0) kick(p, wantX / change, wantY / change, Math.min(change, p.drift.acceleration * dt));
+      limitSpeed(p, top);
     }
   }
   world.integrate(p, p.gravity);

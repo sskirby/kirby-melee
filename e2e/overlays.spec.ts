@@ -193,6 +193,29 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
   await expect(page.locator('#over .roast')).toHaveCount(0);
 });
 
+test('the result screen counts boarders still on their way home', async ({ page }) => {
+  await openGame(page);
+  const crew = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['ravager_hulk', 'dominion_wedge'], humans: [true, true], seed: 1 });
+    const w = k.world!, [s, t] = w.ships;
+    s.energy = s.cfg.energy.max;
+    w.useAbility(s, 'secondary');
+    // Too far away to be back before the result.
+    for (const d of w.drones) { d.x = s.x; d.y = s.y + 1300; d.returning = true; }
+    w.damageShip(t, 999);
+    return s.cfg.crew;
+  });
+  await tick(page, 160);
+  await expect(page.locator('#over')).toContainText(`with ${crew} crew left`);
+  expect(await page.evaluate(() => window.kirbyMelee.world!.drones.length)).toBeGreaterThan(0);
+  // The fight goes on behind the screen, but what happens there doesn't change the result.
+  await page.evaluate(() => { const k = window.kirbyMelee, w = k.world!; for (const d of w.drones) w.damage(d, 99); k.render(); });
+  await tick(page, 2);
+  expect(await page.evaluate(() => window.kirbyMelee.world!.drones.length)).toBe(0);
+  await expect(page.locator('#over')).toContainText(`with ${crew} crew left`);
+});
+
 test('ships that destroy each other end a duel, and a team battle on its last ships, in a draw', async ({ page }) => {
   await openGame(page);
   /** Starts a match, destroys both ships at once and plays on until it is over. */
@@ -232,6 +255,7 @@ test('a team battle shows the standings between duels', async ({ page }) => {
 });
 
 test('every ship\'s stat card is written out in words', async ({ page }) => {
+  await page.setViewportSize({ width: 940, height: 720 }); // (wider, and the picker has its own place for it: picker.spec)
   await openGame(page);
   const ships = await page.evaluate(() => window.kirbyMelee.config.ships.map((s) => ({ id: s.id, name: s.name })));
   const list = page.locator('#players .player').first().locator('.ships');
@@ -341,7 +365,8 @@ test('the stat card goes when its row becomes another ship\'s', async ({ page })
   await expect(page.locator('#ship-tip')).toHaveCount(0);
 });
 
-test('a mod\'s very long word wraps inside the stat card', async ({ page }) => {
+test('a mod\'s very long word wraps inside the stat card, hovered or picked', async ({ page }) => {
+  await page.setViewportSize({ width: 940, height: 720 });
   await openGame(page);
   const id = await page.evaluate(() => {
     const k = window.kirbyMelee, ship = k.config.ships.find((s) => s.secondary?.type === 'transform')!;
@@ -352,6 +377,13 @@ test('a mod\'s very long word wraps inside the stat card', async ({ page }) => {
   const tip = page.locator('#ship-tip');
   await expect(tip).toContainText('WWWW');
   expect(await tip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.evaluate((id) => window.kirbyMelee.choose(0, id), id);
+  for (const width of [1024, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    const card = page.locator('.picked-sheet.p0');
+    await expect(card).toContainText('WWWW');
+    expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), `${width} px wide`).toBe(0);
+  }
 });
 
 test('the key press that says ready does not fire when it starts the match, but the next one does', async ({ page }) => {
@@ -412,4 +444,26 @@ test('fire held through the countdown between duels still fires as the next one 
   expect(after.state).toBe('playing');
   expect(after.shots).toBeGreaterThan(0);
   await page.keyboard.up('KeyF');
+});
+
+test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, [a, b] = k.config.ships;
+    a.name = b.name = 'W'.repeat(60); // as a mod might
+    k.setRendering(false);
+    k.startMatch({ ships: [a.id, b.id], humans: [true, false], seed: 1 });
+    k.tick(1 / 60);
+    k.world!.ships[1].cfg = { ...k.world!.ships[1].cfg, name: 'Talon' };
+    k.togglePause(); // draws the HUD with the second player's name short again
+  });
+  // The other player's panel keeps its own height.
+  const height = async (p: string) => (await page.locator(`#hud ${p}`).boundingBox())!.height;
+  expect(await height('.p1')).toBeLessThan(await height('.p0'));
+  for (const p of ['.p0', '.p1']) {
+    const panel = (await page.locator(`#hud ${p}`).boundingBox())!;
+    const box = (await page.locator(`#hud ${p} .ship`).boundingBox())!;
+    expect(box.x, p).toBeGreaterThanOrEqual(panel.x);
+    expect(box.x + box.width, p).toBeLessThanOrEqual(panel.x + panel.width);
+  }
 });

@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useRef } from 'react';
-import type { ComponentProps, CSSProperties, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
 
@@ -85,18 +85,22 @@ export function Float({ id, at, className, children }: Children & { id: string; 
 /** How far a finger may move, in pixels, and still have tapped rather than dragged. */
 const TAP_SLOP = 10;
 
+/** How many times a finger has landed with another already down, anywhere on the page. */
+let crowdings = 0;
+if (typeof window !== 'undefined') window.addEventListener('touchstart', (e) => { if (e.touches.length > 1) crowdings++; }, { capture: true, passive: true });
+
 /**
  * Browsers send no click for a tap while another finger is down (a thumb still resting where the stick was).
  * Such a tap clicks as it lifts; a tap on its own is left to the browser, which knows a tap from a scroll.
  */
 function useTapBesideFinger() {
-  // Each finger on the button that may still be a tap: where it landed, and whether another was down then.
-  const taps = useRef(new Map<number, { x: number; y: number; beside: boolean }>());
+  // Each finger on the button that may still be a tap: where it landed, whether another was down then, and `crowdings` then.
+  const taps = useRef(new Map<number, { x: number; y: number; beside: boolean; crowdings: number }>());
   const strayed = (t: { clientX: number; clientY: number }, from: { x: number; y: number }) => Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_SLOP;
   return {
     onTouchStart: (e: ReactTouchEvent) => {
       const beside = e.touches.length > e.changedTouches.length;
-      for (const t of Array.from(e.changedTouches)) taps.current.set(t.identifier, { x: t.clientX, y: t.clientY, beside });
+      for (const t of Array.from(e.changedTouches)) taps.current.set(t.identifier, { x: t.clientX, y: t.clientY, beside, crowdings });
     },
     onTouchMove: (e: ReactTouchEvent) => {
       for (const t of Array.from(e.changedTouches)) {
@@ -107,7 +111,9 @@ function useTapBesideFinger() {
     onTouchEnd: (e: ReactTouchEvent<HTMLButtonElement>) => {
       const t = e.changedTouches[0], from = taps.current.get(t.identifier);
       taps.current.delete(t.identifier);
-      if (!from || !(from.beside || e.touches.length) || strayed(t, from) || !endedOn(e)) return;
+      // Another finger may have been down as it landed, be down now, or have come and gone in between.
+      if (!from || !(from.beside || e.touches.length || from.crowdings !== crowdings) || strayed(t, from) || !endedOn(e)) return;
+      taps.current.clear(); // another finger on this button was part of the same press
       e.preventDefault(); // no second click from the browser
       e.currentTarget.click();
     },
@@ -180,9 +186,9 @@ export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
 // ---------------------------------------------------------------- panels and cards
 
 /** A player's box with a coloured top edge: a picker column, a team list. */
-export function Panel({ color, className, children }: Children & { color: Color; className?: string }) {
+export function Panel({ color, className, children, ...props }: Omit<ComponentProps<'section'>, 'color'> & { color: Color }) {
   return (
-    <section className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
+    <section {...props} className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
       {children}
     </section>);
 }
@@ -204,8 +210,8 @@ export function SheetBox({ color, seeThrough, className, style, ...props }: Comp
 }
 
 /** A scrolling column of cards. */
-export const CardList = ({ className, children }: Children & { className: string }) =>
-  <ul className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
+export const CardList = ({ className, children, ref }: Children & { className: string; ref?: Ref<HTMLUListElement> }) =>
+  <ul ref={ref} className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
 
 /** A rounded number tag: a ship's balance score. */
 export const Badge = ({ title, className, children }: Children & { title?: string; className?: string }) =>
