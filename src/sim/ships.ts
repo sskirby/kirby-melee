@@ -66,15 +66,15 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   for (const slot of SLOTS) {
     const ab = c[slot];
     if (!ab) continue;
-    const held = !!input[slot], was = !!s.prev[slot];
+    const held = !!input[slot], was = !!s.prev[slot], pressed = held && !was && !s.heldOver?.[slot];
     if (ab.type === 'channel') {
-      channel(world, s, ab, slot, held);
+      channel(world, s, ab, slot, held, pressed);
     } else if (ab.type === 'projectile' && ab.holdCharge) {
       chargeShot(world, s, ab, slot, held);
     } else if (held && !s.heldShot[slot]) {
       // A crystal that bursts on release is one shot per press: holding the
       // key keeps that one crystal flying instead of auto-repeating.
-      if (useAbility(world, s, slot, !was && !s.heldOver?.[slot]) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
+      if (useAbility(world, s, slot, pressed) && ab.type === 'projectile' && ab.burstOnRelease) s.heldShot[slot] = true;
     }
     if (!held) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);

@@ -20,7 +20,8 @@ export class Keyboard {
    */
   touch: ((Partial<Input> & { aim?: Radians | null }) | undefined)[] = [];
 
-  constructor(controls: ControlsConfig) {
+  /** `fighting`: whether a fight is on. Tab moves the focus between the page's buttons except then, when no button should take the keys. */
+  constructor(controls: ControlsConfig, fighting: () => boolean = () => false) {
     this.controls = controls;
     const gameKeys = new Set(controls.players.flatMap((p) => Object.values(p)));
     if (controls.pause) gameKeys.add(controls.pause);
@@ -34,6 +35,8 @@ export class Keyboard {
         if (!e.metaKey) this.shortcutKeys.add(e.code);
         return;
       }
+      if (pressesButton(e)) return;
+      if (e.code === 'Tab' && fighting()) e.preventDefault();
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
       if (!e.repeat) { this.pressed.add(e.code); this.ignored.delete(e.code); }
       this.typed.add(e.code);
@@ -105,6 +108,9 @@ export function keyLabel(code: string): string {
     .replace('Minus', '-')
     .replace('Equal', '=');
 }
+
+/** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */
+const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space');
 
 const isTextBox = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 

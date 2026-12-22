@@ -6,6 +6,7 @@ import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
+import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
@@ -99,20 +100,6 @@ async function boot() {
   else forgetInvite(); // (an empty one)
 }
 
-const HAZARD_STORAGE_KEY = 'kirbyMelee.hazards';
-
-/** The hazard level this browser last picked (normal the first time). */
-function loadHazardLevel(): HazardLevel {
-  try {
-    const saved = localStorage.getItem(HAZARD_STORAGE_KEY);
-    return isHazardLevel(saved) ? saved : 'normal';
-  } catch { return 'normal'; } // private mode
-}
-
-function saveHazardLevel(level: HazardLevel): void {
-  try { localStorage.setItem(HAZARD_STORAGE_KEY, level); } catch { /* private mode */ }
-}
-
 /** `n` out of `max`, as a whole percentage. */
 const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
@@ -151,6 +138,8 @@ export class Game {
   controllers: Controller[];
   acc: number;
   picks: PlayerPick[];
+  /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
+  localChoices: LocalChoices = loadLocalChoices();
   /** Human or Computer was clicked since the last tick: `menuKeys` checks whether that starts the match, once it has read the keys pressed before the click. */
   pilotClicked = false;
   /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
@@ -194,7 +183,7 @@ export class Game {
     this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams }; // put back after playing with the host's tweaks
     this.colors = config.game.render?.playerColors ?? DEFAULT_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
-    this.keys = new Keyboard(config.controls);
+    this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
     this.sound = new Sound(config.sound);
     this.state = 'menu'; // 'between': a team battle, between duels
@@ -202,16 +191,11 @@ export class Game {
     this.controllers = [];
     this.acc = 0;
     // Team battles: each player has their own budget (a handicap when they differ) and a random team.
-    const { defaultBudget, minBudget, maxBudget } = config.teams;
-    const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget)); // as everywhere else, the least wins if tweaks put it above the most
-    this.picks = [
-      { ship: config.ships[0].id, human: true, budget, team: [] },
-      { ship: (config.ships[1] ?? config.ships[0]).id, human: false, budget, team: [] },
-    ];
+    this.picks = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [] }));
     this.drawn = this.picks.map(() => this.randomShip());
     this.mode = 'duel';
     this.teamMatch = null;
-    for (const p of this.picks) this.rollTeam(p);
+    this.restoreChoices();
     this.overlay = 'menu'; // which overlay is up
     this.lobby = new OnlineLobby(this);
     this.ui = mountUi($('#ui'), this);
@@ -263,8 +247,15 @@ export class Game {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
       if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+      this.rememberChoices();
     }
     this.render();
+  }
+
+  /** The key that switches between duel and team battle: none if a player flies with it, as their key does something else here. */
+  get modeKey(): string | undefined {
+    const { mode, players } = this.config.controls;
+    return players.some((keys) => Object.values(keys).includes(mode ?? '')) ? undefined : mode;
   }
 
   /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
@@ -278,6 +269,40 @@ export class Game {
       if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
     }
     this.render();
+  }
+
+  /** Player i's column as it is before anyone has chosen anything. */
+  firstChoice(i: number): PlayerChoice {
+    const { ships } = this.config;
+    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, budget: this.withinBudgets(this.config.teams.defaultBudget) };
+  }
+
+  /** As everywhere else, the least wins if tweaks put it above the most. */
+  withinBudgets(budget: number): number {
+    const { minBudget, maxBudget } = this.config.teams;
+    return Math.max(minBudget, Math.min(maxBudget, budget));
+  }
+
+  /** The menu was changed here: remember it for the next visit, unless it is for playing online. */
+  rememberChoices(): void {
+    if (this.online) return;
+    // A budget left at the default isn't a choice: it follows the default if that is tweaked.
+    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, budget }, i) => ({ ship, human, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
+    // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
+    if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
+  }
+
+  /** Put the menu back to what it was last set to for local play. What was never chosen, or isn't in this config, is as on a first visit. */
+  restoreChoices(): void {
+    const { mode, players } = this.localChoices, { ships, teams } = this.config;
+    this.mode = mode ?? 'duel';
+    this.picks.forEach((pick, i) => {
+      const first = this.firstChoice(i), { ship = first.ship, human = first.human, budget: chosen = first.budget } = players[i] ?? {};
+      const budget = this.withinBudgets(chosen);
+      const redraw = budget !== pick.budget || !pick.team.length || !teamFits(pick.team, budget, ships, teams);
+      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, budget });
+      if (redraw) this.rollTeam(pick);
+    });
   }
 
   // ---------------------------------------------------------------- picker actions (mouse, keys or the network)
@@ -327,6 +352,7 @@ export class Game {
   pickChanged(pick: PlayerPick): void {
     pick.ready = false;
     this.online?.sendPick();
+    this.rememberChoices();
     this.render();
   }
 
@@ -349,7 +375,7 @@ export class Game {
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
     });
-    if (changed) this.render();
+    if (changed) { this.rememberChoices(); this.render(); }
     if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
     // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
     const humans = this.picks.filter((p) => p.human);
@@ -688,6 +714,9 @@ export class Game {
   /** An online match paused by either player. */
   get onlinePaused(): boolean { return !!this.online?.lock?.paused && this.state === 'playing'; }
 
+  /** A fight is on, and nobody has paused it. */
+  get fighting(): boolean { return this.state === 'playing' && !this.onlinePaused; }
+
   /** End the match early and go back to the picker (online: leave the game). */
   quitMatch() {
     if (this.online) this.leaveOnline();
@@ -735,7 +764,7 @@ export class Game {
   // ---------------------------------------------------------------- loop
 
   frame(now: number): void {
-    if (this.matchStats && this.state === 'playing' && !this.onlinePaused) this.matchStats.frame(now - this.last);
+    if (this.matchStats && this.fighting) this.matchStats.frame(now - this.last);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const f = this.fps;
@@ -793,8 +822,7 @@ export class Game {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
     }
-    const modeKey = this.config.controls.mode;
-    if (modeKey && this.keys.consume(modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
+    if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
     if (this.state === 'between') {
       this.betweenTimer -= dt;
       if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
@@ -885,7 +913,7 @@ export class Game {
     // A guest who played with the host's config goes back to their own.
     if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
     if (quiet) { this.render(); return; }
-    this.picks[1].human = false;
+    this.restoreChoices(); // so was what the menu was set to
     this.showMenu();
     // A reason that asks for a reload (two versions of the game) offers one, and stays up long enough to read and press.
     if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: () => location.reload() } : null);

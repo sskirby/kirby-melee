@@ -83,7 +83,9 @@ In the ship picker each player uses their own keys: thrust (W / ↑) or left mov
 the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
 ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 The match starts when every human player is ready (Enter also starts it).
-Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
+T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
+Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget and human or computer.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
@@ -180,7 +182,9 @@ twice), so energy capacity and regen are
 what limit how long a ship can keep firing; there are no per-ability cooldowns. An
 ability that lasts a while (shield, buff, cloak, a grapple's hold) can't be renewed
 while it is still on: pressing or holding does nothing until it runs out, and a held
-key fires it again the moment it does, if there is energy.
+key fires it again the moment it does, if there is energy. An ability that works
+while its key is held (tractor beam, stasis web, held beam, light wall) cuts out on an
+empty battery until it has charged up a little (`combat.heldRestartSeconds`).
 
 Everything about one ability type is in `src/abilities/<type>.ts`: its config shape,
 defaults, a description of each field (the type checker insists every field has one)
@@ -244,7 +248,7 @@ Every `config/sound.json` setting outside the recipes, including every event nam
 
 ## Team battles
 
-Pick **Team battle** at the top of the menu (or press Tab). Each player sets a
+Pick **Team battle** at the top of the menu (or press T). Each player sets a
 **budget** and gets a random team of ships whose balance scores add up to no more than
 it. There is no set team size: it follows from the budget, about one ship per 20 points
 (scores run 12 to 27), so 100 points gives 4 to 6 ships. A team can hold the same ship
@@ -308,8 +312,21 @@ the room code, to the error reports (see `src/telemetry.ts`).
 
 ## Balancing
 
-`npm run simulate` (or `node tools/simulate.ts 100 talon_interceptor bastion_carrier`) runs headless
-AI-vs-AI matches with the real simulation and prints win rates per pairing.
+`npm run simulate` flies computer-against-computer fights with the real simulation and no graphics.
+For each ship it prints the win rate and its error, the score that goes with it (a straight line
+fitted through the whole roster), how the ship dies, how it does round planets, stars and black holes,
+and how often it never uses its special.
+
+```sh
+node tools/simulate.ts                                     # every pair of ships, 20 fights each
+node tools/simulate.ts 40 stasis_warden                    # one ship against all the others, 40 fights each
+node tools/simulate.ts talon_interceptor bastion_carrier   # these ships against each other
+```
+
+`--against-all` flies several ships each against the whole roster, `--pairings` lists every pairing when
+the whole roster flies, `--seed 5000` plays other fights, and `--threads 2` leaves cores free. (npm needs
+`--` before them: `npm run simulate -- --seed 5000`.) The same seed always plays the same fights, so to see what a change
+to a ship does, run the same command before and after it.
 
 `node tools/record-reel.ts reel.mp4` records real AI-vs-AI matches from the game
 page into a video (needs Playwright and ffmpeg).
@@ -326,6 +343,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/views/` | How each thing in the arena is drawn: one view class per kind of thing, plus the sky (`sky.ts`) and the central body (`central-body.ts`) |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
 | `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
+| `src/choices.ts` | The menu choices this browser remembers between visits |
 | `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/ship-fields.ts`, `src/config-fields/`, `src/config-docs.ts`, `src/jsonpath.ts` | What each config field does (ships, then every other file); the field help in the config editor and `docs/config-reference.md` |
@@ -335,7 +353,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/message-parts.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; big messages sent in parts; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |
-| `tools/simulate.ts` | Balance simulator |
+| `tools/simulate.ts`, `tools/fights.ts`, `tools/fight-worker.ts` | Balance simulator: its command line, the fights and their sums, and the threads that fly them |
 | `src/schema.ts`, `src/config-defaults.ts`, `schemas/` | The check every config file goes through; what the game fills in for settings a file leaves out; the JSON schemas, made from the types |
 | `tools/write-docs.ts`, `tools/config-schemas.ts` | Write `docs/config-reference.md` and `schemas/` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
