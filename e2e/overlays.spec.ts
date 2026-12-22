@@ -193,6 +193,25 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
   await expect(page.locator('#over .roast')).toHaveCount(0);
 });
 
+test('ships that destroy each other end a duel, and a team battle on its last ships, in a draw', async ({ page }) => {
+  await openGame(page);
+  /** Starts a match, destroys both ships at once and plays on until it is over. */
+  const drawn = async (teams: boolean) => {
+    await page.evaluate((teams) => {
+      const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+      k.startMatch({ ...(teams ? { teams: [[ids[0]], [ids[1]]] } : { ships: [ids[0], ids[1]] }), humans: [false, false], seed: 1 });
+      for (const s of k.world!.ships) k.world!.damageShip(s, 999);
+    }, teams);
+    await tick(page, 200);
+  };
+  await drawn(false);
+  await expect(page.locator('#over h1')).toHaveText('Mutual destruction');
+  await expect(page.locator('#over')).toContainText('Nobody made it home.');
+  await drawn(true);
+  await expect(page.locator('#over h1')).toHaveText('Both teams destroyed');
+  await expect(page.locator('#over')).toContainText('The last two ships took each other out.');
+});
+
 test('a team battle shows the standings between duels', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
