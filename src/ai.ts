@@ -57,7 +57,7 @@ const ASTEROID_SHOT_ANGLE = fromDegrees(15);
 const NEAR_MISS_MARGIN = 12;
 /** A pilot that uses only a share of its energy (an easy one) holds its fire after spending this much of a full battery more than that share. */
 const BURST_ENERGY = 0.25;
-/** ...and never owes more than this much of one, so that it is back before long, even after a shot that takes the whole battery. */
+/** ...and never owes more than this much of one, so that it is back before long, even after a shot that takes the whole battery (which then uses more than its share). */
 const MOST_OWED = 0.5;
 /** What it may use even then, to get away from the central body, its flares and jets, or an asteroid. Not against enemy fire: that it doesn't defend itself is part of being easy. */
 const ESCAPES: ReadonlySet<AbilityType | undefined> = new Set<AbilityType>(['shield', 'blink', 'teleport', 'rewind', 'buff', 'maneuver']);

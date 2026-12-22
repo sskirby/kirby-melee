@@ -15,7 +15,7 @@ const quality = (level: 'high' | 'low') => ({
 const skillLevel = (level: 'easy' | 'hard', reaction: number, aim: number, energy: number) => ({
   [`ai.skillLevels.${level}.reactionTimeMultiplier`]: `ai.reactionTime is multiplied by this (default ${reaction}). Well above 1, a ship that turns fast swings past its target and wobbles.`,
   [`ai.skillLevels.${level}.aimErrorMultiplier`]: `ai.aimErrorDegrees is multiplied by this (default ${aim}).`,
-  [`ai.skillLevels.${level}.energyShare`]: `The share of the energy its battery takes in that it lets itself use, from 0 to 1 (default ${energy}). Below 1 it attacks in bursts and holds its fire in between, and meanwhile doesn\'t shield or dodge shots, though it still uses abilities that get it clear of the central body, its hazards and asteroids. This weakens every ship; the other two do little to ships with homing shots or drones.`,
+  [`ai.skillLevels.${level}.energyShare`]: `The share of the energy its battery takes in that it lets itself use, from 0 to 1 (default ${energy}). Below 1 it attacks in bursts and holds its fire in between, and meanwhile doesn\'t shield or dodge shots, though it still uses abilities that get it clear of the central body, its hazards and asteroids. It never makes up for more than half a battery, so a beam that takes the whole battery goes over the share. This weakens every ship; the other two do little to ships with homing shots or drones.`,
 });
 
 export const GAME_DOCS: FileDocs = {

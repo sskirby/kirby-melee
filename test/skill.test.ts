@@ -98,7 +98,7 @@ test('energy the enemy drains does not count as spent, nor does a team battle st
   assert.deepEqual([pilot.spent, pilot.holdingFire], [0, false]);
 });
 
-test('every way to use energy counts, and an easy pilot is never quiet for longer than half a battery takes to pay off', () => {
+test('every way to use energy counts, and an easy pilot never owes more than half a battery', () => {
   /** What a ship uses with these buttons down for a second. */
   const used = (id: string, input: object, seconds = 1) => {
     const w = new World(still, [byId(id), byId('dominion_wedge')], { seed: 2 });
