@@ -60,6 +60,14 @@ export function reportJoinFailure(role: 'host' | 'join' | 'watch', e: JoinError)
   countEvent(`online/failed/${role}/${e.stage}/${e.kind}`);
 }
 
+/** PeerJS reported an error on a connection in use. */
+class LinkError extends Error {
+  constructor(kind: string, to: string) {
+    super(`PeerJS error on the connection to the ${to}: ${kind}`);
+    this.name = 'LinkError';
+  }
+}
+
 /** The host / join dialog: a room code to share, or one to type. */
 export class OnlineLobby {
   game: Game;
@@ -268,6 +276,7 @@ export class OnlineSession {
     link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
     link.onMessage = (msg) => this.receive(msg);
     link.onPart = () => { this.heard = performance.now(); };
+    this.reportErrors(link, this.watching ? 'host' : 'player');
     // (Not once we have left: the link stays open a moment longer, and the other side closing it then
     // must not replace what we told the player.)
     link.onClose = () => { if (game.online === this) game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' }); };
@@ -288,6 +297,16 @@ export class OnlineSession {
       // Spectators ping us; one that has gone quiet has gone.
       for (const sp of this.spectators.slice()) if (performance.now() - sp.heard > quiet) { sp.ch.close(); this.dropSpectator(sp); }
     }, game.config.net.pingSeconds * 1000);
+  }
+
+  /** Tell the reports what goes wrong on this connection: each kind of error once, as one can come with every message. */
+  reportErrors(ch: Channel, to: 'player' | 'host' | 'spectator'): void {
+    const seen = new Set<string>();
+    ch.onError = (kind) => {
+      if (this.game.online !== this || seen.has(kind)) return;
+      seen.add(kind);
+      reportError(new LinkError(kind, to), { where: 'online', role: this.role, to, kind });
+    };
   }
 
   /** Who we are, as the reports name it. */
@@ -335,6 +354,7 @@ export class OnlineSession {
     this.spectators.push(sp);
     ch.onMessage = (msg) => this.fromSpectator(sp, msg);
     ch.onPart = () => { sp.heard = performance.now(); };
+    this.reportErrors(ch, 'spectator');
     ch.onClose = () => this.dropSpectator(sp);
     ch.send({ type: 'welcome', role: 'watch' });
     ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });

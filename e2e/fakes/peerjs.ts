@@ -65,9 +65,11 @@ class FakePeer extends Emitter {
     b.onicecandidate = (e) => { if (e.candidate) void a.addIceCandidate(e.candidate); };
     setTimeout(async () => {
       FakePeer.peers.get(to)!.emit('connection', callee);
-      await a.setLocalDescription();
+      // (Made first, then set, as PeerJS does: setLocalDescription() making its own now and then fails in a busy
+      // Chromium, before the connection's certificate is ready.)
+      await a.setLocalDescription(await a.createOffer());
       await b.setRemoteDescription(a.localDescription!);
-      await b.setLocalDescription();
+      await b.setLocalDescription(await b.createAnswer());
       await a.setRemoteDescription(b.localDescription!);
     });
     return caller;

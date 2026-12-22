@@ -405,6 +405,8 @@ export interface Channel {
   onClose: () => void;
   /** Part of a long message came, with more to follow: nothing to read yet, but the other side is there. */
   onPart?: () => void;
+  /** PeerJS reported an error, of this type, on the open connection (one it closes over also comes through onClose). */
+  onError?: (kind: string) => void;
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator?: ((ch: Channel) => boolean) | null;
 }
@@ -435,6 +437,7 @@ export class PeerChannel implements Channel {
   closed = false;
   onMessage: (msg: Received) => void = () => {};
   onPart: () => void = () => {};
+  onError: (kind: string) => void = () => {};
   onClose: () => void = () => {};
 
   constructor(conn: DataConnection) {
@@ -447,7 +450,7 @@ export class PeerChannel implements Channel {
       else if (isReceived(data)) this.onMessage(data);
     });
     conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
-    conn.on('error', () => {});
+    conn.on('error', (err) => { if (!this.closed) this.onError(errorKind(err)); });
   }
 
   send(msg: NetMessage): void {
@@ -485,11 +488,16 @@ const SERVER_LOST = 'Lost touch with the matchmaking server. Check your internet
 const NO_DIRECT = 'Could not open a direct connection to the other player. Some networks (strict firewalls, some office, school and mobile networks) block it: try again, or try another network such as a phone hotspot.';
 export const NO_GAME = 'No game with that code. Check it, or ask your friend to host again.';
 
+/** A PeerJS error's type ('message-too-big'...), for reports. Not its message, which can name the room code. */
+function errorKind(err: unknown): string {
+  const type = (err as { type?: unknown } | null)?.type;
+  return typeof type === 'string' ? type : 'error';
+}
+
 /** A PeerJS error (or anything thrown) at this step, in words a player can act on. */
 export function joinError(stage: JoinStage, err: unknown): JoinError {
   if (err instanceof JoinError) return err;
-  const type = (err as { type?: unknown } | null)?.type;
-  const kind = typeof type === 'string' ? type : 'error';
+  const kind = errorKind(err);
   switch (kind) {
     case 'browser-incompatible': return new JoinError(stage, kind, 'This browser cannot make peer-to-peer connections. Try an up-to-date Chrome, Firefox or Safari.');
     case 'peer-unavailable': return new JoinError(stage, kind, NO_GAME);
@@ -538,6 +546,7 @@ export class NetLink implements Channel {
   onSpectator: ((ch: Channel) => boolean) | null = null;
   onClose: () => void = () => {};
   onPart: () => void = () => {};
+  onError: (kind: string) => void = () => {};
   /** Each step of hosting or joining as it begins. */
   onStage: (stage: JoinStage) => void = () => {};
   /** Host: the link to the matchmaking server dropped, came back, or is gone for good (the room code no longer works). */
@@ -804,7 +813,10 @@ export class NetLink implements Channel {
         done(new JoinError('connect', 'closed', NO_DIRECT));
       });
       // Before it opens, an error is why it won't (ICE failed: no route between the two networks).
-      conn.on('error', (err) => { if (!settled) done(err); });
+      conn.on('error', (err) => {
+        if (!settled) done(err);
+        else if (this.conn === conn) this.onError(errorKind(err));
+      });
     });
   }
 

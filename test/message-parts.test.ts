@@ -88,6 +88,25 @@ async function links() {
   return { host, guest, deliver };
 }
 
+test('an error PeerJS reports once connected is passed on by its type alone: its words can hold the room code', async () => {
+  const { host, guest } = await links();
+  const told: string[] = [];
+  for (const link of [host, guest]) link.onError = (kind) => told.push(kind);
+  const big = 'x'.repeat(20_000);
+  host.conn!.send(big); // (past inParts, as a message was before there were parts)
+  guest.conn!.emit('error', Object.assign(new Error('Negotiation of connection to test-ABCDE failed.'), { type: 'negotiation-failed' }) as never);
+  const there = new FakeConn();
+  const spectator = new PeerChannel(there as unknown as DataConnection);
+  spectator.onError = (kind) => told.push(kind);
+  there.send(big);
+  assert.deepEqual(told, ['message-too-big', 'negotiation-failed', 'message-too-big']);
+  // Nothing once we have hung up.
+  const conn = host.conn!;
+  host.close(); guest.close(); spectator.close();
+  conn.send(big); there.send(big);
+  assert.equal(told.length, 3);
+});
+
 /** A Paradox Box mirror match: each carries a trail of where it has been, so its saved world is over PeerJS's limit. */
 const paradoxMirror = () => new World(config, [byId('paradox_box'), byId('paradox_box')], { seed: 3 });
 
