@@ -24,9 +24,10 @@
 (* either player changing the hazard level in the picker: it unreadies     *)
 (* both, a "ready" given at another level is not taken, the host says the  *)
 (* level back after taking the guest's (so changes that cross settle on    *)
-(* one), and a start names its level.                                      *)
-(* Left out: spectators, leaving, pausing, switching between duels and     *)
-(* team battles.                                                           *)
+(* one), and a start names its level. Switching between duel and team      *)
+(* battle goes by the same messages in the same way, so the level stands   *)
+(* for both here.                                                          *)
+(* Left out: spectators, leaving and pausing.                              *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, TLC
 
@@ -370,9 +371,12 @@ Receive(p) ==
                /\ loading' = msg.cfg
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                               hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, waiting, lvlVars, held>>
-          [] msg.type = "hello" ->   \* host: the guest's config. If it isn't ours, our newer tweaks are already on their way (sendTweaks)
+          [] msg.type = "hello" ->   \* host: the guest's config. If it isn't ours, our newer tweaks are already on their way (sendTweaks).
+               \* If it is, the host says its pick again: the guest checked the last one by the config it had then.
                /\ acked' = msg.cfg
-               /\ chan' = c1
+               /\ chan' = IF msg.cfg = hcfg /\ st[H] \in {"menu", "over"}
+                          THEN Push(c1, H, [type |-> "pick", ready |-> ready[H], round |-> m[H], cfg |-> hcfg, lvl |-> lvl[H]])
+                          ELSE c1
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                               hcfg, gcfg, tweaks, mixed, editing, saving, opens, loading, waiting, lvlVars, held>>
           [] msg.type = "hazards" ->  \* the other player's level, taken in the picker or on the result screen
