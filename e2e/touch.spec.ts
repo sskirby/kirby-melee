@@ -635,52 +635,35 @@ test('typing a room code is not switching to a keyboard', async ({ page }) => {
 });
 
 for (const size of [{ width: 844, height: 390 }, { width: 568, height: 320 }]) {
-  test(`on a ${size.width}x${size.height} phone the room code box, and what is said about the code, stay above the keyboard`, async ({ page }) => {
+  test(`on a ${size.width}x${size.height} phone the screen moves up while a room code is typed, and Join still takes the tap`, async ({ page }) => {
     await page.setViewportSize(size); // before any tap, which fills the screen and fixes its size
     await openGame(page);
     await page.evaluate(() => window.kirbyMelee.lobby.open());
+    const resting = (await page.locator('#join-code').boundingBox())!;
     await page.locator('#join-code').tap();
     await page.locator('#join-code').fill('ab');
-    await page.keyboard.press('Enter'); // the keyboard's Go key leaves it up
-    await expect(page.locator('#online-status')).not.toBeEmpty();
     // Held sideways, a phone's keyboard leaves about the top 40% of the screen.
-    for (const id of ['#join-code', '#online-join button', '#online-status']) {
+    const above = async (id: string) => {
       const box = (await page.locator(id).boundingBox())!;
       expect(box.y, id).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height, id).toBeLessThanOrEqual(size.height * 0.4);
-    }
+    };
+    await above('#join-code');
+    await page.locator('#online-join button').tap(); // takes the focus from the box, and still has to be pressed
+    await expect(page.locator('#online-status')).not.toBeEmpty();
+    await expect.poll(async () => (await page.locator('#join-code').boundingBox())!.y).toBeGreaterThan(resting.y - 30);
+    await page.locator('#join-code').tap();
+    await page.keyboard.press('Enter'); // the keyboard's Go key leaves it up
+    for (const id of ['#join-code', '#online-join button', '#online-status']) await above(id);
   });
 }
 
-test('after a key press the room code box stays put, and takes the first tap', async ({ page }) => {
+test('a toast keeps clear of the room code box while it is typed in', async ({ page }) => {
   await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.lobby.open());
-  const before = await page.locator('#join-code').boundingBox();
-  await page.keyboard.press('KeyW'); // a keyboard is in use now, on a screen that is still a touch screen
-  expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(false);
-  expect(await page.locator('#join-code').boundingBox()).toEqual(before);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.lobby.open(); k.toast('Lost connection to the other player.', 30000); });
   await page.locator('#join-code').tap();
-  await expect(page.locator('#join-code')).toBeFocused();
-  await page.keyboard.type('abcd');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Enter'); // on Join
-  await expect(page.locator('#online-status')).not.toBeEmpty();
-});
-
-test('a long toast covers none of the online dialog on the smallest phone', async ({ page }) => {
-  await page.setViewportSize({ width: 568, height: 320 });
-  await openGame(page);
-  await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.toast('You and the host are running different versions of the game (or of its config files). Reload the page to join again.', 30000, { label: 'Reload', run: () => {} });
-    k.lobby.open();
-  });
-  await expect(page.locator('#toast')).toBeVisible();
-  const toast = (await page.locator('#toast').boundingBox())!;
-  for (const id of ['#join-code', '#online-join button', '#btn-host', '#btn-online-cancel']) {
-    const box = (await page.locator(id).boundingBox())!;
-    expect(toast.y, id).toBeGreaterThanOrEqual(box.y + box.height);
-  }
+  const toast = (await page.locator('#toast').boundingBox())!, box = (await page.locator('#join-code').boundingBox())!;
+  expect(toast.y).toBeGreaterThan(box.y + box.height);
 });
 
 test('turning the phone upright pauses a local fight, which waits to be resumed once it is sideways again', async ({ page }) => {

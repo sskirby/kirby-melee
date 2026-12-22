@@ -105,7 +105,8 @@ function App({ g }: GameProps) {
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
       {g.toastText && (
         <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
-                                                             ov === 'online' && !g.lobby.code && 'pointer-coarse:top-auto pointer-coarse:bottom-3 pointer-coarse:w-max pointer-coarse:max-w-[min(560px,calc(100vw-2rem))]' /* and of the code box, and wide so that a long one stays clear of the buttons */)}>
+                                                             // While a room code is typed its box is at the top: the toast keeps out of the way.
+                                                             'pointer-coarse:[body:has(#join-code:focus)_&]:top-auto pointer-coarse:[body:has(#join-code:focus)_&]:bottom-3')}>
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
@@ -629,23 +630,14 @@ function Online({ g }: GameProps) {
       if (!closed && u.status === status /* or there is worse news */) u.setStatus('Could not share the link. Copy it instead.', true);
     }
   };
-  // On a touch screen the on-screen keyboard covers the lower half or more (all but a strip, on a phone held sideways),
-  // and the page can't count on being moved out of its way: the code box goes at the top, and stays there.
-  // (By the screen's own kind, not g.touchUi: that turns with the last touch or key, and would move the box from under a finger.)
-  const typing = !u.code && window.matchMedia('(pointer: coarse)').matches;
-  const status = <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>;
-  const host = <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>;
-  const join = (
-    <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
-      <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
-             onChange={(e) => u.setJoinCode(e.target.value)}
-             onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
-      <Button type="submit">Join</Button>
-    </form>);
+  // A phone's keyboard covers the lower half or more of the screen, and the page can't count on being moved out of
+  // its way. So while the code is typed the dialog scrolls the box to the top (the spacer at its end gives the room).
+  const [typing, setTyping] = useState(false);
+  const box = useRef<HTMLInputElement>(null), down = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useLayoutEffect(() => { if (typing) box.current?.scrollIntoView({ block: 'start' }); }, [typing]);
   return (
-    <Overlay id="online" dense top={typing}>
-      {/* Nor is there room for a title over the box on a phone. */}
-      <div className={typing ? 'phone:[display:none]' : undefined}><Title>Play online</Title></div>
+    <Overlay id="online" dense>
+      <Title>Play online</Title>
       {u.code
         ? (
           <div className="flex flex-col items-center gap-1.5">
@@ -660,15 +652,23 @@ function Online({ g }: GameProps) {
           </div>)
         : (
           <div className="flex flex-col items-center gap-2.5">
-            {/* What the game says about a code stays by the box, above the keyboard too. */}
-            {typing
-              ? <>{join}{status}<p className="m-0 opacity-70">or start your own</p>{host}</>
-              : <>{host}<p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>{join}</>}
+            <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>
+            <p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>
+            <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
+              <TextInput id="join-code" ref={box} className="w-[150px] scroll-mt-2 text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
+                     onChange={(e) => u.setJoinCode(e.target.value)}
+                     onFocus={() => { clearTimeout(down.current); setTyping(window.matchMedia('(pointer: coarse)').matches); }}
+                     // Not at once: a tap on Join or Cancel takes the focus first, and its button must not move from under the finger.
+                     onBlur={() => { down.current = setTimeout(() => setTyping(false), 300); }}
+                     onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
+              <Button type="submit">Join</Button>
+            </form>
           </div>)}
-      {!typing && status}
+      <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
       {/* A room whose last guest left keeps its spectators. */}
       {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
+      {typing && !u.code && <div className="h-full shrink-0" />}
     </Overlay>);
 }
 
