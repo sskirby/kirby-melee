@@ -16,7 +16,7 @@ import type { Config, Input, ShipConfig } from '../../src/types.ts';
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'withinBudgets' | 'pickKeys' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'toast'>;
+  | 'leaveOnline' | 'keepRoom' | 'toast' | 'holdSound'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -36,7 +36,7 @@ export class FakeGame implements Shared {
   online: OnlineSession | null = null;
   pauseChoice = 0;
   matchStats = null;
-  sound = { reset() {} };
+  holdSound(): void {}
   editor = { saving: false };
   /** The room this browser went on to join by itself, if any. */
   joining: string | null = null;

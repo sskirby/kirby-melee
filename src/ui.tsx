@@ -62,10 +62,7 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
 }
 
 /** The "could not start" screen (or "the game stopped"), for when there is no game to show. It takes the place of a menu that is already up. */
-export function renderFatal(container: HTMLElement, { title, message, store, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; onNoTweaks: () => void; onReset: () => void }): void {
-  const fileHint = location.protocol === 'file:'
-    ? '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.'
-    : '';
+export function renderFatal(container: HTMLElement, { title, message, store, reload, onReload, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; reload: string; onReload: () => void; onNoTweaks: () => void; onReset: () => void }): void {
   // The game's keys mean nothing here, and would keep Enter from pressing a button.
   for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => e.stopImmediatePropagation(), { capture: true });
   mounted?.unmount();
@@ -73,13 +70,14 @@ export function renderFatal(container: HTMLElement, { title, message, store, onN
   flushSync(() => root.render((
     <Overlay id="fatal">
       <Title>{title}</Title>
-      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}{fileHint}</pre>
+      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
       {store && (
         <div className="flex flex-col items-center gap-2">
           <p>Your saved config tweaks may be the cause.</p>
           <Button id="btn-fatal-notweaks" big onClick={onNoTweaks}>Start without tweaks</Button>
           <Button id="btn-fatal-reset" onClick={onReset}>Delete all tweaks</Button>
         </div>)}
+      <Button id="btn-fatal-reload" big={!store} onClick={onReload}>{reload}</Button>
     </Overlay>)));
 }
 
@@ -334,7 +332,7 @@ const useRoomForCards = () => useSyncExternalStore(
 /** On a phone, whose lists take what is left: enough for the switches and two cards (and the lines about the keys). */
 const leastPhonePickerHeight = (g: Game): string => `${160 + (g.touchUi ? 0 : 90)}px`;
 
-/** The duel picker: a filter box and the ways to sort, over the ships. A phone, with no height to spare, shows the ships alone. */
+/** The duel picker: a filter box and the ways to sort, over the ships. All but the biggest phones, with no height to spare, show the ships alone. */
 function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const mine = !g.online || i === g.online.me;
@@ -357,8 +355,8 @@ function ShipList({ g, i }: PlayerProps) {
   }, [pick.ship, pick.sort, pick.filter, openUp]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      {/* (960: wider than phones are. A tablet's keyboard can leave the page as low as a phone's, and the row must not go while someone types in it.) */}
-      <div className="find-row flex items-center gap-2 phone:max-[960px]:[display:none]">
+      {/* (A tablet's keyboard can leave the page as low as a phone's. Then the row must not go while someone uses it, or it takes the box away, or moves the list under a tap: most tablets are wider than 960 px, and the rest keep it for a box in use.) */}
+      <div className={cx('find-row flex items-center gap-2', !isFilter(pick.filter) && 'phone:max-[960px]:not-focus-within:[display:none]')}>
         <TextInput type="search" className="find w-0 flex-1 py-[3px]" placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
                    autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter} onFocus={() => { if (isFilter(pick.filter)) showFirst(); }}
                    onChange={(e) => g.setFilter(i, e.target.value)} onKeyDown={(e) => filterKey(g, i, e)} />

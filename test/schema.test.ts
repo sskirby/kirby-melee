@@ -252,6 +252,19 @@ test('whatever the checks let through can be fought with', async () => {
   }
 });
 
+test('numbers so big that ships and shots would end up nowhere are refused', async () => {
+  await assert.rejects(load({ [TALON]: { mass: 1e308 } }), /talon_interceptor\.json: mass is too big a number for the game: 1e\+308/);
+  await assert.rejects(load({ [GAME]: { hazardMultipliers: { high: 1e31 } } }), /hazardMultipliers\.high is too big/);
+  // The biggest allowed can be fought with.
+  for (const patch of [{ mass: 1e30 }, { thrust: 1e30 }, { radius: 1e30 }, { primary: { mass: 1e30 } }]) {
+    const { game, ships } = await load({ [TALON]: patch });
+    const ship = ships.find((s) => s.id === 'talon_interceptor')!;
+    const world = new World(game, [ship, ship], { seed: 2 }), pilots = world.ships.map((s) => new AIPilot(world, s));
+    for (let i = 0; i < 2000; i++) world.step(pilots.map((p) => p.update()));
+    for (const o of [...world.ships, ...world.asteroids, ...world.projectiles]) assert.ok([o.x, o.y].every(Number.isFinite), `${JSON.stringify(patch)}: a ${o.kind} is nowhere`);
+  }
+});
+
 test('a number field cannot become a string of HTML', async () => {
   await assert.rejects(load({ [TALON]: { score: XSS } }), /talon_interceptor\.json: score must be a number/);
   await assert.rejects(load({ [TALON]: { energy: { max: XSS } } }), /energy\.max must be a number/);

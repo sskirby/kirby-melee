@@ -348,16 +348,19 @@ test('a phone has no room for the filter box and sort, but a tablet\'s keyboard 
   const box = page.locator('.find').first();
   await expect(page.locator('.ships').first()).toBeVisible();
   await expect(page.locator('.find-row:visible')).toHaveCount(0);
-  await page.setViewportSize({ width: 1180, height: 820 });
-  await expect(page.locator('.find-row:visible')).toHaveCount(2);
-  await box.focus();
-  await page.setViewportSize({ width: 1180, height: 420 }); // the keyboard opens, where that makes the page smaller
-  await box.pressSequentially('r');
-  // A tap takes the focus from the box before it lands, and nothing may move under the finger.
-  const second = page.locator('.ships').first().locator('.ship-card').nth(1);
-  const id = await second.getAttribute('data-id');
-  await second.tap();
-  expect(await page.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe(id);
+  for (const [width, height, low] of [[1180, 820, 420], [893, 533, 300]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('.find-row:visible')).toHaveCount(2);
+    await box.focus();
+    await page.setViewportSize({ width, height: low }); // the keyboard opens, where that makes the page smaller
+    await box.pressSequentially('r');
+    // A press takes the focus from the box before it lands, and nothing may move under the finger.
+    const second = page.locator('.ships').first().locator('.ship-card').nth(1);
+    const id = await second.getAttribute('data-id');
+    await second.click();
+    expect(await page.evaluate(() => window.kirbyMelee.picks[0].ship), `${width} px wide`).toBe(id);
+    await page.evaluate(() => { const k = window.kirbyMelee; k.setFilter(0, ''); k.choose(0, k.config.ships[0].id); });
+  }
 });
 
 test('on a phone the lists fill the height however little is in them', async ({ page }) => {
