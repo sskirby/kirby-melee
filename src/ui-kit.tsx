@@ -5,6 +5,7 @@
 // Components that set a player's colour take it as `color` and pass it down as
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
+import { useRef } from 'react';
 import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
@@ -80,9 +81,10 @@ export function Float({ id, at, className, children }: Children & { id: string; 
 
 // ---------------------------------------------------------------- controls
 
-/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). */
-export function Button({ big, selected, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean }) {
-  return <button {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
+/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). `filled` (0 to 1): how far a key held to press it has got. */
+export function Button({ big, selected, filled = 0, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean; filled?: number }) {
+  const fill = filled > 0 ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled * 100}%, transparent ${filled * 100}%)` } : undefined;
+  return <button style={fill} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
@@ -93,6 +95,35 @@ export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & {
             className={cx('flex-1 rounded-none whitespace-nowrap focus-visible:z-1 first-of-type:rounded-l-md last-of-type:rounded-r-md',
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
+
+/**
+ * A horizontal slider from 0 to 1. `onStart`: it was taken hold of. `onSettle`: it was let go, or a key moved it.
+ * A drag doesn't leave the focus on it, or a player's arrow keys would move it
+ * instead of their ship. Once focused by Tab, its keys are its own.
+ */
+export function Slider({ value, onChange, onStart, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onStart: () => void; onSettle: () => void }) {
+  const dragging = useRef(false);
+  return (
+    <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
+           className={cx('h-7 cursor-pointer accent-accent-edge', className)}
+           onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
+           onFocus={() => { if (!dragging.current) onStart(); }}
+           onPointerDown={(e) => {
+             onStart(); // (Safari doesn't focus a slider for the mouse)
+             const slider = e.currentTarget;
+             dragging.current = true;
+             // (On the window: a finger or mouse can be let go anywhere.)
+             const done = () => { dragging.current = false; for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, done); slider.blur(); onSettle(); };
+             for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, done);
+           }}
+           onKeyDown={(e) => {
+             if (!SLIDER_KEYS.has(e.key)) return;
+             if (dragging.current) e.preventDefault(); // the game's, for the other player
+             else e.stopPropagation();
+           }}
+           onKeyUp={(e) => { if (SLIDER_KEYS.has(e.key) && !dragging.current) onSettle(); }} />);
+}
+const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
 /** A text box. */
 export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>

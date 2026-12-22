@@ -1,6 +1,7 @@
 // Sounds are synthesized from config/sound.json (src/audio.ts). These render every
 // recipe offline and play them live, so a broken recipe or synth change fails here.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, waitForGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
 
 test('every recipe renders: audible, finite and without clipping', async ({ page }) => {
   await openGame(page);
@@ -140,6 +141,7 @@ test('an engine falls silent when the page goes to the background, in a match an
     expect(await thrust(), where).toBe(1);
     expect(await show('hidden'), where).toBe(0);
     expect(await show('visible'), where).toBe(0);
+    if (where === 'playing') await page.locator('#btn-resume').click(); // hiding the page paused the fight
     expect(await thrust(), `${where}, back again`).toBe(1);
   }
 });
@@ -152,4 +154,223 @@ test('the button waiting for a key press pulses, but not for a player who asked 
   expect(await moving()).toBe(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   expect(await moving()).toBe(1);
+});
+
+/** Every sound the game asks for from here on, by name. */
+const listen = (page: Page) => page.evaluate(() => {
+  const heard: string[] = (window as unknown as { heard: string[] }).heard = [];
+  const { sound } = window.kirbyMelee, play = sound.play.bind(sound);
+  sound.play = (name, ...rest) => { if (name) heard.push(name); return play(name, ...rest); };
+});
+const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard.splice(0));
+
+test('the volume slider over the speaker button works at once, mutes at the bottom, and is remembered', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready && window.kirbyMelee.sound.chimed);
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); // the menu's demo is quieter
+  await listen(page);
+  const button = page.locator('#sound-toggle'), slider = page.locator('#volume input');
+  await expect(slider).toBeHidden();
+  await button.hover();
+  await expect(slider).toBeVisible();
+  const sound = () => page.evaluate(() => { const { volume, muted } = window.kirbyMelee.sound; return { volume, muted }; });
+  /** Click the slider this far along, 0 to 1. */
+  const clickAt = async (share: number) => { const b = (await slider.boundingBox())!; await page.mouse.click(b.x + 1 + share * (b.width - 2), b.y + b.height / 2); };
+
+  await clickAt(0.5);
+  expect(await sound()).toEqual({ volume: 0.5, muted: false });
+  await expect(page.locator('#volume .volume')).toHaveText('50%');
+  expect(await heard(page), 'a blip to hear it by').toEqual(['blip']);
+  // The master volume follows: a quarter as strong at half way, on top of the config's.
+  await expect.poll(() => page.evaluate(() => { const s = window.kirbyMelee.sound; return s.master!.gain.value / (s.cfg.masterVolume * s.cfg.menuVolume); })).toBeCloseTo(0.25, 2);
+  // The arrow keys fly Player 2's ship: a click must not leave them moving the slider.
+  expect(await slider.evaluate((el) => el === document.activeElement)).toBe(false);
+
+  // Pressed below where it was and dragged down through every step on the way.
+  const box = (await slider.boundingBox())!, y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 0.3 * box.width, y);
+  await page.mouse.down();
+  for (let share = 0.2; share > -0.1; share -= 0.1) await page.mouse.move(box.x + 1 + share * (box.width - 2), y);
+  await page.mouse.up();
+  expect(await sound()).toEqual({ volume: 0.5, muted: true });
+  await expect(button).toContainText('Muted');
+  await page.reload();
+  await waitForGame(page);
+  expect(await sound(), 'muted is remembered').toEqual({ volume: 0.5, muted: true });
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ctx?.state === 'running');
+  await button.click();
+  expect(await sound(), 'unmuting goes back to the volume before').toEqual({ volume: 0.5, muted: false });
+  await page.reload();
+  await waitForGame(page);
+  expect(await sound()).toEqual({ volume: 0.5, muted: false });
+
+  // Turned up while muted, it is on again, here from the pause screen.
+  await page.keyboard.press('KeyM');
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.tick(1 / 60);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    k.togglePause();
+  });
+  expect(await sound()).toEqual({ volume: 0.5, muted: true });
+  const inPause = page.locator('#pause-volume input');
+  await expect(inPause).toHaveValue('0');
+  const b = (await inPause.boundingBox())!;
+  await page.mouse.click(b.x + b.width - 2, b.y + b.height / 2);
+  expect(await sound()).toEqual({ volume: 1, muted: false });
+});
+
+test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move the slider once it has the focus', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+  });
+  const slider = page.locator('#volume input');
+  const now = () => page.evaluate(() => { const k = window.kirbyMelee; return { volume: k.sound.volume, left: k.keys.player(1).left, saved: localStorage.getItem('kirbyMelee.volume') }; });
+  await page.locator('#sound-toggle').hover();
+  const b = (await slider.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.5, left: true, saved: null });
+  await page.keyboard.up('ArrowLeft');
+  await page.mouse.up();
+  expect(await now()).toEqual({ volume: 0.5, left: false, saved: '0.5' });
+  await slider.focus();
+  await page.keyboard.down('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.45, left: false, saved: '0.5' });
+  await page.keyboard.up('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.45, left: false, saved: '0.45' });
+  // Left with the focus on the pause screen, it gives it up as the fight goes on.
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  await slider.focus();
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  await page.keyboard.down('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.45, left: true, saved: '0.45' });
+});
+
+test('Tab reaches the volume slider from the speaker button, and turning it down to nothing key by key is undone by unmuting', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  const slider = page.locator('#volume input');
+  await page.locator('#sound-toggle').focus();
+  await page.keyboard.press('Tab');
+  await expect(slider).toBeFocused();
+  await expect(slider).toBeVisible();
+  const sound = () => page.evaluate(() => { const { volume, muted } = window.kirbyMelee.sound; return { volume, muted }; });
+  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
+  expect(await sound()).toEqual({ volume: 1, muted: true });
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#sound-toggle')).toBeFocused();
+  await page.waitForFunction(() => window.kirbyMelee.sound.ctx?.state === 'running');
+  await page.keyboard.press('Enter');
+  expect(await sound()).toEqual({ volume: 1, muted: false });
+  expect(await page.evaluate(() => localStorage.getItem('kirbyMelee.volume'))).toBe('1');
+});
+
+test('Enter after setting the volume by keyboard on the pause screen resumes, not quits', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    k.togglePause();
+  });
+  await page.locator('#btn-quit').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#pause-volume input')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-resume');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+});
+
+test('the click on the speaker that lets sound start does not mute it', async ({ page }) => {
+  await openGame(page);
+  const button = page.locator('#sound-toggle');
+  await expect(button).toContainText('Press any key for sound');
+  // At its right end, where the button still is once its label has gone.
+  const b = (await button.boundingBox())!;
+  await page.mouse.move(b.x + b.width - 8, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await expect(button).not.toContainText('Press any key');
+  await page.mouse.up();
+  const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+  expect(await muted()).toBe(false);
+  await button.click();
+  expect(await muted(), 'the next one does').toBe(true);
+});
+
+test.describe('by touch', () => {
+  test.use({ hasTouch: true });
+  test('the first tap on the speaker opens the slider, the next mutes, and a tap elsewhere closes it; in a fight a tap mutes', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    const button = page.locator('#sound-toggle'), slider = page.locator('#volume input');
+    const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+    await page.locator('h1').first().tap();
+    await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+    await button.tap();
+    await expect(slider).toBeVisible();
+    expect(await muted()).toBe(false);
+    await button.tap();
+    expect(await muted()).toBe(true);
+    await page.locator('h1').first().tap();
+    await expect(slider).toBeHidden();
+    await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 1 }));
+    await button.tap();
+    expect(await muted()).toBe(false);
+    await expect(slider).toBeHidden();
+    // Left open as a fight starts by itself, it closes: the fire buttons go there.
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+    await button.tap();
+    await expect(slider).toBeVisible();
+    await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 1 }));
+    await expect(slider).toBeHidden();
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+    await expect(slider).toBeHidden();
+  });
+});
+
+test('each way a fight can end has its own sound', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await listen(page);
+  /** The result sounds heard as these players' ships blow up. */
+  const end = async (...losers: number[]) => {
+    await heard(page);
+    await page.evaluate((losers) => {
+      const k = window.kirbyMelee;
+      for (const i of losers) k.world!.damageShip(k.world!.ships[i], 9999);
+      for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+    }, losers);
+    return (await heard(page)).filter((s) => ['victory', 'defeat', 'stalemate', 'duelOver'].includes(s));
+  };
+  const duel = (humans: boolean[]) => page.evaluate((humans) => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans, seed: 1 }), humans);
+  for (const [humans, losers, sound] of [
+    [[true, false], [1], 'victory'], [[true, false], [0], 'defeat'], [[true, false], [0, 1], 'stalemate'],
+    [[true, true], [0], 'victory'], [[false, false], [0], 'victory'],
+  ] as const) {
+    await duel([...humans]);
+    expect(await end(...losers), `${humans} ${losers}`).toEqual([sound]);
+  }
+  // A team battle: the duels within it, then the whole of it, won by the computer.
+  await page.evaluate(() => window.kirbyMelee.startMatch({ teams: [['red_marlin', 'red_marlin'], ['bastion_carrier']], humans: [true, false], seed: 1 }));
+  expect(await end(0)).toEqual(['duelOver']);
+  await page.evaluate(() => window.kirbyMelee.nextDuelPressed());
+  expect(await end(0)).toEqual(['defeat']);
+  // The last duel is a draw, but the computer has a ship left: it is the battle that counts.
+  await page.evaluate(() => window.kirbyMelee.startMatch({ teams: [['red_marlin'], ['bastion_carrier', 'bastion_carrier']], humans: [true, false], seed: 1 }));
+  expect(await end(0, 1)).toEqual(['defeat']);
 });

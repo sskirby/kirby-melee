@@ -40,8 +40,9 @@ test('simulate given one ship flies it against every other, the same fights on a
 });
 
 test('simulate flies every fight once, however they are dealt out to threads', () => {
-  // 25 is not a whole number of batches.
-  const [one, three] = ['1', '3'].map((threads) => simulate('25', 'talon_interceptor', 'iron_swarm', '--threads', threads).stdout);
+  // 25 is not a whole number of batches. The two ships are evenly matched, so both win some
+  // whatever the rules do to single fights.
+  const [one, three] = ['1', '3'].map((threads) => simulate('25', 'talon_interceptor', 'concord_explorer', '--threads', threads).stdout);
   assert.equal(one, three);
   const [wins, losses, draws] = one.match(/ vs \w+ +(\d+) +(\d+) +(\d+)/)!.slice(1).map(Number);
   assert.equal(wins + losses + draws, 25);

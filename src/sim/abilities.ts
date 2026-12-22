@@ -26,7 +26,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     if (held) {
       const step = Math.min(world.dt, hc.maxTime - ch.t);
       const cost = (hc.drainPerSecond ?? 0) * step;
-      if (step > 0 && s.energy >= cost) { s.energy -= cost; ch.t += step; }
+      if (step > 0 && s.energy >= cost) { world.useEnergy(s, cost); ch.t += step; }
       return;
     }
     s.holdCharge = null;
@@ -44,9 +44,16 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
   world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
 }
 
+/** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
+function refuse(world: World, s: Ship, slot: Slot): void {
+  if (!s.prev[slot] && !s.heldOver?.[slot]) world.emit({ type: 'refused', id: s.id, slot });
+}
+
+/** Pay for an ability. False if it can't be used yet, or there isn't the energy. */
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
-  if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
-  s.energy -= ab.energyCost;
+  if (s.energy < ab.energyCost) { refuse(world, s, slot); return false; }
+  if (s.cd[slot] > 0) return false;
+  world.useEnergy(s, ab.energyCost);
   // A transformation flips once per press, so it needs no slower rate to keep one press from
   // using it twice, and a quick second press to flip back should count.
   s.cd[slot] = world.repeatInterval[ab.type === 'transform' ? 'primary' : slot];
@@ -89,7 +96,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'beam' && ab.scalesWithEnergy) {
     // Pours the whole battery in: damage grows with the energy spent.
     mult *= (ab.energyCost + s.energy) / Math.max(1e-6, ab.energyCost);
-    s.energy = 0;
+    world.useEnergy(s, s.energy);
   }
 
   switch (ab.type) {
@@ -163,6 +170,12 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
 }
 
 /**
+ * A held ability pressed with less than this many seconds of its drain in the battery tells the
+ * player so, as a refused shot does. It still runs on what there is, but that is only a flicker.
+ */
+const TOO_SHORT = 0.25;
+
+/**
  * Held abilities, which drain energy for as long as the key is down: a light
  * wall laid behind the ship (trail), a burning beam (damagePerSecond), or a
  * tractor beam or stasis web. A battery that can't pay for a step cuts the ability
@@ -176,10 +189,11 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   s.tractorTarget = null;
   const cost = ab.drainPerSecond * world.dt;
   const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
+  if (pressed && s.energy < ab.drainPerSecond * TOO_SHORT) refuse(world, s, slot);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) { if (ab.trail) s.wallLast = null; return; }
-  s.energy -= cost;
+  world.useEnergy(s, cost);
   s.channel = ab;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);

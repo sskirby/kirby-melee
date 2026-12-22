@@ -14,6 +14,6 @@ export const TEAMS_DOCS: FileDocs = {
     drawAttempts: 'Random teams tried per draw; the one that spends the most of the budget is kept.',
     survivorKeepsCrew: 'false repairs the winner of a duel to full crew before its next one.',
     survivorKeepsEnergy: 'true carries the winner\'s energy into its next duel instead of refilling it.',
-    intermissionSeconds: 'How long the standings show before the next duel starts on its own (Enter skips the wait).',
+    intermissionSeconds: 'How long the standings show before the next duel starts on its own (Enter skips the wait, and offline Esc pauses it).',
   },
 };

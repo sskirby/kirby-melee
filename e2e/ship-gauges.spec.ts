@@ -76,14 +76,16 @@ test('crew lights the left of the ring and energy the right, from the bottom up,
           const a = (deg * Math.PI) / 180;
           const d = ctx.getImageData(Math.round(cx - Math.sin(a) * radius) - 1, Math.round(cy + Math.cos(a) * radius) - 1, 3, 3).data;
           // The brightest of the 3x3 pixels: the band is only a pixel or so wide.
-          let g = 0, b = 0;
-          for (let i = 0; i < d.length; i += 4) { g = Math.max(g, d[i + 1]); b = Math.max(b, d[i + 2]); }
-          return { g, b };
+          let red = 0, g = 0, b = 0;
+          for (let i = 0; i < d.length; i += 4) { red = Math.max(red, d[i]); g = Math.max(g, d[i + 1]); b = Math.max(b, d[i + 2]); }
+          return { red, g, b };
         });
       });
     };
     const at = [45, 90, 135, 225, 270, 315]; // lower left, left, upper left, upper right, right, lower right
-    return { none: sample(0, 0, at), crew: sample(1, 0, at), energy: sample(0, 1, at), someCrew: sample(0.3, 0, at) };
+    const lit = { none: sample(0, 0, at), crew: sample(1, 0, at), energy: sample(0, 1, at), someCrew: sample(0.3, 0, at) };
+    for (const s of w.ships) w.emit({ type: 'refused', id: s.id, slot: 'primary' });
+    return { ...lit, refused: sample(0, 0, at) };
   });
   for (let ship = 0; ship < 2; ship++) {
     const none = lit.none[ship], more = (k: 'crew' | 'energy' | 'someCrew', i: number) => ({ g: lit[k][ship][i].g - none[i].g, b: lit[k][ship][i].b - none[i].b });
@@ -93,6 +95,10 @@ test('crew lights the left of the ring and energy the right, from the bottom up,
     // Full energy lights the right half blue and nothing on the left.
     for (const i of [3, 4, 5]) expect(more('energy', i).b, `ship ${ship}: energy lights the right (${i})`).toBeGreaterThan(40);
     for (const i of [0, 1, 2]) expect(more('energy', i).b, `ship ${ship}: energy leaves the left dark (${i})`).toBeLessThan(10);
+    // An ability refused for want of energy turns the whole energy side red.
+    const redder = (i: number) => lit.refused[ship][i].red - none[i].red;
+    for (const i of [3, 4, 5]) expect(redder(i), `ship ${ship}: refused turns the right red (${i})`).toBeGreaterThan(20);
+    for (const i of [0, 1, 2]) expect(redder(i), `ship ${ship}: but not the left (${i})`).toBeLessThan(10);
     // A little crew lights only the bottom of the left side.
     expect(more('someCrew', 0).g, `ship ${ship}: a little crew lights the lower left`).toBeGreaterThan(40);
     expect(more('someCrew', 2).g, `ship ${ship}: but not the upper left`).toBeLessThan(10);
@@ -145,4 +151,26 @@ test('render.showShipGauges false leaves them out', async ({ page }) => {
     return k.world!.ships.map((s) => !!(k.renderer.views.get(s.id) as unknown as GaugeView).model.gauges);
   });
   expect(gauges).toEqual([false, false]);
+});
+
+test('pressing an ability without the energy blinks the energy arc of a ship flown here, not the computer\'s', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, false], seed: 5 });
+    k.tick(1 / 60);
+    const w = k.world!;
+    const refused = () => w.ships.map((s) => (k.renderer.views.get(s.id) as unknown as GaugeView).model.gauges!.mesh.material.uniforms.refused.value);
+    const press = () => { for (const s of w.ships) { s.energy = 0; w.emit({ type: 'refused', id: s.id, slot: 'primary' }); } k.renderer.render(w, 1 / 60); };
+    const before = refused();
+    press();
+    const after = refused();
+    for (let i = 0; i < 40; i++) k.renderer.render(w, 1 / 60);
+    return { before, after, later: refused() };
+  });
+  expect(seen.before).toEqual([0, 0]);
+  expect(seen.after[0]).toBeGreaterThan(0.9);
+  expect(seen.after[1]).toBe(0);
+  expect(seen.later).toEqual([0, 0]);
 });

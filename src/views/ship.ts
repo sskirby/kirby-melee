@@ -5,9 +5,10 @@ import * as THREE from 'three';
 import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
+import { HitFlash } from '../fx/hit-flash.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
-import { approach, clamp01, flicker, wave } from '../curves.ts';
+import { approach, clamp01, drain, flicker, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
 import type { Ship, World } from '../sim.ts';
@@ -49,6 +50,9 @@ const GAUGE_END_GAP = 0.32;
 /** How bright a gauge's filled part and its empty track are. */
 const GAUGE_OPACITY = 0.9;
 const GAUGE_TRACK_OPACITY = 0.05;
+/** An ability refused for want of energy: the whole energy arc lights up in this colour and fades back over this long, in seconds. */
+const REFUSED_COLOR = '#ff3b30';
+const REFUSED_SECONDS = 0.5;
 
 /**
  * Crew and energy as two arcs just outside the player ring: crew round the
@@ -58,15 +62,16 @@ const GAUGE_TRACK_OPACITY = 0.05;
  */
 class Gauges {
   mesh: THREE.Mesh<THREE.RingGeometry, THREE.ShaderMaterial>;
-  u: Record<'crew' | 'energy' | 'opacity', THREE.IUniform<number>>;
+  u: Record<'crew' | 'energy' | 'opacity' | 'refused', THREE.IUniform<number>>;
 
   /** `inner` and `width` are in the ship's own units (its radius is 1). */
   constructor(inner: number, width: number) {
-    this.u = { crew: { value: 1 }, energy: { value: 1 }, opacity: { value: 1 } };
+    this.u = { crew: { value: 1 }, energy: { value: 1 }, opacity: { value: 1 }, refused: { value: 0 } };
     this.mesh = new THREE.Mesh(new THREE.RingGeometry(inner, inner + width, 64), new THREE.ShaderMaterial({
       uniforms: {
         ...this.u,
         crewColor: { value: new THREE.Color(GAUGE_COLORS.crew) }, energyColor: { value: new THREE.Color(GAUGE_COLORS.energy) },
+        refusedColor: { value: new THREE.Color(REFUSED_COLOR) },
         endGap: { value: GAUGE_END_GAP }, fillOpacity: { value: GAUGE_OPACITY }, trackOpacity: { value: GAUGE_TRACK_OPACITY },
       },
       vertexShader: GAUGE_VERTEX, fragmentShader: GAUGE_FRAGMENT,
@@ -75,8 +80,12 @@ class Gauges {
     this.mesh.position.z = -0.5;
   }
 
-  /** Show this much crew and energy (0 to 1 each), this bright, on a ship turned `angle` radians. */
-  update(crew: number, energy: number, opacity: number, angle: number): void {
+  /** An ability was pressed that the ship hasn't the energy for: blink the energy arc. */
+  refuse(): void { this.u.refused.value = 1; }
+
+  /** Show this much crew and energy (0 to 1 each), this bright, on a ship turned `angle` radians, `dt` seconds after the last time. */
+  update(crew: number, energy: number, opacity: number, angle: number, dt: number): void {
+    this.u.refused.value = drain(this.u.refused.value, dt / REFUSED_SECONDS);
     this.mesh.rotation.z = -angle; // undo the ship's turn, so crew stays on the left of the screen
     this.u.crew.value = clamp01(crew);
     this.u.energy.value = clamp01(energy);
@@ -94,11 +103,12 @@ void main() {
 /**
  * Each half of the ring (crew on the left, energy on the right) runs from just
  * off the bottom to just off the top, leaving `endGap` radians clear each side
- * of both. It is lit up to its share and a faint track after that.
+ * of both. It is lit up to its share and a faint track after that. `refused`
+ * (1 fading to 0) lights the whole energy side in its own colour.
  */
 const GAUGE_FRAGMENT = /* glsl */ `
-uniform vec3 crewColor, energyColor;
-uniform float crew, energy, opacity, endGap, fillOpacity, trackOpacity;
+uniform vec3 crewColor, energyColor, refusedColor;
+uniform float crew, energy, refused, opacity, endGap, fillOpacity, trackOpacity;
 varying vec2 vAt;
 const float HALF_PI = 1.5707963;
 void main() {
@@ -110,6 +120,7 @@ void main() {
   float full = left ? crew : energy;
   bool lit = along <= full && full > 0.0;
   gl_FragColor = lit ? vec4(left ? crewColor : energyColor, fillOpacity * opacity) : vec4(vec3(1.0), trackOpacity * opacity);
+  if (!left) gl_FragColor = mix(gl_FragColor, vec4(refusedColor, fillOpacity * opacity), refused);
 }`;
 
 export class ShipView implements EntityView<Ship> {
@@ -119,6 +130,7 @@ export class ShipView implements EntityView<Ship> {
   /** A held beam (tractor, web, projector) and the klaw's chain: src/fx/beams.ts. */
   held: HeldBeam;
   chain: KlawChain;
+  hitFlash: HitFlash;
   exhaustPuffs = new Emission();
   sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
@@ -168,9 +180,16 @@ export class ShipView implements EntityView<Ship> {
     host.root.add(model.root);
     this.model = model;
     this.obj = model.root;
+    this.hitFlash = new HitFlash(model);
     this.held = new HeldBeam(host.fxHost);
     this.chain = new KlawChain(host.fxHost);
   }
+
+  /** The ship lost `damage` crew to a hit, by a beam or something else. */
+  hit(damage: number, byBeam: boolean): void { this.hitFlash.hit(damage, byBeam); }
+
+  /** An ability was pressed that the ship hasn't the energy for. */
+  refuse(): void { this.model.gauges?.refuse(); }
 
   update(e: Ship, world: World, frameDt: number): void {
     const m = this.model;
@@ -187,13 +206,14 @@ export class ShipView implements EntityView<Ship> {
     const ringOpacity = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
     if (m.ring) m.ring.material.opacity = ringOpacity;
     // A cloaked ship's gauges fade to no brighter than its ring.
-    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle);
+    m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
     this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
     // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
     const drawn = this.host.abilityFx.ship(m, e, world, frameDt, e.cloak > 0 && !cloaked);
+    this.hitFlash.update(frameDt, Math.max(0, ...world.ships.map((s) => (s === e ? 0 : s.channel?.damagePerSecond ?? 0))));
     const halo = e.buff && !drawn ? e.buff.ab : null;
     this.shutdownSparks(e, frameDt);
     m.halo.visible = !!halo;

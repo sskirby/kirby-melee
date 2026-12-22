@@ -313,8 +313,14 @@ test('the buttons that say Esc answer to it when the pause key is another one', 
   await press('Escape');
   expect(await state()).toBe('playing');
   await kill(0);
-  await expect(page.locator('#btn-between-quit')).toContainText('(Esc)');
-  await press('Escape');
+  await expect(page.locator('#btn-between-quit')).toContainText('(hold Esc)');
+  for (const key of ['KeyP', 'Escape']) {
+    if (await state() === 'menu') { await start(); await kill(0); }
+    await page.keyboard.down(key);
+    await tick(page, 65);
+    await page.keyboard.up(key);
+    expect(await state(), key).toBe('menu');
+  }
   expect(await state()).toBe('menu');
   await start();
   await kill(1);
@@ -371,15 +377,16 @@ test('a ready key still held after switching to another window and back does not
   await page.keyboard.down('KeyF');
   await tick(page, 5);
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  const resume = () => page.locator('#btn-resume').click(); // losing the focus pauses
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await resume();
   await page.keyboard.down('KeyF'); // (already down, so the browser sends what a held key repeats)
   await tick(page, 20);
   expect(await shots(), 'held all along').toBe(0);
   // Let go in the other window: this page never hears of it.
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('blur'));
-    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' }));
-  });
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await resume();
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' })));
   await tick(page, 2);
   expect(await shots(), 'pressed again').toBeGreaterThan(0);
   await page.keyboard.up('KeyF');

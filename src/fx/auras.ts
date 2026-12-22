@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 import { freeMaterial } from '../dispose.ts';
-import { plane, hullMaterial, shieldMaterial, hot, type FxMaterial, type FxMesh, type HullLook } from './shaders.ts';
+import { plane, coverHull, hullMaterial, markUncopied, shieldMaterial, hot, type FxMaterial, type FxMesh, type HullLook } from './shaders.ts';
 import type { ShipModel } from '../models.ts';
 import type { World, SimEvent, Ship } from '../sim.ts';
 import type { BuffAbility, Color, TeleportAbility } from '../types.ts';
@@ -218,15 +218,9 @@ export class AbilityFx {
 
   // ---------------------------------------------------------------- hull copies
 
-  /** Mark the parts of a model that copies leave out (flames, the old shield). */
-  private static mark(model: ShipModel): void {
-    for (const f of model.flames) f.userData.fxSkip = true;
-    model.shield.userData.fxSkip = true;
-  }
-
   /** A copy of the hull in one material; `world` scales it to sit in the arena rather than under the ship. */
   hullCopy(model: ShipModel, mat: FxMaterial, world: boolean): THREE.Object3D {
-    AbilityFx.mark(model);
+    markUncopied(model);
     const g = model.body.clone();
     g.rotation.x = 0;
     g.traverse((o) => {
@@ -245,18 +239,8 @@ export class AbilityFx {
   flashHull(aura: Aura, look: HullLook, color: Color, dur: number): void {
     if (aura.shell && aura.shell.look !== look) { for (const m of aura.shell.meshes) m.parent?.remove(m); freeMaterial(aura.shell.mat); aura.shell = undefined; }
     if (!aura.shell) {
-      AbilityFx.mark(aura.model);
       const mat = hullMaterial(look, color);
-      const targets: THREE.Mesh[] = [];
-      aura.model.body.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.fxSkip) targets.push(o); });
-      const meshes = targets.map((t) => {
-        const m = new THREE.Mesh(t.geometry, mat);
-        m.userData.fxSkip = true;
-        m.scale.setScalar(1.04);
-        t.add(m);
-        return m;
-      });
-      aura.shell = { meshes, mat, look, t: 0, dur };
+      aura.shell = { meshes: coverHull(aura.model, mat), mat, look, t: 0, dur };
     }
     aura.shell.mat.uniforms.uColor.value.copy(hot(color, 1));
     aura.shell.t = 0;
@@ -539,6 +523,7 @@ export class AbilityFx {
         const r = (f.geometry as THREE.ConeGeometry).parameters?.radius ?? 0.1;
         m.position.set(f.position.x - 1.3, f.position.y, f.position.z + 0.05);
         m.scale.set(1.3, Math.max(0.16, r * 3.6), 1);
+        m.userData.fxSkip = true; // a flame, not hull: copies of the hull leave it out
         mats.push(m.material);
         g.add(m);
       }

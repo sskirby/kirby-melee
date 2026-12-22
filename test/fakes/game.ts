@@ -53,7 +53,7 @@ export class FakeGame implements Shared {
     this.tweaks = tweaks;
     const { defaultBudget, minBudget, maxBudget } = config.teams;
     const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget));
-    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, budget, team: drawTeam(config.ships, budget, config.teams) }));
+    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams) }));
   }
 
   render(): void {}
@@ -127,7 +127,7 @@ export class FakeGame implements Shared {
     if (this.teamMatch!.over) { this.showResult(); return; }
     this.state = 'between';
     this.overlay = 'between';
-    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+    if (this.online) this.online.next = null;
   }
 
   showResult(): void {

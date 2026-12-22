@@ -85,10 +85,16 @@ ready. Holding an up or down key repeats it, at your system's key-repeat delay a
 The match starts when every human player is ready (Enter also starts it).
 T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
-The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget and human or computer.
+Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, and skill.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
-and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
-once (ghosting); if one player's keys stop responding, try different bindings.
+and Enter confirms. A local match that someone is flying in also pauses by itself when you
+switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
+countdown to the next one, as does tapping Esc; holding Esc for a second leaves. (Online the countdown can't be
+paused, but holding Esc leaves there too.) Enter rematches, and M toggles sound (`mute` in `controls.json`). The
+pause screen, and the speaker button while the mouse is over it, have a volume slider. Both
+settings are remembered between visits. Some keyboards can't register many keys at once
+(ghosting); if one player's keys stop responding, try different bindings.
 
 ### Touch screens
 
@@ -350,6 +356,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
 | `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
+| `src/fight-cues.ts` | What a shield running out, low crew and each way a duel can end sound like |
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/message-parts.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; big messages sent in parts; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |

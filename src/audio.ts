@@ -10,6 +10,7 @@ import type { Ability, NonNegative, WholeNumber, SoundConfig } from './types.ts'
 import type { Arena } from './arena.ts';
 import { FULL_TURN } from './angles.ts';
 import { clamp01 } from './curves.ts';
+import { ShipWatch, type ResultCue } from './fight-cues.ts';
 
 /**
  * Any number a sound uses: the browser's audio stops the game with an error at far bigger ones.
@@ -181,6 +182,7 @@ const DEFAULTS: SoundSettings = {
 };
 
 const MUTE_STORAGE_KEY = 'kirbyMelee.muted';
+const VOLUME_STORAGE_KEY = 'kirbyMelee.volume';
 /** Ship radius at which sizePitch loops play at their written pitch. */
 const REFERENCE_RADIUS = 30;
 const MAX_UNISON = 8;
@@ -529,6 +531,10 @@ export class Sound {
   master: GainNode | null = null;
   synth: Synth | null = null;
   muted = readMuted();
+  /** The player's own volume, 0 to 1, on top of masterVolume. */
+  volume = readVolume();
+  /** The volume before the slider was taken hold of: what unmuting goes back to once it has been turned down to nothing. */
+  private before = this.volume;
   /** The "sound on" chime has played. */
   chimed = false;
   /** Sound name -> ctx time, for minInterval throttling. */
@@ -540,6 +546,9 @@ export class Sound {
   /** Charge and spool-up sounds under way: `${event}:${shipId}`, and the slot of a charge. They stop short when the ship does (updateBuildUps). */
   buildUps = new Map<string, BuildUp>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
+  /** The ships flown from this screen: only their pilots hear that they are low on crew or energy. */
+  ownShips: ReadonlySet<number> = new Set();
+  watch = new ShipWatch();
   /** True while the demo plays behind the menu. */
   ambient = false;
   /** Called when muted/ready changes, for the on-screen indicator. */
@@ -585,12 +594,37 @@ export class Sound {
 
   toggleMute(): boolean {
     this.muted = !this.muted;
-    try { localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? '1' : '0'); } catch { /* private mode */ }
+    store(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
     this.applyVolume();
-    if (!this.muted) this.play(this.cfg.events.unlock);
+    if (!this.muted) this.sample();
     this.onChange?.();
     return this.muted;
   }
+
+  /** The volume slider moved (0 to 1). All the way down is muted, and turning it up takes the mute off. */
+  setVolume(volume: number): void {
+    this.muted = volume <= 0;
+    if (!this.muted) this.volume = clamp01(volume);
+    this.applyVolume();
+    this.onChange?.();
+  }
+
+  /** The slider was taken hold of, by a pointer or by the keyboard. */
+  startVolume(): void { this.before = this.volume; }
+
+  /**
+   * The slider was let go, or a key moved it: save where it is, and let the player hear how loud
+   * that is. Turned down to nothing it is muted, and unmuting goes back to the volume before.
+   */
+  settleVolume(): void {
+    if (this.muted) this.volume = this.before;
+    store(VOLUME_STORAGE_KEY, String(this.volume));
+    store(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
+    this.sample();
+  }
+
+  /** The blip that says sound is on. */
+  sample(): void { this.play(this.cfg.events.unlock); }
 
   /** Quieter while the AI demo plays behind the menu. */
   setAmbient(on: boolean): void {
@@ -601,11 +635,18 @@ export class Sound {
 
   applyVolume(instant = false): void {
     if (!this.master || !this.ctx) return;
-    const v = this.muted ? 0 : this.cfg.masterVolume * (this.ambient ? this.cfg.menuVolume : 1);
+    const v = this.muted ? 0 : this.cfg.masterVolume * loudness(this.volume) * (this.ambient ? this.cfg.menuVolume : 1);
     const g = this.master.gain;
     g.cancelScheduledValues(this.ctx.currentTime);
     if (instant) g.value = v;
     else g.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  }
+
+  /** Another fight starts, with these ships flown from this screen. */
+  newFight(ownShips: ReadonlySet<number>): void {
+    this.reset();
+    this.watch.reset();
+    this.ownShips = ownShips;
   }
 
   /** Stop every running loop and build-up (new match, menu, pause, hidden page). */
@@ -636,6 +677,10 @@ export class Sound {
         this.play(name, ship!.x);
         return;
       }
+      case 'over': return; // the game says when, and how it ended for the players here: see `result`
+      case 'refused':
+        if (this.ownShips.has(ev.id)) this.play(ev2sound.refused, world.ships.find((s) => s.id === ev.id)?.x);
+        return;
       case 'charge': case 'spool':
         this.buildUp(ev, world);
         return;
@@ -682,6 +727,12 @@ export class Sound {
     }
   }
 
+  /** A duel or a whole battle ended: "over.draw", "over.loss" or "over.duel" if events lists it, else plain "over". */
+  result(cue: ResultCue): void {
+    const map = this.cfg.events;
+    this.play(cue in map ? map[cue] : map.over);
+  }
+
   /** The sound for being struck by a weapon: the most specific of "<type>.<look>", "<type>.kinetic|energy", "<type>" in events. */
   weaponSound(type: string, by?: HitBy): string | false | null | undefined {
     const map = this.cfg.events;
@@ -698,10 +749,13 @@ export class Sound {
     return byLook ?? map[`ability.${ab.type}`] ?? null;
   }
 
-  /** Per-frame: continuous sounds (engines, tractor beams) and stereo listener. */
+  /** Per-frame: continuous sounds (engines, tractor beams), shields that ran out, low crew, and the stereo listener. */
   update(world: World | null | undefined, view?: { x: number; width?: number }): void {
-    if (!this.ready || !world) return;
+    if (!world) return;
+    const cues = this.watch.look(world.ships); // even while nothing can be heard, or old news would sound once it can
+    if (!this.ready) return;
     if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.arena.width) / 2), arena: world.arena };
+    for (const { cue, ship } of cues) if (cue !== 'lowCrew' || this.ownShips.has(ship.id)) this.play(this.cfg.events[cue], ship.x);
     const want = new Set<string>();
     for (const s of world.ships) {
       if (!s.alive) continue;
@@ -915,6 +969,21 @@ function makeImpulse(ctx: BaseAudioContext, seconds: number, damping: number): A
 function readMuted(): boolean {
   try { return typeof localStorage !== 'undefined' && localStorage.getItem(MUTE_STORAGE_KEY) === '1'; } catch { return false; }
 }
+
+function readVolume(): number {
+  try {
+    const saved = typeof localStorage === 'undefined' ? null : localStorage.getItem(VOLUME_STORAGE_KEY);
+    const v = saved ? Number(saved) : NaN;
+    return Number.isFinite(v) ? clamp01(v) : 1;
+  } catch { return 1; }
+}
+
+function store(key: string, value: string): void {
+  try { localStorage.setItem(key, value); } catch { /* private mode */ }
+}
+
+/** How much to scale the sound for a slider at `volume` (0 to 1). Squared, as ears hear it: halfway sounds about half as loud. */
+const loudness = (volume: number): number => volume * volume;
 
 const warned = new Set<string>();
 function warnOnce(msg: string): void {

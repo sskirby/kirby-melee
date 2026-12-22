@@ -266,3 +266,46 @@ test('typing a room code is not switching to a keyboard', async ({ page }) => {
   await page.keyboard.press('KeyW'); // outside a text box, a key is a key
   expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(false);
 });
+
+test('turning the phone upright pauses a local fight, which waits to be resumed once it is sideways again', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+  });
+  await tick(page, 5);
+  const state = () => page.evaluate(() => window.kirbyMelee.state);
+  expect(await state()).toBe('playing');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#rotate-note')).toBeVisible();
+  await expect.poll(state).toBe('paused');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator('#rotate-note')).toBeHidden();
+  await tick(page, 5);
+  expect(await state()).toBe('paused');
+  await page.locator('#btn-resume').tap();
+  expect(await state()).toBe('playing');
+});
+
+test('turning the phone upright between two duels stops the countdown, and the button that goes on is in view however big the teams', async ({ page }) => {
+  await openGame(page);
+  const state = () => page.evaluate(() => window.kirbyMelee.state);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.setRendering(false);
+    k.startMatch({ teams: [ids.slice(0, 6), ids.slice(6, 12)], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[1], 999);
+    for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+  });
+  expect(await state()).toBe('between');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#btn-next')).toContainText('paused');
+  for (const [width, height] of [[844, 390], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('#btn-next')).toBeInViewport({ ratio: 1 });
+  }
+  await tick(page, 300);
+  expect(await state()).toBe('between');
+  await page.locator('#btn-next').tap();
+  expect(await state()).toBe('playing');
+});

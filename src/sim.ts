@@ -102,6 +102,8 @@ export class World {
   centralBody: CentralBody;
   /** Gravitational constant times the central body's mass. */
   GM: number;
+  /** The energy each player's ship has used on its own abilities so far, for the computer pilot (what an enemy drained isn't in it). Not saved: no computer flies online. */
+  energyUsed: number[] = [];
   /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
   loads = 0;
   /** Called with every event as it happens (e.g. the sound system). */
@@ -145,6 +147,12 @@ export class World {
     this.camera = cameraConfig(game);
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
+  }
+
+  /** A ship pays for an ability. */
+  useEnergy(s: Ship, amount: number): void {
+    s.energy -= amount;
+    this.energyUsed[s.player] = (this.energyUsed[s.player] ?? 0) + amount;
   }
 
   // ---------------------------------------------------------------- spawning

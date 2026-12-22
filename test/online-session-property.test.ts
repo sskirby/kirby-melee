@@ -143,7 +143,7 @@ const nearly = (way: Way): fc.Arbitrary<Msg> => {
 };
 
 /** Where the game stands when the junk starts. */
-const PLACES = ['picker', 'ready for a duel', 'ready for a duel, the guest with another config', 'ready for a team battle', 'duel', 'team battle', 'between duels', 'ready for the next duel', 'result'] as const;
+const PLACES = ['picker', 'ready for a duel', 'ready for a duel, the guest with another config', 'ready for a team battle', 'duel', 'team battle', 'between duels', 'ready for the next duel', 'result', 'result of a team battle'] as const;
 type Place = typeof PLACES[number];
 interface Case { place: Place; msgs: { m: Msg; frames: number | undefined }[] }
 const cases = (way: Way): fc.Arbitrary<Case> => fc.record({
@@ -172,7 +172,7 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
   hear(heard(from, 'hello'));
   if (place === 'picker') return { g, sent, tell };
 
-  const mode = ['ready for a team battle', 'team battle', 'between duels', 'ready for the next duel'].includes(place) ? 'team' : 'duel';
+  const mode = ['ready for a team battle', 'team battle', 'between duels', 'ready for the next duel', 'result of a team battle'].includes(place) ? 'team' : 'duel';
   if (me !== SPECTATOR) {
     hear({ type: 'mode', mode });
     g.pick({ ready: place.startsWith('ready for a ') });
@@ -192,7 +192,22 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
   else hear({ ...heard(from, 'over'), n: 0 });
   assert.equal(g.state, mode === 'team' ? 'between' : 'over');
   if (place === 'ready for the next duel') g.online!.sendNextReady();
+  if (place === 'result of a team battle') endBattle(g, hear);
   return { g, sent, tell };
+}
+
+/** Between duels: player 2 loses the ones still to come too. */
+function endBattle(g: FakeGame, hear: (m: Msg) => void) {
+  const session = g.online!;
+  while (g.state === 'between') {
+    session.sendNextReady();
+    if (session.watching) hear({ ...session.start, type: 'match', start: { ...session.start, type: 'start' }, duels: session.results, n: 0 });
+    else hear({ type: 'next', k: g.teamMatch!.duels.length });
+    assert.equal(g.state, 'playing');
+    if (session.me === 0) { g.world!.ships[1].alive = false; g.world!.over = true; g.tick(1 / 60); }
+    else hear({ type: 'duel', k: g.teamMatch!.duels.length, crew: [1, 0], energy: [0, 0] });
+  }
+  assert.equal(g.state, 'over');
 }
 
 /** Nothing a player couldn't have chosen in their own picker shows in it. */
@@ -224,11 +239,11 @@ const whole = (v: unknown, least: number, most = Infinity) => Number.isInteger(v
 function keepsOnlySense({ online: session, world, teamMatch }: FakeGame) {
   const { lock, start, watchers, rtts, guestConfig, final, results, me } = session!;
   assert.ok(whole(watchers, 0), `${watchers} watching`);
-  assert.ok(rtts.every(Number.isFinite), `round trips ${rtts}`);
+  assert.ok(rtts.every((ms) => ms >= 0 && ms < Infinity), `round trips ${rtts}`);
   assert.equal(typeof guestConfig, 'string');
   if (final) assert.ok(!teamMatch && whole(final.n, 0) && typeof final.s === 'object', `the match ends at ${final.n}`);
   for (const { crew, energy } of results) {
-    assert.ok(crew.length === 2 && crew.every((c) => whole(c, 0, MOST_CREW)), `crew ${crew}`);
+    assert.ok(crew.length === 2 && crew.every((c) => Number.isFinite(c) && c >= 0 && c <= MOST_CREW), `crew ${crew}`);
     assert.ok(energy.length === 2 && energy.every((e) => e === null || (e >= 0 && e <= MOST_ENERGY)), `energy ${energy}`);
   }
   if (!lock) return;
@@ -270,6 +285,9 @@ for (const way of WAYS) {
       const began = session.lock !== null && session.lock !== lock;
       if (began) {
         assert.ok(STARTS[way].includes(m.type), `${m.type} started a match`);
+        if (way === 'host to guest' && m.type === 'start') assert.ok(state === 'menu' || state === 'over', `a match started while ${state}`);
+        if (m.type === 'next') assert.deepEqual([state, m.k], ['between', duels], 'ready for another duel');
+        if (m.type === 'match') assert.equal(session.lock!.tick, m.n, 'not where the host is');
         if (m.type === 'match' && g.teamMatch) assert.equal(g.teamMatch.duels.length, (m.duels as unknown[]).length, 'duels left out');
         if (m.type === 'start') assert.equal(m.config, session.configHash, 'a match under another config');
         if (m.type === 'pick') assert.deepEqual([!!m.ready, session.guestConfig], [true, session.configHash], 'the guest is not ready for this game');
@@ -285,7 +303,7 @@ for (const way of WAYS) {
           }
         }
         if (g.state === 'playing' || way === 'spectator to host') assert.deepEqual([g.mode, g.hazardLevel], [mode, hazardLevel], `${m.type} changed the rules`);
-        if (g.teamMatch && g.teamMatch.duels.length !== duels) assert.equal(m.k, duels, 'the result of another duel');
+        if (g.teamMatch && g.teamMatch.duels.length !== duels) assert.deepEqual([state, m.k], ['playing', duels], 'the result of another duel');
       }
       if (me !== SPECTATOR && !began) {
         const mine = g.picks[me], theirs = g.picks[1 - me];
