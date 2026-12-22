@@ -5,7 +5,7 @@ import * as fc from 'fast-check';
 import { check } from './property.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
-import { normAngle, radians } from '../src/angles.ts';
+import { QUARTER_TURN, normAngle, radians, turned } from '../src/angles.ts';
 import { limitSpeed, speedOf, turnToward } from '../src/motion.ts';
 
 const W = 4800, H = 2700; // (different, so that mixing them up shows)
@@ -37,7 +37,7 @@ test('ray: it enters a circle where walking along it first touches', () => {
   const shot = fc.record({ from: inside, angle: num(-4, 4), along: num(-200, 1100), aside: num(-150, 150), radius: num(1, 120), length: num(1, 900) });
   return check(shot, ({ from, angle, along, aside, radius, length }) => {
     const ray = new Ray(arena, from.x, from.y, radians(angle));
-    const p = arena.pointFrom(arena.pointFrom(from, radians(angle), along), radians(angle + Math.PI / 2), aside);
+    const p = arena.pointFrom(arena.pointFrom(from, radians(angle), along), turned(radians(angle), QUARTER_TURN), aside);
     const entry = ray.entry(p, radius, length);
     const step = 0.5;
     let walked: number | null = null;

@@ -22,7 +22,7 @@ test('tweaks: a file with its saved tweak applied is the file as edited, and onl
     const was = structuredClone(base);
     const patch = diffPatch(base, edited);
     assert.deepEqual(patch === undefined ? base : mergePatch(base, patch), edited);
-    if (patch !== undefined) assert.notDeepEqual(base, edited, 'a tweak that changes nothing');
+    if (patch !== undefined) assert.notEqual(JSON.stringify(base), JSON.stringify(edited), 'a tweak that changes nothing');
     assert.deepEqual(base, was, 'the original was changed');
   }, { runs: 1000 });
 });
@@ -42,6 +42,7 @@ test('change markers: putting back every change gives the original', () => {
 });
 
 test('field under the cursor: at any key or value, the path is where that is in the file', () => {
+  // (Keys with an escape other than \" and \\ in them don't work yet: issue 157.)
   const file = fc.dictionary(fc.string({ maxLength: 4 }), json, { minKeys: 1, maxKeys: 4, noNullPrototype: true });
   return check(fc.tuple(file, fc.constantFrom('', ' ', '\n  ')), ([value, space]) => {
     // Print the file, noting where each key and plain value begins.

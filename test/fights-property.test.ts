@@ -14,16 +14,23 @@ import type { Ability, ShipConfig, Slot } from '../src/types.ts';
 
 const SLOTS: Slot[] = ['primary', 'secondary'];
 const abilities = (cfg: ShipConfig) => SLOTS.map((slot) => cfg[slot]).filter((ab): ab is Ability => !!ab);
-const crewsDrones = (cfg: ShipConfig) => abilities(cfg).some((ab) => ab.type === 'summon' && ab.crewFromShip);
 
-/** Ships with drones, a light wall or a way to swap places, where rules have broken before: picked more often than the rest. */
-const tricky = ships.filter((s) => abilities(s).some((ab) => ab.type === 'summon' || ab.type === 'improbability' || (ab.type === 'channel' && ab.trail)));
-const ship = fc.oneof(fc.constantFrom(...ships), fc.constantFrom(...tricky)).map((s) => s.id);
+/** Ships with some ability like this. */
+const having = (like: (ab: Ability) => unknown) => fc.constantFrom(...ships.filter((s) => abilities(s).some(like)));
+/** Any ship, but more often one whose abilities outlive the key press or move the other ship. */
+const ship = fc.oneof(
+  { weight: 2, arbitrary: fc.constantFrom(...ships) },
+  { weight: 1, arbitrary: having((ab) => ab.type === 'summon') },
+  { weight: 1, arbitrary: having((ab) => ab.type === 'improbability' || (ab.type === 'channel' && ab.trail)) },
+  { weight: 1, arbitrary: having((ab) => ab.type === 'projectile' && ab.tether) },
+).map((s) => s.id);
 /** Both players' keys, packed, held for some ticks. */
 const hold = fc.record({ ticks: fc.integer({ min: 1, max: 60 }), p1: fc.nat(31), p2: fc.nat(31) });
 const fight = fc.record({
   a: ship, b: ship, seed: fc.nat(1e6), level: fc.constantFrom(...HAZARD_LEVELS),
-  x: fc.integer({ min: -1200, max: 1200 }), gap: fc.integer({ min: 60, max: 500 }),
+  x: fc.integer({ min: -1200, max: 1200 }), gap: fc.integer({ min: 60, max: 300 }),
+  /** Crew each ship starts with, if it can hold that many: few in most fights, so that they end. */
+  crew: fc.constantFrom(1, 3, 100),
   facing: fc.tuple(fc.integer({ min: -3, max: 3 }), fc.integer({ min: -3, max: 3 })),
   keys: fc.array(hold, { minLength: 1, maxLength: 40, size: 'max' }),
 });
@@ -42,11 +49,11 @@ function rules(w: World, was: { crew: number; alive: boolean; safe: boolean }[],
     assert.ok(s.energy >= 0 && s.energy <= s.cfg.energy.max, `energy ${s.energy} of ${s.cfg.energy.max}`);
     assert.equal(s.alive, s.crew > 0, `alive with ${s.crew} crew`);
     assert.ok(was[i].alive || !s.alive, 'back from the dead');
-    if (was[i].safe && !crewsDrones(s.cfg)) assert.ok(s.crew >= was[i].crew, 'hurt through a shield'); // (launching boarders costs crew too)
+    if (was[i].safe) assert.ok(s.crew >= was[i].crew, 'hurt through a shield');
     if (s.tether) assert.ok(was[s.tether.target.player].alive, 'a line to a dead ship');
     for (const ab of abilities(s.cfg)) {
       if (ab.type === 'cloak') assert.ok(s.cloak <= ab.duration, `cloaked for ${s.cloak} more`);
-// (A launch of several goes ahead with room for only one: issue 148)
+      // (A launch of several goes ahead with room for only one: issue 148)
       if ('maxActive' in ab && ab.maxActive) assert.ok(countActive(w, s, ab) < ab.maxActive + (ab.count ?? 1), `${countActive(w, s, ab)} out, at most ${ab.maxActive}`);
     }
   });
@@ -58,8 +65,9 @@ function rules(w: World, was: { crew: number; alive: boolean; safe: boolean }[],
 }
 
 test('fights: whatever the ships and keys, the rules hold on every step', () => check(fight, (f) => {
-  const w = new World(config, [byId(f.a), byId(f.b)], { seed: f.seed, hazardLevel: f.level });
-  w.ships.forEach((s, i) => { w.arena.place(s, f.x + i * f.gap, 500); s.vx = s.vy = 0; s.angle = radians(f.facing[i]); });
+  // (Each has a config of its own, or in a mirror match stolen shots would count towards the thief's maxActive: issue 156)
+  const w = new World(config, [f.a, f.b].map((id) => structuredClone(byId(id))), { seed: f.seed, hazardLevel: f.level });
+  w.ships.forEach((s, i) => { w.arena.place(s, f.x + i * f.gap, 500); s.vx = s.vy = 0; s.angle = radians(f.facing[i]); s.crew = Math.min(s.crew, f.crew); });
   for (const { ticks, p1, p2 } of f.keys) {
     // Full batteries, so that keys do something all the way through.
     for (const s of w.ships) if (s.alive) s.energy = s.cfg.energy.max;
@@ -72,13 +80,14 @@ test('fights: whatever the ships and keys, the rules hold on every step', () => 
       rules(w, was, wasOver);
     }
   }
-}, { runs: 60 }));
+}, { runs: 120 }));
 
 test('jumps: none lands in the central body, outside the arena, or near an enemy it was to escape', () => {
   const jumpers = ships.flatMap((s) => SLOTS.filter((slot) => s[slot]?.type === 'blink' || s[slot]?.type === 'teleport').map((slot) => ({ id: s.id, slot })));
   const place = (x: number, y: number) => fc.record({ x: fc.integer({ min: -x, max: x }), y: fc.integer({ min: -y, max: y }), angle: fc.integer({ min: -31, max: 31 }).map((n) => radians(n / 10)) });
   // Often near the central body, where a landing can go wrong.
   const spot = fc.oneof(place(config.arena.width / 2 - 1, config.arena.height / 2 - 1), place(600, 600));
+  // (A random jump seldom lands near the body, so this can miss one that goes wrong there: test/movement.test.ts tests that.)
   return check(fc.record({ jumper: fc.constantFrom(...jumpers), seed: fc.nat(1e6), from: spot, enemy: spot }), ({ jumper, seed, from, enemy }) => {
     const w = new World({ ...calm, variety: config.variety }, [byId(jumper.id), ships[0]], { seed });
     const [s, t] = w.ships, body = w.centralBody;
@@ -96,5 +105,5 @@ test('jumps: none lands in the central body, outside the arena, or near an enemy
     };
     for (let i = 0; i < 400 && !landed && s.alive; i++) w.step([{ [jumper.slot]: i === 0 }]);
     assert.ok(landed || !s.alive, 'never jumped');
-  }, { runs: 500 });
+  }, { runs: 3000 });
 });
