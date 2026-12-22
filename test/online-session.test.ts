@@ -2137,10 +2137,10 @@ test('ships move evenly on both screens of a match with lag, or after a hiccup, 
     r.guest.online!.setReady();
     const drawn = [0, 0], uneven = [0, 0], perFrame = 1 / rate / shipped.game.physics.timestep;
     let frames = 0;
-    r.play(8, rate, lag, () => {
+    r.play(16, rate, lag, () => {
       const games = [r.host, r.guest];
       if (!games.every((g) => g.online!.lock)) return;
-      const settled = r.host.online!.lock!.tick > 5 / shipped.game.physics.timestep;
+      const settled = r.host.online!.lock!.tick > 13 / shipped.game.physics.timestep;
       if (settled) frames++;
       games.forEach((g, i) => {
         // The moment a frame shows, in steps: between the last two, by what is left over (Game.stepShare).
@@ -2151,5 +2151,20 @@ test('ships move evenly on both screens of a match with lag, or after a hiccup, 
     });
     assert.ok(frames > 2 * rate, `${rate} Hz, ${name}: ${frames} frames`);
     assert.ok(uneven.every((n) => n <= frames * 0.02), `${rate} Hz, ${name}: ${uneven} of ${frames} frames (host, guest) moved ships unevenly`);
+  }
+});
+
+test('a match goes on at full speed though one player\'s screen is slow, or the link keeps stalling', async () => {
+  const stalls = (at: number) => (at % 1.3 < 0.12 ? 0.15 - at % 1.3 : 0.03); // nothing comes for 0.12 s, every 1.3 s
+  let sent = 0;
+  const jitter = () => 0.03 + (sent++ % 7) / 700; // (up to 10 ms more)
+  for (const [name, slow, lag] of [['12 frames a second', 5, jitter], ['15 frames a second', 4, jitter], ['stalls', 1, stalls]] as const) {
+    const r = await room();
+    r.host.online!.setReady();
+    r.guest.online!.setReady();
+    const ticks: number[] = [];
+    r.play(20, 60, lag, () => ticks.push(r.host.online!.lock?.tick ?? 0), slow);
+    const played = (ticks.at(-1)! - ticks[ticks.length / 2]) * shipped.game.physics.timestep;
+    assert.ok(played > 9.85, `${name}: ${played.toFixed(2)} s of the match in 10 s`);
   }
 });

@@ -221,13 +221,15 @@ export class Room {
   /**
    * Everyone plays for this long on a screen of `rate` frames a second, with each message (pings too) under way for `lag`
    * seconds, or as long as it says for one sent then. `seen` is called after each frame.
+   * The guest draws only every `guestFrames`th of them.
    */
-  play(seconds: number, rate: number, lag: number | ((at: number) => number), seen: () => void = () => {}): void {
+  play(seconds: number, rate: number, lag: number | ((at: number) => number), seen: () => void = () => {}, guestFrames = 1): void {
     const due = new Map<RoomLink, number[]>(this.links.map((l) => [l, l.sending.map(() => 0)]));
     for (let i = 0; i < seconds * rate; i++) {
       const at = i / rate;
       wait(1000 / rate);
-      for (const g of [this.host, this.guest, ...this.watchers]) g.tick(1 / rate);
+      for (const g of [this.host, ...this.watchers]) g.tick(1 / rate);
+      if (i % guestFrames === 0) this.guest.tick(guestFrames / rate);
       for (const [l, times] of due) {
         while (times.length < l.sending.length) times.push(at + (typeof lag === 'number' ? lag : lag(at)));
         while (times.length && times[0] <= at) { times.shift(); l.deliver(); }

@@ -167,17 +167,21 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   const noseX = cos(s.angle), noseY = sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
-  let room = ab.maxActive ? ab.maxActive - countActive(world, s, ab) : Infinity;
   const ring = spread >= FULL_TURN - 1e-6;
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
-  for (const sideDegrees of ab.sides?.length ? ab.sides : [degrees(0)]) {
+  const sides = ab.sides?.length ? ab.sides : [degrees(0)];
+  const groups = sides.length * (ab.alternateMuzzles ? 1 : ab.muzzles?.length || 1);
+  // No more than it may have out, shared among the sides and muzzles. (One is always let go: a charged shot is paid for
+  // before a stolen one, turned back, may take the last place.)
+  const volley = ab.maxActive ? Math.min(count * groups, Math.max(1, ab.maxActive - countActive(world, s, ab))) : count * groups;
+  let group = 0;
+  for (const sideDegrees of sides) {
     const side = toRadians(sideDegrees), fc = cos(side), fs = sin(side);
     let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r * fc, y: s.r * fs }];
     if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
     for (const m of muzzles) {
-      const shots = Math.min(count, room); // no more than it may have out
-      room -= shots;
+      const shots = Math.floor(volley / groups) + (group++ < volley % groups ? 1 : 0);
       for (let i = 0; i < shots; i++) {
         let off = 0, lateral = 0;
         if (shots > 1) {

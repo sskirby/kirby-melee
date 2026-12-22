@@ -1,6 +1,6 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { angleOf, times, turned, turnIn, type Radians } from '../angles.ts';
+import { angleOf, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
 import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
 import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
@@ -93,9 +93,14 @@ function goHome(world: World, d: Drone, t: Ship): void {
 function letGo(world: World, d: Drone, t: Ship): void {
   d.attached = null;
   const off = t.r + d.r + 6;
-  world.arena.placeFrom(d, t, angleOf(d.offX!, d.offY!), off);
-  // Not into the central body, if the ship is right beside it: off the far side instead.
-  if (world.arena.touching(d, world.centralBody)) world.arena.placeFrom(d, t, world.arena.bearing(world.centralBody, t), off);
+  let away = angleOf(d.offX!, d.offY!);
+  world.arena.placeFrom(d, t, away, off);
+  // With the central body nearer than the drone's turning circle is wide, off the side away from it instead.
+  if (world.arena.touching(d, world.centralBody, (2 * d.ab.speed) / Math.max(1e-6, toRadians(d.ab.turnRate)))) {
+    away = world.arena.bearing(world.centralBody, t);
+    world.arena.placeFrom(d, t, away, off);
+    setCourse(d, away, d.ab.speed);
+  }
 }
 
 /** A latched leech drains the enemy's energy until its time runs out. */
@@ -152,9 +157,10 @@ function boltReaches(d: Drone, target: Target, ax: number, ay: number, angle: Ra
 function roundCentralBody(world: World, d: Drone, tx: number, ty: number): Radians {
   const body = world.centralBody;
   const bx = world.arena.dx(d, body), by = world.arena.dy(d, body);
-  // (Something close beside the body is reached by going as close.)
-  const room = Math.min(body.r + d.r + ROUND_BODY_ROOM, hypot(bx - tx, by - ty));
   const along = clamp((bx * tx + by * ty) / Math.max(1e-6, tx * tx + ty * ty), 0, 1);
+  if (along === 0) return angleOf(tx, ty); // it is behind us
+  // (Something close beside the body is reached by going as close, but never through it.)
+  const room = Math.max(body.r + d.r + 1, Math.min(body.r + d.r + ROUND_BODY_ROOM, hypot(bx - tx, by - ty)));
   if (hypot(bx - tx * along, by - ty * along) >= room) return angleOf(tx, ty);
   // Along the line that just touches a circle of that size round the body, on the side the way there passes.
   const aside = angleOf(Math.sqrt(Math.max(0, bx * bx + by * by - room * room)), room);

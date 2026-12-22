@@ -688,3 +688,33 @@ test('a volley sends only as many shots as the ship may have out, still evenly s
   const fire = () => { const n = w.projectiles.length; s.energy = 99; s.cd.primary = 0; w.useAbility(s, 'primary'); return w.projectiles.slice(n).map((p) => Math.round(toDegrees(p.angle))); };
   assert.deepEqual([fire(), fire(), fire()], [[-20, 0, 20], [-20, 20], []]);
 });
+
+test('a volley cut short is shared among the sides and muzzles', () => {
+  for (const patch of [{ sides: [90, -90] }, { muzzles: [{ x: 0, y: 10 }, { x: 0, y: -10 }], spacing: 1 }]) {
+    const { w, s } = duel('iron_swarm', 'dominion_wedge', { rules: weightless, aCfg: withAbility('iron_swarm', 'primary', { type: 'projectile', count: 3, spread: 0, jitter: 0, maxActive: 4, ...patch }) });
+    s.energy = 99;
+    w.useAbility(s, 'primary');
+    assert.deepEqual([1, -1].map((side) => w.projectiles.filter((p) => (p.y - s.y) * side > 0).length), [2, 2]);
+  }
+});
+
+test('a charged shot is not started with all shots out, but one already paid for is always fired', () => {
+  const { w, s, t } = duel('red_marlin', 'dominion_wedge', { rules: weightless, aCfg: withAbility('red_marlin', 'primary', { maxActive: 1, lifetime: 9 }) });
+  t.x = 2000;
+  run(w, 0.2, [{ primary: true }]);
+  run(w, 0.5, [{}]);
+  assert.equal(w.projectiles.length, 1);
+  const [first] = w.projectiles;
+  s.energy = 10;
+  w.step([{ primary: true }]);
+  assert.equal(s.holdCharge, null);
+  assert.ok(s.energy >= 10);
+  w.step([{}]);
+  first.owner = t; // stolen while the next one charges, and turned back
+  first.launcher = s;
+  run(w, 0.2, [{ primary: true }]);
+  assert.ok(s.holdCharge);
+  first.owner = s;
+  w.step([{}]);
+  assert.equal(w.projectiles.length, 2);
+});

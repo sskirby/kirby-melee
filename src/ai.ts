@@ -765,6 +765,7 @@ export class AIPilot {
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
       if (dist > beam.range + s.r) return false;
       if (enemy.charging?.ab === beam || enemy.sweep?.ab === beam) return true;
+      if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;
       return isPowered(w, enemy, slot) && enemy.cd[slot] <= BEAM_THREAT_TIME;
     });
     if (!bears) return false;

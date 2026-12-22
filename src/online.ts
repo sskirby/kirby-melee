@@ -72,6 +72,14 @@ interface Spectator {
 /** A silence this long is no mere hiccup: say when we give up on the other side, and let the host do so at once. */
 const SILENT_SECONDS = 2;
 
+/** Without keys for this long, a match is stalled, rather than playing each tick only just in time (dropOwed). */
+const STALL_SECONDS = 0.1;
+/** With more than this share of frames waiting for keys, ships move unevenly: our clock is a little too early (dropOwed). */
+const LATE_SHARE = 0.1;
+
+/** What OnlineSession.dropOwed looks at, over the last second: its frames, those that waited for keys, and the least time left over after one. */
+const nothingOwed = () => ({ seconds: 0, frames: 0, late: 0, least: Infinity });
+
 /** Our own page did nothing for this many times the ping interval: it was asleep, so the silence says nothing about the others. */
 const ASLEEP_PINGS = 3;
 
@@ -391,6 +399,7 @@ export class OnlineSession {
   viewTimer: ReturnType<typeof setTimeout> | undefined;
   /** Seconds spent waiting on the other side mid-match, since the last tick played. */
   stalled = 0;
+  owed = nothingOwed();
   /**
    * Seconds of play until the wait on the other side counts as over; 0 when it isn't shown (Game.netWaiting).
    * Play that comes in bursts, as when their page is slowed down in a hidden tab, is one long wait,
@@ -1567,6 +1576,7 @@ export class OnlineSession {
       this.broadcast(this.matchMessage());
     }
     this.stalled = this.waitShown = 0;
+    this.owed = nothingOwed();
     this.resumed = false;
     g.beginPlaying();
     if (!back && isPlayer(this.me) && this.away[this.me]) this.lock.pauseNow(); // it began while we were looking elsewhere
@@ -1582,6 +1592,25 @@ export class OnlineSession {
     return this.game.humanInput(0, both, this.me, this.lock?.queuedTurns() ?? 0);
   }
 
+  /**
+   * Time spent waiting for keys is owed, and played as soon as they come. But where every tick waits, as on a host that
+   * began a moment before its guest, what is owed is never won back: we would play each tick the moment its keys came,
+   * and ships would move as unevenly as the network. So once a second we let go of what we have owed all through it, and
+   * our clock runs that far behind the other side's from then on. (What a stall or a slow frame cost is won back within
+   * the second.) If some ticks still come only just in time, we let go of half a step more, which is too little to notice.
+   */
+  dropOwed(step: number, dt: number): void {
+    const g = this.game, o = this.owed;
+    // Nothing has come for a while: that is a stall, and what is owed for it is played once it ends.
+    if (this.stalled > STALL_SECONDS) { o.seconds = o.frames = o.late = 0; o.least = Infinity; return; }
+    o.seconds += dt;
+    if (o.seconds < 1) return;
+    if (o.least >= step) g.acc -= o.least;
+    else if (o.late > o.frames * LATE_SHARE) g.acc = Math.max(0, g.acc - step / 2);
+    o.seconds = o.frames = o.late = 0;
+    o.least = Infinity;
+  }
+
   /** Run the match for one frame: as many ticks as both players' inputs allow. */
   step(lock: Lockstep, dt: number): void {
     const g = this.game, world = g.world!;
@@ -1593,6 +1622,7 @@ export class OnlineSession {
     }
     // Don't bank more than a quarter second while waiting, or we'd fast-forward in a burst.
     g.acc = Math.min(g.acc + dt, 0.25);
+    this.dropOwed(world.dt, dt);
     let steps = 0, waiting = false;
     if (this.tuning().adaptiveDelay) lock.retune(this.wantedDelay());
     // A spectator plays the ticks it's fed in real time, but catches up faster when it falls behind
@@ -1607,11 +1637,9 @@ export class OnlineSession {
       }
     }));
     if (!played) return;
-    // Time spent waiting is gone, not owed: our clock settles behind the other side's, by just enough for its keys to be here in
-    // time. Owing it, we would play each tick the moment its keys came, and ships would move as unevenly as the network. The half
-    // step more is so that they aren't here only just in time. (A picture that stands still is left where it is until we go on.)
-    if (waiting) g.acc = Math.min(g.acc, steps ? world.dt / 2 : world.dt);
-    else if (steps && this.stalled) g.acc = Math.max(0, g.acc - world.dt / 2);
+    this.owed.least = Math.min(this.owed.least, g.acc);
+    this.owed.frames++;
+    if (waiting) this.owed.late++;
     lock.flush();
     this.flushFeed();
     this.played = steps * world.dt;
