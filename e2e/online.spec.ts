@@ -1638,7 +1638,7 @@ test('an online pause that lands in the middle of a frame leaves the ships clear
     k.setRendering(true);
     Object.assign(k.world!.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
     Object.assign(k.world!.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
-    // The ships have jumped, and two short frames aren't enough for the camera to follow.
+    // The ships have jumped, and the one frame before the pause isn't enough for the camera to follow.
     k.renderer.updateCamera(k.world, 0, true);
     // The guest's keys are all here, so that the host can play long frames.
     for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
