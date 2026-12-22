@@ -26,12 +26,12 @@ import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
-import type { OnlineSession } from './online.ts';
+import { COMING_BACK, type OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import { clock } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, TextInput, Title,
+  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -126,32 +126,53 @@ function App({ g }: GameProps) {
 }
 
 /**
- * What a screen reader reads out as it changes: messages, results, and on the menu each player's ship and whether
+ * What a screen reader reads out as it changes: messages, results, and on the menu each player's pick and whether
  * they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
- * Leave countdowns out, or every second is read.
+ * Text that goes away isn't read, nor text that is the same as before. Leave countdowns out, or every second is read.
  */
 function Announcer({ g }: GameProps) {
+  const result = g.overlay === 'over' || g.overlay === 'between';
   const lines: Record<string, string | null | undefined> = {
     toast: g.toastText,
-    wait: g.netWaiting() ? waitReason(g) : '',
+    ...waitNews(g),
     screen: screenNews(g),
+    roasts: result ? roastLines(g).join(' ') : '',
+    next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
     note: noteNews(g),
+    hint: g.overlay === 'between' ? leaveHintNote(g) : g.overlay === 'online' ? watchersNote(g) : '',
   };
   if (g.overlay === 'menu') g.picks.forEach((_, i) => { lines[`player ${i}`] = pickNews(g, i); });
   // (Not atomic: only the line that changed is read, not all of them.)
   return <div id="announcer" role="status" aria-atomic="false" className="sr-only">{Object.entries(lines).map(([key, line]) => <p key={key}>{line}</p>)}</div>;
 }
 
-/** Player i's column of the menu, in a few words. */
+/** Player i's column of the menu, in a few words. An online opponent's pick only once they are ready, not every ship they scroll past. */
 function pickNews(g: Game, i: number): string {
-  const pick = g.picks[i], ready = !!pick.ready;
-  if (g.mode === 'team') return ready ? `Player ${i + 1} is ready.` : '';
-  return `Player ${i + 1}: ${pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name ?? ''}${ready ? ', ready' : ''}.`;
+  const pick = g.picks[i], o = g.online, theirs = !!o && (o.watching || i !== o.me);
+  const picked = g.mode === 'team' ? `${pick.budget} points, ${pick.team.map((id) => g.ship(id).name).join(', ')}` : pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name;
+  return `Player ${i + 1}: ${[
+    theirs && !pick.ready ? 'choosing' : picked,
+    !o && (pick.human ? 'human' : `computer (${SKILL_NAMES[pick.skill]})`),
+    theirs && !o.watching && o.theirAway && 'switched away',
+    pick.ready && 'ready',
+  ].filter(Boolean).join(', ')}.`;
+}
+
+/** Why an online match stands still, once it is more than a hiccup, that this can end it, and the box to leave from. */
+function waitNews(g: Game): { wait: string; end: string; box: string } {
+  const o = g.online, lost = whoIsLost(g);
+  const waiting = g.netWaiting() && !!o && (o.longStalled || !!lost);
+  const said = g.onlinePaused && !lost && !!whoIsAway(g); // by the pause's own words
+  return {
+    wait: waiting && !said ? waitReason(g) : '',
+    end: waiting && o.givesUpIn != null ? 'The match ends if this takes too long.' : '',
+    box: g.waitMenu ? 'Keep waiting, or leave the online game?' : '',
+  };
 }
 
 /** What the screen that is up says first. */
 function screenNews(g: Game): string {
-  if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${pauseNote(g)}`;
+  if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
@@ -160,7 +181,9 @@ function screenNews(g: Game): string {
 
 /** The line under it that comes and goes. */
 function noteNews(g: Game): string {
-  if (g.overlay === 'online') return g.lobby.status;
+  // (A guest being taken back into a fight goes through every step of joining again and again: it is told once.)
+  if (g.overlay === 'online') return g.lobby.back && !g.lobby.error ? COMING_BACK : g.lobby.status;
+  if (g.overlay === 'menu') return g.online && g.editor.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
   if (g.overlay === 'over' || g.overlay === 'replay') return g.parted ? partedNote(g) : rematchNote(g);
   if (g.overlay === 'between') return g.parted ? partedNote(g) : betweenNote(g);
   return '';
@@ -214,6 +237,13 @@ const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? onl
 
 // ---------------------------------------------------------------- menu
 
+const LOADING_TWEAKS = 'Loading your saved tweaks. No match can start until they have loaded.';
+
+/** What a spectator in the picker can do. */
+const watchingNote = (g: Game): string => `You're watching this game. ${g.online?.waiting
+  ? 'The other player left: take their place, or stay and watch whoever does.'
+  : 'The match starts when both players are ready.'}`;
+
 function Menu({ g }: GameProps) {
   const { controls } = g.config;
   const team = g.mode === 'team';
@@ -238,7 +268,7 @@ function Menu({ g }: GameProps) {
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor.saving
-        ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">Loading your saved tweaks. No match can start until they have loaded.</p>
+        ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : <p className="intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px] phone:[display:none]">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
@@ -263,9 +293,7 @@ function Menu({ g }: GameProps) {
             {g.homeHint && !g.online
               ? <HomeScreenHint g={g} />
               : g.spectating
-              ? <Hint className="spectating">You're watching this game. {g.online?.waiting
-                ? 'The other player left: take their place, or stay and watch whoever does.'
-                : 'The match starts when both players are ready.'}</Hint>
+              ? <Hint className="spectating">{watchingNote(g)}</Hint>
               : g.online
               ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
               : g.touchUi
@@ -307,14 +335,11 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <div id="hazard-level" className="flex w-80 items-center gap-2.5 phone:w-auto phone:gap-2 [--pc:var(--color-gold)]">
-    <span className="text-sm whitespace-nowrap opacity-75">Hazards</span>
-    <div className="flex flex-1">
-      {HAZARD_LEVELS.map((level) => (
-        <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
-                      onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
-    </div>
-  </div>);
+  <SwitchRow id="hazard-level" label="Hazards" className="w-80 phone:w-auto phone:gap-2">
+    {HAZARD_LEVELS.map((level) => (
+      <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
+                    onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
+  </SwitchRow>);
 
 function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;
@@ -610,13 +635,10 @@ function PauseMenu({ g }: GameProps) {
 function ShakeSwitch() {
   const on = useSyncExternalStore(watchCameraShake, cameraShakes);
   return (
-    <div id="camera-shake" role="group" aria-label="Camera shake" className="flex items-center gap-2.5 [--pc:var(--color-gold)]">
-      <span className="text-sm whitespace-nowrap opacity-75">Camera shake</span>
-      <div className="flex text-xs [&>button]:py-1">
-        <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>
-        <SwitchButton pressed={!on} onClick={() => setCameraShake(false)}>Off</SwitchButton>
-      </div>
-    </div>);
+    <SwitchRow id="camera-shake" label="Camera shake" className="[&_button]:py-1 [&_button]:text-xs">
+      <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>
+      <SwitchButton pressed={!on} onClick={() => setCameraShake(false)}>Off</SwitchButton>
+    </SwitchRow>);
 }
 
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
@@ -790,11 +812,17 @@ function betweenNote(g: Game): string {
   return o.theirAway ? 'Your opponent switched away.' : '';
 }
 
+/** The ships of the next duel of a team battle. */
+const nextShips = (g: Game): string[] => g.teamMatch?.nextDuel().ids.map((id) => g.ship(id).name) ?? [];
+
+/** Between duels online: that Esc, just tapped, has to be held. */
+const leaveHintNote = (g: Game): string => (g.online && g.leaveHint && !g.online.mayStopWaiting ? 'Hold Esc to leave.' : '');
+
 /** Between two duels of a team battle: how the last one ended and who fights next. */
 function Between({ g }: GameProps) {
   const tm = g.teamMatch, o = g.online, r = betweenResult(g);
   if (!tm || !r) return null;
-  const next = tm.nextDuel().ids.map((id) => g.ship(id).name);
+  const next = nextShips(g);
   const left = g.countdownPaused ? 'paused' : `${Math.max(0, Math.ceil(g.betweenTimer))}s`;
   return (
     <Overlay id="between" bar={!!g.online}>
@@ -804,7 +832,7 @@ function Between({ g }: GameProps) {
       <Teams g={g} />
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
       {!g.parted && <Note>{betweenNote(g)}{o?.absence === 'gone' && ` ${o.givesUpIn}`}
-        {o && g.leaveHint && !o.mayStopWaiting && ' Hold Esc to leave.'}</Note>}
+        {leaveHintNote(g) && ` ${leaveHintNote(g)}`}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}
       {!o?.watching && !g.parted && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
         ? !o?.next?.me && <small>({left})</small>
@@ -817,9 +845,9 @@ function Between({ g }: GameProps) {
 }
 
 /** A joke about each ship of the duel that just ended that crashed itself to death (src/roast.ts). */
+const roastLines = (g: Game): string[] => (g.world ? roasts(g.world, g.config.game.roasts) : []);
 function Roasts({ g }: GameProps) {
-  const lines = g.world ? roasts(g.world, g.config.game.roasts) : [];
-  return <>{lines.map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
+  return <>{roastLines(g).map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
 }
 
 /** Both teams as two lists: lost ships struck out, the ship in the fight highlighted with its crew. */
@@ -845,9 +873,15 @@ function Teams({ g }: GameProps) {
     </div>);
 }
 
+/** A room whose last guest left keeps its spectators. */
+function watchersNote(g: Game): string {
+  const n = g.online?.watcherCount;
+  return !n ? '' : n === 1 ? '1 person is still watching.' : `${n} people are still watching.`;
+}
+
 /** Host a game or join one by its room code. The first button takes the focus, for the keyboard (unless an invite link is being followed, or the dialog came up by itself). */
 function Online({ g }: GameProps) {
-  const u = g.lobby, watching = g.online?.watcherCount;
+  const u = g.lobby;
   const copy = async () => {
     try { await navigator.clipboard.writeText(u.link); u.setStatus('Link copied.'); }
     catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
@@ -897,8 +931,7 @@ function Online({ g }: GameProps) {
             </form>
           </div>)}
       <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
-      {/* A room whose last guest left keeps its spectators. */}
-      {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
+      {watchersNote(g) && <p id="room-watchers" className="m-0 opacity-80">{watchersNote(g)}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
       {typing && <div className="h-full shrink-0" />}
     </Overlay>);

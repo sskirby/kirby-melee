@@ -53,7 +53,11 @@ test('on the menu a screen reader is told each player\'s ship and who is ready',
   await page.locator('#players .player').nth(1).locator(`.ships li[data-id="${id}"]`).click();
   await expect(marked(page)).toHaveCount(1);
   await expect(marked(page)).toHaveAttribute('data-id', id);
-  await expect(heard(page)).toContainText(`Player 2: ${name}.`);
+  await expect(heard(page)).toContainText(`Player 2: ${name}, computer (Normal).`);
+
+  await page.keyboard.press('Slash');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  await expect(heard(page), 'who flies it, too').toContainText(`Player 2: ${name}, human.`);
 
   const ready = page.locator('.ready-tag');
   await expect(ready.nth(0)).toHaveAttribute('aria-hidden', 'true');
@@ -61,14 +65,25 @@ test('on the menu a screen reader is told each player\'s ship and who is ready',
   await page.evaluate(() => { const k = window.kirbyMelee; k.picks[1].ready = true; k.render(); });
   await expect(ready.nth(0)).toHaveAttribute('aria-hidden', 'true');
   await expect(ready.nth(1)).toHaveAttribute('aria-hidden', 'false');
-  await expect(heard(page)).toContainText(`Player 2: ${name}, ready.`);
+  await expect(heard(page)).toContainText(`Player 2: ${name}, human, ready.`);
+
+  // A team battle: the budget and the team.
+  const team = (points: number) => page.evaluate((points) => { const k = window.kirbyMelee; return `Player 1: ${points} points, ${k.picks[0].team.map((id) => k.ship(id).name).join(', ')}, human`; }, points);
   await page.evaluate(() => window.kirbyMelee.setMode('team'));
-  await expect(heard(page)).not.toContainText(name);
+  const budget = await page.evaluate(() => window.kirbyMelee.picks[0].budget);
+  await expect(heard(page)).toContainText(`${await team(budget)}.`);
+  await page.locator('#players .player').first().getByTitle('Bigger budget').click();
+  const more = await page.evaluate(() => window.kirbyMelee.picks[0].budget);
+  expect(more).toBeGreaterThan(budget);
+  await expect(heard(page)).toContainText(`${await team(more)}.`);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.picks[0].ready = true; k.render(); });
+  await expect(heard(page)).toContainText(`${await team(more)}, ready.`);
 });
 
 test('messages and results reach a screen reader through a live region that is always there', async ({ page }) => {
   await openGame(page);
   await expect(heard(page)).toHaveAttribute('role', 'status');
+  await expect(heard(page), 'only the line that changed is read').toHaveAttribute('aria-atomic', 'false');
   await heard(page).evaluate((el) => { el.dataset.same = 'yes'; }); // a region made anew with its text would go unread
   await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.toast('Something to know.'); });
   await expect(heard(page)).toContainText('Something to know.');
@@ -108,10 +123,14 @@ test('between the duels of a team battle a screen reader hears who won, but not 
   const said = await heard(page).textContent();
   expect(said).toContain(await page.locator('#between h1').innerText());
   expect(said).toContain('is lost.');
+  expect(said).toContain(await page.evaluate(() => { const k = window.kirbyMelee; return `Next: ${k.teamMatch!.nextDuel().ids.map((id) => k.ship(id).name).join(' vs ')}.`; }));
   const button = await page.locator('#btn-next').innerText();
   await page.evaluate(() => { for (let i = 0; i < 90; i++) window.kirbyMelee.tick(1 / 60); });
   expect(await page.locator('#btn-next').innerText()).not.toBe(button);
   expect(await heard(page).textContent()).toBe(said);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  await expect(heard(page)).toContainText('Countdown paused. Tap Esc to go on.');
 });
 
 test('online, a screen reader hears the room code, how joining goes and what the opponent does', async ({ page }) => {
@@ -126,6 +145,25 @@ test('online, a screen reader hears the room code, how joining goes and what the
   await page.evaluate(() => { const k = window.kirbyMelee; k.lobby.code = 'QXZT'; k.render(); });
   await expect(heard(page)).toContainText('Your room code: QXZT');
   await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'QXZT'));
-  await page.evaluate(() => window.kirbyMelee.leaveOnline({ reason: 'Your opponent left.' }));
-  await expect(heard(page)).toContainText('Your opponent left.');
+
+  // The opponent scrolls through the ships, picks one, and looks elsewhere.
+  const theirs = (ship: number, ready: boolean, away = false) => page.evaluate(([ship, ready, away]) => {
+    const k = window.kirbyMelee;
+    Object.assign(k.picks[1], { ship: k.config.ships[ship].id, ready });
+    k.online!.away[1] = away;
+    k.render();
+    return k.config.ships[ship].name;
+  }, [ship, ready, away] as const);
+  for (const ship of [1, 2]) { await theirs(ship, false); await expect(heard(page)).toContainText('Player 2: choosing.'); }
+  await expect(heard(page)).toContainText(`Player 2: ${await theirs(3, true)}, ready.`);
+  await theirs(3, false, true);
+  await expect(heard(page)).toContainText('Player 2: choosing, switched away.');
+  await page.evaluate(() => { const k = window.kirbyMelee; Object.defineProperty(k.editor, 'saving', { value: true }); k.render(); });
+  await expect(heard(page)).toContainText('No match can start until they have loaded.');
+
+  // They leave in the middle of the fight.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.parted = { reason: 'Your opponent left the game.' }; k.setOverlay('stopped'); });
+  await expect(heard(page)).toContainText('Match ended. Your opponent left the game.');
+  await page.evaluate(() => window.kirbyMelee.leaveOnline({ reason: 'Someone left.' }));
+  await expect(heard(page)).toContainText('Someone left.');
 });

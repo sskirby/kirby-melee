@@ -95,7 +95,8 @@ const WAITING = 'Waiting for your opponent to join...';
 const SERVER_LOST = 'Lost touch with the matchmaking server, so nobody can join right now. Reconnecting...';
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
 const SLOW_CONNECT_SECONDS = 6;
-const COMING_BACK = 'Lost the connection, so getting you back into the fight.';
+/** What a guest being taken back into a match is told, before the step it is at. */
+export const COMING_BACK = 'Lost the connection, so getting you back into the fight.';
 const NOT_BACK = 'Could not get back into the fight.';
 /** How long Esc does nothing after the online dialog comes up in the middle of something else (Game.dialogGrace). */
 export const DIALOG_GRACE_SECONDS = 1;
