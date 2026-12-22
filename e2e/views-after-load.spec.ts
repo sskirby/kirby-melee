@@ -8,7 +8,7 @@ import { test, expect, openGame, noPixels } from './fixtures.ts';
 test.use({ viewport: { width: 320, height: 200 } });
 test.beforeEach(({ page }) => noPixels(page));
 
-test('only things whose id means something else are drawn afresh: a captured decoy keeps its look, a drone and a rock that swap ids do not', async ({ page }) => {
+test('only things whose id means something else are drawn afresh: a captured decoy keeps its look, two decoys of different ships that swap ids do not', async ({ page }) => {
   await openGame(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee;
@@ -27,19 +27,32 @@ test('only things whose id means something else are drawn afresh: a captured dec
     use(marlin, 'summon');
     k.tick(1 / 60);
     const decoy = w.drones[0], launched = views.get(decoy.id), rock = views.get(w.asteroids[0].id);
+    type Mesh = { geometry?: unknown; children: Mesh[] };
+    const shapes = (o: Mesh): unknown[] => [o.geometry, ...o.children.flatMap(shapes)].filter(Boolean);
+    const lookOf = (id: number) => shapes(views.get(id)!.obj as unknown as Mesh);
+    const marlinShapes = lookOf(decoy.id);
     use(captor, 'area');
     k.tick(1 / 60);
     const captured = decoy.owner === captor;
     load();
     const kept = { decoy: views.get(decoy.id) === launched, rock: views.get(w.asteroids[0].id) === rock };
 
-    // The captured decoy and the rock swap ids.
-    const stone = w.asteroids[0], before = [views.get(decoy.id), views.get(stone.id)];
-    [decoy.id, stone.id] = [stone.id, decoy.id];
+    // Another decoy of the same kind and size, but the captor's own, and the captured one swap ids.
+    captor.x += 1000;
+    use(marlin, 'summon');
+    const other = w.drones.find((d) => d.owner === marlin)!;
+    other.owner = captor;
+    k.tick(1 / 60);
+    const before = [views.get(decoy.id), views.get(other.id)];
+    [decoy.id, other.id] = [other.id, decoy.id];
     load();
-    return { captured, kept, redrawn: [decoy, stone].map((e) => !before.includes(views.get(e.id))) };
+    const now = lookOf(decoy.id);
+    return {
+      captured, kept, redrawn: [decoy, other].map((d) => !before.includes(views.get(d.id))), rockStill: views.get(w.asteroids[0].id) === rock,
+      stillAMarlin: now.length === marlinShapes.length && now.every((g, i) => g === marlinShapes[i]),
+    };
   });
-  expect(seen).toEqual({ captured: true, kept: { decoy: true, rock: true }, redrawn: [true, true] });
+  expect(seen).toEqual({ captured: true, kept: { decoy: true, rock: true }, redrawn: [true, true], rockStill: true, stillAMarlin: true });
 });
 
 test("shots and drones turned by an effector take its colour, on their launcher's hull, and a resync leaves them be", async ({ page }) => {
