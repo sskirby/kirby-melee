@@ -8,8 +8,13 @@ on:
 jobs:
   # Jobs side by side, so the wait is the slowest of them rather than all.
   unit:
-    runs-on: ubuntu-latest
+    # Both kinds of processor, since the saved fights must come out the same on each (src/trig.ts).
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml

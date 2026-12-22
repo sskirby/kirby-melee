@@ -1,0 +1,93 @@
+// The simulation's sine, cosine, arctangent and exponential (src/trig.ts): that they
+// are right, that they come out the same to the last bit on every computer, and that
+// nothing a fight is worked out with uses the ones that don't.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { atan2, cos, exp, sin } from '../src/trig.ts';
+import { makeRng } from '../src/util.ts';
+
+const SAMPLES = 100_000;
+
+/** `f` over the same random arguments every time, each from -size to size. */
+function* sampled(f: (a: number, b: number) => number, size: number): Generator<[value: number, a: number, b: number]> {
+  const rng = makeRng(1);
+  for (let i = 0; i < SAMPLES; i++) {
+    const a = (rng() * 2 - 1) * size, b = (rng() * 2 - 1) * size;
+    yield [f(a, b), a, b];
+  }
+}
+
+const FUNCTIONS = {
+  sin: { ours: sin, theirs: Math.sin, sizes: [1, 7, 1000, 2e6] },
+  cos: { ours: cos, theirs: Math.cos, sizes: [1, 7, 1000, 2e6] },
+  atan2: { ours: atan2, theirs: Math.atan2, sizes: [1, 5000] },
+  exp: { ours: exp, theirs: Math.exp, sizes: [1, 700] },
+};
+
+test('they agree with Math to about the last digit', () => {
+  for (const [name, { ours, theirs, sizes }] of Object.entries(FUNCTIONS)) {
+    for (const size of sizes) for (const [value, a, b] of sampled(ours, size)) {
+      const expected = theirs(a, b);
+      // Exponentials get large and small, so theirs is a share of the value. Past its limit, a huge angle is folded less exactly.
+      const slack = name === 'exp' ? expected * 1e-15 : size > 1e6 ? 1e-9 : 1e-15;
+      if (!(Math.abs(value - expected) <= slack)) assert.fail(`${name}(${a}, ${b}) is ${value}, not ${expected}`);
+    }
+  }
+  for (const x of [0, Math.PI / 4, Math.PI / 2, Math.PI, -Math.PI]) {
+    assert.ok(Math.abs(sin(x) - Math.sin(x)) < 2e-16);
+    assert.ok(Math.abs(cos(x) - Math.cos(x)) < 2e-16);
+  }
+  for (const [y, x] of [[0, 0], [0, -1], [-0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, -1]]) assert.equal(atan2(y, x), Math.atan2(y, x));
+  assert.equal(exp(0), 1);
+  assert.equal(exp(-1000), 0);
+  assert.equal(exp(1000), Infinity);
+  assert.ok(Number.isNaN(sin(NaN)) && Number.isNaN(atan2(NaN, 1)) && Number.isNaN(exp(NaN)));
+});
+
+test('they come out the same to the last bit on every computer', () => {
+  const f64 = new Float64Array(1), u32 = new Uint32Array(f64.buffer);
+  const prints = Object.fromEntries(Object.entries(FUNCTIONS).map(([name, { ours, sizes }]) => {
+    let h = 0x811c9dc5;
+    for (const size of sizes) for (const [value] of sampled(ours, size)) {
+      f64[0] = value;
+      h = Math.imul(h ^ u32[0], 0x01000193);
+      h = Math.imul(h ^ u32[1], 0x01000193);
+    }
+    return [name, h >>> 0];
+  }));
+  // Recorded on Linux x64; checked on Linux arm64, where Math.sin and the others give different ones.
+  assert.deepEqual(prints, { sin: 24441376, cos: 4053801233, atan2: 2869849905, exp: 3396602725 });
+});
+
+/**
+ * The files the simulation and the computer pilot are made of: `start` and all
+ * they import, but for types.
+ */
+async function filesBehind(start: string[]): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  const visit = async (url: URL): Promise<void> => {
+    if (files.has(url.href)) return;
+    const code = await readFile(url, 'utf8');
+    files.set(url.href, code);
+    for (const [, from] of code.matchAll(/^(?:import|export)\s+(?!type\b)[^;]*?from\s+'(\.[^']+)'/gm)) await visit(new URL(from, url));
+  };
+  for (const s of start) await visit(new URL(`../src/${s}`, import.meta.url));
+  return files;
+}
+
+test('nothing a fight is worked out with uses Math\'s own, which differ between computers', async () => {
+  const uses: string[] = [];
+  const files = await filesBehind(['sim.ts', 'ai.ts', 'netstate.ts']);
+  assert.ok(files.size > 20, 'found the simulation');
+  for (const [href, code] of files) {
+    const name = href.split('/src/')[1];
+    if (name === 'trig.ts') continue; // where Math's answer is exact
+    code.split('\n').forEach((line, i) => {
+      // Comments, a whole power of 2, and samePower's rounding (src/theme.ts), which hides the difference.
+      const bare = line.replace(/\/\/.*|^\s*\/?\*.*|2 \*\* 32|Math\.fround\(Math\.pow\(/, '');
+      if (/\bMath\.(a?(sin|cos|tan)h?|atan2|exp|expm1|log|log2|log10|log1p|pow|cbrt)\b|\*\*/.test(bare)) uses.push(`${name}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(uses, []);
+});

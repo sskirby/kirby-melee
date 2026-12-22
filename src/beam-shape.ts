@@ -3,6 +3,7 @@
 // No three.js here: the simulation imports it too.
 
 import { clamp01 } from './curves.ts';
+import { sin } from './trig.ts';
 
 /** The whipping tendril (look "tendril"): a tapering ribbon that writhes in a wave pinned at both ends. */
 export const TENDRIL = {
@@ -49,7 +50,7 @@ export const BOLT_TAPER = 0.4;
  */
 export function beamReach(look: string | undefined, width: number, s: number, len: number): number {
   const k = clamp01(s / len);
-  if (look === 'tendril') return tendrilRibbon(width, s, len) + tendrilWave(len) * Math.sin(Math.PI * k);
+  if (look === 'tendril') return tendrilRibbon(width, s, len) + tendrilWave(len) * sin(Math.PI * k);
   const glow = width * (BEAM_GLOW[look ?? 'laser'] ?? BEAM_GLOW.laser);
   return glow * BEAM_EDGE * (look === 'lightning' ? 1 - BOLT_TAPER * k : 1);
 }
