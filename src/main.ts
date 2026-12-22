@@ -570,7 +570,7 @@ export class Game {
 
   setOverlay(name: Overlay): void {
     this.overlay = name;
-    this.howToPlay = false;
+    if (name !== 'menu') this.howToPlay = false; // (the host's new tweaks, or the other player leaving, close it under no one who reads it)
     $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.ts, not ui.tsx
     this.render();
   }
@@ -581,7 +581,7 @@ export class Game {
     this.howToPlay = on;
     if (on) {
       this.newHere = false;
-      const mine = this.online && !this.online.watching ? this.picks[this.online.me] : null;
+      const mine = this.online && this.picks[this.online.me]; // (a spectator has none)
       if (mine?.ready) { mine.ready = false; this.online!.sendPick(); }
     }
     this.render();

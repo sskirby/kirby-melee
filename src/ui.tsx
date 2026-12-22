@@ -32,7 +32,7 @@ import type { TweakStore } from './tweaks.ts';
 import { clock } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
+  Badge, BAR_BUTTON, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -314,16 +314,16 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
   ? <Button id="btn-take-seat" big className={className} onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>
   : null);
 
-/** Pointed out to someone who has never been here. */
+/**
+ * Pointed out to someone who has never been here. At the menu's top left, as the bar at the bottom has no room beside the
+ * sound button in a small window, and level with player 1's column where the picked ship's card may reach up into the corner.
+ * On a phone, whose top row is full, in the bar. Where even that is tight it is a question mark.
+ */
 const HowToPlayButton = ({ g }: GameProps) => (
-  <Button id="btn-how" className={cx('phone:py-2', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
-    {g.newHere && <span className="phone:max-[700px]:[display:none]">New here? </span>}
-    {/* (The smallest phones have room for a question mark, beside the sound button.) */}
-    <span className="phone:max-[600px]:sr-only">How to play</span><span aria-hidden="true" className="[display:none] phone:max-[600px]:inline">?</span>
+  <Button id="btn-how" className={cx('absolute top-3 left-3 min-[960px]:left-[max(169px,50vw-386px)] phone:static phone:py-2', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
+    {g.newHere && <span className="max-[860px]:[display:none] min-[960px]:max-[1110px]:[display:none] phone:min-[701px]:inline">New here? </span>}
+    <span className="max-[700px]:sr-only phone:max-[700px]:min-[621px]:not-sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:max-[700px]:min-[621px]:[display:none]">?</span>
   </Button>);
-
-/** The menu's main button, a size smaller on a phone. */
-const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';
 
 /** By touch, while the page could be full screen and isn't: a button for it. `children`: words beside its icon. */
 const FullScreenButton = ({ g, className, children }: GameProps & { className?: string; children?: ReactNode }) => (g.touchUi && canGoFullScreen()

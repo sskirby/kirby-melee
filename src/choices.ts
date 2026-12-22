@@ -54,11 +54,13 @@ export const homeHintClosed = (): boolean => read(HOME_HINT_KEY) === 'closed';
 
 export function saveHomeHintClosed(): void { write(HOME_HINT_KEY, 'closed'); }
 
-/** Is this the first visit from this browser? From then on it isn't. One that has choices saved from before this was remembered has been here too. */
+/** Is this the first visit from this browser? From then on it isn't. Nor is it if anything of ours is saved from before this was, or if nothing can be saved, as then every visit would be. */
 export function firstVisit(): boolean {
-  const first = [VISITED_KEY, HAZARD_KEY, LOCAL_KEY].every((key) => read(key) === null);
-  write(VISITED_KEY, 'yes');
-  return first;
+  try {
+    const first = !Object.keys(localStorage).some((key) => /^kirby-?melee\./i.test(key)); // (other games may share the address)
+    localStorage.setItem(VISITED_KEY, 'yes');
+    return first;
+  } catch { return false; }
 }
 
 /** The local choices as this browser last had them; whatever is missing or makes no sense is left out. */

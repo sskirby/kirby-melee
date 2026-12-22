@@ -133,6 +133,9 @@ export function Button({ big, selected, filled = 0, className, ...props }: Compo
   return <button style={fill} {...useTapBesideFinger()} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
+/** A big button in the bar at the bottom of a menu: a size smaller on a phone. */
+export const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';
+
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
 export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
   return (

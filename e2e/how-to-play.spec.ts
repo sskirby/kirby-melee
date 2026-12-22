@@ -22,8 +22,15 @@ test('the button is pointed out on the first visit only, until it is pressed', a
   await page.reload();
   await waitForGame(page);
   await expect(button, 'the second visit').not.toContainText('New here?');
-  // Someone who played before the game kept track of visits.
-  await page.evaluate(() => { localStorage.clear(); localStorage.setItem('kirbyMelee.hazards', 'low'); });
+  // Someone who saved anything before the game kept track of visits. (Other games may share the address.)
+  for (const [key, isNew] of [['kirbyMelee.hazards', false], ['kirby-melee.tweaks', false], ['kirbyMelee.muted', false], ['another-game', true]] as const) {
+    await page.evaluate((key) => { localStorage.clear(); localStorage.setItem(key, '1'); }, key);
+    await page.reload();
+    await waitForGame(page);
+    expect((await button.textContent())!.includes('New here?'), key).toBe(isNew);
+  }
+  // Where nothing can be saved, every visit would be the first.
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }));
   await page.reload();
   await waitForGame(page);
   await expect(button).not.toContainText('New here?');
@@ -46,6 +53,11 @@ test('it says which keys fly, and no key reaches the menu behind it', async ({ p
   await tick(page);
   expect(await menu()).toEqual(before);
   await expect(screen(page)).toBeVisible();
+  const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+  expect(await muted()).toBe(false);
+  await page.keyboard.press('KeyM');
+  await tick(page);
+  expect(await muted(), 'but the mute key works').toBe(true);
 
   // Esc and Enter go back, and Enter starts no fight, wherever the focus is.
   await page.keyboard.press('Escape');
@@ -72,13 +84,64 @@ test('it fits a laptop\'s window, and in a small one opens at its top with the w
     expect(over[1], `${width}x${height}: scrolls sideways`).toBe(0);
     await expect(page.locator('#btn-how-close')).toBeInViewport({ ratio: 1 });
   }
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => screen(page).evaluate((el) => el.scrollTop), 'the arrow keys scroll').toBeGreaterThan(0);
   await page.locator('#btn-how-close').click();
   await page.locator('#menu').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.locator('#btn-how').click();
   expect(await screen(page).evaluate((el) => el.scrollTop)).toBe(0);
 });
 
-test('online, someone who opens it is not ready any more, and it closes as a match starts', async ({ page }) => {
+/** What is on screen at the window's bottom left, where the text would show through if the strip with the button stopped short of it. */
+const inStrip = (page: Page) => page.evaluate(() => {
+  const strip = document.querySelector('#btn-how-close')!.parentElement!, { bottom } = strip.getBoundingClientRect();
+  return { reaches: bottom >= innerHeight - 1, filled: getComputedStyle(strip).backgroundColor !== 'rgba(0, 0, 0, 0)' };
+});
+
+test('where it scrolls, no text shows under or around the way back, nor does the online status bar cover it', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.showHowToPlay(true));
+  expect((await inStrip(page)).filled, 'nothing to hide').toBe(false);
+  for (const online of [false, true]) {
+    if (online) await page.evaluate(() => { const k = window.kirbyMelee; k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'); k.showHowToPlay(true); });
+    for (const [width, height] of [[1000, 500], [800, 600], [640, 400]]) {
+      await page.setViewportSize({ width, height });
+      for (const top of [0, 9999]) {
+        await screen(page).evaluate((el, top) => { el.scrollTop = top; }, top);
+        const at = `${width}x${height}, ${online ? 'online' : 'offline'}, scrolled to ${top}`;
+        await expect.poll(() => inStrip(page), at).toEqual({ reaches: true, filled: true });
+        const button = (await page.locator('#btn-how-close').boundingBox())!;
+        if (online) expect(button.y + button.height, at).toBeLessThanOrEqual((await page.locator('#net-info').boundingBox())!.y);
+        const last = (await screen(page).locator('section').last().boundingBox())!;
+        if (top) expect(last.y + last.height, `${at}: all of the text can be read`).toBeLessThanOrEqual(button.y);
+      }
+    }
+  }
+});
+
+test('the button is clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
+  const side = { thrust: 'BracketLeft', down: 'BracketRight', left: 'NumpadDivide', right: 'NumpadSubtract', primary: 'MediaTrackPrevious', secondary: 'MediaTrackNext' };
+  await openGame(page, { tweaks: { 'config/controls.json': { players: [side, side] } } });
+  await expect(page.locator('#hazard-level')).toHaveAttribute('title', /High brings more asteroids/);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.newHere = true; k.render(); });
+  for (const [width, height] of [[1920, 1000], [1435, 900], [1366, 650], [1110, 900], [1109, 600], [960, 900], [960, 600], [861, 900], [800, 600], [701, 600], [640, 600], [500, 700]]) {
+    await page.setViewportSize({ width, height });
+    const how = (await page.locator('#btn-how').boundingBox())!;
+    for (const sel of ['#menu h1', '#mode-tabs', '#sound-toggle', '.picked-sheet.p0']) {
+      const el = page.locator(sel), other = await el.count() ? await el.boundingBox() : null; // (no card in a narrow window)
+      const apart = !other || how.x + how.width <= other.x || other.x + other.width <= how.x || how.y + how.height <= other.y || other.y + other.height <= how.y;
+      expect(apart, `${width}x${height}: ${sel}`).toBe(true);
+    }
+    expect(how.height, `${width}x${height}: on one line`).toBeLessThan(45);
+  }
+  await page.locator('#btn-how').click();
+  for (const width of [560, 480]) {
+    await page.setViewportSize({ width, height: 600 });
+    expect(await screen(page).evaluate((el) => el.scrollWidth - el.clientWidth), `${width}`).toBe(0);
+  }
+});
+
+test('online, someone who opens it is not ready any more, and it closes as a match starts, not before', async ({ page }) => {
   await openGame(page);
   const sent = await page.evaluate(() => {
     const k = window.kirbyMelee, sent: { type?: string; pick?: { ready?: boolean } }[] = [];
@@ -93,6 +156,9 @@ test('online, someone who opens it is not ready any more, and it closes as a mat
   expect(sent.ready).toBe(false);
   expect(sent.told, 'the other player is told').toBeGreaterThan(0);
   await expect(screen(page)).toContainText('either set');
+  // The host's new tweaks, or the other player leaving, go through this.
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await expect(screen(page)).toBeVisible();
   await page.evaluate(() => { const k = window.kirbyMelee; k.setOverlay(null); k.setOverlay('menu'); });
   await expect(screen(page)).toHaveCount(0);
 });
@@ -102,7 +168,7 @@ test.describe('on a phone', () => {
 
   test('it tells about the touch controls, and its button leaves the menu\'s buttons in one row', async ({ page }) => {
     await openGame(page);
-    for (const [width, height] of [[844, 390], [667, 331], [568, 320]]) {
+    for (const [width, height] of [[844, 390], [734, 343], [667, 331], [621, 331], [610, 331], [568, 320]]) {
       await page.setViewportSize({ width, height });
       const boxes = await Promise.all(['#btn-fight', '#btn-online', '#btn-how'].map(async (sel) => (await page.locator(sel).boundingBox())!));
       const [fight, online, how] = boxes;
