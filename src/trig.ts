@@ -91,7 +91,7 @@ export function atan2(y: number, x: number): number {
   return y < 0 ? -angle : angle;
 }
 
-/** `Math.hypot` of two numbers, the same on every computer: how long the arrow (x, y) is. */
+/** `Math.hypot` of two numbers, the same on every computer: how long the arrow (x, y) is (Infinity past about 1e154). */
 export function hypot(x: number, y: number): number { return Math.sqrt(x * x + y * y); }
 
 const LN2_HI = 6.93147180369123816490e-01, LN2_LO = 1.90821492927058770002e-10;

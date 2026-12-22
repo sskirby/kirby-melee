@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent, World } from '../src/sim.ts';
-import type { ShipConfig } from '../src/types.ts';
+import type { ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
 import { shootDown } from '../src/sim/projectiles.ts';
-import { radians, toDegrees, toRadians } from '../src/angles.ts';
+import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
   const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
@@ -152,17 +152,31 @@ test('a new knife missile takes the place of one that is gone, not one that is t
 });
 
 test('knives from both slots share the places on one circle, and keep to themselves on two', () => {
-  const knives = ability(byId('polite_disagreement'), 'primary', 'projectile');
-  const circle = (orbit: Partial<NonNullable<typeof knives.orbit>>) => {
-    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'secondary', { ...knives, orbit: { ...knives.orbit, ...orbit } }) });
+  const knives = ability(byId('polite_disagreement'), 'primary', 'projectile'), max = knives.maxActive!;
+  /** Knives in both slots, the secondary's changed a little, and a way to throw all of one slot's. */
+  const both = (change: Partial<typeof knives> = {}) => {
+    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'secondary', { ...knives, ...change }) });
     t.x = 2000;
-    for (let i = 0; i < knives.maxActive!; i++) for (const slot of ['primary', 'secondary'] as const) { s.energy = s.cfg.energy.max; s.cd[slot] = 0; assert.ok(w.useAbility(s, slot)); }
-    return w;
+    const fill = (slot: Slot) => { do { s.energy = s.cfg.energy.max; s.cd[slot] = 0; } while (w.projectiles.length < 40 && w.useAbility(s, slot)); };
+    const places = () => w.projectiles.map((p) => Math.round(toDegrees(normAngle(p.theta - w.projectiles[0].theta))));
+    return { w, fill, places };
   };
-  evenlySpaced(knifeGaps(circle({})), knives.maxActive! * 2);
-  const wider = circle({ radius: knives.orbit!.radius + 30 });
-  wider.projectiles = wider.projectiles.filter((p) => p.orbit!.radius === knives.orbit!.radius);
-  evenlySpaced(knifeGaps(wider), knives.maxActive!);
+  const one = both();
+  one.fill('primary');
+  evenlySpaced(knifeGaps(one.w), max); // on its own, a slot has the circle to itself
+  one.fill('secondary');
+  evenlySpaced(knifeGaps(one.w), max * 2);
+
+  const uneven = both({ maxActive: 2 });
+  uneven.fill('secondary'); uneven.fill('primary');
+  assert.equal(new Set(uneven.places()).size, max + 2, 'different limits, and still no two in one place');
+
+  for (const orbit of [{ ...knives.orbit!, radius: knives.orbit!.radius + 30 }, { ...knives.orbit!, degPerSecond: degrees(knives.orbit!.degPerSecond + 40) }]) {
+    const two = both({ orbit });
+    two.fill('primary'); two.fill('secondary');
+    const places = two.places();
+    assert.deepEqual(places.slice(0, max), places.slice(max), 'each circle starts behind the ship');
+  }
 });
 
 test('a new knife missile ignores knives that struck out and the other ship\'s, and with no maxActive there are six places', () => {

@@ -70,7 +70,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     if (ab.type === 'channel') {
       // One held ability at a time: while both keys are down, the primary's.
       const waits = slot === 'secondary' && c.primary?.type === 'channel' && !!input.primary;
-      channel(world, s, ab, slot, held && !waits, pressed && !waits);
+      channel(world, s, ab, slot, held && !waits, pressed);
     } else if (ab.type === 'projectile' && ab.holdCharge) {
       chargeShot(world, s, ab, slot, held);
     } else if (held && !s.heldShot[slot]) {

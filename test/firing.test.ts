@@ -262,17 +262,32 @@ test('with a held ability in each slot, each key runs its own, and the primary g
     assert.ok(Math.abs(both.cost - beam.drainPerSecond * w.dt) < 1e-9, 'only what runs is paid for');
     assert.equal(s.tractorTarget, null, 'the web has let go');
     assert.equal(step('secondary').ran, web, 'and takes hold again');
-    s.energy = 0;
+    // On a battery with enough for the web but not for the beam to come back.
+    const low = () => { s.energy = 0; step('primary', 'secondary'); s.energy = web.drainPerSecond * w.heldRestartSeconds; };
+    low();
     assert.equal(step('primary', 'secondary').ran, null, 'the primary still goes first while it waits for the battery');
+    assert.equal(step('secondary').ran, web);
+
+    // A press of the secondary counts, though it has to wait for the primary's key.
+    s.energy = 0;
+    step('secondary');
+    step('primary');
+    w.drainEvents();
+    step('primary', 'secondary');
+    assert.ok(w.drainEvents().some((e) => e.type === 'refused' && e.slot === 'secondary'));
+    s.energy = web.drainPerSecond * 0.5;
+    assert.equal(step('secondary').ran, web, 'pressed anew, it runs on what there is');
   }
   for (const [primary, secondary, slot] of [[wall, web, 'primary'], [web, wall, 'secondary']] as const) {
-    const { w, s, step } = fly(primary, secondary);
+    const { w, s, t, step } = fly(primary, secondary);
+    t.x = 2000; // out of the way
     s.vx = 300;
     for (let i = 0; i < 0.5 / w.dt; i++) step(slot);
     const laid = w.walls.length;
     assert.ok(laid > 3, `a wall in the ${slot} slot is laid`);
     for (let i = 0; i < 0.5 / w.dt; i++) step(slot === 'primary' ? 'secondary' : 'primary');
     for (let i = 0; i < 0.2 / w.dt; i++) step(slot);
+    assert.ok(w.walls.length > laid, 'laid again');
     assert.ok(w.walls.every((x) => Math.hypot(x.dx, x.dy) < 30), 'and none across the gap where it was off');
   }
 });

@@ -67,7 +67,7 @@ test('they come out the same to the last bit on every computer', () => {
     }
     return [name, h >>> 0];
   }));
-  // Recorded on Linux x64; checked on Linux arm64, where Math.sin and the others give different ones.
+  // Recorded on Linux x64; checked on Linux arm64, where Math's own give different ones (but for Math.hypot, which differs between browsers).
   assert.deepEqual(prints, { sin: 24441376, cos: 4053801233, atan2: 2869849905, exp: 2159741159, hypot: 4101283193 });
 });
 

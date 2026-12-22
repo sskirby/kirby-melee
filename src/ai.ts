@@ -257,6 +257,8 @@ export class AIPilot {
 
     out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
+    // Of two held abilities the primary's runs, so let go of it for a secondary that burns.
+    if (out.secondary && s.cfg.primary?.type === 'channel' && !(s.cfg.primary.damagePerSecond > 0) && s.cfg.secondary?.type === 'channel' && s.cfg.secondary.damagePerSecond > 0) out.primary = false;
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
@@ -609,13 +611,16 @@ export class AIPilot {
     return threats;
   }
 
-  /** Is the enemy's beam pointed at us and in range? */
+  /** Is a beam of the enemy's pointed at us and in range? */
   beamOnMe(enemy: Ship | null, dist: number): boolean {
     if (!enemy) return false;
     const w = this.world, s = this.ship;
-    const beam = [enemy.cfg.primary, enemy.cfg.secondary].find((a): a is BeamAbility | ChannelAbility => isBeam(a) || (a?.type === 'channel' && a.damagePerSecond > 0));
-    if (!beam || dist > beam.range + s.r) return false;
-    if (beam.type === 'beam' && !enemy.charging && enemy.cd.primary > 0.05 && enemy.cd.secondary > 0.05) return false;
+    const bears = [enemy.cfg.primary, enemy.cfg.secondary].some((beam) => {
+      if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
+      if (dist > beam.range + s.r) return false;
+      return beam.type === 'channel' || !!enemy.charging || enemy.cd.primary <= 0.05 || enemy.cd.secondary <= 0.05;
+    });
+    if (!bears) return false;
     const toMe = w.arena.bearing(enemy, s);
     return within(normAngle(toMe - enemy.angle), fromDegrees(10));
   }
