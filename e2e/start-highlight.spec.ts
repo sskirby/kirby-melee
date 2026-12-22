@@ -11,10 +11,10 @@ async function ringsAfter(page: Page, seconds: number, setup = ''): Promise<({ v
   return page.evaluate(([seconds, setup]) => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
-    k.setRendering(true);
     new Function('k', setup)(k);
     const steps = Math.max(1, Math.round(seconds * 60));
-    for (let i = 0; i < steps; i++) k.tick(1 / 60);
+    // Drawing a tenth of the frames, and the last few, is enough: the ring goes by the duel's clock.
+    for (let i = 0; i < steps; i++) { k.setRendering(i % 10 === 0 || i >= steps - 3); k.tick(1 / 60); }
     return k.world!.ships.map((s) => {
       type Uniforms = Record<'uK' | 'uAlpha' | 'uEnd' | 'uW', { value: number }>;
       const view = k.renderer.views.get(s.id) as unknown as {
