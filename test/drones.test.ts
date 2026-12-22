@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { ships, still, byId, duel, run, hold } from './arena.ts';
+import { ships, still, byId, duel, run, hold, weightless } from './arena.ts';
 import type { Drone } from '../src/sim.ts';
 import { radians } from '../src/angles.ts';
 
@@ -169,6 +169,23 @@ test('drones die with the ship that launched them', () => {
     w.damageShip(s, 999);
     w.step([{}]);
     assert.equal(w.drones.length, 0, id);
+  }
+});
+
+test('fighters hit an enemy that stays put, though they shoot while circling it', () => {
+  for (const enemy of ['dominion_wedge', 'concord_explorer', 'iron_swarm']) { // large, middling and tiny
+    const { w, s, t } = duel('bastion_carrier', enemy, { rules: weightless });
+    t.x = 500;
+    t.crew = 1000;
+    w.useAbility(s, 'secondary');
+    const shots = new Set<number>();
+    for (let i = 0; i < 10 / w.dt; i++) {
+      hold(w, w.dt, [{}], s, t);
+      for (const p of w.projectiles) shots.add(p.id);
+    }
+    const hits = (1000 - t.crew) / ability(s.cfg, 'secondary', 'summon').damage;
+    assert.ok(shots.size > 20, `${shots.size} shots at ${enemy}`);
+    assert.equal(hits, shots.size - w.projectiles.length, enemy);
   }
 });
 
