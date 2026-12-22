@@ -8,7 +8,7 @@ import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
-import { cos, sin } from '../trig.ts';
+import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
@@ -33,7 +33,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     const o = p.owner;
     if (!o.alive) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); return; }
     const tx = world.arena.dx(p, o), ty = world.arena.dy(p, o);
-    const d = Math.hypot(tx, ty);
+    const d = hypot(tx, ty);
     if (d < o.r + p.r + 4) {
       p.alive = false;
       o.energy = Math.min(o.cfg.energy.max, o.energy + (p.returns!.refund ?? 0));
@@ -244,7 +244,7 @@ export function detonate(world: World, p: Projectile): void {
     const inBlast = (e: Body) => world.arena.distance(at, e) < b.radius + e.r;
     const shove = (e: Body, k = 1) => {
       if (!ex.push) return;
-      const dx = world.arena.dx(at, e), dy = world.arena.dy(at, e), d = Math.hypot(dx, dy) || 1;
+      const dx = world.arena.dx(at, e), dy = world.arena.dy(at, e), d = hypot(dx, dy) || 1;
       const f = ex.push * k * Math.max(0, 1 - d / (b.radius + e.r));
       kick(e, dx / d, dy / d, f);
     };
@@ -342,7 +342,7 @@ export function endShot(world: World, p: Projectile): void {
 /** Bounce a shot off a round body (central body or rock), mirror-like. */
 export function ricochet(world: World, p: Projectile, body: Body | CentralBody): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
-  const d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+  const d = hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const away = speedAlong(p, body, nx, ny); // negative while it is still heading in
   if (away < 0) kick(p, nx, ny, -2 * away);
   const out = body.r + p.r + 1 - d;

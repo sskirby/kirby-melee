@@ -14,7 +14,7 @@ import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './
 import { isOwn } from './sim/common.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, statMultiplier } from './sim/ships.ts';
-import { cos, sin } from './trig.ts';
+import { cos, hypot, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
@@ -135,7 +135,7 @@ class Situation {
     this.enemy = enemy;
     this.bodyDx = bodyDx;
     this.bodyDy = bodyDy;
-    this.bodyDistance = Math.hypot(bodyDx, bodyDy);
+    this.bodyDistance = hypot(bodyDx, bodyDy);
     this.bodySafeDistance = bodySafeDistance;
   }
 
@@ -369,7 +369,7 @@ export class AIPilot {
     const lure = w.lureOf(s);
     const target = lure?.kind === 'drone' ? lure : enemy;
     const dx = w.arena.dx(s, target), dy = w.arena.dy(s, target);
-    const distance = Math.hypot(dx, dy);
+    const distance = hypot(dx, dy);
     // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
     // A held beam goes straight ahead, and burns only what it touches: with the enemy in its range (and the energy for it), aim that.
     const burn = [c.primary, c.secondary].find((a): a is ChannelAbility => a?.type === 'channel' && a.damagePerSecond > 0);
@@ -630,7 +630,7 @@ export class AIPilot {
     for (const p of w.projectiles) {
       if (p.owner.player === s.player) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
-      const distance = Math.hypot(dx, dy);
+      const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
       if (!(closingSpeed > 0 && (distance - s.r) / closingSpeed < t)) continue;

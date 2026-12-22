@@ -1,10 +1,10 @@
-// The simulation's sine, cosine, arctangent and exponential (src/trig.ts): that they
+// The simulation's sine, cosine, arctangent, exponential and hypotenuse (src/trig.ts): that they
 // are right, that they come out the same to the last bit on every computer, and that
 // nothing a fight is worked out with uses the ones that don't.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { atan2, cos, exp, sin } from '../src/trig.ts';
+import { atan2, cos, exp, hypot, sin } from '../src/trig.ts';
 import { makeRng } from '../src/util.ts';
 
 const SAMPLES = 100_000;
@@ -23,14 +23,15 @@ const FUNCTIONS = {
   cos: { ours: cos, theirs: Math.cos, sizes: [1, 7, 1000, 2e6] },
   atan2: { ours: atan2, theirs: Math.atan2, sizes: [1, 5000] },
   exp: { ours: exp, theirs: Math.exp, sizes: [1, 707] },
+  hypot: { ours: hypot, theirs: Math.hypot, sizes: [1, 5000] },
 };
 
 test('they agree with Math to about the last digit', () => {
   for (const [name, { ours, theirs, sizes }] of Object.entries(FUNCTIONS)) {
     for (const size of sizes) for (const [value, a, b] of sampled(ours, size)) {
       const expected = theirs(a, b);
-      // Exponentials get large and small, so theirs is a share of the value. Past its limit, a huge angle is folded less exactly.
-      const slack = name === 'exp' ? expected * 1e-15 : size > 1e6 ? 1e-9 : 1e-15;
+      // Exponentials and lengths get large and small, so theirs is a share of the value. Past its limit, a huge angle is folded less exactly.
+      const slack = name === 'exp' || name === 'hypot' ? expected * 1e-15 : size > 1e6 ? 1e-9 : 1e-15;
       if (!(Math.abs(value - expected) <= slack)) assert.fail(`${name}(${a}, ${b}) is ${value}, not ${expected}`);
     }
   }
@@ -40,6 +41,8 @@ test('they agree with Math to about the last digit', () => {
   }
   for (const [y, x] of [[0, 0], [0, -1], [-0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, -1]]) assert.equal(atan2(y, x), Math.atan2(y, x));
   for (const [y, x] of [[Infinity, Infinity], [Infinity, -Infinity], [-Infinity, -Infinity], [-Infinity, 5], [5, -Infinity], [1e308, -1], [-1e25, -1]]) assert.equal(atan2(y, x), Math.atan2(y, x));
+  assert.equal(hypot(-3, 4), 5);
+  assert.equal(hypot(0, 0), 0);
   assert.equal(exp(0), 1);
   assert.equal(exp(-1000), 0);
   assert.equal(exp(1000), Infinity);
@@ -65,7 +68,7 @@ test('they come out the same to the last bit on every computer', () => {
     return [name, h >>> 0];
   }));
   // Recorded on Linux x64; checked on Linux arm64, where Math.sin and the others give different ones.
-  assert.deepEqual(prints, { sin: 24441376, cos: 4053801233, atan2: 2869849905, exp: 2159741159 });
+  assert.deepEqual(prints, { sin: 24441376, cos: 4053801233, atan2: 2869849905, exp: 2159741159, hypot: 4101283193 });
 });
 
 /**
@@ -94,11 +97,11 @@ function usesOwnMath(line: string): boolean {
     .replace(/^\s*(\*|\/\*|\/\/).*|\s\/\/.*/, '')
     // samePower's rounding (src/theme.ts) hides the difference, and a power of two written out is exact.
     .replace(/Math\.fround\(Math\.pow\(|2 \*\* 32/, '');
-  return /\bMath\b(?!\.(abs|ceil|floor|hypot|imul|max|min|PI|LN2|random|round|sign|sqrt|trunc)\b)|\*\*/.test(code);
+  return /\bMath\b(?!\.(abs|ceil|floor|imul|max|min|PI|LN2|random|round|sign|sqrt|trunc)\b)|\*\*/.test(code);
 }
 
 test('the search below finds Math\'s own functions however they are written', () => {
-  for (const line of ['e.vx = Math.cos(a);', 'const { sin } = Math;', 'const M = Math;', "Math['sin'](x)", '/** tilt */ const a = Math.sin(x);', "f('http://a', Math.exp(1));", 'x ** 0.5']) {
+  for (const line of ['e.vx = Math.cos(a);', 'const { sin } = Math;', 'Math.hypot(dx, dy)', 'const M = Math;', "Math['sin'](x)", '/** tilt */ const a = Math.sin(x);', "f('http://a', Math.exp(1));", 'x ** 0.5']) {
     assert.ok(usesOwnMath(line), line);
   }
   for (const line of ['Math.max(1, Math.sqrt(x))', ' * like Math.sin', '// Math.sin', 'x = 1; // not Math.sin', 'cos(Math.PI)']) assert.ok(!usesOwnMath(line), line);
