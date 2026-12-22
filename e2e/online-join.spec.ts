@@ -157,13 +157,26 @@ test('an invite link\'s code leaves the address once its room is gone or the pla
   expect(await address(), 'the game is over').toBe('/?notelemetry=1');
 
   // A guest or a spectator who loses the connection gets back in by reloading: the host's room stays open.
-  for (const [me, told] of [[1, 'Your opponent left the game.'], [2, 'Lost the connection to the host.']] as const) {
+  for (const [me, told] of [[1, 'Lost the connection to your opponent.'], [2, 'Lost the connection to the host.']] as const) {
     await openInvite();
     await fakeLink(page, '__link', '__relay');
     await page.evaluate((me) => { window.kirbyMelee.lobby.connected(window.__link as unknown as NetLink, me, 'QWXYZ'); window.__link.onClose!(); }, me);
     await expect(page.locator('#toast')).toContainText(told);
     expect(await address(), 'cut off').toBe('/?join=QWXYZ&notelemetry=1');
   }
+  // With the fight still on screen too, also if they leave the page from there and come Back.
+  await openInvite();
+  await fakeLink(page, '__link', '__relay');
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.lobby.connected(window.__link as unknown as NetLink, 1, 'QWXYZ');
+    k.state = 'playing';
+    window.__link.onClose!();
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+  });
+  expect(await page.evaluate(() => [window.kirbyMelee.online, window.kirbyMelee.state])).toEqual([null, 'menu']);
+  expect(await address(), 'cut off mid-fight').toBe('/?join=QWXYZ&notelemetry=1');
 });
 
 test('a direct connection that cannot be made fails at once with what to try', async ({ page }) => {
@@ -529,7 +542,7 @@ test('a connection that closes with no goodbye is counted; one after a goodbye i
     window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 1, 'ABCDE');
     window.__link.onClose!();
   });
-  await expect(page.locator('#toast')).toHaveText('Your opponent left the game.');
+  await expect(page.locator('#toast')).toHaveText('Lost the connection to your opponent.');
   await expect.poll(() => counted.filter((c) => c.startsWith('online/closed'))).toEqual(['online/closed/join']);
 });
 

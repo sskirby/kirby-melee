@@ -291,21 +291,25 @@ Two people on different computers can fight each other. Click **Play online**, t
 (`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
 The host is Player 1. Each of you picks your own ship (either set of keys works) and
 presses ready; the match starts when you both are. Either of you can press Esc to pause
-the match for both players, and either of you can resume it (or leave the game).
+the match for both players, and either of you can resume it (or leave the game). Putting the
+game out of sight, with another tab in front or your phone asleep, pauses it too: your opponent is told why, and
+either of you can go on once you are back. A sleeping phone is waited for up to `awaySeconds`.
+While your tab is hidden, its title says when your opponent joins (with a chime for the host) or is ready.
 
 Anyone else who opens the same code or link after your opponent has joined watches as a
 spectator, up to `maxSpectators`. They see the ship picker and every match and team-battle
-duel live, can join in the middle of one, and stay through rematches, but they can't pick,
+duel live, can join in the middle of one (or between two duels, where they see the standings), and stay through rematches, but they can't pick,
 pause or play. The players see how many people are watching.
 
-If your opponent leaves, reloads the page or loses the connection, your room stays open: you
-go back to the dialog with the same code, and whoever opens it next is your new opponent (the
-old one too, with the same link). Spectators stay and watch the next match, and any
+If your opponent leaves, reloads the page or loses the connection, the match ends without a winner, and
+the fight, or the result you were reading, stays on screen until you move on. The host's room stays open:
+**Wait for someone else** goes back to the dialog with the same code, and whoever opens it next is the new
+opponent (the old one too, with the same link). Spectators stay and watch the next match, and any
 of them can take the free place with a button. When the host leaves, the game ends for everyone.
 
 If your opponent goes silent in the middle of a match (their browser crashed, say), the match stands
 still while a countdown shows how long until it ends. After two seconds the host can end it at once, with
-"Stop waiting" or by holding Esc for a second.
+"Stop waiting" or by holding Esc for a second. A tap of Esc opens a box to leave the game from.
 
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
