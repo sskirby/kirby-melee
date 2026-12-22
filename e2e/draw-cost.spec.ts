@@ -1,7 +1,7 @@
 // What a frame costs to draw, counted rather than timed (the test machines
 // have no GPU): how often the arena and the sky are sent to it, and how much
 // of the particle batches. Slow phones and laptops pay for each of these.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: this counts what is drawn, not how it looks, and software GL pays per pixel.
@@ -11,6 +11,17 @@ test.use({ viewport: { width: 320, height: 200 } });
 async function resizeTo(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   await page.waitForFunction((aspect) => Math.abs(window.kirbyMelee.renderer.aspect - aspect) < 1e-6, width / height);
+}
+
+/** Play on until every sky cloud has come from the workers and faded in, and the picture of them is up to date. */
+async function cloudsArrive(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, compose = r.composer.render;
+    r.composer.render = () => {}; // these frames are not looked at, and drawing them holds up the workers
+    k.tick(1 / 10);
+    r.composer.render = compose;
+    return r.sky!.nebulas.every((m) => m.visible) && !r.sky!.fadeIns.length && !r.sky!.stale && r.texturesPending === 0;
+  }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
 }
 
 /** Start a duel between two computer pilots and draw its first frame. */
@@ -25,6 +36,7 @@ async function startFight(page: Page): Promise<void> {
 }
 
 test('copies of the arena that are out of view cost no draw calls, even with sparks flying', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const passes = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
@@ -59,6 +71,7 @@ test('copies of the arena that are out of view cost no draw calls, even with spa
 });
 
 test('a ship wrapping across the edge still shows on both sides', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const calls = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
@@ -80,6 +93,7 @@ test('a ship wrapping across the edge still shows on both sides', async ({ page 
 });
 
 test('only the live particles are drawn and sent to the GPU', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
@@ -115,11 +129,7 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
   // From the first frame the clouds are only ever in the picture, so they never jump from their own places into it.
   expect(await page.evaluate(() => { const r = window.kirbyMelee.renderer; return r.sky!.picture.visible && r.sky!.nebulas.every((m) => !m.layers.isEnabled(0)); })).toBe(true);
   // The clouds are made in workers and fade in over the next frames.
-  await expect.poll(() => page.evaluate(() => {
-    const k = window.kirbyMelee, r = k.renderer;
-    k.tick(1 / 10);
-    return r.sky!.nebulas.every((m) => m.visible) && !r.sky!.fadeIns.length && !r.sky!.stale;
-  }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
+  await cloudsArrive(page);
   // Big enough to compare pictures.
   await resizeTo(page, 480, 300);
   const sky = await page.evaluate(async () => {
@@ -172,6 +182,7 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
 });
 
 test('the sky picture is taken again for a window of another shape or a reset GPU, and never for a window with no size', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const count = () => page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer as typeof k.renderer & { bakes?: number };
@@ -188,7 +199,7 @@ test('the sky picture is taken again for a window of another shape or a reset GP
     return { n, aspect: r.sky!.bakedAspect, wide: r.sky!.picture.scale.x / r.sky!.picture.scale.y, size: [r.sky!.target.width, r.sky!.target.height] };
   });
   // Every cloud has arrived (each arrival retakes the picture too).
-  await expect.poll(() => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 10); return k.renderer.sky!.nebulas.every((m) => m.visible); }), { timeout: 40_000 }).toBe(true);
+  await cloudsArrive(page);
   await count();
   expect((await count()).n, 'nothing changed: the picture is kept').toBe(0);
 
@@ -219,6 +230,7 @@ test('the sky picture is taken again for a window of another shape or a reset GP
 });
 
 test('the canvas has no antialiasing of its own, and the slingshot ring is one shape', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const seen = await page.evaluate(() => {
     const r = window.kirbyMelee.renderer;
@@ -229,11 +241,7 @@ test('the canvas has no antialiasing of its own, and the slingshot ring is one s
 
 test('after a real reset of the GPU the sky and the ships are as bright as before', async ({ page }) => {
   await startFight(page);
-  await expect.poll(() => page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.tick(1 / 10);
-    return k.renderer.sky!.nebulas.every((m) => m.visible) && !k.renderer.sky!.fadeIns.length && k.renderer.texturesPending === 0;
-  }), { timeout: 40_000 }).toBe(true);
+  await cloudsArrive(page);
   /** How bright the middle of a ship is, and the picture with nothing in it but what it is cleared to. */
   const look = () => page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, s = k.world!.ships[1];
@@ -296,6 +304,7 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
 });
 
 test('the arena is drawn at the screen\'s own sharpness when that changes, with or without a resize', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
   const size = () => page.evaluate(() => {
@@ -325,6 +334,7 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
 });
 
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
   await page.evaluate(() => {

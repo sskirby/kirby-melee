@@ -111,7 +111,8 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
   in two checkouts at once.
 - `mise run live`: plays the live site and checks that Sentry and GoatCounter take its reports
   (`live/site.spec.ts`). CI runs it after each deploy, and on PRs that change it.
-- `mise run tla`: checks the models of online play (`tla/README.md`).
+- `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
+  the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
 
 Keep the whole wait on CI under two minutes.
 
@@ -135,6 +136,8 @@ Keep the whole wait on CI under two minutes.
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
   checks state.
+- Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
+  no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
 - Keep a test that draws under about 30 seconds on CI (its log lists each one),
   half the limit, so that a slow machine can't run it out of time.
 - Stand-ins for what tests can't use for real, such as PeerJS, each have a file in

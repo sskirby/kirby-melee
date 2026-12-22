@@ -60,7 +60,7 @@ run = "node tools/tla.ts"
 
 [tasks.record-replays]
 description = "Re-record test/golden/replays.json after a change that is meant to change how fights play out"
-run = "RECORD_REPLAYS=1 node --test test/net.test.ts"
+run = "RECORD_REPLAYS=1 node --test test/replays.test.ts"
 
 [tasks.docs]
 description = "Regenerate docs/config-reference.md from the config field descriptions in src/"

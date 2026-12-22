@@ -63,7 +63,8 @@ and are bundled into the build, so the game never loads code from a CDN.
 Playwright (run `npx playwright install chromium` once first). `mise run
 typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run tla`
 model-checks the online protocol (see `tla/README.md`). GitHub Actions runs
-all four on every PR, deploys `main` to GitHub Pages, and then plays the live site (`live/`).
+them on every PR (the models only when something they are checked with changed),
+deploys `main` to GitHub Pages, and then plays the live site (`live/`).
 
 The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
 `.ts` files directly (tests and tools) and Vite bundles them for the browser,

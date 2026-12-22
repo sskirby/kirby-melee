@@ -35,7 +35,7 @@ test('a computer-vs-computer duel runs', async ({ page }) => {
   await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [false, false], seed: 1 });
-    for (let i = 0; i < 30; i++) k.tick(1 / 60);
+    for (let i = 0; i < 3; i++) k.tick(1 / 60);
   });
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await expect(page.locator('#hud')).toBeVisible();

@@ -1,10 +1,11 @@
 // Ship-aura ability looks (src/fx/auras.ts): each ability builds its own effect
 // in the real renderer, the shaders compile, and one-off effects clean up after themselves.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 /** Ability name -> what should show on or around the ship shortly after it fires. */
 const CASES: [string, { layer?: string; transients?: boolean }][] = [
