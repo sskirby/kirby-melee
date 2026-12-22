@@ -4,7 +4,7 @@
   "inspiration": "Star Control 2 (crystal ship)",
   "role": "Zone control",
   "description": "Lobs crystals that shatter into shards; its drone starves the enemy of energy.",
-  "score": 21,
+  "score": 22,
   "crew": 26,
   "crewMax": 26,
   "energy": {

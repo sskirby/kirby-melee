@@ -193,7 +193,7 @@ test('the guest plays with the host\'s tweaks, in a duel and in a team battle, t
   const index = JSON.parse(await readFile(new URL('../config/ships/index.json', import.meta.url), 'utf8'));
   const host = await player(browser, {
     'config/game.json': { arena: { width: 3000 } },
-    'config/teams.json': { maxBudget: 60, defaultBudget: 40 },
+    'config/teams.json': { maxBudget: 60, defaultBudget: 60 },
     'config/ships/index.json': { ships: [...index.ships, 'host_ship'] },
     'config/ships/host_ship.json': { ...talon, id: 'host_ship', name: 'Host Ship' },
   });
