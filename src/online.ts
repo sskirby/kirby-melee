@@ -50,6 +50,7 @@ import { seatToken, rememberSeat } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
+import { NO_TALLY, packTally, unpackTally, type Tally } from './tally.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
 
 /** What a player picked, as another browser sent it: unchecked (OnlineSession.checkPick). */
@@ -473,6 +474,8 @@ export class OnlineSession {
   terms = '';
   /** Matches begun this session (every pick says how many its sender had begun). */
   matches = 0;
+  /** The running score as the last match began, so without its result. */
+  tallyBefore = NO_TALLY;
   /** Guest and spectators, duel matches: how the host's match ended, until this screen reaches that tick. */
   final: { n: number; s: object } | null = null;
   /** Team battles, between duels: who is ready for the next one. */
@@ -519,6 +522,7 @@ export class OnlineSession {
     if (!this.listen()) return;
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
+    game.tally = NO_TALLY; // someone else to play (a guest who is back gets theirs with the match)
     // Both sides start in the host's mode.
     if (me === 0) { this.sendSetting('mode'); this.sendSetting('hazards'); }
     this.sightChanged();
@@ -1001,8 +1005,10 @@ export class OnlineSession {
     return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, ended: false, ...this.standing };
   }
 
-  /** Host, for a guest who is back: what 'match' says besides the fight. */
-  get standing(): { round: number; budgets: number[] } { return { round: this.matches, budgets: this.game.picks.map((p) => p.budget) }; }
+  /** Host: what 'match' says besides the fight. */
+  get standing(): { round: number; budgets: number[]; tally: number[] } {
+    return { round: this.matches, budgets: this.game.picks.map((p) => p.budget), tally: packTally(this.tallyBefore) };
+  }
 
   /** Host: for a spectator who comes between two duels, or on the result screen, or a guest who is back between two duels: the fight that ended last, and how. */
   sendEnded(ch: Channel): void {
@@ -1295,6 +1301,7 @@ export class OnlineSession {
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
     if (this.gone) return; // as in playWith
     if (msg.waiting === true && !this.waiting && g.state !== 'over') g.toast('The other player left. The host is waiting for someone else to join.');
+    if (this.waiting && msg.waiting !== true) g.tally = NO_TALLY; // someone took the seat: the host counts from nothing too
     this.waiting = msg.waiting === true;
     this.absent = false;
     if (this.waiting) this.away[1] = false; // whoever comes next is another
@@ -1326,7 +1333,8 @@ export class OnlineSession {
     const start = sent && typeof sent === 'object' ? this.checkStart(sent) : null;
     const { n, s, round, budgets } = msg, back = !this.watching;
     if (back && (!isInt(round) || round < 1 || !Array.isArray(budgets) || budgets.length !== 2 || !budgets.every(isNum))) return;
-    if (!start || !isInt(n) || n < 0 || !Array.isArray(msg.duels)) return;
+    const tally = unpackTally(msg.tally);
+    if (!start || !tally || !isInt(n) || n < 0 || !Array.isArray(msg.duels)) return;
     if (n > 0 && (!s || typeof s !== 'object')) return; // under way, but not how it stands
     let results: DuelResult[] = [];
     if (start.mode === 'team' && start.teams) {
@@ -1344,7 +1352,7 @@ export class OnlineSession {
     }
     // (This page's own budget may be another one, and a rematch with these teams has to fit the host's.)
     if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets(Math.round((budgets as number[])[i])); });
-    this.beginMatch(start, results, { ended: msg.ended === true, back });
+    this.beginMatch(start, results, { ended: msg.ended === true, back, tally });
     if (back) { this.matches = round as number; this.resumed = msg.ended !== true; }
     if (n > 0) {
       try {
@@ -1512,14 +1520,15 @@ export class OnlineSession {
     return { seed, mode, ships, teams, hazards, delayTicks, tune, hashEvery };
   }
 
-  /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle), `ended` says that this one has been too, and `back` that we go on with one we were lost from. */
-  beginMatch(start: StartInfo, results: DuelResult[] = [], { ended = false, back = false } = {}): void {
+  /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle), `ended` says that this one has been too, `back` that we go on with one we were lost from, and `tally` is the running score before it, if not our own count. */
+  beginMatch(start: StartInfo, results: DuelResult[] = [], { ended = false, back = false, tally = this.game.tally }: { ended?: boolean; back?: boolean; tally?: Tally } = {}): void {
     const { seed, mode, ships, teams } = start;
     const g = this.game;
     g.hazardLevel = start.hazards; // the host's, for this match (and the team battle's duels)
     ships.forEach((id, i) => { if (g.picks[i].ship !== RANDOM_SHIP) g.picks[i].ship = id; g.picks[i].human = true; });
     for (const p of g.picks) p.ready = false;
     this.matches++;
+    this.tallyBefore = g.tally = tally;
     this.final = null;
     this.waitingStart = null;
     this.start = start;
