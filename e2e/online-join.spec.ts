@@ -213,3 +213,52 @@ test('an error on a connection in use is reported, once for each kind, with who 
   expect(events().map(tags)).toEqual([['host', 'player', 'message-too-big'], ['host', 'spectator', 'message-too-big'], ['host', 'player', 'connection-closed']]);
   expect(events().join(), 'the room code stays out of reports').not.toContain('ABCDE');
 });
+
+/** This page in an online game with nobody at the other end: as the guest (1) or a spectator (2), with reporting on. */
+async function alone(page: Page, me: number) {
+  const sent = await reports(page);
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
+  await page.exposeFunction('__relay', () => {});
+  await fakeLink(page, '__link', '__relay');
+  await page.evaluate((me) => {
+    window.kirbyMelee.setRendering(false);
+    window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, me, 'ABCDE');
+  }, me);
+  return sent;
+}
+
+test('a connection that closes with no goodbye is counted; one after a goodbye is not', async ({ page }) => {
+  const { counted } = await alone(page, 1);
+  await page.evaluate(() => { window.kirbyMelee.online!.receive({ type: 'bye' }); window.__link.onClose!(); });
+  await expect(page.locator('#toast')).toHaveText('Your opponent left the game.');
+  await page.evaluate(() => {
+    window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 1, 'ABCDE');
+    window.__link.onClose!();
+  });
+  await expect(page.locator('#toast')).toHaveText('Your opponent left the game.');
+  await expect.poll(() => counted.filter((c) => c.startsWith('online/closed'))).toEqual(['online/closed/join']);
+});
+
+test('a world from the host that cannot be loaded is reported, for a spectator arriving and at the end of a duel', async ({ page }) => {
+  const { sentry } = await alone(page, 2);
+  const start = await page.evaluate(() => {
+    const { ships, net: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } } = window.kirbyMelee.config;
+    return {
+      seed: 1, mode: 'duel', ships: ships.slice(0, 2).map((s) => s.id), teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60,
+      tune: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds },
+    };
+  });
+  await page.evaluate((start) => window.kirbyMelee.online!.receive({ type: 'match', start, duels: [], n: 5, s: {}, p: false, by: -1 }), start);
+  await expect(page.locator('#toast')).toHaveText('Could not load the match from the host.');
+  await page.evaluate((start) => {
+    const k = window.kirbyMelee;
+    k.connectOnline(window.__link as unknown as NetLink, 2, 'ABCDE');
+    k.online!.receive({ type: 'match', start, duels: [], n: 0, p: false, by: -1 });
+    k.online!.receive({ type: 'over', n: 0, s: {} });
+  }, start);
+  await expect(page.locator('#toast')).toHaveText('Could not load the end of the match from the host.');
+  for (const kind of ['load-match', 'load-ending']) {
+    await expect.poll(() => sentry.some((b) => b.includes(`"kind":"${kind}"`) && b.includes('"role":"watch"')), { timeout: 15000 }).toBe(true);
+  }
+});
