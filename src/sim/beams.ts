@@ -28,6 +28,7 @@ export function fireBeam(
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
+  const dodged = new Set<number>(); // ships that dodged this beam, which its arcs can't hit either
   const dmg = ab.damage * mult;
   for (const h of beamHits(world, s, ab, ray, drawn, allShots)) {
     if (h.at > stopT) break;
@@ -36,7 +37,7 @@ export function fireBeam(
     if (hitSet?.has(t.id)) { if (!ab.pierces) { stopT = h.at; break; } continue; }
     const { x: hx, y: hy } = ray.pointAt(h.at);
     // A ship behind a holo-field may not be where the beam thinks it is.
-    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); continue; }
+    if (dmg > 0 && h.t.kind === 'ship' && evades(world, h.t, hx, hy)) { hitSet?.add(h.t.id); dodged.add(h.t.id); continue; }
     if (!ab.pierces) stopT = h.at;
     hitSet?.add(h.t.id);
     if (h.t.kind === 'projectile') { shootDown(world, h.t, hx, hy); }
@@ -44,9 +45,11 @@ export function fireBeam(
     else if (h.t.kind === 'asteroid') { damageAsteroid(world, h.t, dmg); first ??= h.t; }
     else {
       first ??= h.t;
+      // Judged before the damage: a hit that destroys the ship still steals from it.
+      const blocked = h.t.kind === 'ship' && (h.t.shield > 0 || h.t.invuln > 0);
       damage(world, h.t, dmg, hx, hy, s, BEAM);
       applyStatus(world, h.t, ab.status, ab.color);
-      if (h.t.kind === 'ship') {
+      if (h.t.kind === 'ship' && !blocked) {
         if (ab.crewStolen && s.crew < s.crewMax) {
           s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen);
           world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color: ab.color });
@@ -60,7 +63,7 @@ export function fireBeam(
     if (!ab.pierces) break;
   }
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
-  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet);
+  if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
   return stopT;
 }
 
@@ -82,11 +85,12 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
 
 /**
  * A chain beam (chain {jumps, range}) arcs on from the first thing it hit to the
- * nearest other enemy ship, drone, shootable shot or asteroid, `jumps` times.
+ * nearest other enemy ship, drone, shootable shot or asteroid, `jumps` times,
+ * passing over the ships that `dodged` the beam itself.
  */
-export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Asteroid, dmg: number, hitSet: Set<number> | null): void {
+export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Asteroid, dmg: number, hitSet: Set<number> | null, dodged: ReadonlySet<number>): void {
   const chain = ab.chain!;
-  const done = new Set([from.id]);
+  const done = new Set([from.id, ...dodged]);
   let last: Point & { id: number } = from;
   for (let j = 0; j < chain.jumps; j++) {
     let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
@@ -103,7 +107,8 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     if (next.kind === 'projectile') shootDown(world, next, next.x, next.y);
     else if (next.kind === 'asteroid') damageAsteroid(world, next, dmg);
-    else { damage(world, next, dmg, next.x, next.y, s, BEAM); applyStatus(world, next, ab.status, ab.color); }
+    // An arc can miss a ship behind a holo-field too, and leaps on from there all the same.
+    else if (next.kind !== 'ship' || !evades(world, next, next.x, next.y)) { damage(world, next, dmg, next.x, next.y, s, BEAM); applyStatus(world, next, ab.status, ab.color); }
     last = next;
   }
 }
