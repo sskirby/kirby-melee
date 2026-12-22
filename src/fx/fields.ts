@@ -21,7 +21,8 @@ import { boltGeometry, boltMaterial } from './lightning.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
 import type { PulseLook } from '../types.ts';
 import { FULL_TURN } from '../angles.ts';
-import { rampUp, rampDown, drain } from '../curves.ts';
+import { rampUp, rampDown, drain, flicker } from '../curves.ts';
+import { Emission } from '../emission.ts';
 
 /** Value noise and fbm, shared by the shaders below. */
 const NOISE = /* glsl */ `
@@ -199,7 +200,7 @@ export function stormView(color: THREE.ColorRepresentation, radius: number, seed
       for (let i = bolts.length - 1; i >= 0; i--) {
         const b = bolts[i];
         b.t += dt;
-        b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * rng());
+        b.mesh.material.opacity = rampDown(b.t, b.life) * (0.6 + 0.4 * flicker(t, b.life));
         if (b.t >= b.life) { g.remove(b.mesh); b.mesh.geometry.dispose(); freeMaterial(b.mesh.material); bolts.splice(i, 1); }
       }
     },
@@ -352,7 +353,10 @@ const PULSE = /* glsl */ `
 
 const LOOKS: Record<PulseLook, number> = { deflector: 0, emp: 1, glyphs: 2, plain: 3 };
 
-interface Pulse { obj: THREE.Group; u: { k: THREE.IUniform<number>; time: THREE.IUniform<number> }; t: number; duration: number; bolts: Bolt[]; look: PulseLook; x: number; y: number; radius: number; color: THREE.Color }
+interface Pulse { obj: THREE.Group; u: { k: THREE.IUniform<number>; time: THREE.IUniform<number> }; t: number; duration: number; arcs: Emission; bolts: Bolt[]; look: PulseLook; x: number; y: number; radius: number; color: THREE.Color }
+
+/** How many arcs of lightning an EMP throws out per second, while it spreads. */
+const EMP_ARC_RATE = 45;
 
 /** Expanding area blasts. Add `root` to the scene; call update(dt) every frame. */
 export class Pulses {
@@ -373,7 +377,7 @@ export class Pulses {
     obj.add(new THREE.Mesh(new THREE.PlaneGeometry(2 * radius, 2 * radius), shader(PULSE, u)));
     obj.position.set(x, y, 4);
     this.root.add(obj);
-    this.list.push({ obj, u, t: 0, duration: look === 'glyphs' ? 0.7 : 0.5, bolts: [], look, x, y, radius, color: c });
+    this.list.push({ obj, u, t: 0, duration: look === 'glyphs' ? 0.7 : 0.5, arcs: new Emission(), bolts: [], look, x, y, radius, color: c });
   }
 
   update(dt: number): void {
@@ -385,7 +389,7 @@ export class Pulses {
       // Fast at first, easing out as it spreads.
       p.u.k.value = 1 - Math.pow(1 - k, 2.2);
       p.u.time.value = this.time;
-      if (p.look === 'emp' && k < 0.6 && this.rng() < 0.75) this.arc(p);
+      if (p.look === 'emp' && k < 0.6) for (let n = p.arcs.due(EMP_ARC_RATE, dt); n > 0; n--) this.arc(p);
       for (let j = p.bolts.length - 1; j >= 0; j--) {
         const b = p.bolts[j];
         b.t += dt;

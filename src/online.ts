@@ -19,6 +19,7 @@
 // shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
+import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
@@ -605,7 +606,9 @@ export class OnlineSession {
       const m = migrateTweaks(files, configVersion ?? 1);
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
-      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
+      const config = await loadConfig(tweakedReadJson(browserReadJson, files));
+      if (Object.keys(files).length) checkPlayable(config);
+      loaded = config;
     } catch (err) {
       console.error(err);
     }
@@ -712,7 +715,7 @@ export class OnlineSession {
         if (keys.consumeRepeating(k.thrust) || keys.consumeRepeating(k.left)) move(-1);
         if (keys.consumeRepeating(k.down) || keys.consumeRepeating(k.right)) move(1);
       }
-      if (keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
+      if (keys.consume(k.primary)) { pick.ready = !pick.ready; keys.ignoreUntilReleased(k.primary); changed = true; }
       keys.consume(k.secondary); // no human/computer switch online
     }
     return changed;

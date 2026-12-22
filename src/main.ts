@@ -2,11 +2,12 @@
 
 import { loadConfig, browserReadJson, readJsonWithin } from './config.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
+import { checkPlayable } from './playable.ts';
 import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { AIPilot } from './ai.ts';
-import { Renderer } from './render.ts';
+import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchTouch } from './input.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
@@ -61,22 +62,29 @@ async function boot() {
   // Saved config tweaks apply on top of the files in config/. ?notweaks skips them for one visit.
   const store = new TweakStore();
   const tweaksOff = new URLSearchParams(location.search).has('notweaks');
-  const tweaks = tweaksOff ? {} : store.load();
-  let config: Config;
+  const saved = store.load(); // once: it says what an update of the tweaks had to drop (store.warnings) only the first time
+  const tweaks = tweaksOff ? {} : saved;
+  const tweaked = Object.keys(tweaks).length;
+  let game: Game, where = 'config';
   try {
-    config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
+    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
+    if (tweaked) checkPlayable(config); // the game's own files always are (test/playable.test.ts)
+    where = 'start';
+    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
+    // Saved tweaks that had to be updated for a new config format, and lost something on the way.
+    if (store.warnings.length) game.toast(store.warnings.join(' '), 15000);
+    // Show the menu before building the demo battle behind it (ship models,
+    // sky and central-body textures, shaders), which keeps the page busy for a while.
+    await afterPaint();
+    // Once it runs, an error in a frame ends the loop for good: the same way out. (The error goes on to the browser, so it is reported as any other.)
+    // The player's own tweaks are only to blame if they are in use, and not the host's.
+    game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, 'The game stopped'));
   } catch (err) {
-    showFatal(err, Object.keys(tweaks).length ? store : null);
-    reportError(err, { where: 'config', tweaked: Object.keys(tweaks).length ? 'yes' : 'no' });
+    const noWebGL = err instanceof NoWebGLError; // no fault of the tweaks
+    showFatal(err, tweaked && !noWebGL ? store : null);
+    reportError(err, { where: noWebGL ? 'webgl' : where, tweaked: tweaked ? 'yes' : 'no' });
     return;
   }
-  const game = new Game(config, { files: tweaks, tweaked: Object.keys(tweaks).length, tweaksOff, saved: Object.keys(store.load()).length });
-  // Saved tweaks that had to be updated for a new config format, and lost something on the way.
-  if (!tweaksOff && store.warnings.length) game.toast(store.warnings.join(' '), 15000);
-  // Show the menu before building the demo battle behind it (ship models,
-  // sky and central-body textures, shaders), which keeps the page busy for a while.
-  await afterPaint();
-  game.start();
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
@@ -107,11 +115,12 @@ function afterPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 }
 
-function showFatal(err: unknown, store: TweakStore | null) {
+function showFatal(err: unknown, store: TweakStore | null, title = 'Could not start') {
   console.error(err);
   // A saved tweak broke the config: offer a way out without opening the console.
   const go = (change: (u: URL) => void) => { const u = new URL(location.href); change(u); u.searchParams.delete('join'); location.assign(u.href); };
   renderFatal($('#ui'), {
+    title,
     message: String((err as Error)?.message ?? err),
     store,
     onNoTweaks: () => go((u) => u.searchParams.set('notweaks', '')),
@@ -152,6 +161,9 @@ export class Game {
   ui: Ui;
   editor!: ConfigEditor;
   last = 0;
+  onStopped?: (err: unknown) => void;
+  /** A frame failed while the config editor was open: says so, once the player has finished there. */
+  stoppedBehindEditor?: () => void;
   manual = false;
   rendering = true;
   betweenTimer = 0;
@@ -195,6 +207,8 @@ export class Game {
     this.ui = mountUi($('#ui'), this);
     this.setupEditor();
     this.sound.onChange = () => this.render();
+    // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
     this.render();
   }
 
@@ -221,7 +235,9 @@ export class Game {
     return known.filter((id) => id !== null).map((id) => this.ship(id));
   }
 
-  start() {
+  /** Run, starting with the menu's demo. `onStopped`: a frame threw this error, and no more will come. */
+  start(onStopped: (err: unknown) => void) {
+    this.onStopped = onStopped;
     this.startDemo();
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
@@ -316,7 +332,7 @@ export class Game {
         if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
       }
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
-      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
+      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
     });
     if (changed) this.render();
     if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
@@ -362,7 +378,7 @@ export class Game {
       apply: (files) => this.applyTweaks(files),
       // The 'online' overlay: hosting or joining, perhaps with a connection on its way.
       mayReload: () => !this.online && this.state === 'menu' && this.overlay !== 'online',
-      onClose: () => this.showMenu(),
+      onClose: () => { if (this.stoppedBehindEditor) this.stoppedBehindEditor(); else this.showMenu(); },
       onFailed: (reason) => this.saveFailed(reason),
       onSettled: () => { this.online?.maybeStart(); this.render(); },
     });
@@ -708,7 +724,14 @@ export class Game {
       f.frames = 0;
       f.since = now;
     }
-    if (!this.manual) this.tick(dt);
+    try {
+      if (!this.manual) this.tick(dt);
+    } catch (err) {
+      this.sound.reset();
+      if (this.editor.isOpen) this.stoppedBehindEditor = () => this.onStopped?.(err); // there may be unsaved edits in it
+      else this.onStopped?.(err);
+      throw err;
+    }
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -780,13 +803,15 @@ export class Game {
     }
 
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
-    // so the ships stay where the pause screen leaves them clear.
-    const still = !running || this.onlinePaused;
+    // so the ships stay where the pause screen leaves them clear. So does one waiting for an opponent gone quiet.
+    const standstill = this.onlinePaused || this.netWaiting();
+    const still = !running || standstill;
     if (still) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt);
+    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt, dt);
     this.sound.setAmbient(this.state === 'menu');
-    if (running) {
+    if (standstill) this.sound.reset();
+    else if (running) {
       const v = this.renderer.view;
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
