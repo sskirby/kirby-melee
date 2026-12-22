@@ -9,19 +9,23 @@ test('a ringed planet is sketched, then painted in full, and its rings pass unde
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await openGame(page, { query: '?quality=low' });
-  await page.evaluate(() => {
+  const before = await page.evaluate(() => {
     const k = window.kirbyMelee, variety = k.config.game.variety!;
     variety.centralBodyTypes = variety.centralBodyTypes!.filter((t) => t.type === 'gas').map((t) => ({ ...t, rings: 1 }));
     k.startMatch({ ships: ['bastion_carrier', 'tomb_scythe'], humans: [true, true], seed: 3 });
     k.world!.asteroids.length = 0;
     k.setRendering(true);
     k.tick(1 / 60);
+    // Note the size of every picture the planet is given.
+    const planet = k.renderer.centralBody!.planet!, { surface } = planet.spin.material.uniforms, w = window as Window & { sizes?: number[] };
+    const sizes: number[] = w.sizes = [];
+    let now = surface.value;
+    Object.defineProperty(surface, 'value', { get: () => now, set: (t) => { now = t; if (t) sizes.push(t.image[0].image.width); } });
+    return planet.obj.visible;
   });
-  const wide = () => page.evaluate(() => window.kirbyMelee.renderer.centralBody!.planet!.spin.material.uniforms.surface.value?.image[0].image.width ?? 0);
-  expect(await page.evaluate(() => window.kirbyMelee.renderer.centralBody!.spin.visible), 'nothing to show yet').toBe(false);
-  await page.waitForFunction(() => window.kirbyMelee.renderer.centralBody!.spin.visible, null, { timeout: 40_000 });
+  expect(before, 'nothing to show yet').toBe(false);
   await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 40_000 });
-  expect(await wide()).toBe(256);
+  expect(await page.evaluate(() => ({ sizes: (window as Window & { sizes?: number[] }).sizes, shown: window.kirbyMelee.renderer.centralBody!.planet!.obj.visible }))).toEqual({ sizes: [64, 256], shown: true });
 
   // How much taking the rings away changes the middle of the screen: where they cross the planet, beside it, and there with a ship on the spot.
   const changed = await page.evaluate(() => {
@@ -49,10 +53,18 @@ test('a ringed planet is sketched, then painted in full, and its rings pass unde
       return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
     };
     const away = { x: x - 1500, y }, across = spot(0), beside = spot(75);
-    return { across: apart(across, away), beside: apart(beside, away), ship: apart(beside, beside) };
+    const seen = { across: apart(across, away), beside: apart(beside, away), ship: apart(beside, beside) };
+    // Smoke, sparks and glows keep no depth to hide the rings with, so they have to be drawn after them.
+    const order: string[] = [];
+    r.spawnParticles(beside.x, beside.y, 5, '#ffffff', 0, 9);
+    ring.onBeforeRender = () => { order.push('rings'); };
+    r.particles.onBeforeRender = () => { order.push('sparks'); };
+    middle(beside, true);
+    return { ...seen, order: order.slice(0, 2) };
   });
   expect(changed.across, 'the rings cross in front of the planet').toBeGreaterThan(20);
   expect(changed.beside, 'and go on beside it').toBeGreaterThan(20);
   expect(changed.ship, 'a ship there covers them').toBeLessThanOrEqual(3);
+  expect(changed.order).toEqual(['rings', 'sparks']);
   expect(errors).toEqual([]);
 });

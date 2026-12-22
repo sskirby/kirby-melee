@@ -14,9 +14,10 @@
 // The shaders work in the planet's own space, as it turns, with the planet's radius as the unit.
 
 import * as THREE from 'three';
-import type { Radians } from '../angles.ts';
+import { times, type Radians } from '../angles.ts';
 import { freeTree } from '../dispose.ts';
 import { planetTextures, type PlanetTextures } from '../textures.ts';
+import { workersRun } from '../texture-jobs.ts';
 import type { Theme } from '../theme.ts';
 import { makeRng } from '../util.ts';
 
@@ -53,10 +54,10 @@ const VERTEX = /* glsl */ `
   }
 `;
 
-/** The rings at a spot on their plane, lit: colour, and how much they hide. */
+/** The rings at a spot on their plane: their colour in full sun, and how much they hide. */
 const RINGS = /* glsl */ `
   uniform sampler2D rings;
-  vec4 ringAt(vec3 q, vec3 s) {
+  vec4 ringAt(vec3 q) {
     float r = (length(q.xz) - ${RING_INNER.toFixed(3)}) / ${(RING_OUTER - RING_INNER).toFixed(3)};
     if (r <= 0.0 || r >= 1.0) return vec4(0.0);
     return textureLod(rings, vec2(r, 0.5), 0.0);
@@ -97,7 +98,7 @@ const SURFACE = /* glsl */ `
     // The sun reddens as it sets.
     vec3 light = mix(vec3(1.0, 0.36, 0.13), vec3(1.0, 0.96, 0.9), smoothstep(-0.05, 0.42, up)) * 1.12;
     float day = smoothstep(-0.1, 0.14, up);
-    if (ringed > 0.0 && s.y * at.y < 0.0) light *= 1.0 - ringAt(at - s * (at.y / s.y), s).a * 0.8;
+    if (ringed > 0.0 && s.y * at.y < 0.0) light *= 1.0 - ringAt(at - s * (at.y / s.y)).a * 0.8;
     // What little reaches the night side: starlight, and a cool gleam from the far side, as on the ships.
     vec3 dim = vec3(0.03, 0.04, 0.07) + vec3(0.05, 0.08, 0.13) * clamp(-up * 0.7 + 0.35, 0.0, 1.0);
 
@@ -113,13 +114,14 @@ const SURFACE = /* glsl */ `
 
     // The air: a haze that thickens towards the edge, bright where the sun is up and red where it sets.
     float edge = 1.0 - facing, haze = pow(edge, 2.6);
-    vec3 dusk = mix(air, vec3(1.0, 0.42, 0.16), 0.5 * exp(-pow(up / 0.13, 2.0)));
+    float low = up / 0.13; // (squared by hand: pow of a negative number is undefined, and NaN on some GPUs, which bloom spreads over the screen)
+    vec3 dusk = mix(air, vec3(1.0, 0.42, 0.16), 0.5 * exp(-low * low));
     color = mix(color, dusk * (0.05 + 0.95 * smoothstep(-0.22, 0.45, up)), (haze * 0.85 + 0.05 * day) * (1.0 - 0.5 * lava));
 
     // Rings that pass in front.
     if (ringed > 0.0 && v.y * at.y < 0.0) {
       vec3 q = at - v * (at.y / v.y);
-      vec4 ring = ringAt(q, s);
+      vec4 ring = ringAt(q);
       color = mix(color, ring.rgb * (0.05 + 0.95 * ringSun(q, s)), ring.a);
     }
     gl_FragColor = vec4(color, 1.0);
@@ -135,7 +137,8 @@ const HALO = /* glsl */ `
     // How near the line of sight passes to the planet: 1 at its edge, 0 at the top of the air.
     vec3 nearest = vEye - v * dot(vEye, v);
     float high = clamp((length(nearest) - 1.0) / ${(AIR - 1).toFixed(3)}, 0.0, 1.0), up = dot(normalize(nearest), normalize(vSun));
-    vec3 color = mix(air, vec3(1.0, 0.42, 0.16), 0.6 * exp(-pow((up + 0.05) / 0.2, 2.0)));
+    float low = (up + 0.05) / 0.2;
+    vec3 color = mix(air, vec3(1.0, 0.42, 0.16), 0.6 * exp(-low * low));
     float a = pow(1.0 - high, 3.2) * (0.16 + 0.84 * smoothstep(-0.35, 0.5, up));
     gl_FragColor = vec4(color * a, a);
   }
@@ -160,7 +163,7 @@ const RING_SURFACE = /* glsl */ `
   ${RINGS}
   void main() {
     vec3 s = normalize(vSun);
-    vec4 ring = ringAt(vAt, s);
+    vec4 ring = ringAt(vAt);
     gl_FragColor = vec4(ring.rgb * (0.05 + 0.95 * ringSun(vAt, s)), ring.a);
   }
 `;
@@ -189,8 +192,9 @@ export function ringPixels(colors: string[], seed: number): Uint8Array {
 const freeAll = (t: PlanetTextures): void => { t.surface.dispose(); t.relief.dispose(); t.clouds?.dispose(); };
 
 export class PlanetLook {
+  /** Everything there is to see. Out of sight until the first pictures arrive from the workers (a moment at most). */
   obj = new THREE.Group();
-  /** The ball itself, which turns. Out of sight until its pictures arrive from the workers (a moment at most). */
+  /** The ball itself, which turns. */
   spin: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
   private pictures: PlanetTextures | null = null;
   private rings: THREE.Texture | null = null;
@@ -209,7 +213,7 @@ export class PlanetLook {
       },
       vertexShader: VERTEX, fragmentShader: SURFACE,
     }));
-    this.spin.visible = false;
+    this.obj.visible = false;
     // Each world leans its own way, always with its north a little towards the eye.
     const tilt = new THREE.Group();
     tilt.rotation.set(0.45, 0, (makeRng(p.seed + 1)() - 0.5) * 1.1);
@@ -225,6 +229,7 @@ export class PlanetLook {
         new THREE.RingGeometry(p.radius * RING_INNER, p.radius * RING_OUTER, 128).rotateX(-Math.PI / 2),
         new THREE.ShaderMaterial({ uniforms: { ...shared, rings }, vertexShader: RING_VERTEX, fragmentShader: RING_SURFACE, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
       );
+      ring.renderOrder = -10; // before anything else see-through: smoke, sparks and glows keep no depth to hide the rings with
       tilt.add(ring);
     }
     this.obj.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * AIR, 64, 48), new THREE.ShaderMaterial({
@@ -237,14 +242,17 @@ export class PlanetLook {
 
   /** Have the pictures made: a quick sketch, then (once the workers have been asked for the sky too) the full ones. */
   private async paint(p: Theme['centralBody'], size: number): Promise<void> {
-    for (const each of [size * SKETCH, size]) {
-      const made = await planetTextures(p, each);
+    for (const sketch of [true, false]) {
+      // (Without workers the page stands still meanwhile, so it makes do with less.)
+      const full = workersRun() ? size : FACE_SIZE.low;
+      const made = await planetTextures(p, sketch ? full * SKETCH : full, () => !this.disposed);
+      if (!made) return;
       if (this.disposed) { freeAll(made); return; } // a newer body replaced this one
       const u = this.spin.material.uniforms, last = this.pictures;
       u.surface.value = made.surface; u.relief.value = made.relief; u.clouds.value = made.clouds;
       u.cloudy.value = made.clouds ? 1 : 0;
       this.pictures = made;
-      this.spin.visible = true;
+      this.obj.visible = true;
       if (last) freeAll(last);
     }
   }
@@ -254,7 +262,7 @@ export class PlanetLook {
     const u = this.spin.material.uniforms;
     this.spin.rotation.y += turn;
     u.time.value = time;
-    u.drift.value += turn * 0.35;
+    u.drift.value += times(turn, 0.35);
   }
 
   dispose(): void {

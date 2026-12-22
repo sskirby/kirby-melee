@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { faceDirection, PLANET_FACES, planetPixels, type PlanetPixels, type PlanetSpec } from '../src/planetgen.ts';
 import { rollTheme } from '../src/theme.ts';
 import { loadConfig } from '../src/config.ts';
@@ -30,21 +31,29 @@ for (const look of LOOKS) {
     const spec = { look, colors: COLORS, clouds: 0.6 }, faces = whole(spec);
     assert.deepEqual(planetPixels(spec, 7, 3, SIZE), faces[3]);
     assert.notDeepEqual(planetPixels(spec, 8, 3, SIZE).surface, faces[3].surface, 'another seed is another world');
-    let inside = 0, across = 0, edges = 0, steps = 0;
-    const apart = (a: Uint8ClampedArray, p: number, b: Uint8ClampedArray, q: number) => Math.abs(a[p] - b[q]) + Math.abs(a[p + 1] - b[q + 1]) + Math.abs(a[p + 2] - b[q + 2]);
-    faces.forEach(({ surface, relief }, f) => {
+    // How much each picture changes from one pixel to the next: within a face, and over its right and bottom edges.
+    const steps = { surface: [0, 0], relief: [0, 0], clouds: [0, 0] }, counts = [0, 0];
+    let hilly = 0;
+    faces.forEach(({ relief }, f) => {
       for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
         const px = (j * SIZE + i) * 4, d = faceDirection(f, SIZE, i, j, [0, 0, 0]);
         const out = d.reduce((sum, x, k) => sum + x * (relief[px + k] / 127.5 - 1), 0);
         assert.ok(out > 0.2, `the ground at face ${f} (${i}, ${j}) faces ${out} outwards`);
-        if (i + 1 < SIZE) { inside += apart(surface, px, surface, px + 4); steps++; continue; }
-        // Over the edge: the pixel next to this one is on another face.
-        const n = lookedUp(faceDirection(f, SIZE, i + 1, j, [0, 0, 0]), SIZE);
-        assert.notEqual(n.face, f);
-        across += apart(surface, px, faces[n.face].surface, (n.j * SIZE + n.i) * 4); edges++;
+        if (out < 0.995) hilly++;
+        for (const [ni, nj] of [[i + 1, j], [i, j + 1]]) {
+          const n = lookedUp(faceDirection(f, SIZE, ni, nj, [0, 0, 0]), SIZE), over = n.face === f ? 0 : 1;
+          counts[over]++;
+          for (const layer of ['surface', 'relief', 'clouds'] as const) {
+            const wide = layer === 'clouds' ? 1 : 4, a = faces[f][layer]!, b = faces[n.face][layer]!;
+            for (let k = 0; k < Math.min(wide, 3); k++) steps[layer][over] += Math.abs(a[(j * SIZE + i) * wide + k] - b[(n.j * SIZE + n.i) * wide + k]);
+          }
+        }
       }
     });
-    assert.ok(across / edges < inside / steps * 1.6, `a step over an edge changes the colour by ${across / edges}, one elsewhere by ${inside / steps}`);
+    assert.ok(hilly > (look === 'gas' ? 0.005 : 0.03) * 6 * SIZE * SIZE, `slopes on ${hilly} pixels`);
+    for (const [layer, [inside, across]] of Object.entries(steps)) {
+      assert.ok(across / counts[1] < inside / counts[0] * 1.5, `${layer}: a step over an edge changes it by ${across / counts[1]}, one elsewhere by ${inside / counts[0]}`);
+    }
   });
 }
 
@@ -66,12 +75,26 @@ test('seas glint, and what lights up at night suits the world', () => {
 test('clouds come with the setting: none at 0, more the higher it is', () => {
   const cover = (clouds: number) => whole({ look: 'terran', colors: COLORS, clouds }).map((f) => f.clouds!.reduce((a, b) => a + b, 0)).reduce((a, b) => a + b, 0);
   assert.equal(planetPixels({ look: 'terran', clouds: 0 }, 7, 0, 8).clouds, null);
-  assert.ok(cover(0.2) < cover(0.5) && cover(0.5) < cover(0.9));
+  const [few, some, many] = [0.2, 0.5, 0.9].map(cover);
+  assert.ok(few * 1.5 < some && some * 1.3 < many, `${few}, ${some}, ${many}`);
 });
 
 test('a mod can leave everything out or name a look that does not exist', () => {
-  assert.deepEqual(planetPixels({ look: 'constructor' }, 7, 0, 8), planetPixels({}, 7, 0, 8));
+  assert.deepEqual(whole({ look: 'constructor' }), whole({}));
   assert.equal(planetPixels({ look: 'ice', colors: ['#334455'] }, 7, 0, 8).surface.length, 8 * 8 * 4);
+});
+
+test('polar ice starts where iceCaps says, and at 1 there is none', () => {
+  // Ice doesn't glint, so an ocean world's poles show it.
+  const poles = (iceCaps: number) => { const { surface } = planetPixels({ look: 'water', colors: COLORS, land: -9, iceCaps }, 7, 2, SIZE); let n = 0; for (let i = 3; i < surface.length; i += 4) if (surface[i] < 250) n++; return n; };
+  const bare = poles(1);
+  assert.equal(bare, poles(99));
+  assert.ok(poles(0.8) > bare + 50, `${poles(0.8)} against ${bare}`);
+});
+
+test('no planet shader squares with pow, which is undefined below 0 and black on some GPUs', async () => {
+  const source = await readFile(new URL('../src/fx/planet.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /pow\([^;]*, 2\.0\)/);
 });
 
 test('rings come as often as the type says, and change nothing else about a match', async () => {
@@ -87,4 +110,6 @@ test('rings come as often as the type says, and change nothing else about a matc
   assert.ok(count(half) > 70 && count(half) < 130, `${count(half)} of 200`);
   const plain = (themes: ReturnType<typeof rolled>) => themes.map((t) => ({ ...t, centralBody: { ...t.centralBody, rings: false } }));
   assert.deepEqual(plain(always), plain(never));
+  // What is rolled after the rings is what it was before there were any.
+  assert.deepEqual(never.slice(0, 4).map((t) => t.background.seed), [997565,831436,677418,578636]);
 });

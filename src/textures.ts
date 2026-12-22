@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { PLANET_FACES } from './planetgen.ts';
 import { SKY_H, SKY_W, type GalaxySpec, type SkySpec } from './skygen.ts';
-import { runBands, runJob } from './texture-jobs.ts';
+import { runBands, runJob, runWhileWanted } from './texture-jobs.ts';
 import type { Theme } from './theme.ts';
 
 export { makeNoise, type Noise } from './texgen.ts';
@@ -52,10 +52,11 @@ function cubeTexture(faces: Uint8ClampedArray[], size: number, format: THREE.Pix
   return t;
 }
 
-/** A planet's textures, its faces shared out among the workers, `size` pixels along each. */
-export async function planetTextures(p: Theme['centralBody'], size: number): Promise<PlanetTextures> {
+/** A planet's textures, its faces shared out among the workers, `size` pixels along each. Null if they stopped being `wanted` on the way. */
+export async function planetTextures(p: Theme['centralBody'], size: number, wanted: () => boolean): Promise<PlanetTextures | null> {
   const { look, colors, clouds, land, iceCaps, seed } = p, spec = { look, colors, clouds, land, iceCaps };
-  const faces = await Promise.all(Array.from({ length: PLANET_FACES }, (_, face) => runJob({ kind: 'planet', spec, seed, face, size })));
+  const faces = await runWhileWanted(PLANET_FACES, (face) => ({ kind: 'planet', spec, seed, face, size }), wanted);
+  if (!faces) return null;
   return {
     surface: cubeTexture(faces.map((f) => f.surface), size, THREE.RGBAFormat, THREE.SRGBColorSpace),
     relief: cubeTexture(faces.map((f) => f.relief), size, THREE.RGBAFormat, THREE.NoColorSpace),

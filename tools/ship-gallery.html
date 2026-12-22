@@ -35,6 +35,7 @@
     import { buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.ts';
     import { PlanetLook } from '../src/fx/planet.ts';
     import { rollTheme } from '../src/theme.ts';
+    import { toRadians } from '../src/angles.ts';
     import { freeTree } from '../src/dispose.ts';
 
     const params = new URLSearchParams(location.search);
@@ -96,7 +97,7 @@
       items = types.flatMap((type) => type.palettes.map((palette, i) => {
         const only = { ...type, palettes: [palette], atmosphereColors: [type.atmosphereColors[i % type.atmosphereColors.length]] };
         const { centralBody } = rollTheme({ ...game, variety: { ...game.variety, centralBodyTypes: [only] } }, Number(params.get('seed') ?? 1) + i);
-        const look = new PlanetLook({ ...centralBody, radius: SIZE }, false), turn = centralBody.rotationSpeed * Math.PI / 180;
+        const look = new PlanetLook({ ...centralBody, radius: SIZE }, false), turn = toRadians(centralBody.rotationSpeed);
         return { name: `${type.type} (${centralBody.name})`, root: look.obj, upright: true, update: (t, dt) => look.update(t, turn * dt) };
       }));
     } else {

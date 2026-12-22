@@ -12,6 +12,7 @@ import { Color } from 'three';
 import { FULL_TURN } from './angles.ts';
 import { clamp01, lerp } from './curves.ts';
 import { from, strew, type Mark } from './rockgen.ts';
+import { smooth } from './texgen.ts';
 import type { Theme } from './theme.ts';
 import { lookUp, makeRng, type Rng } from './util.ts';
 
@@ -46,8 +47,6 @@ export function faceDirection(face: number, size: number, i: number, j: number, 
 }
 
 // ---------------------------------------------------------------- noise
-
-const smooth = (a: number, b: number, x: number): number => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** The numbers 0 to 255 in a random order, twice over. */
 function shuffled(rng: Rng): Uint8Array {
@@ -172,6 +171,7 @@ function terran(p: Palette, seed: number, spec: PlanetSpec): World {
       out.glow = smooth(0.0, 0.3, crowd) * smooth(0.08, 0.5, town) * smooth(0.5, 0.25, peak) * smooth(iceCaps, iceCaps - 0.15, lat);
     }
     // Ice caps with ragged edges, breaking up into floes at sea.
+    if (iceCaps >= 1) return;
     const edge = lat + fbm(n1, x * 5, y * 5, z * 5, 4) * 0.16 - iceCaps;
     const ice = up < 0 ? smooth(0.0, 0.02, edge) * smooth(0.02, 0.05, Math.abs(n2(x * 17 + wx * 5, y * 17, z * 17)) + edge * 0.6) : smooth(-0.04, 0.05, edge);
     if (ice > 0) { over(out, p.accent, ice, 0.78 + wx * 0.16 + grain * 0.04); out.gloss *= 1 - ice; out.glow *= 1 - ice; out.height += ice * 0.004; }
@@ -375,8 +375,8 @@ const toByte = (linear: number): number => BYTES[Math.round(Math.sqrt(clamp01(li
 
 /** Make one cube face (0 to 5) of a planet's pictures, `size` pixels square. An unknown look is drawn as terran. */
 export function planetPixels(spec: PlanetSpec, seed: number, face: number, size: number): PlanetPixels {
-  const look = spec.look ?? 'terran', [low, mid = low, high = mid, accent = '#ffffff'] = spec.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'];
-  const world = (lookUp(worlds, look) ?? terran)({ low: new Color(low), mid: new Color(mid), high: new Color(high), accent: new Color(accent) }, seed, spec);
+  const look = spec.look && lookUp(worlds, spec.look) ? spec.look : 'terran', [low, mid = low, high = mid, accent = '#ffffff'] = spec.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'];
+  const world = worlds[look]({ low: new Color(low), mid: new Color(mid), high: new Color(high), accent: new Color(accent) }, seed, spec);
   const amount = spec.clouds ?? 0.75, cloud = amount > 0 ? weather(seed, Math.min(1, amount), look) : null;
   const surface = new Uint8ClampedArray(size * size * 4), relief = new Uint8ClampedArray(size * size * 4), clouds = cloud && new Uint8ClampedArray(size * size);
   const spot: Spot = { height: 0, r: 0, g: 0, b: 0, gloss: 0, glow: 0 }, d: Vec = [0, 0, 0];
