@@ -21,7 +21,7 @@ export const improbability = defineAbility<ImprobabilityAbility>({
   defaults: { energyCost: 10, effects: [{ kind: 'swap', weight: 1 }, { kind: 'tea', weight: 1 }], whaleRadius: 40, whaleDistance: 260, jumpDistance: 600, color: '#ffffff' },
   fields: {
     effects: {
-      doc: 'The effects it picks from, as [{ kind, weight }]: "swap" swaps places with the enemy, "petunias" turns every enemy shot into flowers (gone), "whale" drops a whale (an asteroid) in the enemy\'s path, "tea" refills energy, "spin" turns the enemy round and reverses its course, "jump" jumps away.',
+      doc: 'The effects it picks from, as [{ kind, weight }]: "swap" swaps places with the enemy, "petunias" turns every enemy shot into flowers (gone), "whale" drops a whale (an asteroid) in the enemy\'s path, "tea" refills energy, "spin" turns the enemy round and reverses its course, "jump" jumps away. The ones that need an enemy become "tea" while it is cloaked.',
       card: (e) => [['Might', e.map((x) => WORDS[x.kind] ?? x.kind).join(', ')]],
     },
     whaleRadius: { doc: '"whale": how big the whale is.' },

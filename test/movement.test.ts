@@ -8,6 +8,7 @@ import { ability } from './helpers.ts';
 import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
 import { degrees, radians } from '../src/angles.ts';
+import { makeRng } from '../src/util.ts';
 
 test('cloak hides the ship and attacking reveals it', () => {
   const { w, s } = duel('kharr_raptor', 'iron_swarm');
@@ -79,6 +80,22 @@ test('folding space lands behind the enemy on its course', () => {
   assert.ok(Math.abs(s.vx - t.vx) < 20 && Math.abs(s.angle - t.angle) < 0.05);
 });
 
+test('folding space does not find a cloaked enemy: the jump goes somewhere random', () => {
+  const landings = [1, 2, 3].map((seed) => {
+    const { w, s, t } = duel('fold_navigator', 'kharr_raptor');
+    w.rng = makeRng(seed);
+    t.x = 1200; t.y = -600;
+    w.step([{ secondary: true }, { secondary: true }]);
+    assert.ok(t.cloak > 0, 'cloaked while the jump spools up');
+    const fold = ability(s.cfg, 'secondary', 'teleport');
+    for (let i = 0; i < fold.spoolTime / w.dt + 2; i++) w.step([{}]);
+    assert.ok(w.arena.distance(s, { x: 0, y: 400 }) > 50, 'it still jumps');
+    assert.ok(Math.abs(w.arena.distance(s, t) - fold.behindDistance) > 30, 'not to just behind the enemy');
+    return s.x;
+  });
+  assert.equal(new Set(landings).size, 3, 'and not to the same place each time');
+});
+
 test('rewind puts the ship back where it was seconds ago', () => {
   const { w, s } = duel('paradox_box', 'iron_swarm');
   s.x = 600; s.y = 600; s.vx = 100; s.vy = 0;
@@ -134,6 +151,25 @@ for (const kind of ['swap', 'petunias', 'whale', 'tea', 'spin', 'jump']) {
     if (kind === 'jump') assert.ok(w.arena.distance(s, t) >= ability(cfg, 'secondary', 'improbability').jumpDistance);
   });
 }
+
+test('the improbability drive does not find a cloaked enemy: what needs one comes out as tea', () => {
+  for (const kind of ['swap', 'petunias', 'whale', 'spin', 'jump'] as const) {
+    const cfg = withAbility('golden_improbability', 'secondary', { effects: [{ kind, weight: 1 }] });
+    const { w, s, t } = duel('golden_improbability', 'kharr_raptor', { aCfg: cfg });
+    t.x = 500; t.vx = 80;
+    w.step([{}, { secondary: true }]);
+    assert.ok(t.cloak > 0);
+    s.energy = 15;
+    const seen: SimEvent[] = [];
+    w.onEvent = (e) => { if (e.type === 'improbable') seen.push(e); };
+    const vx = t.vx;
+    w.step([{ secondary: true }]);
+    assert.equal(seen.length, 1);
+    assert.ok(seen[0].type === 'improbable' && seen[0].kind === (kind === 'jump' ? 'jump' : 'tea'), kind);
+    assert.ok(w.arena.distance(seen[0] as { x: number; y: number }, s) < 5, `${kind}: shown at the ship that used it, not at the hidden one`);
+    assert.ok(Math.abs(t.x - 500) < 5 && Math.abs(t.vx - vx) < 5 && t.cloak > 0 && !w.asteroids.length, `${kind}: the cloaked ship is left alone`);
+  }
+});
 
 test('a strong-interaction dive hurts what it passes through', () => {
   const { w, s, t } = duel('teardrop_probe', 'dominion_wedge');

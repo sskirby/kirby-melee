@@ -133,7 +133,7 @@ export const GAME_DOCS: FileDocs = {
     'ai.aimErrorDegrees': 'How far off its aim wanders, re-rolled every reactionTime seconds.',
     'ai.reactionTime': 'Seconds between its decisions: how often it re-plans and re-rolls its aim error.',
     'ai.centralBodySafetyMargin': 'How much room beyond the central body\'s surface it wants, multiplied by its type\'s densityMultiplier, so it keeps further from a star or black hole that pulls harder.',
-    'ai.lookAheadTime': 'How many seconds ahead it looks for a crash into the central body.',
+    'ai.lookAheadTime': 'How many seconds ahead it looks for a crash into the central body if it flew straight on. It looks for gravity pulling it in as well, further ahead for ships that turn slowly; that is not a setting.',
     'ai.superweaponCharge': 'How full the battery must be (0 to 1) before it fires a beam that drains the battery.',
     'ai.minimumAimToleranceDegrees': 'How far off its aim is always allowed to be when it fires, per kind of weapon. A big or close target already allows more, and homing shots, all-round bursts and sweeping beams have their own rules. Raise a number and it fires more loosely at small or distant targets; lower it and it holds fire until it is lined up.',
     'ai.minimumAimToleranceDegrees.shot': 'A plain shot, before any spread is added.',

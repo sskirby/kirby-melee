@@ -188,10 +188,16 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? 'projector', damage: 1 }, s.angle, { mult: whole, emit: false });
 }
 
+/** The enemy an ability of `s` that seeks one out finds: none while it is cloaked. */
+function enemyToSeek(world: World, s: Ship): Ship | null {
+  const enemy = world.enemyOf(s);
+  return enemy && !isCloaked(enemy) ? enemy : null;
+}
+
 /** A tractor beam or stasis web: lock on to the enemy in range and pull it in (pullForce), slow it (drag) or both. */
 function tractor(world: World, s: Ship, ab: ChannelAbility): void {
-  const t = world.enemyOf(s);
-  if (!t || isCloaked(t)) return;
+  const t = enemyToSeek(world, s);
+  if (!t) return;
   const dx = world.arena.dx(t, s), dy = world.arena.dy(t, s);
   const d = Math.hypot(dx, dy);
   if (d > ab.range || d < s.r + t.r + 5) return;
@@ -213,14 +219,15 @@ function tractor(world: World, s: Ship, ab: ChannelAbility): void {
  * swap (trade places with the enemy), petunias (every enemy shot in flight
  * turns into nothing), whale (a big rock appears in the enemy's path),
  * tea (the battery refills), spin (the enemy is turned around, course and all)
- * or jump (a random jump away).
+ * or jump (a random jump away). With no enemy to be found (gone, or cloaked),
+ * the ones that need an enemy come out as tea.
  */
 export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): void {
   const effects: ImprobabilityAbility['effects'] = ab.effects?.length ? ab.effects : [{ kind: 'jump', weight: 1 }];
   let roll = world.rng() * effects.reduce((n, e) => n + (e.weight ?? 1), 0);
   let kind = effects[effects.length - 1].kind;
   for (const e of effects) { roll -= e.weight ?? 1; if (roll < 0) { kind = e.kind; break; } }
-  const t = world.enemyOf(s);
+  const t = enemyToSeek(world, s);
   if (!t && kind !== 'tea' && kind !== 'jump') kind = 'tea';
   switch (kind) {
     case 'swap': {
@@ -318,9 +325,9 @@ export function dive(world: World, s: Ship, ab: BlinkAbility, distance: number):
   }
 }
 
-/** Jump somewhere else, as `ab` says; `by` is the ability that did it. */
+/** Jump somewhere else, as `ab` says; `by` is the ability that did it. A cloaked enemy is not there to jump behind, or away from. */
 export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | ImprobabilityAbility): void {
-  const enemy = world.enemyOf(s);
+  const enemy = enemyToSeek(world, s);
   const from = { x: s.x, y: s.y };
   if (ab.destination === 'behindEnemy' && enemy) {
     // Fold space to just behind the enemy, matching its course and heading.
