@@ -1,75 +1,95 @@
 {
  "$schema": "http://json-schema.org/draft-07/schema#",
- "type": "object",
- "properties": {
-  "enabled": {
-   "type": "boolean"
-  },
-  "masterVolume": {
-   "$ref": "#/definitions/Amount"
-  },
-  "menuVolume": {
-   "$ref": "#/definitions/Amount"
-  },
-  "stereoWidth": {
-   "$ref": "#/definitions/Amount"
-  },
-  "events": {
-   "type": "object",
-   "additionalProperties": {
-    "anyOf": [
-     {
-      "type": "string"
-     },
-     {
-      "type": "boolean",
-      "const": false
-     }
-    ]
-   },
-   "description": "Event name -> sound name (false or missing = silent).",
-   "patternProperties": {
-    "^_": {}
-   }
-  },
-  "sounds": {
-   "type": "object",
-   "additionalProperties": {
-    "$ref": "#/definitions/Recipe"
-   },
-   "patternProperties": {
-    "^_": {}
-   }
-  },
-  "bumpMaxVolumeSpeed": {
-   "$ref": "#/definitions/Amount"
-  },
-  "vary": {
-   "anyOf": [
-    {
-     "$ref": "#/definitions/Vary"
-    },
-    {
-     "type": "boolean",
-     "const": false
-    }
-   ],
-   "description": "Per-play randomness for every one-shot that doesn't set its own."
-  },
-  "hitMaxVolumeDamage": {
-   "$ref": "#/definitions/Amount",
-   "description": "A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume."
-  },
-  "hitMinVolume": {
-   "$ref": "#/definitions/Amount"
-  },
-  "master": {
-   "$ref": "#/definitions/MasterSettings"
-  }
- },
- "additionalProperties": false,
- "description": "config/sound.json: src/audio.ts has a default for whatever it leaves out.",
+ "$ref": "#/definitions/SoundSettings",
+ "description": "config/sound.json.",
  "definitions": {
+  "SoundSettings": {
+   "type": "object",
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "masterVolume": {
+     "$ref": "#/definitions/Amount"
+    },
+    "menuVolume": {
+     "$ref": "#/definitions/Amount"
+    },
+    "stereoWidth": {
+     "$ref": "#/definitions/Amount"
+    },
+    "events": {
+     "type": "object",
+     "additionalProperties": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "boolean",
+        "const": false
+       }
+      ]
+     },
+     "description": "Event name -> sound name (false or missing = silent).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "sounds": {
+     "type": "object",
+     "additionalProperties": {
+      "$ref": "#/definitions/Recipe"
+     },
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "bumpMaxVolumeSpeed": {
+     "$ref": "#/definitions/Amount"
+    },
+    "vary": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Vary"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Per-play randomness for every one-shot that doesn't set its own."
+    },
+    "hitMaxVolumeDamage": {
+     "$ref": "#/definitions/Amount",
+     "description": "A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume."
+    },
+    "hitMinVolume": {
+     "$ref": "#/definitions/Amount"
+    },
+    "master": {
+     "$ref": "#/definitions/MasterSettings"
+    }
+   },
+   "required": [
+    "enabled",
+    "masterVolume",
+    "menuVolume",
+    "stereoWidth",
+    "events",
+    "sounds",
+    "bumpMaxVolumeSpeed",
+    "vary",
+    "hitMaxVolumeDamage",
+    "hitMinVolume",
+    "master"
+   ],
+   "additionalProperties": false,
+   "description": "config/sound.json.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
   "Amount": {
    "type": "number",
    "description": "Any number a sound uses: the browser's audio stops the game with an error at far bigger ones.",
@@ -962,6 +982,12 @@
      ]
     }
    },
+   "required": [
+    "lowpass",
+    "bassBoost",
+    "compressor",
+    "reverb"
+   ],
    "additionalProperties": false,
    "patternProperties": {
     "^_": {}
@@ -986,13 +1012,16 @@
      "$ref": "#/definitions/Amount"
     }
    },
+   "required": [
+    "seconds",
+    "damping",
+    "send",
+    "volume"
+   ],
    "additionalProperties": false,
    "patternProperties": {
     "^_": {}
    }
   }
- },
- "patternProperties": {
-  "^_": {}
  }
 }

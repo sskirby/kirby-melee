@@ -52,6 +52,16 @@ test('one dropped request does not stop the game from starting', async ({ page }
   await expect(page.locator('#menu')).toBeVisible();
 });
 
+test('with the shipped copy of the config out of reach, a mistake is still named and a missing file is a failed download', async ({ page }) => {
+  await page.route('**/assets/shipped-config-*.js', (route) => route.abort());
+  await openGame(page, { tweaks: { 'config/game.json': { render: 5 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText(/render must be an object, not 5/);
+  await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
+  await page.route('**/config/net.json', (route) => route.fulfill({ status: 404 }));
+  await page.reload();
+  await expect(page.locator('#fatal pre')).toHaveText(/^Could not download what config\/net\.json leaves out \(.*\)\s*Check your internet connection, then reload\.$/);
+});
+
 test('a file that never arrives is named, with a reload and no blame for the tweaks', async ({ page }) => {
   await page.route('**/config/game.json', (route) => route.abort());
   await openGame(page, { tweaks: TWEAKS, wait: false });

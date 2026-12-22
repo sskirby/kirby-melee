@@ -40,7 +40,6 @@ function $<T extends HTMLElement = HTMLElement>(sel: string): T {
   if (!el) throw new Error(`index.html has no ${sel}`);
   return el;
 }
-const DEFAULT_COLORS: Color[] = ['#4fd1ff', '#ff7a59'];
 
 /** No ships, for `Renderer.revealCloaked` outside a local pause. */
 const NO_SHIPS: ReadonlySet<number> = new Set();
@@ -276,7 +275,7 @@ export class Game {
     this.tweaks = tweaks;
     this.tweaksInUse = countFightFiles(tweaks.files);
     this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams, tweaks: this.tweaksInUse }; // put back after playing with the host's tweaks
-    this.colors = config.game.render?.playerColors ?? DEFAULT_COLORS;
+    this.colors = config.game.render.playerColors;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
@@ -602,7 +601,7 @@ export class Game {
     if (game === this.config.game && ships === this.config.ships && teams === this.config.teams) return;
     this.config = { ...this.config, game, ships, teams };
     this.tweaksInUse = tweaks;
-    this.colors = game.render?.playerColors ?? DEFAULT_COLORS;
+    this.colors = game.render.playerColors;
     this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
     this.world = null;
     this.recording = this.replay = this.resultWorld = null;
@@ -1009,7 +1008,7 @@ export class Game {
     if (!this.canReplay || this.replay) return; // (it may be getting ready)
     countEvent('replay');
     const { match } = this.config.game;
-    this.replay = new Replay(this.recording!, (match.replaySeconds ?? 10) + match.endDelay);
+    this.replay = new Replay(this.recording!, match.replaySeconds + match.endDelay);
   }
 
   /** Go to another moment of the fight, from 0 (its start) to 1 (its end). Within a few frames too, if it hasn't been played that far. */
@@ -1330,6 +1329,7 @@ export class Game {
     const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
+    this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownShips : NO_SHIPS;
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     if (passed && this.world) this.stepShare = rampUp(this.acc, this.world.dt);
     if (this.rendering) this.renderer.render(this.world, passed, dt, this.stepShare);

@@ -12,10 +12,10 @@ const quality = (level: 'high' | 'low') => ({
 });
 
 /** ai.skillLevels.easy and .hard have the same fields. */
-const skillLevel = (level: 'easy' | 'hard', reaction: number, aim: number, energy: number) => ({
-  [`ai.skillLevels.${level}.reactionTimeMultiplier`]: `ai.reactionTime is multiplied by this (default ${reaction}). Well above 1, a ship that turns fast swings past its target and wobbles.`,
-  [`ai.skillLevels.${level}.aimErrorMultiplier`]: `ai.aimErrorDegrees is multiplied by this (default ${aim}).`,
-  [`ai.skillLevels.${level}.energyShare`]: `The share of the energy its battery takes in that it lets itself use, from 0 to 1 (default ${energy}). Below 1 it attacks in bursts and holds its fire in between, and meanwhile doesn\'t shield or dodge shots, though it still uses abilities that get it clear of the central body, its hazards and asteroids. It never makes up for more than half a battery, so a beam that takes the whole battery goes over the share. This weakens every ship; the other two do little to ships with homing shots or drones.`,
+const skillLevel = (level: 'easy' | 'hard') => ({
+  [`ai.skillLevels.${level}.reactionTimeMultiplier`]: `ai.reactionTime is multiplied by this. Well above 1, a ship that turns fast swings past its target and wobbles.`,
+  [`ai.skillLevels.${level}.aimErrorMultiplier`]: `ai.aimErrorDegrees is multiplied by this.`,
+  [`ai.skillLevels.${level}.energyShare`]: `The share of the energy its battery takes in that it lets itself use, from 0 to 1. Below 1 it attacks in bursts and holds its fire in between, and meanwhile doesn\'t shield or dodge shots, though it still uses abilities that get it clear of the central body, its hazards and asteroids. It never makes up for more than half a battery, so a beam that takes the whole battery goes over the share. This weakens every ship; the other two do little to ships with homing shots or drones.`,
 });
 
 export const GAME_DOCS: FileDocs = {
@@ -107,9 +107,9 @@ export const GAME_DOCS: FileDocs = {
     'variety.centralBodyTypes[].asteroidColors': 'Rock colours to pick one from per match (#hex, default grey).',
 
     hazardMultipliers: 'The Hazards switch on the menu (online, both players share one): each level\'s multiplier m on the arena\'s hazards for a match. Stars\' and black holes\' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written.',
-    'hazardMultipliers.low': 'The multiplier for low hazards (default 0.5).',
-    'hazardMultipliers.normal': 'The multiplier for normal hazards (default 1: the config as written).',
-    'hazardMultipliers.high': 'The multiplier for high hazards (default 2).',
+    'hazardMultipliers.low': 'The multiplier for low hazards.',
+    'hazardMultipliers.normal': 'The multiplier for normal hazards (1: the config as written).',
+    'hazardMultipliers.high': 'The multiplier for high hazards.',
 
     collisions: 'Bumps between ships, asteroids and drones.',
     'collisions.restitution': 'How bouncy: 0 = dead stop, 1 = no speed lost.',
@@ -154,8 +154,8 @@ export const GAME_DOCS: FileDocs = {
     'ai.skillLevels': 'The Skill switch on the menu, one for each computer player: what Easy and Hard do to the settings above. Normal is those settings as they are.',
     'ai.skillLevels.easy': 'The easy pilot: it thinks less often, aims worse and spares its energy.',
     'ai.skillLevels.hard': 'The hard pilot: it thinks more often and aims better.',
-    ...skillLevel('easy', 1.5, 1.5, 0.6),
-    ...skillLevel('hard', 0.25, 0, 1),
+    ...skillLevel('easy'),
+    ...skillLevel('hard'),
 
     render: 'How the arena is drawn: camera, sky, glow and effects. Looks only, but for `camera`.',
     'render.cameraFov': 'The camera\'s field of view, in degrees (smaller is flatter, more like a map).',
@@ -163,8 +163,9 @@ export const GAME_DOCS: FileDocs = {
     'render.showGravityRings': 'Faint rings round the central body hinting at its pull.',
     'render.playerColors': 'Each player\'s colour (#hex): their ring, their panel and their name.',
     'render.showPlayerRings': 'The coloured ring under each ship that shows whose it is.',
-    'render.showShipGauges': 'Crew (green, left) and energy (blue, right) as thin arcs just outside each ship\'s ring, so players needn\'t look at the corner panels (default true).',
-    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off; default 1.6). Needs showPlayerRings.',
+    'render.showShipGauges': 'Crew (green, left) and energy (blue, right) as thin arcs just outside each ship\'s ring, so players needn\'t look at the corner panels.',
+    'render.showWayOut': 'An arrow by a player\'s ship that is too deep in the central body\'s pull to climb out, pointing the way to burn. It turns green once the ship points near enough that way.',
+    'render.startHighlightSeconds': 'At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). Needs showPlayerRings.',
     'render.camera': 'How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights.',
     'render.camera.minViewHeight': 'The camera never zooms in closer than this much arena showing, top to bottom.',
     'render.camera.margin': 'Room kept round the ships at the edge of the view.',

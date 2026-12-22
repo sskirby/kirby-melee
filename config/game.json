@@ -484,6 +484,7 @@
     ],
     "showPlayerRings": true,
     "showShipGauges": true,
+    "showWayOut": true,
     "startHighlightSeconds": 1.6,
     "camera": {
       "minViewHeight": 700,

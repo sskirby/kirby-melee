@@ -1979,7 +1979,7 @@ test('an online pause that lands in the middle of a frame leaves the ships clear
     lock.request = 'pause';
   });
   const seen = await host.page.evaluate(() => {
-    const k = window.kirbyMelee, lock = k.online!.lock!, at = () => k.world!.ships.map((s) => k.renderer.views.get(s.id)!.obj.position.x);
+    const k = window.kirbyMelee, lock = k.online!.lock!, at = () => k.world!.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x);
     const frame = (lock.delayTicks - 2) * k.world!.dt; // the pause takes effect two steps into the next one
     k.tick(frame);
     const playing = !lock.paused;

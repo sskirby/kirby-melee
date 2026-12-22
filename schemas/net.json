@@ -62,6 +62,25 @@
    "$ref": "#/definitions/Count"
   }
  },
+ "required": [
+  "peerjs",
+  "roomPrefix",
+  "roomCodeLength",
+  "roomCodeAlphabet",
+  "inputDelayMs",
+  "adaptiveDelay",
+  "minInputDelayMs",
+  "maxInputDelayMs",
+  "delayMarginMs",
+  "delayWindowSeconds",
+  "hashCheckSeconds",
+  "waitingNoticeSeconds",
+  "connectTimeoutSeconds",
+  "pingSeconds",
+  "awaySeconds",
+  "rejoinSeconds",
+  "maxSpectators"
+ ],
  "additionalProperties": false,
  "definitions": {
   "NonNegative": {

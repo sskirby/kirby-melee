@@ -48,7 +48,7 @@ test('a slow crash, a survivor or a ship shot down is not roasted', () => {
 test('roasts can be turned off or rewritten in config', () => {
   assert.deepEqual(roasts(crash(0.9), { ...game.roasts, enabled: false }), []);
   const w = crash(0.9);
-  assert.deepEqual(roasts(w, { centralBody: ['{ship} hit {body} at {speed}'], topSpeedFraction: 0.1 }), [`${w.ships[0].cfg.name} hit ${w.theme.centralBody.name} at ${Math.round(w.ships[0].crashedInto!.speed)}`]);
+  assert.deepEqual(roasts(w, { ...game.roasts, centralBody: ['{ship} hit {body} at {speed}'], topSpeedFraction: 0.1 }), [`${w.ships[0].cfg.name} hit ${w.theme.centralBody.name} at ${Math.round(w.ships[0].crashedInto!.speed)}`]);
   assert.ok(game.variety!.centralBodyTypes![0].names!.includes(w.theme.centralBody.name), 'the name comes from the rolled type');
 });
 

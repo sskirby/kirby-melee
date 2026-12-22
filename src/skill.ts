@@ -17,15 +17,9 @@ export const SKILL_NAMES: Readonly<Record<Skill, string>> = { easy: 'Easy', norm
 
 export const isSkill = (v: unknown): v is Skill => (SKILLS as readonly unknown[]).includes(v);
 
-/** Used for whatever game.json's `ai.skillLevels` leaves out. */
-export const DEFAULT_SKILL_LEVELS: Readonly<Record<Exclude<Skill, 'normal'>, Required<SkillLevel>>> = {
-  easy: { reactionTimeMultiplier: 1.5, aimErrorMultiplier: 1.5, energyShare: 0.6 },
-  hard: { reactionTimeMultiplier: 0.25, aimErrorMultiplier: 0, energyShare: 1 },
-};
-
-const NORMAL: Required<SkillLevel> = { reactionTimeMultiplier: 1, aimErrorMultiplier: 1, energyShare: 1 };
+const NORMAL: SkillLevel = { reactionTimeMultiplier: 1, aimErrorMultiplier: 1, energyShare: 1 };
 
 /** What a level does to the pilot in this config. */
-export function skillLevel(game: GameConfig, skill: Skill): Required<SkillLevel> {
-  return skill === 'normal' ? NORMAL : { ...DEFAULT_SKILL_LEVELS[skill], ...game.ai.skillLevels?.[skill] };
+export function skillLevel(game: GameConfig, skill: Skill): SkillLevel {
+  return skill === 'normal' ? NORMAL : game.ai.skillLevels[skill];
 }

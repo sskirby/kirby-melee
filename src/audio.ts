@@ -122,7 +122,7 @@ export interface Vary {
   volume?: number;
 }
 
-/** config/sound.json with defaults filled in. */
+/** config/sound.json. */
 export interface SoundSettings {
   enabled: boolean;
   masterVolume: Amount;
@@ -145,12 +145,12 @@ export interface ReverbSettings {
    * @minimum 0
    * @maximum 10
    */
-  seconds?: number;
-  damping?: Amount;
-  send?: Amount;
-  volume?: Amount;
+  seconds: number;
+  damping: Amount;
+  send: Amount;
+  volume: Amount;
 }
-export interface MasterSettings { lowpass?: Amount; bassBoost?: Amount; compressor?: boolean; reverb?: ReverbSettings | false }
+export interface MasterSettings { lowpass: Amount; bassBoost: Amount; compressor: boolean; reverb: ReverbSettings | false }
 
 /** Event fields a recipe can use: `time` for charge-ups, `intensity` scales the volume. */
 type SoundContext = { time?: number; intensity?: number; /** Per-play filter factor (vary). */ filterK?: number };
@@ -176,12 +176,6 @@ const BUILD_UP_MARGIN = 0.1;
 const PAUSE_FADE = 0.02;
 
 interface Loop { sources: AudioScheduledSourceNode[]; gain: GainNode; pan: StereoPannerNode; r: Recipe }
-
-const DEFAULTS: SoundSettings = {
-  enabled: true, masterVolume: 0.5, menuVolume: 0.25, stereoWidth: 0.8,
-  events: {}, sounds: {}, bumpMaxVolumeSpeed: 300, vary: {}, hitMaxVolumeDamage: 4, hitMinVolume: 0.6,
-  master: { lowpass: 7000, bassBoost: 4, compressor: true },
-};
 
 const MUTE_STORAGE_KEY = 'kirbyMelee.muted';
 const VOLUME_STORAGE_KEY = 'kirbyMelee.volume';
@@ -213,12 +207,12 @@ export class Synth {
     this.defaultSend = 0;
     if (rv) {
       const conv = ctx.createConvolver();
-      conv.buffer = makeImpulse(ctx, rv.seconds ?? 2.5, rv.damping ?? 3500);
+      conv.buffer = makeImpulse(ctx, rv.seconds, rv.damping);
       const ret = ctx.createGain();
-      ret.gain.value = rv.volume ?? 1;
+      ret.gain.value = rv.volume;
       conv.connect(ret).connect(this.dry);
       this.wet = conv;
-      this.defaultSend = rv.send ?? 0.2;
+      this.defaultSend = rv.send;
     }
   }
 
@@ -509,7 +503,7 @@ export class Synth {
 function masterChain(ctx: BaseAudioContext, m: MasterSettings, dest: AudioNode): AudioNode {
   let tail: AudioNode = dest;
   const chain = (node: AudioNode) => { node.connect(tail); tail = node; };
-  if (m.compressor !== false) {
+  if (m.compressor) {
     const c = ctx.createDynamicsCompressor();
     c.threshold.value = -14; c.knee.value = 12; c.ratio.value = 4; c.attack.value = 0.003; c.release.value = 0.2;
     chain(c);
@@ -569,8 +563,8 @@ export class Sound {
   /** Called when muted/ready changes, for the on-screen indicator. */
   onChange: (() => void) | null = null;
 
-  constructor(cfg: SoundConfig = {}) {
-    this.cfg = { ...DEFAULTS, ...cfg };
+  constructor(cfg: SoundConfig) {
+    this.cfg = cfg;
     if (!this.cfg.enabled || typeof window === 'undefined') return;
     // Browsers only allow audio after a user gesture, so create/resume lazily.
     const unlock = () => this.unlock();
@@ -606,7 +600,7 @@ export class Sound {
     this.playing.clear();
     this.master = ctx.createGain();
     this.master.connect(ctx.destination);
-    this.synth = new Synth(ctx, this.master, this.cfg.master ?? {});
+    this.synth = new Synth(ctx, this.master, this.cfg.master);
     this.applyVolume(true);
   }
 
@@ -707,7 +701,7 @@ export class Sound {
     if (!this.aside) {
       const ctx = new AC(), master = ctx.createGain();
       master.connect(ctx.destination);
-      this.aside = { ctx, master, synth: new Synth(ctx, master, this.cfg.master ?? {}) };
+      this.aside = { ctx, master, synth: new Synth(ctx, master, this.cfg.master) };
     }
     const { ctx, synth } = this.aside;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
@@ -981,10 +975,10 @@ export class Sound {
     const r = this.cfg.sounds[name];
     if (!r) throw new Error(`Unknown sound "${name}"`);
     const rate = 44100;
-    const tail = this.cfg.master?.reverb ? (this.cfg.master.reverb.seconds ?? 2.5) : 0.2;
+    const tail = this.cfg.master.reverb ? this.cfg.master.reverb.seconds : 0.2;
     const len = r.loop ? (seconds ?? 1.5) : recipeLength(r, time) + tail;
     const ctx = new OfflineAudioContext(2, Math.ceil((len + 0.1) * rate), rate);
-    const synth = new Synth(ctx, ctx.destination, this.cfg.master ?? {});
+    const synth = new Synth(ctx, ctx.destination, this.cfg.master);
     if (r.loop) {
       const { node, sources } = synth.startLoop(r, 0, 1);
       const fade = r.fade ?? 0.08;

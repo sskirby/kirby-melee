@@ -2,7 +2,11 @@
 // one-shot sounds: a clock the test moves by hand, and a synth that only notes what it was asked to play.
 
 import { Sound, type PlayedSound, type Synth } from '../../src/audio.ts';
+import shipped from '../../config/sound.json' with { type: 'json' };
 import type { SoundConfig } from '../../src/types.ts';
+
+/** The game's sound settings, with these in place of its own. */
+export const soundConfig = (cfg: Partial<SoundConfig>): SoundConfig => ({ ...(shipped as unknown as SoundConfig), ...cfg });
 
 /** A sound the fake synth played: when it started, when it would end by itself, and when it was faded out, if it was. */
 export interface Played { start: number; end: number; fadedAt: number | null }
@@ -27,9 +31,9 @@ export class FakeSynth {
 }
 
 /** A Sound that is on, playing into a FakeSynth. Move `clock.currentTime` to let time pass. */
-export function fakeSound(cfg: SoundConfig): { sound: Sound; synth: FakeSynth; clock: { currentTime: number } } {
+export function fakeSound(cfg: Partial<SoundConfig>): { sound: Sound; synth: FakeSynth; clock: { currentTime: number } } {
   const clock = { currentTime: 0, state: 'running' };
-  const sound = new Sound(cfg);
+  const sound = new Sound(soundConfig(cfg));
   const synth = new FakeSynth(clock);
   sound.ctx = clock as unknown as AudioContext;
   sound.synth = synth as unknown as Synth;
