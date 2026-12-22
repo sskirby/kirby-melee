@@ -14,6 +14,20 @@ test('summoned fighters appear and respect maxActive', () => {
   assert.equal(w.drones.length, ability(s.cfg, 'secondary', 'summon').maxActive);
 });
 
+test('a launch with room for only some of its drones sends those, for the usual energy and only their crew', () => {
+  const { w, s } = duel('bastion_carrier', 'iron_swarm');
+  const ab = ability(s.cfg, 'secondary', 'summon');
+  const launch = () => { s.energy = 99; s.cd.secondary = 0; return w.useAbility(s, 'secondary'); };
+  while (w.drones.length < ab.maxActive) launch();
+  w.drones.pop();
+  s.crew = ab.droneCrew + 1; // enough for one more, not for a full launch
+  assert.ok(launch());
+  assert.equal(w.drones.length, ab.maxActive);
+  assert.equal(s.energy, 99 - ab.energyCost);
+  assert.equal(s.crew, 1);
+  assert.equal(launch(), false);
+});
+
 test('spore swarmers fly into the enemy and burst', () => {
   const { w, s, t } = duel('hive_kraken', 'dominion_wedge');
   t.x = 400;

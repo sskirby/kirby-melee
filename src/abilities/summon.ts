@@ -32,7 +32,7 @@ export const summon = defineAbility<SummonAbility>({
   fields: {
     drone: { doc: 'Which drone: fighter, leech, swarmer, boarder or decoy.', label: 'Drone' },
     count: { doc: 'Drones per launch.', label: 'Per launch' },
-    maxActive: { doc: 'Most drones out at once; more launches do nothing. Drones it stole from an enemy don\'t count.', label: 'Max out' },
+    maxActive: { doc: 'Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. Drones it stole from an enemy don\'t count.', label: 'Max out' },
     droneCrew: { doc: 'Crew on each drone: the hits it takes to destroy.', label: 'Drone crew' },
     damage: { doc: 'A fighter\'s shot damage, or a swarmer\'s ramming damage.', label: 'Damage' },
     droneLifetime: { doc: 'Seconds a drone lasts.', label: 'Lifetime', unit: 's' },

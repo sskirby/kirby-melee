@@ -217,7 +217,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
 | `count` | `1` | Drones per launch. |
-| `maxActive` | `4` | Most drones out at once; more launches do nothing. Drones it stole from an enemy don't count. |
+| `maxActive` | `4` | Most drones out at once. A launch sends only as many as there is room for, at full price, and none when all are out. Drones it stole from an enemy don't count. |
 | `droneCrew` | `2` | Crew on each drone: the hits it takes to destroy. |
 | `damage` | `1` | A fighter's shot damage, or a swarmer's ramming damage. |
 | `droneLifetime` | `15` | Seconds a drone lasts. |
