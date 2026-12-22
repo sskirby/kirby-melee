@@ -127,8 +127,8 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
 Keep the whole wait on CI under two minutes. To wait for a PR's CI, run `mise run pr ci <number>` instead of polling GitHub or
 reading logs: it ends when CI does, and shows each failed test with its error, and whether it is flaky.
 
-Whatever a command prints stays in an agent's context, so ours print little when all is well: a dot for each test, and
-failures in full. Keep new tools that way. If you don't know how much another command prints, send it to a file and read the end.
+Whatever a command prints stays in an agent's context, so ours print little when all is well: the tests, only
+their failures and totals. Keep new tools that way. If you don't know how much another command prints, send it to a file and read the end.
 
 ### When a change needs more than a test
 

@@ -1,0 +1,36 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+
+const folder = mkdtempSync(path.join(tmpdir(), 'kirby-test-'));
+test.after(() => rmSync(folder, { recursive: true, force: true }));
+const file = (name: string, code: string) => {
+  writeFileSync(path.join(folder, name), `import { test } from 'node:test';\n${code}`);
+  return path.join(folder, name);
+};
+/** Runs tools/test.ts as somebody would by hand, or on CI. */
+function run(args: string[], ci = '') {
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env; // (or node thinks that it is one of our own test files)
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['tools/test.ts', ...args], { cwd: new URL('../', import.meta.url), env: { ...env, CI: ci }, encoding: 'utf8' });
+  return { status, said: stdout + stderr };
+}
+const good = file('good.test.ts', "test('flies', () => {}); test('lands', () => {});");
+
+test('tests that pass are only counted, but on CI each is listed', () => {
+  assert.match(run([good]).said, /^tests 2, pass 2, \d+s\n$/);
+  assert.match(run([good], '1').said, /✔ flies .*✔ lands /s);
+});
+
+test('failures, skips and files that do not load are shown with why', () => {
+  const { status, said } = run([good, file('bad.test.ts', "test('fires', () => { throw new Error('no energy'); }); test('waits', { skip: 'no ship' }, () => {});"), file('broken.test.ts', 'export const broken = ;')]);
+  assert.notEqual(status, 0);
+  assert.match(said, /bad\.test\.ts:2:\d+\n✖ fires.*no energy/s);
+  assert.match(said, /waits.*no ship/);
+  assert.match(said, /broken\.test\.ts:2\n.*SyntaxError/s);
+  assert.doesNotMatch(said, /✔/);
+});
+
+test('options choose among the tests', () => assert.match(run([good, '--test-name-pattern=lands']).said, /^tests 1, pass 1,/));
