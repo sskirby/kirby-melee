@@ -76,7 +76,8 @@ now, and joins the pictures of the same name side by side, before on the left:
 mise exec -- node tools/before-after.ts .verify/flak.ts   # prints the files it made, in .verify/flak/
 ```
 
-It also makes a sheet of each clip's frames (`flak-frames.jpg`), so you can skip the `ffmpeg` line below.
+It also makes a sheet of twelve frames spread over each clip (`flak-frames.jpg`), which does for step 3 unless you are after
+something quick, and prints whatever the script logs on each side, such as numbers read from the world.
 The script has to run on both games: where it uses something only your branch has, ask
 `process.env.VERIFY_SIDE === 'after'` first.
 

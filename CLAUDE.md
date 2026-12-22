@@ -190,8 +190,8 @@ skills have stamped that commit (`tools/stamp.ts`), and is red from the first ed
 Never stamp a commit for work that wasn't done on it.
 
 Merge with `mise run pr merge <number>`: it waits for the checks, refuses if anything above is missing, squashes exactly the commit it
-checked, and waits for the live site. If the PR changes `.github/workflows/` or `tools/`, it can change its own checks: read that
-change first, and merge from a checkout of `main`.
+checked, and waits for the live site. If the PR changes `.github/workflows/`, `tools/pr.ts` or `tools/stamp.ts`, it can
+change its own checks: read that change first, and merge from a checkout of `main`, adding `--read-checks`.
 
 A merge deploys, and then the site itself is played (`live/site.spec.ts`, the `live` job of `pages.yml`).
 Whoever merges waits for that job (`mise run pr live <commit>` waits again). If a later merge's deploy replaced yours, that one's counts. If it fails, read

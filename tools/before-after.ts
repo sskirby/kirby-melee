@@ -4,8 +4,8 @@
 //
 //   node tools/before-after.ts .verify/flak.ts
 //
-// For each clip there is also a sheet of its frames, to look at in one picture. Everything goes in .verify/flak/.
-// It needs ffmpeg. The check has to give its stills and clips no folder of its own (`out`), and to run on both
+// For each clip there is also a sheet of twelve of its frames, to look at in one picture. Everything goes in .verify/flak/,
+// and what the check says on each side is printed. It needs ffmpeg. The check has to give its stills and clips no folder of its own (`out`), and to run on both
 // games: `process.env.VERIFY_SIDE` is 'before' or 'after', if it has to tell them apart.
 
 import { execFileSync, spawn } from 'node:child_process';
@@ -16,8 +16,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-/** Pixels from top to bottom of a joined picture. */
-const HEIGHT = 720;
+/** The room for each side of a joined picture, in pixels. */
+const WIDTH = 1280, HEIGHT = 720;
+/** Frames on a clip's sheet. */
+const FRAMES = 12;
+
+/** What is running now, to stop if this is stopped. */
+const running = new Set<ChildProcess>();
+let stopped = false;
+function start(args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv }) {
+  if (stopped) throw new Error('Stopped.');
+  const child = spawn(process.execPath, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+  running.add(child);
+  child.on('close', () => running.delete(child));
+  return child;
+}
 
 const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 const ffmpeg = (...args: string[]) => execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...args], { stdio: ['ignore', 'inherit', 'inherit'] });
@@ -33,43 +46,53 @@ function checkOutBefore(folder: string): void {
 
 /** Builds and serves the game in a folder. Returns the server and its address. */
 async function serve(folder: string): Promise<{ server: ChildProcess; url: string }> {
-  const server = spawn(process.execPath, ['tools/serve.ts', '--built'], { cwd: folder, stdio: ['ignore', 'pipe', 'inherit'] });
+  const server = start(['tools/serve.ts', '--built'], { cwd: folder });
   let said = '';
-  for await (const chunk of server.stdout!) {
-    said += chunk;
-    const url = /at (http:\/\/localhost:\d+\/)/.exec(said)?.[1];
-    if (url) return { server, url };
-  }
-  throw new Error(`The game from before didn't start:\n${said}`);
+  return new Promise((resolve, reject) => {
+    for (const stream of [server.stdout, server.stderr]) stream.on('data', (chunk) => {
+      said += chunk;
+      const url = /at (http:\/\/localhost:\d+\/)/.exec(said)?.[1];
+      if (url) resolve({ server, url });
+    });
+    server.on('error', reject);
+    server.on('close', () => reject(new Error(`The game from before didn't start:\n${said}`)));
+  });
 }
 
-/** Runs the check on the game at this address, or on this checkout's. Its own words are shown only if it fails. */
-function check(script: string, side: 'before' | 'after', out: string, url?: string): Promise<void> {
+/** Runs the check on the game at this address, or on this checkout's, and prints what it says, but for the names of its pictures. */
+export function check(script: string, side: 'before' | 'after', out: string, url?: string): Promise<void> {
   const env = { ...process.env, VERIFY_OUT: path.join(out, side), VERIFY_SIDE: side, VERIFY_URL: url }; // (undefined leaves it out)
-  const child = spawn(process.execPath, [script], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = start([script], { env });
   let said = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { said += chunk; });
   return new Promise((resolve, reject) => {
     child.on('error', reject);
-    child.on('close', (code) => (code ? reject(new Error(`The check failed on the game ${side}:\n${said.split('\n').slice(-20).join('\n')}`)) : resolve()));
+    child.on('close', (code, signal) => {
+      if (code !== 0) return reject(new Error(`The check failed on the game ${side}${signal ? ` (${signal})` : ''}:\n${said.split('\n').slice(-20).join('\n')}`));
+      for (const line of said.split('\n')) if (line.trim() && !line.startsWith(path.join(out, side))) console.log(`${side}: ${line}`);
+      resolve();
+    });
   });
 }
 
 /** Joins the two sides' pictures of the same name, and prints what it made. */
-function join(out: string): void {
+export function join(out: string): void {
   const pictures = (side: string) => (existsSync(path.join(out, side)) ? readdirSync(path.join(out, side)).sort() : []);
   const before = pictures('before'), after = pictures('after');
+  if (!before.length && !after.length) throw new Error('The check saved no picture. If it gives openKit an `out`, take that away.');
+  const fit = `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease`;
   for (const file of after.filter((f) => before.includes(f))) {
     const joined = path.join(out, file), film = file.endsWith('.mp4');
     ffmpeg('-i', path.join(out, 'before', file), '-i', path.join(out, 'after', file), '-filter_complex',
-      `[0]scale=-2:${HEIGHT},pad=iw+8:ih:0:0:white[a];[1]scale=-2:${HEIGHT}[b];[a][b]hstack`,
+      // Each as large as fits its room, at the top left of it.
+      `[0]${fit},pad=${WIDTH}:${HEIGHT},pad=${WIDTH + 8}:${HEIGHT}:0:0:white[a];[1]${fit},pad=${WIDTH}:${HEIGHT}[b];[a][b]hstack`,
       ...(film ? ['-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '20', '-movflags', '+faststart'] : ['-q:v', '3']), joined);
     console.log(joined);
     if (!film) continue;
     const sheet = joined.replace(/\.mp4$/, '-frames.jpg');
     const seconds = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', joined], { encoding: 'utf8' }));
-    // Two frames a second, one second to a row, up to six.
-    ffmpeg('-i', joined, '-vf', `fps=2,scale=800:-2,tile=2x${Math.min(6, Math.max(1, Math.ceil(seconds)))}`, '-frames:v', '1', sheet);
+    // Spread over the whole clip, in order from left to right and down.
+    ffmpeg('-i', joined, '-vf', `fps=${FRAMES / seconds},scale=800:-2,tile=2x${FRAMES / 2}`, '-frames:v', '1', sheet);
     console.log(sheet);
   }
   for (const [side, files, others] of [['before', before, after], ['after', after, before]] as const) {
@@ -98,12 +121,20 @@ async function main(script: string): Promise<void> {
   join(out);
 }
 
-const script = process.argv[2];
-if (!script || !existsSync(script)) {
-  console.error('Usage: node tools/before-after.ts .verify/<check>.ts');
-  process.exit(1);
+if (import.meta.main) {
+  const script = process.argv[2] ?? '';
+  // (its pictures go in a folder with the script's name less the .ts, which is emptied first)
+  if (!script.endsWith('.ts') || !existsSync(script)) {
+    console.error('Usage: node tools/before-after.ts .verify/<check>.ts');
+    process.exit(1);
+  }
+  // Stopping what runs makes main() fail, and so tidy up.
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
+    stopped = true;
+    for (const child of running) child.kill();
+  });
+  main(path.resolve(script)).catch((e: Error) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
 }
-main(path.resolve(script)).catch((e: Error) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
