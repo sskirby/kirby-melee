@@ -84,7 +84,10 @@ function atanOfPositive(x: number): number {
 export function atan2(y: number, x: number): number {
   // Along an axis (and at 0, 0) there is nothing to round, so Math's own answer is exact and has the right signs.
   if (x === 0 || y === 0) return Math.atan2(y, x);
-  const a = atanOfPositive(Math.abs(y / x));
+  if (Math.abs(x) === Infinity && Math.abs(y) === Infinity) return atan2(Math.sign(y), Math.sign(x));
+  const steepness = Math.abs(y / x);
+  if (steepness > 1e18) return y < 0 ? -Math.PI / 2 : Math.PI / 2;
+  const a = atanOfPositive(steepness);
   const angle = x > 0 ? a : Math.PI - (a - 1.2246467991473531772e-16);
   return y < 0 ? -angle : angle;
 }
@@ -101,12 +104,14 @@ const POWERS_OF_2 = (() => {
 
 /** `Math.exp`, the same on every computer (0 below about e^-708, where Math.exp has a few more tiny values). */
 export function exp(x: number): number {
-  if (x > 709) return Math.exp(x);
+  if (x > 710) return Infinity;
   if (x < -708) return 0;
   // e^x = 2^k * e^r, with r small.
   const k = Math.round(x / Math.LN2);
   const hi = x - k * LN2_HI, lo = k * LN2_LO, r = hi - lo;
   const t = r * r;
   const c = r - t * (1.66666666666666019037e-01 + t * (-2.77777777770155933842e-03 + t * (6.61375632143793436117e-05 + t * (-1.65339022054652515390e-06 + t * 4.13813679705723846039e-08))));
-  return (1 - ((lo - (r * c) / (2 - c)) - hi)) * POWERS_OF_2[k + 1022];
+  const scaled = 1 - ((lo - (r * c) / (2 - c)) - hi);
+  // 2^1024 is too big for a number, though e^709.5, which needs it, is not.
+  return k === 1024 ? scaled * 2 * POWERS_OF_2[1023 + 1022] : scaled * POWERS_OF_2[k + 1022];
 }

@@ -22,7 +22,7 @@ const FUNCTIONS = {
   sin: { ours: sin, theirs: Math.sin, sizes: [1, 7, 1000, 2e6] },
   cos: { ours: cos, theirs: Math.cos, sizes: [1, 7, 1000, 2e6] },
   atan2: { ours: atan2, theirs: Math.atan2, sizes: [1, 5000] },
-  exp: { ours: exp, theirs: Math.exp, sizes: [1, 700] },
+  exp: { ours: exp, theirs: Math.exp, sizes: [1, 707] },
 };
 
 test('they agree with Math to about the last digit', () => {
@@ -39,10 +39,18 @@ test('they agree with Math to about the last digit', () => {
     assert.ok(Math.abs(cos(x) - Math.cos(x)) < 2e-16);
   }
   for (const [y, x] of [[0, 0], [0, -1], [-0, -1], [1, 0], [-1, 0], [1, 1], [1, -1], [-1, -1]]) assert.equal(atan2(y, x), Math.atan2(y, x));
+  for (const [y, x] of [[Infinity, Infinity], [Infinity, -Infinity], [-Infinity, -Infinity], [-Infinity, 5], [5, -Infinity], [1e308, -1], [-1e25, -1]]) assert.equal(atan2(y, x), Math.atan2(y, x));
   assert.equal(exp(0), 1);
   assert.equal(exp(-1000), 0);
   assert.equal(exp(1000), Infinity);
-  assert.ok(Number.isNaN(sin(NaN)) && Number.isNaN(atan2(NaN, 1)) && Number.isNaN(exp(NaN)));
+  assert.ok(Number.isNaN(sin(NaN)) && Number.isNaN(atan2(NaN, 1)) && Number.isNaN(atan2(NaN, NaN)) && Number.isNaN(exp(NaN)));
+});
+
+test('large exponentials are worked out here too, not by the machine', (t) => {
+  const expected = Math.exp(709.5);
+  t.mock.method(Math, 'exp', () => assert.fail('used Math.exp'));
+  assert.ok(Math.abs(exp(709.5) / expected - 1) < 1e-15);
+  assert.equal(exp(709.79), Infinity);
 });
 
 test('they come out the same to the last bit on every computer', () => {
@@ -57,7 +65,7 @@ test('they come out the same to the last bit on every computer', () => {
     return [name, h >>> 0];
   }));
   // Recorded on Linux x64; checked on Linux arm64, where Math.sin and the others give different ones.
-  assert.deepEqual(prints, { sin: 24441376, cos: 4053801233, atan2: 2869849905, exp: 3396602725 });
+  assert.deepEqual(prints, { sin: 24441376, cos: 4053801233, atan2: 2869849905, exp: 2159741159 });
 });
 
 /**
@@ -76,6 +84,26 @@ async function filesBehind(start: string[]): Promise<Map<string, string>> {
   return files;
 }
 
+/**
+ * Whether a line of code uses `Math` for more than what is the same on every computer.
+ * Anything but a plain call of a function known to agree counts, so no other name for it slips by.
+ */
+function usesOwnMath(line: string): boolean {
+  const code = line
+    .replace(/\/\*.*?\*\//g, '')
+    .replace(/^\s*(\*|\/\*|\/\/).*|\s\/\/.*/, '')
+    // samePower's rounding (src/theme.ts) hides the difference, and a power of two written out is exact.
+    .replace(/Math\.fround\(Math\.pow\(|2 \*\* 32/, '');
+  return /\bMath\b(?!\.(abs|ceil|floor|hypot|imul|max|min|PI|LN2|random|round|sign|sqrt|trunc)\b)|\*\*/.test(code);
+}
+
+test('the search below finds Math\'s own functions however they are written', () => {
+  for (const line of ['e.vx = Math.cos(a);', 'const { sin } = Math;', 'const M = Math;', "Math['sin'](x)", '/** tilt */ const a = Math.sin(x);', "f('http://a', Math.exp(1));", 'x ** 0.5']) {
+    assert.ok(usesOwnMath(line), line);
+  }
+  for (const line of ['Math.max(1, Math.sqrt(x))', ' * like Math.sin', '// Math.sin', 'x = 1; // not Math.sin', 'cos(Math.PI)']) assert.ok(!usesOwnMath(line), line);
+});
+
 test('nothing a fight is worked out with uses Math\'s own, which differ between computers', async () => {
   const uses: string[] = [];
   const files = await filesBehind(['sim.ts', 'ai.ts', 'netstate.ts']);
@@ -84,9 +112,7 @@ test('nothing a fight is worked out with uses Math\'s own, which differ between 
     const name = href.split('/src/')[1];
     if (name === 'trig.ts') continue; // where Math's answer is exact
     code.split('\n').forEach((line, i) => {
-      // Comments, a whole power of 2, and samePower's rounding (src/theme.ts), which hides the difference.
-      const bare = line.replace(/\/\/.*|^\s*\/?\*.*|2 \*\* 32|Math\.fround\(Math\.pow\(/, '');
-      if (/\bMath\.(a?(sin|cos|tan)h?|atan2|exp|expm1|log|log2|log10|log1p|pow|cbrt)\b|\*\*/.test(bare)) uses.push(`${name}:${i + 1}: ${line.trim()}`);
+      if (usesOwnMath(line)) uses.push(`${name}:${i + 1}: ${line.trim()}`);
     });
   }
   assert.deepEqual(uses, []);
