@@ -16,7 +16,8 @@ import { prepareSurfaces, type ShipModel } from './models.ts';
 import { prepareRocks, type Rock } from './rocks.ts';
 import { jobsInFlight } from './texture-jobs.ts';
 import { forgetKept, freeMaterial, freeTree, keepShadersOf, markShared } from './dispose.ts';
-import { Explosions } from './explosions.ts';
+import { Explosions, preparePuffs } from './explosions.ts';
+import { BetweenSteps } from './between-steps.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
@@ -24,7 +25,7 @@ import { RockChunks } from './fx/rock-chunks.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
-import { builtFrom, drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type GlowMesh, type ShipView } from './views/index.ts';
+import { builtFrom, drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
@@ -132,6 +133,8 @@ export class Renderer {
   rockChunks: RockChunks;
   /** Ship models built ahead of the match that needs them. */
   shipYard = new ShipYard();
+  /** Where everything in the world drawn last was before its last step. */
+  betweenSteps?: BetweenSteps;
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
   /** Entity id -> what a thing its view fits is like (builtFrom, src/views/index.ts). */
@@ -298,14 +301,14 @@ export class Renderer {
 
   /**
    * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen's dimming
-   * leaves these clear). A cloaked ship has none unless it is drawn in full (`revealCloaked`): a clear circle would
+   * leaves these clear). A cloaked ship has none unless it is among the `revealed` (by default those drawn in full, `revealCloaked`): a clear circle would
    * show where it hides.
    */
-  shipSpots(world: World): Spot[] {
+  shipSpots(world: World, revealed = this.revealCloaked): Spot[] {
     const ships = world.ships.flatMap((s) => {
       const view = this.shipView(s.id);
-      const seen = s.cloak <= 0 || this.revealCloaked.has(s.id);
-      return s.alive && seen && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
+      const seen = s.cloak <= 0 || revealed.has(s.id);
+      return s.alive && seen && view ? [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }] : [];
     });
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }
@@ -385,12 +388,13 @@ export class Renderer {
     }
   }
 
+  /** A burst of light at (x, y): a soft glow, drawn over whatever is there, that grows to 1.3 times `radius` as it fades. */
   flash(x: number, y: number, radius: number, color: Color, duration: number): void {
-    const m = new THREE.Mesh(this.geo.flash, new THREE.MeshBasicMaterial({ color: hot(color, 2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.position.set(x, y, 8);
-    m.scale.setScalar(radius * 0.3);
-    this.root.add(m);
-    this.effects.push({ obj: m, t: 0, duration, update: (k) => { m.scale.setScalar(radius * (0.3 + k)); m.material.opacity = 0.9 * (1 - k); } });
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sprite, color: hot(color, 2), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+    glow.position.set(x, y, 8);
+    glow.scale.setScalar(2 * radius * 0.3);
+    this.root.add(glow);
+    this.effects.push({ obj: glow, t: 0, duration, update: (k) => { glow.scale.setScalar(2 * radius * (0.3 + k)); glow.material.opacity = 0.9 * (1 - k); } });
   }
 
   /** Shake the camera this hard, unless it is already shaking harder. It dies away by itself. */
@@ -666,7 +670,7 @@ export class Renderer {
 
   dropEffect(fx: Effect): void {
     this.root.remove(fx.obj);
-    if (fx.dispose) fx.dispose(); else freeMaterial((fx.obj as GlowMesh).material);
+    if (fx.dispose) fx.dispose(); else freeMaterial((fx.obj as THREE.Sprite).material);
   }
 
   updateEffects(dt: number): void {
@@ -712,22 +716,21 @@ export class Renderer {
     prepareSurfaces();
   }
 
-  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: the sky's pictures fading in as they arrive. */
-  render(world: World | null | undefined, frameDt: number, realDt = frameDt): void {
+  /**
+   * Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since
+   * the last frame, for what goes on regardless: the sky's pictures fading in as they arrive. `share` is how far to
+   * draw the world from the step before its last (0) to its last (1): see src/between-steps.ts.
+   */
+  render(world: World | null | undefined, frameDt: number, realDt = frameDt, share = 1): void {
+    preparePuffs(this.gl); // first: they are quick, and an explosion has no fire without them
     this.prepare();
     this.buildTheme();
     this.rocks ??= prepareRocks(this.gl); // (after the sky and central body, which show first)
     if (world) {
       this.handleEvents(world.drainEvents(), world);
-      this.sync(world, frameDt);
-    }
-    this.updateParticles(frameDt);
-    this.updateEffects(frameDt);
-    this.centralBody?.update(this.time, frameDt);
-    this.time += frameDt;
-    this.sky?.update(this.time, realDt);
-
-    this.updateCamera(world, frameDt);
+      if (this.betweenSteps?.world !== world) this.betweenSteps = new BetweenSteps(world);
+      this.betweenSteps.draw(share, () => this.moveOn(world, frameDt, realDt));
+    } else this.moveOn(null, frameDt, realDt);
     this.shake *= Math.pow(0.02, frameDt);
     const sx = (this.rng() - 0.5) * this.shake, sy = (this.rng() - 0.5) * this.shake;
     const height = this.view.h / 2 / Math.tan(fromDegrees(this.fov) / 2);
@@ -740,6 +743,17 @@ export class Renderer {
     this.sky?.fit(this.bgCamera);
 
     this.composer.render(frameDt);
+  }
+
+  /** Bring everything drawn to where it is in this frame, and the camera after it. */
+  moveOn(world: World | null, frameDt: number, realDt: number): void {
+    if (world) this.sync(world, frameDt);
+    this.updateParticles(frameDt);
+    this.updateEffects(frameDt);
+    this.centralBody?.update(this.time, frameDt);
+    this.time += frameDt;
+    this.sky?.update(this.time, realDt);
+    this.updateCamera(world, frameDt);
   }
 
   /** The sky, then each copy of the arena (for wraparound) that reaches into view. Called by the composer's first pass. */

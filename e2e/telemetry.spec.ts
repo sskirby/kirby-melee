@@ -251,7 +251,7 @@ test.describe('an error while the game starts, after the config has loaded', () 
     await openGame(page, { query: '?telemetry', wait: false });
     await expect.poll(() => bodies.some((b) => b.includes('startup test error')), { timeout: 15000 }).toBe(true);
     await expect(page.locator('#fatal pre')).toHaveText('startup test error');
-    await expect(page.locator('#fatal button')).toHaveCount(0); // no tweaks to blame
+    await expect(page.locator('#fatal button')).toHaveText(['Reload']); // no tweaks to blame
   });
 });
 

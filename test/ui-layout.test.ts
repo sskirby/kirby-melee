@@ -1,7 +1,7 @@
 // Where the ship stat card goes, and how far a list scrolls to a card (src/ui-layout.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeShipTip, scrollToShow } from '../src/ui-layout.ts';
+import { circleMeetsBox, placeShipTip, scrollToShow } from '../src/ui-layout.ts';
 
 const screen = { width: 1400, height: 900 }, card = { width: 300, height: 400 };
 const row = (top: number) => ({ left: 0, top, width: 380, height: 80 });
@@ -28,4 +28,13 @@ test('a list scrolls just far enough to show a row, and not at all for one it sh
   assert.equal(scrollToShow({ top: 60, height: 50 }, list), -40); // above: its top comes to the list's top
   assert.equal(scrollToShow({ top: 280, height: 50 }, list), 30); // below: its bottom comes to the list's bottom
   assert.equal(scrollToShow({ top: 280, height: 250 }, list), 180); // taller than the list: from its top
+});
+
+test('a circle meets a box from inside it, over an edge, and at a corner only once it reaches the corner itself', () => {
+  const box = { left: 100, top: 100, width: 50, height: 50 };
+  assert.equal(circleMeetsBox({ x: 125, y: 125, r: 5 }, box), true);
+  assert.equal(circleMeetsBox({ x: 92, y: 125, r: 10 }, box), true);
+  assert.equal(circleMeetsBox({ x: 88, y: 125, r: 10 }, box), false);
+  assert.equal(circleMeetsBox({ x: 157, y: 157, r: 11 }, box), true);
+  assert.equal(circleMeetsBox({ x: 159, y: 159, r: 11 }, box), false);
 });

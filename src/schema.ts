@@ -52,6 +52,8 @@ const LOOKS_LIKE: Record<string, string> = {
   ShipId: 'a ship id made of letters, digits, _ or -',
 };
 const MAX_STRING = 2000;
+/** Sums done with bigger numbers than this overflow, and then ships and shots have no position any more. */
+const MAX_NUMBER = 1e30;
 
 /** Something wrong with a config file. */
 export interface Problem {
@@ -144,6 +146,7 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
     }
 
     if (typeof v === 'number') {
+      if (Math.abs(v) > MAX_NUMBER) add(`is too big a number for the game: ${v}`);
       if (s.exclusiveMinimum !== undefined && v <= s.exclusiveMinimum) add(`must be more than ${s.exclusiveMinimum}, not ${v}`);
       if (s.minimum !== undefined && v < s.minimum) add(`must be at least ${s.minimum}, not ${v}`);
       if (s.maximum !== undefined && v > s.maximum) add(`must be at most ${s.maximum}, not ${v}`);

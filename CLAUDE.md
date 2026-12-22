@@ -90,6 +90,8 @@ floating-point operations, or the saved fights change.
 
 ### Drawing (three.js)
 
+- A frame shows the world between its last two steps (`src/between-steps.ts`): places and `angle`s are taken care
+  of. Add any other number that moves a drawn thing a little every step to `JUMPED` there, or it stutters on a 144 Hz screen.
 - Free meshes with `freeTree` and a lone material with `freeMaterial`
   (`src/dispose.ts`), never `material.dispose()`, which can throw away a compiled
   shader the next match needs. Mark any shape or material that several things
@@ -229,8 +231,8 @@ which is git-ignored.
 Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `Game`
 in `src/main.ts` owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
-DOM from `main.ts`, except the per-frame HUD bars in `updateHud`. The config
-editor (`editor.ts`) is still plain DOM.
+DOM from `main.ts`, except what changes every frame, in `updateHud`: the HUD bars
+and the touch controls' dimming. The config editor (`editor.ts`) is still plain DOM.
 
 They are styled with Tailwind utility classes in the markup (Tailwind 4 through
 its Vite plugin). Shared pieces (`Overlay`, `Title`, `Button`, `Panel`, `Card`,

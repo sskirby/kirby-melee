@@ -226,7 +226,9 @@ test('a team battle shows the standings between duels', async ({ page }) => {
   await expect(page.locator('#btn-next')).toContainText(/\d+s\)/);
   await page.locator('#btn-next').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
-  await expect(page.locator('#hud .p1 .roster span.lost')).toHaveCount(1);
+  // That screen has the teams: the fight's panels name only the ships in it.
+  const fighting = await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.name));
+  for (const i of [0, 1]) await expect(page.locator(`#hud .p${i}`)).toHaveText(new RegExp(`^P${i + 1} ${fighting[i]} \\(CPU\\)Crew \\d+Energy \\d+$`));
 });
 
 test('every ship\'s stat card is written out in words', async ({ page }) => {
@@ -418,7 +420,7 @@ test('a ship name too long for the HUD stays inside its panel', async ({ page })
     const k = window.kirbyMelee, [a, b] = k.config.ships;
     a.name = b.name = 'W'.repeat(60); // as a mod might
     k.setRendering(false);
-    k.startMatch({ teams: [[a.id], [b.id]], humans: [true, false], seed: 1 });
+    k.startMatch({ ships: [a.id, b.id], humans: [true, false], seed: 1 });
     k.tick(1 / 60);
     k.world!.ships[1].cfg = { ...k.world!.ships[1].cfg, name: 'Talon' };
     k.togglePause(); // draws the HUD with the second player's name short again
@@ -428,10 +430,8 @@ test('a ship name too long for the HUD stays inside its panel', async ({ page })
   expect(await height('.p1')).toBeLessThan(await height('.p0'));
   for (const p of ['.p0', '.p1']) {
     const panel = (await page.locator(`#hud ${p}`).boundingBox())!;
-    for (const part of ['.ship', '.roster span']) {
-      const box = (await page.locator(`#hud ${p} ${part}`).boundingBox())!;
-      expect(box.x, `${p} ${part}`).toBeGreaterThanOrEqual(panel.x);
-      expect(box.x + box.width, `${p} ${part}`).toBeLessThanOrEqual(panel.x + panel.width);
-    }
+    const box = (await page.locator(`#hud ${p} .ship`).boundingBox())!;
+    expect(box.x, p).toBeGreaterThanOrEqual(panel.x);
+    expect(box.x + box.width, p).toBeLessThanOrEqual(panel.x + panel.width);
   }
 });

@@ -6,8 +6,9 @@
 // there is no "build this screen" + "update this screen" pair to keep in step,
 // and text is always escaped.
 //
-// Two things stay outside React on purpose: the HUD bars, which Game.updateHud
-// writes directly every frame, and the config editor (editor.ts).
+// Two things stay outside React on purpose: what changes every frame, which
+// Game.updateHud writes directly (the HUD bars, and what dims or hides the touch
+// controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
 import type { ComponentProps, CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -62,10 +63,7 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
 }
 
 /** The "could not start" screen (or "the game stopped"), for when there is no game to show. It takes the place of a menu that is already up. */
-export function renderFatal(container: HTMLElement, { title, message, store, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; onNoTweaks: () => void; onReset: () => void }): void {
-  const fileHint = location.protocol === 'file:'
-    ? '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.'
-    : '';
+export function renderFatal(container: HTMLElement, { title, message, store, reload, onReload, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; reload: string; onReload: () => void; onNoTweaks: () => void; onReset: () => void }): void {
   // The game's keys mean nothing here, and would keep Enter from pressing a button.
   for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => e.stopImmediatePropagation(), { capture: true });
   mounted?.unmount();
@@ -73,13 +71,14 @@ export function renderFatal(container: HTMLElement, { title, message, store, onN
   flushSync(() => root.render((
     <Overlay id="fatal">
       <Title>{title}</Title>
-      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}{fileHint}</pre>
+      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
       {store && (
         <div className="flex flex-col items-center gap-2">
           <p>Your saved config tweaks may be the cause.</p>
           <Button id="btn-fatal-notweaks" big onClick={onNoTweaks}>Start without tweaks</Button>
           <Button id="btn-fatal-reset" onClick={onReset}>Delete all tweaks</Button>
         </div>)}
+      <Button id="btn-fatal-reload" big={!store} onClick={onReload}>{reload}</Button>
     </Overlay>)));
 }
 
@@ -91,7 +90,7 @@ function App({ g }: GameProps) {
   // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players, and the volume slider their arrow keys.
   const { fighting } = g;
   useLayoutEffect(() => { const el = document.activeElement; if (fighting && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) el.blur(); }, [fighting]);
-  const touchP = g.touchUi ? g.touchPlayer() : null;
+  const touchP = g.touchUi ? g.touchPlayer() : null, flying = touchP !== null && !g.onlinePaused;
   return (
     <>
       <Hud g={g} hidden={!hud} />
@@ -100,9 +99,9 @@ function App({ g }: GameProps) {
       {ov === 'over' && <Over g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
-      {g.online && ov !== 'online' && <NetInfo g={g} />}
+      {g.online && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place in the pause menu.) */}
-      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
+      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
       {g.toastText && (
         <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */)}>
           <span className="whitespace-pre-line">{g.toastText}</span>
@@ -110,20 +109,22 @@ function App({ g }: GameProps) {
         </Float>)}
       {g.sound.status !== 'off' && <SoundToggle g={g} />}
       <ShipTip g={g} />
-      {touchP !== null && !g.onlinePaused && <TouchControls key={touchP} g={g} p={touchP} />}
+      {flying && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
       {g.fps.on && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
     </>
   );
 }
 
-/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. `row`: the last two side by side, in fewer words. */
-const NetWait = ({ g, className, row }: GameProps & { className: string; row?: boolean }) => (
+/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. `row`: the last two side by side, in fewer words. `leave`: with a button to leave. */
+const NetWait = ({ g, className, row, leave }: GameProps & { className: string; row?: boolean; leave?: boolean }) => (
   <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]', className)}>
     {g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
-    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && 'flex-col')}>
-      {g.online?.givesUpIn != null && <div id="net-wait-left" className="text-lg">{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
+    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
+      {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
       {g.online?.mayStopWaiting && <HoldEscButton g={g} action="stopWaiting" id="btn-stop-waiting" className="pointer-events-auto text-base font-normal" onClick={() => g.online?.stopWaiting()}>Stop waiting</HoldEscButton>}
+      {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. Not at a mere hiccup: a thumb may be coming down there. */}
+      {leave && g.online?.longStalled && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
     </div>
   </div>);
 
@@ -661,9 +662,11 @@ function Online({ g }: GameProps) {
     </Overlay>);
 }
 
+const pingText = (rtt: number) => `${Math.round(rtt)} ms ping`;
+
 export function netInfoText(o: OnlineSession): string {
   const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code ? ` · room ${o.code}` : ''}`];
-  if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms ping`);
+  if (o.rtt != null) parts.push(pingText(o.rtt));
   // How long after a key press it takes effect (it follows the ping: net.adaptiveDelay).
   if (o.lock && !o.lock.watching) parts.push(`${Math.round(o.lock.delayTicks * o.lock.world.dt * 1000)} ms delay`);
   const n = o.watcherCount;
@@ -672,12 +675,18 @@ export function netInfoText(o: OnlineSession): string {
   return parts.join(' · ');
 }
 
-function NetInfo({ g }: GameProps) {
+/**
+ * The online status line. While you fly by touch it is only the ping: a stray thumb on Leave would end the match for
+ * both players, and the pause screen has that button. So has the screen between duels, which comes up under the thumbs.
+ */
+function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
   if (!g.online) return null;
+  const { rtt } = g.online;
+  if (flying) return rtt == null ? null : <Float id="net-info" at="bottom" className="border-line bg-space/65 px-2.5 py-1 text-xs">{pingText(rtt)}</Float>;
   return (
     // One line if it fits between the screen's edges and the sound button, so that button and Leave never overlap.
     <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-16rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
-      <span>{netInfoText(g.online)}</span> <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>
+      <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between' && !g.spectating) && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
     </Float>);
 }
 
@@ -695,7 +704,6 @@ function playerTag(g: Game, i: number) {
  * straight into the page and React leaves them alone.
  */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
-  const tm = g.teamMatch;
   return (
     <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
@@ -703,25 +711,19 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div className="wrap-anywhere"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
+            <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
-            <div className={cx('roster mt-1 flex flex-wrap gap-[3px] text-2xs empty:hidden', i > 0 && 'justify-end')}>
-              {tm?.teams[i].map((e, j) => {
-                const name = g.ship(e.id).name;
-                return <RosterChip key={j} state={e.lost ? 'lost' : j === tm.next[i] ? 'current' : 'waiting'} title={name}>{shortName(name)}</RosterChip>;
-              })}
-            </div>
           </HudPanel>);
       })}
     </div>);
 }
 
-/** One player's HUD box, mirrored for Player 2. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
+/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
 function HudPanel({ i, color, children }: { i: number; color: Color; children: ReactNode }) {
   const edge = i ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div className={cx(`p${i} w-[260px] rounded-md border border-line bg-space/60 px-2 py-1.5 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
+    <div className={cx(`p${i} w-[260px] rounded-md border border-line bg-space/60 px-2 py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px] phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
          style={playerColor(color)}>
       {children}
     </div>);
@@ -731,21 +733,12 @@ function HudPanel({ i, color, children }: { i: number; color: Color; children: R
 function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
   const colors = kind === 'crew' ? 'from-[#2f9e5a] to-[#5fd68a]' : 'from-[#2a5fb8] to-[#5fa8ff]';
   return (
-    <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5')}>
+    <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5 phone:mt-0.5 phone:h-1.5')}>
       {/* Dark at the label's end, on both sides. */}
       <div className={cx('fill absolute inset-y-0 transition-[width] duration-100 ease-linear', right ? 'right-0 bg-linear-to-l' : 'left-0 bg-linear-to-r', colors)}></div>
-      <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000]"></span>
+      <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000] phone:[display:none]"></span>
     </div>);
 }
-
-/** A ship in the HUD's team list: struck out once lost, in the player's colour while fighting. */
-function RosterChip({ state, title, children }: { state: 'lost' | 'current' | 'waiting'; title: string; children: ReactNode }) {
-  const look = { lost: 'lost border-line line-through opacity-35', current: 'border-(--pc) text-(--pc) opacity-85', waiting: 'border-line opacity-85' }[state];
-  return <span className={cx('min-w-0 max-w-full truncate rounded-[3px] border bg-track px-1', look)} title={title}>{children}</span>;
-}
-
-/** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
-const shortName = (name: string) => String(name).split(/\s+/)[0];
 
 /** The volume, from silent to as loud as the config allows, with its percentage. */
 function VolumeSlider({ g }: GameProps) {
