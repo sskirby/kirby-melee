@@ -11,6 +11,8 @@
 
 /* A window too short for the whole menu as it is drawn elsewhere: a laptop's, a phone held sideways. */
 @custom-variant short (@media (max-height: 840px));
+/* A phone held sideways, whose fight the HUD and controls must not cover. */
+@custom-variant phone (@media (pointer: coarse) and (max-height: 500px));
 
 @theme {
   /* Only the game's own colours, so bg-*, text-* and border-* name these. */

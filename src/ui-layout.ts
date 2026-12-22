@@ -5,6 +5,12 @@
 /** A box on screen in px, as getBoundingClientRect gives it. */
 export interface Box { left: number; top: number; width: number; height: number }
 
+/** Does a circle (centre and radius in px) reach into the box? */
+export function circleMeetsBox({ x, y, r }: { x: number; y: number; r: number }, { left, top, width, height }: Box): boolean {
+  const dx = Math.max(left - x, 0, x - (left + width)), dy = Math.max(top - y, 0, y - (top + height));
+  return Math.hypot(dx, dy) < r;
+}
+
 /** How far to scroll a list (added to its scrollTop) to just show `row`: 0 if it shows in full already. */
 export function scrollToShow(row: Pick<Box, 'top' | 'height'>, list: Pick<Box, 'top' | 'height'>): number {
   const above = row.top - list.top, below = row.top + row.height - (list.top + list.height);

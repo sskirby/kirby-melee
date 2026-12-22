@@ -1238,6 +1238,42 @@ async function saveTalonAndClose(h: Page, change: (talon: Record<string, unknown
 const talonCrew = (p: Player) => p.page.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew);
 const readyUp = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.setReady());
 
+test('flying by touch online: no Leave button among the controls, and the buttons are your own ship\'s', async ({ browser }) => {
+  const host = await player(browser), guest = await player(browser);
+  const g = guest.page;
+  await connect(host, guest);
+  await g.setViewportSize({ width: 568, height: 320 });
+  await run(host, guest, 2);
+  for (const [i, p] of [host, guest].entries()) await p.page.evaluate((i) => { const k = window.kirbyMelee; k.picks[i].ship = k.config.ships[i].id; k.online!.sendPick(); }, i);
+  await run(host, guest, 2);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  await expect(g.locator('#btn-leave')).toBeVisible(); // with a keyboard it stays
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.online!.rtt = 238; k.render(); });
+
+  await expect(g.locator('#net-info')).toHaveText('238 ms ping');
+  await expect(g.locator('#btn-leave')).toHaveCount(0);
+  const name = await g.evaluate(() => window.kirbyMelee.world!.ships[1].cfg.primary!.name!);
+  await expect(g.locator('#touch-primary')).toHaveText(name);
+  const [bar, stick, special] = await Promise.all(['#net-info', '#touch-rest', '#touch-secondary'].map(async (sel) => (await g.locator(sel).boundingBox())!));
+  expect(bar.x).toBeGreaterThanOrEqual(stick.x + stick.width);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(special.x);
+
+  // An opponent gone quiet can't be asked for a pause, so leaving is offered up with that notice, clear of the thumbs.
+  await expect(g.locator('#btn-wait-leave')).toHaveCount(0);
+  await g.evaluate(() => { window.kirbyMelee.online!.waitShown = 1; window.kirbyMelee.render(); });
+  const leave = (await g.locator('#btn-wait-leave').boundingBox())!;
+  expect(leave.y + leave.height).toBeLessThan(special.y);
+  await g.evaluate(() => { window.kirbyMelee.online!.waitShown = 0; window.kirbyMelee.render(); });
+
+  // Paused, the bar is whole again.
+  await g.evaluate(() => window.kirbyMelee.togglePause());
+  await run(host, guest, 30);
+  await expect(g.locator('#btn-quit')).toBeVisible();
+  await expect(g.locator('#btn-leave')).toBeVisible();
+  for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
+});
+
 test('the host saves tweaks and closes the editor before they have loaded: no match starts until they apply', async ({ browser }) => {
   const host = await player(browser);
   const guest = await player(browser);

@@ -107,6 +107,94 @@ test('the special button holds the ship\'s special for as long as it is pressed'
   await expect.poll(() => held(page)).toMatchObject({ primary: false, secondary: false });
 });
 
+test('an ability button is dimmed while there is not the energy for it', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 7 });
+  });
+  const primary = page.locator('#touch-primary'), secondary = page.locator('#touch-secondary');
+  const setEnergy = async (pick: 'none' | 'primary' | 'full') => {
+    await page.evaluate((pick) => { const s = window.kirbyMelee.world!.ships[0]; s.energy = pick === 'none' ? 0 : pick === 'full' ? s.cfg.energy.max : s.cfg.primary!.energyCost; }, pick);
+    await tick(page);
+  };
+  await setEnergy('full');
+  await expect(primary).toHaveCSS('opacity', '1');
+  await expect(secondary).toHaveCSS('opacity', '1');
+  await setEnergy('primary'); // enough for the cheaper one only
+  await expect(primary).toHaveCSS('opacity', '1');
+  await expect(secondary).toHaveCSS('opacity', '0.35');
+  await setEnergy('none');
+  await expect(primary).toHaveCSS('opacity', '0.35');
+
+  // Pressing it redraws the button: it stays dim. With the energy back it lights up.
+  const cdp = await page.context().newCDPSession(page);
+  await touch(cdp, 'touchStart', [{ ...await centre(page, '#touch-primary'), id: 1 }]);
+  await expect(primary).toHaveClass(/held/);
+  await expect(primary).toHaveCSS('opacity', '0.35');
+  await touch(cdp, 'touchEnd', []);
+  await setEnergy('full');
+  await expect(primary).toHaveCSS('opacity', '1');
+
+  // One that drains as it is held isn't dimmed for running on its last drops, only once it has cut out.
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ship = k.config.ships.find((s) => s.secondary?.type === 'channel')!;
+    k.startMatch({ ships: [ship.id, k.config.ships[0].id], humans: [true, true], seed: 7 });
+  });
+  await tick(page);
+  await touch(cdp, 'touchStart', [{ ...await centre(page, '#touch-secondary'), id: 1 }]);
+  await expect.poll(() => held(page)).toMatchObject({ secondary: true });
+  const drainTo = async (seconds: number) => {
+    await page.evaluate((seconds) => { const s = window.kirbyMelee.world!.ships[0], ab = s.cfg.secondary!; if (ab.type === 'channel') s.energy = ab.drainPerSecond * seconds; }, seconds);
+    await tick(page);
+  };
+  await drainTo(0.1);
+  await expect(secondary).toHaveCSS('opacity', '1');
+  await drainTo(0);
+  await expect(secondary).toHaveCSS('opacity', '0.35');
+});
+
+test('the resting stick hides while a ship is under it', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 7 });
+    k.tick(1 / 60); // drawn once, for the ships' views
+  });
+  const rest = page.locator('#touch-rest');
+  /** Move the camera so that ship 0 is drawn at this point of the screen. */
+  const showAt = (x: number, y: number) => page.evaluate(([x, y]) => {
+    const k = window.kirbyMelee, view = k.renderer.view, s = k.world!.ships[0], scale = innerHeight / view.h;
+    Object.assign(view, { x: s.x - (x - innerWidth / 2) / scale, y: s.y + (y - innerHeight / 2) / scale });
+    k.updateHud();
+  }, [x, y]);
+  const at = await centre(page, '#touch-rest');
+  await showAt(at.x, at.y);
+  await expect(rest).toHaveCSS('opacity', '0');
+  await page.evaluate(() => { window.kirbyMelee.world!.ships[0].cloak = 5; window.kirbyMelee.updateHud(); }); // your own, so nothing is given away
+  await expect(rest).toHaveCSS('opacity', '0');
+  await showAt(at.x + 250, 60);
+  await expect(rest).toHaveCSS('opacity', '0.6');
+});
+
+test('on a phone the fight\'s panels are small, and a team is a row of squares', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    const longest = [...k.config.ships].sort((a, b) => b.name.length - a.name.length)[0].id;
+    k.setRendering(false);
+    k.startMatch({ teams: [[longest, ...ids.slice(0, 5)], ids.slice(6, 12)], humans: [true, false], seed: 1 });
+    k.tick(1 / 60);
+  });
+  for (const i of [0, 1]) {
+    const box = (await page.locator(`#hud .p${i}`).boundingBox())!;
+    expect(box.width).toBeLessThanOrEqual(185);
+    expect(box.height).toBeLessThanOrEqual(65);
+  }
+  await expect(page.locator('#hud .p0 .roster > span')).toHaveCount(6);
+  await expect(page.locator('#hud .energy .label').first()).toBeHidden();
+});
+
 test('a phone held upright is asked to turn sideways', async ({ page }) => {
   await openGame(page);
   await expect(page.locator('#rotate-note')).toBeHidden();

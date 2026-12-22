@@ -12,7 +12,9 @@ import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { headingOff, steerToward } from './touch.ts';
+import { circleMeetsBox } from './ui-layout.ts';
 import { statMultiplier } from './sim/ships.ts';
+import { hasEnergyFor } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
@@ -800,6 +802,7 @@ export class Game {
   updateHud() {
     if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
+    this.updateTouchControls(this.world); // (first: it measures the page, which is slow after a change to it)
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
       if (!p) return;
@@ -810,6 +813,22 @@ export class Game {
       part('.energy .label').textContent = `Energy ${Math.floor(s.energy)}`;
       p.classList.toggle('dead', !s.alive);
     });
+  }
+
+  /** Dim each on-screen ability button there isn't the energy for, and hide the resting stick from over a ship (see touch-ui.tsx). */
+  updateTouchControls(world: World) {
+    const rest = document.getElementById('touch-rest');
+    if (rest) {
+      const box = rest.getBoundingClientRect();
+      rest.toggleAttribute('data-over-ship', this.renderer.shipSpots(world, this.renderer.ownShips).some((spot) => circleMeetsBox(spot, box)));
+    }
+    const s = world.ships[this.playersHere()[0]];
+    for (const slot of ['primary', 'secondary'] as const) {
+      const ab = s?.cfg[slot];
+      if (!ab) continue;
+      const running = s.channel === ab || s.holdCharge?.slot === slot; // it may run the battery down to nothing
+      document.getElementById(`touch-${slot}`)?.setAttribute('aria-disabled', String(!running && !hasEnergyFor(s, ab)));
+    }
   }
 
   // ---------------------------------------------------------------- loop

@@ -14,6 +14,10 @@ import type { Input } from './types.ts';
 /** No text selection, no long-press menu, no page scrolling or zooming under a thumb. */
 const NO_GESTURES = 'touch-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none]';
 
+/**
+ * Player `p`'s controls. Game.updateHud marks an ability button `aria-disabled` while there isn't the energy for it,
+ * and the resting stick `data-over-ship` while a ship is under it; React leaves both alone.
+ */
 export function TouchControls({ g, p }: { g: Game; p: number }) {
   const [held, setHeld] = useState<Partial<Input> & Partial<Stick>>({});
   const heldRef = useRef(held);
@@ -26,10 +30,11 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
   // Leaving the match (or pausing) lets go of everything.
   useEffect(() => () => { g.keys.touch[p] = undefined; }, [g, p]);
 
-  const ship = g.world?.ships[p];
+  // Online, player 0's touches fly your own ship, which is the second one for a guest.
+  const own = g.playersHere()[0] ?? p, ship = g.world?.ships[own];
   const name = (slot: 'primary' | 'secondary') => ship?.cfg[slot]?.name ?? (slot === 'primary' ? 'Fire' : 'Special');
   return (
-    <div id="touch-controls" className={cx('pointer-events-none absolute inset-0 z-10', NO_GESTURES)} style={playerColor(g.colors[p])}
+    <div id="touch-controls" className={cx('pointer-events-none absolute inset-0 z-10', NO_GESTURES)} style={playerColor(g.colors[own])}
          onContextMenu={(e) => e.preventDefault()}>
       <AimStick thrust={!!held.thrust} hold={hold} />
       <div className="absolute right-[max(20px,env(safe-area-inset-right))] bottom-5 flex items-end gap-4">
@@ -83,7 +88,7 @@ function AimStick({ thrust, hold }: { thrust: boolean; hold: (change: Partial<St
             <Ring at={pos.centre} r={STICK.thrustRadius} className="border border-dashed border-(--pc)/50" />
             <Ring at={pos.thumb} r={22} className={cx('knob border-2 border-(--pc)', thrust ? 'thrusting bg-(--pc)/60' : 'bg-space/60')} />
           </>
-        : <div className="absolute bottom-6 left-[max(24px,env(safe-area-inset-left))] flex flex-col items-center gap-1 opacity-60">
+        : <div id="touch-rest" className="absolute bottom-6 left-[max(24px,env(safe-area-inset-left))] flex flex-col items-center gap-1 opacity-60 transition-opacity data-over-ship:opacity-0">
             <div className="rounded-full border-2 border-dashed border-(--pc)/60" style={{ width: STICK.ringRadius * 2, height: STICK.ringRadius * 2 }} />
             <span className="text-2xs">Drag to aim · farther to thrust</span>
           </div>}
@@ -98,7 +103,7 @@ function FireButton({ id, size, on, set, children }: { id: string; size: string;
   const end = () => set(false);
   return (
     <div id={id} role="button"
-         className={cx('pointer-events-auto flex items-center justify-center rounded-full border-2 border-(--pc) p-1.5 text-center text-2xs leading-tight font-bold',
+         className={cx('pointer-events-auto flex items-center justify-center rounded-full border-2 border-(--pc) p-1.5 text-center text-2xs leading-tight font-bold transition-opacity duration-100 aria-disabled:opacity-35',
            size, on ? 'held bg-(--pc)/45' : 'bg-space/45')}
          onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); set(true); }}
          onPointerUp={end} onPointerCancel={end}>{children}</div>);
