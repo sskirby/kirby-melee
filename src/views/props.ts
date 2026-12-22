@@ -72,15 +72,17 @@ export class PropView implements EntityView<Drone | Projectile> {
       made = obj;
       this.moving = anim;
     } else {
-      // A detailed model where the look has one, else a glowing bolt.
+      // A detailed model where the look has one, else a glowing bolt. A flak shell may be
+      // drawn smaller than it hits, as its cloud is what matters.
+      const size = e.r * (e.flak?.shellScale ?? 1);
       const prop = buildProjectile(e.look, e.color, hull);
       if (prop) {
-        prop.obj.scale.setScalar(e.r * (PROJECTILE_SCALE[e.look] ?? 1));
+        prop.obj.scale.setScalar(size * (PROJECTILE_SCALE[e.look] ?? 1));
         made = prop.obj;
         this.moving = prop.anim;
       } else {
         made = new THREE.Mesh(host.geo.bolt, host.material(e.color, 'glow'));
-        made.scale.set(e.r * 3, e.r, e.r);
+        made.scale.set(size * 3, size, size);
       }
     }
     host.root.add(made);

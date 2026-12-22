@@ -69,3 +69,21 @@ test('a flak shell bursts into a cloud that is drawn while it hangs and freed wh
   expect(seen.leaked, 'their shapes are freed').toBe(0);
   expect(errors, 'no errors drawing them').toEqual([]);
 });
+
+test('a flak shell is drawn at half the size it hits at', async ({ page }) => {
+  await openGame(page);
+  const shells = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'red_marlin'], humans: [true, true], seed: 2 });
+    k.setRendering(true);
+    const w = k.world!;
+    w.useAbility(w.ships[0], 'primary');
+    k.tick(1 / 60);
+    return w.projectiles.map((p) => ({
+      hits: p.r,
+      drawn: (k.renderer.views.get(p.id) as unknown as { obj: { scale: { x: number } } }).obj.scale.x,
+    }));
+  });
+  expect(shells.length).toBe(6);
+  for (const s of shells) expect(s).toEqual({ hits: 14, drawn: 7 });
+});
