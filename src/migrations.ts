@@ -39,6 +39,20 @@ const FLAME_SOUND = {
 const namesSound = (v: unknown, name: string): boolean =>
   typeof v === 'object' && v !== null && Object.entries(v).some(([key, x]) => (key === 'sound' && x === name) || namesSound(x, name));
 
+/** The ships there were when a tweaked ship list became the ships added to it and removed from it. */
+const SHIPS_THEN = [
+  'iron_swarm', 'chrome_raider', 'grid_lightjet', 'mire_leech', 'veiled_crescent', 'kharr_raptor', 'variable_kestrel', 'concord_explorer',
+  'starwing_brawler', 'psion_arbiter', 'formic_breaker', 'talon_interceptor', 'teardrop_probe', 'shard_lattice', 'paradox_box',
+  'golden_improbability', 'red_marlin', 'torch_corvette', 'fold_navigator', 'singularity_frigate', 'ravager_hulk', 'scrap_krusha',
+  'dawnstar_battleship', 'dominion_wedge', 'umbral_weaver', 'wraithsong_corsair', 'bastion_carrier', 'tomb_scythe', 'hex_bloom',
+  'polite_disagreement', 'stasis_warden', 'ragnarok_ark', 'nova_ascendant', 'basilica_dreadnought', 'hive_kraken', 'zealot_lantern',
+];
+/** Those of them that came together, a few hours after the first tweaks could be saved. */
+const THIRD_WAVE = [
+  'grid_lightjet', 'variable_kestrel', 'psion_arbiter', 'formic_breaker', 'teardrop_probe', 'golden_improbability', 'red_marlin', 'ravager_hulk',
+  'hex_bloom', 'polite_disagreement', 'ragnarok_ark', 'nova_ascendant',
+];
+
 /** One config format change, as in the example above. */
 export interface Migration { note: string; run(m: Migrator): void }
 
@@ -174,6 +188,52 @@ export const MIGRATIONS: Migration[] = [
       const mine = m.files[file];
       if (!isObj(mine.sounds)) mine.sounds = {};
       mine.sounds.flame = { ...FLAME_SOUND, ...(isObj(sounds.flame) ? sounds.flame : {}) };
+    },
+  },
+  {
+    note: 'a tweaked ship list keeps the ships that were added and removed (and their order, if it was changed), not the whole list, so that new ships show up',
+    run: (m) => {
+      const file = 'config/ships/index.json';
+      m.transform(file, 'ships', (ships) => {
+        if (!Array.isArray(ships)) return ships;
+        // A list with every ship but the third wave was saved before that came: nobody removed those.
+        const unseen = SHIPS_THEN.every((id) => ships.includes(id) !== THIRD_WAVE.includes(id)) ? THIRD_WAVE : [];
+        const shipped = SHIPS_THEN.filter((id) => !unseen.includes(id));
+        const added = ships.filter((id) => !shipped.includes(id)), removed = shipped.filter((id) => !ships.includes(id));
+        const same = JSON.stringify([...shipped.filter((id) => ships.includes(id)), ...added]) === JSON.stringify(ships);
+        return { ...(added.length && { added }), ...(removed.length && { removed }), ...(!same && { order: ships }) };
+      });
+      const list = m.files[file];
+      if (isObj(list?.ships) && !Object.keys(list.ships).length) delete list.ships;
+      if (isObj(list) && !Object.keys(list).length) delete m.files[file];
+    },
+  },
+  {
+    note: 'a setting the game needs that a tweak removes is put back as the game ships it, so one that was removed to turn something off says so now',
+    run: (m) => {
+      const off: [file: string, field: string, value: Json][] = [
+        ['config/game.json', 'combat.friendlyFire', false],
+        ['config/game.json', 'match.startOrbiting', false],
+        ['config/game.json', 'asteroids.layouts', { belt: null, shower: null }],
+        ['config/game.json', 'asteroids.layouts.shower.spread', 0],
+        // No types: a plain planet.
+        ['config/game.json', 'variety', { centralBodyTypes: [], centralBodyRadiusMultiplier: [1, 1] }],
+        ['config/game.json', 'variety.centralBodyTypes', []],
+        ['config/game.json', 'variety.centralBodyRadiusMultiplier', [1, 1]],
+        ['config/game.json', 'render.showGravityRings', false],
+        ...['high', 'low'].flatMap((level) => ['bloom', 'multisample'].map((field): [string, string, Json] => ['config/game.json', `render.quality.${level}.${field}`, false])),
+        ['config/sound.json', 'vary', false],
+        ['config/sound.json', 'master', { reverb: false }],
+        ['config/sound.json', 'master.reverb', false],
+        ['config/sound.json', 'master.lowpass', 0],
+        ['config/sound.json', 'master.bassBoost', 0],
+      ];
+      for (const [file, field, value] of off) if (getAt(m.files[file], split(field)) === null) putAt(m.files[file], split(field), structuredClone(value));
+      const sound = m.files['config/sound.json'];
+      if (isObj(sound) && (sound.events === null || sound.sounds === null)) {
+        sound.enabled = false;
+        m.warn('Your tweak removed the sound events or the sounds, which now come back when removed: all sound is switched off instead (enabled in config/sound.json)');
+      }
     },
   },
 ];

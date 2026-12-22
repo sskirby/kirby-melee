@@ -166,7 +166,9 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       s.spool = { ab, t: ab.spoolTime ?? 0 };
       world.emit({ type: 'spool', id: s.id, x: s.x, y: s.y, time: ab.spoolTime ?? 0, color: ab.color });
       break;
-    default: console.warn(`Unknown ability type "${(ab as Ability).type}" on ${s.cfg.id}`);
+    case 'channel': break; // held: updateShip runs these through channel(), never through here
+    // Every type has its case above, or this doesn't type-check.
+    default: console.warn(`Unknown ability type "${(ab satisfies never as Ability).type}" on ${s.cfg.id}`);
   }
   world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
   return true;

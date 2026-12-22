@@ -141,6 +141,9 @@
     "hpPerRadius": {
      "$ref": "#/definitions/NonNegative"
     },
+    "healthMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
     "splitMinRadius": {
      "type": "number",
      "description": "(Much smaller, and every rock turns into a cloud of crumbs too many to move.)",
@@ -183,10 +186,14 @@
     "maxRadius",
     "density",
     "hpPerRadius",
+    "healthMultiplier",
     "splitMinRadius",
     "fragments",
     "respawnDelay",
-    "spawnMinDistanceFromCentralBody"
+    "spawnMinDistanceFromCentralBody",
+    "respawn",
+    "layout",
+    "layouts"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -219,6 +226,12 @@
      }
     }
    },
+   "required": [
+    "centralBodyRadiusMultiplier",
+    "massExponent",
+    "nebulaPalettes",
+    "centralBodyTypes"
+   ],
    "additionalProperties": false,
    "patternProperties": {
     "^_": {}
@@ -237,6 +250,11 @@
      "$ref": "#/definitions/NonNegative"
     }
    },
+   "required": [
+    "low",
+    "normal",
+    "high"
+   ],
    "additionalProperties": false,
    "description": "The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts).",
    "patternProperties": {
@@ -262,7 +280,8 @@
    "required": [
     "restitution",
     "damagePerSpeed",
-    "minDamageSpeed"
+    "minDamageSpeed",
+    "asteroidDamagePerImpulse"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -292,7 +311,11 @@
     }
    },
    "required": [
-    "projectileArmTime"
+    "friendlyFire",
+    "projectileArmTime",
+    "repeatsPerSecond",
+    "secondaryRepeatsPerSecond",
+    "heldRestartSeconds"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -321,7 +344,9 @@
    },
    "required": [
     "startPositions",
-    "endDelay"
+    "startOrbiting",
+    "endDelay",
+    "replaySeconds"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -345,7 +370,7 @@
     },
     "superweaponCharge": {
      "type": "number",
-     "description": "How full the battery must be before a battery-draining beam fires (default 0.8)."
+     "description": "How full the battery must be before a battery-draining beam fires."
     },
     "minimumAimToleranceDegrees": {
      "type": "object",
@@ -366,8 +391,15 @@
        "$ref": "#/definitions/Degrees"
       }
      },
+     "required": [
+      "shot",
+      "chargedShot",
+      "beam",
+      "burn",
+      "dive"
+     ],
      "additionalProperties": false,
-     "description": "How far off the pilot's aim is always allowed to be when it fires, per kind of weapon. A big or close target allows more; this is the floor for a small or distant one. Defaults: `DEFAULT_MINIMUM_AIM_TOLERANCE` in src/ai.ts.",
+     "description": "How far off the pilot's aim is always allowed to be when it fires, per kind of weapon. A big or close target allows more; this is the floor for a small or distant one.",
      "patternProperties": {
       "^_": {}
      }
@@ -382,8 +414,12 @@
        "$ref": "#/definitions/SkillLevel"
       }
      },
+     "required": [
+      "easy",
+      "hard"
+     ],
      "additionalProperties": false,
-     "description": "What the levels on the menu do to the settings above. Normal is those settings as they are. Defaults: `DEFAULT_SKILL_LEVELS` in src/skill.ts.",
+     "description": "What the levels on the menu do to the settings above. Normal is those settings as they are.",
      "patternProperties": {
       "^_": {}
      }
@@ -393,7 +429,10 @@
     "aimErrorDegrees",
     "reactionTime",
     "centralBodySafetyMargin",
-    "lookAheadTime"
+    "lookAheadTime",
+    "superweaponCharge",
+    "minimumAimToleranceDegrees",
+    "skillLevels"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -429,27 +468,15 @@
     "showShipGauges": {
      "type": "boolean"
     },
+    "showWayOut": {
+     "type": "boolean"
+    },
     "startHighlightSeconds": {
      "type": "number",
      "description": "Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off."
     },
     "camera": {
-     "type": "object",
-     "properties": {
-      "minViewHeight": {
-       "$ref": "#/definitions/Positive"
-      },
-      "margin": {
-       "$ref": "#/definitions/NonNegative"
-      },
-      "followSpeed": {
-       "$ref": "#/definitions/NonNegative"
-      }
-     },
-     "additionalProperties": false,
-     "patternProperties": {
-      "^_": {}
-     }
+     "$ref": "#/definitions/CameraConfig"
     },
     "bloom": {
      "type": "object",
@@ -464,6 +491,11 @@
        "type": "number"
       }
      },
+     "required": [
+      "strength",
+      "radius",
+      "threshold"
+     ],
      "additionalProperties": false,
      "patternProperties": {
       "^_": {}
@@ -503,46 +535,25 @@
      "description": "None, or none with a colour in it: a sky without a nebula."
     },
     "explosion": {
-     "type": "object",
-     "properties": {
-      "maxPieces": {
-       "$ref": "#/definitions/Count"
-      },
-      "extraShards": {
-       "$ref": "#/definitions/Count"
-      },
-      "debrisSpeed": {
-       "$ref": "#/definitions/Range"
-      },
-      "debrisSpin": {
-       "$ref": "#/definitions/Range"
-      },
-      "debrisLife": {
-       "$ref": "#/definitions/NonNegativeRange"
-      },
-      "fireballPuffs": {
-       "$ref": "#/definitions/Count"
-      },
-      "secondaryBlasts": {
-       "$ref": "#/definitions/Count"
-      },
-      "sparks": {
-       "type": "integer",
-       "minimum": 0,
-       "maximum": 10000
-      },
-      "smoke": {
-       "type": "boolean"
-      }
-     },
-     "additionalProperties": false,
-     "patternProperties": {
-      "^_": {}
-     }
+     "$ref": "#/definitions/ExplosionConfig"
     }
    },
    "required": [
-    "quality"
+    "cameraFov",
+    "starCount",
+    "showGravityRings",
+    "playerColors",
+    "showPlayerRings",
+    "showShipGauges",
+    "showWayOut",
+    "startHighlightSeconds",
+    "camera",
+    "bloom",
+    "quality",
+    "galaxyCount",
+    "distantGalaxyCount",
+    "nebulaPalettes",
+    "explosion"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -555,7 +566,10 @@
   "arena",
   "centralBody",
   "asteroids",
+  "variety",
+  "hazardMultipliers",
   "collisions",
+  "roasts",
   "combat",
   "match",
   "ai",
@@ -736,6 +750,7 @@
       }
      },
      "required": [
+      "weight",
       "radius",
       "width",
       "orbitalFraction"
@@ -762,7 +777,9 @@
       }
      },
      "required": [
-      "speed"
+      "weight",
+      "speed",
+      "spread"
      ],
      "additionalProperties": false,
      "description": "Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
@@ -892,6 +909,12 @@
      }
     }
    },
+   "required": [
+    "enabled",
+    "topSpeedFraction",
+    "centralBody",
+    "asteroid"
+   ],
    "additionalProperties": false,
    "description": "game.json \"roasts\": end-of-round jokes about a ship that crashed itself to death (src/roast.ts).",
    "patternProperties": {
@@ -935,8 +958,36 @@
      "maximum": 1
     }
    },
+   "required": [
+    "reactionTimeMultiplier",
+    "aimErrorMultiplier",
+    "energyShare"
+   ],
    "additionalProperties": false,
    "description": "What a skill level does to the computer pilot (see src/skill.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CameraConfig": {
+   "type": "object",
+   "properties": {
+    "minViewHeight": {
+     "$ref": "#/definitions/Positive"
+    },
+    "margin": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "followSpeed": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "minViewHeight",
+    "margin",
+    "followSpeed"
+   ],
+   "additionalProperties": false,
    "patternProperties": {
     "^_": {}
    }
@@ -958,10 +1009,62 @@
     }
    },
    "required": [
-    "maxPixelRatio"
+    "maxPixelRatio",
+    "bloom",
+    "multisample"
    ],
    "additionalProperties": false,
    "description": "game.json render.quality.high / .low: how the arena is drawn.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ExplosionConfig": {
+   "type": "object",
+   "properties": {
+    "maxPieces": {
+     "$ref": "#/definitions/Count"
+    },
+    "extraShards": {
+     "$ref": "#/definitions/Count"
+    },
+    "debrisSpeed": {
+     "$ref": "#/definitions/Range"
+    },
+    "debrisSpin": {
+     "$ref": "#/definitions/Range"
+    },
+    "debrisLife": {
+     "$ref": "#/definitions/NonNegativeRange"
+    },
+    "fireballPuffs": {
+     "$ref": "#/definitions/Count"
+    },
+    "secondaryBlasts": {
+     "$ref": "#/definitions/Count"
+    },
+    "sparks": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 10000
+    },
+    "smoke": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "maxPieces",
+    "extraShards",
+    "debrisSpeed",
+    "debrisSpin",
+    "debrisLife",
+    "fireballPuffs",
+    "secondaryBlasts",
+    "sparks",
+    "smoke"
+   ],
+   "additionalProperties": false,
+   "description": "render.explosion in config/game.json.",
    "patternProperties": {
     "^_": {}
    }

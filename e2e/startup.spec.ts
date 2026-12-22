@@ -26,6 +26,7 @@ test('when the code itself does not arrive, the page says so and offers a reload
   await page.route(/\/assets\/.*\.js$/, (route) => route.abort());
   await openGame(page, { wait: false });
   await expect(page.locator('#loading')).toHaveText(/^\s*KIRBY MELEE\s*The game could not be downloaded.*Reload\s*$/s, { useInnerText: true });
+  await expect(page.getByRole('alert'), 'read out by a screen reader').toContainText('could not be downloaded');
   await page.unroute(/\/assets\/.*\.js$/);
   await page.getByRole('button', { name: 'Reload' }).click();
   await waitForGame(page);
@@ -51,10 +52,21 @@ test('one dropped request does not stop the game from starting', async ({ page }
   await expect(page.locator('#menu')).toBeVisible();
 });
 
+test('with the shipped copy of the config out of reach, a mistake is still named and a missing file is a failed download', async ({ page }) => {
+  await page.route('**/assets/shipped-config-*.js', (route) => route.abort());
+  await openGame(page, { tweaks: { 'config/game.json': { render: 5 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText(/render must be an object, not 5/);
+  await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
+  await page.route('**/config/net.json', (route) => route.fulfill({ status: 404 }));
+  await page.reload();
+  await expect(page.locator('#fatal pre')).toHaveText(/^Could not download what config\/net\.json leaves out \(.*\)\s*Check your internet connection, then reload\.$/);
+});
+
 test('a file that never arrives is named, with a reload and no blame for the tweaks', async ({ page }) => {
   await page.route('**/config/game.json', (route) => route.abort());
   await openGame(page, { tweaks: TWEAKS, wait: false });
   await expect(page.locator('#fatal pre')).toHaveText(/^Could not download config\/game\.json \(.*\)\s*Check your internet connection, then reload\.$/);
+  await expect(page.locator('#fatal').getByRole('alert'), 'read out by a screen reader').toContainText('config/game.json');
   await expect(page.locator('#fatal button')).toHaveText(['Reload']);
   await page.unroute('**/config/game.json');
   await page.click('#btn-fatal-reload');

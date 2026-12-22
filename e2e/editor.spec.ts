@@ -69,7 +69,7 @@ test('invalid JSON and configs the game cannot load are refused', async ({ page 
   const text = await editorText(page);
   await setEditorText(page, text.replace('"width": 4800', '"width": 4800,,'));
   await page.click('#tweaks .btn-save');
-  await expect(page.locator('#tweaks .status')).toHaveText(/not valid JSON/);
+  await expect(page.locator('#tweaks').getByRole('status'), 'read out by a screen reader').toHaveText(/not valid JSON/);
 
   await selectFile(page, TALON);
   await setEditorText(page, (await editorText(page)).replace(/"type": "projectile"/, '"type": "bogus"'));
@@ -289,23 +289,23 @@ test('a tweak that breaks startup offers a way out', async ({ page }) => {
 });
 
 for (const section of ['match', 'arena', 'centralBody', 'render']) {
-  test(`saved tweaks without the ${section} section offer a way out`, async ({ page }) => {
-    await openGame(page, { tweaks: { 'config/game.json': { [section]: null } }, wait: false });
-    await expect(page.locator('#fatal pre')).toHaveText(`config/game.json: ${section} is missing, and the game needs it`);
+  test(`saved tweaks with a number for the ${section} section offer a way out`, async ({ page }) => {
+    await openGame(page, { tweaks: { 'config/game.json': { [section]: 5 } }, wait: false });
+    await expect(page.locator('#fatal pre')).toHaveText(`config/game.json: ${section} must be an object, not 5`);
     await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
   });
 }
 
-test('saving or importing a config without a section the game needs is refused', async ({ page }) => {
+test('saving or importing a config with a section that is none is refused', async ({ page }) => {
   await openGame(page);
   await openEditor(page, 'config/game.json');
-  await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/game.json': { render: null } }));
-  await expect(page.locator('#tweaks .status')).toHaveText(/render is missing/);
+  await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/game.json': { render: 5 } }));
+  await expect(page.locator('#tweaks .status')).toHaveText(/render must be an object, not 5/);
   const game = JSON.parse(await editorText(page));
-  delete game.match;
+  game.match = [];
   await setEditorText(page, JSON.stringify(game));
   await page.click('#tweaks .btn-save');
-  await expect(page.locator('#tweaks .status')).toHaveText(/match is missing/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/match must be an object, not a list of 0/);
   expect(await savedTweaks(page)).toBeNull();
 });
 
@@ -515,6 +515,49 @@ test('a save keeps what another tab saved since the editor opened', async ({ pag
   await setEditorText(page, withCrew(await editorText(page), 30));
   await saveAndReload(page);
   expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
+});
+
+test('a ship the game gets later shows up for a player who copied one', async ({ page }) => {
+  const LIST = 'config/ships/index.json', later = 'zealot_lantern';
+  await page.route(`**/${LIST}`, async (route) => {
+    const { ships } = await (await route.fetch()).json();
+    await route.fulfill({ json: { ships: ships.filter((id: string) => id !== later) } });
+  });
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  await saveAndReload(page);
+  expect((await savedTweaks(page))?.[LIST]).toEqual({ ships: { added: ['mine'] } });
+  expect(await shipCfg(page, later)).toBeUndefined();
+  await page.unroute(`**/${LIST}`);
+  await page.reload();
+  await waitForGame(page);
+  expect((await shipCfg(page, later))?.id).toBe(later);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  // In the editor it is a list like any other.
+  await openEditor(page, LIST);
+  expect(JSON.parse(await editorText(page)).ships.slice(-2)).toEqual([later, 'mine']);
+});
+
+test('a setting the game needs comes back when it is deleted, and one it can do without stays out', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, 'config/game.json');
+  const { render: { starCount }, ...game } = JSON.parse(await editorText(page));
+  await setEditorText(page, JSON.stringify({ ...game, centralBody: { ...game.centralBody, solarFlares: undefined }, render: {} }));
+  await saveAndReload(page);
+  expect(await savedTweaks(page)).toEqual({ 'config/game.json': { centralBody: { solarFlares: null } } });
+  const now = await page.evaluate(() => window.kirbyMelee.config.game);
+  expect(now.render.starCount).toBe(starCount);
+  expect(now.centralBody.solarFlares).toBeUndefined();
+});
+
+test('a mod can leave out files and settings it does not change', async ({ page }) => {
+  await page.route('**/config/net.json', (route) => route.fulfill({ status: 404 }));
+  await page.route('**/config/teams.json', (route) => route.fulfill({ json: { defaultBudget: 60 } }));
+  await openGame(page);
+  const { net, teams } = await page.evaluate(() => window.kirbyMelee.config);
+  expect(net).toEqual(JSON.parse(await readFile('config/net.json', 'utf8')));
+  expect(teams).toEqual({ ...JSON.parse(await readFile('config/teams.json', 'utf8')), defaultBudget: 60 });
 });
 
 test('ships added in two tabs are both kept in the ship list', async ({ page, context }) => {

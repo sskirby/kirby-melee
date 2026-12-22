@@ -923,3 +923,22 @@ test('turning the phone upright between two duels stops the countdown, and the b
   await page.locator('#btn-next').tap();
   expect(await state()).toBe('playing');
 });
+
+test('on the pause screen a tap on the speaker opens the volume slider, the only one there, and mutes nothing', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 1 });
+  });
+  const speaker = page.locator('#sound-toggle'), slider = page.locator('#volume input');
+  await page.touchscreen.tap(300, 200); // lets sound start
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  await expect(page.locator('#pause')).toBeVisible();
+  await expect(page.locator('#pause input[type=range]')).toHaveCount(0);
+  await expect(slider).toBeHidden();
+  await speaker.tap();
+  await expect(slider).toBeVisible();
+  expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+});

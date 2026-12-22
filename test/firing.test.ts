@@ -52,8 +52,8 @@ test('a secondary pressed for just under a quarter of a second is used once, and
   }
 });
 
-test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 4 a second if left out', () => {
-  const usesInASecond = (rate?: number) => {
+test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats', () => {
+  const usesInASecond = (rate: number) => {
     const w = new World({ ...calm, combat: { ...calm.combat, secondaryRepeatsPerSecond: rate } }, [byId('starwing_brawler'), byId('iron_swarm')], { seed: 1 });
     const s = w.ships[0];
     let n = 0;
@@ -62,7 +62,7 @@ test('combat.secondaryRepeatsPerSecond sets how often a held secondary repeats, 
     return n;
   };
   assert.equal(usesInASecond(5), 5);
-  assert.equal(usesInASecond(undefined), 4);
+  assert.equal(usesInASecond(4), 4);
 });
 
 test('pressing or holding the cloak key while cloaked does nothing until the cloak runs out', () => {
@@ -407,14 +407,14 @@ test('a gun held along with a cut-out ability can keep the battery too low for i
   assert.ok(onFor(5, { secondary: true }) > 0.5);
 });
 
-test('combat.heldRestartSeconds sets how much energy a cut-out held ability waits for: 1 second of drain if left out, never more than a full battery', () => {
-  const backAt = (heldRestartSeconds?: number) => {
+test('combat.heldRestartSeconds sets how much energy a cut-out held ability waits for, never more than a full battery', () => {
+  const backAt = (heldRestartSeconds: number) => {
     const { s, step } = holding('dominion_wedge', 0, { ...weightless, combat: { ...weightless.combat, heldRestartSeconds } });
     for (let i = 0; i < 3000; i++) if (step(true)) return Math.round(s.energy);
     return null;
   };
   const { drainPerSecond } = ability(byId('dominion_wedge'), 'secondary', 'channel');
-  assert.equal(backAt(undefined), drainPerSecond);
+  assert.equal(backAt(1), drainPerSecond);
   assert.equal(backAt(2), 2 * drainPerSecond);
   assert.equal(backAt(1000), byId('dominion_wedge').energy.max);
 });

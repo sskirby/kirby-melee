@@ -16,7 +16,7 @@ import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
-import { cameraConfig, followSight, framedShips, newSight, type Sight } from './framing.ts';
+import { followSight, framedShips, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
@@ -123,10 +123,10 @@ export class World {
     // the only other limit (there are no per-ability cooldowns). Secondaries
     // repeat slower, so a press that lasts a moment too long uses one only once.
     this.repeatInterval = {
-      primary: 1 / (game.combat?.repeatsPerSecond ?? 8),
-      secondary: 1 / (game.combat?.secondaryRepeatsPerSecond ?? 4),
+      primary: 1 / game.combat.repeatsPerSecond,
+      secondary: 1 / game.combat.secondaryRepeatsPerSecond,
     };
-    this.heldRestartSeconds = game.combat?.heldRestartSeconds ?? 1;
+    this.heldRestartSeconds = game.combat.heldRestartSeconds;
     this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
     this.rng = makeRng(this.seed);
     // This match's central body, asteroids and sky (see src/theme.ts).
@@ -147,7 +147,7 @@ export class World {
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
       this.add(this.ships, s);
     });
-    this.camera = cameraConfig(game);
+    this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
   }
@@ -219,12 +219,13 @@ export class World {
     const a = this.game.asteroids;
     const r = at?.r ?? this.rng.range(a.minRadius, a.maxRadius);
     const { x, y, vx, vy } = at ?? placeAsteroid(this, r, when);
+    const hp = Math.max(1, Math.ceil(r * a.hpPerRadius * a.healthMultiplier));
     const ast: Asteroid = {
       id: this.nextId++, kind: 'asteroid',
       x, y, vx, vy, r,
       mass: a.density * r * r,
-      hp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
-      maxHp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
+      hp,
+      maxHp: hp,
       alive: true,
     };
     this.add(this.asteroids, ast);

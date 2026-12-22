@@ -178,6 +178,8 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
   await expect(s.locator('#toast')).toHaveText(/The other player left/);
   await expect(s.locator('#menu .spectating')).toHaveText(/The other player left: take their place/);
+  await expect(s.locator('#announcer')).toContainText('You\'re watching this game. The other player left: take their place');
+  await expect(s.locator('#announcer')).toContainText('Player 2: nobody yet.');
   await host.page.evaluate(() => window.kirbyMelee.leaveOnline());
   await expect(s.locator('#toast')).toHaveText(/The host left/, CONFIG_SWITCH);
   expect(await s.evaluate(() => window.kirbyMelee.online)).toBeNull();
@@ -647,13 +649,17 @@ test('a match whose guest has gone silent counts down on the host\'s screen, and
   const play = (seconds: number) => h.evaluate((s) => { for (let t = 0; t < s; t += 1 / 60) window.kirbyMelee.tick(1 / 60); }, seconds);
   await play(1.5);
   await expect(wait).toHaveText('Waiting for opponent...');
+  const heard = h.locator('#announcer');
+  await expect(heard, 'a hiccup is not read out').not.toContainText('Waiting');
   // A stall that lasts, with the guest still heard from (it switched tab, say): no countdown, but no need to wait either.
   await play(2);
   await expect(stop).toBeVisible();
   await expect(h.locator('#net-wait-left')).toHaveCount(0);
+  await expect(heard).toHaveText('Waiting for opponent...');
   const silentFor = (seconds: number) => h.evaluate((s) => { const k = window.kirbyMelee; k.online!.heard = performance.now() - s * 1000; k.tick(1 / 60); }, seconds);
   await silentFor(4.5);
   await expect(h.locator('#net-wait-left')).toHaveText('Ending the match in 6');
+  await expect(heard).toHaveText('Waiting for opponent...The match ends if this takes too long.');
   await silentFor(7.5);
   await expect(h.locator('#net-wait-left')).toHaveText('Ending the match in 3');
 
@@ -827,6 +833,18 @@ test('a player who switches away pauses the match, and the other is told why and
     expect(notice.y + notice.height).toBeLessThanOrEqual(button.y);
   }
   await expect(h.locator('#pause #net-wait')).toContainText('Your opponent switched away');
+  await playOne(host, 2);
+  expect((await h.locator('#announcer').textContent())!.match(/switched away/g), 'read out once').toHaveLength(1);
+  // Lost as well now, so nobody can resume.
+  const lost = await h.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    Object.assign(o, { absence: 'gone', heldUntil: performance.now() + 60_000, away: [false, false] });
+    k.render();
+    return document.querySelector('#announcer')!.textContent;
+  });
+  expect(lost).toContain('Your opponent lost connection.');
+  expect(lost).not.toContain('can resume');
+  await h.evaluate(() => { const k = window.kirbyMelee, o = k.online!; o.absence = null; o.away = [false, true]; k.render(); });
   for (const key of ['Enter', 'Escape']) await h.keyboard.press(key);
   await playOne(host, 0.1);
   expect(await h.evaluate(() => window.kirbyMelee.online!.lock!.request)).toBeNull();
@@ -849,6 +867,7 @@ test('Esc opens a box to leave from while the match stands still, which closes o
   await g.keyboard.press('Escape');
   await playOne(guest, 0.1);
   await expect(g.locator('#btn-keep-waiting')).toBeVisible();
+  await expect(g.locator('#announcer')).toContainText('Keep waiting, or leave the online game?');
   await g.keyboard.press('Escape');
   await playOne(guest, 0.1);
   await expect(leave).toHaveCount(0);
@@ -1074,12 +1093,22 @@ test('a team battle online: each player hears that the other is ready, the secon
   await host.page.keyboard.press('Escape');
   await run(host, guest, 2, spectator);
   await expect(between(host)).toContainText('Hold Esc to leave.');
+  await expect(host.page.locator('#announcer')).toContainText('Hold Esc to leave.');
+  const parted = await host.page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.parted = { reason: 'Gone.' }; k.render();
+    const said = document.querySelector('#announcer')!.textContent;
+    k.parted = null; k.render();
+    return said;
+  });
+  expect(parted, 'a tap leaves once the other player is gone').not.toContain('Hold Esc');
   await expect(between(guest)).not.toContainText('Hold Esc to leave.');
   for (const p of [host, guest]) await expect(between(p)).not.toContainText('paused');
   await host.page.keyboard.press('Enter');
   await run(host, guest, 2, spectator);
   await expect(between(host)).toContainText('Waiting for your opponent... Hold Esc to leave.');
   await expect(between(guest)).toContainText('Your opponent is ready.');
+  await expect(guest.page.locator('#announcer')).toContainText('Your opponent is ready.');
   await expect(between(spectator)).toContainText('Waiting for the players...');
   expect(await screens()).toEqual(['between', 'between', 'between']);
 
@@ -1950,7 +1979,7 @@ test('an online pause that lands in the middle of a frame leaves the ships clear
     lock.request = 'pause';
   });
   const seen = await host.page.evaluate(() => {
-    const k = window.kirbyMelee, lock = k.online!.lock!, at = () => k.world!.ships.map((s) => k.renderer.views.get(s.id)!.obj.position.x);
+    const k = window.kirbyMelee, lock = k.online!.lock!, at = () => k.world!.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x);
     const frame = (lock.delayTicks - 2) * k.world!.dt; // the pause takes effect two steps into the next one
     k.tick(frame);
     const playing = !lock.paused;

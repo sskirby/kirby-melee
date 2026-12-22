@@ -153,7 +153,7 @@ test('tweaks that cannot be used, or that give another config than the host\'s, 
   };
   for (const [what, files, version] of [
     ['HTML for a number', { [TALON]: { score: '<img src=x onerror="window.__pwned=1">' } }],
-    ['a section the game needs taken out', { 'config/game.json': { render: null } }],
+    ['a number for a whole section', { 'config/game.json': { render: 5 } }],
     ['a file outside config/', { 'index.html': {} }],
     ['nothing', undefined],
     ['a format from a newer build', width(3100), 999],

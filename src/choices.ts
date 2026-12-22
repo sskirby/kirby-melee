@@ -2,7 +2,7 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also whether an iPhone player has closed the hint about the home screen, and the online seat this browser last had.
+// Also whether the camera shakes, whether an iPhone player has closed the hint about the home screen, and the online seat this browser last had.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
 // everything read is checked, and whatever doesn't fit is left out.
@@ -14,6 +14,7 @@ import type { Mode, PlayerPick } from './main.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
+const SHAKE_KEY = 'kirbyMelee.cameraShake';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 /** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
 const SEAT_KEY = 'kirbyMelee.seat';
@@ -38,6 +39,14 @@ export function loadHazardLevel(): HazardLevel {
 }
 
 export function saveHazardLevel(level: HazardLevel): void { write(HAZARD_KEY, level); }
+
+/** Whether the camera shakes, as last picked on the pause screen, or null if it never was. */
+export function loadCameraShake(): boolean | null {
+  const saved = read(SHAKE_KEY);
+  return saved === 'on' ? true : saved === 'off' ? false : null;
+}
+
+export function saveCameraShake(on: boolean): void { write(SHAKE_KEY, on ? 'on' : 'off'); }
 
 /** Has this browser's player closed the "Add to Home Screen" hint? */
 export const homeHintClosed = (): boolean => read(HOME_HINT_KEY) === 'closed';

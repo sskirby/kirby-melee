@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks, countFightFiles } from '../src/tweaks.ts';
+import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks, countFightFiles, applyTweak, tweakFor } from '../src/tweaks.ts';
 import { browserReadJson, DownloadError, loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
@@ -67,6 +67,35 @@ test('tweakedReadJson applies tweaks to the real config, and can add a ship', as
   assert.equal(config.ships[1].crew, 99);
 });
 
+test('a ship list tweak says what was added, removed or moved, so ships the game gets later still show up', () => {
+  const path = 'config/ships/index.json', later = { ships: ['new', 'a', 'b', 'c', 'newer'] };
+  const cases: [saved: string[], tweak: object | undefined, later: string[]][] = [
+    [['a', 'b', 'c'], undefined, ['new', 'a', 'b', 'c', 'newer']],
+    [['a', 'b', 'c', 'mine'], { added: ['mine'] }, ['new', 'a', 'b', 'c', 'newer', 'mine']],
+    [['a', 'c', 'mine'], { added: ['mine'], removed: ['b'] }, ['new', 'a', 'c', 'newer', 'mine']],
+    [['mine', 'c', 'a'], { added: ['mine'], removed: ['b'], order: ['mine', 'c', 'a'] }, ['mine', 'c', 'a', 'new', 'newer']],
+  ];
+  for (const [ships, change, then] of cases) {
+    const tweak = tweakFor(path, { ships: ['a', 'b', 'c'] }, { ships });
+    assert.deepEqual(tweak, change && { ships: change });
+    if (!tweak) continue;
+    assert.deepEqual(applyTweak(path, { ships: ['a', 'b', 'c'] }, tweak), { ships });
+    assert.deepEqual(applyTweak(path, later, tweak), { ships: then });
+  }
+  // A ship of the player's own that the game now has too is there once.
+  assert.deepEqual(applyTweak(path, { ships: ['a', 'mine'] }, { ships: { added: ['mine'] } }), { ships: ['a', 'mine'] });
+  // The same ship twice is left for the checks to refuse, and so is nonsense from an online host.
+  assert.deepEqual(tweakFor(path, { ships: ['a'] }, { ships: ['a', 'a'] }), { ships: ['a', 'a'] });
+  const nonsense = { ships: { added: 5, removed: {}, order: 'x' } };
+  assert.deepEqual(applyTweak(path, { ships: ['a'] }, nonsense), nonsense);
+});
+
+test('a tweak that only removes settings the game needs is no tweak', () => {
+  const game = { arena: { width: 1, height: 2 }, extra: 1 };
+  assert.equal(tweakFor('config/game.json', game, { extra: 1 }), undefined);
+  assert.deepEqual(tweakFor('config/game.json', game, { arena: { height: 3 } }), { arena: { height: 3 }, extra: null });
+});
+
 test('tweakedReadJson still reports broken JSON from the server', async () => {
   const read = tweakedReadJson(async () => { throw new Error('x.json is not valid JSON: oops'); }, { 'x.json': { a: 1 } });
   await assert.rejects(read('x.json'), /not valid JSON/);
@@ -124,6 +153,54 @@ test('tweaks to more files than any mod has are refused', () => {
 test('CONFIG_VERSION counts the migrations', () => {
   assert.equal(CONFIG_VERSION, 1 + MIGRATIONS.length);
   for (const m of MIGRATIONS) assert.equal(typeof m.run, 'function', m.note);
+});
+
+test('migration 9: a saved ship list becomes the ships added to it and removed from it', async () => {
+  const path = 'config/ships/index.json', { ships } = await fsRead(path) as { ships: string[] };
+  const migrated = (list: unknown) => migrateTweaks({ [path]: { ships: list } }, 8).files;
+  assert.deepEqual(migrated([...ships, 'mine']), { [path]: { ships: { added: ['mine'] } } });
+  assert.deepEqual(migrated(ships.slice(1)), { [path]: { ships: { removed: [ships[0]] } } });
+  assert.deepEqual(migrated(ships), {}, 'nothing changed');
+  const turned = ships.toReversed();
+  assert.deepEqual(migrated(turned), { [path]: { ships: { order: turned } } });
+  assert.deepEqual(migrated(['talon_interceptor']), { [path]: { ships: { removed: ships.filter((id) => id !== 'talon_interceptor') } } });
+  // Saved when there were 24 ships: the 12 that came next were never taken out.
+  const wave = ['grid_lightjet', 'variable_kestrel', 'psion_arbiter', 'formic_breaker', 'teardrop_probe', 'golden_improbability', 'red_marlin', 'ravager_hulk', 'hex_bloom', 'polite_disagreement', 'ragnarok_ark', 'nova_ascendant'];
+  assert.deepEqual(migrated([...ships.filter((id) => !wave.includes(id)), 'mine']), { [path]: { ships: { added: ['mine'] } } });
+  assert.deepEqual(migrated(null), { [path]: { ships: null } });
+});
+
+test('migration 10: a setting removed to turn something off stays off', () => {
+  const r = migrateTweaks({
+    'config/game.json': { combat: { friendlyFire: null }, match: { startOrbiting: null, endDelay: null }, render: { showGravityRings: null, quality: { high: { multisample: null }, low: { bloom: null } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: null } } } },
+    'config/sound.json': { vary: null, master: { reverb: null, lowpass: null, bassBoost: null }, events: null },
+  }, 9);
+  assert.deepEqual(r.files, {
+    'config/game.json': { combat: { friendlyFire: false }, match: { startOrbiting: false, endDelay: null }, render: { showGravityRings: false, quality: { high: { multisample: false }, low: { bloom: false } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: 0 } } } },
+    'config/sound.json': { vary: false, master: { reverb: false, lowpass: 0, bassBoost: 0 }, events: null, enabled: false },
+  });
+  assert.match(r.warnings.join(), /all sound is switched off/);
+  const sound = migrateTweaks({ 'config/sound.json': { master: null } }, 9);
+  assert.deepEqual([sound.files, sound.warnings], [{ 'config/sound.json': { master: { reverb: false } } }, []]);
+  assert.deepEqual(migrateTweaks({ ['config/ships/talon_interceptor.json']: { crew: 5 } }, 9).files, { ['config/ships/talon_interceptor.json']: { crew: 5 } });
+});
+
+test('migration 10: removed asteroid layouts and central body types stay as they played', async () => {
+  const game = async (patch: object) => (await loadConfig(tweakedReadJson(fsRead, migrateTweaks({ 'config/game.json': patch }, 9).files))).game;
+  const shipped = await game({});
+  const { belt } = shipped.asteroids.layouts;
+  assert.deepEqual((await game({ asteroids: { layouts: null } })).asteroids.layouts, {});
+  assert.deepEqual((await game({ asteroids: { layouts: { shower: null } } })).asteroids.layouts, { belt });
+  const look = ({ variety }: typeof shipped) => [variety.centralBodyTypes, variety.centralBodyRadiusMultiplier];
+  assert.deepEqual(look(await game({ variety: null })), [[], [1, 1]]);
+  assert.deepEqual(look(await game({ variety: { centralBodyTypes: null } })), [[], shipped.variety.centralBodyRadiusMultiplier]);
+  assert.deepEqual(look(await game({ variety: { centralBodyRadiusMultiplier: null } })), [shipped.variety.centralBodyTypes, [1, 1]]);
+});
+
+test('a slip in a ship list change written by hand is refused', async () => {
+  for (const ships of [{ add: ['talon_interceptor'] }, { added: 'talon_interceptor' }]) {
+    await assert.rejects(loadConfig(tweakedReadJson(fsRead, { 'config/ships/index.json': { ships } })), /ships must be a list, not an object/);
+  }
 });
 
 test('migrations run in order from the saved version, and say what they dropped', () => {
@@ -340,7 +417,9 @@ test('migration 8: tweaks that play the removed "flame" sound keep it, with thei
 test('migration 8: a tweak that deleted the "flame" sound, or every sound, does not get it back', () => {
   for (const sounds of [{ flame: null }, null]) {
     const files = { 'config/sound.json': { sounds, events: { bump: 'flame' } } };
-    assert.deepEqual(migrateTweaks(structuredClone(files), 7).files, files);
+    // (No sounds at all: migration 10 turns sound off, as the game would put them back.)
+    const kept = sounds ? files : { 'config/sound.json': { ...files['config/sound.json'], enabled: false } };
+    assert.deepEqual(migrateTweaks(structuredClone(files), 7).files, kept);
   }
 });
 

@@ -11,6 +11,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
   thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
+  A ship too deep to climb out gets an arrow showing which way to burn: mostly sideways, to spiral out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
   planet at a distance rolled per match, all orbiting the same way; ships that would start
@@ -95,8 +96,9 @@ and Enter confirms. A local match that someone is flying in also pauses by itsel
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
 countdown to the next one, as does tapping Esc; holding Esc for a second leaves. (Online the countdown can't be
 paused, but holding Esc leaves there too.) Enter rematches, and M toggles sound (`mute` in `controls.json`). The
-pause screen, and the speaker button while the mouse is over it, have a volume slider. Both
-settings are remembered between visits. Some keyboards can't register many keys at once
+speaker button in the corner shows a volume slider while the mouse is over it, also on the pause screen. The pause screen
+turns **Camera shake** on or off; it starts off if your system asks for reduced motion. All of these
+are remembered between visits. Some keyboards can't register many keys at once
 (ghosting); if one player's keys stop responding, try different bindings.
 
 **Watch replay** on the result screen (or R, `replay` in `controls.json`) shows the last seconds of the fight again (`match.replaySeconds` in
@@ -141,7 +143,10 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - Tweaks are saved in the browser (`localStorage`), not in the files. Each one is
   stored as a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386) of just the
   fields you changed, so updates to the game's own config still come through for
-  everything you didn't touch. Arrays are replaced whole.
+  everything you didn't touch. Arrays are replaced whole, except the ship list: that
+  tweak says which ships you added and removed, so ships the game gets later still show up.
+- A setting the game needs comes back with its default if you delete it (not inside a list,
+  though, and an ability always needs its `type`). To turn something off, set it to `false` or `0`.
 - Tweaked files are highlighted in the file list with a count of changed values.
   Inside a file, the gutter marks lines that differ from the default (yellow),
   edits not saved yet (blue) and removed lines (red); hover a marker to see the default, and click its ↺ to put just that change back.
@@ -187,6 +192,11 @@ file does (the config editor shows the same note for the field under the cursor)
 - `config/ships/<id>.json`: one file per ship.
 
 Any field you leave out of a ship falls back to a default (all but `id` and `name`).
+
+In a built copy, a setting the game needs that another file leaves out is as the game shipped
+with it, and so is all of `net.json`, `sound.json` or `teams.json` if you delete that file (for
+a silent mod, set `enabled` to `false` in `sound.json`). In a checkout, the files in `config/`
+are themselves the defaults, so keep every file and setting there.
 
 `schemas/` has a [JSON Schema](https://json-schema.org/) for each kind of file, made from the
 types in `src/types.ts`, `src/abilities/` and `src/audio.ts` (`mise run docs`). The game checks

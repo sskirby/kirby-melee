@@ -261,7 +261,8 @@ test.describe('a pause', () => {
     });
     await pause(page);
     await audio(page, 'suspended');
-    const slider = (await page.locator('#pause-volume input').boundingBox())!;
+    await page.locator('#sound-toggle').hover();
+    const slider = (await page.locator('#volume input').boundingBox())!;
     await page.mouse.click(slider.x + slider.width / 2, slider.y + slider.height / 2);
     const blips = await page.evaluate(() => (window as unknown as { blips: string[] }).blips);
     expect(blips.length).toBeGreaterThan(0);
@@ -409,11 +410,41 @@ test('the volume slider over the speaker button works at once, mutes at the bott
     k.togglePause();
   });
   expect(await sound()).toEqual({ volume: 0.5, muted: true });
-  const inPause = page.locator('#pause-volume input');
-  await expect(inPause).toHaveValue('0');
-  const b = (await inPause.boundingBox())!;
+  await button.hover();
+  await expect(slider).toHaveValue('0');
+  const b = (await slider.boundingBox())!;
   await page.mouse.click(b.x + b.width - 2, b.y + b.height / 2);
   expect(await sound()).toEqual({ volume: 1, muted: false });
+});
+
+test('a shot fired with its key is heard, and the mute key is remembered', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.keyboard.press('Shift'); // browsers only start audio after a key press or click
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready && window.kirbyMelee.sound.chimed); // past the "sound on" blip
+  const fire = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    // Only a sound that really starts counts: `play` answers null when nothing does.
+    const heard: string[] = (window as unknown as { heard: string[] }).heard = [];
+    const play = k.sound.play.bind(k.sound);
+    k.sound.play = (name, ...rest) => { const played = play(name, ...rest); if (name && played) heard.push(name); return played; };
+    k.tick(1 / 60);
+    return k.config.controls.players[0].primary;
+  });
+  expect(await heard(page), 'nothing is fired yet').toEqual([]);
+  await page.keyboard.down(fire);
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  await page.keyboard.up(fire);
+  expect(await heard(page)).toEqual(['railgun']); // the Bastion Carrier's main gun
+
+  await page.keyboard.press('KeyM');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); // the game reads its keys each frame
+  expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(true);
+  await page.reload();
+  await waitForGame(page);
+  expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(true);
+  await expect(page.locator('#sound-toggle')).toContainText('Muted');
 });
 
 test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move the slider once it has the focus', async ({ page }) => {
@@ -475,8 +506,9 @@ test('Enter after setting the volume by keyboard on the pause screen resumes, no
     k.togglePause();
   });
   await page.locator('#btn-quit').focus();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#pause-volume input')).toBeFocused();
+  await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-quit');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); // past the camera shake switch and the speaker button
+  await expect(page.locator('#volume input')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-resume');
   await page.keyboard.press('Enter');

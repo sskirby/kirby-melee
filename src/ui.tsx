@@ -21,16 +21,17 @@ import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
+import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
-import type { OnlineSession } from './online.ts';
+import { COMING_BACK, type OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import { clock } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, TextInput, Title,
+  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -71,8 +72,10 @@ export function renderFatal(container: HTMLElement, { title, message, store, rel
   const root = mounted = createRoot(container);
   flushSync(() => root.render((
     <Overlay id="fatal">
-      <Title>{title}</Title>
-      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
+      <div role="alert" className="flex flex-col items-center gap-3.5">
+        <Title>{title}</Title>
+        <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
+      </div>
       {store && (
         <div className="flex flex-col items-center gap-2">
           <p>Your saved config tweaks may be the cause.</p>
@@ -94,6 +97,7 @@ function App({ g }: GameProps) {
   const touchP = g.touchUi ? g.touchPlayer() : null, flying = touchP !== null && !g.onlinePaused;
   return (
     <>
+      <Announcer g={g} />
       <Hud g={g} hidden={!hud} />
       {ov === 'menu' && <Menu g={g} />}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
@@ -121,6 +125,71 @@ function App({ g }: GameProps) {
   );
 }
 
+/**
+ * What a screen reader reads out as it changes: messages, results, and on the menu each player's pick and whether
+ * they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
+ * Text that goes away isn't read, nor text that is the same as before. Leave countdowns out, or every second is read.
+ */
+function Announcer({ g }: GameProps) {
+  const result = g.overlay === 'over' || g.overlay === 'between';
+  const lines: Record<string, string | null | undefined> = {
+    toast: g.toastText,
+    ...waitNews(g),
+    screen: screenNews(g),
+    roasts: result ? roastLines(g).join(' ') : '',
+    next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
+    note: noteNews(g),
+    hint: g.overlay === 'between' ? leaveHintNote(g) : g.overlay === 'online' ? watchersNote(g) : '',
+  };
+  if (g.overlay === 'menu') g.picks.forEach((_, i) => { lines[`player ${i}`] = pickNews(g, i); });
+  // (Not atomic: only the line that changed is read, not all of them.)
+  return <div id="announcer" role="status" aria-atomic="false" className="sr-only">{Object.entries(lines).map(([key, line]) => <p key={key}>{line}</p>)}</div>;
+}
+
+/** Player i's column of the menu, in a few words. An online opponent's pick only once they are ready, not every ship they scroll past. */
+function pickNews(g: Game, i: number): string {
+  const pick = g.picks[i], o = g.online, theirs = !!o && (o.watching || i !== o.me);
+  if (theirs && o.waiting && i === 1) return 'Player 2: nobody yet.'; // the guest left
+  const picked = g.mode === 'team' ? `${pick.budget} points, ${pick.team.map((id) => g.ship(id).name).join(', ')}` : pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name;
+  return `Player ${i + 1}: ${[
+    theirs && !pick.ready ? 'choosing' : picked,
+    !o && (pick.human ? 'human' : `computer (${SKILL_NAMES[pick.skill]})`),
+    theirs && !o.watching && o.theirAway && 'switched away',
+    pick.ready && 'ready',
+  ].filter(Boolean).join(', ')}.`;
+}
+
+/** Why an online match stands still, once it is more than a hiccup, that this can end it, and the box to leave from. */
+function waitNews(g: Game): { wait: string; end: string; box: string } {
+  const o = g.online, lost = whoIsLost(g);
+  const waiting = g.netWaiting() && !!o && (o.longStalled || !!lost);
+  const said = g.onlinePaused && !lost && pauseNote(g).startsWith(waitReason(g)); // by the pause's own words
+  return {
+    wait: waiting && !said ? waitReason(g) : '',
+    end: waiting && o.givesUpIn != null ? g.spectating ? 'You leave the game if this takes too long.' : 'The match ends if this takes too long.' : '',
+    box: g.waitMenu ? 'Keep waiting, or leave the online game?' : '',
+  };
+}
+
+/** What the screen that is up says first. */
+function screenNews(g: Game): string {
+  if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
+  if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
+  if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
+  const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
+  return r ? `${r.title}${/\W$/.test(r.title) ? '' : '.'} ${r.sub}` : '';
+}
+
+/** The line under it that comes and goes. */
+function noteNews(g: Game): string {
+  // (A guest being taken back into a fight goes through every step of joining again and again: it is told once.)
+  if (g.overlay === 'online') return g.lobby.back && !g.lobby.error ? COMING_BACK : g.lobby.status;
+  if (g.overlay === 'menu') return g.online && g.editor.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
+  if (g.overlay === 'over' || g.overlay === 'replay') return g.parted ? partedNote(g) : rematchNote(g);
+  if (g.overlay === 'between') return g.parted ? partedNote(g) : betweenNote(g);
+  return '';
+}
+
 /** Who else has the game out of sight, if anyone, as the start of a sentence. */
 function whoIsAway(g: Game): string | null {
   const o = g.online;
@@ -137,6 +206,10 @@ function whoIsLost(g: Game, short?: boolean): string | null {
   return who && `${who} lost connection${short ? '' : '. Waiting for them to come back...'}`;
 }
 
+/** Why the match stands still. `short`: see whoIsLost. */
+const waitReason = (g: Game, short?: boolean): string =>
+  whoIsLost(g, short) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...');
+
 /**
  * The match stands still for want of the other side's keys: why, how long until we give up on them, and the host's
  * way to do so now. `row`: the last two side by side, in fewer words. `leave`: with a button to leave. Esc makes it a box with a way to leave (Game.waitMenu).
@@ -145,7 +218,7 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
   <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
                                    g.waitMenu && 'rounded-md border border-edge bg-space/90 px-6 py-4', className)}>
     {/* (Paused, this stands where the pause's own note was, so it also says why Resume is off.) */}
-    {whoIsLost(g, row) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...')}
+    {waitReason(g, row)}
     {row && g.online?.theirAway && !g.spectating && <div className="text-base font-normal">You can go on once they are back.</div>}
     <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
       {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
@@ -164,6 +237,13 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
 const offlineOnline = <T,>(g: Game, offline: T, online: T): T => (g.online ? online : offline);
 
 // ---------------------------------------------------------------- menu
+
+const LOADING_TWEAKS = 'Loading your saved tweaks. No match can start until they have loaded.';
+
+/** What a spectator in the picker can do. */
+const watchingNote = (g: Game): string => `You're watching this game. ${g.online?.waiting
+  ? 'The other player left: take their place, or stay and watch whoever does.'
+  : 'The match starts when both players are ready.'}`;
 
 function Menu({ g }: GameProps) {
   const { controls } = g.config;
@@ -189,7 +269,7 @@ function Menu({ g }: GameProps) {
       {/* Fixed sizes here and in the columns, so the menu doesn't jump when the mode or budget changes. In a window too short for it all, only the ship lists give way. */}
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor.saving
-        ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">Loading your saved tweaks. No match can start until they have loaded.</p>
+        ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
         : <p className="intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px] phone:[display:none]">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
@@ -214,9 +294,7 @@ function Menu({ g }: GameProps) {
             {g.homeHint && !g.online
               ? <HomeScreenHint g={g} />
               : g.spectating
-              ? <Hint className="spectating">You're watching this game. {g.online?.waiting
-                ? 'The other player left: take their place, or stay and watch whoever does.'
-                : 'The match starts when both players are ready.'}</Hint>
+              ? <Hint className="spectating">{watchingNote(g)}</Hint>
               : g.online
               ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
               : g.touchUi
@@ -258,14 +336,11 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <div id="hazard-level" className="flex w-80 items-center gap-2.5 phone:w-auto phone:gap-2 [--pc:var(--color-gold)]">
-    <span className="text-sm whitespace-nowrap opacity-75">Hazards</span>
-    <div className="flex flex-1">
-      {HAZARD_LEVELS.map((level) => (
-        <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
-                      onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
-    </div>
-  </div>);
+  <SwitchRow id="hazard-level" label="Hazards" className="w-80 phone:w-auto phone:gap-2">
+    {HAZARD_LEVELS.map((level) => (
+      <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
+                    onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
+  </SwitchRow>);
 
 function tweaksNote(g: Game): string {
   const { tweaked, tweaksOff, saved } = g.tweaks;
@@ -349,7 +424,7 @@ function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
 /** Pops up in the corner of a player's column once they're ready. `low`: on a phone the switches are in that corner, so in the one below. */
 function ReadyTag({ shown, low }: { shown: boolean; low: boolean }) {
   return (
-    <div className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
+    <div aria-hidden={!shown} className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
                        shown ? 'scale-100 opacity-100' : 'scale-80 opacity-0')}>
       READY
     </div>);
@@ -548,10 +623,20 @@ function PauseMenu({ g }: GameProps) {
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
-      {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
+      <ShakeSwitch />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
     </>);
+}
+
+/** Whether explosions shake the camera. */
+function ShakeSwitch() {
+  const on = useSyncExternalStore(watchCameraShake, cameraShakes);
+  return (
+    <SwitchRow id="camera-shake" label="Camera shake" className="[&_button]:py-1 [&_button]:text-xs">
+      <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>
+      <SwitchButton pressed={!on} onClick={() => setCameraShake(false)}>Off</SwitchButton>
+    </SwitchRow>);
 }
 
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
@@ -626,7 +711,7 @@ const Stopped = ({ g }: GameProps) => (
   </Overlay>);
 
 function Over({ g }: GameProps) {
-  const r = g.teamMatch ? teamResult(g) : duelResult(g);
+  const r = matchResult(g);
   if (!r) return null;
   const again = !g.online || g.online.sameAgain;
   return (
@@ -681,6 +766,8 @@ function ReplayBar({ g }: GameProps) {
 /** The result screen's headline. */
 interface Result { title: string; sub: string; color?: Color }
 
+const matchResult = (g: Game): Result | null => (g.teamMatch ? teamResult(g) : duelResult(g));
+
 function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
@@ -701,32 +788,50 @@ function teamResult(g: Game): Result | null {
   return { title, color: g.colors[w], sub };
 }
 
+/** How the last duel of a team battle ended. */
+function betweenResult(g: Game): Result | null {
+  const duel = g.teamMatch?.duels.at(-1);
+  if (!duel) return null;
+  const names = duel.ships.map((id) => g.ship(id).name), w = duel.winner;
+  if (w < 0) return { title: 'Both ships destroyed', sub: `${names[0]} and ${names[1]} are gone.` };
+  const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
+  return { title: `${g.playerName(w)} won the duel`, color: g.colors[w], sub: `${names[w]} survives with ${duel.crew[w]} crew${repaired}. ${names[1 - w]} is lost.` };
+}
+
+/** Between duels: what the next one waits for, if not just the countdown. */
+function betweenNote(g: Game): string {
+  const o = g.online;
+  if (!o) return !g.countdownPaused ? '' : g.touchUi ? 'Countdown paused.' : 'Countdown paused. Tap Esc to go on.';
+  const lost = whoIsLost(g);
+  if (lost) return lost;
+  if (o.watching) return 'Waiting for the players...';
+  if (o.next?.me) return o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...';
+  if (o.next?.them) return 'Your opponent is ready.';
+  return o.theirAway ? 'Your opponent switched away.' : '';
+}
+
+/** The ships of the next duel of a team battle. */
+const nextShips = (g: Game): string[] => g.teamMatch?.nextDuel().ids.map((id) => g.ship(id).name) ?? [];
+
+/** Between duels online: that Esc, just tapped, has to be held. */
+const leaveHintNote = (g: Game): string => (g.online && g.leaveHint && !g.parted && !g.online.mayStopWaiting ? 'Hold Esc to leave.' : '');
+
 /** Between two duels of a team battle: how the last one ended and who fights next. */
 function Between({ g }: GameProps) {
-  const tm = g.teamMatch, o = g.online;
-  if (!tm || !tm.duels.length) return null;
-  const duel = tm.duels[tm.duels.length - 1];
-  const names = duel.ships.map((id) => g.ship(id).name);
-  const w = duel.winner;
-  const next = tm.nextDuel().ids.map((id) => g.ship(id).name);
-  const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
+  const tm = g.teamMatch, o = g.online, r = betweenResult(g);
+  if (!tm || !r) return null;
+  const next = nextShips(g);
   const left = g.countdownPaused ? 'paused' : `${Math.max(0, Math.ceil(g.betweenTimer))}s`;
-  const pausedNote = !g.countdownPaused ? '' : g.touchUi ? 'Countdown paused.' : 'Countdown paused. Tap Esc to go on.';
   return (
     <Overlay id="between" bar={!!g.online}>
-      {w < 0
-        ? <><Title>Both ships destroyed</Title><Sub>{names[0]} and {names[1]} are gone.</Sub></>
-        : (
-          <>
-            <Title color={g.colors[w]}>{g.playerName(w)} won the duel</Title>
-            <Sub>{names[w]} survives with {duel.crew[w]} crew{repaired}. {names[1 - w]} is lost.</Sub>
-          </>)}
+      <Title color={r.color}>{r.title}</Title>
+      <Sub>{r.sub}</Sub>
       <Roasts g={g} />
       {/* Above the teams: below them, a phone's Next battle button would cover it. */}
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
       <Teams g={g} />
-      {!g.parted && <Note>{!o ? pausedNote : whoIsLost(g) ? `${whoIsLost(g)}${o.absence === 'gone' ? ` ${o.givesUpIn}` : ''}` : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
-        {o && g.leaveHint && !o.mayStopWaiting && ' Hold Esc to leave.'}</Note>}
+      {!g.parted && <Note>{betweenNote(g)}{o?.absence === 'gone' && ` ${o.givesUpIn}`}
+        {leaveHintNote(g) && ` ${leaveHintNote(g)}`}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}
       {!o?.watching && !g.parted && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
         ? !o?.next?.me && <small>({left})</small>
@@ -739,9 +844,9 @@ function Between({ g }: GameProps) {
 }
 
 /** A joke about each ship of the duel that just ended that crashed itself to death (src/roast.ts). */
+const roastLines = (g: Game): string[] => (g.world ? roasts(g.world, g.config.game.roasts) : []);
 function Roasts({ g }: GameProps) {
-  const lines = g.world ? roasts(g.world, g.config.game.roasts) : [];
-  return <>{lines.map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
+  return <>{roastLines(g).map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
 }
 
 /** Both teams as two lists: lost ships struck out, the ship in the fight highlighted with its crew. */
@@ -767,9 +872,15 @@ function Teams({ g }: GameProps) {
     </div>);
 }
 
+/** A room whose last guest left keeps its spectators. */
+function watchersNote(g: Game): string {
+  const n = g.online?.watcherCount;
+  return !n ? '' : n === 1 ? '1 person is still watching.' : `${n} people are still watching.`;
+}
+
 /** Host a game or join one by its room code. The first button takes the focus, for the keyboard (unless an invite link is being followed, or the dialog came up by itself). */
 function Online({ g }: GameProps) {
-  const u = g.lobby, watching = g.online?.watcherCount;
+  const u = g.lobby;
   const copy = async () => {
     try { await navigator.clipboard.writeText(u.link); u.setStatus('Link copied.'); }
     catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
@@ -819,8 +930,7 @@ function Online({ g }: GameProps) {
             </form>
           </div>)}
       <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
-      {/* A room whose last guest left keeps its spectators. */}
-      {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
+      {watchersNote(g) && <p id="room-watchers" className="m-0 opacity-80">{watchersNote(g)}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
       {typing && <div className="h-full shrink-0" />}
     </Overlay>);
@@ -920,7 +1030,7 @@ const CLICK_WAIT = 400;
 /**
  * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it
  * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
- * in a fight, where the fire buttons are over that corner: there a tap mutes, and the pause screen has the slider.
+ * in a fight, where the fire buttons are over that corner: there a tap mutes, and the slider waits for a pause.
  */
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
@@ -977,7 +1087,9 @@ function SoundToggle({ g }: GameProps) {
         <span>{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
-      <div id="volume" className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
+      {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}
+      <div id="volume" onFocus={() => { if (g.pauseChoice && !g.spectating) { g.pauseChoice = 0; g.render(); } }}
+           className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
         <div className="rounded-md border border-edge bg-space/90 px-2.5 py-1"><VolumeSlider g={g} /></div>
       </div>
     </div>);

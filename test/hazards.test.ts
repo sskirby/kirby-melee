@@ -1,4 +1,5 @@
-// Stars' solar flares and black holes' ion jets (src/sim/hazards.ts).
+// Stars' solar flares and black holes' ion jets (src/sim/hazards.ts), and what the hazard level does to
+// them and the other hazards (src/hazard-level.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { World, type Hazard, type SimEvent } from '../src/sim.ts';
@@ -6,7 +7,7 @@ import { degrees, radians } from '../src/angles.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import { inHazardPath } from '../src/sim/hazards.ts';
 import { AIPilot } from '../src/ai.ts';
-import { byId, calm, config, oneBody } from './arena.ts';
+import { byId, calm, config, oneBody, ships } from './arena.ts';
 import { rollTheme } from '../src/theme.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import type { CentralBodyKind, GameConfig } from '../src/types.ts';
@@ -292,6 +293,84 @@ test('the computer pilot keeps further from a denser central body, which pulls h
 });
 
 test('a big hazard multiplier does not ask for more asteroids than can be moved in time', () => {
-  const game = withHazardLevel({ ...config, hazardMultipliers: { high: 1000 } }, 'high');
+  const game = withHazardLevel({ ...config, hazardMultipliers: { ...config.hazardMultipliers, high: 1000 } }, 'high');
   assert.deepEqual(game.asteroids.count, [500, 500]);
+});
+
+test('normal hazards are the config as written; low and high scale the hazards by their multipliers', () => {
+  assert.equal(withHazardLevel(config, 'normal'), config, 'normal (1x) changes nothing');
+  const custom = { ...config, hazardMultipliers: { low: 0.25, normal: 1, high: 3 } };
+  for (const [game, level] of [[config, 'low'], [config, 'high'], [custom, 'low'], [custom, 'high']] as const) {
+    const m = hazardMultiplier(game, level);
+    assert.equal(m, game.hazardMultipliers![level]);
+    const g = withHazardLevel(game, level);
+    const types = (c: typeof config) => c.variety!.centralBodyTypes!;
+    types(g).forEach((t, i) => {
+      const before = types(config)[i].weight ?? 1;
+      assert.equal(t.weight, t.kind === 'star' || t.kind === 'blackHole' ? before * m : before, t.type);
+    });
+    const [lo, hi] = config.variety!.centralBodyRadiusMultiplier!;
+    assert.deepEqual(g.variety!.centralBodyRadiusMultiplier, [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))]);
+    // Calm spells shrink (or grow) so whole cycles come m times as often.
+    for (const k of ['solarFlares', 'ionJets'] as const) {
+      const [a, b] = g.centralBody[k]!.interval, [a0, b0] = config.centralBody[k]!.interval;
+      assert.ok(m > 1 ? a < a0 / m && b < b0 / m : a > a0 / m && b > b0 / m, `${k} ${a}-${b}`);
+      assert.ok(a >= 0 && a <= b);
+    }
+    assert.deepEqual(g.asteroids.count, config.asteroids.count.map((n) => Math.round(n * m)));
+    assert.equal(g.asteroids.respawnDelay, config.asteroids.respawnDelay / m);
+    // Everything else is as it was, and the config itself is untouched.
+    assert.equal(g.centralBody.solarFlares!.warning, config.centralBody.solarFlares!.warning);
+    assert.deepEqual(g.physics, config.physics);
+  }
+  assert.equal(config.asteroids.count[0], 10, 'the config is not changed in place');
+  // Hazards can't be divided by 0: it means next to none.
+  const none = withHazardLevel({ ...config, hazardMultipliers: { low: 0, normal: 1, high: 2 } }, 'low');
+  assert.deepEqual(none.asteroids.count, [0, 0]);
+  assert.ok(none.centralBody.solarFlares!.interval[0] > 100 && Number.isFinite(none.asteroids.respawnDelay));
+});
+
+test('a world built at a hazard level plays by it: more stars and black holes, rocks and flares at high', () => {
+  const tally = (level: 'low' | 'normal' | 'high') => {
+    let hazardous = 0, rocks = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const w = new World(config, [ships[0], ships[1]], { seed, hazardLevel: level });
+      if (w.theme.centralBody.kind !== 'planet') hazardous++;
+      rocks += w.theme.asteroidCount;
+      assert.equal(w.asteroids.length, w.theme.asteroidCount);
+    }
+    return { hazardous, rocks };
+  };
+  const low = tally('low'), normal = tally('normal'), high = tally('high');
+  assert.ok(low.hazardous < normal.hazardous && normal.hazardous < high.hazardous, JSON.stringify([low, normal, high]));
+  assert.ok(low.rocks < normal.rocks && normal.rocks < high.rocks);
+  // Stars and black holes weigh 2 each beside five planets at 1: about 4 in 9 matches at normal.
+  assert.ok(Math.abs(normal.hazardous / 300 - 4 / 9) < 0.08, String(normal.hazardous));
+});
+
+test('stars flare and black holes jet m times as often a minute at a level of m', () => {
+  // Counted over whole cycles: calm spell, warning, then the flare or jets.
+  const perMinute = (kind: 'star' | 'blackHole', level: 'low' | 'normal' | 'high') => {
+    let warnings = 0, minutes = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const theme = structuredClone(rollTheme(config, seed));
+      theme.centralBody.kind = kind;
+      theme.asteroidCount = 0;
+      const w = new World(config, [], { seed, theme, hazardLevel: level });
+      for (let t = 0; t < 240 / w.dt; t++) {
+        w.step([]);
+        warnings += w.events.filter((e) => e.type === 'hazard' && e.phase === 'warning').length;
+        w.events.length = 0;
+      }
+      minutes += 4;
+    }
+    return warnings / minutes;
+  };
+  for (const kind of ['star', 'blackHole'] as const) {
+    const normal = perMinute(kind, 'normal');
+    for (const level of ['low', 'high'] as const) {
+      const ratio = perMinute(kind, level) / normal;
+      assert.ok(Math.abs(ratio / hazardMultiplier(config, level) - 1) < 0.15, `${kind} ${level}: ${ratio.toFixed(2)}x as often`);
+    }
+  }
 });
