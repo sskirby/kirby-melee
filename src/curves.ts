@@ -4,6 +4,7 @@
 
 import { FULL_TURN } from './angles.ts';
 import { clamp } from './util.ts';
+import { exp, sin } from './trig.ts';
 
 /** `x` kept between 0 and 1. */
 export function clamp01(x: number): number { return clamp(x, 0, 1); }
@@ -23,7 +24,7 @@ export function rampDown(t: number, over: number): number { return Math.max(0, 1
  * `phase` shifts where in its swing it starts, so that things given different
  * phases don't pulse in step. `1 + 0.1 * wave(time, 8)` is a 10% throb.
  */
-export function wave(time: number, rate: number, phase = 0): number { return Math.sin(time * rate + phase); }
+export function wave(time: number, rate: number, phase = 0): number { return sin(time * rate + phase); }
 
 /**
  * A flame's or a spark's restless jumping: a value from 0 up to 1 that changes
@@ -31,7 +32,7 @@ export function wave(time: number, rate: number, phase = 0): number { return Mat
  * `time` does (a paused picture). Things given different phases don't jump together.
  */
 export function flicker(time: number, phase = 0): number {
-  const v = Math.sin(Math.floor(time * 60) * 12.9898 + phase * 78.233) * 43758.5453;
+  const v = sin(Math.floor(time * 60) * 12.9898 + phase * 78.233) * 43758.5453;
   return v - Math.floor(v);
 }
 
@@ -53,7 +54,7 @@ export function quickening(elapsed: number, over: number, from: number, to: numb
  * the gap is gone).
  */
 export function approach(from: number, to: number, rate: number, dt: number): number {
-  return to + (from - to) * Math.exp(-rate * dt);
+  return to + (from - to) * exp(-rate * dt);
 }
 
 /**
@@ -61,7 +62,7 @@ export function approach(from: number, to: number, rate: number, dt: number): nu
  * has to be measured some special way (the short way round the arena, say)
  * before moving along it.
  */
-export function shareClosed(rate: number, dt: number): number { return 1 - Math.exp(-rate * dt); }
+export function shareClosed(rate: number, dt: number): number { return 1 - exp(-rate * dt); }
 
 /** `value` less `amount`, stopping at 0: for a flash or a timer running out. */
 export function drain(value: number, amount: number): number { return Math.max(0, value - amount); }

@@ -12,6 +12,7 @@ import type { World } from '../sim.ts';
 import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Ship, Target } from '../entities.ts';
 import { rampUp } from '../curves.ts';
+import { cos, sin } from '../trig.ts';
 
 export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>>): void {
   const dt = world.dt;
@@ -54,7 +55,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     const thrust = c.thrust * mult('thrustMultiplier');
     const maxSpeed = c.maxSpeed * mult('maxSpeedMultiplier');
     const before = speedOf(s);
-    kick(s, Math.cos(s.angle), Math.sin(s.angle), thrust * dt);
+    kick(s, cos(s.angle), sin(s.angle), thrust * dt);
     // Thrust alone can't push past maxSpeed, but it can still steer.
     // Gravity (below) is free to sling you faster than that, and so is
     // thrust inside the central body's slingshot zone, so even a slow ship can

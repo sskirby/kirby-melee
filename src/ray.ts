@@ -4,6 +4,7 @@
 // first touches it. Distances to things are taken the short way round the
 // arena, so a ray fired across an edge still finds its target.
 
+import { cos, sin } from './trig.ts';
 import type { Arena } from './arena.ts';
 import type { Radians } from './angles.ts';
 import type { Point } from './entities.ts';
@@ -21,8 +22,8 @@ export class Ray {
     this.arena = arena;
     this.x = x;
     this.y = y;
-    this.dirX = Math.cos(angle);
-    this.dirY = Math.sin(angle);
+    this.dirX = cos(angle);
+    this.dirY = sin(angle);
   }
 
   /** How far down the ray `p` sits: negative when it is behind the start. */

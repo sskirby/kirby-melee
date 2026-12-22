@@ -7,6 +7,7 @@ import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, BEAM } from './damage.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
+import { cos, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility } from '../types.ts';
 import type { Asteroid, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
@@ -23,7 +24,7 @@ export function fireBeam(
     { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
 ): number {
   // The beam leaves from the ship's nose.
-  const ray = new Ray(world.arena, s.x + Math.cos(angle) * s.r, s.y + Math.sin(angle) * s.r, angle);
+  const ray = new Ray(world.arena, s.x + cos(angle) * s.r, s.y + sin(angle) * s.r, angle);
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from

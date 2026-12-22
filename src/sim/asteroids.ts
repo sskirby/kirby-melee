@@ -10,6 +10,7 @@ import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
 import { outOfSight } from '../framing.ts';
+import { cos, sin } from '../trig.ts';
 
 /** Keep a new rock at least this far from a ship's hull. */
 const SHIP_CLEARANCE = 160;
@@ -40,8 +41,8 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   for (let tries = 0; tries < PLACE_TRIES; tries++) {
     const dist = field.radius + (rng() - 0.5) * belt.width;
     const th = rng() * FULL_TURN;
-    x = world.centralBody.x + Math.cos(th) * dist;
-    y = world.centralBody.y + Math.sin(th) * dist;
+    x = world.centralBody.x + cos(th) * dist;
+    y = world.centralBody.y + sin(th) * dist;
     if (clearSpot(world, { x, y, r })) break;
   }
   // On a near-circular orbit, all the same way round.
@@ -97,7 +98,7 @@ function showerVelocity(world: World): { vx: number; vy: number } {
   const [lo, hi] = shower?.speed ?? [200, 300];
   const course = turned(heading, times(spread, world.rng() * 2 - 1));
   const speed = world.rng.range(lo, hi);
-  return { vx: Math.cos(course) * speed, vy: Math.sin(course) * speed };
+  return { vx: cos(course) * speed, vy: sin(course) * speed };
 }
 
 /** A shower at the start of a match is already under way: rocks anywhere clear of the central body and ships. */
