@@ -728,8 +728,6 @@ export class OnlineSession {
       console.error(err);
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
-    // A match began meanwhile, which a real host starts only once we have its latest tweaks.
-    if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
     const hash = loaded ? configHash(loaded) : '';
     if (loaded && hash === this.configHash && this.settled) {
       // Tweaks we already play with (the host sent them again, or saved the same config): just say so,
@@ -739,6 +737,8 @@ export class OnlineSession {
       if (this.watching) this.link.send({ type: 'watch' });
       return;
     }
+    // A match began meanwhile, which a real host starts only under the config it last sent us.
+    if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
     if (!loaded || hash !== config) {
       const them = this.watching ? 'the host' : 'your opponent';
       const reason = !loaded ? `The host's config tweaks could not be used, so you left their game.`

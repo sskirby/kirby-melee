@@ -409,6 +409,32 @@ test('tweaks that come, or have loaded, during a match are left alone, and so is
   }
 });
 
+test('a match that begins while the guest loads the tweaks it has once more goes on, with nothing to note', async () => {
+  const r = await room({ host: width(3000) }), session = r.guest.online!;
+  const said: string[] = [];
+  r.guestLink.loses = (m) => { said.push(m.type); return false; };
+  session.receive({ type: 'tweaks', files: width(3000), config: session.configHash });
+  r.ready();
+  const { lock } = session;
+  assert.ok(lock);
+  await r.until(() => said.includes('hello'), 'they have loaded');
+  r.run(150);
+  assert.deepEqual([session.lock === lock, [...session.odd]], [true, []]);
+  inStep(r);
+});
+
+test('tweaks that reach a spectator during a match are not loaded', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.settle();
+  r.ready();
+  const session = r.watchers[0].online!, seen = session.tweaksSeen;
+  session.receive({ type: 'tweaks', files: width(3000), config: 'theirs' });
+  assert.deepEqual([session.tweaksSeen, [...session.odd]], [seen, ['tweaks']]);
+  r.run(150);
+  inStep(r);
+});
+
 test('only an answer to a ping of ours counts as a round trip, and only once', async () => {
   const r = await room();
   r.pass(1);
