@@ -52,6 +52,9 @@ import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
 
+/** What a player picked, as another browser sent it: unchecked (OnlineSession.checkPick). */
+interface SentPick { ship?: unknown; budget?: unknown; team?: unknown }
+
 /** Host: one spectator's connection. */
 interface Spectator {
   ch: Channel;
@@ -991,8 +994,9 @@ export class OnlineSession {
   /** Host: for a spectator who comes between two duels, or on the result screen, or a guest who is back between two duels: the fight that ended last, and how. */
   sendEnded(ch: Channel): void {
     const g = this.game, { start, results } = this;
-    if (!start || !g.world || (g.state !== 'between' && g.state !== 'over')) return;
-    const n = this.lock?.tick ?? 1, s = saveWorld(g.world); // (any tick but 0 will do: nothing more is played of it)
+    const world = g.resultWorld ?? g.world; // (the host may be watching the replay)
+    if (!start || !world || (g.state !== 'between' && g.state !== 'over')) return;
+    const n = this.lock?.tick ?? 1, s = saveWorld(world); // (any tick but 0 will do: nothing more is played of it)
     const last = results.at(-1);
     ch.send({ type: 'match', start, duels: results.slice(0, -1), n, s, p: false, by: -1, ended: true, ...this.standing });
     ch.send(last ? { type: 'duel', k: results.length - 1, crew: last.crew, energy: last.energy } : { type: 'over', n, s });
@@ -1085,13 +1089,10 @@ export class OnlineSession {
         if (this.watching || msg.round !== this.matches) break;
         if (!this.hostMovedOn()) break;
         const pick = g.picks[them];
-        const t = g.config.teams;
-        const ship = typeof msg.ship === 'string' && (msg.ship === RANDOM_SHIP || g.shipById(msg.ship)) ? msg.ship : pick.ship;
-        const budget = isNum(msg.budget) ? Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(msg.budget))) : pick.budget;
-        const sent = checkTeam(msg.team, (id) => !!g.shipById(id));
+        const { ship, budget, team: sent } = this.checkPick(msg, pick);
         // A team worth more than its budget (or breaking the repeat rules) can only come from a
         // modified game: keep the last team shown and don't let them be ready.
-        const fits = !!sent && teamFits(sent, budget, g.config.ships, t);
+        const fits = !!sent && teamFits(sent, budget, g.config.ships, g.config.teams);
         const team = fits ? sent : pick.team;
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         // Only what this mode plays with counts: a guest's team is drawn again when our tweaks reach it.
@@ -1286,21 +1287,27 @@ export class OnlineSession {
     if (!this.betweenMatches) return;
     g.setMode(msg.mode, { fromNet: true });
     g.setHazardLevel(msg.hazards, { fromNet: true });
-    const t = g.config.teams;
     msg.picks.forEach((sent: unknown, i) => {
-      const v = (sent ?? {}) as { ship?: unknown; ready?: unknown; budget?: unknown; team?: unknown };
-      const pick = g.picks[i];
-      if (typeof v.ship === 'string' && (v.ship === RANDOM_SHIP || g.shipById(v.ship))) pick.ship = v.ship;
-      if (isNum(v.budget)) pick.budget = Math.max(t.minBudget, Math.min(t.maxBudget, Math.round(v.budget)));
-      pick.team = checkTeam(v.team, (id) => !!g.shipById(id)) ?? pick.team;
-      pick.ready = v.ready === true;
+      const v = (sent ?? {}) as SentPick & { ready?: unknown };
+      const pick = g.picks[i], { ship, budget, team } = this.checkPick(v, pick);
+      Object.assign(pick, { ship, budget, team: team ?? pick.team, ready: v.ready === true });
     });
     g.render();
   }
 
+  /** A pick as another browser sent it, as far as it makes sense here: a ship or budget that doesn't is left as in `pick`, and such a team is null. */
+  checkPick(sent: SentPick, pick: PlayerPick): { ship: string; budget: number; team: string[] | null } {
+    const g = this.game, isShip = (id: string) => !!g.shipById(id);
+    return {
+      ship: typeof sent.ship === 'string' && (sent.ship === RANDOM_SHIP || isShip(sent.ship)) ? sent.ship : pick.ship,
+      budget: isNum(sent.budget) ? g.withinBudgets(Math.round(sent.budget)) : pick.budget,
+      team: checkTeam(sent.team, isShip),
+    };
+  }
+
   /** Spectator, or a guest who was lost and is back: a match or duel is running. Build it the way the players did, then go on from where the host is. */
   watchMatch(msg: Extract<Received, { type: 'match' }>): void {
-    const g = this.game, t = g.config.teams;
+    const g = this.game;
     const sent = msg.start as Extract<Received, { type: 'start' }> | null;
     const start = sent && typeof sent === 'object' ? this.checkStart(sent) : null;
     const { n, s, round, budgets } = msg, back = !this.watching;
@@ -1322,7 +1329,7 @@ export class OnlineSession {
       if (tm.over) return;
     }
     // (This page's own budget may be another one, and a rematch with these teams has to fit the host's.)
-    if (back) g.picks.forEach((p, i) => { p.budget = Math.max(t.minBudget, Math.min(t.maxBudget, Math.round((budgets as number[])[i]))); });
+    if (back) g.picks.forEach((p, i) => { p.budget = g.withinBudgets(Math.round((budgets as number[])[i])); });
     this.beginMatch(start, results, { ended: msg.ended === true, back });
     if (back) { this.matches = round as number; this.resumed = msg.ended !== true; }
     if (n > 0) {
@@ -1359,13 +1366,7 @@ export class OnlineSession {
     const g = this.game, keys = g.keys;
     let changed = false;
     for (const k of g.config.controls.players) {
-      if (g.mode === 'team') changed = g.teamPickKeys(pick, k) || changed;
-      else {
-        const ids = g.duelChoices(), idx = ids.indexOf(pick.ship);
-        const move = (d: number) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
-        if (keys.consumeRepeating(k.thrust) || keys.consumeRepeating(k.left)) move(-1);
-        if (keys.consumeRepeating(k.down) || keys.consumeRepeating(k.right)) move(1);
-      }
+      changed = g.pickKeys(pick, k) || changed;
       if (keys.consume(k.primary)) { pick.ready = !pick.ready; keys.ignoreUntilReleased(k.primary); changed = true; }
       keys.consume(k.secondary); // no human/computer switch online
     }
@@ -1550,17 +1551,19 @@ export class OnlineSession {
       },
     });
     this.wentAway = [...this.away];
-    this.lock.onPause = () => {
-      if (!this.lock?.paused) { this.wentAway = [...this.away]; this.resumed = false; }
+    const { lock } = this, { recording } = g;
+    lock.onPause = () => {
+      if (!lock.paused) { this.wentAway = [...this.away]; this.resumed = false; }
       g.pauseChoice = 0; g.holdSound(); g.render();
+    };
+    lock.onTick = (t, a, b) => {
+      if (!lock.paused) recording?.add([a, b]);
+      if (this.me !== 0 || !this.spectators.some((sp) => sp.ready)) return;
+      if (!this.feed.length) this.feedStart = t;
+      this.feed.push(a, b);
     };
     if (this.me === 0) {
       this.feed = [];
-      this.lock.onTick = (t, a, b) => {
-        if (!this.spectators.some((sp) => sp.ready)) return;
-        if (!this.feed.length) this.feedStart = t;
-        this.feed.push(a, b);
-      };
       this.broadcast(this.matchMessage());
     }
     this.stalled = this.waitShown = 0;
@@ -1668,6 +1671,7 @@ export class OnlineSession {
     if (!f || !this.lock || (!now && this.lock.tick < f.n)) return;
     this.final = null;
     try {
+      g.recording?.hostEnding(f.s as Parameters<typeof loadWorld>[1]);
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
     } catch (err) {
       console.error(err);
@@ -1681,6 +1685,9 @@ export class OnlineSession {
   duelOver(result: DuelResult): void {
     this.results.push(result);
     this.lock = null; // this duel's lockstep is done; ships drift until the next one
+    const { recording, world } = this.game;
+    // Our copy may have gone another way since worlds were last compared, or not have got to the end.
+    if (!recording?.complete || TeamMatch.resultOf(world!).crew.join() !== result.crew.join()) this.game.recording = null;
     this.game.endDuel(result);
   }
 

@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useRef } from 'react';
-import type { ComponentProps, CSSProperties, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
 
@@ -143,19 +143,21 @@ export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & {
 }
 
 /**
- * A horizontal slider from 0 to 1. `onStart`: it was taken hold of. `onSettle`: it was let go, or a key moved it.
+ * A horizontal slider from 0 to 1, in steps of `step / max`. `onStart`: it was taken hold of, or focused for its keys.
+ * `onSettle`: it was let go, or a key moved it.
  * A drag doesn't leave the focus on it, or a player's arrow keys would move it
  * instead of their ship. Once focused by Tab, its keys are its own.
  */
-export function Slider({ value, onChange, onStart, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onStart: () => void; onSettle: () => void }) {
+export function Slider({ value, max = 100, step = 5, onChange, onStart, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'max' | 'step' | 'onChange'> & { value: number; max?: number; step?: number; onChange: (value: number) => void; onStart: (how: 'pointer' | 'keys') => void; onSettle: () => void }) {
   const dragging = useRef(false);
   return (
-    <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
+    <input {...props} type="range" min={0} max={max} step={step} value={Math.round(value * max)}
            className={cx('h-7 cursor-pointer accent-accent-edge', className)}
-           onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
-           onFocus={() => { if (!dragging.current) onStart(); }}
+           onChange={(e) => onChange(Number(e.currentTarget.value) / max)}
+           onFocus={() => { if (!dragging.current) onStart('keys'); }}
            onPointerDown={(e) => {
-             onStart(); // (Safari doesn't focus a slider for the mouse)
+             if (e.button !== 0 || dragging.current) return; // the browser's menu, or a second finger, which moves nothing
+             onStart('pointer'); // (Safari doesn't focus a slider for the mouse)
              const slider = e.currentTarget, { pointerId } = e;
              dragging.current = true;
              // (On the window: a finger or mouse can be let go anywhere.)
@@ -184,9 +186,9 @@ export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
 // ---------------------------------------------------------------- panels and cards
 
 /** A player's box with a coloured top edge: a picker column, a team list. */
-export function Panel({ color, className, children }: Children & { color: Color; className?: string }) {
+export function Panel({ color, className, children, ...props }: Omit<ComponentProps<'section'>, 'color'> & { color: Color }) {
   return (
-    <section className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
+    <section {...props} className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
       {children}
     </section>);
 }
@@ -208,8 +210,8 @@ export function SheetBox({ color, seeThrough, className, style, ...props }: Comp
 }
 
 /** A scrolling column of cards. */
-export const CardList = ({ className, children }: Children & { className: string }) =>
-  <ul className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
+export const CardList = ({ className, children, ref }: Children & { className: string; ref?: Ref<HTMLUListElement> }) =>
+  <ul ref={ref} className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
 
 /** A rounded number tag: a ship's balance score. */
 export const Badge = ({ title, className, children }: Children & { title?: string; className?: string }) =>

@@ -84,10 +84,12 @@ In the ship picker each player uses their own keys: thrust (W / ↑) or left mov
 the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
 ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 The match starts when every human player is ready (Enter also starts it).
+Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
+The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
 T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
-The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, and skill.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, skill, and how their ship list is sorted.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
@@ -96,6 +98,12 @@ paused, but holding Esc leaves there too.) Enter rematches, and M toggles sound 
 pause screen, and the speaker button while the mouse is over it, have a volume slider. Both
 settings are remembered between visits. Some keyboards can't register many keys at once
 (ghosting); if one player's keys stop responding, try different bindings.
+
+**Watch replay** on the result screen shows the last seconds of the fight again (`match.replaySeconds` in
+`config/game.json`, 10 to start with), and dragging
+its timeline goes to any other moment of the fight. Space pauses it, H plays it at half speed and Esc goes back.
+After a team battle it shows the last duel. Online each player can watch on their own, but not if their copy of
+the fight had to be corrected from the host's on the way, or if they arrived in the middle of it.
 
 ### Touch screens
 
@@ -114,7 +122,7 @@ so one phone is one player.
 Play with the phone held sideways. The first tap asks for full screen where
 the browser allows it (Android, iPads), and a button on the menu and the pause screen asks
 again after you leave it; on an iPhone, Share → Add to Home Screen opens
-it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen.
+it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen, and on most phones the ship lists' sort and filter box too.
 The controls show after a touch and hide again when a key is
 pressed, so a laptop with a touch screen keeps the keyboard.
 

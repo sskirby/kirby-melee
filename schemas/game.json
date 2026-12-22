@@ -314,6 +314,9 @@
     },
     "endDelay": {
      "$ref": "#/definitions/NonNegative"
+    },
+    "replaySeconds": {
+     "$ref": "#/definitions/Positive"
     }
    },
    "required": [
