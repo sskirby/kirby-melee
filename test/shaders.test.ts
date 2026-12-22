@@ -28,3 +28,11 @@ test('no shader squares with pow, which GLSL leaves undefined below 0', () => {
     .flatMap((f) => powSquares(readFileSync(new URL(f, SRC), 'utf8')).map((line) => `src/${f}:${line}`));
   assert.deepEqual(found, [], 'use sq (src/fx/glsl.ts)');
 });
+
+// `dot` of two unit vectors can round to just over 1, and the hull looks raise the fresnel term to a power.
+test('no shader lets a fresnel term fall below 0', () => {
+  const source = readFileSync(new URL('fx/shaders.ts', SRC), 'utf8');
+  const terms = [...source.matchAll(/float f = (.*?);/g)].map((m) => m[1]).filter((term) => term.includes('dot('));
+  assert.equal(terms.length, 2);
+  for (const term of terms) assert.match(term, /^max\(0\.0, /);
+});

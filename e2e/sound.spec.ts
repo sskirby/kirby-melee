@@ -439,6 +439,33 @@ test.describe('on a phone', () => {
     await touch('touchEnd', []);
   });
 
+  test('a finger tapping elsewhere during a slider drag does not end it: where it is let go is what is saved', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    await page.locator('#menu h1').tap(); // lets sound start
+    const button = page.locator('#sound-toggle'), slider = page.locator('#volume input');
+    await button.tap(); // opens the slider
+    await expect(slider).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const s = (await slider.boundingBox())!, b = (await button.boundingBox())!;
+    const thumb = (at: number) => ({ x: s.x + s.width * at, y: s.y + s.height / 2, id: 1 });
+    const other = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 2 };
+    await touch('touchStart', [thumb(0.9)]);
+    await touch('touchMove', [thumb(0.75)]);
+    await touch('touchStart', [thumb(0.75), other]); // on the speaker, which mutes
+    await touch('touchEnd', [other]);
+    await expect.poll(() => page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(true);
+    await touch('touchMove', [thumb(0.2)]); // and the drag, going on, unmutes
+    await expect.poll(() => page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+    await touch('touchEnd', []);
+    const volume = await page.evaluate(() => window.kirbyMelee.sound.volume);
+    expect(volume).toBeLessThan(0.5);
+    await page.reload();
+    await waitForGame(page);
+    expect(await page.evaluate(() => ({ muted: window.kirbyMelee.sound.muted, volume: window.kirbyMelee.sound.volume }))).toEqual({ muted: false, volume });
+  });
+
   test('a thumb that comes and goes elsewhere leaves "Tap for sound" its size until the finger on it lifts', async ({ page }) => {
     await openGame(page);
     await page.evaluate(() => window.kirbyMelee.setRendering(false));
