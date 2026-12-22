@@ -1,13 +1,13 @@
 // Whatever the other browser sends, an online game (OnlineSession in src/online.ts) takes only what
 // makes sense, as one property. Two kinds of junk arrive in every situation: real messages with a
 // field or two spoiled, which get past the first checks, and any old values under a known name.
-// What honest messages do is in test/online-session.test.ts. Worlds are sent as they were, and tweaks not at all:
-// test/net.test.ts and test/tweaks.test.ts test those.
+// What honest messages do is in test/online-session.test.ts. A match's world is sent as it was, and
+// snapshots and tweaks not at all: test/net.test.ts and test/tweaks.test.ts test those.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
 import { check, seldom } from './property.ts';
-import { Room, shipped, type RoomLink } from './room.ts';
+import { Room, shipped, wait, type RoomLink } from './room.ts';
 import { FakeGame } from './fakes/game.ts';
 import { RANDOM_SHIP } from '../src/picks.ts';
 import { MAX_DELAY_TICKS, SPECTATOR, type Channel } from '../src/net.ts';
@@ -50,7 +50,7 @@ function eavesdrop(): Record<Way, Msg[]> {
     r.runUntil(() => r.all((g) => g.state).every((s) => s === 'over' || s === 'between'), 'the duel has ended');
   };
   r.host.setHazardLevel('high');
-  r.guest.setHazardLevel('normal');
+  r.guest.setHazardLevel('low');
   r.settle();
   r.ready();
   r.run(20);
@@ -74,8 +74,9 @@ function eavesdrop(): Record<Way, Msg[]> {
   r.settle();
   // One of each keys message will do: they are most of the talk, and all alike.
   for (const w of WAYS) said[w] = said[w].filter((m, i, all) => !['in', 'feed', 'ping', 'pong'].includes(m.type) || all.findIndex((o) => o.type === m.type) === i);
-  // The picks for the team battle, as for a first match: the later ones don't count in a game that has had none.
-  for (const w of WAYS) said[w].push(...said[w].filter((m) => m.type === 'pick' && m.mode === 'team').map((m) => ({ ...m, round: 0 })));
+  // The guest ready for a first match, in either mode: the picks above were for other rounds and hazards.
+  const { ship, budget, team } = r.guest.picks[1];
+  for (const mode of ['duel', 'team']) said['guest to host'].push(...Array<Msg>(4).fill({ type: 'pick', ship, budget, team, ready: true, round: 0, mode, hazards: 'normal' }));
   // Nobody drifted, so nobody asked for this.
   for (const w of ['guest to host', 'spectator to host'] as const) said[w].push({ type: 'resync' });
   return said;
@@ -142,7 +143,7 @@ const nearly = (way: Way): fc.Arbitrary<Msg> => {
 };
 
 /** Where the game stands when the junk starts. */
-const PLACES = ['picker', 'ready', 'duel', 'team battle', 'between duels', 'ready for the next duel', 'result'] as const;
+const PLACES = ['picker', 'ready for a duel', 'ready for a team battle', 'duel', 'team battle', 'between duels', 'ready for the next duel', 'result'] as const;
 type Place = typeof PLACES[number];
 interface Case { place: Place; msgs: { m: Msg; frames: number | undefined }[] }
 const cases = (way: Way): fc.Arbitrary<Case> => fc.record({
@@ -170,12 +171,12 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
   hear(heard(from, 'hello'));
   if (place === 'picker') return { g, sent, tell };
 
-  const mode = ['ready', 'team battle', 'between duels', 'ready for the next duel'].includes(place) ? 'team' : 'duel';
+  const mode = ['ready for a team battle', 'team battle', 'between duels', 'ready for the next duel'].includes(place) ? 'team' : 'duel';
   if (me !== SPECTATOR) {
     hear({ type: 'mode', mode });
-    g.pick({ ready: place === 'ready' });
+    g.pick({ ready: place.startsWith('ready for a ') });
   }
-  if (place === 'ready') return { g, sent, tell };
+  if (place.startsWith('ready for a ')) return { g, sent, tell };
   if (me === 0) {
     hear({ ...heard(from, 'pick'), mode, hazards: g.hazardLevel, ready: true, round: 0 });
     g.online!.setReady();
@@ -214,39 +215,49 @@ const ENDS: Record<Way, string[]> = { 'guest to host': [], 'host to guest': ['ov
 /** ...and that may end the game. */
 const LEAVES: Record<Way, string[]> = { 'guest to host': ['hello', 'bye'], 'host to guest': ['hello', 'bye'], 'host to spectator': ['hello', 'bye'], 'spectator to host': [] };
 
+const MOST_CREW = Math.max(...config.ships.map((c) => c.crewMax ?? c.crew)), MOST_ENERGY = Math.max(...config.ships.map((c) => c.energy.max));
 const whole = (v: unknown, least: number, most = Infinity) => Number.isInteger(v) && (v as number) >= least && (v as number) <= most;
 
 /** What the session keeps of what it was told is what it can use. */
 function keepsOnlySense({ online: session, world }: FakeGame) {
-  const { lock, start, watchers, rtts, guestConfig } = session!;
+  const { lock, start, watchers, rtts, guestConfig, final, results, me } = session!;
   assert.ok(whole(watchers, 0), `${watchers} watching`);
   assert.ok(rtts.every(Number.isFinite), `round trips ${rtts}`);
   assert.equal(typeof guestConfig, 'string');
+  if (final) assert.ok(whole(final.n, 0) && typeof final.s === 'object', `the match ends at ${final.n}`);
+  for (const { crew, energy } of results) {
+    assert.ok(crew.length === 2 && crew.every((c) => whole(c, 0, MOST_CREW)), `crew ${crew}`);
+    assert.ok(energy.length === 2 && energy.every((e) => e === null || (e >= 0 && e <= MOST_ENERGY)), `energy ${energy}`);
+  }
   if (!lock) return;
   assert.ok(whole(start!.seed, 0, 0xffffffff), `seed ${start!.seed}`);
   assert.ok(whole(start!.hashEvery, 1), `worlds compared every ${start!.hashEvery}`);
   assert.ok(whole(start!.delayTicks, 1, MAX_DELAY_TICKS), `input delay ${start!.delayTicks}`);
-  assert.equal(typeof start!.tune.adaptiveDelay, 'boolean');
+  const { adaptiveDelay, ...numbers } = start!.tune;
+  assert.equal(typeof adaptiveDelay, 'boolean');
+  for (const [name, v] of Object.entries(numbers)) assert.ok(v >= 0 && v <= 60_000, `${name} ${v}`);
   assert.equal(world!.ships.length, 2);
   assert.ok(whole(lock.tick, 0), `tick ${lock.tick}`);
   assert.ok(whole(lock.acked, 0, lock.scheduledTo), `they have our keys to ${lock.acked} of ${lock.scheduledTo}`);
   assert.ok(Number.isInteger(lock.lastRemoteTick), `they are at ${lock.lastRemoteTick}`);
   for (const keys of lock.inputs) for (const [t, bits] of keys) assert.ok(Number.isInteger(t) && Math.abs(t - lock.tick) < 5000 && whole(bits, 0, 127), `keys ${bits} at ${t}`);
-  for (const t of lock.hostHashes.keys()) assert.ok(lock.nearTick(t), `a fingerprint for ${t}`);
+  for (const [t, h] of lock.hostHashes) assert.ok(me !== 0 && lock.nearTick(t) && Number.isInteger(h), `fingerprint ${h} for ${t}`);
 }
 
 for (const way of WAYS) {
-  test(`junk, ${way}: nothing throws, starts, moves or ends a match it shouldn't, or gets kept`, () => check(cases(way), ({ place, msgs }) => {
+  test(`junk, ${way}: nothing throws, is kept, or starts, moves or ends a match out of turn`, () => check(cases(way), ({ place, msgs }) => {
     const { g, sent, tell } = online(way, place);
     for (const { m: written, frames } of msgs) {
       const m = JSON.parse(JSON.stringify(written)) as Msg; // as it travels
       const session = g.online!, { lock, me, matches } = session, { state, mode, hazardLevel } = g;
       const tick = lock?.tick, saidNext = session.next?.me, duels = g.teamMatch?.duels.length;
-      const theirKeys = lock && [...lock.inputs[1]], watching = session.watcherCount;
+      const keys = lock?.inputs.map((k) => [...k]), acked = lock?.acked ?? 0, watching = session.watcherCount;
       const picks = structuredClone(g.picks);
       sent.length = 0;
       tell(m);
+      wait(100); // (a spectator may draw the picker a moment later)
       for (const s of sent) assert.ok(isReceived(s) && !(s.type === 'pong' && !Number.isFinite(s.ts)), `sent ${JSON.stringify(s)}`);
+      if (me !== 0 || (way === 'spectator to host' && !watching)) assert.ok(!sent.some((s) => s.type === 'snap'), 'gave away the world');
       if (!g.online) {
         assert.ok(LEAVES[way].includes(m.type), `${m.type} ended the game`);
         return;
@@ -259,13 +270,21 @@ for (const way of WAYS) {
         assert.ok(STARTS[way].includes(m.type), `${m.type} started a match`);
         if (m.type === 'match' && g.teamMatch) assert.equal(g.teamMatch.duels.length, (m.duels as unknown[]).length, 'duels left out');
         if (m.type === 'start') assert.equal(m.config, session.configHash, 'a match under another config');
+        if (m.type === 'pick') assert.deepEqual([!!m.ready, session.guestConfig], [true, session.configHash], 'the guest is not ready for this game');
         if (m.type === 'next' || me === 0) assert.ok(session.matches > matches ? picks[me].ready : saidNext, 'I had not said ready');
       } else {
         if (g.state !== state) assert.ok(ENDS[way].includes(m.type), `${m.type} went from ${state} to ${g.state}`);
-        if (session.lock) assert.equal(session.lock.tick, tick, `${m.type} moved the match`);
+        if (m.type === 'over' && g.state !== state) assert.equal(g.teamMatch, null, 'a team battle ends with its duels');
+        if (lock && session.lock) {
+          assert.equal(lock.tick, tick, `${m.type} moved the match`);
+          assert.ok(lock.acked >= acked, 'they have fewer of our keys than before');
+          if (me !== SPECTATOR) {
+            assert.deepEqual([...lock.inputs[me]], keys![me], `${m.type} changed my keys`);
+            if (m.type !== 'in' || m.w !== lock.seed) assert.deepEqual([...lock.inputs[1 - me]], keys![1 - me], 'keys from another duel');
+          }
+        }
         if (g.state === 'playing' || way === 'spectator to host') assert.deepEqual([g.mode, g.hazardLevel], [mode, hazardLevel], `${m.type} changed the rules`);
         if (g.teamMatch && g.teamMatch.duels.length !== duels) assert.equal(m.k, duels, 'the result of another duel');
-        if (m.type === 'in' && me === 0 && session.lock && m.w !== session.lock.seed) assert.deepEqual([...session.lock.inputs[1]], theirKeys, 'keys from another duel');
       }
       if (me !== SPECTATOR && !began) {
         const mine = g.picks[me], theirs = g.picks[1 - me];
@@ -280,5 +299,5 @@ for (const way of WAYS) {
       for (let i = 0; i < (frames ?? 0); i++) g.tick(1 / 60);
     }
     g.leaveOnline();
-  }, { runs: way === 'spectator to host' ? 50 : 170 })); // (a spectator has little to say)
+  }, { runs: way === 'spectator to host' ? 50 : 220 })); // (a spectator has little to say)
 }
