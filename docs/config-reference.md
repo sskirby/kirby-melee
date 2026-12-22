@@ -227,7 +227,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `speed` | `260` | Drone flying speed (a decoy's launch speed). |
 | `turnRate` | `180` | Drone turn rate, in degrees per second. |
 | `fireCooldown` | `0.7` | Fighters: seconds between shots. |
-| `drainPerSecond` | `4` | Leeches: energy drained per second while latched on. |
+| `drainPerSecond` | `4` | Leeches: energy drained per second while latched on, even through a shield. |
 | `drainTime` | `6` | Leeches: seconds they stay latched on. |
 | `boardTime` | `4` | Boarders: seconds they stay latched on. |
 
