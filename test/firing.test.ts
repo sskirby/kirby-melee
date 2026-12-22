@@ -241,6 +241,57 @@ const holding = (id: string, energy: number, rules = weightless) => {
   return { w, s, t, ab, step, regen: s.cfg.energy.regenPerSecond };
 };
 
+test('with a held ability in each slot, each key runs its own, and the primary goes first', () => {
+  const beam = ability(byId('zealot_lantern'), 'secondary', 'channel'), web = ability(byId('stasis_warden'), 'secondary', 'channel'), wall = ability(byId('grid_lightjet'), 'secondary', 'channel');
+  const fly = (primary: typeof beam, secondary: typeof beam) => {
+    const base = byId('zealot_lantern');
+    const { w, s, t } = duel('zealot_lantern', 'dominion_wedge', { rules: weightless, aCfg: { ...base, primary, secondary } });
+    /** What one step with these keys down ran, and what it cost. */
+    return { w, s, t, step: (...keys: Slot[]) => { const before = s.energy; w.step([Object.fromEntries(keys.map((k) => [k, true]))]); return { ran: s.channel, cost: before - s.energy }; } };
+  };
+  {
+    const { w, s, t, step } = fly(beam, web);
+    s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+    const crew = t.crew;
+    for (let i = 0; i < 1 / w.dt; i++) assert.equal(step('primary').ran, beam);
+    assert.ok(t.crew < crew, 'the beam burns');
+    assert.equal(step('secondary').ran, web);
+    assert.equal(s.tractorTarget, t);
+    const both = step('primary', 'secondary');
+    assert.equal(both.ran, beam);
+    assert.ok(Math.abs(both.cost - beam.drainPerSecond * w.dt) < 1e-9, 'only what runs is paid for');
+    assert.equal(s.tractorTarget, null, 'the web has let go');
+    assert.equal(step('secondary').ran, web, 'and takes hold again');
+    // On a battery with enough for the web but not for the beam to come back.
+    const low = () => { s.energy = 0; step('primary', 'secondary'); s.energy = web.drainPerSecond * w.heldRestartSeconds; };
+    low();
+    assert.equal(step('primary', 'secondary').ran, null, 'the primary still goes first while it waits for the battery');
+    assert.equal(step('secondary').ran, web);
+
+    // A press of the secondary counts, though it has to wait for the primary's key.
+    s.energy = 0;
+    step('secondary');
+    step('primary');
+    w.drainEvents();
+    step('primary', 'secondary');
+    assert.ok(w.drainEvents().some((e) => e.type === 'refused' && e.slot === 'secondary'));
+    s.energy = web.drainPerSecond * 0.5;
+    assert.equal(step('secondary').ran, web, 'pressed anew, it runs on what there is');
+  }
+  for (const [primary, secondary, slot] of [[wall, web, 'primary'], [web, wall, 'secondary']] as const) {
+    const { w, s, t, step } = fly(primary, secondary);
+    t.x = 2000; // out of the way
+    s.vx = 300;
+    for (let i = 0; i < 0.5 / w.dt; i++) step(slot);
+    const laid = w.walls.length;
+    assert.ok(laid > 3, `a wall in the ${slot} slot is laid`);
+    for (let i = 0; i < 0.5 / w.dt; i++) step(slot === 'primary' ? 'secondary' : 'primary');
+    for (let i = 0; i < 0.2 / w.dt; i++) step(slot);
+    assert.ok(w.walls.length > laid, 'laid again');
+    assert.ok(w.walls.every((x) => Math.hypot(x.dx, x.dy) < 30), 'and none across the gap where it was off');
+  }
+});
+
 test('short presses of a held beam burn as much for their energy as one long one', () => {
   const crewPerEnergy = (press: number) => {
     const { w, s, t, step, regen } = holding('zealot_lantern', 25, { ...weightless, asteroids: { ...weightless.asteroids, count: [0, 0] } });

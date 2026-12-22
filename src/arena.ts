@@ -10,7 +10,7 @@
 
 import { angleOf, type Radians } from './angles.ts';
 import { clamp } from './util.ts';
-import { cos, sin } from './trig.ts';
+import { cos, hypot, sin } from './trig.ts';
 import type { Point } from './entities.ts';
 
 /** Anything round: a point with a radius. */
@@ -32,7 +32,7 @@ export class Arena {
   dy(a: Point, b: Point): number { return this.shortY(b.y - a.y); }
 
   /** How far apart two points are, the short way round. */
-  distance(a: Point, b: Point): number { return Math.hypot(this.dx(a, b), this.dy(a, b)); }
+  distance(a: Point, b: Point): number { return hypot(this.dx(a, b), this.dy(a, b)); }
 
   /** The direction from a to b, the short way round. */
   bearing(a: Point, b: Point): Radians { return angleOf(this.dx(a, b), this.dy(a, b)); }
@@ -45,7 +45,7 @@ export class Arena {
     const rx = this.dx(start, p), ry = this.dy(start, p);
     const lengthSquared = lx * lx + ly * ly || 1;
     const k = clamp((rx * lx + ry * ly) / lengthSquared, 0, 1); // how far along the line the nearest point is
-    return Math.hypot(rx - lx * k, ry - ly * k);
+    return hypot(rx - lx * k, ry - ly * k);
   }
 
   /** A difference in x made the short way round: into [-width/2, width/2]. */

@@ -615,6 +615,9 @@
     },
     "duration": {
      "$ref": "#/definitions/NonNegative"
+    },
+    "shellScale": {
+     "$ref": "#/definitions/Positive"
     }
    },
    "required": [
