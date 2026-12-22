@@ -353,6 +353,7 @@ test('a phone has no room for the filter box and sort, but a tablet\'s keyboard 
     await expect(page.locator('.find-row:visible')).toHaveCount(2);
     await box.focus();
     await page.setViewportSize({ width, height: low }); // the keyboard opens, where that makes the page smaller
+    await expect(box).toBeVisible();
     await box.pressSequentially('r');
     // A press takes the focus from the box before it lands, and nothing may move under the finger.
     const second = page.locator('.ships').first().locator('.ship-card').nth(1);
