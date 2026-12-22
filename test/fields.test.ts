@@ -239,6 +239,7 @@ test('a shutdown cuts short whatever the ship was charging, sweeping, spooling o
     assert.ok(t[what], `${id} is using it`);
     shutdown();
     if (what !== 'holdCharge') assert.equal(t[what], null, `${id} ${what}, at once`); // a held charge drains away on the next step
+    assert.equal(t.tractorTarget, null);
     let done = 0;
     w.onEvent = (e: SimEvent) => { if (e.type === 'beam' || e.type === 'blink' || e.type === 'ability') done++; };
     w.step([{}, {}]);

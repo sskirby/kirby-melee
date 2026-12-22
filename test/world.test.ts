@@ -217,8 +217,8 @@ test('hitting the central body hurts by the speed, with a moment\'s grace before
 });
 
 test('a shot rock breaks into smaller ones flying apart, a pebble and one that hits the central body just break', () => {
-  const { splitMinRadius, fragments } = game.asteroids;
-  const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+  const { splitMinRadius } = game.asteroids, fragments = 2; // two fly off in opposite directions
+  const w = new World({ ...weightless, asteroids: { ...weightless.asteroids, fragments } }, [ships[0], ships[1]], { seed: 1 });
   const at = { x: 800, y: 800, vx: 200, vy: 100 };
   const big = w.spawnAsteroid({ ...at, r: splitMinRadius });
   w.damageAsteroid(big, big.hp);
