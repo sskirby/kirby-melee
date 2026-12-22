@@ -80,7 +80,7 @@ test.describe('playing', () => {
     await v.page.evaluate(() => {
       const k = window.kirbyMelee;
       k.world!.ships.forEach((s, i) => Object.assign(s, { x: 900 + 300 * i, y: 600, vx: 0, vy: 0 })); // far from where the camera is
-      k.renderer.explosions.ship(900, 600, 50, '#ffffff', k.renderer.views.get(k.world!.ships[0].id)!.obj.clone());
+      k.renderer.explosions.ship(900, 600, 50, '#ffffff', k.renderer.shipView(k.world!.ships[0].id)!.obj.clone());
     });
     await v.play(0.1);
     expect(await debris()).toBeGreaterThan(0);

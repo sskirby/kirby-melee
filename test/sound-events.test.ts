@@ -1,0 +1,151 @@
+// Which sound of the shipped config/sound.json each thing that happens plays (src/audio.ts), and that every
+// sound the config names is there to be played. How sounds are picked for a mod's own lists: test/sound.test.ts.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { fakeSound } from './fakes/synth.ts';
+import { readJson } from './helpers.ts';
+import { byId, duel, ships } from './arena.ts';
+import { loadConfig } from '../src/config.ts';
+import type { SimEvent } from '../src/sim.ts';
+
+const { sound: shipped } = await loadConfig(readJson);
+
+/** A fight heard with the shipped sounds: `names` collects what is asked for, one-shots and loops alike. */
+function listening() {
+  const d = duel('iron_swarm', 'starwing_brawler');
+  const { sound } = fakeSound(shipped);
+  const names: string[] = [];
+  sound.play = (name) => { if (name) names.push(name); return null; };
+  sound.loopSound = (name, _ship, key = name) => { if (name) names.push(name); return key; };
+  sound.ownShips = new Set([d.s.id]);
+  /** What these events, one after another, play. */
+  const hear = (...events: SimEvent[]) => {
+    for (const e of events) sound.onEvent(e, d.w);
+    return names.splice(0);
+  };
+  return { ...d, sound, names, hear };
+}
+
+test('each kind of event plays its sound', () => {
+  const { s, t, hear } = listening();
+  const color = '#fff', angle = s.angle, at = { x: 0, y: 0, color }, ship = { ...at, id: s.id };
+  const by = (look: string, kinetic: boolean) => ({ look, kinetic });
+  const hit = (look: string, kinetic: boolean) => ({ type: 'hit' as const, ...ship, amount: 2, by: by(look, kinetic) });
+  const hazard = (kind: 'flare' | 'jets', phase: 'warning' | 'firing') => ({ type: 'hazard' as const, hazard: kind, phase, angle, time: 1, ...at });
+  const explosion = (what: 'ship' | 'asteroid' | 'drone') => ({ type: 'explosion' as const, what, size: 10, ...at });
+  const blink = byId('umbral_weaver').secondary as Extract<SimEvent, { type: 'blink' }>['by'];
+
+  // A new kind of event fails to type-check until it is listed here.
+  const cases: { [T in SimEvent['type']]: [event: SimEvent & { type: T }, plays: string[]][] } = {
+    ability: [
+      [{ type: 'ability', id: s.id, slot: 'primary', ability: 'projectile' }, ['blaster']],
+      [{ type: 'ability', id: s.id, slot: 'secondary', ability: 'buff' }, ['afterburner']], // the ship's own "sound"
+      [{ type: 'ability', id: t.id, slot: 'secondary', ability: 'maneuver' }, ['flip']],
+    ],
+    charge: [[{ type: 'charge', id: s.id, slot: 'primary', time: 1, color }, ['charge']]],
+    refused: [
+      [{ type: 'refused', id: s.id, slot: 'primary' }, ['dryFire']],
+      [{ type: 'refused', id: t.id, slot: 'primary' }, []], // not flown from this screen
+    ],
+    buff: [[{ type: 'buff', id: s.id, color }, []]], // the ability that gave it is what is heard
+    drain: [[{ type: 'drain', ...ship }, ['drain']]],
+    launch: [[{ type: 'launch', ...ship }, ['shard']]],
+    catch: [[{ type: 'catch', ...ship }, ['blip']]],
+    cloak: [[{ type: 'cloak', ...ship }, ['cloak']]],
+    heal: [[{ type: 'heal', ...ship }, ['heal']]],
+    phase: [[{ type: 'phase', ...ship }, ['phase']]],
+    board: [[{ type: 'board', ...ship }, ['klawHit']]],
+    status: [[{ type: 'status', kind: 'shutdown', ...ship }, ['status']]],
+    hazard: [
+      [hazard('flare', 'warning'), ['flareBuild']], [hazard('flare', 'firing'), ['flareBurst']],
+      [hazard('jets', 'warning'), ['jetBuild']], [hazard('jets', 'firing'), ['jetBlast']],
+    ],
+    dock: [[{ type: 'dock', crew: 1, ...ship }, ['heal']]],
+    transform: [[{ type: 'transform', mode: 1, ...ship }, []]], // heard through the ability that did it
+    spool: [[{ type: 'spool', time: 1, ...ship }, ['spool']]],
+    improbable: [[{ type: 'improbable', kind: 'tea', ...ship }, ['improbable']]],
+    blink: [[{ type: 'blink', fromX: 0, fromY: 0, by: blink, ...ship }, ['blink']]],
+    impact: [
+      [{ type: 'impact', ...at }, ['impact']],
+      [{ type: 'impact', ...at, by: by('slug', true) }, ['impactKinetic']],
+    ],
+    subvert: [[{ type: 'subvert', ...at }, ['phase']]],
+    collapse: [[{ type: 'collapse', ...at }, ['wellCollapse']]],
+    zone: [[{ type: 'zone', radius: 50, ...at }, ['wellOpen']]],
+    well: [[{ type: 'well', radius: 50, ...at }, ['wellOpen']]],
+    flak: [[{ type: 'flak', radius: 50, ...at }, ['flakBurst']]],
+    pulse: [[{ type: 'pulse', radius: 50, look: 'plain', ...at }, ['pulse']]],
+    explosion: [[explosion('ship'), ['shipExplosion']], [explosion('asteroid'), ['rockBreak']], [explosion('drone'), ['explosion']]],
+    fizzle: [[{ type: 'fizzle', ...at }, ['fizzle']]],
+    beam: [[{ type: 'beam', ...at, angle, length: 100, color, width: 2, duration: 0.1, owner: s.id }, ['laser']]],
+    decloak: [[{ type: 'decloak', ...ship }, ['decloak']]],
+    tether: [[{ type: 'tether', ...ship }, ['klawHit']]],
+    snap: [[{ type: 'snap', ...ship }, ['snap']]],
+    ram: [[{ type: 'ram', ...ship }, ['ram']]],
+    deflect: [[{ type: 'deflect', ...ship }, ['deflect']]],
+    hit: [[hit('bolt', false), ['hit']], [hit('slug', true), ['hitKinetic']], [hit('beam', false), ['hitBeam']]],
+    bump: [
+      [{ type: 'bump', ...at, speed: 300 }, ['bump']],
+      [{ type: 'bump', ...at, speed: 1 }, []], // too soft to hear
+    ],
+    over: [[{ type: 'over', winner: 0 }, []]], // the game says how it ended for the players here: `result`
+  };
+  for (const [type, list] of Object.entries(cases)) {
+    for (const [event, want] of list) {
+      assert.equal(event.type, type);
+      assert.deepEqual(hear(event), want, JSON.stringify(event));
+    }
+  }
+});
+
+test('the end of a fight, a guest joining and sound coming on each have their sound', () => {
+  const { sound, names } = listening();
+  for (const cue of ['over', 'over.loss', 'over.draw', 'over.duel'] as const) sound.result(cue);
+  sound.joined();
+  sound.sample();
+  assert.deepEqual(names, ['victory', 'defeat', 'stalemate', 'duelOver', 'duelOver', 'blip']);
+});
+
+test('engines, held abilities, a looping weapon, a shield running out and low crew are heard', () => {
+  const { w, s, t, sound, names } = listening();
+  const heardNow = () => { sound.update(w); return names.splice(0).sort(); };
+  s.shield = 1;
+  assert.deepEqual(heardNow(), []);
+  s.shield = 0; s.crew = 1;
+  assert.deepEqual(heardNow(), ['lowCrewAlarm', 'shieldDown']);
+
+  s.thrusting = t.thrusting = true;
+  assert.deepEqual(heardNow(), ['engine', 'engine']);
+  s.thrusting = t.thrusting = false;
+
+  for (const [id, loop] of [['stasis_warden', 'tractorHum'], ['zealot_lantern', 'projectorHum'], ['grid_lightjet', 'lightWallHum']] as const) {
+    s.channel = byId(id).secondary as typeof s.channel;
+    assert.deepEqual(heardNow(), [loop], id);
+  }
+  s.channel = null;
+
+  // A flamethrower's roar goes on while its trigger does.
+  const flame = ships.find((c) => c.primary?.type === 'projectile' && c.primary.look === 'flame')!;
+  s.cfg = flame;
+  sound.onEvent({ type: 'ability', id: s.id, slot: 'primary', ability: 'projectile' }, w);
+  assert.deepEqual(heardNow(), ['flameRoar']);
+});
+
+test('every sound the config names is in its list of sounds', async () => {
+  const sounds = Object.keys(shipped.sounds!);
+  const named: [where: string, name: unknown][] = [];
+  for (const [event, name] of Object.entries(shipped.events!)) named.push([`events["${event}"]`, name]);
+  for (const [sound, recipe] of Object.entries(shipped.sounds!)) if (recipe.start !== undefined) named.push([`sounds.${sound}.start`, recipe.start]);
+  // A ship may give any ability a sound of its own.
+  const look = (where: string, value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    for (const [key, v] of Object.entries(value)) {
+      if (key === 'sound') named.push([`${where}.sound`, v]);
+      else look(`${where}.${key}`, v);
+    }
+  };
+  for (const ship of ships) look(ship.id, ship);
+  assert.ok(named.some(([where]) => where.endsWith('.sound')), 'found the ships\' own sounds');
+  for (const [where, name] of named) if (name !== false) assert.ok(sounds.includes(name as string), `${where} names "${String(name)}", which is not in sounds`);
+});

@@ -1,0 +1,191 @@
+// What the camera shows, which the simulation also uses to tell what is out of sight (src/framing.ts).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../src/sim.ts';
+import { Arena } from '../src/arena.ts';
+import { cameraConfig, follow, followSight, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { config, ships, weightless } from './arena.ts';
+import type { Point } from '../src/entities.ts';
+import type { CameraConfig } from '../src/types.ts';
+import { makeRng } from '../src/util.ts';
+import { playerCameras } from './cameras.ts';
+
+test('screen spots: where things show on a window, the arena\'s y up the screen, and a copy across each wrapped edge in sight', () => {
+  const arena = new Arena(1600, 1000);
+  // 400 arena units tall on a 800 x 200 window: half a pixel a unit, 800 units across.
+  const view = { x: 700, y: 0, h: 400 };
+  assert.deepEqual(screenSpots(arena, view, 800, 200, [{ x: 700, y: 100, r: 20 }]), [{ x: 400, y: 50, r: 10 }]);
+  // Just past the right edge of the arena: its copy shows to the right of the middle.
+  assert.deepEqual(screenSpots(arena, view, 800, 200, [{ x: -750, y: 0, r: 20 }]), [{ x: 475, y: 100, r: 10 }]);
+  // Out of sight above the window: no spot, unless its edge reaches in.
+  assert.deepEqual(screenSpots(arena, view, 800, 200, [{ x: 700, y: 230, r: 20 }]), []);
+  assert.equal(screenSpots(arena, view, 800, 200, [{ x: 700, y: 210, r: 20 }]).length, 1);
+  // A view as wide as the arena sees a thing at its edge at both sides of the screen.
+  const wide = { x: 0, y: 0, h: 500 };
+  const both = screenSpots(arena, wide, 1600, 500, [{ x: 790, y: 0, r: 20 }]).map((s) => s.x).sort((a, b) => a - b);
+  assert.deepEqual(both, [-10, 1590]);
+});
+
+/** One ship just destroyed at `wreck`, the other at `from` flying off at `vx`, `vy`, and the players' cameras on them. */
+function kill(wreck: Point, from: Point, vx: number, vy: number) {
+  const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+  const [winner, loser] = w.ships;
+  Object.assign(winner, from, { vx, vy });
+  Object.assign(loser, wreck, { vx: 0, vy: 0 });
+  w.sight = newSight(w.arena, w.ships, w.camera);
+  const cameras = playerCameras(w);
+  w.damageShip(loser, 999);
+  /** Play on until the result, checking after every step. */
+  const untilResult = (check: (when: string) => void) => {
+    for (let i = 0; i < 10 / w.dt; i++) {
+      w.step([]);
+      cameras.follow();
+      if (w.over) return;
+      check(`${w.time.toFixed(2)} s after the death`);
+    }
+    assert.fail('no result');
+  };
+  return { w, winner, loser, cameras, untilResult };
+}
+
+test('the place a ship died stays on screen until the result, and so does the survivor', () => {
+  // Along the arena, and up it from one side of the wreck to the other, where the short way between them flips.
+  for (const [from, vx, vy] of [[{ x: -1000, y: 1000 }, -400, 0], [{ x: -1000, y: -200 }, 0, -300]] as const) {
+    const { w, winner, loser, cameras, untilResult } = kill({ x: -1000, y: 1000 }, from, vx, vy);
+    untilResult((when) => {
+      assert.deepEqual(cameras.missing(loser).filter((a) => a < 3), [], `the wreck, ${when}`); // (a 32:9 window is too low to hold the second)
+      assert.deepEqual(cameras.missing(winner), [], `the survivor, ${when}`);
+      assert.ok(!outOfSight(w.arena, w.sight, loser), `the simulation follows the same cameras, ${when}`);
+    });
+  }
+});
+
+test('once the result shows, the camera closes in on the survivor', () => {
+  const { w, winner, loser, cameras, untilResult } = kill({ x: -1000, y: 1000 }, { x: -1000, y: 1000 }, -400, 0);
+  untilResult(() => {});
+  for (let i = 0; i < 2 / w.dt; i++) { w.step([]); cameras.follow(); }
+  assert.deepEqual(cameras.missing(winner), []);
+  assert.ok(cameras.missing(loser).length === 5 && outOfSight(w.arena, w.sight, loser), 'the wreck is out of view');
+});
+
+test('where a window can\'t hold a wreck and the survivor, the survivor stays on screen', () => {
+  // Too far apart for a 3:4 window, then for a 32:9 one.
+  for (const from of [{ x: 1200, y: 500 }, { x: -1000, y: -750 }]) {
+    const { winner, cameras, untilResult } = kill({ x: -1000, y: 500 }, from, 0, 0);
+    let steps = 0;
+    untilResult((when) => { if (steps++ > 60) assert.deepEqual(cameras.missing(winner), [], when); }); // (the camera has a second to reach it: no window showed it while both lived)
+  }
+});
+
+test('a survivor flying far from a wreck: it stays on screen, and no window shows anything the simulation takes to be out of sight', () => {
+  for (const [from, vx, vy] of [
+    [{ x: 0, y: 1200 }, 0, 300], [{ x: 0, y: 1200 }, 0, 420], [{ x: 0, y: 1340 }, 0, 500], [{ x: 0, y: 1200 }, 0, 550], [{ x: 2300, y: 0 }, 500, 0],
+  ] as const) {
+    const { w, winner, cameras, untilResult } = kill({ x: 0, y: 0 }, from, vx, vy);
+    let steps = 0;
+    untilResult((when) => {
+      assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${when}`);
+      if (steps++ > 60) assert.deepEqual(cameras.missing(winner), [], `the survivor from ${from.x}, ${from.y}, ${when}`);
+    });
+    for (let i = 0; i < 2 / w.dt; i++) {
+      w.step([]);
+      cameras.follow();
+      assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${(i * w.dt).toFixed(2)} s after the result`);
+    }
+  }
+});
+
+test('a ship dying just as the short way between the two flips: every camera still swings the same way round', () => {
+  // `flown`: steps before the death. The short way flips in the last of them, or in the one before.
+  for (const [x, y, vx, vy] of [[0, 1347, 0, 300], [2397, 0, 300, 0]]) for (const flown of [2, 3]) {
+    const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+    const [winner, loser] = w.ships;
+    Object.assign(winner, { x, y, vx, vy });
+    Object.assign(loser, { x: 0, y: 0, vx: 0, vy: 0 });
+    w.sight = newSight(w.arena, w.ships, w.camera);
+    const cameras = playerCameras(w);
+    for (let i = 1; i < flown; i++) { w.step([]); cameras.follow(); }
+    w.step([]);
+    w.damageShip(loser, 999); // before the screen shows this step
+    cameras.follow();
+    for (let i = 0; i < 4 / w.dt; i++) {
+      w.step([]);
+      cameras.follow();
+      assert.deepEqual(cameras.beyondSight(), [], `from ${x}, ${y}, killed after ${flown} steps, ${(i * w.dt).toFixed(2)} s on`);
+    }
+  }
+});
+
+test('when the short way between the ships flips, the camera zooms out to hold both, smoothly, then settles', () => {
+  // Flying apart until the other way round is shorter: across the arena, then up it.
+  for (const [x, y, vx, vy] of [[2250, 0, 300, 0], [0, 1250, 0, 300]]) {
+    const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+    Object.assign(w.ships[0], { x: 0, y: 0, vx: 0, vy: 0 });
+    Object.assign(w.ships[1], { x, y, vx, vy });
+    w.sight = newSight(w.arena, w.ships, w.camera);
+    const cameras = playerCameras(w), height = () => cameras.heightOn(16 / 9);
+    const start = height();
+    let lost = 0, tallest = 0;
+    for (let i = 0; i < 3 / w.dt; i++) {
+      const before = height();
+      w.step([]);
+      cameras.follow();
+      assert.ok(height() < before * 1.02, 'no jump');
+      tallest = Math.max(tallest, height());
+      if (w.ships.some((s) => cameras.missing(s).includes(16 / 9))) lost += w.dt;
+      assert.deepEqual(cameras.beyondSight(), []);
+    }
+    assert.ok(tallest > start * 1.2, `zoomed out from ${start} to ${tallest}`);
+    assert.ok(lost < 0.3, `a ship was off screen for ${lost.toFixed(2)} s`);
+    assert.ok(height() < start * 1.02, `settled at ${height()}, from ${start}`);
+  }
+});
+
+test('whatever a ship jumps to, no window sees past the simulation\'s two, and one drawn at 30 frames a second hardly', () => {
+  const { width, height } = config.arena, arena = new Arena(width, height), cam = cameraConfig(config), rng = makeRng(5);
+  const somewhere = () => ({ x: (rng() - 0.5) * width, y: (rng() - 0.5) * height });
+  for (let n = 0; n < 60; n++) {
+    const pair = [0, 1].map(() => ({ ...somewhere(), r: 30, alive: true, vx: (rng() - 0.5) * 900, vy: (rng() - 0.5) * 900 }));
+    const sight = newSight(arena, pair, cam);
+    const views = [3 / 4, 4 / 3, 16 / 9, 21 / 9, 2.8, 32 / 9].flatMap((aspect) => [1, 4].map((every) => {
+      const view = { x: 0, y: 0, h: 0 };
+      follow(view, arena, pair, cam, aspect, 0, true);
+      return { aspect, every, view };
+    }));
+    for (let i = 1; i <= 3 * 120; i++) {
+      for (const s of pair) arena.place(s, s.x + s.vx / 120, s.y + s.vy / 120);
+      if (i === 60) Object.assign(pair[0], somewhere());
+      followSight(sight, arena, pair, cam, 1 / 120);
+      for (const { aspect, every, view } of views) {
+        if (i % every) continue;
+        follow(view, arena, pair, cam, aspect, every / 120);
+        const { x, y, h } = view, w = h * aspect;
+        const when = `jump ${n}, step ${i}, a ${aspect.toFixed(2)} window drawn every ${every}`;
+        if (every === 1) {
+          assert.ok(Math.abs(arena.dx(sight.wide, view)) + w / 2 <= sight.wide.h * WIDEST / 2 + 1e-6, when);
+          assert.ok(Math.abs(arena.dy(sight.square, view)) + h / 2 <= sight.square.h / 2 + 1e-6, when);
+        }
+        for (const edge of [{ x: x - w / 2, y }, { x: x + w / 2, y }, { x, y: y - h / 2 }, { x, y: y + h / 2 }]) assert.ok(!outOfSight(arena, sight, { ...edge, r: 0 }), when);
+      }
+    }
+  }
+});
+
+test('the camera keeps to its settings: any margin round still ships, and no zoom at all with a follow speed of 0', () => {
+  const arena = new Arena(config.arena.width, config.arena.height), aspect = 16 / 9;
+  const pair = [0, 1].map((i) => ({ x: 0, y: i * 900, r: 30, alive: true }));
+  const settle = (view: View, cam: CameraConfig) => { for (let i = 0; i < 5 * 60; i++) follow(view, arena, pair, cam, aspect, 1 / 60); };
+  for (const margin of [0, 100, 200]) {
+    const cam = { ...cameraConfig(config), margin }, view = { x: 0, y: 0, h: 0 };
+    follow(view, arena, pair, cam, aspect, 0, true);
+    settle(view, cam);
+    assert.ok(Math.abs(view.h - (960 + 2 * margin)) < 1e-6, `margin ${margin}: ${view.h}`);
+  }
+  const fixed = { ...cameraConfig(config), followSpeed: 0 }, view = { x: 0, y: 0, h: 0 };
+  follow(view, arena, pair, fixed, aspect, 0, true);
+  const { h } = view;
+  pair[1].x = 2000;
+  settle(view, fixed);
+  assert.equal(view.h, h);
+});
