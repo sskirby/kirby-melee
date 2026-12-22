@@ -32,7 +32,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     s.holdCharge = null;
     const k = hc.maxTime > 0 ? ch.t / hc.maxTime : 1;
     const m = 1 + ((hc.maxMultiplier ?? 1) - 1) * k;
-    fireProjectiles(world, s, ab, m * statMultiplier(world, s, 'damageMultiplier'), Math.sqrt(m));
+    fireProjectiles(world, s, ab, m * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m));
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
@@ -92,7 +92,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     decloak(world, s);
   }
 
-  if (ab.type !== 'transform') mult *= statMultiplier(world, s, 'damageMultiplier');
+  if (ab.type !== 'transform') mult *= statMultiplier(s, 'damageMultiplier');
   if (ab.type === 'beam' && ab.scalesWithEnergy) {
     // Pours the whole battery in: damage grows with the energy spent.
     mult *= (ab.energyCost + s.energy) / Math.max(1e-6, ab.energyCost);

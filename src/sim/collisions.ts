@@ -204,7 +204,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       if (s.player !== p.owner.player && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
       if (p.explode) { detonate(world, p); break; }
       if (p.flak) { burstFlak(world, p); break; }
-      push(world, s, p);
+      push(s, p);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
       if (s !== p.owner) afflict(world, s, p);
       if (p.tether && s.alive && s !== p.owner) attachTether(world, p.owner, s, p.tether);
@@ -234,7 +234,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       if (p.explode) { detonate(world, p); break; }
       if (p.flak) { burstFlak(world, p); break; }
       if (p.bounces > 0 || p.returns) { damageAsteroid(world, a, p.damage); ricochet(world, p, a); break; }
-      push(world, a, p);
+      push(a, p);
       world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
       damageAsteroid(world, a, p.damage);
       if (p.pierces) { p.hits!.add(a.id); continue; }
