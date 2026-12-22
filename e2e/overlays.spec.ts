@@ -505,7 +505,11 @@ test('the HUD dims a held ability, and names one that has no name', async ({ pag
   const held = page.locator(`#hud .ability[data-slot="${slot.held}"]`);
   await expect(held.locator('.cost')).toHaveText(/^\d+\/s$/);
   await expect(held).toHaveCSS('opacity', '0.45');
-  await expect(page.locator(`#hud .ability[data-slot="${slot.other}"] .name`)).toHaveText(slot.other === 'primary' ? 'Primary' : 'Special');
+  const fallback = slot.other === 'primary' ? 'Primary' : 'Special';
+  await expect(page.locator(`#hud .ability[data-slot="${slot.other}"] .name`)).toHaveText(fallback);
+  await page.keyboard.press('Escape');
+  await tick(page);
+  await expect(page.locator('#pause-keys dd', { hasText: fallback })).toHaveCount(1);
 });
 
 test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {
