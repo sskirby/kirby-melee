@@ -34,3 +34,12 @@ test('failures, skips and files that do not load are shown with why', () => {
 });
 
 test('options choose among the tests', () => assert.match(run([good, '--test-name-pattern=lands']).said, /^tests 1, pass 1,/));
+
+test('an error is shown whole, whatever it says and however slowly it is read', () => {
+  const said = "'child said:\\n✔ built (3ms)\\nℹ pass 7\\n' + 'x'.repeat(200)";
+  const many = file('many.test.ts', `console.log('ℹ pass 7'); for (let i = 0; i < 300; i++) test('rule ' + i, () => { throw new Error(${said}); });`);
+  const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+  const read = spawnSync('sh', ['-c', '"$0" tools/test.ts "$1" | (sleep 2; cat)', process.execPath, many], { cwd: new URL('../', import.meta.url), env: { ...env, CI: '' }, encoding: 'utf8', maxBuffer: 16 << 20 }).stdout;
+  assert.equal(read.match(/✔ built \(3ms\)/g)?.length, 300);
+  assert.match(read, /\ntests 300, fail 300, \d+s\n$/);
+});

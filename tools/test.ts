@@ -3,12 +3,13 @@
 //
 //   node tools/test.ts                                     # all of them
 //   node tools/test.ts test/beams.test.ts                  # only these files
-//   node tools/test.ts --test-name-pattern="tractor beam"  # any of `node --test`'s options, with a `=`
+//   node tools/test.ts --test-name-pattern="tractor beam"  # only these tests (an option needs its `=`)
 //
 // On CI (or with CI=1) it prints a line for each test too, which shows how long each took and is
 // what tools/pr.ts reads. Node's own short format, `dot`, leaves out why a file didn't load.
 
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
@@ -17,17 +18,23 @@ const whole = !!process.env.CI;
 const child = spawn(process.execPath, ['--test', '--test-reporter=spec', ...options, ...(files.length ? files : ['test/*.test.ts'])], { stdio: ['inherit', whole ? 'inherit' : 'pipe', 'inherit'] });
 
 // Stopped by hand, node names the files that were still running. Ctrl-C reaches it by itself.
-process.on('SIGINT', () => {});
+process.on('SIGINT', () => { setTimeout(() => child.kill('SIGINT'), 1000).unref(); }); // (or the signal was for this process alone)
 process.on('SIGTERM', () => child.kill('SIGINT'));
 
 if (child.stdout) {
-  const totals: string[] = [];
+  process.stdout.on('error', () => {}); // whoever read this stopped, as `head` does: the tests still finish, for the exit code
+  let totals: string[] = [], listed = false;
   for await (const line of createInterface({ input: child.stdout })) {
-    const total = /^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ([\d.]+)$/.exec(line);
-    if (total) { if (total[2] !== '0') totals.push(total[1] === 'duration_ms' ? `${Math.round(Number(total[2]) / 1000)}s` : `${total[1]} ${total[2]}`); }
-    else if (line.trim() && !/^\s*✔ /.test(line)) console.log(line);
+    // Then come the failures again, each with its error, which may hold anything.
+    listed ||= line.startsWith('✖ failing tests:');
+    const total = !listed && /^ℹ (tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) ([\d.]+)$/.exec(line);
+    if (total) {
+      if (total[1] === 'tests') totals = []; // (one before it was printed by a test)
+      if (total[2] !== '0') totals.push(total[1] === 'duration_ms' ? `${Math.round(Number(total[2]) / 1000)}s` : `${total[1]} ${total[2]}`);
+    } else if (line.trim() && (listed || !/^\s*✔ .* \([\d.]+ms\)/.test(line))) console.log(line);
   }
   console.log(totals.join(', '));
 }
-const code = child.exitCode ?? await new Promise<number | null>((resolve) => { child.on('close', resolve); });
-process.exit(code ?? 1);
+if (child.exitCode === null && child.signalCode === null) await once(child, 'exit');
+if (child.signalCode) console.error(`The tests were stopped by ${child.signalCode}.`);
+process.exitCode = child.exitCode ?? 1; // (process.exit() would lose what a slow reader hasn't read yet)
