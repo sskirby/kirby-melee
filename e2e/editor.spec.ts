@@ -520,6 +520,23 @@ test("a ship another tab added and took away again doesn't stop this one saving"
   expect(await shipCfg(page, 'theirs')).toBeUndefined();
 });
 
+test("another tab's ship can be deleted here", async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await page.click('#tweaks .btn-close');
+  await openEditor(page, 'config/ships/theirs.json');
+  await page.click('#tweaks .btn-default'); // Delete ship
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  expect(await shipCfg(page, 'theirs')).toBeUndefined();
+});
+
 test('a first load that fails still lists the files to pick from', async ({ page }) => {
   await openGame(page);
   await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 1 });

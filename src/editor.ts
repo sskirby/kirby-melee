@@ -530,7 +530,8 @@ export class ConfigEditor {
   withNewShips(now: TweakFiles, drafts: Map<string, string>): Map<string, string> {
     const text = drafts.get(INDEX);
     const ships = shipsIn(text);
-    const added = (this.savedList(now).ships ?? []).filter((id) => !this.listSeen.includes(id) && !ships.includes(id));
+    const added = (this.savedList(now).ships ?? []).filter((id) => !this.listSeen.includes(id) && !ships.includes(id)
+      && drafts.get(shipPath(id)) !== ''); // (not one deleted here)
     if (!text || !ships.length || !added.length) return drafts;
     return new Map(drafts).set(INDEX, pretty({ ...JSON.parse(text), ships: [...ships, ...added] }));
   }
