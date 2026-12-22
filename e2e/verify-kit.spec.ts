@@ -43,7 +43,7 @@ test.describe('playing', () => {
     await v.still('sky');
     const sky = await v.page.evaluate(() => {
       const r = window.kirbyMelee.renderer;
-      return { state: window.kirbyMelee.state, pending: r.texturesPending, clouds: r.nebulas.map((m) => (m.material as unknown as { opacity: number }).opacity) };
+      return { state: window.kirbyMelee.state, pending: r.texturesPending, clouds: r.sky!.nebulas.map((m) => (m.material as unknown as { opacity: number }).opacity) };
     });
     expect(sky).toMatchObject({ state: 'playing', pending: 0 });
     for (const cloud of sky.clouds) expect(cloud).toBeGreaterThan(0.1);

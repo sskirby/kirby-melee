@@ -30,7 +30,7 @@ for (const kind of ['star', 'blackHole'] as const) {
         k.tick(1 / 60);
         phases.push(view.u.phase.value);
       }
-      return { body: !!k.renderer.bodyView, hazard: h.type, phases, kind: w.theme.centralBody.kind };
+      return { body: !!k.renderer.centralBody!.look, hazard: h.type, phases, kind: w.theme.centralBody.kind };
     }, kind);
     expect(seen.kind).toBe(kind);
     expect(seen.body).toBe(true);
@@ -52,7 +52,7 @@ test('a planet has no star or black hole look and no hazard', async ({ page }) =
     }
     k.setRendering(true);
     k.tick(1 / 60);
-    return { body: k.renderer.bodyView, hazards: k.world!.hazards.length };
+    return { body: k.renderer.centralBody!.look, hazards: k.world!.hazards.length };
   });
   expect(seen).toEqual({ body: null, hazards: 0 });
 });

@@ -108,11 +108,11 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
       const drawPicture = composer.render;
       if (!drawn) composer.render = () => {};
       try { k.tick(dt); } finally { composer.render = drawPicture; }
-      return r.texturesPending > 0 || r.fadeIns.length > 0;
+      return r.texturesPending > 0 || r.sky!.fadeIns.length > 0;
     }, [dt, drawn] as const);
     if (!unfinished) return;
     await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 60_000 });
-    await page.evaluate(() => { for (const f of window.kirbyMelee.renderer.fadeIns) f.t = 1; });
+    await page.evaluate(() => { for (const f of window.kirbyMelee.renderer.sky!.fadeIns) f.t = 1; });
     await draw(page, 1);
   }
 
