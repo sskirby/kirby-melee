@@ -274,7 +274,7 @@ function ReadyTag({ shown }: { shown: boolean }) {
 /** The height of a column's ship list or team. In a short window the lists give way, so that the buttons under the picker stay on screen. */
 const LIST_HEIGHT = 'h-[46vh] min-h-0';
 
-/** ...down to this much of the picker, which leaves the lists 180 px. In a window shorter still the menu scrolls. */
+/** ...down to this much of the picker, which leaves 180 px for a list with the row over it (filter and sort, or budget). In a window shorter still the menu scrolls. */
 function leastPickerHeight(g: Game): string {
   const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? (g.online ? 0 : 42 /* Skill */) : g.online ? 25 : 56 /* a line about the keys, and another or Skill */);
   return `calc(min(46vh, 180px) + ${rest}px)`;
@@ -294,11 +294,17 @@ function ShipList({ g, i }: PlayerProps) {
   // With no room for its card beside the column, the picked ship's row says what it does instead. (By touch, a tap shows the card.)
   const roomy = useRoomForCards(), openUp = !roomy && !g.touchUi;
   const selected = useRef<HTMLLIElement>(null);
+  const ships = useRef<HTMLUListElement>(null);
   const drawn = useRef<string | null>(null);
+  const filtered = useRef(pick.filter);
   // Shows the picked ship by scrolling its list alone, so the menu opens at its top and a tap doesn't move it.
   // With the keys, the menu scrolls too if it has to: in a short window the card may be below the edge.
+  // While a filter is typed, the first ship found shows instead, as that is the one Enter picks.
   useLayoutEffect(() => {
-    const card = selected.current, list = card?.parentElement;
+    const typed = pick.filter !== filtered.current;
+    filtered.current = pick.filter;
+    if (typed && pick.filter) { if (ships.current) ships.current.scrollTop = 0; return; }
+    const card = selected.current, list = ships.current;
     if (card && list) list.scrollTop += scrollToShow(card.getBoundingClientRect(), list.getBoundingClientRect());
     if (drawn.current !== null && drawn.current !== pick.ship && mine && !g.touchUi) card?.scrollIntoView({ block: 'nearest' });
     drawn.current = pick.ship;
@@ -306,7 +312,7 @@ function ShipList({ g, i }: PlayerProps) {
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
       <div className="flex items-center gap-2">
-        <TextInput type="search" className={cx('find w-0 flex-1 py-[3px]', g.touchUi && 'text-base' /* smaller, and an iPhone zooms in on it */)} placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
+        <TextInput type="search" className={cx('find w-0 flex-1 py-[3px]', g.touchUi && 'text-[16px]' /* smaller, and an iPhone zooms in on it */)} placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
                    autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter}
                    onChange={(e) => g.setFilter(i, e.target.value)} onKeyDown={(e) => filterKey(g, i, e)} />
         <span className="text-xs opacity-75 max-[700px]:hidden">Sort</span>
@@ -315,7 +321,7 @@ function ShipList({ g, i }: PlayerProps) {
             <SwitchButton key={sort} data-sort={sort} pressed={pick.sort === sort} onClick={() => g.setSort(i, sort)}>{sort[0].toUpperCase() + sort.slice(1)}</SwitchButton>))}
         </div>
       </div>
-      <CardList className="ships min-h-0 flex-1 [container-type:size]">
+      <CardList ref={ships} className="ships min-h-0 flex-1 [container-type:size]">
         {ids.map((id) => {
           const sel = id === pick.ship;
           const s = id === RANDOM_SHIP ? null : g.shipById(id);
@@ -333,9 +339,9 @@ function ShipList({ g, i }: PlayerProps) {
 /** Typing in a filter box presses none of the game's keys. Enter picks the first ship found, and Esc shows them all again; both leave the box. */
 function filterKey(g: Game, i: number, e: ReactKeyboardEvent<HTMLInputElement>) {
   e.stopPropagation();
-  if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+  // (229: Safari's Enter that accepts what an input method composed.)
+  if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || (e.key !== 'Enter' && e.key !== 'Escape')) return;
   e.preventDefault();
-  if (e.repeat) return;
   if (e.key === 'Enter') g.chooseFiltered(i); else g.setFilter(i, '');
   e.currentTarget.blur();
 }
@@ -400,7 +406,7 @@ function RandomCard() {
  *  under the name; the score stays one line tall at the top, rather than stretching beside it. */
 const CardHead = ({ name, role, score }: { name: string; role?: string; score: number | string }) => (
   <div className="flex items-start justify-between gap-2">
-    <span className="name font-semibold">{name}{role && <> <Role>{role}</Role></>}</span>
+    <span className="name min-w-0 font-semibold wrap-anywhere">{name}{role && <> <Role>{role}</Role></>}</span>
     <Badge title="Balance score" className={cx('flex-none', typeof score === 'number' ? '' : 'opacity-70')}>{score}</Badge>
   </div>);
 
@@ -849,13 +855,17 @@ function ShipCards({ g }: GameProps) {
     document.addEventListener('click', tap, true);
     const key = () => { resting = true; hide(); };
     for (const type of ['mouseover', 'mousemove'] as const) document.addEventListener(type, over);
-    document.addEventListener('keydown', key);
+    document.addEventListener('keydown', key, true); // (before a filter box keeps it from the game)
+    // The wheel moves the list under a still mouse on purpose.
+    const wheel = () => { resting = false; };
+    document.addEventListener('wheel', wheel, { passive: true });
     document.documentElement.addEventListener('mouseleave', hide);
     return () => {
       document.removeEventListener('pointerdown', pointer, true);
       document.removeEventListener('click', tap, true);
       for (const type of ['mouseover', 'mousemove'] as const) document.removeEventListener(type, over);
-      document.removeEventListener('keydown', key);
+      document.removeEventListener('keydown', key, true);
+      document.removeEventListener('wheel', wheel);
       document.documentElement.removeEventListener('mouseleave', hide);
     };
   }, []);
@@ -901,7 +911,11 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
     el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen })}px`;
   };
   useLayoutEffect(place);
-  useEffect(() => { window.addEventListener('resize', place); return () => window.removeEventListener('resize', place); }, []);
+  useEffect(() => {
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, true); // the menu's, in a window too short for it
+    return () => { window.removeEventListener('resize', place); document.removeEventListener('scroll', place, true); };
+  }, []);
   return (
     <SheetBox ref={box} color={g.colors[i]} data-ship={s.id} className={cx('picked-sheet fixed z-4 max-h-[calc(100dvh-68px)] overflow-y-auto', `p${i}`, hovered && 'hovered')}>
       <ShipSheet s={s} />
@@ -943,7 +957,7 @@ function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
 function ShipSheet({ s }: { s: ShipConfig }) {
   return (
     <>
-      <h3 className="m-0 flex items-center justify-between text-md">{s.name} <Badge className="font-semibold">{s.score}</Badge></h3>
+      <h3 className="m-0 flex items-center justify-between gap-2 text-md"><span className="min-w-0 wrap-anywhere">{s.name}</span> <Badge className="flex-none font-semibold">{s.score}</Badge></h3>
       <p className="mt-0.5 opacity-60">{[s.role, s.inspiration].filter(Boolean).join(' · ')}</p>
       {s.description && <p className="mt-1.5 opacity-85">{s.description}</p>}
       <div className={cx(STATS, 'mt-1.5')}>

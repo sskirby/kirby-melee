@@ -22,7 +22,8 @@ const ORDER: Record<ShipSort, (a: ShipConfig, b: ShipConfig) => number> = {
   role: (a, b) => (a.role ?? '').localeCompare(b.role ?? '') || a.score - b.score || byName(a, b),
 };
 
-const wordsOf = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+/** A text's words, without capitals or accents. */
+const wordsOf = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /** Does every word typed begin a word of this text? ("dom" finds a Dominion, but not a kingdom.) */
 function matches(text: string, filter: string): boolean {
@@ -30,12 +31,18 @@ function matches(text: string, filter: string): boolean {
   return wordsOf(filter).every((typed) => words.some((w) => w.startsWith(typed)));
 }
 
-/** The ids a duel list shows, top to bottom: Random, then the ships, as sorted. A filter looks at names, roles and abilities. */
+/** Does this filter leave anything out? Not with spaces or punctuation alone. */
+export const isFilter = (filter: string): boolean => wordsOf(filter).length > 0;
+
+/**
+ * The ids a duel list shows, top to bottom: Random, then the ships, as sorted. A filter looks at names, roles and
+ * abilities, and puts Random last, as Enter picks the first one found: "ra" is for a Ravager.
+ */
 export function listShips(ships: readonly ShipConfig[], { sort, filter }: { sort: ShipSort; filter: string }): string[] {
-  return [
-    ...(matches('Random', filter) ? [RANDOM_SHIP] : []),
-    ...ships.filter((s) => matches([s.name, s.role, s.primary?.name, s.secondary?.name].join(' '), filter)).sort(ORDER[sort]).map((s) => s.id),
-  ];
+  const abilities = (s: ShipConfig) => [s.primary, s.secondary].map((ab) => ab?.name ?? ab?.type);
+  const random = matches('Random', filter) ? [RANDOM_SHIP] : [];
+  const found = ships.filter((s) => matches([s.name, s.role, ...abilities(s)].join(' '), filter)).sort(ORDER[sort]).map((s) => s.id);
+  return isFilter(filter) ? [...found, ...random] : [...random, ...found];
 }
 
 /** The pick one step down the list (`dir` 1) or up it (-1), round the ends. From a pick that the filter hides, down goes to the top and up to the bottom. */

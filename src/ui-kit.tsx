@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useRef } from 'react';
-import type { ComponentProps, CSSProperties, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
 
@@ -201,8 +201,8 @@ export function SheetBox({ color, seeThrough, className, style, ...props }: Comp
 }
 
 /** A scrolling column of cards. */
-export const CardList = ({ className, children }: Children & { className: string }) =>
-  <ul className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
+export const CardList = ({ className, children, ref }: Children & { className: string; ref?: Ref<HTMLUListElement> }) =>
+  <ul ref={ref} className={cx('flex flex-col gap-1.5 overflow-y-auto', className)}>{children}</ul>;
 
 /** A rounded number tag: a ship's balance score. */
 export const Badge = ({ title, className, children }: Children & { title?: string; className?: string }) =>

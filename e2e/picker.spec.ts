@@ -34,6 +34,15 @@ test('each picked ship\'s card stands beside its own column, follows the keys, a
   await expect(card(page, 0).locator('h3')).not.toContainText((await ship(page, 0)).name);
   await page.mouse.move(700, 5);
   await expect(card(page, 0).locator('h3')).toContainText((await ship(page, 0)).name);
+  // The wheel moves the list under a still mouse too, but on purpose.
+  const list = (await column(page, 0).locator('.ships').boundingBox())!;
+  await page.mouse.move(list.x + 50, list.y + 50);
+  await press(page, 'KeyS');
+  const picked = (await ship(page, 0)).name;
+  await expect(card(page, 0).locator('h3')).toContainText(picked);
+  await page.mouse.wheel(0, 400);
+  await expect(card(page, 0).locator('h3')).not.toContainText(picked);
+  await page.mouse.move(700, 5);
   // None for Random, for a team, or in a fight.
   await choose(page, 'random');
   await expect(card(page, 0)).toHaveCount(0);
@@ -55,6 +64,7 @@ test('every ship\'s card fits beside the columns, over nothing else', async ({ p
         for (const i of [0, 1]) k.choose(i, s.id);
         for (const i of [0, 1]) {
           const el = document.querySelector<HTMLElement>(`.picked-sheet.p${i}`)!, c = el.getBoundingClientRect();
+          if (c.width < 265) wrong.push(`${s.id} ${i}: ${c.width} px wide`);
           if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight || el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) wrong.push(`${s.id} ${i}: cut short`);
           for (const sel of ['[data-player="0"]', '[data-player="1"]', '#mode-tabs', '#hazard-level', '#btn-fight', '#sound-toggle']) {
             const b = box(sel);
@@ -147,6 +157,24 @@ test('typing in a filter box picks nothing by itself; Enter picks the first ship
   await expect(box).not.toBeFocused();
   await expect(row(page, 0, 'red_marlin')).toBeInViewport({ ratio: 0.95 });
 
+  // Enter picks the first ship on show, not Random, wherever the list was; punctuation finds nothing to pick.
+  await choose(page, 'dawnstar_battleship');
+  for (const typed of ['b', 'ra']) {
+    await box.fill(typed);
+    const [first] = await listed(page, 0);
+    expect(first).not.toBe('random');
+    await expect(row(page, 0, first!), typed).toBeInViewport({ ratio: 0.95 });
+    await box.press('Enter');
+    expect((await ship(page, 0)).id).toBe(first);
+  }
+  await box.fill('-');
+  await box.press('Enter');
+  expect((await ship(page, 0)).id).not.toBe('random');
+  // Nor does the Enter that ends a composition pick anything (in Safari it says so only by its keyCode).
+  await box.fill('marlin');
+  for (const how of [{ isComposing: true }, { keyCode: 229 }]) await box.evaluate((el, how) => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...how })), how);
+  await expect(box).toHaveValue('marlin');
+
   // The keys go through what is listed.
   await box.fill('carrier');
   await box.blur();
@@ -184,11 +212,70 @@ test('online, sorting and filtering are this browser\'s own, and leave the oppon
   expect(await page.evaluate(() => window.kirbyMelee.picks[0].ready)).toBe(true);
   await column(page, 1).getByPlaceholder('Find a ship').press('Enter');
   expect(await ship(page, 1)).toEqual(theirs);
+  await expect(column(page, 1).getByPlaceholder('Find a ship')).toHaveValue('');
+  // The host's tweaks bring a guest back to the picker as it was: what is being typed stays.
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await expect(column(page, 0).getByPlaceholder('Find a ship')).toHaveValue('marlin');
+  const again = await sent();
   await column(page, 0).getByPlaceholder('Find a ship').press('Enter');
   expect((await ship(page, 0)).id).toBe('red_marlin');
-  expect(await sent()).toBe(before + 1);
+  expect(await sent()).toBe(again + 1);
   // Either set of keys moves this player's own pick through the list as sorted.
   const ids = await listed(page, 0);
   await press(page, 'ArrowDown');
   expect((await ship(page, 0)).id).toBe(ids[ids.indexOf('red_marlin') + 1]);
+});
+
+test('the card shows the ship picked by typing, with the mouse still over the list', async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await openGame(page);
+  await column(page, 0).getByPlaceholder('Find a ship').click();
+  const list = (await column(page, 0).locator('.ships').boundingBox())!;
+  await page.mouse.move(list.x + 50, list.y + list.height / 2);
+  await page.keyboard.type('marlin');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 200)));
+  await expect(card(page, 0).locator('h3')).toContainText('Red Marlin');
+});
+
+test('the cards keep to their columns as the window changes and the menu scrolls, and sorting does not scroll it', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openGame(page);
+  const gaps = () => page.evaluate(() => [0, 1].map((i) => {
+    const c = document.querySelector(`.picked-sheet.p${i}`)!.getBoundingClientRect(), p = document.querySelector(`.player[data-player="${i}"]`)!.getBoundingClientRect();
+    return Math.round(i ? c.left - p.right : p.left - c.right);
+  }));
+  expect(await gaps()).toEqual([12, 12]);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await expect.poll(gaps).toEqual([12, 12]);
+  await page.setViewportSize({ width: 1500, height: 450 });
+  await choose(page, 'iron_swarm', 'iron_swarm');
+  const tops = () => page.evaluate(() => ['.picked-sheet.p0', '.player'].map((sel) => Math.round(document.querySelector(sel)!.getBoundingClientRect().top)));
+  await page.locator('#menu').evaluate((el) => { el.scrollTop = 0; });
+  await page.evaluate(() => window.kirbyMelee.setSort(0, 'name'));
+  expect(await page.locator('#menu').evaluate((el) => el.scrollTop)).toBe(0);
+  const before = await tops();
+  await page.locator('#menu').evaluate((el) => { el.scrollTop = 1000; });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await tops()).not.toEqual(before);
+  const [sheet, player] = await tops();
+  await page.evaluate(() => window.kirbyMelee.render());
+  expect(await tops(), 'a redraw moves nothing').toEqual([sheet, player]);
+});
+
+test('by touch, neither the cards nor the open row show, and the filter box is big enough not to be zoomed in on', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.render(); });
+  for (const size of [WIDE, NARROW]) {
+    await page.setViewportSize(size);
+    await expect(page.locator('.picked-sheet, .about')).toHaveCount(0);
+  }
+  expect(await column(page, 0).getByPlaceholder('Find a ship').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
+});
+
+test('a mod\'s very long ship name wraps in its row and its card', async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await openGame(page, { tweaks: { 'config/ships/red_marlin.json': { name: 'W'.repeat(60) } } });
+  await choose(page, 'red_marlin');
+  for (const el of [card(page, 0), row(page, 0, 'red_marlin'), column(page, 0).locator('.ships')]) expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
 });

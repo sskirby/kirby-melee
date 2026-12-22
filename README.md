@@ -85,7 +85,7 @@ the list, down (S / ↓) or right moves down, special toggles human/computer, an
 ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 The match starts when every human player is ready (Enter also starts it).
 Each ship list sorts by score, name or role, and its filter box finds ships by name, role or ability (Enter picks the first one found).
-The picked ship's stat card stands beside its player's column, or, in a window less than 1340 px wide, its row in the list says what it does.
+The picked ship's stat card stands beside its player's column, or, in a window less than 1340 px wide, its row in the list says what it does. On a touch screen, tap a ship for its card.
 T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
@@ -154,11 +154,7 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   migration step there.
 - Saving and importing check the result against the schemas in `schemas/`, and say what
   is wrong: a setting that is missing, of the wrong type or out of range, or one the game
-  doesn't know. What the game can be played with all the same (an unknown setting or hull, a
-  key name no keyboard has, a key used twice) can be saved anyway.
-  A setting that starts with `_` is a note to yourself, allowed anywhere.
-- In the text, Tab types an indent and Shift+Tab moves out to the buttons before it. From there
-  Tab goes back in, and a second Tab goes on to the buttons after it.
+  doesn't know. A key that starts with `_` is a note to yourself, allowed anywhere.
 - If a tweak stops the game from starting anyway, the error screen offers to start without
   tweaks (or add `?notweaks` to the URL) or to delete them.
 

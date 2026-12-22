@@ -6,7 +6,7 @@
 // in place, and an online host sends them on.
 
 import { fromTweaks, loadConfig } from './config.ts';
-import { describeProblems, problemText, type Problem } from './schema.ts';
+import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
 import { jsonPathAt } from './jsonpath.ts';
@@ -44,20 +44,6 @@ function shipsIn(text: string | undefined): string[] {
 function countChanges(patch: Json): number {
   if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return 1;
   return Object.values(patch).reduce((n: number, v) => n + countChanges(v), 0);
-}
-
-/** The most mistakes to list under the text box. */
-const MOST_PROBLEMS_LISTED = 8;
-
-/** Keys that do nothing on their own, such as those a screen reader's shortcuts start with. */
-const MODIFIERS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock'];
-
-/** The game can be played with these drafts, but something in them is not right: the player decides. */
-class Doubts extends Error {
-  readonly problems: Problem[];
-  /** What the player has let through already (problemText). */
-  readonly accepted: string[];
-  constructor(problems: Problem[], accepted: string[]) { super(describeProblems(problems)); this.problems = problems; this.accepted = accepted; }
 }
 
 export interface ConfigEditorOptions {
@@ -111,10 +97,6 @@ export class ConfigEditor {
   defaultText?: string;
   savedText?: string;
   hunks: Hunk[] = [];
-  /** The mistakes that Save anyway accepts (problemText): those it was offered for, and those it accepted before. */
-  doubts: string[] = [];
-  /** Tab was pressed outside the text box last, so if the box has the focus, it came by Tab: another Tab moves on. */
-  tabbing = false;
   marksQueued = false;
   lineCount = 0;
 
@@ -163,7 +145,6 @@ export class ConfigEditor {
             </div>
             <details class="mine"><summary>Your saved changes to this file</summary><pre></pre></details>
             <p class="status"></p>
-            <button class="btn-anyway" hidden>Save anyway</button>
           </section>
         </div>
         <div class="tip" hidden></div>
@@ -183,7 +164,6 @@ export class ConfigEditor {
     r.addEventListener('keydown', (e) => this.onKey(e));
     this.text.addEventListener('input', () => { if (this.current === INDEX) this.startList(this.savedText); this.drafts.set(this.current!, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
     this.text.addEventListener('scroll', () => this.syncScroll());
-    r.addEventListener('pointerdown', () => { this.tabbing = false; });
     // Explain the field under the cursor (src/config-docs.ts).
     for (const type of ['click', 'keyup', 'input', 'focus']) this.text.addEventListener(type, () => this.showHelp());
     this.setupTips();
@@ -193,7 +173,6 @@ export class ConfigEditor {
       if (undo) this.restoreHunk(Number(undo.dataset.hunk));
     });
     $(r, '.btn-save').addEventListener('click', () => this.save());
-    $(r, '.btn-anyway').addEventListener('click', () => this.save(this.doubts));
     $(r, '.btn-close').addEventListener('click', () => this.close());
     const say = ({ message }: Error) => this.status(message, true); // (a file they need didn't load)
     $(r, '.btn-default').addEventListener('click', () => this.restoreDefault().catch(say));
@@ -207,16 +186,13 @@ export class ConfigEditor {
   onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') { e.preventDefault(); this.close(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(); }
-    else if (e.key === 'Tab' && (e.shiftKey || e.target !== this.text)) this.tabbing = true; // (the browser moves the focus)
-    else if (e.key === 'Tab') {
-      // Tab types an indent, but not for someone on their way through with the keyboard, who has done nothing here yet.
-      if (this.tabbing) return;
+    else if (e.key === 'Tab' && e.target === this.text) {
       e.preventDefault();
       // (Read-only while a file loads, but that doesn't stop an edit made from code.)
       if (this.text.readOnly) return;
       this.text.setRangeText('  ', this.text.selectionStart, this.text.selectionEnd, 'end');
       this.text.dispatchEvent(new Event('input'));
-    } else if (!MODIFIERS.includes(e.key)) this.tabbing = false;
+    }
   }
 
   /** What the save button is called: online, saving applies the tweaks without reloading. */
@@ -327,9 +303,7 @@ export class ConfigEditor {
       this.text.value = text;
       this.text.scrollTop = 0;
     }
-    if (shown.textContent !== path) $(this.root, '.file').scrollTop = 0;
     shown.textContent = path;
-    this.text.setAttribute('aria-label', `Text of ${path}`);
     $(this.root, '.newship').hidden = !ship;
     this.defaultText = pretty(base);
     this.savedText = saved;
@@ -491,11 +465,6 @@ export class ConfigEditor {
     const el = $(this.root, '.status');
     el.textContent = text;
     el.classList.toggle('error', isError);
-    if (isError) el.scrollIntoView({ block: 'nearest' }); // (In a short window the column scrolls: styles.css. Good news is no reason to move the text away.)
-    // Save anyway goes with the message that offers it. If it has the focus, that must stay in the editor, or its keys (Ctrl+S) wouldn't work.
-    const anyway = $(this.root, '.btn-anyway');
-    if (document.activeElement === anyway) $(this.root, '.btn-save').focus({ preventScroll: true });
-    anyway.hidden = true;
   }
 
   /** About to draft the ship list, which reads `from` as it was saved: note its ships, unless it is drafted already. */
@@ -589,8 +558,8 @@ export class ConfigEditor {
     this.status(`New ship "${id}" added to the ship list. Change it, then ${this.saveName}.`);
   }
 
-  /** These saved tweaks plus these drafts, checked the way the game will load them. Throws a readable error, but not for the mistakes `accepted`. */
-  async candidate(saved: TweakFiles, drafts: Map<string, string>, accepted: string[]): Promise<TweakFiles> {
+  /** These saved tweaks plus these drafts, checked the way the game will load them. Throws a readable error. */
+  async candidate(saved: TweakFiles, drafts: Map<string, string>): Promise<TweakFiles> {
     const files = structuredClone(saved);
     for (const [path, text] of drafts) {
       let value: Json = null;
@@ -605,9 +574,9 @@ export class ConfigEditor {
       if (patch === undefined) delete files[path];
       else files[path] = patch;
     }
-    // What the game can live with is asked about, but only in the files being saved: not for a tweak saved long ago.
-    const doubts = (await this.check(files)).filter((p) => !accepted.includes(problemText(p)) && [...drafts.keys()].some((path) => p.where.startsWith(`${path}:`)));
-    if (doubts.length) throw new Doubts(doubts, accepted);
+    // What the game can live with is refused too, but only in the files being saved: not for a tweak saved long ago.
+    const harmless = (await this.check(files)).filter((p) => [...drafts.keys()].some((path) => p.where.startsWith(`${path}:`)));
+    if (harmless.length) throw new Error(describeProblems(harmless));
     return files;
   }
 
@@ -625,15 +594,9 @@ export class ConfigEditor {
   /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */
   get saving(): boolean { return this.savesUnderWay > 0; }
 
-  failed(e: Error): void {
-    this.status(e.message, true);
-    if (e instanceof Doubts) {
-      this.status(`Not saved yet. This would have no effect, or not the one you want:\n${describeProblems(e.problems, MOST_PROBLEMS_LISTED)}`, true);
-      this.doubts = [...e.accepted, ...e.problems.map(problemText)];
-      $(this.root, '.btn-anyway').hidden = false;
-      $(this.root, '.btn-anyway').scrollIntoView({ block: 'nearest' });
-    }
-    this.onFailed?.(e.message);
+  failed({ message }: Error): void {
+    this.status(message, true);
+    this.onFailed?.(message);
   }
 
   /** Do this save once the ones before it are done. */
@@ -649,10 +612,10 @@ export class ConfigEditor {
     }
   }
 
-  /** Save the drafts as they are now: what is typed while this one is under way stays a draft. `accepted`: mistakes to save all the same. */
-  save(accepted: string[] = []): void {
+  /** Save the drafts as they are now: what is typed while this one is under way stays a draft. */
+  save(): void {
     const drafts = new Map(this.drafts), live = this.live;
-    void this.whileSaving(() => this.saveDrafts(drafts, live, accepted));
+    void this.whileSaving(() => this.saveDrafts(drafts, live));
   }
 
   /** These drafts are saved: they are drafts no more, except any edited since. */
@@ -667,13 +630,13 @@ export class ConfigEditor {
     return files;
   }
 
-  async saveDrafts(drafts: Map<string, string>, live: boolean, accepted: string[]): Promise<void> {
+  async saveDrafts(drafts: Map<string, string>, live: boolean): Promise<void> {
     let files: TweakFiles;
     try {
       // On top of what is saved now, not when the editor opened: another tab may have saved some since.
       // Checking takes a while, so if another tab saves meanwhile, start again from that.
       for (let saved = this.stored(), now; ; saved = now) {
-        files = await this.candidate(saved, this.withNewShips(saved, drafts), accepted);
+        files = await this.candidate(saved, this.withNewShips(saved, drafts));
         now = this.stored();
         if (JSON.stringify(now) === JSON.stringify(saved)) break;
       }

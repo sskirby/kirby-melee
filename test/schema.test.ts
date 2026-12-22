@@ -126,30 +126,6 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
 });
 
-test('a key that does nothing, or two things, is pointed out', async () => {
-  const CONTROLS = 'config/controls.json', { controls } = await load({});
-  const withKeys = (keys: Json) => harmless({ [CONTROLS]: { players: [{ ...controls.players[0], ...keys }, controls.players[1]] } });
-  assert.equal(await harmless({ [CONTROLS]: { pause: 'Esc' } }), `${CONTROLS}: pause is "Esc", which is not the name of a key (did you mean "Escape"?)`);
-  for (const [typed, meant] of [['w', 'KeyW'], ['7', 'Digit7'], ['up', 'ArrowUp'], ['keyw', 'KeyW'], ['Shift', 'ShiftLeft'], ['Spcae', 'Space']]) {
-    assert.match(await withKeys({ thrust: typed }), new RegExp(`thrust is "${typed}", .* mean "${meant}"`));
-  }
-  assert.match(await withKeys({ thrust: 'zzzzzz' }), /not the name of a key$/);
-  assert.equal(await withKeys({ thrust: 'ArrowUp' }), `${CONTROLS}: players[1].thrust is "ArrowUp", the same key as players[0].thrust`);
-  assert.equal(await withKeys({ secondary: 'KeyF' }), `${CONTROLS}: players[0].secondary is "KeyF", the same key as players[0].primary`);
-  assert.equal(await harmless({ [CONTROLS]: { mute: 'KeyT' } }), `${CONTROLS}: mode is "KeyT", the same key as mute`);
-  assert.equal(await withKeys({ thrust: 'NumpadAdd', down: 'F13', left: 'IntlBackslash', right: 'ControlRight', _was: 'Esc' }), '', 'real keys, and a note');
-  assert.equal(await withKeys({ primary: 'MediaPause' }), '');
-  for (const turbo of [5, true, ['KeyW'], {}, 'KeyF', 'Esc']) assert.equal(await withKeys({ turbo }), `${CONTROLS}: players[0].turbo is not a setting the game knows`, 'said once, and no working key is blamed');
-  const [one, two] = controls.players;
-  assert.equal(await harmless({ [CONTROLS]: { pause: 'KeyP', players: [{ ...one, primary: 'Escape' }, two] } }), `${CONTROLS}: players[0].primary is "Escape", which always pauses too`);
-  assert.equal(await harmless({ [CONTROLS]: { pause: null, mode: null } }), '', 'keys left out');
-});
-
-test('a hull the game does not have is pointed out, but can be played with', async () => {
-  assert.equal(await harmless({ [TALON]: { model: { type: 'crusier' } } }), `${TALON}: model.type is "crusier", which is not a hull the game has, so the ship looks like a fighter (did you mean "cruiser"?)`);
-  assert.equal(await harmless({ [TALON]: { model: { type: 'toString' } } }), `${TALON}: model.type is "toString", which is not a hull the game has, so the ship looks like a fighter`);
-});
-
 test('a broken file is an error, even one the game can do without', async () => {
   for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json']) {
     const without = (message: string) => loadConfig(async (path) => { if (path === file) throw new Error(message); return fsRead(path); });

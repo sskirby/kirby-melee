@@ -40,7 +40,7 @@ adding to that file or writing a helper of your own.
   fails if you forget: it isn't drawn, or online play loses it.
 - **Ability type:** the steps at the top of `src/abilities/index.ts`, and a case
   in `want` (`src/ai.ts`), or the computer pilot never uses it.
-- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts` and `names.ts`,
+- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts`,
   using the toolkit from `src/models.ts`, the parts in `src/hulls/parts.ts` and
   the curved shapes in `src/hulls/shapes.ts`. Look at it in
   `/tools/ship-gallery.html?only=<ship id>` (dev server).

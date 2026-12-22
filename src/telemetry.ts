@@ -18,8 +18,6 @@
 // costs the first paint nothing; errors thrown before it arrives are kept and
 // sent once it has.
 
-import { RANDOM_SHIP } from './picks.ts';
-
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
 const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
 /** GoatCounter's number for a browser driven by a program, which it leaves out of the visitors. */
@@ -44,13 +42,6 @@ export function whoReports(hostname: string = location.hostname, automated = nav
   if (hostname !== LIVE_HOST) return 'dev';
   return automated ? 'live-check' : 'production';
 }
-
-/** The ids of the ships the game has of its own. */
-let ownShips: ReadonlySet<string> = new Set();
-export function setOwnShips(ids: string[]): void { ownShips = new Set(ids); }
-
-/** This ship's id, or 'custom' for a ship of the player's own, as its id is their words. */
-export const reportedShip = (id: string): string => (id === RANDOM_SHIP || ownShips.has(id) ? id : 'custom');
 
 const on = typeof location !== 'undefined' && telemetryOn();
 
@@ -99,10 +90,9 @@ async function loadSentry(): Promise<void> {
       tracesSampleRate: 1, // a small game: keep every page load and match
       dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
       // Nor which game: an invite link's room code (?join=) stays out of reports.
-      // Nor what players call their own ships, which is in the addresses of the ships' files.
-      beforeSend: (event) => withoutPrivateNames(event),
-      beforeSendSpan: (span) => withoutPrivateNames(span), // page loads and matches: sent span by span, not as events
-      beforeBreadcrumb: (crumb) => withoutPrivateNames(crumb),
+      beforeSend: (event) => withoutInviteCodes(event),
+      beforeSendSpan: (span) => withoutInviteCodes(span), // page loads and matches: sent span by span, not as events
+      beforeBreadcrumb: (crumb) => withoutInviteCodes(crumb),
     });
     s.setTag('quality', deviceQuality());
     s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
@@ -122,16 +112,15 @@ export function withoutInviteCode(url: string): string {
   return url.replace(/([?&])(?:join=[^&#\s]*&?)+/g, '$1').replace(/[?&](#|$)/, '$1');
 }
 
-/** Any text with the names of players' own ships taken out, and invite codes: of an address, or of PeerJS's name for a room (net.json roomPrefix + CODE), which its errors quote. */
-function withoutPrivate(text: string): string {
-  return (text.includes('join=') ? withoutInviteCode(text) : text).replace(/\bkirby-melee-[A-Z0-9]+\b/g, 'kirby-melee-(room)')
-    .replace(/\bconfig\/ships\/([\w-]+)\.json/g, (path, id: string) => (id === 'index' ? path : `config/ships/${reportedShip(id)}.json`));
+/** Any text with invite codes taken out: of an address, or of PeerJS's name for a room (net.json roomPrefix + CODE), which its errors quote. */
+function withoutRoom(text: string): string {
+  return (text.includes('join=') ? withoutInviteCode(text) : text).replace(/\bkirby-melee-[A-Z0-9]+\b/g, 'kirby-melee-(room)');
 }
 
-/** A Sentry event, span or breadcrumb with invite codes and the names of players' own ships taken out of all the text in it (page address, navigation, requests, console messages). */
-export function withoutPrivateNames<T>(value: T): T {
+/** A Sentry event, span or breadcrumb with invite codes taken out of all the text in it (page address, navigation, requests, console messages). */
+export function withoutInviteCodes<T>(value: T): T {
   try {
-    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' ? withoutPrivate(v) : v)) as T;
+    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' ? withoutRoom(v) : v)) as T;
   } catch {
     return value; // not plain data (nothing Sentry builds itself): leave it
   }
@@ -183,7 +172,7 @@ export class MatchStats {
   /** The longest frame, in milliseconds. */
   worst = 0;
 
-  /** What was played: mode, ships, online or not, draw quality, and whether the rules, ships or teams were tweaked. */
+  /** What was played: mode, ships, online or not, draw quality. */
   readonly info: Record<string, string>;
   /** A player's online match: how the connection held up. */
   readonly net?: NetStats;
@@ -291,7 +280,6 @@ export function median(xs: number[]): number {
 
 /** One duel that was fought to the end (a team battle has one per ship lost). Player order: ships[0] is player 1's. */
 export interface DuelReport {
-  /** Ship ids, or 'custom' for a player's own ship. */
   ships: string[];
   /** Crew at the start and at the end, as a percentage of the ship's normal crew (0 = destroyed; a ship that steals crew can pass 100). */
   crewStart: number[];
@@ -301,7 +289,7 @@ export interface DuelReport {
   seconds: number;
   /** Who flew each ship: human, ai, ai-easy or ai-hard. */
   pilots: string[];
-  /** What was played: mode, players, quality, tweaked (as MatchStats.info). */
+  /** What was played: mode, players, quality (as MatchStats.info). */
   info: Record<string, string>;
 }
 

@@ -203,7 +203,7 @@ test('the lists keep their least height in a very short window, with the mouse a
   await openGame(page);
   for (const touch of [false, true]) {
     await page.evaluate((on) => { const k = window.kirbyMelee; k.touchUi = on; k.render(); }, touch);
-    // (With its filter box and sort.)
+    // (With the row over it: the filter box and sort.)
     expect((await page.locator('#players .player > :has(> .ships)').first().boundingBox())!.height, touch ? 'touch' : 'mouse').toBeGreaterThan(178);
   }
 });

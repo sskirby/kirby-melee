@@ -28,7 +28,10 @@ test('a filter finds ships by the start of any word of their name, role or abili
   assert.deepEqual(list('score', 'cloak'), ['z', 'a', 'm']);
   assert.deepEqual(list('score', 'rand'), [RANDOM_SHIP]);
   assert.deepEqual(list('score', 'nothing like it'), []);
-  assert.deepEqual(list('score', '  '), list('score'));
+  for (const none of ['  ', '-', '★']) assert.deepEqual(list('score', none), list('score'), 'no words: no filter');
+  assert.deepEqual(list('score', 'r'), ['c', RANDOM_SHIP], 'Random after the ships: Enter picks the first');
+  const modded = [ship('e', 'E\u0301toile', 'Star', 5), ship('i', 'İstanbul', 'City', 6), { ...ship('n', 'Nameless', 'Odd', 7), secondary: { type: 'blink' } } as ShipConfig];
+  for (const [typed, id] of [['étoile', 'e'], ['etoile', 'e'], ['istanbul', 'i'], ['blink', 'n']]) assert.deepEqual(listShips(modded, { sort: 'score', filter: typed }), [id], typed);
 });
 
 test('the keys go round the list, and into it from a pick that it does not show', () => {

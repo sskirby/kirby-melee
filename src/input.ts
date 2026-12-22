@@ -1,6 +1,5 @@
 // Keyboard state for any number of players sharing one keyboard.
 
-import { boundKeys } from './key-names.ts';
 import type { ControlsConfig, Input } from './types.ts';
 import type { Radians } from './angles.ts';
 
@@ -26,7 +25,7 @@ export class Keyboard {
   /** `fighting`: whether a fight is on. Tab moves the focus between the page's buttons except then, when no button should take the keys. */
   constructor(controls: ControlsConfig, fighting: () => boolean = () => false) {
     this.controls = controls;
-    const gameKeys = new Set(controls.players.flatMap((p) => boundKeys(p).map(([, key]) => key)));
+    const gameKeys = new Set(controls.players.flatMap((p) => Object.values(p)));
     if (controls.pause) gameKeys.add(controls.pause);
     if (controls.mute) gameKeys.add(controls.mute);
     if (controls.mode) gameKeys.add(controls.mode);

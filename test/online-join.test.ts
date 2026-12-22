@@ -6,7 +6,7 @@ import { NetLink, PeerChannel, JoinError, joinError, linkCode, NO_GAME, KEYS_BUF
 import type { NetConfig } from '../src/types.ts';
 import { OnlineLobby } from '../src/online.ts';
 import type { Game } from '../src/main.ts';
-import { withoutInviteCode, withoutPrivateNames, setOwnShips } from '../src/telemetry.ts';
+import { withoutInviteCode, withoutInviteCodes } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
 import type { NetMessage } from '../src/protocol.ts';
 import { FakeConn, FakePeer } from './fakes/peerjs.ts';
@@ -504,10 +504,7 @@ test('invite codes stay out of addresses sent in reports', () => {
 
 test('invite codes stay out of everything else in a report, however deep', () => {
   const span = { name: '/', attributes: { 'url.full': { value: 'https://x/?join=ABCDE' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-ABCDE' }], release: 'kirby-melee-tweaks' };
-  setOwnShips(['iron_swarm']);
-  assert.deepEqual(withoutPrivateNames({ a: 'GET https://x/config/ships/my_ship.json (404)', b: ['config/ships/iron_swarm.json: crew', 'config/ships/index.json'] }),
-    { a: 'GET https://x/config/ships/custom.json (404)', b: ['config/ships/iron_swarm.json: crew', 'config/ships/index.json'] });
-  assert.deepEqual(withoutPrivateNames(span), { name: '/', attributes: { 'url.full': { value: 'https://x/' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-(room)' }], release: 'kirby-melee-tweaks' });
+  assert.deepEqual(withoutInviteCodes(span), { name: '/', attributes: { 'url.full': { value: 'https://x/' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-(room)' }], release: 'kirby-melee-tweaks' });
 });
 
 test('an invite link gives its code, and nothing that follows it', () => {
