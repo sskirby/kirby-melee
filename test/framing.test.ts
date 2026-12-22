@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { Arena } from '../src/arena.ts';
-import { cameraConfig, follow, followSight, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { follow, followSight, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { config, ships, weightless } from './arena.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig } from '../src/types.ts';
@@ -143,7 +143,7 @@ test('when the short way between the ships flips, the camera zooms out to hold b
 });
 
 test('whatever a ship jumps to, no window sees past the simulation\'s two, and one drawn at 30 frames a second hardly', () => {
-  const { width, height } = config.arena, arena = new Arena(width, height), cam = cameraConfig(config), rng = makeRng(5);
+  const { width, height } = config.arena, arena = new Arena(width, height), cam = config.render.camera, rng = makeRng(5);
   const somewhere = () => ({ x: (rng() - 0.5) * width, y: (rng() - 0.5) * height });
   for (let n = 0; n < 60; n++) {
     const pair = [0, 1].map(() => ({ ...somewhere(), r: 30, alive: true, vx: (rng() - 0.5) * 900, vy: (rng() - 0.5) * 900 }));
@@ -177,12 +177,12 @@ test('the camera keeps to its settings: any margin round still ships, and no zoo
   const pair = [0, 1].map((i) => ({ x: 0, y: i * 900, r: 30, alive: true }));
   const settle = (view: View, cam: CameraConfig) => { for (let i = 0; i < 5 * 60; i++) follow(view, arena, pair, cam, aspect, 1 / 60); };
   for (const margin of [0, 100, 200]) {
-    const cam = { ...cameraConfig(config), margin }, view = { x: 0, y: 0, h: 0 };
+    const cam = { ...config.render.camera, margin }, view = { x: 0, y: 0, h: 0 };
     follow(view, arena, pair, cam, aspect, 0, true);
     settle(view, cam);
     assert.ok(Math.abs(view.h - (960 + 2 * margin)) < 1e-6, `margin ${margin}: ${view.h}`);
   }
-  const fixed = { ...cameraConfig(config), followSpeed: 0 }, view = { x: 0, y: 0, h: 0 };
+  const fixed = { ...config.render.camera, followSpeed: 0 }, view = { x: 0, y: 0, h: 0 };
   follow(view, arena, pair, fixed, aspect, 0, true);
   const { h } = view;
   pair[1].x = 2000;

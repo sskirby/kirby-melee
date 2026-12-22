@@ -3,7 +3,8 @@
 // these types describe what the game expects, not what it is guaranteed to get.
 // `mise run docs` turns them into the JSON schemas in schemas/, which src/schema.ts
 // checks every loaded file against before the game uses it. So a type here is also a
-// rule for players: a field without `?` has to be there (or have a default in src/config-defaults.ts),
+// rule for players: a field without `?` has to be there (one that is left out is filled in from the
+// shipped file, or for a ship from src/config-defaults.ts),
 // and a number that breaks the game out of some range needs a type below that says so.
 
 import type { Degrees } from './angles.ts';
@@ -57,7 +58,7 @@ export type AsteroidLayout = 'belt' | 'shower';
 export interface AsteroidLayouts {
   /** A ring round the central body, all orbiting the same way. */
   belt?: {
-    weight?: NonNegative;
+    weight: NonNegative;
     /** The ring's middle, in arena units from the central body's centre: rolled per match in this range. */
     radius: NonNegativeRange;
     /** How wide the ring is. */
@@ -67,11 +68,11 @@ export interface AsteroidLayouts {
   };
   /** Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
   shower?: {
-    weight?: NonNegative;
+    weight: NonNegative;
     /** How fast they fly, at random in this range. */
     speed: NonNegativeRange;
     /** How far each one's course may stray from the shower's heading, either way. */
-    spread?: Degrees;
+    spread: Degrees;
   };
 }
 
@@ -229,13 +230,13 @@ export interface StartPosition { x: number; y: number; angle?: Degrees }
 
 /** What a skill level does to the computer pilot (see src/skill.ts). */
 export interface SkillLevel {
-  reactionTimeMultiplier?: NonNegative;
-  aimErrorMultiplier?: NonNegative;
+  reactionTimeMultiplier: NonNegative;
+  aimErrorMultiplier: NonNegative;
   /**
    * @minimum 0
    * @maximum 1
    */
-  energyShare?: number;
+  energyShare: number;
 }
 
 export interface GameConfig {
@@ -294,81 +295,81 @@ export interface GameConfig {
     respawnDelay: NonNegative;
     /** A shower's rocks start the match at least this far from the central body. */
     spawnMinDistanceFromCentralBody: NonNegative;
-    respawn?: boolean;
+    respawn: boolean;
     /** How the asteroids are laid out: one of `layouts`, or "random" to roll one per match by weight. */
-    layout?: AsteroidLayout | 'random';
-    layouts?: AsteroidLayouts;
+    layout: AsteroidLayout | 'random';
+    layouts: AsteroidLayouts;
   };
-  variety?: {
-    centralBodyRadiusMultiplier?: [Positive, Positive];
+  variety: {
+    centralBodyRadiusMultiplier: [Positive, Positive];
     /**
      * @minimum -10
      * @maximum 10
      */
-    massExponent?: number;
-    nebulaPalettes?: Count;
-    centralBodyTypes?: CentralBodyType[];
+    massExponent: number;
+    nebulaPalettes: Count;
+    centralBodyTypes: CentralBodyType[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
-  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', NonNegative>>;
-  collisions: { restitution: NonNegative; damagePerSpeed: NonNegative; minDamageSpeed: NonNegative; asteroidDamagePerImpulse?: NonNegative };
-  roasts?: RoastsConfig;
-  combat: { friendlyFire?: boolean; projectileArmTime: NonNegative; repeatsPerSecond?: Positive; secondaryRepeatsPerSecond?: Positive; heldRestartSeconds?: NonNegative };
+  hazardMultipliers: Record<'low' | 'normal' | 'high', NonNegative>;
+  collisions: { restitution: NonNegative; damagePerSpeed: NonNegative; minDamageSpeed: NonNegative; asteroidDamagePerImpulse: NonNegative };
+  roasts: RoastsConfig;
+  combat: { friendlyFire: boolean; projectileArmTime: NonNegative; repeatsPerSecond: Positive; secondaryRepeatsPerSecond: Positive; heldRestartSeconds: NonNegative };
   match: {
     /** @minItems 2 */
     startPositions: StartPosition[];
-    startOrbiting?: boolean;
+    startOrbiting: boolean;
     endDelay: NonNegative;
-    replaySeconds?: Positive;
+    replaySeconds: Positive;
   };
   ai: {
     aimErrorDegrees: Degrees;
     reactionTime: NonNegative;
     centralBodySafetyMargin: number;
     lookAheadTime: NonNegative;
-    /** How full the battery must be before a battery-draining beam fires (default 0.8). */
-    superweaponCharge?: number;
+    /** How full the battery must be before a battery-draining beam fires. */
+    superweaponCharge: number;
     /**
      * How far off the pilot's aim is always allowed to be when it fires, per
      * kind of weapon. A big or close target allows more; this is the floor
-     * for a small or distant one. Defaults: `DEFAULT_MINIMUM_AIM_TOLERANCE` in src/ai.ts.
+     * for a small or distant one.
      */
-    minimumAimToleranceDegrees?: { shot?: Degrees; chargedShot?: Degrees; beam?: Degrees; burn?: Degrees; dive?: Degrees };
-    /** What the levels on the menu do to the settings above. Normal is those settings as they are. Defaults: `DEFAULT_SKILL_LEVELS` in src/skill.ts. */
-    skillLevels?: { easy?: SkillLevel; hard?: SkillLevel };
+    minimumAimToleranceDegrees: { shot: Degrees; chargedShot: Degrees; beam: Degrees; burn: Degrees; dive: Degrees };
+    /** What the levels on the menu do to the settings above. Normal is those settings as they are. */
+    skillLevels: { easy: SkillLevel; hard: SkillLevel };
   };
   render: {
     /**
      * @minimum 1
      * @maximum 150
      */
-    cameraFov?: number;
+    cameraFov: number;
     /**
      * @asType integer
      * @minimum 0
      * @maximum 100000
      */
-    starCount?: number;
-    showGravityRings?: boolean;
+    starCount: number;
+    showGravityRings: boolean;
     /** @minItems 2 */
-    playerColors?: Color[];
-    showPlayerRings?: boolean;
-    showShipGauges?: boolean;
-    showWayOut?: boolean;
+    playerColors: Color[];
+    showPlayerRings: boolean;
+    showShipGauges: boolean;
+    showWayOut: boolean;
     /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
-    startHighlightSeconds?: number;
-    camera?: Partial<CameraConfig>;
-    bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
+    startHighlightSeconds: number;
+    camera: CameraConfig;
+    bloom: { strength: number; radius: number; threshold: number };
     /**
      * How to draw on desktops (high) and on phones and tablets (low), or either for both; see Renderer drawSettings.
      * @minProperties 1
      */
     quality: { high?: QualityConfig; low?: QualityConfig };
-    galaxyCount?: Count;
-    distantGalaxyCount?: Count;
+    galaxyCount: Count;
+    distantGalaxyCount: Count;
     /** None, or none with a colour in it: a sky without a nebula. */
-    nebulaPalettes?: Color[][];
-    explosion?: Partial<ExplosionConfig>;
+    nebulaPalettes: Color[][];
+    explosion: ExplosionConfig;
   };
 }
 
@@ -377,19 +378,19 @@ export interface QualityConfig {
   /** Most screen pixels drawn per page (CSS) pixel. */
   maxPixelRatio: Positive;
   /** The bloom glow (a few full-screen blurs every frame). */
-  bloom?: boolean;
+  bloom: boolean;
   /** Draw into a 4x multisampled HDR buffer, for smooth edges. */
-  multisample?: boolean;
+  multisample: boolean;
 }
 
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */
 export interface RoastsConfig {
-  enabled?: boolean;
+  enabled: boolean;
   /** Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half. */
-  topSpeedFraction?: number;
+  topSpeedFraction: number;
   /** Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in. */
-  centralBody?: string[];
-  asteroid?: string[];
+  centralBody: string[];
+  asteroid: string[];
 }
 
 // ---------------------------------------------------------------- the other files
@@ -457,8 +458,8 @@ export interface TeamsConfig {
   intermissionSeconds: NonNegative;
 }
 
-/** config/sound.json: src/audio.ts has a default for whatever it leaves out. */
-export type SoundConfig = Partial<SoundSettings>;
+/** config/sound.json. */
+export type SoundConfig = SoundSettings;
 
 /** config/ships/index.json. (300: the most ships the picker has room for.) */
 export interface ShipList {

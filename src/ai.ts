@@ -20,13 +20,6 @@ import { cos, hypot, sin } from './trig.ts';
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
 const CLOAK_SPOTTING_RANGE = 160;
 /**
- * How far off the aim is always allowed to be when firing each kind of weapon,
- * however small or distant the target, unless config/game.json's
- * ai.minimumAimToleranceDegrees says otherwise.
- */
-export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
-
-/**
  * How far ahead to look for gravity pulling us into the central body: this
  * long, and the time it takes us to turn this far, so a ship that turns
  * slowly starts to get clear sooner.
@@ -174,8 +167,6 @@ const WIDE_SHOT_MARGIN = 40;
 const HOMING_AIM = fromDegrees(50);
 /** How much of a shot's spread to count as extra room for our aim. */
 const SPREAD_TOLERANCE_SHARE = 0.4;
-/** Fire a beam that takes the whole battery only when it is this full, unless config/game.json's ai.superweaponCharge says otherwise. */
-const DEFAULT_SUPERWEAPON_CHARGE = 0.8;
 /** Put a light wall up behind us when an enemy within this distance... */
 const TRAIL_DISTANCE = 650;
 /** ...is this far round from our nose. */
@@ -305,7 +296,7 @@ export class AIPilot {
     this.skill = skill;
     this.level = skillLevel(world.game, skill);
     this.lastUsed = world.energyUsed[ship.player] ?? 0;
-    const least = { ...DEFAULT_MINIMUM_AIM_TOLERANCE, ...this.cfg.minimumAimToleranceDegrees };
+    const least = this.cfg.minimumAimToleranceDegrees;
     this.minimumAim = { shot: toRadians(least.shot), chargedShot: toRadians(least.chargedShot), beam: toRadians(least.beam), burn: toRadians(least.burn), dive: toRadians(least.dive) };
     this.rng = world.rng;
     this.decision = { thrust: false, left: false, right: false, primary: false, secondary: false };
@@ -705,7 +696,7 @@ export class AIPilot {
     if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
     if (!enemy || !affordable) return false;
     // A battery-draining superweapon waits for a full-ish battery.
-    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? DEFAULT_SUPERWEAPON_CHARGE)) return false;
+    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * this.cfg.superweaponCharge) return false;
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
     return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);

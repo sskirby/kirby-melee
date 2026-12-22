@@ -142,7 +142,10 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - Tweaks are saved in the browser (`localStorage`), not in the files. Each one is
   stored as a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7386) of just the
   fields you changed, so updates to the game's own config still come through for
-  everything you didn't touch. Arrays are replaced whole.
+  everything you didn't touch. Arrays are replaced whole, except the ship list: that
+  tweak says which ships you added and removed, so ships the game gets later still show up.
+- A setting the game needs comes back with its default if you delete it (not inside a list,
+  though, and an ability always needs its `type`). To turn something off, set it to `false` or `0`.
 - Tweaked files are highlighted in the file list with a count of changed values.
   Inside a file, the gutter marks lines that differ from the default (yellow),
   edits not saved yet (blue) and removed lines (red); hover a marker to see the default, and click its ↺ to put just that change back.
@@ -188,6 +191,11 @@ file does (the config editor shows the same note for the field under the cursor)
 - `config/ships/<id>.json`: one file per ship.
 
 Any field you leave out of a ship falls back to a default (all but `id` and `name`).
+
+In a built copy, a setting the game needs that another file leaves out is as the game shipped
+with it, and so is all of `net.json`, `sound.json` or `teams.json` if you delete that file (for
+a silent mod, set `enabled` to `false` in `sound.json`). In a checkout, the files in `config/`
+are themselves the defaults, so keep every file and setting there.
 
 `schemas/` has a [JSON Schema](https://json-schema.org/) for each kind of file, made from the
 types in `src/types.ts`, `src/abilities/` and `src/audio.ts` (`mise run docs`). The game checks

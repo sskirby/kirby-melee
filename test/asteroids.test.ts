@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
+import { speedOf } from '../src/motion.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { newSight, outOfSight } from '../src/framing.ts';
@@ -94,7 +95,7 @@ function seenLeaving(w: World, step: () => void, cameras: ReturnType<typeof play
 }
 
 test('an asteroid belt is a ring round the planet, all orbiting the same way, and stays one', () => {
-  const belt = game.asteroids.layouts!.belt!;
+  const belt = game.asteroids.layouts.belt!;
   const radii = new Set<number>();
   for (const seed of [1, 2, 3]) {
     const w = field('belt', seed);
@@ -121,7 +122,7 @@ test('an asteroid belt is a ring round the planet, all orbiting the same way, an
 });
 
 test('the belt stays off the arena edges and out of the slingshot ring, and ships start clear of it', () => {
-  const belt = config.asteroids.layouts!.belt!;
+  const belt = config.asteroids.layouts.belt!;
   const [, hi] = config.variety!.centralBodyRadiusMultiplier!;
   const radii = Array.from({ length: 13 }, (_, i) => belt.radius[0] + ((belt.radius[1] - belt.radius[0]) * i) / 12);
   // Big and small hulls together, on small and big planets.
@@ -155,7 +156,7 @@ test('the belt stays off the arena edges and out of the slingshot ring, and ship
 });
 
 test('the belt radius is held to what the arena allows', () => {
-  const belt = config.asteroids.layouts!.belt!;
+  const belt = config.asteroids.layouts.belt!;
   assert.ok(belt.radius[1] <= largestBeltRadius(config), 'the shipped range fits the shipped arena');
   assert.ok(belt.radius[0] >= smallestBeltRadius(config), 'the shipped range clears the biggest slingshot ring');
   const slingshot = config.centralBody.radius * config.variety!.centralBodyRadiusMultiplier![1] * config.centralBody.slingshot!.radiusMultiplier;
@@ -182,7 +183,7 @@ test('the belt radius is held to what the arena allows', () => {
 });
 
 test('with the belt taken out of the config, every match is a shower', () => {
-  const showersOnly = { ...config, asteroids: { ...config.asteroids, layouts: { shower: config.asteroids.layouts!.shower } } };
+  const showersOnly = { ...config, asteroids: { ...config.asteroids, layouts: { shower: config.asteroids.layouts.shower } } };
   for (let seed = 1; seed <= 20; seed++) {
     assert.equal(rollTheme(showersOnly, seed).asteroidField.layout, 'shower');
     const w = new World(showersOnly, [ships[0], ships[1]], { seed });
@@ -190,8 +191,16 @@ test('with the belt taken out of the config, every match is a shower', () => {
   }
 });
 
+test('a layout taken out of the config is never rolled, and with neither left the rocks still fly', () => {
+  const only = (layouts: typeof config.asteroids.layouts) => ({ ...config, asteroids: { ...config.asteroids, layouts } });
+  const beltOnly = only({ belt: config.asteroids.layouts.belt });
+  for (let seed = 1; seed <= 20; seed++) assert.equal(rollTheme(beltOnly, seed).asteroidField.layout, 'belt');
+  const w = new World(only({}), [ships[0], ships[1]], { seed: 1 });
+  assert.ok(w.asteroids.length && w.asteroids.every((a) => speedOf(a) >= 200 - 1e-9 && speedOf(a) <= 300 + 1e-9));
+});
+
 test('a meteor shower streaks one way, and its rocks leave only once they have wrapped and are out of sight', () => {
-  const shower = game.asteroids.layouts!.shower!;
+  const shower = game.asteroids.layouts.shower!;
   const w = watched(field('shower', 5, { respawn: false }));
   const f = w.theme.asteroidField;
   assert.equal(f.layout, 'shower');

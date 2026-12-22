@@ -14,14 +14,11 @@ import { approach, clamp01, drain, flicker, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
 import { freeTree } from '../dispose.ts';
 import type { Ship, World } from '../sim.ts';
-import type { GameConfig } from '../types.ts';
 import { hot, STATUS_COLORS, type EntityView, type GlowMesh, type ViewHost } from './view.ts';
 
 /** A ship's model plus the overlays added to it here. */
 type ShipParts = ShipModel & { ring?: GlowMesh; gauges?: Gauges; charge: GlowMesh; halo: GlowMesh };
 
-/** How long the start-of-duel ring takes to close onto each ship, unless `render.startHighlightSeconds` says otherwise. */
-const START_HIGHLIGHT_SECONDS = 1.6;
 
 /** How much roll a steady turn builds up, per radian a second of turning. */
 const BANK_PER_TURN_RATE = 4 / 9;
@@ -149,10 +146,10 @@ export class ShipView implements EntityView<Ship> {
   constructor(host: ViewHost, e: Ship) {
     this.host = host;
     const model = host.shipYard.take(e.cfg) as ShipParts;
-    const r: Partial<GameConfig['render']> = host.game.render ?? {};
-    if (r.showPlayerRings !== false) {
+    const r = host.game.render;
+    if (r.showPlayerRings) {
       // A faint ring in the player's color, so mirror matches stay readable.
-      const color = r.playerColors?.[e.player] ?? '#ffffff';
+      const color = r.playerColors[e.player] ?? '#ffffff';
       const ring = new THREE.Mesh(
         new THREE.RingGeometry(1.3 + RING_INSET / e.r, 1.3 + (RING_INSET + RING_WIDTH) / e.r, 48),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: RING_OPACITY, depthWrite: false }),
@@ -160,7 +157,7 @@ export class ShipView implements EntityView<Ship> {
       ring.position.z = -0.5;
       model.root.add(ring);
       model.ring = ring;
-      const seconds = r.startHighlightSeconds ?? START_HIGHLIGHT_SECONDS;
+      const seconds = r.startHighlightSeconds;
       if (seconds > 0) {
         // The model is scaled up to the ship's size: the ring above is this many of those units out to its middle, and this thick.
         const size = model.root.scale.x;
@@ -168,14 +165,14 @@ export class ShipView implements EntityView<Ship> {
         model.root.add(this.highlight.mesh);
       }
     }
-    if (r.showShipGauges !== false) {
+    if (r.showShipGauges) {
       const ringOuter = 1.3 + (RING_INSET + RING_WIDTH) / e.r;
       model.gauges = new Gauges(ringOuter + GAUGE_GAP / e.r, GAUGE_WIDTH / e.r);
       model.root.add(model.gauges.mesh);
     }
     // The model is scaled up to the ship's size; the hull stays inside the ring.
     this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
-    if (r.showWayOut !== false && host.ownShips.has(e.id)) {
+    if (r.showWayOut && host.ownShips.has(e.id)) {
       this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
       model.root.add(this.arrow.mesh);
     }

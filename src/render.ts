@@ -33,7 +33,7 @@ import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { cameraConfig, follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
+import { follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, fromDegrees } from './angles.ts';
 import type { Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -187,9 +187,9 @@ export class Renderer {
     this.gl.toneMappingExposure = 0.9;
     this.sprite = glowSprite();
 
-    const fov = game.render?.cameraFov ?? 32;
+    const fov = game.render.cameraFov;
     this.fov = fov;
-    this.camCfg = cameraConfig(game);
+    this.camCfg = game.render.camera;
     this.camera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera = new THREE.PerspectiveCamera(fov, this.arena.width / this.arena.height, 10, 20000);
     this.bgCamera.position.set(0, 0, 1000);
@@ -212,7 +212,7 @@ export class Renderer {
     this.scene.environment = gpu?.environment ?? null;
     this.scene.environmentIntensity = 0.25;
 
-    const bloom = { strength: 0.75, radius: 0.5, threshold: 0.82, ...(game.render?.bloom ?? {}) };
+    const { bloom } = game.render;
     this.lowPower = draw.lowPower;
     this.composer = new EffectComposer(this.gl, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: draw.multisample ? 4 : 0 }));
     this.composer.addPass(new WrapWorldPass(this));
