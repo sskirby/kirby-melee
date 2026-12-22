@@ -110,8 +110,12 @@ const rows: Row[] = [
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam in the middle of its sweep, not against one while another charges', press: both(beamBears(180), ({ t }) => { t.energy = 0; t.sweep = { ab: ability(t.cfg, 'primary', 'beam'), t: 0, hit: new Set(), mult: 1 }; }), leave: both(beamBears(180), ({ t }) => { t.charging = { ab: ability(byId('veiled_crescent'), 'primary', 'beam'), slot: 'secondary', t: 0.5 }; }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that aims itself, wherever the enemy\'s nose points, once it is in range', press: beamBears(0, 'nova_ascendant'), leave: both(beamBears(0, 'nova_ascendant'), ({ w, s, t }) => { w.arena.placeFrom(t, s, radians(0), 400); }) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that aims itself while it has one of our shots to fire at', press: beamBears(0, 'nova_ascendant'), leave: both(beamBears(0, 'nova_ascendant'), ({ w, s }) => { shotAt(20)({ w, s, t: s }); }) },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that sweeps anywhere in its arc', press: beamBears(180 - 29, 'umbral_weaver'), leave: beamBears(180 - 31, 'umbral_weaver') },
-  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a sweep that has hit it already', press: sweeping(false), leave: sweeping(true) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that sweeps anywhere in its arc, or clips its hull', press: beamBears(180 - 37, 'umbral_weaver'), leave: beamBears(180 - 40, 'umbral_weaver') },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a sweep that has hit it already', press: sweeping(false, 0), leave: sweeping(true, 0) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields after a sweep has hit it if the enemy has the energy for the next', press: sweeping(true, 7), leave: sweeping(true, 6) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam it is only just in reach of, which starts at the enemy\'s nose', press: beamBears(180, 'concord_explorer', 505), leave: beamBears(180, 'concord_explorer', 525) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'counts a beam with a tiny sweep like a straight one', press: tinySweep(171), leave: tinySweep(169) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that aims itself at one of our shots, when we are in the way', press: aimedAtOurShot(0), leave: aimedAtOurShot(90) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'counts a beam that charges first as going straight ahead, though it would sweep or aim itself', press: chargesFirst(180), leave: chargesFirst(160) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a mine before it goes off', press: mineAt(150), leave: mineAt(300) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks away from a mine before it goes off', press: both(enemyAt(400), mineAt(130)), leave: both(enemyAt(400), mineAt(300)) },
@@ -184,16 +188,27 @@ function startingOut({ w }: Scene): void { w.time = 1; }
 function burning({ s }: Scene): void { s.channel = ability(s.cfg, 'secondary', 'channel'); }
 function cloaked({ t }: Scene): void { t.cloak = 3; }
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
-/** An enemy with a beam (a Concord Explorer, unless another is named) 300 to our right, its nose `degreesOff` from pointing the way we face. */
-function beamBears(degreesOff: number, foe = 'concord_explorer'): Setup {
+/** An enemy with a beam (a Concord Explorer, unless another is named) 300 to our right (or as far as given), its nose `degreesOff` from pointing the way we face, or as far off as given. */
+function beamBears(degreesOff: number, foe = 'concord_explorer', distance = 300): Setup {
   return ({ w, s, t }) => {
     Object.assign(t, { cfg: byId(foe), r: byId(foe).radius, angle: fromDegrees(degreesOff) });
-    w.arena.placeFrom(t, s, radians(0), 300);
+    w.arena.placeFrom(t, s, radians(0), distance);
   };
 }
-/** An Umbral Weaver in the middle of its sweep, which has or hasn't hit us yet. */
-function sweeping(hitUs: boolean): Setup {
-  return both(beamBears(180, 'umbral_weaver'), ({ s, t }) => { t.sweep = { ab: ability(t.cfg, 'primary', 'beam'), t: 0.2, hit: new Set(hitUs ? [s.id] : []), mult: 1 }; });
+/** An Umbral Weaver in the middle of its sweep, which has or hasn't hit us yet, with this much energy left. */
+function sweeping(hitUs: boolean, left: number): Setup {
+  return both(beamBears(180, 'umbral_weaver'), ({ s, t }) => { t.energy = left; t.sweep = { ab: ability(t.cfg, 'primary', 'beam'), t: 0.2, hit: new Set(hitUs ? [s.id] : []), mult: 1 }; });
+}
+/** An enemy whose beam sweeps a mere 2 degrees. */
+function tinySweep(degreesOff: number): Setup {
+  return both(beamBears(degreesOff), ({ t }) => { t.cfg = withAbility('concord_explorer', 'primary', { sweepArc: degrees(2) }); });
+}
+/** A Nova Ascendant 200 to our right, facing away, and a shot of ours a little further from it than we are, this far round from behind us. */
+function aimedAtOurShot(degreesRound: number): Setup {
+  return both(beamBears(0, 'nova_ascendant', 200), ({ w, s, t }) => {
+    shotAt(100)({ w, s, t: s });
+    w.arena.placeFrom(w.projectiles[0], t, fromDegrees(180 - degreesRound), 270);
+  });
 }
 /** An enemy whose sweeping beam that aims itself has to charge first, so that it fires straight ahead. */
 function chargesFirst(degreesOff: number): Setup {
@@ -292,6 +307,18 @@ test('the computer pilot points a held beam, which goes straight ahead, right at
 test('the computer pilot leads with its gun while it has not the energy for its beam', () => {
   const crossing: Setup = ({ t }) => { t.vy = 100; };
   assert.equal(steering(both(enemyAt(350), crossing, energy(3)), 'zealot_lantern').left, true);
+});
+
+test('the computer shields against a beam in range of itself, wherever the enemy\'s decoy is', () => {
+  const shields = (decoyAt: number, shipAt: number) => {
+    const at = scene(byId('tomb_scythe')), { w, s, t } = at;
+    t.cfg = byId('red_marlin');
+    assert.ok(w.useAbility(t, 'secondary'));
+    beamBears(180, 'concord_explorer', shipAt)(at);
+    w.arena.placeFrom(w.drones[0], s, fromDegrees(90), decoyAt);
+    return think(at).secondary;
+  };
+  assert.deepEqual([shields(700, 300), shields(300, 700)], [true, false]);
 });
 
 test('the computer pilot webs or pulls in the enemy itself, wherever its decoy is', () => {

@@ -756,27 +756,30 @@ export class AIPilot {
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
-      if (distance > beam.range + s.r || !this.beamBears(enemy, beam)) return false;
+      if (distance > enemy.r + beam.range + s.r || !this.beamBears(enemy, beam, distance)) return false; // it starts at the enemy's nose
       if (enemy.charging?.ab === beam) return true;
-      if (enemy.sweep?.ab === beam) return !enemy.sweep.hit.has(s.id); // it hits each ship only once
+      if (enemy.sweep?.ab === beam && !enemy.sweep.hit.has(s.id)) return true; // it hits each ship once, but the next sweep may follow at once
       if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;
       return isPowered(w, enemy, slot) && enemy.cd[slot] <= BEAM_THREAT_TIME;
     });
   }
 
   /**
-   * Would this beam, fired now, go our way? Most go where the enemy's nose points, and one that sweeps
-   * covers its arc to each side of it. One that aims itself picks its own target, which may be a shot
-   * or a drone of ours. (One that charges first does neither, as in `useAbility`.)
+   * Would this beam, fired now from an enemy this far off, touch us? Most go where the enemy's nose points,
+   * and one that sweeps covers its arc to each side of it. One that aims itself picks its own target, which may
+   * be a shot or a drone of ours, with us in the way. (One that charges first does neither, as in `useAbility`.)
    */
-  beamBears(enemy: Ship, beam: BeamAbility | ChannelAbility): boolean {
-    const w = this.world, s = this.ship;
-    let reach: number = BEAM_THREAT_AIM;
-    if (isBeam(beam) && beam.chargeTime <= 0) {
-      if (beam.sweepArc > 0) reach = Math.max(reach, toRadians(degrees(beam.sweepArc / 2)));
-      else if (beam.autoAim) return w.autoTarget(enemy, beam) === s;
+  beamBears(enemy: Ship, beam: BeamAbility | ChannelAbility, distance: number): boolean {
+    const { arena } = this.world, s = this.ship;
+    const toUs = arena.bearing(enemy, s);
+    const hull = angularRadius(s.r + beamReach(beam.look, beam.width, distance - enemy.r, beam.range), distance);
+    const instant = isBeam(beam) && beam.chargeTime <= 0 ? beam : null;
+    if (instant?.autoAim && !instant.sweepArc) {
+      const target = this.world.autoTarget(enemy, instant);
+      return target === s || (!!target && arena.distance(enemy, target) > distance && within(normAngle(arena.bearing(enemy, target) - toUs), hull));
     }
-    return within(normAngle(w.arena.bearing(enemy, s) - enemy.angle), reach);
+    const arc = toRadians(degrees((instant?.sweepArc ?? 0) / 2));
+    return within(normAngle(toUs - enemy.angle), Math.max(BEAM_THREAT_AIM, arc + hull));
   }
 
   /**
