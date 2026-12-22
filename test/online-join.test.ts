@@ -106,7 +106,7 @@ test('the host\'s answer: welcome, full, an older build, or silence', async () =
     [{ type: 'hello', v: 1, config: 'x' }, 'version'],
     [null, 'timeout'],
   ] as const) {
-    const link = new TestLink(answer ? NET : { ...NET, connectTimeoutSeconds: 0.3 }); // (long enough to connect first)
+    const link = new TestLink(answer ? NET : { ...NET, connectTimeoutSeconds: 1 }); // (long enough to connect first, on a busy machine too)
     const { result, conn } = await joining(link);
     conn.opens();
     await tick();

@@ -15,7 +15,8 @@ test('a busy machine fails no rule that holds: only cutting a failing case down 
   t.mock.method(process.hrtime, 'bigint', () => BigInt(now * 1e9));
   t.mock.method(performance, 'now', () => now * 1e6); // a test's own clock, as in test/room.ts, has no say
   let tried = 0;
-  await check(fc.nat(9), () => { now++; tried++; }, { runs: 50, seconds: 0.01 });
+  const rest = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); // (a real millisecond, for fast-check's own clock)
+  await check(fc.nat(9), () => { now++; tried++; rest(); }, { runs: 50, seconds: 0.01 });
   assert.equal(tried, 50);
 
   // The 20th case is skipped and one after the 30th fails. Cutting that down takes some 20 more.
