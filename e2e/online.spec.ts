@@ -3,7 +3,7 @@
 // it (who may start what, crossing messages, how matches end) are tested faster in
 // test/online-session.test.ts: put a test here only if it needs the page.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
@@ -25,13 +25,14 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.url), 'utf8'));
 
-async function player(browser: Browser, tweaks?: TweakFiles): Promise<Player> {
+async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true } = {}): Promise<Player> {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
   await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  if (!pixels) await noPixels(page);
   await openGame(page, { tweaks });
   await page.evaluate(() => window.kirbyMelee.setRendering(false)); // state checks only: drawing would make this very slow
   return { page, context, errors };
@@ -613,6 +614,45 @@ test('a duel ends with the host\'s result on both screens, even when the guest\'
   await guest.context.close();
 });
 
+test('after a resync the guest draws the host\'s things as what they are, whatever had their ids', async ({ browser }) => {
+  // No rocks but the ones below, and shots that last: with others about, some seeds had none left to look at.
+  const tweaks: TweakFiles = { 'config/game.json': { asteroids: { count: [0, 0] } }, [TALON]: { primary: { lifetime: 3 } } };
+  const host = await player(browser, tweaks);
+  const guest = await player(browser, tweaks, { pixels: false });
+  await connect(host, guest);
+  await host.page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; window.kirbyMelee.online!.sendPick(); });
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  // The drift: the guest has rocks the host doesn't, with the ids that the host's next shots get.
+  const rocks = await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, w = k.world!, s = w.ships[1];
+    k.setRendering(true);
+    const rocks = [0, 1, 2].map((i) => w.spawnAsteroid({ x: s.x + 300 + i * 100, y: s.y, vx: 0, vy: 0, r: 40 }).id);
+    k.tick(1 / 60);
+    (window as unknown as { __before: Map<number, unknown> }).__before = new Map(k.renderer.views);
+    return rocks;
+  });
+  await host.page.keyboard.down('KeyF');
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).resyncs; }, { timeout: 60_000 }).toBeGreaterThan(0);
+  await host.page.keyboard.up('KeyF');
+  const drawn = await guest.page.evaluate((rocks) => {
+    const k = window.kirbyMelee, { views } = k.renderer;
+    k.tick(1 / 60);
+    const before = (window as unknown as { __before: Map<number, unknown> }).__before;
+    const shots = k.world!.projectiles.filter((p) => rocks.includes(p.id));
+    return {
+      shots: shots.length > 0,
+      asRocks: shots.filter((p) => views.get(p.id) === before.get(p.id)).map((p) => p.id),
+      shipsKept: k.world!.ships.every((s) => views.get(s.id) === before.get(s.id)),
+    };
+  }, rocks);
+  expect(drawn).toEqual({ shots: true, asRocks: [], shipsKept: true });
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
 /** End the host's match with its last keys lost on the way: the guest has its ending, but is held up short of it. */
 async function endWithoutLastKeys(host: Player, guest: Player) {
   // The host's keys stop getting through. The guest can play up to the last ones it was sent, then waits.
@@ -706,6 +746,160 @@ test('a team battle online: each player hears that the other is ready, the secon
   await expect(spectator.page.locator('.spectating')).toBeVisible();
   for (const p of everyone) expect(p.errors).toEqual([]);
   for (const p of everyone) await p.context.close();
+});
+
+test('a guest sent a broken world leaves the match and can go on using the page', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const g = guest.page;
+  await g.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    o.lock!.awaitingSnapshot = true;
+    o.receive({ type: 'snap', n: o.lock!.tick, s: {}, p: false });
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(g.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(await g.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a guest sent a broken ending, or a world that only breaks once it is drawn, leaves too', async ({ browser }) => {
+  test.slow();
+  const { host, guest } = await duelUnderway(browser);
+  await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, w = k.world!;
+    k.setRendering(true);
+    // Everything the checks look at is there, but the ships themselves are empty.
+    const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+    k.online!.receive({ type: 'over', n: 0, s });
+    k.acc = 0;
+    k.tick(0.001); // too short for a step, so drawing is the first to meet it
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  await guest.page.evaluate(() => { for (let i = 0; i < 3; i++) window.kirbyMelee.tick(1 / 60); });
+  expect(await guest.page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a world that turns out to be broken halfway through loading leaves the page usable', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await guest.page.evaluate(async () => {
+    const k = window.kirbyMelee, o = k.online!;
+    const { ships } = k.world!;
+    const s = { ships: ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [null], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+    o.lock!.awaitingSnapshot = true;
+    o.receive({ type: 'snap', n: o.lock!.tick, s, p: false });
+    for (let i = 0; i < 3; i++) k.tick(1 / 60);
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('an ending that cannot be shown leaves the page usable', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    k.showResult = () => { throw new Error('no such ship'); };
+    o.final = { n: o.lock!.tick, s: { ships: k.world!.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null } };
+    k.tick(0.001); // reached from a step, not from a message
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a match whose every step takes a second ends after a few', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const steps = await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, lock = k.online!.lock!;
+    let n = 0;
+    lock.advance = () => { n++; const until = performance.now() + 1000; while (performance.now() < until); return true; };
+    k.tick(0.25);
+    return n;
+  });
+  expect(steps).toBeLessThan(5);
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a match with far too much in its world ends with a message, not a frozen page', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await host.page.evaluate(() => {
+    window.kirbyMelee.world!.theme.asteroidCount = 1e9; // as many rocks as a host's tweaks could ask for
+  });
+  await run(host, guest, 5);
+  expect((await state(host)).state).toBe('menu');
+  await expect(host.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  await expect(guest.page.locator('#toast')).toContainText('Your opponent left the game');
+  expect(host.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a player whose own config asks for too much for an online game leaves it with a message, and still has it', async ({ browser }) => {
+  const host = await player(browser);
+  const k = await host.page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.config.game.asteroids.count = [1100, 1100]; // more than the config checks let in
+    k.showMenu();
+    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as NetLink, 0, 'TEST');
+    k.tick(1 / 60);
+    return { online: !!k.online, state: k.state, crowded: k.world!.bodies() > 1000 };
+  });
+  expect(k).toEqual({ online: false, state: 'menu', crowded: true });
+  await expect(host.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(host.errors).toEqual([]);
+  await host.context.close();
+});
+
+test('a spectator sent the picker many times at once draws it twice: the first, and the newest', async ({ browser }) => {
+  const host = await player(browser), spectator = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await spectate(host, spectator);
+  const drawn = await spectator.page.evaluate(async () => {
+    const k = window.kirbyMelee, o = k.online!, show = o.showView;
+    await new Promise((r) => setTimeout(r, 200));
+    let n = 0;
+    o.showView = (msg) => { n++; show.call(o, msg); };
+    const pick = (budget: number) => ({ ship: 'red_marlin', ready: false, budget, team: ['red_marlin'] });
+    for (let i = 0; i < 100; i++) o.receive({ type: 'view', mode: 'team', hazards: 'normal', menu: true, picks: [pick(50 + i), pick(50 + i)] });
+    await new Promise((r) => setTimeout(r, 200));
+    return { n, budget: k.picks[0].budget };
+  });
+  expect(drawn).toEqual({ n: 2, budget: 149 });
+  for (const p of [host, guest, spectator]) await p.context.close();
+});
+
+test('a page that sends messages without end is hung up on: the other player, and a spectator', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const spectator = await player(browser);
+  await spectate(host, spectator);
+  await expect.poll(async () => (await state(spectator)).state).toBe('playing');
+  // A connection closed at once takes the goodbye with it.
+  await host.page.evaluate(() => {
+    const { ch } = window.kirbyMelee.online!.spectators[0], log = ((window as unknown as { log: [string, number][] }).log = []) as [string, number][];
+    const send = ch.send, close = ch.close;
+    ch.send = (m) => { log.push([m.type, performance.now()]); return send.call(ch, m); };
+    ch.close = () => { log.push(['closed', performance.now()]); close.call(ch); };
+  });
+  await spectator.page.evaluate(() => { for (let i = 0; i < 200; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
+  await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.spectators.length)).toBe(0);
+  await expect(spectator.page.locator('#toast')).toContainText('The players left');
+  expect((await state(host)).state, 'the players play on').toBe('playing');
+  const times = () => host.page.evaluate(() => Object.fromEntries((window as unknown as { log: [string, number][] }).log) as Record<string, number>);
+  await expect.poll(async () => (await times()).closed).toBeDefined();
+  const { bye, closed } = await times();
+  expect(closed - bye).toBeGreaterThan(100);
+  await guest.page.evaluate(() => { for (let i = 0; i < 200; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
+  await expect(host.page.locator('#toast')).toContainText('Your opponent\'s game sent far too many messages');
+  expect((await state(host)).state).toBe('menu');
+  for (const p of [host, guest, spectator]) await p.context.close();
 });
 
 test('each player is told when the other wants a rematch, and a "ready" outlasts the other going back to the picker', async ({ browser }) => {
@@ -1033,7 +1227,7 @@ async function readyMeanwhile(host: Player, guest: Player) {
 }
 const bothPlaying = (host: Player, guest: Player) => expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
 
-for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no answer/]] as const) {
+for (const [what, reason] of [['refuses', /model\.color must be a color/], ['can\'t load', /no answer/]] as const) {
   test(`the host closes the editor on tweaks the game ${what}: it is told, and the match waits until it is ready again`, async ({ browser }) => {
     const host = await player(browser);
     const guest = await player(browser);
@@ -1042,7 +1236,7 @@ for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no an
     const refused = what === 'refuses';
     // (a stalled download is given up on after 20 seconds: 2 here)
     if (!refused) await host.page.evaluate(() => { const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(2000); });
-    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { color: '#not-a-color' } : {}) }));
+    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { model: { ...(talon.model as object), color: '#not-a-color' } } : {}) }));
     await readyMeanwhile(host, guest);
     if (refused) release();
     await expect(host.page.locator('#toast')).toHaveText(/Your tweaks were not applied/);

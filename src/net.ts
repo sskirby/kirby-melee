@@ -23,6 +23,7 @@
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
+import { TooSlowError } from './flood.ts';
 import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
 import type { DelayTuning, Input, NetConfig } from './types.ts';
@@ -41,6 +42,11 @@ const HISTORY_TICKS = 1200;
  * (tla/Lockstep.tla checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
+/**
+ * How long resyncs may keep the page busy, in milliseconds: at most this much at once, and then this
+ * share of the time. One usually takes a few: more means worlds made to be slow, or sent without end.
+ */
+const RESYNC_MS = 2000, RESYNC_SHARE = 0.25;
 
 const BITS: Record<keyof Input, number> = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
@@ -131,6 +137,9 @@ export class Lockstep {
   awaitingSnapshot = false;
   pendingSnapshot: Snapshot | null = null;
   resyncs = 0;
+  /** Milliseconds resyncs may still take, as of the end of the last one (`resyncedAt`). */
+  resyncLeft = RESYNC_MS;
+  resyncedAt = 0;
   lastRemoteTick = 0;
   replaying = false;
   /**
@@ -373,6 +382,7 @@ export class Lockstep {
   /**
    * Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently.
    * A spectator also jumps forward this way, to a tick it hasn't reached yet.
+   * Throws if that world can't be played, or takes too long (RESYNC_MS).
    */
   applySnapshot({ n, s, p, by }: Snapshot): void {
     this.pendingSnapshot = null;
@@ -381,6 +391,9 @@ export class Lockstep {
     this.resyncs++;
     const now = this.tick;
     const w = this.world;
+    const began = performance.now();
+    this.resyncLeft = Math.min(RESYNC_MS, this.resyncLeft + (began - this.resyncedAt) * RESYNC_SHARE);
+    const spend = () => { if (performance.now() - began > this.resyncLeft) throw new TooSlowError('worlds that take too long to catch up from'); };
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
     loadWorld(w, s);
@@ -394,8 +407,10 @@ export class Lockstep {
       for (const m of this.inputs) for (const k of m.keys()) if (k < n) m.delete(k);
     }
     this.replaying = true;
-    while (this.tick < now) this.stepOnce();
+    while (this.tick < now) { this.stepOnce(); spend(); }
     this.replaying = false;
+    this.resyncedAt = performance.now();
+    this.resyncLeft -= this.resyncedAt - began;
     w.events.length = events;
     w.onEvent = onEvent;
     if (this.paused !== wasPaused || (this.paused && this.pausedBy !== wasBy)) this.onPause();
@@ -534,6 +549,11 @@ const RECONNECT_SECONDS = 2;
 export const KEYS_BUFFER_LIMIT = 4096;
 const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
 
+/** A room code as rooms are named by it, however it was typed. */
+export function normalizeCode(code: unknown): string {
+  return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 /**
  * The connection to the other player, through a PeerJS broker. The host's
  * NetLink also takes later callers as spectators (onSpectator), each on its
@@ -591,10 +611,6 @@ export class NetLink implements Channel {
     const rnd = crypto.getRandomValues(new Uint32Array(n));
     for (let i = 0; i < n; i++) code += abc[rnd[i] % abc.length];
     return code;
-  }
-
-  normalizeCode(code: unknown): string {
-    return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
   /** Register a room code with the broker. Resolves with the code; `onConnected` fires when the other player joins. */
@@ -678,7 +694,7 @@ export class NetLink implements Channel {
 
   /** Connect to the host with this room code. Resolves once the host says whether we play or watch. */
   async join(rawCode: unknown): Promise<{ code: string; role: 'play' | 'watch' }> {
-    const code = this.normalizeCode(rawCode);
+    const code = normalizeCode(rawCode);
     if (!code) throw new JoinError('connect', 'empty-code', 'Type the room code your friend sees.');
     const Peer = await this.load();
     this.peer = await this.openPeer(Peer);

@@ -12,7 +12,7 @@
 // to the simulation are picked up without touching this file. That is also why
 // the encoder works on loosely typed JSON rather than the entity types.
 
-import type { World } from './sim.ts';
+import { bodiesIn, WorldFullError, type World } from './sim.ts';
 import type { Json } from './types.ts';
 
 /** A saved world: JSON-safe, sent over the network as is. */
@@ -83,37 +83,62 @@ export function saveWorld(world: World): WorldState {
   return state;
 }
 
-/** Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id). */
+/** Lists of other things that take time every step. */
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers'];
+/** The longest list inside anything in a saved world, and the longest trail of a ship that can rewind (20 places a second). */
+const MAX_LIST = 5000, MAX_TRAIL = 50_000;
+
+/** Throws unless a saved world has the ships of this match and no more in it than this world may hold (World.maxBodies). */
+function checkSaved(world: World, state: WorldState): void {
+  const lists = [...ENTITY_LISTS, ...OTHER_LISTS, 'orphans'].map((k) => state[k]);
+  if (!lists.every(Array.isArray)) throw new Error('a saved world without its lists');
+  const bodies = bodiesIn(state as Parameters<typeof bodiesIn>[0]) + state.orphans.length;
+  if (bodies > world.maxBodies) throw new WorldFullError(`a saved world with ${bodies} things in it`);
+  const players = (ships: Fields[]) => ships.map((s) => s.player).join();
+  if (players(state.ships) !== players(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
+  if (![null, -1, ...world.ships.map((s) => s.player)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
+}
+
+/**
+ * Replace the world's state with a saved one, in place. The renderer sees `loads` go up, and
+ * rebuilds what it draws for any id that now means something else.
+ * It may come from another browser: throws if it can't be used, perhaps with part of it loaded.
+ */
 export function loadWorld(world: World, state: WorldState): void {
+  checkSaved(world, state);
   const fields = world as unknown as Fields;
   const roots: Record<string, Json> = { game: world.game };
   world.ships.forEach((s, i) => { roots[`ship${i}`] = s.cfg; });
   const byId = new Map<number, Fields>();
   const shells: [Fields, Fields][] = [];
+  const known = new Map(ENTITY_LISTS.flatMap((k) => fields[k] as Fields[]).map((e) => [e.id, e]));
   for (const raw of [...ENTITY_LISTS.flatMap((k) => state[k]), ...state.orphans] as Fields[]) {
     // Reuse the existing object when there is one, so outside references (AI, renderer) stay valid.
-    const existing = ENTITY_LISTS.flatMap((k) => fields[k] as Fields[]).find((e) => e.id === raw.id);
-    const obj: Fields = existing ?? {};
+    const obj: Fields = known.get(raw.id) ?? {};
     for (const k of Object.keys(obj)) delete obj[k];
     byId.set(raw.id, obj);
     shells.push([obj, raw]);
   }
   const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
-  const dec = (v: Json): Json => {
+  const dec = (v: Json, max = MAX_LIST): Json => {
     if (v === null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.map(dec);
+    const list = '$set' in v ? v.$set : v;
+    if (Array.isArray(list) && list.length > max) throw new Error(`a saved world with a list of ${list.length}`);
+    if (Array.isArray(v)) return v.map((x) => dec(x));
     if ('$n' in v) return Number(v.$n);
     if ('$cfg' in v) return resolvePath(roots, v.$cfg);
     if ('$centralBody' in v) return world.centralBody;
     if ('$e' in v) return byId.get(v.$e);
-    if ('$set' in v) return new Set(v.$set.map(dec));
+    if ('$set' in v) return new Set(v.$set.map((x: Json) => dec(x)));
     const out: Record<string, Json> = {};
     for (const [k, x] of Object.entries(v)) if (!UNSAFE.has(k)) out[k] = dec(x);
     return out;
   };
-  for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x);
+  for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x, k === 'trail' ? MAX_TRAIL : MAX_LIST);
   for (const k of STATE_KEYS) fields[k] = isList(k) ? state[k].map((raw: Fields) => byId.get(raw.id)) : dec(state[k]);
+  world.ships.forEach((s, i) => { s.cfg = roots[`ship${i}`]; }); // the ships themselves are never the sender's to change
   world.rng.state = state.rng;
+  world.loads++;
   if (state.theme) world.theme = state.theme;
   if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = state.centralBody.GM; }
 }

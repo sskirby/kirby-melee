@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { makeNoise, context2d } from './textures.ts';
 import { makeRng, type Rng } from './util.ts';
-import type { Color, GameConfig, Range } from './types.ts';
+import type { Color, Count, GameConfig, NonNegativeRange, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
 import { freeMaterial, freeTree, markShared } from './dispose.ts';
 import { partsOf } from './hull-merge.ts';
@@ -19,13 +19,18 @@ import { Emission } from './emission.ts';
 
 /** render.explosion in config/game.json. */
 export interface ExplosionConfig {
-  maxPieces: number;
-  extraShards: number;
+  maxPieces: Count;
+  extraShards: Count;
   debrisSpeed: Range;
   debrisSpin: Range;
-  debrisLife: Range;
-  fireballPuffs: number;
-  secondaryBlasts: number;
+  debrisLife: NonNegativeRange;
+  fireballPuffs: Count;
+  secondaryBlasts: Count;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 10000
+   */
   sparks: number;
   smoke: boolean;
 }
@@ -79,6 +84,9 @@ const SMOKE_REACH = 16;
 const DUST_PUFFS = 6;
 /** How many puffs of fire and smoke the hottest piece of debris trails per second, before it cools. */
 const TRAIL_RATE = 54;
+
+/** The most of each in one explosion whatever the config asks for: an online host's could freeze the page. */
+const MOST = { extraShards: 500, fireballPuffs: 200, secondaryBlasts: 50, sparks: MAX_SPARKS };
 
 /** Soft, noisy puffs of flame or smoke: grey on transparent, tinted per sprite. */
 function puffTextures(count = 3, N = 256) {
@@ -179,6 +187,7 @@ export class Explosions {
   constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles) {
     this.root = root;
     this.cfg = { ...EXPLOSION_DEFAULTS, ...(game.render?.explosion ?? {}) };
+    for (const k of Object.keys(MOST) as (keyof typeof MOST)[]) this.cfg[k] = Math.min(this.cfg[k], MOST[k]);
     this.spawnParticles = spawnParticles;
     this.buildSparks();
     this.buildSmoke();

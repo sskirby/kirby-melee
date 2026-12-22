@@ -12,7 +12,6 @@
 // Nothing in here touches the DOM, so it also runs under Node for the tests.
 
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { checkTypes } from './schema.ts';
 import type { Migration } from './migrations.ts';
 import type { Json, ReadJson, TweakFiles } from './types.ts';
 
@@ -75,18 +74,18 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
       if (/not valid JSON/.test((e as Error).message)) throw e;
       base = {}; // a file that only exists as a tweak, e.g. a new ship
     }
-    const merged = mergePatch(base, patch);
-    // A tweak may change values but not their type (a number stays a number, and so on).
-    checkTypes(merged, base, path);
-    return merged;
+    return mergePatch(base, patch); // (loadConfig checks the result)
   };
 }
 
 export const MAX_TWEAKS_BYTES = 512 * 1024;
+/** Each file is fetched and checked on its own: more than this is no real mod, only a long wait. */
+const MAX_TWEAKED_FILES = 400;
 
 /** Tweaks from outside (an import, an online host): only config files, as objects, of a sane size. Throws if not. */
 export function checkTweakFiles(files: unknown): TweakFiles {
   if (!isObj(files)) throw new Error('Tweaks must be an object of files.');
+  if (Object.keys(files).length > MAX_TWEAKED_FILES) throw new Error(`Those tweaks change more than ${MAX_TWEAKED_FILES} files.`);
   for (const [path, patch] of Object.entries(files)) {
     if (!/^config\/(?:[\w-]+\/)?[\w-]+\.json$/.test(path)) throw new Error(`Unexpected file in tweaks: ${String(path).slice(0, 80)}`);
     if (!isObj(patch)) throw new Error(`Tweaks for ${path} must be an object.`);

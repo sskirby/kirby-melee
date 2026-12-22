@@ -1,10 +1,10 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
-import { loadConfig, browserReadJson, readJsonWithin } from './config.ts';
+import { fromTweaks, loadConfig, browserReadJson, readJsonWithin } from './config.ts';
+import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
-import { checkPlayable } from './playable.ts';
 import { ConfigEditor } from './editor.ts';
-import { World } from './sim.ts';
+import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
@@ -13,7 +13,7 @@ import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
-import { OnlineLobby, OnlineSession } from './online.ts';
+import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
@@ -68,12 +68,17 @@ async function boot() {
   const tweaked = Object.keys(tweaks).length;
   let game: Game, where = 'config';
   try {
-    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
-    if (tweaked) checkPlayable(config); // the game's own files always are (test/playable.test.ts)
+    let problems: Problem[] = [];
+    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks), (found) => { problems = found; });
+    if (problems.length) console.warn(`The config has mistakes the game can be played with:\n${describeProblems(problems)}`); // for whoever is editing the files
+    const mine = tweaked ? await fromTweaks(problems, browserReadJson) : [];
     where = 'start';
     game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
     // Saved tweaks that had to be updated for a new config format, and lost something on the way.
-    if (store.warnings.length) game.toast(store.warnings.join(' '), 15000);
+    const notes = [...store.warnings];
+    // The game can be played with these, but the player may be wondering why a tweak does nothing.
+    if (mine.length) notes.push(`Something in your tweaks is not right:\n${describeProblems(mine)}`);
+    if (notes.length) game.toast(notes.join('\n'), 15000);
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     await afterPaint();
@@ -89,8 +94,9 @@ async function boot() {
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
-  const join = new URLSearchParams(location.search).get('join');
+  const join = invitedTo();
   if (join) game.lobby.open(join);
+  else forgetInvite(); // (an empty one)
 }
 
 const HAZARD_STORAGE_KEY = 'kirbyMelee.hazards';
@@ -493,7 +499,7 @@ export class Game {
 
   newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
     this.renderer.reset();
-    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel });
+    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
     this.world = world;
     this.renderer.setTheme(world.theme);
     this.sound.reset();
@@ -510,9 +516,14 @@ export class Game {
 
   /** AI vs AI battle playing behind the menu. */
   startDemo() {
-    this.state = 'menu';
-    this.newWorld([this.ship(this.randomShip()), this.ship(this.randomShip())], [false, false]);
-    this.orderShips();
+    const start = () => {
+      this.state = 'menu';
+      this.newWorld([this.ship(this.randomShip()), this.ship(this.randomShip())], [false, false]);
+      this.orderShips();
+    };
+    // Online it leaves a game whose rules ask for too much, and that starts a demo of its own.
+    if (this.online) this.online.playable(start);
+    else start();
   }
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
@@ -801,15 +812,21 @@ export class Game {
     if (lock && this.state === 'playing') {
       this.online!.step(lock, dt);
     } else if (running && this.world) {
-      this.acc += dt;
-      let steps = 0;
-      while (this.acc >= this.world.dt && steps++ < 30) {
-        // After an online match ends the ships just drift; nobody steers them any more.
-        const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
-        this.world.step(inputs);
-        this.acc -= this.world.dt;
-      }
-      if (steps >= 30) this.acc = 0;
+      const world = this.world;
+      const play = () => {
+        this.acc += dt;
+        let steps = 0;
+        while (this.acc >= world.dt && steps++ < 30) {
+          // After an online match ends the ships just drift; nobody steers them any more.
+          const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
+          world.step(inputs);
+          this.acc -= world.dt;
+          this.online?.work.check();
+        }
+        if (steps >= 30) this.acc = 0;
+      };
+      if (this.online) this.online.playable(() => this.online!.work.run(play));
+      else play();
       if (this.world.over && this.state === 'playing') {
         if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world));
         else this.showResult();
@@ -817,6 +834,12 @@ export class Game {
       if (this.world.over && this.state === 'menu') this.startDemo();
     }
 
+    if (this.online) this.online.playable(() => this.show(dt, running));
+    else this.show(dt, running);
+  }
+
+  /** Draw the world, play its sounds and bring the HUD up to date. `running`: time passes in this state. */
+  show(dt: number, running: boolean): void {
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
     // so the ships stay where the pause screen leaves them clear. So does one waiting for an opponent gone quiet.
     const standstill = this.onlinePaused || this.netWaiting();
@@ -850,20 +873,22 @@ export class Game {
     this.showMenu();
   }
 
-  /** Close the connection and go back to local play. `reason` is shown if the other side caused it. */
-  leaveOnline({ reason, quiet, reload }: { reason?: string; quiet?: boolean; reload?: boolean } = {}): void {
+  /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */
+  leaveOnline({ reason, quiet, reload, keepInvite }: { reason?: string; quiet?: boolean; reload?: boolean; keepInvite?: boolean } = {}): void {
     this.lobby.cancel();
+    if (!keepInvite) forgetInvite();
     const o = this.online;
     this.online = null;
     o?.close();
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
+    if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo
     // A guest who played with the host's config goes back to their own.
     if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
     if (quiet) { this.render(); return; }
     this.picks[1].human = false;
     this.showMenu();
     // A reason that asks for a reload (two versions of the game) offers one, and stays up long enough to read and press.
-    if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: reloadLatest } : null);
+    if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: () => location.reload() } : null);
   }
 
   /**
@@ -883,14 +908,6 @@ export class Game {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { this.toastText = null; this.toastAction = null; this.render(); }, ms);
   }
-}
-
-/** Load the page afresh, for the latest version of the game: without an invite code, whose room is gone by now. */
-function reloadLatest(): void {
-  const url = new URL(location.href);
-  url.searchParams.delete('join');
-  history.replaceState(history.state, '', url.href);
-  location.reload();
 }
 
 boot();

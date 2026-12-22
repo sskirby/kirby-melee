@@ -13,6 +13,8 @@ export interface Scored { id: string; score: number }
 
 /** The most ships a team can have: what the other player accepts online (checkTeam). */
 export const MAX_TEAM_SHIPS = 64;
+/** The most teams tried in one draw, whatever the rules ask for: an online host's could freeze the page. */
+const MAX_DRAW_ATTEMPTS = 1000;
 
 /**
  * A random team whose scores add up to at most `budget`.
@@ -24,7 +26,7 @@ export const MAX_TEAM_SHIPS = 64;
  * Returns ship ids.
  */
 export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, rng: () => number = Math.random): string[] {
-  const attempts = Math.max(1, rules.drawAttempts ?? 1);
+  const attempts = Math.min(MAX_DRAW_ATTEMPTS, Math.max(1, rules.drawAttempts ?? 1));
   let best: string[] = [], bestTotal = -1;
   for (let a = 0; a < attempts; a++) {
     let pool = ships.slice();
@@ -106,9 +108,9 @@ export class TeamMatch {
       if (!s.alive) return 0;
       let c = s.crew;
       for (const d of world.drones) if (d.alive && d.owner === s && d.ab.crewFromShip) c += Math.max(0, Math.round(d.crew));
-      return Math.max(1, Math.min(s.crewMax, c));
+      return Math.min(s.crewMax, Math.max(1, c)); // (crewMax last: the other player refuses more than that, see checkDuelResult)
     });
-    return { crew, energy: world.ships.map((s) => (s.alive ? Math.round(s.energy * 100) / 100 : 0)) };
+    return { crew, energy: world.ships.map((s) => (s.alive ? Math.min(s.cfg.energy.max, Math.round(s.energy * 100) / 100) : 0)) };
   }
 
   /**
@@ -165,17 +167,17 @@ export function teamFits(team: string[], budget: number, ships: Scored[], rules:
 
 /**
  * The host's result for the duel in progress: crew and (optionally) energy
- * for both ships, whole crew from 0 to each ship's crewMax, energy from 0 to
+ * for both ships, crew from 0 to each ship's crewMax, energy from 0 to
  * each ship's battery size.
  * `limits` are for the two ships fighting.
  */
 export function checkDuelResult(msg: unknown, limits: { crewMax: number; energyMax: number }[]): DuelResult | null {
   const m = msg as { crew?: unknown; energy?: unknown } | null | undefined;
-  const ok = (a: unknown, max: (i: number) => number, whole: boolean): a is number[] => Array.isArray(a) && a.length === limits.length
-    && a.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max(i) && (!whole || Number.isInteger(v)));
+  const ok = (a: unknown, max: (i: number) => number): a is number[] => Array.isArray(a) && a.length === limits.length
+    && a.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max(i));
   const crew = m?.crew;
-  if (!ok(crew, (i) => limits[i].crewMax, true)) return null;
+  if (!ok(crew, (i) => limits[i].crewMax)) return null;
   const energy = m?.energy == null ? limits.map(() => null) : m.energy;
-  if (m?.energy != null && !ok(energy, (i) => limits[i].energyMax, false)) return null;
+  if (m?.energy != null && !ok(energy, (i) => limits[i].energyMax)) return null;
   return { crew: crew.slice(), energy: (energy as (number | null)[]).slice() };
 }

@@ -14,6 +14,9 @@ import type { Theme } from '../theme.ts';
 import type { GameConfig } from '../types.ts';
 import { makeRng, type Rng } from '../util.ts';
 
+/** The most stars, and galaxies of each kind, drawn whatever the config asks for: an online host's could freeze the page. */
+const MAX_STARS = 50_000, MAX_GALAXIES = 100;
+
 /** Where the background camera stands. */
 const CAMERA_Z = 1000;
 /** How far in front of the background camera the nebulas hang. */
@@ -103,8 +106,8 @@ export class SkyView {
     // Distant galaxies: every type at least once, then random picks, each with its own tint, size,
     // tilt and spin. A sprinkle of tiny far-off smudges among them.
     const tints = ['#bcd4ff', '#ffd2b0', '#d8c4ff', '#b8fff0', '#ffe9c4', '#c4dcff'];
-    const count = r.galaxyCount ?? 8, placed: { x: number; y: number; share: number }[] = [];
-    for (let i = 0; i < count + (r.distantGalaxyCount ?? 14); i++) {
+    const count = Math.min(MAX_GALAXIES, r.galaxyCount ?? 8), placed: { x: number; y: number; share: number }[] = [];
+    for (let i = 0; i < count + Math.min(MAX_GALAXIES, r.distantGalaxyCount ?? 14); i++) {
       const far = i >= count, distance = rng.range(...FAR_LAYER);
       const share = far ? rng.range(0.008, 0.022) : rng.range(0.045, 0.14); // its size, for each unit of distance
       let x = 0, y = 0;
@@ -125,7 +128,7 @@ export class SkyView {
     }
 
     // Stars: a few bright and very many faint, thicker along a band across the sky, gently twinkling.
-    const n = r.starCount ?? 2400, tilt = rng() * FULL_TURN, across = { x: -Math.sin(tilt), y: Math.cos(tilt) };
+    const n = Math.min(MAX_STARS, r.starCount ?? 2400), tilt = rng() * FULL_TURN, across = { x: -Math.sin(tilt), y: Math.cos(tilt) };
     const scatter = (count: number, [near, far]: readonly [number, number]) => this.starField(Array.from({ length: count }, () => {
       const distance = rng.range(near, far);
       let x = rng() - 0.5, y = rng() - 0.5;
