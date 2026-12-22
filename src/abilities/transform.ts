@@ -1,13 +1,13 @@
 // Ships that switch between two modes.
 
 import { defineAbility, MULTIPLIER_FIELDS } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 import type { StatMultipliers } from './buff.ts';
 
 export interface TransformAbility extends AbilityBase, StatMultipliers {
   type: 'transform';
   modes: [string, string];
-  damageMultiplier: number;
+  damageMultiplier: NonNegative;
 }
 
 export const transform = defineAbility<TransformAbility>({

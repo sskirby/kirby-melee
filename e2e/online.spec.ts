@@ -841,10 +841,12 @@ test('a match with far too much in its world ends with a message, not a frozen p
   for (const p of [host, guest]) await p.context.close();
 });
 
-test('a player whose own tweaks ask for too much for an online game leaves it with a message, and still has them', async ({ browser }) => {
-  const host = await player(browser, { 'config/game.json': { asteroids: { count: [1100, 1100] } } });
+test('a player whose own config asks for too much for an online game leaves it with a message, and still has it', async ({ browser }) => {
+  const host = await player(browser);
   const k = await host.page.evaluate(() => {
     const k = window.kirbyMelee;
+    k.config.game.asteroids.count = [1100, 1100]; // more than the config checks let in
+    k.showMenu();
     k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as NetLink, 0, 'TEST');
     k.tick(1 / 60);
     return { online: !!k.online, state: k.state, crowded: k.world!.bodies() > 1000 };
@@ -1225,7 +1227,7 @@ async function readyMeanwhile(host: Player, guest: Player) {
 }
 const bothPlaying = (host: Player, guest: Player) => expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
 
-for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no answer/]] as const) {
+for (const [what, reason] of [['refuses', /model\.color must be a color/], ['can\'t load', /no answer/]] as const) {
   test(`the host closes the editor on tweaks the game ${what}: it is told, and the match waits until it is ready again`, async ({ browser }) => {
     const host = await player(browser);
     const guest = await player(browser);
@@ -1234,7 +1236,7 @@ for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no an
     const refused = what === 'refuses';
     // (a stalled download is given up on after 20 seconds: 2 here)
     if (!refused) await host.page.evaluate(() => { const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(2000); });
-    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { color: '#not-a-color' } : {}) }));
+    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { model: { ...(talon.model as object), color: '#not-a-color' } } : {}) }));
     await readyMeanwhile(host, guest);
     if (refused) release();
     await expect(host.page.locator('#toast')).toHaveText(/Your tweaks were not applied/);

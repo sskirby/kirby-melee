@@ -1,8 +1,12 @@
 #!/usr/bin/env node
-// Writes docs/config-reference.md from the field descriptions in the code
-// (src/ship-fields.ts, src/abilities/). test/config-docs.test.ts fails while it is out of date.
-import { writeFile } from 'node:fs/promises';
+// Writes what is made from the config types and field descriptions in the code: docs/config-reference.md
+// (src/config-docs.ts) and the JSON schemas in schemas/ (tools/config-schemas.ts). Tests fail while either is out of date.
+import { mkdir, writeFile } from 'node:fs/promises';
 import { configReference } from '../src/config-docs.ts';
+import { configSchemas } from './config-schemas.ts';
 
 await writeFile(new URL('../docs/config-reference.md', import.meta.url), configReference());
 console.log('Wrote docs/config-reference.md');
+await mkdir(new URL('../schemas/', import.meta.url), { recursive: true });
+for (const [file, text] of Object.entries(configSchemas())) await writeFile(new URL(`../schemas/${file}`, import.meta.url), text);
+console.log('Wrote schemas/');
