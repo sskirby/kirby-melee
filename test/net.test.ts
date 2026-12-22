@@ -416,9 +416,9 @@ function watch(host: Lockstep, at: () => number, latency: number) {
   const world = new World(game, [ships[2], ships[5]], { seed: 77 });
   loadWorld(world, JSON.parse(JSON.stringify(saveWorld(host.world))));
   const spectator = new Lockstep({ world, me: SPECTATOR, delayTicks: host.delayTicks, hashEvery: host.hashEvery, send: (m) => {
-    if (m.type === 'resync') deliver({ type: 'snap', n: host.tick, s: saveWorld(host.world), p: host.paused });
+    if (m.type === 'resync') deliver({ type: 'snap', n: host.tick, s: saveWorld(host.world), p: host.paused, by: host.pausedBy });
   } });
-  spectator.startAt(host.tick, host.paused);
+  spectator.startAt(host.tick, host.paused, host.pausedBy);
   host.onTick = (t, a, b) => deliver({ type: 'feed', t, b: [a, b] });
   const send = host.send;
   host.send = (m) => { send(m); if (m.type === 'hash') deliver(m); };
@@ -450,6 +450,27 @@ test('a spectator who joins mid-match sees the same fight, and is corrected if i
   assert.equal(spectator.tick, h.tick);
   assert.equal(hashWorld(spectator.world), hashWorld(h.world));
   assert.deepEqual(saveWorld(spectator.world), saveWorld(h.world));
+});
+
+test('a snapshot tells a spectator who missed the pause who paused', () => {
+  const { sides, run } = pair({ latency: 3 });
+  run(100);
+  const { spectator, step } = watch(sides[0], () => 0, 0);
+  sides[1].request = 'pause';
+  run(30);
+  assert.ok(sides[0].paused);
+  spectator.askForSnapshot();
+  step(0);
+  assert.deepEqual([spectator.paused, spectator.pausedBy], [true, 1]);
+  // Told again when only who paused has changed: it missed the resume and the other's pause.
+  let told = 0;
+  spectator.onPause = () => { told++; };
+  spectator.pausedBy = 0;
+  spectator.askForSnapshot();
+  step(0);
+  assert.deepEqual([spectator.pausedBy, told], [1, 1]);
+  spectator.startAt(sides[0].tick, true, 7);
+  assert.equal(spectator.pausedBy, -1, 'only a player can have paused');
 });
 
 // Found by the TLA+ model (tla/Lockstep.tla): a hidden tab stops playing but keeps receiving.
