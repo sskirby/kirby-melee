@@ -646,7 +646,7 @@ export class Game {
     this.betweenTimer = this.config.teams.intermissionSeconds;
     this.countdownPaused = false;
     this.leaveHint = false;
-    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+    if (this.online) this.online.next = null;
     this.setOverlay('between');
   }
 

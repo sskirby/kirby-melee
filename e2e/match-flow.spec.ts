@@ -224,6 +224,28 @@ test('Enter and the buttons start a match, a rematch, and go back to the picker'
   }
 });
 
+test('the camera keeps a ship that explodes in view until the result shows', async ({ page }) => {
+  await openGame(page);
+  await press(page, 'Enter');
+  await page.evaluate(() => {
+    const w = window.kirbyMelee.world!;
+    Object.assign(w.ships[0], { x: -1500, y: 900, vx: -500, vy: 0 }); // flying away from where the other dies
+    Object.assign(w.ships[1], { x: -1300, y: 900 });
+    window.kirbyMelee.renderer.updateCamera(w, 0, true);
+    w.damageShip(w.ships[1], 999);
+  });
+  for (let s = 0; s < 2; s += 0.25) {
+    await tick(page, 15);
+    const shown = await page.evaluate(() => {
+      const { world, renderer: r } = window.kirbyMelee, wreck = world!.ships[1];
+      r.updateCamera(world, 0.25); // drawing is off, so the camera is moved by hand
+      return Math.abs(world!.arena.dx(r.view, wreck)) < r.view.h * r.aspect / 2 && Math.abs(world!.arena.dy(r.view, wreck)) < r.view.h / 2;
+    });
+    expect(shown, `${s + 0.25} s after the death`).toBe(true);
+  }
+  expect(await state(page)).toBe('playing');
+});
+
 test('T switches between duel and team battle', async ({ page }) => {
   await openGame(page);
   const pressed = page.locator('#mode-tabs button[aria-pressed="true"]');
