@@ -293,7 +293,7 @@ test('a hit says what struck the ship, so it can sound like it', () => {
 test('a shield or invulnerability stops shots, beams, blasts and corrosion, all of it, and only while it is up', () => {
   const weapons = [['iron_swarm', 'primary'], ['chrome_raider', 'primary'], ['concord_explorer', 'primary'], ['ragnarok_ark', 'secondary'], ['hex_bloom', 'primary']] as const;
   for (const [id, slot] of weapons) {
-    /** Crew lost to one use of the weapon with `guard` up for 2 seconds, in which it lands, and in the 3 after. */
+    /** Crew lost to one use of the weapon with `guard` up for 2 seconds, in which it lands, and in the 3 after; then to a second use. */
     const lost = (guard: 'shield' | 'invuln' | null) => {
       const { w, s, t } = duel(id, 'dominion_wedge');
       let landed = 0;
@@ -303,17 +303,39 @@ test('a shield or invulnerability stops shots, beams, blasts and corrosion, all 
       hold(w, 1.95, [{}], s, t);
       assert.ok(landed > 0, `${id} landed, ${guard}`);
       hold(w, 3, [{}], s, t);
-      return t.cfg.crew - t.crew;
+      const first = t.cfg.crew - t.crew;
+      s.energy = s.cfg.energy.max;
+      w.step([{ [slot]: true }]);
+      hold(w, 5, [{}], s, t);
+      return [first, t.cfg.crew - t.crew - first];
     };
-    assert.ok(lost(null) > 0, id);
-    assert.equal(lost('shield'), 0, `${id} against a shield`);
-    assert.equal(lost('invuln'), 0, `${id} against invulnerability`);
+    const [full, again] = lost(null);
+    assert.ok(full > 0 && again === full, id);
+    assert.deepEqual(lost('shield'), [0, full], `${id} against a shield`);
+    assert.deepEqual(lost('invuln'), [0, full], `${id} against invulnerability`);
   }
 });
 
-test('nothing that seeks a target goes for a cloaked ship', () => {
+test('no weapon or drone that seeks a target goes for a cloaked ship', () => {
   /** Each says whether the weapon went for the enemy, `t`. */
+  const latching = (id: string) => (cloak: number) => {
+    const { w, t } = duel(id, 'dominion_wedge');
+    t.y = 1100; t.cloak = cloak; // up and to the side
+    w.step([{ secondary: true }]);
+    const d = w.drones[0], from = courseOf(d);
+    run(w, 0.3);
+    return courseOf(d) - from > 0.1;
+  };
   const seekers: Record<string, (cloak: number) => boolean> = {
+    leech: latching('shard_lattice'),
+    boarder: latching('ravager_hulk'),
+    swarmer: latching('hive_kraken'),
+    'stasis web': (cloak) => {
+      const { w, t } = duel('stasis_warden', 'dominion_wedge', { rules: weightless });
+      t.vy = 100; t.cloak = cloak;
+      run(w, 0.3, [{ secondary: true }]);
+      return t.vy < 99;
+    },
     'chain arc': (cloak) => {
       const { w, s, t } = duel('psion_arbiter', 'dominion_wedge');
       t.y = 520; t.cloak = cloak; // off the beam's line
@@ -398,7 +420,8 @@ test('one blast hurts and pushes ships and rocks, kills drones and wipes out sho
   for (const e of [enemyDrone, ownDrone, shell, ownShot]) Object.assign(e, { x, y: y - 50, vx: 0, vy: 0 });
   Object.assign(farShell, { x, y: y - blast.radius - farShell.r - 5 });
   shootDown(w, bomb);
-  assert.equal(t.crew, t.cfg.crew - blast.damage - ability(t.cfg, 'secondary', 'summon').droneCrew * 2);
+  const { droneCrew, count } = ability(t.cfg, 'secondary', 'summon');
+  assert.equal(t.crew, t.cfg.crew - blast.damage - droneCrew * count);
   assert.ok(t.vx > 0 && Math.abs(t.vy) < 1e-9, 'pushed straight away from it');
   assert.equal(rock.hp, hp - blast.damage);
   assert.ok(rock.vy > 0);
@@ -409,10 +432,11 @@ test('one blast hurts and pushes ships and rocks, kills drones and wipes out sho
 });
 
 test('a kinetic shot shoves what it hits by its momentum, and an energy shot does not', () => {
-  for (const [id, mass] of [['singularity_frigate', 0.8], ['talon_interceptor', 0]] as const) {
+  for (const [id, kinetic] of [['singularity_frigate', true], ['talon_interceptor', false]] as const) {
     const { w, s, t } = duel(id, 'dominion_wedge', { rules: weightless });
     const rock = w.spawnAsteroid({ x: 0, y: 800, vx: 0, vy: 0, r: 30 });
-    const { speed } = ability(s.cfg, 'primary', 'projectile');
+    const { speed, mass = 0 } = ability(s.cfg, 'primary', 'projectile');
+    assert.equal(mass > 0, kinetic);
     for (const target of [t, rock]) {
       w.useAbility(s, 'primary');
       const shot = w.projectiles[w.projectiles.length - 1];
@@ -509,8 +533,10 @@ test('a volley fans out over its spread, jitter stays within its limit, and alte
     for (let i = 0; i < volleys; i++) { s.energy = 99; s.cd.primary = 0; w.useAbility(s, 'primary'); }
     return w.projectiles.map((p) => courseOf(p));
   };
-  const half = toRadians(ability(byId('paradox_box'), 'primary', 'projectile').spread!) / 2;
-  courses('paradox_box', 1).forEach((a, i) => assert.ok(Math.abs(a - [-half, 0, half][i]) < 1e-9, `shot ${i} at ${a}`));
+  const fan = ability(byId('paradox_box'), 'primary', 'projectile'), spread = toRadians(fan.spread!);
+  const shots = courses('paradox_box', 1);
+  assert.equal(shots.length, fan.count);
+  shots.forEach((a, i) => assert.ok(Math.abs(a - (i / (shots.length - 1) - 0.5) * spread) < 1e-9, `shot ${i} at ${a}`));
 
   const jitter = toRadians(ability(byId('variable_kestrel'), 'primary', 'projectile').jitter!);
   const wobble = courses('variable_kestrel', 60);

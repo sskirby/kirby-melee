@@ -208,6 +208,7 @@ test('a ship charging a beam or spooling up a jump can use nothing else until it
   const gun = byId('iron_swarm').primary, chargedGun = byId('red_marlin').primary;
   const cases = [
     [slow('veiled_crescent', 'primary', byId('tomb_scythe').secondary), 'primary', 'charging'],
+    [slow('veiled_crescent', 'primary', chargedGun), 'primary', 'charging'],
     [slow('chrome_raider', 'secondary', gun), 'secondary', 'spool'],
     [slow('chrome_raider', 'secondary', chargedGun), 'secondary', 'spool'],
   ] as const;
@@ -216,6 +217,7 @@ test('a ship charging a beam or spooling up a jump can use nothing else until it
     const other = slot === 'primary' ? 'secondary' : 'primary';
     w.step([{ [slot]: true }]);
     s.energy = 15;
+    assert.ok(s[what], `${cfg.id} started`);
     const uses = () => s.shield > 0 || !!s.holdCharge || w.projectiles.length > 0;
     for (let i = 0; i < 3 / w.dt && s[what]; i++) {
       assert.equal(uses(), false, `${cfg.id} ${what}`);

@@ -184,7 +184,7 @@ test('fighters circle the enemy and shoot at it rather than ramming it', () => {
     for (const d of w.drones) nearest = Math.min(nearest, w.arena.distance(d, t) - t.r);
     for (const p of w.projectiles) seen.add(p);
   }
-  assert.equal(w.drones.length, 2);
+  assert.equal(w.drones.length, ability(s.cfg, 'secondary', 'summon').count);
   assert.ok(nearest > 40, `came within ${nearest} of the hull`);
   assert.ok(seen.size > 12, `${seen.size} shots`);
   assert.ok(t.crew < t.cfg.crew);

@@ -102,6 +102,7 @@ test('ships that die together, or within the end delay of each other, draw, and 
       if (!w.over) assert.equal(w.winner, null, 'undecided until then');
     }
     assert.ok(Math.abs(took - game.match.endDelay) < 0.05, `over after ${took} s`);
+    run(w, 0.1);
     assert.deepEqual(overs, [w.winner], 'announced once');
     return w.winner;
   };
@@ -195,8 +196,9 @@ test('ships that bump lose at least one crew each from minDamageSpeed up, and no
 });
 
 test('hitting the central body hurts by the speed, with a moment\'s grace before it can hurt again', () => {
-  const { w, s } = duel('iron_swarm', 'dominion_wedge', { rules: weightless });
-  const { damagePerSpeed, minDamage } = game.centralBody;
+  const minDamage = 3; // more than a slow crash comes to by itself
+  const { w, s } = duel('iron_swarm', 'dominion_wedge', { rules: { ...weightless, centralBody: { ...weightless.centralBody, minDamage } } });
+  const { damagePerSpeed } = game.centralBody;
   const crash = (speed: number) => {
     const before = s.crew;
     Object.assign(s, { x: w.centralBody.r + s.r - 1, y: 0, vx: -speed, vy: 0 });
@@ -207,14 +209,17 @@ test('hitting the central body hurts by the speed, with a moment\'s grace before
   assert.equal(crash(200), Math.round(200 * damagePerSpeed));
   assert.equal(crash(200), 0, 'straight after');
   s.x = 1000;
-  run(w, 0.5);
+  run(w, 0.3);
+  assert.equal(crash(200), 0, 'nor a third of a second later');
+  s.x = 1000;
+  run(w, 0.2);
   assert.equal(crash(35), minDamage, 'a slow one');
 });
 
 test('a shot rock breaks into smaller ones flying apart, a pebble and one that hits the central body just break', () => {
   const { splitMinRadius, fragments } = game.asteroids;
   const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
-  const at = { x: 800, y: 800, vx: 50, vy: 0 };
+  const at = { x: 800, y: 800, vx: 200, vy: 100 };
   const big = w.spawnAsteroid({ ...at, r: splitMinRadius });
   w.damageAsteroid(big, big.hp);
   w.step([]);
@@ -223,9 +228,11 @@ test('a shot rock breaks into smaller ones flying apart, a pebble and one that h
     assert.ok(a.r < big.r && a.mass * fragments < big.mass);
     assert.ok(w.arena.distance(a, big) < big.r * 2);
   }
+  const mean = (k: 'vx' | 'vy') => w.asteroids.reduce((n, a) => n + a[k], 0) / fragments;
+  assert.ok(Math.abs(mean('vx') - at.vx) < 30 && Math.abs(mean('vy') - at.vy) < 30, 'carried on by the rock\'s own speed');
   const [a, b] = w.asteroids, apart = w.arena.distance(a, b);
   run(w, 0.2);
-  assert.ok(w.arena.distance(a, b) > apart + 5, 'flying apart');
+  assert.ok(w.arena.distance(a, b) > apart + 0.2 * 80 * 0.95, 'flying apart, each at 40 or more');
 
   w.asteroids = [];
   const pebble = w.spawnAsteroid({ ...at, r: splitMinRadius - 1 });

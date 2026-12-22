@@ -366,8 +366,14 @@ test('a klaw\'s line tugs both ships alike, and snaps when either dies', () => {
   };
   const { w, s, t } = hooked();
   const momentum = () => s.vx * s.mass + t.vx * t.mass;
+  const middle = () => (s.x * s.mass + t.x * t.mass) / (s.mass + t.mass);
   const before = momentum(); // the claw's own push
+  const drift = before / (s.mass + t.mass);
+  t.x += 40; // stretched
+  const stretched = middle(), since = w.time;
   run(w, 0.3);
+  assert.ok(w.arena.distance(s, t) < s.tether!.length + 5, 'eased back to the line\'s length');
+  assert.ok(Math.abs(middle() - stretched - drift * (w.time - since)) < 1e-6, 'the lighter ship moved further, so their middle flew on undisturbed');
   assert.ok(s.vx > 20 && t.vx < -20, `reeled together (${s.vx}, ${t.vx})`);
   assert.ok(Math.abs(momentum() - before) < 1e-6, 'equal and opposite');
 

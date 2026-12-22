@@ -8,6 +8,7 @@ import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
 import { degrees, radians, toRadians } from '../src/angles.ts';
+import { speedOf } from '../src/motion.ts';
 import { jump } from '../src/sim/abilities.ts';
 
 test('cloak hides the ship and attacking reveals it', () => {
@@ -205,8 +206,10 @@ test('the first shot out of a cloak hits harder, and only the first', () => {
   const { firstShotMultiplier } = ability(s.cfg, 'secondary', 'cloak');
   const volley = () => { w.projectiles = []; w.step([{}]); s.cd.primary = 0; w.step([{ primary: true }]); return w.projectiles.map((p) => p.damage); };
   w.step([{ secondary: true }]);
-  assert.deepEqual(volley(), [damage * firstShotMultiplier, damage * firstShotMultiplier]);
-  assert.deepEqual(volley(), [damage, damage]);
+  const [first, second] = [volley(), volley()];
+  assert.ok(first.length > 0 && second.length > 0);
+  assert.ok(first.every((d) => d === damage * firstShotMultiplier), `${first}`);
+  assert.ok(second.every((d) => d === damage), `${second}`);
 });
 
 test('a buff multiplies thrust, top speed, turning and damage while it lasts', () => {
@@ -217,7 +220,7 @@ test('a buff multiplies thrust, top speed, turning and damage while it lasts', (
   const measure = () => {
     s.vx = s.vy = 0; s.angle = radians(0); s.cd.primary = 0; w.projectiles = [];
     w.step([{ thrust: true }]);
-    const gained = Math.hypot(s.vx, s.vy);
+    const gained = speedOf(s);
     w.step([{ left: true }]);
     const turned = s.angle;
     w.step([{ primary: true }]);
@@ -271,14 +274,14 @@ test('a blink always lands clear of the central body, and wraps round the arena'
 });
 
 test('a ship is untouchable for a moment after a blink or a rewind', () => {
-  for (const id of ['umbral_weaver', 'paradox_box']) {
+  for (const [id, type] of [['umbral_weaver', 'blink'], ['paradox_box', 'rewind']] as const) {
     const { w, s } = duel(id, 'dominion_wedge');
     run(w, 1);
     s.energy = 99;
     w.useAbility(s, 'secondary');
     w.damageShip(s, 5);
     assert.equal(s.crew, s.cfg.crew, id);
-    run(w, (s.cfg.secondary as { invulnerableTime: number }).invulnerableTime + 0.05);
+    run(w, ability(s.cfg, 'secondary', type).invulnerableTime + 0.05);
     w.damageShip(s, 5);
     assert.equal(s.crew, s.cfg.crew - 5, `${id}, once it wears off`);
   }

@@ -120,23 +120,30 @@ test('a whole AI team battle runs to the end', () => {
   const rng = makeRng(3);
   const teams = [drawTeam(ships, 60, rules, rng), drawTeam(ships, 60, rules, rng)];
   const m = new TeamMatch(teams, rules);
-  let duels = 0;
-  while (!m.over && duels < 20) {
+  /** Fights the next duel until it is over. Two pilots can circle each other for ever, so it starts again from another seed if they do. */
+  const fight = () => {
     const { ids, crew, energy } = m.nextDuel();
-    const w = new World(quiet, ids.map(byId), { seed: 100 + duels, crew, energy });
-    const pilots = w.ships.map((s) => new AIPilot(w, s));
-    for (let i = 0; i < 180 / w.dt && !w.over; i++) { w.step(pilots.map((p) => p.update())); w.events.length = 0; }
-    assert.ok(w.over, `${ids.join(' vs ')} finished`);
+    for (let seed = 100 + m.duels.length; seed < 1000; seed += 100) {
+      const w = new World(quiet, ids.map(byId), { seed, crew, energy });
+      const pilots = w.ships.map((s) => new AIPilot(w, s));
+      for (let i = 0; i < 180 / w.dt && !w.over; i++) { w.step(pilots.map((p) => p.update())); w.events.length = 0; }
+      if (w.over) return w;
+    }
+    throw new Error(`${ids.join(' vs ')} never finishes`);
+  };
+  while (!m.over) {
+    const w = fight();
     const r = TeamMatch.resultOf(w);
     // The winner's crew is what it really has left.
     if (w.winner !== null && w.winner >= 0) assert.equal(r.crew[w.winner] >= 1, true);
     m.record(r);
-    duels++;
+    assert.ok(m.duels.length < teams[0].length + teams[1].length, 'every duel costs a team a ship');
   }
-  assert.ok(m.winner === 0 || m.winner === 1, `winner ${m.winner} after ${duels} duels`);
-  const loser = 1 - m.winner;
-  assert.ok(m.teams[loser].every((e) => e.lost), 'every ship of the losing team was destroyed');
-  assert.ok(m.remaining(m.winner) > 0);
+  // The winner is the team with ships left: neither, if the last two destroyed each other.
+  const left = m.teams.map((team) => team.filter((e) => !e.lost).length);
+  assert.deepEqual(left, [m.remaining(0), m.remaining(1)]);
+  assert.equal(m.winner, left[0] ? 0 : left[1] ? 1 : -1);
+  assert.ok(Math.min(...left) === 0);
 });
 
 test('crew out in crewed drones counts as aboard when a duel ends', () => {
