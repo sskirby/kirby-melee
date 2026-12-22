@@ -286,6 +286,9 @@
     },
     "secondaryRepeatsPerSecond": {
      "$ref": "#/definitions/Positive"
+    },
+    "heldRestartSeconds": {
+     "$ref": "#/definitions/NonNegative"
     }
    },
    "required": [

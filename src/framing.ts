@@ -17,11 +17,8 @@ export function cameraConfig(game: GameConfig): CameraConfig {
   return { minViewHeight: 800, margin: 260, followSpeed: 3, ...(game.render?.camera ?? {}) };
 }
 
-/**
- * A box on the arena: the middle of the ships in it, its full height, and how far off that middle its centre
- * is (nowhere, unless the box is too small for all of them).
- */
-interface Frame { x: number; y: number; height: number; shiftX: number; shiftY: number }
+/** A box on the arena: its centre and full height, and the way from the first ship in it to each. */
+interface Frame { x: number; y: number; height: number; ways: Point[] }
 
 /** The tallest view that still fits inside the arena both ways, for a window this shape (width / height). */
 export function maxViewHeight(arena: Arena, aspect: number): number {
@@ -46,39 +43,39 @@ type Framed = Point & { r: number; alive: boolean };
  * ships to frame (the camera then shows the whole arena).
  *
  * A survivor flies on from a wreck, and the camera must not lose it for that: with a wreck among them,
- * the ships are taken on the side the camera is already following them (from `middle`, the middle of the ships
- * as it follows them), even once the other way round gets shorter, and where a window can't hold both, the ship still alive stays in it.
+ * the way between them stays the one it was (`before`, View.ways), even once the other way round gets
+ * shorter, and where a window can't hold both, the ship still alive stays in it.
  */
-function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, middle?: Point): Frame | null {
+function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, before?: readonly Point[]): Frame | null {
   if (!ships.length) return null;
-  const living = ships.filter((s) => s.alive), wreck = living.length < ships.length;
-  const from = wreck && middle ? middle : ships[0];
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const s of ships) {
-    const dx = arena.dx(from, s), dy = arena.dy(from, s);
-    minX = Math.min(minX, dx - s.r); maxX = Math.max(maxX, dx + s.r);
-    minY = Math.min(minY, dy - s.r); maxY = Math.max(maxY, dy + s.r);
-  }
+  const a = ships[0], wreck = ships.some((s) => !s.alive), was = wreck && before?.length === ships.length ? before : null;
+  const ways = ships.map((s, i) => {
+    const x = arena.dx(a, s), y = arena.dy(a, s);
+    return was ? { x: was[i].x + arena.shortX(x - was[i].x), y: was[i].y + arena.shortY(y - was[i].y) } : { x, y };
+  });
+  let minX = 0, maxX = 0, minY = 0, maxY = 0;
+  ships.forEach(({ r }, i) => {
+    const { x, y } = ways[i];
+    minX = Math.min(minX, x - r); maxX = Math.max(maxX, x + r);
+    minY = Math.min(minY, y - r); maxY = Math.max(maxY, y + r);
+  });
   const needH = Math.max(maxY - minY + 2 * cam.margin, (maxX - minX + 2 * cam.margin) / aspect);
   const height = Math.min(maxViewHeight(arena, aspect), Math.max(cam.minViewHeight, needH));
-  const width = height * aspect;
-  const x = (minX + maxX) / 2, y = (minY + maxY) / 2;
-  let shiftX = 0, shiftY = 0;
-  if (wreck) for (const s of living) {
-    const dx = arena.dx(from, s), dy = arena.dy(from, s);
-    const roomX = Math.max(0, width / 2 - cam.margin - s.r), roomY = Math.max(0, height / 2 - cam.margin - s.r);
-    shiftX = clamp(x, dx - roomX, dx + roomX) - x;
-    shiftY = clamp(y, dy - roomY, dy + roomY) - y;
-  }
-  return { x: from.x + x, y: from.y + y, height, shiftX, shiftY };
+  let x = (minX + maxX) / 2, y = (minY + maxY) / 2;
+  if (wreck) ships.forEach((s, i) => {
+    if (!s.alive) return;
+    const roomX = Math.max(0, height * aspect / 2 - cam.margin - s.r), roomY = Math.max(0, height / 2 - cam.margin - s.r);
+    x = clamp(x, ways[i].x - roomX, ways[i].x + roomX);
+    y = clamp(y, ways[i].y - roomY, ways[i].y + roomY);
+  });
+  return { x: a.x + x, y: a.y + y, height, ways };
 }
 
 /**
- * Where a camera is looking: its centre and the height of arena it shows. The centre is the middle of the
- * ships as the camera follows them, moved by `shiftX`, `shiftY` on a window too small to hold them all.
- * That middle is the same for every window shape, so all of them take a wreck on the same side.
+ * Where a camera is looking: its centre and the height of arena it shows. `ways` is the way it takes from
+ * the first ship it follows to each of them, the same for every window shape.
  */
-export interface View { x: number; y: number; h: number; shiftX?: number; shiftY?: number }
+export interface View { x: number; y: number; h: number; ways?: Point[] }
 
 /**
  * Ease a camera's view `dt` seconds toward these ships (framedShips), or, with
@@ -87,21 +84,16 @@ export interface View { x: number; y: number; h: number; shiftX?: number; shiftY
  */
 export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   if (Number.isNaN(aspect)) return; // a window of no size has nothing to show, and the view could never ease back from it
-  let { shiftX = 0, shiftY = 0 } = view;
-  const middle = { x: view.x - shiftX, y: view.y - shiftY };
-  const frame = frameShips(arena, ships, cam, aspect, snap ? undefined : middle)
-    ?? { ...middle, height: maxViewHeight(arena, aspect), shiftX: 0, shiftY: 0 };
+  const frame = frameShips(arena, ships, cam, aspect, snap ? undefined : view.ways);
+  const tx = frame?.x ?? view.x, ty = frame?.y ?? view.y, th = frame?.height ?? maxViewHeight(arena, aspect);
   const k = snap ? 1 : shareClosed(cam.followSpeed, dt);
-  middle.x += arena.shortX(frame.x - middle.x) * k;
-  middle.y += arena.shortY(frame.y - middle.y) * k;
-  shiftX += (frame.shiftX - shiftX) * k;
-  shiftY += (frame.shiftY - shiftY) * k;
-  view.h += (frame.height - view.h) * k;
+  view.x += arena.shortX(tx - view.x) * k;
+  view.y += arena.shortY(ty - view.y) * k;
+  view.h += (th - view.h) * k;
+  view.ways = frame?.ways;
   // Keep the camera centre inside the arena so the nine copies always cover the view.
-  view.x = arena.shortX(middle.x + shiftX);
-  view.y = arena.shortY(middle.y + shiftY);
-  view.shiftX = shiftX;
-  view.shiftY = shiftY;
+  view.x = arena.shortX(view.x);
+  view.y = arena.shortY(view.y);
 }
 
 /** The squarest window the game is played in (a desktop window snapped to half a screen); phones held upright are asked to turn sideways. */

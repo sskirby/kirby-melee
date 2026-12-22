@@ -665,12 +665,16 @@ test('where a window can\'t hold a wreck and the survivor, the survivor stays on
   }
 });
 
-test('a survivor flying far from a wreck: no window shows anything the simulation takes to be out of sight', () => {
+test('a survivor flying far from a wreck: it stays on screen, and no window shows anything the simulation takes to be out of sight', () => {
   for (const [from, vx, vy] of [
-    [{ x: 0, y: 1200 }, 0, 300], [{ x: 0, y: 1200 }, 0, 420], [{ x: 0, y: 1340 }, 0, 500], [{ x: 2300, y: 0 }, 500, 0],
+    [{ x: 0, y: 1200 }, 0, 300], [{ x: 0, y: 1200 }, 0, 420], [{ x: 0, y: 1340 }, 0, 500], [{ x: 0, y: 1200 }, 0, 550], [{ x: 2300, y: 0 }, 500, 0],
   ] as const) {
-    const { w, cameras, untilResult } = kill({ x: 0, y: 0 }, from, vx, vy);
-    untilResult((when) => assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${when}`));
+    const { w, winner, cameras, untilResult } = kill({ x: 0, y: 0 }, from, vx, vy);
+    let steps = 0;
+    untilResult((when) => {
+      assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${when}`);
+      if (steps++ > 60) assert.deepEqual(cameras.missing(winner), [], `the survivor from ${from.x}, ${from.y}, ${when}`);
+    });
     for (let i = 0; i < 2 / w.dt; i++) {
       w.step([]);
       cameras.follow();

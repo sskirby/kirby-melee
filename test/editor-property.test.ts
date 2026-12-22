@@ -42,8 +42,9 @@ test('change markers: putting back every change gives the original', () => {
 });
 
 test('field under the cursor: at any key or value, the path is where that is in the file', () => {
-  // (Keys with an escape other than \" and \\ in them don't work yet: issue 157.)
-  const file = fc.dictionary(fc.string({ maxLength: 4 }), json, { minKeys: 1, maxKeys: 4, noNullPrototype: true });
+  // Letters, and characters that JSON can only write as an escape.
+  const letter = fc.oneof(fc.string({ minLength: 1, maxLength: 1 }), fc.constantFrom('"', '\\', '\n', '\t', '\u0001', '\ud800'));
+  const file = fc.dictionary(fc.string({ unit: letter, maxLength: 4 }), json, { minKeys: 1, maxKeys: 4, noNullPrototype: true });
   return check(fc.tuple(file, fc.constantFrom('', ' ', '\n  ')), ([value, space]) => {
     // Print the file, noting where each key and plain value begins.
     let out = '';
