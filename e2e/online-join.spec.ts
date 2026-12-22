@@ -208,6 +208,21 @@ test('a host hears when someone could not get through, and keeps waiting (counte
   expect(sentry.join('\n')).not.toContain('JoinError');
 });
 
+test('an online message that comes out of turn is logged in Sentry, once, with who got it and where their game stood', async ({ page }) => {
+  const { sentry } = await reports(page);
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, link: Channel = { send() {}, close() {}, onMessage() {}, onClose() {} };
+    g.connectOnline(link as NetLink, 1, 'TEST');
+    for (let i = 0; i < 3; i++) link.onMessage({ type: 'duel', k: 0, crew: [3, 0] });
+  });
+  const logs = () => sentry.join('\n').match(/"body":"online message out of turn: duel".*?}}/g) ?? [];
+  await expect.poll(() => logs().length, { timeout: 15000 }).toBe(1);
+  expect(logs()[0]).toContain('"role":{"value":"join"');
+  expect(sentry.join('\n')).toContain('"state":{"value":"menu"');
+});
+
 test('Cancel while a join is still trying counts as giving up; pressing Join again does not', async ({ page }) => {
   const { counted } = await reports(page);
   await openGame(page, { query: '?telemetry' });

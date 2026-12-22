@@ -4,7 +4,7 @@
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { room, browser, shipped, type Room } from './room.ts';
+import { room, browser, shipped, wait, type Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
 import type { Channel } from '../src/net.ts';
@@ -374,6 +374,33 @@ test('every screen compares fingerprints as often as the host\'s settings say, w
   assert.ok(start && Number.isInteger(start.hashEvery));
 });
 
+test('a start that comes during a match is ignored, and the match goes on', async () => {
+  const r = await room();
+  let start: NetMessage | undefined;
+  r.hostLink.loses = (m) => { if (m.type === 'start') start = m; return false; };
+  r.ready();
+  r.run(30);
+  const session = r.guest.online!, { lock } = session;
+  session.receive({ ...start, seed: 7 } as Received);
+  session.receive({ ...start, config: 'one still to load' } as Received);
+  assert.deepEqual([session.lock, session.waitingStart, [...session.odd]], [lock, null, ['start']]);
+  r.run(150);
+  inStep(r);
+});
+
+test('only an answer to a ping of ours counts as a round trip, and only once', async () => {
+  const r = await room();
+  r.pass(1);
+  const session = r.guest.online!;
+  session.rtts = [];
+  r.hostLink.loses = (m) => m.type === 'pong'; // this test answers
+  wait(1000);
+  const [ts] = session.pings;
+  wait(50);
+  for (const t of [ts + 1e6, -5, 0, ts, ts]) session.receive({ type: 'pong', ts: t });
+  assert.deepEqual(session.rtts, [50]);
+});
+
 test('the input delay follows the ping: a quick link starts and plays with a shorter delay than the fixed 100 ms', async () => {
   const r = await room();
   for (const g of [r.host, r.guest]) { g.online!.rtts = []; g.online!.measured(20); }
@@ -435,6 +462,20 @@ test('someone who arrives during a match watches it live from there, and the rem
   r.run(90);
   inStep(r);
   assert.equal(new Set(r.all((g) => g.world!.game.asteroids.respawnDelay)).size, 1, 'the same hazards');
+});
+
+test('a match sent to a spectator without the world it has reached is not begun', async () => {
+  const r = await duelUnderway();
+  r.watch(await browser());
+  const late = r.watchers[0].online!;
+  const { s, ...match } = r.host.online!.matchMessage(true) as Extract<NetMessage, { type: 'match' }>;
+  assert.ok(s && match.n > 0);
+  late.receive(match);
+  assert.deepEqual([late.lock, r.watchers[0].state], [null, 'menu']);
+  r.settle(); // the host's own
+  r.run(60);
+  assert.equal(r.watchers[0].state, 'playing');
+  assert.ok(late.lock!.tick > match.n);
 });
 
 test('someone who arrives while the match is paused is told who paused it', async () => {
@@ -630,6 +671,30 @@ test('a team battle goes on to its next duel once both players are ready, the wi
   r.ready();
   assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
   for (const g of r.all((g) => g)) assert.deepEqual([shipIds(g), g.teamMatch!.duels], [[first, lost], []]);
+});
+
+test('a duel\'s result that comes while no duel is on is ignored', async () => {
+  const r = await teamBattle();
+  const say = (k: number) => { for (const g of [r.guest, r.watchers[0]]) g.online!.receive({ type: 'duel', k, crew: [3, 0], energy: [0, 0] }); };
+  finishDuel(r, 1, 3);
+  say(1);
+  assert.deepEqual(states(r), ['between', 'between', 'between']);
+  for (const g of r.all((g) => g)) assert.equal(g.teamMatch!.duels.length, 1);
+  for (const g of [r.host, r.guest]) g.online!.sendNextReady();
+  r.settle();
+  finishDuel(r, 1, 2);
+  say(2); // the battle is over
+  assert.deepEqual(states(r), ['over', 'over', 'over']);
+  for (const g of r.all((g) => g)) assert.deepEqual([!!g.online, g.teamMatch!.duels.length], [true, 2]);
+  assert.deepEqual([...r.guest.online!.odd], ['duel'], 'noted');
+  r.ready();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+});
+
+test('a team battle\'s duel result means nothing in a duel match, numbered or not', async () => {
+  const r = await duelUnderway();
+  for (const k of [0, undefined]) r.guest.online!.receive({ type: 'duel', k, crew: [3, 0], energy: [0, 0] });
+  assert.deepEqual([r.guest.state, r.guest.online!.lock !== null, r.guest.online!.results], ['playing', true, []]);
 });
 
 test('a duel of a team battle ends as the host says, though the guest\'s copy drifted', async () => {

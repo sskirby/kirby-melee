@@ -346,9 +346,10 @@ Receive(p) ==
                /\ UNCHANGED <<m, k, ready, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars, lvlVars>>
           [] msg.type = "start" ->   \* guest: begin, under the config the start names (or wait for it to load)
                /\ chan' = c1
-               /\ IF msg.cfg = gcfg
+               \* (Out of turn, during a match, it is ignored. The host then plays alone: a deadlock.)
+               /\ IF msg.cfg = gcfg /\ st[G] \in {"menu", "over"}
                   THEN UNCHANGED gcfg /\ GuestBegin(msg)
-                  ELSE /\ waiting' = msg
+                  ELSE /\ waiting' = IF st[G] \in {"menu", "over"} THEN msg ELSE waiting
                        /\ UNCHANGED <<st, m, k, ready, seen, wover, nextMe, nextThem, grace, drift, gcfg, mixed, lvl, held>>
                /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, loading, levels>>
           [] msg.type \in {"duel", "over"} ->  \* guest: the host's word on how the duel or match ended
