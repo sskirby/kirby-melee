@@ -1,7 +1,7 @@
 // How many messages the other browser may send (src/flood.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FloodGuard } from '../src/flood.ts';
+import { FloodGuard, WorkBudget } from '../src/flood.ts';
 import type { NetMessage } from '../src/protocol.ts';
 
 /** Which message of `total`, sent `gap` milliseconds apart, is the first refused (null: none). */
@@ -23,4 +23,19 @@ test('a flood is refused, and sooner the more work each message is', () => {
   assert.equal(firstRefused('mode', 0), 200);
   assert.equal(firstRefused('start', 0), 20);
   assert.equal(firstRefused('resync', 0), 100);
+});
+
+test('work the other browser makes for this one may take three seconds at once, and three quarters of the time', (t) => {
+  let clock = 0;
+  t.mock.method(performance, 'now', () => clock);
+  const takes = (work: WorkBudget, ms: number) => work.run(() => { clock += ms; });
+  const slow = new WorkBudget();
+  for (let i = 0; i < 10_000; i++) { takes(slow, 11); clock += 5; } // a slow computer, busy for 11 of every 16 ms
+  assert.throws(() => takes(new WorkBudget(), 3100), /too much time/);
+  const flooded = new WorkBudget();
+  assert.throws(() => { for (let i = 0; i < 2000; i++) takes(flooded, 7); }, /too much time/, 'short parts, one after another');
+  const long = new WorkBudget();
+  let steps = 0;
+  assert.throws(() => long.run(() => { for (; steps < 30; steps++) { clock += 900; long.check(); } }), /too much time/);
+  assert.equal(steps, 3, 'noticed in the middle of a long part');
 });

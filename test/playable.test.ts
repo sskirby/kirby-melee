@@ -67,6 +67,8 @@ test('only the asteroid layouts the game has get a trial fight, however many the
 test('rules from another player that ask for too much are refused; the same rules at home are not', () => {
   const crowded = withGame((game) => { game.asteroids.count = [1200, 1200]; });
   assert.throws(() => checkPlayable(crowded, MAX_BODIES), /things in it/);
+  // Also when only the highest hazard level, and the top of the range, go over.
+  assert.throws(() => checkPlayable(withGame((game) => { game.asteroids.count = [1, 600]; }), MAX_BODIES), /things in it/);
   checkPlayable(crowded);
   checkPlayable(config, MAX_BODIES);
 });

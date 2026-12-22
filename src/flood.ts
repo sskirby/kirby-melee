@@ -1,6 +1,7 @@
-// How many messages the other browser may send. Answering one can be real work (a
-// start builds a world, a resync sends one back), so a page that sent them without
-// end would freeze this one. No game comes near the allowance.
+// How much of this page's time the other browser may take up: how many messages it may
+// send (answering one can be real work, as a start builds a world and a resync sends one
+// back), and how long its messages, rules and world may keep the page busy. No game that
+// plays at full speed comes near either.
 
 import type { NetMessage } from './protocol.ts';
 
@@ -30,5 +31,35 @@ export class FloodGuard {
     this.#at = now;
     this.#left -= COST[type] ?? 1;
     return this.#left >= 0;
+  }
+}
+
+/** Milliseconds of work saved up at most, and the share of the time that is earned back. */
+const WORK_MS = 3000;
+const WORK_SHARE = 0.75;
+
+/** The time one online game may take up. */
+export class WorkBudget {
+  #left = WORK_MS;
+  /** Earned up to here, and counted up to here. */
+  #earned = -Infinity;
+  #counted = 0;
+
+  /** Do part of that work. Throws once it has taken too long, which a long part finds out sooner by calling `check` as it goes. */
+  run<T>(part: () => T): T {
+    const began = performance.now();
+    this.#left = Math.min(WORK_MS, this.#left + (began - this.#earned) * WORK_SHARE);
+    this.#earned = this.#counted = began;
+    const done = part();
+    this.check();
+    return done;
+  }
+
+  /** Count the time since the last look. */
+  check(): void {
+    const now = performance.now();
+    this.#left -= now - this.#counted;
+    this.#counted = now;
+    if (this.#left < 0) throw new Error('an online game that takes up too much time');
   }
 }

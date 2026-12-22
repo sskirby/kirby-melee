@@ -49,6 +49,15 @@ export interface WorldOptions {
  */
 export const MAX_BODIES = 1000;
 
+/** A light wall takes so little of a step that this many count as one thing: a long-lasting trail is made of thousands. */
+const WALLS_PER_BODY = 10;
+
+/** How many things there are in a world, or a saved one. */
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'asteroidRespawnTimers', unknown[]>): number {
+  return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.asteroidRespawnTimers.length;
+}
+
 export class World {
   game: GameConfig;
   /** Arena width and height. */
@@ -132,11 +141,8 @@ export class World {
 
   // ---------------------------------------------------------------- spawning
 
-  /** How many things there are in the world. */
-  bodies(): number {
-    return this.ships.length + this.projectiles.length + this.drones.length + this.asteroids.length
-      + this.wells.length + this.zones.length + this.walls.length + this.hazards.length + this.asteroidRespawnTimers.length;
-  }
+  /** How many things there are in the world, as `maxBodies` counts them. */
+  bodies(): number { return bodiesIn(this); }
 
   /** Put something new in one of the world's lists. Always add through here, so that nothing gets past `maxBodies`. */
   add<T>(list: T[], thing: T): void {

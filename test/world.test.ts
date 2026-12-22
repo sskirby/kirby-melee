@@ -882,6 +882,13 @@ test('a rock that breaks into endless pieces stays within the limit', () => {
   assert.equal(w.bodies(), MAX_BODIES);
 });
 
+test('light walls hardly count towards the limit, so a trail that lasts minutes can be laid', () => {
+  const w = crowded({}, MAX_BODIES);
+  for (let i = 0; i < 7500; i++) w.add(w.walls, {} as never); // both ships, for five minutes
+  assert.ok(w.bodies() < MAX_BODIES);
+  assert.throws(() => { for (let i = 0; i < 7500; i++) w.add(w.walls, {} as never); }, /things in it/);
+});
+
 test('a world without a limit, as in every offline fight, takes whatever its config asks for', () => {
   const w = crowded({ count: 1500, spread: 360 });
   run(w, 0.2, [{ primary: true }]);

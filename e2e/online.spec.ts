@@ -893,7 +893,7 @@ test('a guest sent a broken ending, or a world that only breaks once it is drawn
     const k = window.kirbyMelee, w = k.world!;
     k.setRendering(true);
     // Everything the checks look at is there, but the ships themselves are empty.
-    const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [] };
+    const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
     k.online!.receive({ type: 'over', n: 0, s });
     k.acc = 0;
     k.tick(0.001); // too short for a step, so drawing is the first to meet it
@@ -903,6 +903,51 @@ test('a guest sent a broken ending, or a world that only breaks once it is drawn
   await guest.page.evaluate(() => { for (let i = 0; i < 3; i++) window.kirbyMelee.tick(1 / 60); });
   expect(await guest.page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
   expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a world that turns out to be broken halfway through loading leaves the page usable', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await guest.page.evaluate(async () => {
+    const k = window.kirbyMelee, o = k.online!;
+    const { ships } = k.world!;
+    const s = { ships: ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [null], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+    o.lock!.awaitingSnapshot = true;
+    o.receive({ type: 'snap', n: o.lock!.tick, s, p: false });
+    for (let i = 0; i < 3; i++) k.tick(1 / 60);
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('an ending that cannot be shown leaves the page usable', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    k.showResult = () => { throw new Error('no such ship'); };
+    o.final = { n: o.lock!.tick, s: { ships: k.world!.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null } };
+    k.tick(0.001); // reached from a step, not from a message
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a match whose every step takes a second ends after a few', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const steps = await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, lock = k.online!.lock!;
+    let n = 0;
+    lock.advance = () => { n++; const until = performance.now() + 1000; while (performance.now() < until); return true; };
+    k.tick(0.25);
+    return n;
+  });
+  expect(steps).toBeLessThan(5);
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
   for (const p of [host, guest]) await p.context.close();
 });
 
@@ -917,6 +962,25 @@ test('a match with far too much in its world ends with a message, not a frozen p
   await expect(guest.page.locator('#toast')).toContainText('Your opponent left the game');
   expect(host.errors).toEqual([]);
   for (const p of [host, guest]) await p.context.close();
+});
+
+test('a spectator sent the picker many times at once draws it twice: the first, and the newest', async ({ browser }) => {
+  const host = await player(browser), spectator = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await spectate(host, spectator);
+  const drawn = await spectator.page.evaluate(async () => {
+    const k = window.kirbyMelee, o = k.online!, show = o.showView;
+    await new Promise((r) => setTimeout(r, 200));
+    let n = 0;
+    o.showView = (msg) => { n++; show.call(o, msg); };
+    const pick = (budget: number) => ({ ship: 'red_marlin', ready: false, budget, team: ['red_marlin'] });
+    for (let i = 0; i < 100; i++) o.receive({ type: 'view', mode: 'team', hazards: 'normal', menu: true, picks: [pick(50 + i), pick(50 + i)] });
+    await new Promise((r) => setTimeout(r, 200));
+    return { n, budget: k.picks[0].budget };
+  });
+  expect(drawn).toEqual({ n: 2, budget: 149 });
+  for (const p of [host, guest, spectator]) await p.context.close();
 });
 
 test('a page that sends messages without end is hung up on: the other player, and a spectator', async ({ browser }) => {

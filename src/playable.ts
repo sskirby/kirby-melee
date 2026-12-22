@@ -24,7 +24,7 @@ const isSection = (v: unknown): v is Record<string, unknown> => typeof v === 'ob
 
 /**
  * Throws a readable error if the game could not start, or fight a match, with this config, or if a
- * match would start with more than `maxBodies` things in it.
+ * match could start with more than `maxBodies` things in it.
  */
 export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>, maxBodies?: number): void {
   for (const path of NEEDED) {
@@ -39,6 +39,10 @@ export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>, m
       for (let i = 0; i < TRIAL_TICKS; i++) world.step([]);
       const numbers = [world.time, ...[...world.ships, ...world.asteroids].flatMap((o) => [o.x, o.y, o.vx, o.vy])];
       if (!numbers.every(Number.isFinite)) throw new Error('a number it needs is missing or impossible, so nothing in it has a place');
+    }
+    if (maxBodies) {
+      const { count } = game.asteroids;
+      new World({ ...game, asteroids: { ...game.asteroids, count: [count[1], count[1]] } }, [ships[0], ships[1] ?? ships[0]], { seed: 1, maxBodies, hazardLevel: 'high' });
     }
   } catch (e) {
     throw new ConfigError(`a trial fight with it failed: ${(e as Error).message}`);

@@ -802,10 +802,11 @@ export class Game {
           const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
           world.step(inputs);
           this.acc -= world.dt;
+          this.online?.work.check();
         }
         if (steps >= 30) this.acc = 0;
       };
-      if (this.online) this.online.playable(play);
+      if (this.online) this.online.playable(() => this.online!.work.run(play));
       else play();
       if (this.world.over && this.state === 'playing') {
         if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world));
@@ -860,6 +861,7 @@ export class Game {
     this.online = null;
     o?.close();
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
+    if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo
     // A guest who played with the host's config goes back to their own.
     if (this.config.game !== this.ownConfig.game) { this.useGameConfig(this.ownConfig); if (quiet) this.startDemo(); }
     if (quiet) { this.render(); return; }

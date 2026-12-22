@@ -420,6 +420,7 @@ test('a saved world that is broken, or has far too much in it, is refused as it 
     'one with nothing in its lists': (s) => ({ ...s, asteroids: [null] }),
     'too many bodies': (s) => ({ ...s, orphans: Array.from({ length: 20_000 }, (_, i) => ({ id: 1000 + i })) }),
     'too many rocks about to come': (s) => ({ ...s, asteroidRespawnTimers: Array(20_000).fill(0) }),
+    'a winner from nowhere': (s) => ({ ...s, over: true, winner: 7 }),
     'more ships than the match has': (s) => ({ ...s, ships: [...s.ships, { ...s.ships[0], id: 999 }] }),
     'a ship with an endless list': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: Array(100_000).fill(1) }, s.ships[1]] }),
     'a ship with an endless set': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: { $set: Array(100_000).fill(1) } }, s.ships[1]] }),
