@@ -1,6 +1,6 @@
 ---
 name: adversarial-review
-description: Review a pull request the way this project does it - independent reviewers look for real problems, another agent tries to disprove each one, and the survivors are posted on the PR and fixed with tests. Use on every PR before reporting it ready, or when asked to review a PR.
+description: Review a pull request the way this project does it - independent reviewers look for real problems, other agents try to disprove each one, and the survivors are posted on the PR and fixed with tests. Use on every PR before reporting it ready, or when asked to review a PR.
 ---
 
 # Review a pull request adversarially
@@ -10,11 +10,11 @@ Three jobs, done by different agents, so that nobody judges their own work:
 | Who | Does |
 |---|---|
 | **Reviewers** (step 2) | Find problems |
-| **Challenger** (step 3) | Tries to disprove each one |
+| **Challengers** (step 3) | Try to disprove each one |
 | **You**, running this skill | Pass findings between them, post what survives, fix it |
 
 You often wrote the change, so you don't get to drop a finding because you disagree with it. Give
-your reason to the challenger and let them decide.
+your reason to its challenger and let them decide.
 
 If you were asked to review a PR, and not to finish or fix it, stop after step 4, whoever opened it.
 
@@ -28,7 +28,8 @@ Agents are the largest cost of a PR, so use these and no more:
 | Everything else, and **anything** that touches online play or how fights go (`src/net*.ts`, `src/online.ts`, `src/protocol.ts`, `src/sim*`, `src/abilities/`, `src/ai.ts`, ship stats) | Two: Sonnet and Opus |
 
 - If you can't tell which row a change is in, take the second.
-- The challenger (step 3) and whoever checks the fixes (step 5) are Sonnet, one agent each.
+- Challengers (step 3) are Sonnet: one for up to 5 findings, two for up to 10, three for more.
+- Whoever checks the fixes (step 5) is one Sonnet agent.
 - Set the model and the effort of every agent you start, or it gets yours. The effort is `high`, never above.
   If you can't choose, use what you have and say so in the review.
 
@@ -42,7 +43,7 @@ The PR has to exist, because the findings go on it. Push everything, then:
   and where you'd attack it (the orders of events, ships, screen sizes or slow networks it may not have
   thought of). Give facts and places to look, not your belief that something is fine.
 
-Reviewers and the challenger run code to prove things. Each works in its own checkout, never yours, and
+Reviewers and challengers run code to prove things. Each works in its own checkout, never yours, and
 outside the repository's folder (inside it, a running `mise run serve` reloads the page of whoever is playing):
 
 ```sh
@@ -87,9 +88,10 @@ Ask them to report everything they believe is real and leave the weeding to step
 
 ## 3. Challenge
 
-Merge duplicates, then give the whole list to **one new agent (Sonnet) that found none of it and didn't write
-the change**. For each finding give it the claim, the place and the steps, and any objection of yours, marked
-as yours. Ask it to take them one at a time, try to prove each wrong, by running it where that's possible, and
+Merge duplicates, then give the findings to **new agents (Sonnet) that found none of them and didn't write the
+change**. For more than 5, start two or three at the same time and share the findings out by the code they are about, so
+that no two agents read the same files. For each finding give the claim, the place and the steps, and any objection of yours, marked
+as yours. Ask each agent to take its findings one at a time, try to prove each wrong, by running it where that's possible, and
 answer each with one of:
 
 - **Stands**: it reproduced the problem, or followed the code from cause to effect and found nothing

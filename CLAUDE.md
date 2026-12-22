@@ -168,8 +168,8 @@ A rule about one situation is better as one from the start.
 
 Run the `/adversarial-review` skill (`.claude/skills/adversarial-review/SKILL.md`)
 on every PR before reporting it ready, whatever it changes: independent reviewers
-look for problems, another agent tries to disprove each one, and the survivors are
-posted on the PR and fixed. The skill says how many reviewers a change needs, and on which models.
+look for problems, other agents try to disprove each one, and the survivors are
+posted on the PR and fixed. The skill says how many agents a change needs, and on which models.
 Bugs that were already on `main` and aren't worth fixing in the PR go on the
 backlog (GitHub issues labelled `backlog`) and are listed in the report.
 Then run `/verify`, on the code as fixed.
