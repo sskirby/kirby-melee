@@ -10,7 +10,15 @@ import type { Arena } from './arena.ts';
 import type { Point, Ship } from './entities.ts';
 import type { CameraConfig, GameConfig } from './types.ts';
 import { shareClosed } from './curves.ts';
+import { exp } from './trig.ts';
 import { clamp } from './util.ts';
+
+/** A ship nearer the edge of the view than this, or past it, makes the camera zoom out. Less than the margin the camera settles at, or it never would settle. */
+const EDGE = 150;
+/** How quickly the camera zooms out to bring back a ship, as CameraConfig.followSpeed. */
+const ZOOM_OUT_SPEED = 5;
+/** The most it grows that way, as a rate: at 1.5 the view takes just under half a second to double. */
+const MAX_ZOOM_OUT = 1.5;
 
 /** The camera's settings, with defaults for any missing from config/game.json. */
 export function cameraConfig(game: GameConfig): CameraConfig {
@@ -84,10 +92,23 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
  */
 export interface View { x: number; y: number; h: number; ways?: Point[]; shiftX?: number; shiftY?: number }
 
+/** The height a view centred here needs to hold all of these ships, with EDGE to spare, as far as the arena allows. */
+function heightToHold(arena: Arena, centre: Point, ships: readonly Framed[], aspect: number): number {
+  let height = 0;
+  for (const s of ships) {
+    const reach = s.r + EDGE;
+    height = Math.max(height, 2 * (Math.abs(arena.dy(centre, s)) + reach), 2 * (Math.abs(arena.dx(centre, s)) + reach) / aspect);
+  }
+  return Math.min(height, maxViewHeight(arena, aspect));
+}
+
 /**
  * Ease a camera's view `dt` seconds toward these ships (framedShips), or, with
  * none, toward the whole arena where it is: all the way at once when `snap`.
  * The view's centre is kept inside the arena.
+ *
+ * When the short way between the ships flips, the camera has half the arena to swing across. It zooms out
+ * meanwhile to hold them both, then settles.
  */
 export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   if (Number.isNaN(aspect)) return; // a window of no size has nothing to show, and the view could never ease back from it
@@ -100,10 +121,13 @@ export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: 
   middle.y += arena.shortY(frame.y - middle.y) * k;
   shiftX += (frame.shiftX - shiftX) * k;
   shiftY += (frame.shiftY - shiftY) * k;
-  view.h += (frame.height - view.h) * k;
   // Keep the camera centre inside the arena so the nine copies always cover the view.
   view.x = arena.shortX(middle.x + shiftX);
   view.y = arena.shortY(middle.y + shiftY);
+  const settling = view.h + (frame.height - view.h) * k, hold = snap ? 0 : heightToHold(arena, view, ships, aspect);
+  if (hold <= frame.height) view.h = settling;
+  else if (hold <= view.h) view.h += (hold - view.h) * k;
+  else view.h = Math.max(settling, Math.min(view.h + (hold - view.h) * shareClosed(ZOOM_OUT_SPEED, dt), view.h * exp(MAX_ZOOM_OUT * dt)));
   view.shiftX = shiftX;
   view.shiftY = shiftY;
   view.ways = frame.ways;

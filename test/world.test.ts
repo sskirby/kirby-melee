@@ -429,6 +429,8 @@ function playerCameras(w: World) {
     /** The window shapes that show some of the arena the simulation takes to be out of sight. */
     beyondSight: () => views.filter(({ aspect, view: { x, y, h } }) => [[x - h * aspect / 2, y], [x + h * aspect / 2, y], [x, y - h / 2], [x, y + h / 2]]
       .some(([ex, ey]) => outOfSight(w.arena, w.sight, { x: ex, y: ey, r: 0 }))).map((v) => v.aspect),
+    /** The height of arena the camera on this window shape shows. */
+    heightOn: (aspect: number) => views.find((v) => v.aspect === aspect)!.view.h,
     /** The window shapes that show none of this ship. */
     missing: (s: Ship) => views.filter((v) => !shows(v, s)).map((v) => v.aspect),
   };
@@ -701,6 +703,31 @@ test('a ship dying just as the short way between the two flips: every camera sti
       cameras.follow();
       assert.deepEqual(cameras.beyondSight(), [], `from ${x}, ${y}, killed after ${flown} steps, ${(i * w.dt).toFixed(2)} s on`);
     }
+  }
+});
+
+test('when the short way between the ships flips, the camera zooms out to hold both, smoothly, then settles', () => {
+  // Flying apart until the other way round is shorter: across the arena, then up it.
+  for (const [x, y, vx, vy] of [[2250, 0, 300, 0], [0, 1250, 0, 300]]) {
+    const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+    Object.assign(w.ships[0], { x: 0, y: 0, vx: 0, vy: 0 });
+    Object.assign(w.ships[1], { x, y, vx, vy });
+    w.sight = newSight(w.arena, w.ships, w.camera);
+    const cameras = playerCameras(w), height = () => cameras.heightOn(16 / 9);
+    const start = height();
+    let lost = 0, tallest = 0;
+    for (let i = 0; i < 3 / w.dt; i++) {
+      const before = height();
+      w.step([]);
+      cameras.follow();
+      assert.ok(height() < before * 1.02, 'no jump');
+      tallest = Math.max(tallest, height());
+      if (w.ships.some((s) => cameras.missing(s).includes(16 / 9))) lost += w.dt;
+      assert.deepEqual(cameras.beyondSight(), []);
+    }
+    assert.ok(tallest > start * 1.2, `zoomed out from ${start} to ${tallest}`);
+    assert.ok(lost < 0.3, `a ship was off screen for ${lost.toFixed(2)} s`);
+    assert.ok(height() < start * 1.02, `settled at ${height()}, from ${start}`);
   }
 });
 
