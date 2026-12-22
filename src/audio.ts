@@ -535,6 +535,8 @@ export class Sound {
   volume = readVolume();
   /** The volume before the slider was taken hold of: what unmuting goes back to once it has been turned down to nothing. */
   private before = this.volume;
+  /** The key now going down is the one that lets sound start. */
+  private unlockingKey = false;
   /** The "sound on" chime has played. */
   chimed = false;
   /** Sound name -> ctx time, for minInterval throttling. */
@@ -559,7 +561,10 @@ export class Sound {
     if (!this.cfg.enabled || typeof window === 'undefined') return;
     // Browsers only allow audio after a user gesture, so create/resume lazily.
     const unlock = () => this.unlock();
-    window.addEventListener('keydown', unlock);
+    window.addEventListener('keydown', (e) => {
+      if (!e.repeat) this.unlockingKey = this.status === 'locked';
+      unlock();
+    });
     window.addEventListener('pointerdown', unlock);
   }
 
@@ -599,6 +604,12 @@ export class Sound {
     if (!this.muted) this.sample();
     this.onChange?.();
     return this.muted;
+  }
+
+  /** The mute key was pressed. If that press is what let sound start, it does only that: it would mute it again at once. */
+  muteKey(): void {
+    if (this.unlockingKey) this.unlockingKey = false;
+    else this.toggleMute();
   }
 
   /** The volume slider moved (0 to 1). All the way down is muted, and turning it up takes the mute off. */

@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useRef } from 'react';
-import type { ComponentProps, CSSProperties, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
 
@@ -81,10 +81,49 @@ export function Float({ id, at, className, children }: Children & { id: string; 
 
 // ---------------------------------------------------------------- controls
 
+/** How far a finger may move, in pixels, and still have tapped rather than dragged. */
+const TAP_SLOP = 10;
+
+/**
+ * Browsers send no click for a tap while another finger is down (a thumb still resting where the stick was).
+ * Such a tap clicks as it lifts; a tap on its own is left to the browser, which knows a tap from a scroll.
+ */
+function useTapBesideFinger() {
+  // Each finger on the button that may still be a tap: where it landed, and whether another was down then.
+  const taps = useRef(new Map<number, { x: number; y: number; beside: boolean }>());
+  const strayed = (t: { clientX: number; clientY: number }, from: { x: number; y: number }) => Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_SLOP;
+  return {
+    onTouchStart: (e: ReactTouchEvent) => {
+      const beside = e.touches.length > e.changedTouches.length;
+      for (const t of Array.from(e.changedTouches)) taps.current.set(t.identifier, { x: t.clientX, y: t.clientY, beside });
+    },
+    onTouchMove: (e: ReactTouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) {
+        const from = taps.current.get(t.identifier);
+        if (from && strayed(t, from)) taps.current.delete(t.identifier); // a drag, even if it comes back
+      }
+    },
+    onTouchEnd: (e: ReactTouchEvent<HTMLButtonElement>) => {
+      const t = e.changedTouches[0], from = taps.current.get(t.identifier);
+      taps.current.delete(t.identifier);
+      if (!from || !(from.beside || e.touches.length) || strayed(t, from) || !endedOn(e)) return;
+      e.preventDefault(); // no second click from the browser
+      e.currentTarget.click();
+    },
+  };
+}
+
+/** Did the finger lift over what it pressed, rather than slide off it first? */
+export function endedOn(e: ReactTouchEvent): boolean {
+  const { clientX: x, clientY: y } = e.changedTouches[0];
+  const r = e.currentTarget.getBoundingClientRect();
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
 /** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). `filled` (0 to 1): how far a key held to press it has got. */
 export function Button({ big, selected, filled = 0, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean; filled?: number }) {
   const fill = filled > 0 ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled * 100}%, transparent ${filled * 100}%)` } : undefined;
-  return <button style={fill} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
+  return <button style={fill} {...useTapBesideFinger()} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
