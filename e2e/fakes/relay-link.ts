@@ -12,6 +12,7 @@ export interface FakeLink {
   deliver(m: NetMessage): void;
   onMessage: ((m: NetMessage) => void) | null;
   onSpectator?: ((ch: FakeLink) => boolean) | null;
+  freeSeat(): 'back';
 }
 
 declare global {
@@ -36,6 +37,8 @@ export const fakeLink = (page: Page, name: '__link' | SpecName, relay: '__relay'
   w[name] = {
     send: (m: NetMessage) => (w[relay] as (json: string) => Promise<void>)(JSON.stringify(m)),
     close() {},
+    // The next guest gets a fake link of its own.
+    freeSeat() { handler = null; queue.length = 0; return 'back' as const; },
     onClose: null,
     onSpectator: null,
     deliver: (m: NetMessage) => (handler ? handler(m) : queue.push(m)),

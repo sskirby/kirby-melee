@@ -422,6 +422,10 @@ export interface Channel {
   send(msg: NetMessage): void;
   close(): void;
   onMessage: (msg: Received) => void;
+  /**
+   * The connection is gone. Never called during a send(), though PeerJS may only notice then that it
+   * is: whoever sends can finish what they are doing.
+   */
   onClose: () => void;
   /** Part of a long message came, with more to follow: nothing to read yet, but the other side is there. */
   onPart?: () => void;
@@ -429,6 +433,13 @@ export interface Channel {
   onError?: (kind: string) => void;
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator?: ((ch: Channel) => boolean) | null;
+  /**
+   * Host: the other player is gone, so hang up on them and give the seat to whoever joins next. Says whether
+   * they can: the state of our link to the matchmaking server, which the room code lives on.
+   */
+  freeSeat?: () => BrokerState;
+  /** Host: nobody has the seat, or is on their way to it. */
+  readonly seatFree?: boolean;
 }
 
 /**
@@ -469,7 +480,7 @@ export class PeerChannel implements Channel {
       if (data === undefined) this.onPart();
       else if (isReceived(data)) this.onMessage(data);
     });
-    conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
+    conn.on('close', () => { if (!this.closed) { this.closed = true; queueMicrotask(() => this.onClose()); } });
     conn.on('error', (err) => { if (!this.closed) this.onError(errorKind(err)); });
   }
 
@@ -535,6 +546,9 @@ export function joinError(stage: JoinStage, err: unknown): JoinError {
 /** How the host's link to the matchmaking server is doing: down ('lost'), back, or not coming back so the room code is dead ('gone'). */
 export type BrokerState = 'lost' | 'back' | 'gone';
 
+/** How long a connection stays open after our last words, or they would never arrive. */
+export const GOODBYE_MS = 200;
+
 /** Seconds between tries to get the host's matchmaking link back. */
 const RECONNECT_SECONDS = 2;
 
@@ -567,6 +581,10 @@ export class NetLink implements Channel {
   keys: RTCDataChannel | null = null;
   /** The connection that took the seat, while it is still opening. */
   seat: DataConnection | null = null;
+  /** The two games may talk: until then anything we say could arrive before the host's welcome, where the joiner takes it for an older build's. */
+  joined = false;
+  /** Host: the link to the matchmaking server, as onBroker last said. */
+  broker: BrokerState = 'back';
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator: ((ch: Channel) => boolean) | null = null;
   onClose: () => void = () => {};
@@ -613,7 +631,7 @@ export class NetLink implements Channel {
     return code;
   }
 
-  /** Register a room code with the broker. Resolves with the code; `onConnected` fires when the other player joins. */
+  /** Register a room code with the broker. Resolves with the code; `onConnected` fires when the other player joins, and again for the next one after freeSeat. */
   async host(onConnected: () => void): Promise<string> {
     const Peer = await this.load();
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -643,7 +661,7 @@ export class NetLink implements Channel {
         const before = this.seat;
         this.seat = conn;
         try { before?.close(); } catch { /* already gone */ }
-        this.attach(conn, false).then(() => onConnected(), (err) => {
+        this.attach(conn, false).then(() => { this.joined = true; onConnected(); }, (err) => {
           try { conn.close(); } catch { /* already gone */ }
           if (this.seat !== conn) return; // someone knocked after them, and has the seat
           this.seat = null; // free for the next caller
@@ -655,6 +673,22 @@ export class NetLink implements Channel {
     throw new JoinError('server', 'codes-taken', 'Could not get a free room code. Try again.');
   }
 
+  get seatFree(): boolean { return !this.conn && !this.seat; }
+
+  freeSeat(): BrokerState {
+    const conn = this.conn ?? this.seat;
+    this.conn = null; // nothing more from this one is passed on
+    this.keys = null;
+    this.seat = null;
+    this.joined = false;
+    // What the next player says before anyone listens must wait for their session, not go to the last one's.
+    this.#onMessage = null;
+    this.#queue = [];
+    this.onClose = this.onPart = this.onError = () => {};
+    setTimeout(() => { try { conn?.close(); } catch { /* already gone */ } }, GOODBYE_MS);
+    return this.broker;
+  }
+
   /**
    * Host: keep the room code registered. The matchmaking server forgets it when our link to it
    * drops (a network blip, a sleeping laptop), and then nobody can join with it: try to get it
@@ -664,11 +698,12 @@ export class NetLink implements Channel {
     let lost: ReturnType<typeof setTimeout> | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const live = () => this.peer === peer && !peer.destroyed;
+    const say = (state: BrokerState) => { this.broker = state; this.onBroker(state); };
     peer.on('disconnected', () => {
       if (!live()) return;
       if (lost === undefined) {
-        lost = setTimeout(() => { if (live()) this.onBroker('gone'); }, this.net.connectTimeoutSeconds * 1000);
-        this.onBroker('lost');
+        lost = setTimeout(() => { if (live()) say('gone'); }, this.net.connectTimeoutSeconds * 1000);
+        say('lost');
         setTimeout(() => { if (live() && peer.disconnected) try { peer.reconnect(); } catch { /* tried again below */ } });
         return;
       }
@@ -680,15 +715,15 @@ export class NetLink implements Channel {
       clearTimeout(lost);
       clearTimeout(retry);
       lost = undefined;
-      this.onBroker('back');
+      say('back');
     });
     // Someone else took our code while we were away: it won't come back.
-    peer.on('error', (err) => { if (lost !== undefined && err?.type === 'unavailable-id' && live()) this.onBroker('gone'); });
+    peer.on('error', (err) => { if (lost !== undefined && err?.type === 'unavailable-id' && live()) say('gone'); });
     // PeerJS gave up on this peer altogether.
     peer.on('close', () => {
       clearTimeout(lost);
       clearTimeout(retry);
-      if (this.peer === peer) this.onBroker('gone');
+      if (this.peer === peer) say('gone');
     });
   }
 
@@ -708,7 +743,9 @@ export class NetLink implements Channel {
     const timer = setTimeout(() => this.#welcome?.reject(new JoinError('answer', 'timeout',
       'Reached the host, but their game did not answer. Ask them to check it is still open on the Play online screen, then try again.')), this.net.connectTimeoutSeconds * 1000);
     try {
-      return { code, role: await welcome };
+      const role = await welcome;
+      this.joined = true;
+      return { code, role };
     } finally {
       clearTimeout(timer);
     }
@@ -795,7 +832,7 @@ export class NetLink implements Channel {
         this.conn = null;
         this.keys = null;
         try { conn.close(); } catch { /* already gone */ }
-        this.onClose();
+        queueMicrotask(() => this.onClose());
       });
       keys.addEventListener('message', (e: MessageEvent) => {
         if (this.conn !== conn || this.keys !== keys || typeof e.data !== 'string') return;
@@ -825,7 +862,7 @@ export class NetLink implements Channel {
       });
       conn.on('close', () => {
         if (settled) {
-          if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
+          if (this.conn === conn) { this.conn = null; this.keys = null; queueMicrotask(() => this.onClose()); }
           return;
         }
         // Closed before the link was ready: before it ever opened (PeerJS 1.5 doesn't say so
@@ -842,6 +879,7 @@ export class NetLink implements Channel {
   }
 
   send(msg: NetMessage): void {
+    if (!this.joined) return;
     if (msg.type === 'in') {
       // Each message repeats every key not yet acknowledged, so when the link is choked a
       // queue of them only adds to the jam: skip this frame's and send the next.
@@ -858,6 +896,7 @@ export class NetLink implements Channel {
     const peer = this.peer;
     this.conn = null; // a deliberate close is not reported through onClose
     this.keys = null;
+    this.joined = false;
     this.peer = null; // ...nor through onBroker
     this.onSpectator = null;
     try { conn?.close(); } catch { /* already gone */ }

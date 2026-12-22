@@ -285,8 +285,16 @@ the match for both players, and either of you can resume it (or leave the game).
 Anyone else who opens the same code or link after your opponent has joined watches as a
 spectator, up to `maxSpectators`. They see the ship picker and every match and team-battle
 duel live, can join in the middle of one, and stay through rematches, but they can't pick,
-pause or play. The players see how many people are watching. When either player leaves,
-the game ends for the spectators too.
+pause or play. The players see how many people are watching.
+
+If your opponent leaves, reloads the page or loses the connection, your room stays open: you
+go back to the dialog with the same code, and whoever opens it next is your new opponent (the
+old one too, with the same link). Spectators stay and watch the next match, and any
+of them can take the free place with a button. When the host leaves, the game ends for everyone.
+
+If your opponent goes silent in the middle of a match (their browser crashed, say), the match stands
+still while a countdown shows how long until it ends. After two seconds the host can end it at once, with
+"Stop waiting" or by holding Esc for a second.
 
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
