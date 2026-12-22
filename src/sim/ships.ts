@@ -45,7 +45,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   } else if (s.status.invert > 0) {
     input = { ...input, left: input.right, right: input.left };
   }
-  const mult = (k: keyof StatMultipliers) => statMultiplier(world, s, k);
+  const mult = (k: keyof StatMultipliers) => statMultiplier(s, k);
 
   const turn = s.status.freeze > 0 ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
   s.angle = normAngle(s.angle + turnIn(times(times(c.turnRate, turn), mult('turnMultiplier')), dt));
@@ -90,8 +90,8 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
  * the ship itself, or a copy of it that the computer pilot tries a move out on.
  */
 export function burnEngine(world: World, s: Ship, body: Moving, dt: number): void {
-  const thrust = s.cfg.thrust * statMultiplier(world, s, 'thrustMultiplier');
-  const maxSpeed = s.cfg.maxSpeed * statMultiplier(world, s, 'maxSpeedMultiplier');
+  const thrust = s.cfg.thrust * statMultiplier(s, 'thrustMultiplier');
+  const maxSpeed = s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier');
   const before = speedOf(body);
   kick(body, cos(s.angle), sin(s.angle), thrust * dt);
   // Thrust alone can't push past maxSpeed, but it can still steer.
@@ -104,7 +104,7 @@ export function burnEngine(world: World, s: Ship, body: Moving, dt: number): voi
 }
 
 /** Buffs and a transformed mode multiply a ship's thrust, top speed, turning and damage. */
-export function statMultiplier(world: World, s: Ship, key: keyof StatMultipliers): number {
+export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   let m = s.buff?.ab[key] ?? 1;
   if (s.mode) m *= s.modeAb?.[key] ?? 1;
   return m;

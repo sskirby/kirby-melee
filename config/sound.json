@@ -621,14 +621,6 @@
       ],
       "reverb": 0.45
     },
-    "flame": {
-      "layers": [
-        {"wave": "brown", "duration": 0.25, "attack": 0.02, "volume": 0.0272, "drive": 0.6, "filter": {"type": "lowpass", "freq": [900, 250]}},
-        {"wave": "noise", "duration": 0.01, "volume": 0.0111, "filter": {"type": "highpass", "freq": 3000}, "repeat": {"count": 5, "every": 0.035, "jitter": 0.7, "decay": 0.8, "detune": 800}}
-      ],
-      "reverb": 0.15,
-      "minInterval": 0.05
-    },
     "flameRoar": {
       "layers": [
         {"wave": "noise", "volume": 0.00867, "filter": {"type": "bandpass", "freq": 2500, "q": 0.7}},

@@ -177,7 +177,7 @@ export class World {
       r: cfg.radius, mass: cfg.mass,
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
       cd: { primary: 0, secondary: 0 },
-      shield: 0, invuln: 0, cloak: 0, cloakBonus: 1,
+      shield: 0, invuln: 0, cloak: 0,
       buff: null, charging: null, sweep: null, spool: null,
       channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0,
       tether: null,

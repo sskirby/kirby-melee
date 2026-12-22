@@ -97,6 +97,20 @@ export function speedToward(vx: number, vy: number, dx: number, dy: number, dist
 }
 
 /**
+ * Which way to shoot from something moving at (vx, vy), whose shots leave at `speed` on top of that, so that
+ * the shot flies along (dx, dy): into the drift, by just enough to cancel it. Moving sideways faster than
+ * the shot leaves, it can't be cancelled, and this is square on against it.
+ */
+export function aimAgainstDrift(dx: number, dy: number, vx: number, vy: number, speed: number): Radians {
+  const distance = Math.hypot(dx, dy);
+  if (distance === 0) return angleOf(dx, dy);
+  const nx = dx / distance, ny = dy / distance;
+  const across = clamp((vx * ny - vy * nx) / speed, -1, 1); // the part of the shot's own speed spent on it, to the left
+  const along = Math.sqrt(1 - across * across);
+  return angleOf(nx * along - ny * across, ny * along + nx * across);
+}
+
+/**
  * Seconds until two things pass closest to each other, if both keep going
  * straight: (dx, dy) is the arrow from the first to the second and (rvx, rvy)
  * the second's velocity relative to the first. Negative when they have already

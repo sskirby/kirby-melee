@@ -32,7 +32,7 @@
 import { loadConfig, browserReadJson } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
@@ -122,9 +122,13 @@ class LinkError extends Error {
 export class OnlineLobby {
   game: Game;
   code: string | null = null;
+  /** Host: out of touch with the matchmaking server, which our room code lives on, so nobody can join. */
+  serverLost = false;
   /** The invite link for `code`. */
   link = '';
   joinCode = '';
+  /** The last code that came from an invite link, followed or pasted. */
+  linked = '';
   status = '';
   error = false;
   /** The connection being made, until it connects or fails. */
@@ -139,14 +143,31 @@ export class OnlineLobby {
 
   /** Show the dialog afresh (optionally joining a code straight away). */
   open(code?: string): void {
-    Object.assign(this, { code: null, link: '', joinCode: code ?? '', status: '', error: false });
+    Object.assign(this, { code: null, link: '', joinCode: code ?? '', linked: normalizeCode(code ?? ''), status: '', error: false });
     this.game.setOverlay('online');
     if (code) this.join(code);
   }
 
-  setJoinCode(code: string): void {
-    this.joinCode = code;
+  /**
+   * What was typed or pasted in the code box. Of an invite link only its code stays. The rest is left as it is until
+   * Join: rewriting it as it is typed moves the cursor, and doubles the letters of a keyboard that composes words.
+   */
+  setJoinCode(text: string): void {
+    const code = linkCode(text);
+    if (code) this.linked = code;
+    this.joinCode = code ?? text;
     this.game.render();
+  }
+
+  /**
+   * Join the code in the box, by its letters and digits. One of the wrong length is not looked up, unless an invite
+   * link gave it: its host's codes may be another length than ours.
+   */
+  submit(): void {
+    const code = this.joinCode = normalizeCode(this.joinCode), want = this.game.config.net.roomCodeLength;
+    if (!code || code.length === want || code === this.linked) { this.game.render(); void this.join(code); return; }
+    this.cancel(false); // whatever was still connecting would write over this
+    this.setStatus(`A room code has ${want} letters and digits.`, true);
   }
 
   setStatus(text: string, isError = false): void {
@@ -176,9 +197,12 @@ export class OnlineLobby {
     Object.assign(this, { code, link: url.href });
   }
 
+  /** Host, with the last fight still on screen: whether someone else can come. */
+  get roomNote(): string { return this.serverLost ? SERVER_LOST : 'Your room is still open.'; }
+
   /** Host: the other player is gone (`reason` says how) but the room is still open: the dialog, once it comes up, waits for the next with the same code. */
   reopen(link: NetLink, code: string, reason: string, broker: BrokerState): void {
-    Object.assign(this, { pending: link, role: 'host', stage: null });
+    Object.assign(this, { pending: link, role: 'host', stage: null, serverLost: broker === 'lost' });
     this.showCode(code);
     if (broker === 'lost') this.setStatus(`${reason} ${SERVER_LOST}`, true);
     else this.setStatus(`${reason} Your room is still open: waiting for someone to join with the same code...`);
@@ -237,6 +261,7 @@ export class OnlineLobby {
   /** Host, waiting for the other player: our link to the matchmaking server (which our room code lives on) changed. */
   brokerChanged(link: NetLink, state: BrokerState): void {
     if (this.pending !== link || this.code === null) return;
+    this.serverLost = state === 'lost';
     if (state === 'lost') this.setStatus(SERVER_LOST, true);
     else if (state === 'back') this.setStatus(WAITING);
     else this.failed(link, new JoinError('server', 'lost', 'Lost touch with the matchmaking server, so your room code stopped working. Check your internet connection, then host again.'));
@@ -414,7 +439,7 @@ export class OnlineSession {
       if (this.gone) return;
       // They said no goodbye: a closed tab, a crash, or a send that failed (PeerJS closes the connection over one without a word).
       countEvent(`online/closed/${this.role}`);
-      this.lost(this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.');
+      this.lost(this.watching ? 'Lost the connection to the host.' : this.me === 1 ? 'Lost the connection to your opponent.' /* (they may have given up on us) */ : 'Your opponent left the game.');
     };
     if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
     // Host is always player 1 (left column), the guest player 2.
@@ -458,8 +483,7 @@ export class OnlineSession {
     this.link.send({ type: 'away', who: me, away: hidden });
     if (!this.lock || this.game.state !== 'playing') return;
     if (hidden) this.lock.pauseNow();
-    // (In case the pause could not be asked for as we went, or the other player ended it at that moment.)
-    else if (!this.lock.paused) this.lock.request = 'pause';
+    else this.lock.pauseAgain();
   }
 
   setAway(who: 0 | 1, away: boolean): void {
@@ -511,6 +535,7 @@ export class OnlineSession {
   /** The game is over and no room is left. A fight or its result stays on screen. */
   endHere(reason: string, may: { keepInvite?: boolean } = {}): void {
     const g = this.game;
+    if (!this.hostMovedOn()) return; // the ending may be here already, though this screen has not played up to it
     if (!g.showsMatch) { g.leaveOnline({ reason, ...may }); return; }
     this.close();
     g.stayBehind(reason, may);
@@ -531,6 +556,7 @@ export class OnlineSession {
     const room = new OnlineSession(g, this.link, 0, this.code);
     room.takeOver(this);
     g.keepRoom(room, reason, broker, stay && g.showsMatch);
+    room.sightChanged(); // (only the game's own session says anything)
   }
 
   /** Host: go on with the room, and the spectators, of a session whose guest has gone. */
@@ -544,7 +570,6 @@ export class OnlineSession {
       this.listenTo(sp);
     }
     this.link.onSpectator = (ch) => this.addSpectator(ch);
-    this.sightChanged();
     this.keepInTouch();
   }
 
@@ -702,7 +727,8 @@ export class OnlineSession {
         sp.ch.send(this.view());
         if (this.lock && g.state === 'playing' && this.start) sp.ch.send(this.matchMessage(true));
         else this.sendEnded(sp);
-        this.away.forEach((away, who) => { if (away) sp.ch.send({ type: 'away', who, away }); });
+        // (Both, away or not: they may have missed one coming back while they loaded our tweaks.)
+        this.away.forEach((away, who) => sp.ch.send({ type: 'away', who, away }));
         this.sendWatchers();
         break;
       case 'resync':
@@ -884,6 +910,7 @@ export class OnlineSession {
         const wasReady = pick.ready;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         if (pick.ready && !wasReady) g.notify('Opponent is ready');
+        else if (wasReady && !pick.ready) g.notify(null);
         this.themInPicker = msg.menu === true;
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -940,6 +967,7 @@ export class OnlineSession {
         // (Its duel's result came first, so we are between duels too.)
         if (this.watching || g.state !== 'between' || msg.k !== g.teamMatch!.duels.length) { this.outOfTurn(msg); break; }
         this.next = { me: this.next?.me ?? false, them: true };
+        g.notify('Opponent is ready');
         g.render();
         this.maybeNextDuel();
         break;

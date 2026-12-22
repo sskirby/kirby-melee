@@ -723,7 +723,7 @@ export class Game {
   touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
     const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
     if (aim == null || !world || !s) return null;
-    const step = turnIn(times(s.cfg.turnRate, statMultiplier(world, s, 'turnMultiplier')), world.dt);
+    const step = turnIn(times(s.cfg.turnRate, statMultiplier(s, 'turnMultiplier')), world.dt);
     return { off: headingOff(aim, s.angle, step, turnsQueued), step };
   }
 
@@ -785,14 +785,15 @@ export class Game {
   /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
   get hidden(): boolean { return document.visibilityState === 'hidden'; }
 
-  /** Something happened that a player looking elsewhere waits for: the tab's title says so until they look. */
-  notify(text: string): void {
+  /** Something happened that a player looking elsewhere waits for: the tab's title says so until they look, or it is so no more (null). */
+  notify(text: string | null): void {
+    if (text === null) { this.seen(); return; }
     if (!this.hidden) return;
     this.ownTitle ??= document.title;
     document.title = text;
   }
 
-  /** The player looks at the page again. */
+  /** The player looks at the page again, or has nothing left to look for. */
   seen(): void {
     if (this.ownTitle !== null) document.title = this.ownTitle;
     this.ownTitle = null;
@@ -817,6 +818,12 @@ export class Game {
   resume(): void {
     if (this.waitMenu) this.toggleWaitMenu();
     else this.togglePause();
+  }
+
+  /** Esc, or the touch pause button, in a fight: pause it or go on, or while it stands still for want of the other player, the box to leave from. */
+  pauseOrWait(): void {
+    if (this.netWaiting() && !this.onlinePaused) this.toggleWaitMenu();
+    else if (this.state === 'playing' || this.state === 'paused') this.togglePause();
   }
 
   /** Online, the match stands still, not paused: Esc opens a box to leave from, or closes it. */
@@ -924,8 +931,7 @@ export class Game {
     this.hold = null;
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
     if (action === 'stopWaiting') {
-      if (this.netWaiting() && !this.onlinePaused) this.toggleWaitMenu();
-      else this.togglePause();
+      this.pauseOrWait();
       return;
     }
     if (this.state !== 'between') return;
@@ -958,8 +964,7 @@ export class Game {
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.pausePressed()) {
       if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', seconds: 0 };
-      else if (this.netWaiting() && !this.onlinePaused) this.toggleWaitMenu();
-      else if (this.state === 'playing' || this.state === 'paused') this.togglePause();
+      else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
     }
@@ -1059,6 +1064,7 @@ export class Game {
    */
   keepRoom(room: OnlineSession, reason: string, broker: BrokerState, stay: boolean): void {
     this.online = room;
+    this.notify(null);
     this.hazardLevel = loadHazardLevel(); // as on leaving
     for (const p of this.picks) p.ready = false;
     this.lobby.reopen(room.link as NetLink, room.code, reason, broker);
@@ -1083,6 +1089,7 @@ export class Game {
   /** The other side is gone (`reason`) while a fight or its result is on screen: leave it there, the fight at a standstill. */
   stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
     this.endTracking('quit');
+    this.notify(null);
     if (!keepInvite) forgetInvite();
     this.parted = { reason, keepInvite };
     this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, as above
@@ -1117,6 +1124,7 @@ export class Game {
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */
   leaveOnline({ reason, quiet, reload, keepInvite }: { reason?: string; quiet?: boolean; reload?: boolean; keepInvite?: boolean } = {}): void {
     this.lobby.cancel();
+    this.notify(null);
     if (!keepInvite) forgetInvite();
     const o = this.online;
     this.online = null;

@@ -155,6 +155,8 @@ export class Lockstep {
   pausedBy = -1;
   /** What this player asks for with their next input: pause, resume, or nothing. */
   request: 'pause' | 'resume' | null = null;
+  /** The first tick a request to pause may go with (see pauseAgain). */
+  pauseFrom = 0;
   /** The last advance found its tick already scheduled (the delay had just shrunk), so it sent no keys. */
   skipped = false;
   /** Called (not during a resync replay) when the match pauses or resumes. */
@@ -212,8 +214,9 @@ export class Lockstep {
     // After it grows, the keys held last carry on through the gap (without asking to pause again).
     const held = (this.inputs[this.me].get(next - 1) ?? 0) & CONTROL_BITS;
     for (; next < t; next++) this.schedule(next, held);
-    const ask = this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
-    this.request = null;
+    const wait = this.request === 'pause' && t < this.pauseFrom;
+    const ask = wait ? 0 : this.request === 'pause' ? PAUSE_BIT : this.request === 'resume' ? RESUME_BIT : 0;
+    if (!wait) this.request = null;
     this.schedule(t, packInput(local) | ask);
   }
 
@@ -225,8 +228,19 @@ export class Lockstep {
   pauseNow(): void {
     if (this.watching) return;
     this.request = 'pause';
+    this.pauseFrom = 0;
     this.scheduleNext(NO_INPUT);
     this.flush();
+  }
+
+  /**
+   * This player's page is back: make sure of the pause. The one pauseNow asked for may have had no room, or have come
+   * before the other player's going on, in keys of theirs that we have yet to play: so ask once more, after those.
+   * It changes nothing if the match still stands.
+   */
+  pauseAgain(): void {
+    this.request = 'pause';
+    this.pauseFrom = this.theirsTo;
   }
 
   schedule(t: number, bits: number): void {
@@ -571,6 +585,9 @@ export const GOODBYE_MS = 200;
 /** Seconds between tries to get the host's matchmaking link back. */
 const RECONNECT_SECONDS = 2;
 
+/** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
+export const KEYS_BUFFER_LIMIT = 4096;
+
 /**
  * The channel for the players' keys ('in' messages), opened on the same connection as
  * PeerJS's own, so it works whenever that does. Set up the same way on both ends
@@ -578,13 +595,17 @@ const RECONNECT_SECONDS = 2;
  * so there is nothing more to agree. It never resends and keeps no order (Lockstep.flush
  * repeats what may have been lost).
  */
-/** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
-export const KEYS_BUFFER_LIMIT = 4096;
 const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
 
 /** A room code as rooms are named by it, however it was typed. */
 export function normalizeCode(code: unknown): string {
   return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/** The room code an invite link in `text` carries, or null. It ends at the first thing that is not a letter or digit. */
+export function linkCode(text: string): string | null {
+  const code = /[?&]join=([A-Z0-9]+)/i.exec(text)?.[1];
+  return code ? normalizeCode(code) : null;
 }
 
 /**

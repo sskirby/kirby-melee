@@ -68,8 +68,13 @@ export class FakeGame implements Shared {
   }
 
   render(): void {}
-  trackMatch(): void {}
-  notify(text: string): void { if (this.hidden) this.notices.push(text); }
+  /** How many matches it has counted. */
+  tracked = 0;
+  trackMatch(): void { this.tracked++; }
+  notify(text: string | null): void {
+    if (text === null) this.notices = [];
+    else if (this.hidden) this.notices.push(text);
+  }
   opponentJoined(): void { this.notify('Opponent joined!'); }
   toast(text: string): void { this.toastText = text; }
   humanInput(_i: number, keys: Input = NO_KEYS): Input { return keys; }
@@ -166,6 +171,7 @@ export class FakeGame implements Shared {
 
   keepRoom(room: OnlineSession, reason: string, broker: BrokerState, stay: boolean): void {
     this.online = room;
+    this.notify(null);
     this.hazardLevel = 'normal';
     for (const p of this.picks) p.ready = false;
     this.awaiting = { reason, broker };

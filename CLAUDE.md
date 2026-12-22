@@ -127,6 +127,9 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
 Keep the whole wait on CI under two minutes. To wait for a PR's CI, run `mise run pr ci <number>` instead of polling GitHub or
 reading logs: it ends when CI does, and shows each failed test with its error, and whether it is flaky.
 
+Whatever a command prints stays in an agent's context, so ours print little when all is well: the tests, only
+their failures and totals. Keep new tools that way. If you don't know how much another command prints, send it to a file and read the end.
+
 ### When a change needs more than a test
 
 - **Fights go differently** (a rule, the AI, a ship's stats): run
@@ -226,7 +229,7 @@ which is git-ignored.
 Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `Game`
 in `src/main.ts` owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
-DOM from `main.ts`, except the per-frame HUD bars in `updateHud`. The config
+DOM from `main.ts`, except the tab's title and the per-frame HUD bars in `updateHud`. The config
 editor (`editor.ts`) is still plain DOM.
 
 They are styled with Tailwind utility classes in the markup (Tailwind 4 through
