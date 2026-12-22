@@ -236,8 +236,9 @@ test('a joiner who tries again while their first knock is still opening gets the
   await tick();
   assert.deepEqual([joined, second.sent], [1, [{ type: 'welcome', role: 'play' }]]);
   first.opens(); // the abandoned try gets through after all: it doesn't take over
+  first.emit('data', { type: 'ask' });
   await tick();
-  assert.deepEqual([joined, first.sent, failed], [1, [], []]);
+  assert.deepEqual([joined, first.sent, failed], [1, [{ type: 'full' }], []], 'as for anyone who comes later (and nobody may watch here)');
   assert.equal(link.conn, second as unknown);
   link.close();
 });
