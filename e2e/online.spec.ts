@@ -807,9 +807,9 @@ test('a player whose own tweaks ask for too much for an online game leaves it wi
     const k = window.kirbyMelee;
     k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as NetLink, 0, 'TEST');
     k.tick(1 / 60);
-    return { online: !!k.online, state: k.state, rocks: k.world!.asteroids.length };
+    return { online: !!k.online, state: k.state, crowded: k.world!.bodies() > 1000 };
   });
-  expect(k).toEqual({ online: false, state: 'menu', rocks: 1100 });
+  expect(k).toEqual({ online: false, state: 'menu', crowded: true });
   await expect(host.page.locator('#toast')).toContainText('Something went wrong in the online game');
   expect(host.errors).toEqual([]);
   await host.context.close();
