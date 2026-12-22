@@ -247,6 +247,31 @@ test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move 
   expect(await now()).toEqual({ volume: 0.45, left: false, saved: '0.5' });
   await page.keyboard.up('ArrowLeft');
   expect(await now()).toEqual({ volume: 0.45, left: false, saved: '0.45' });
+  // Left with the focus on the pause screen, it gives it up as the fight goes on.
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  await slider.focus();
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+  await page.keyboard.down('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.45, left: true, saved: '0.45' });
+});
+
+test('Tab reaches the volume slider from the speaker button, and turning it down to nothing key by key is undone by unmuting', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  const slider = page.locator('#volume input');
+  await page.locator('#sound-toggle').focus();
+  await page.keyboard.press('Tab');
+  await expect(slider).toBeFocused();
+  await expect(slider).toBeVisible();
+  const sound = () => page.evaluate(() => { const { volume, muted } = window.kirbyMelee.sound; return { volume, muted }; });
+  for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowLeft');
+  expect(await sound()).toEqual({ volume: 1, muted: true });
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#sound-toggle')).toBeFocused();
+  await page.waitForFunction(() => window.kirbyMelee.sound.ctx?.state === 'running');
+  await page.keyboard.press('Enter');
+  expect(await sound()).toEqual({ volume: 1, muted: false });
+  expect(await page.evaluate(() => localStorage.getItem('kirbyMelee.volume'))).toBe('1');
 });
 
 test('the click on the speaker that lets sound start does not mute it', async ({ page }) => {

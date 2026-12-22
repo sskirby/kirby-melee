@@ -175,12 +175,17 @@ test('a pause does not set the low crew alarm off again; a new fight starts afre
   assert.deepEqual(names, ['alarm', 'alarm']);
 });
 
-test('dragged down to nothing, the volume from before the drag comes back, even where nothing can be saved', () => {
+test('turned down to nothing, the volume from before comes back, even where nothing can be saved', () => {
   const { sound } = named({}); // (Node has no localStorage, as a browser that blocks it)
+  sound.startVolume();
   for (const v of [0.4, 0.2]) sound.setVolume(v);
   sound.settleVolume();
-  for (const v of [0.15, 0.05, 0]) sound.setVolume(v);
-  sound.settleVolume();
-  assert.equal(sound.toggleMute(), false);
-  assert.equal(sound.volume, 0.2);
+  // In one drag, then with a key press for each step.
+  for (const perStep of [false, true]) {
+    sound.startVolume();
+    for (const v of [0.15, 0.05, 0]) { sound.setVolume(v); if (perStep) sound.settleVolume(); }
+    if (!perStep) sound.settleVolume();
+    assert.equal(sound.toggleMute(), false);
+    assert.equal(sound.volume, 0.2);
+  }
 });

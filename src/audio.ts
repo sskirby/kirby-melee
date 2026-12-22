@@ -533,8 +533,8 @@ export class Sound {
   muted = readMuted();
   /** The player's own volume, 0 to 1, on top of masterVolume. */
   volume = readVolume();
-  /** Where the volume slider was last let go above nothing: what unmuting after a drag to nothing goes back to. */
-  private settled = this.volume;
+  /** The volume before the slider was taken hold of: what unmuting goes back to once it has been turned down to nothing. */
+  private before = this.volume;
   /** The "sound on" chime has played. */
   chimed = false;
   /** Sound name -> ctx time, for minInterval throttling. */
@@ -609,13 +609,16 @@ export class Sound {
     this.onChange?.();
   }
 
+  /** The slider was taken hold of, by a pointer or by the keyboard. */
+  startVolume(): void { this.before = this.volume; }
+
   /**
-   * The slider was let go: save where it is, and let the player hear how loud
-   * that is. Muted by dragging it down, unmuting goes back to the volume from before the drag.
+   * The slider was let go, or a key moved it: save where it is, and let the player hear how loud
+   * that is. Turned down to nothing it is muted, and unmuting goes back to the volume before.
    */
   settleVolume(): void {
-    if (this.muted) this.volume = this.settled;
-    else { this.settled = this.volume; store(VOLUME_STORAGE_KEY, String(this.volume)); }
+    if (this.muted) this.volume = this.before;
+    store(VOLUME_STORAGE_KEY, String(this.volume));
     store(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
     this.sample();
   }

@@ -50,10 +50,10 @@ export function holes(spots: readonly Spot[]): CSSProperties {
   return { maskImage, maskComposite: 'intersect', maskRepeat: 'no-repeat' };
 }
 
-/** The game's name, glowing. */
+/** The game's name, glowing. Smaller in a short window. */
 export function Logo() {
   return (
-    <h1 className="m-0 text-4xl font-black tracking-[6px] [text-shadow:0_0_18px_#3d7bff]">
+    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl [text-shadow:0_0_18px_#3d7bff]">
       KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
     </h1>);
 }
@@ -83,30 +83,32 @@ export function Float({ id, at, className, children }: Children & { id: string; 
 
 /** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). */
 export function Button({ big, selected, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean }) {
-  return <button {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-[#9fc3ff]', className)} />;
+  return <button {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
-/** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. A click doesn't leave the focus on it, or Space would click it again. */
-export function SwitchButton({ pressed, onClick, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
+/** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
+export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
   return (
-    <button {...props} aria-pressed={pressed} onClick={(e) => { e.currentTarget.blur(); onClick?.(e); }}
+    <button {...props} aria-pressed={pressed}
             // Rounded outer corners by type, not position: a text hint can follow the pair (the mode switch).
-            className={cx('flex-1 rounded-none first-of-type:rounded-l-md last-of-type:rounded-r-md',
+            className={cx('flex-1 rounded-none whitespace-nowrap focus-visible:z-1 first-of-type:rounded-l-md last-of-type:rounded-r-md',
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
 
 /**
- * A horizontal slider from 0 to 1. `onSettle`: it was let go, or a key moved it.
+ * A horizontal slider from 0 to 1. `onStart`: it was taken hold of. `onSettle`: it was let go, or a key moved it.
  * A drag doesn't leave the focus on it, or a player's arrow keys would move it
- * instead of their ship. Once focused some other way (by a screen reader), its keys are its own.
+ * instead of their ship. Once focused by Tab, its keys are its own.
  */
-export function Slider({ value, onChange, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onSettle: () => void }) {
+export function Slider({ value, onChange, onStart, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onStart: () => void; onSettle: () => void }) {
   const dragging = useRef(false);
   return (
     <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
            className={cx('h-7 cursor-pointer accent-accent-edge', className)}
            onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
+           onFocus={onStart}
            onPointerDown={(e) => {
+             onStart(); // (Safari doesn't focus a slider for the mouse)
              const slider = e.currentTarget;
              dragging.current = true;
              // (On the window: a finger or mouse can be let go anywhere.)
