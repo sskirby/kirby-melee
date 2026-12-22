@@ -45,6 +45,12 @@ test('a budget below every ship still gets the cheapest one', () => {
   assert.equal(byId(team[0]).score, Math.min(...ships.map((s) => s.score)));
 });
 
+test('however far a budget goes, the team drawn is one the other player takes online', () => {
+  const cheap = [{ id: 'a', score: 1 }, { id: 'b', score: 1 }];
+  const team = drawTeam(cheap, 500, { ...rules, allowDuplicates: true, duplicateGap: 0 }, makeRng(1));
+  assert.deepEqual(checkTeam(team, () => true), team);
+});
+
 test('duplicates only when allowed, and spaced out by duplicateGap', () => {
   const two = [ships[0], ships[1]];
   const budget = (ships[0].score + ships[1].score) * 3;

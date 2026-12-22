@@ -16,6 +16,7 @@ import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
+import { clamp } from './util.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
@@ -193,7 +194,8 @@ export class Game {
     this.controllers = [];
     this.acc = 0;
     // Team battles: each player has their own budget (a handicap when they differ) and a random team.
-    const budget = config.teams.defaultBudget;
+    const { defaultBudget, minBudget, maxBudget } = config.teams;
+    const budget = clamp(defaultBudget, minBudget, maxBudget); // a tweak to one may leave another behind
     this.picks = [
       { ship: config.ships[0].id, human: true, budget, team: [] },
       { ship: (config.ships[1] ?? config.ships[0]).id, human: false, budget, team: [] },

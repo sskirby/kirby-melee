@@ -714,6 +714,37 @@ test('a guest that lost the host\'s last keys still takes a hazard level that co
   await guest.context.close();
 });
 
+test('a guest that lost the host\'s last keys still takes a mode that comes with the match over', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await endWithoutLastKeys(host, guest);
+  await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(async () => (await state(guest)).mode).toBe('team');
+  expect((await state(guest)).state).toBe('over');
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a guest that has to leave, as the host\'s ending cannot be loaded, takes nothing more from the host', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const after = (msg: object) => guest.page.evaluate((msg) => {
+    const k = window.kirbyMelee;
+    if (!k.online) k.connectOnline(window.__link as unknown as NetLink, 1, 'TEST');
+    const o = k.online!;
+    k.mode = 'duel';
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 1 });
+    o.lock = { tick: 0, receive: () => false } as unknown as typeof o.lock;
+    k.picks[0].ship = k.config.ships[0].id;
+    o.receive({ type: 'over', n: 1e6, s: {} });
+    o.receive(msg as NetMessage);
+    return { online: !!k.online, mode: k.mode, hazards: k.hazardLevel, ship: k.picks[0].ship === k.config.ships[0].id };
+  }, msg);
+  const left = { online: false, mode: 'duel', hazards: 'normal', ship: true };
+  expect(await after({ type: 'mode', mode: 'team' })).toEqual(left);
+  expect(await after({ type: 'hazards', level: 'high' })).toEqual(left);
+  const other = await guest.page.evaluate(() => window.kirbyMelee.config.ships[5].id);
+  expect(await after({ type: 'pick', ship: other, ready: true, budget: 100, team: [other], round: 0, mode: 'duel', hazards: 'normal' })).toEqual(left);
+  for (const p of [host, guest]) await p.context.close();
+});
+
 test('a "ready" the guest sent before the match began does not start the rematch', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
   // The guest toggled ready off and on just as the host started: that pick arrives during the match.
@@ -774,6 +805,12 @@ test('a "ready" that crosses the host switching to team battles does not count',
   });
   await expect.poll(() => guestReady(guest)).toBe(false);
   await expect.poll(() => guestReady(host)).toBe(false);
+  // Not even until the guest says it is no longer ready.
+  expect(await host.page.evaluate(() => {
+    const k = window.kirbyMelee, p = k.picks[1];
+    k.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0, mode: 'duel', hazards: k.hazardLevel });
+    return p.ready;
+  })).toBe(false);
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 5);
   expect([(await state(host)).state, (await state(guest)).state]).toEqual(['menu', 'menu']);
@@ -839,6 +876,59 @@ test('teams that no longer fit the budget after the host\'s tweaks are drawn aga
   for (const p of [host, guest]) await p.context.close();
 });
 
+/** The same tweak to config/teams.json. */
+const budgets = (teams: Record<string, number>): TweakFiles => ({ 'config/teams.json': teams });
+/** Both screens' pickers, once they agree. */
+async function samePicks(host: Player, guest: Player) {
+  const picks = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks.map(({ budget, team }) => ({ budget, team })));
+  await expect.poll(async () => JSON.stringify(await picks(guest)) === JSON.stringify(await picks(host)), 'both screens show the same teams').toBe(true);
+  return picks(host);
+}
+/** Both press Fight, and a team battle starts on both screens. */
+async function teamBattleStarts(host: Player, guest: Player) {
+  await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(async () => (await state(guest)).mode).toBe('team');
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
+}
+
+test('a guest shows the host\'s own team once it has tweaks that allow it', async ({ browser }) => {
+  const host = await player(browser, budgets({ maxBudget: 500, defaultBudget: 500 })); // more than the guest's config allows
+  const guest = await player(browser);
+  await connect(host, guest);
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.online!.settled), CONFIG_SWITCH).toBe(true);
+  expect((await samePicks(host, guest)).map((p) => p.budget)).toEqual([500, 100]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a team battle starts when tweaks put the most a team may cost below the usual budget', async ({ browser }) => {
+  const host = await player(browser, budgets({ maxBudget: 60 }));
+  const guest = await player(browser, budgets({ maxBudget: 60 }));
+  await connect(host, guest);
+  expect((await samePicks(host, guest)).map((p) => p.budget)).toEqual([60, 60]);
+  await teamBattleStarts(host, guest);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a host that is ready for a duel stays ready while the guest loads tweaks that change the teams', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await host.page.evaluate(async () => {
+    const k = window.kirbyMelee, score = k.config.teams.maxBudget + 1;
+    await k.applyTweaks(Object.fromEntries([...new Set(k.picks.flatMap((p) => p.team))].map((id) => [`config/ships/${id}.json`, { score }])));
+    k.online!.setReady();
+  });
+  const hash = await host.page.evaluate(() => window.kirbyMelee.online!.configHash);
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.online!.configHash), CONFIG_SWITCH).toBe(hash);
+  await run(host, guest, 5);
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
+  for (const p of [host, guest]) await p.context.close();
+});
+
 test('someone who arrives while the match is paused is told who paused it', async ({ browser }) => {
   const host = await player(browser);
   const guest = await player(browser);
@@ -850,7 +940,12 @@ test('someone who arrives while the match is paused is told who paused it', asyn
   await run(host, guest, 20);
   await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
   await spectate(host, spectator);
-  await expect(spectator.page.locator('#pause')).toContainText('Player 2 paused the game.');
+  const s = spectator.page;
+  await expect(s.locator('#pause')).toContainText('Player 2 paused the game.');
+  // The host's answer to a spectator whose copy drifted says who paused too.
+  await s.evaluate(() => { const lock = window.kirbyMelee.online!.lock!; lock.pausedBy = 0; lock.askForSnapshot(); });
+  await expect.poll(() => s.evaluate(() => window.kirbyMelee.online!.lock!.awaitingSnapshot)).toBe(false);
+  await expect(s.locator('#pause')).toContainText('Player 2 paused the game.');
   for (const p of [host, guest, spectator]) await p.context.close();
 });
 
@@ -866,6 +961,21 @@ test('every screen compares fingerprints as often as the host\'s settings say, w
   await expect.poll(async () => (await state(spectator)).state).toBe('playing');
   const ticks = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.lock!.hashEvery);
   expect([await ticks(host), await ticks(guest), await ticks(spectator)]).toEqual([60, 60, 60]);
+  // Only a whole number of ticks is taken from the host, and it never sends anything else.
+  const taken = await guest.page.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    return [0, -5, 1.5, 'x', null, 60].filter((hashEvery) => o.checkStart({ ...o.start!, type: 'start', hashEvery }));
+  });
+  expect(taken).toEqual([60]);
+  expect(await host.page.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!, sent: unknown[] = [];
+    k.showMenu();
+    k.config.net = { ...k.config.net, hashCheckSeconds: 1e307 };
+    window.__link.send = (m) => { if (m.type === 'start') sent.push(JSON.parse(JSON.stringify(m)).hashEvery); };
+    for (const p of k.picks) p.ready = true;
+    o.maybeStart();
+    return sent.map((n) => Number.isInteger(n));
+  }), 'however long the host asks for').toEqual([true]);
   for (const p of [host, guest, spectator]) await p.context.close();
 });
 

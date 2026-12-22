@@ -384,7 +384,7 @@ export class Lockstep {
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
     loadWorld(w, s);
-    const wasPaused = this.paused;
+    const wasPaused = this.paused, wasBy = this.pausedBy;
     this.paused = p === true;
     this.pausedBy = isPlayer(by) ? by : -1;
     this.tick = n;
@@ -398,7 +398,7 @@ export class Lockstep {
     this.replaying = false;
     w.events.length = events;
     w.onEvent = onEvent;
-    if (this.paused !== wasPaused) this.onPause();
+    if (this.paused !== wasPaused || (this.paused && this.pausedBy !== wasBy)) this.onPause();
   }
 }
 

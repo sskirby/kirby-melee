@@ -462,6 +462,13 @@ test('a snapshot tells a spectator who missed the pause who paused', () => {
   spectator.askForSnapshot();
   step(0);
   assert.deepEqual([spectator.paused, spectator.pausedBy], [true, 1]);
+  // Told again when only who paused has changed: it missed the resume and the other's pause.
+  let told = 0;
+  spectator.onPause = () => { told++; };
+  spectator.pausedBy = 0;
+  spectator.askForSnapshot();
+  step(0);
+  assert.deepEqual([spectator.pausedBy, told], [1, 1]);
   spectator.startAt(sides[0].tick, true, 7);
   assert.equal(spectator.pausedBy, -1, 'only a player can have paused');
 });
