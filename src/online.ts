@@ -712,6 +712,7 @@ export class OnlineSession {
     this.waitingStart = null;
     if (waiting?.config === hash) { this.beginMatch(waiting.start); return; }
     g.showMenu();
+    if (g.online !== this) return; // its demo fight could not be played, so we left
     if (this.watching) this.link.send({ type: 'watch' });
     if (changed) g.toast('The host changed the config tweaks.');
   }
@@ -738,6 +739,7 @@ export class OnlineSession {
     if (!Array.isArray(msg.picks) || msg.picks.length !== 2) return;
     // The host went back to the picker (after a match; the host is never in it during one).
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
+    if (g.online !== this) return; // as in playWith
     if (g.state !== 'menu' && g.state !== 'over') return;
     g.setMode(msg.mode, { fromNet: true });
     g.setHazardLevel(msg.hazards, { fromNet: true });
