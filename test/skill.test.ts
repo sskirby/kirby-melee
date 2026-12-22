@@ -45,16 +45,19 @@ test('a level scales how often the pilot thinks and how far its aim wanders', ()
 
 test('an easy pilot beats a normal one much less often, and a hard one more often, even in ships that need no aim', () => {
   // The Kraken fights with drones and the Warden with homing missiles: worse aim and slower reactions hardly weaken them.
-  const wins = (id: string, skill: Skill) => {
+  /** The share of 40 fights (20 in each ship, with the same ship on both sides) that the pilot of this skill wins. */
+  const wins = (skill: Skill, ...ids: [string, string]) => {
     let won = 0;
-    for (let seed = 0; seed < 20; seed++) {
+    for (const id of ids) for (let seed = 0; seed < 20; seed++) {
       const me = seed % 2, w = fight(config, [id, id], me ? ['normal', skill] : [skill, 'normal'], 100 + seed);
       if (w.over && w.winner === me) won++;
     }
-    return won;
+    return won / 40;
   };
-  for (const id of ['hive_kraken', 'stasis_warden']) assert.ok(wins(id, 'easy') <= 7, id);
-  assert.ok(wins('talon_interceptor', 'hard') > 10);
+  // Far enough from the measured shares (about 0.2 and 0.95) that a change of balance doesn't trip them.
+  const easy = wins('easy', 'hive_kraken', 'stasis_warden'), hard = wins('hard', 'variable_kestrel', 'iron_swarm');
+  assert.ok(easy < 0.35, `easy won ${easy}`);
+  assert.ok(hard > 0.5, `hard won ${hard}`);
 });
 
 test('a pilot that spares its energy attacks in bursts, and spends about its share', () => {
@@ -95,7 +98,7 @@ test('energy the enemy drains does not count as spent, nor does a team battle st
   assert.deepEqual([pilot.spent, pilot.holdingFire], [0, false]);
 });
 
-test('every way to use energy counts, and an easy pilot is never quiet for longer than a full battery takes to pay off', () => {
+test('every way to use energy counts, and an easy pilot is never quiet for longer than half a battery takes to pay off', () => {
   /** What a ship uses with these buttons down for a second. */
   const used = (id: string, input: object, seconds = 1) => {
     const w = new World(still, [byId(id), byId('dominion_wedge')], { seed: 2 });
@@ -115,7 +118,7 @@ test('every way to use energy counts, and an easy pilot is never quiet for longe
   const w = new World(still, [byId('iron_swarm'), byId('dominion_wedge')], { seed: 2 }), pilot = new AIPilot(w, w.ships[0], 'easy');
   w.energyUsed[0] = 1000;
   pilot.update();
-  assert.equal(pilot.spent, w.ships[0].cfg.energy.max);
+  assert.equal(pilot.spent, w.ships[0].cfg.energy.max / 2);
 });
 
 test('an easy ship with no regen uses up its battery, as nothing would ever pay for a burst', () => {

@@ -56,7 +56,9 @@ const ASTEROID_SHOT_ANGLE = fromDegrees(15);
 /** A shot that would pass this close to our hull still counts as about to hit: neither of us flies perfectly straight. */
 const NEAR_MISS_MARGIN = 12;
 /** A pilot that uses only a share of its energy (an easy one) holds its fire after spending this much of a full battery more than that share. */
-const BURST_ENERGY = 0.5;
+const BURST_ENERGY = 0.25;
+/** ...and never owes more than this much of one, so that it is back before long, even after a shot that takes the whole battery. */
+const MOST_OWED = 0.5;
 /** What it may use even then, to get away from the central body, its flares and jets, or an asteroid. Not against enemy fire: that it doesn't defend itself is part of being easy. */
 const ESCAPES: ReadonlySet<AbilityType | undefined> = new Set<AbilityType>(['shield', 'blink', 'teleport', 'rewind', 'buff', 'maneuver']);
 /** Fighting distance for a ship whose config doesn't give one. */
@@ -214,8 +216,8 @@ export class AIPilot {
     const { max, regenPerSecond } = this.ship.cfg.energy;
     if (this.level.energyShare >= 1 || regenPerSecond <= 0) return; // (without regen nothing would ever pay for a burst)
     const used = this.world.energyUsed[this.ship.player] ?? 0;
-    // No more than a full battery to pay off, or what it does while it holds its fire could keep it quiet for a minute.
-    this.spent = Math.min(max, this.spent + used - this.lastUsed - regenPerSecond * this.world.dt * this.level.energyShare);
+    // What it does while it holds its fire counts too: without a limit it could be quiet for a minute.
+    this.spent = Math.min(max * MOST_OWED, this.spent + used - this.lastUsed - regenPerSecond * this.world.dt * this.level.energyShare);
     this.lastUsed = used;
     if (this.spent <= 0) { this.spent = 0; this.holdingFire = false; }
     else if (this.spent >= max * BURST_ENERGY) this.holdingFire = true;

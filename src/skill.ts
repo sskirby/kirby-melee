@@ -19,7 +19,7 @@ export const isSkill = (v: unknown): v is Skill => (SKILLS as readonly unknown[]
 
 /** Used for whatever game.json's `ai.skillLevels` leaves out. */
 export const DEFAULT_SKILL_LEVELS: Readonly<Record<Exclude<Skill, 'normal'>, Required<SkillLevel>>> = {
-  easy: { reactionTimeMultiplier: 1.5, aimErrorMultiplier: 1.5, energyShare: 0.5 },
+  easy: { reactionTimeMultiplier: 1.5, aimErrorMultiplier: 1.5, energyShare: 0.6 },
   hard: { reactionTimeMultiplier: 0.25, aimErrorMultiplier: 0, energyShare: 1 },
 };
 

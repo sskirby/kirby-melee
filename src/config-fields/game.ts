@@ -152,7 +152,7 @@ export const GAME_DOCS: FileDocs = {
     'ai.skillLevels': 'The Skill switch on the menu, one for each computer player: what Easy and Hard do to the settings above. Normal is those settings as they are.',
     'ai.skillLevels.easy': 'The easy pilot: it thinks less often, aims worse and spares its energy.',
     'ai.skillLevels.hard': 'The hard pilot: it thinks more often and aims better.',
-    ...skillLevel('easy', 1.5, 1.5, 0.5),
+    ...skillLevel('easy', 1.5, 1.5, 0.6),
     ...skillLevel('hard', 0.25, 0, 1),
 
     render: 'How the arena is drawn: camera, sky, glow and effects. Looks only, but for `camera`.',
