@@ -753,4 +753,15 @@ test('one that has to leave as the picker comes up, as its demo fight cannot be 
   assert.ok(watcher.online);
   watcher.online.showView({ type: 'view', mode: 'team', hazards: 'high', menu: true, picks: [{}, {}] } as never);
   assert.deepEqual([watcher.online, watcher.mode, watcher.hazardLevel], [null, 'duel', 'normal']);
+
+  // The same, for a picker still to be drawn when the next message comes.
+  const t = await room();
+  t.watch(await browser());
+  t.settle();
+  const [late] = t.watchers, session = late.online!;
+  late.state = 'over';
+  leavesAtPicker(late);
+  session.newestView = { type: 'view', mode: 'duel', hazards: 'normal', menu: true, picks: [{}, {}] } as never;
+  session.take({ type: 'mode', mode: 'team' });
+  assert.deepEqual([late.online, late.mode], [null, 'duel']);
 });

@@ -544,6 +544,7 @@ export class OnlineSession {
   take(msg: Received): void {
     const g = this.game;
     if (!BESIDE_PICKER.includes(msg.type)) this.showNewestView();
+    if (g.online !== this) return; // as in playWith
     if (this.lock?.receive(msg)) return;
     const them = 1 - this.me;
     switch (msg.type) {
