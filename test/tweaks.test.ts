@@ -352,12 +352,16 @@ test('a browser that blocks saved data has no tweaks, and says so when asked to 
 });
 
 test('looking at saved tweaks from a newer build leaves them as they are', () => {
-  const newer = JSON.stringify(exportTweaks({ 'config/game.json': { arena: { width: 5 } } }, CONFIG_VERSION + 1));
-  const mem = new Map([['kirby-melee.tweaks', newer]]);
-  const store = new TweakStore(memoryStorage(mem));
-  assert.deepEqual(store.load(), {});
-  assert.match(store.warnings[0], /newer version/);
-  assert.equal(mem.get('kirby-melee.tweaks'), newer);
+  const files = { 'config/game.json': { arena: { width: 5 } } };
+  for (const saved of [exportTweaks(files, CONFIG_VERSION + 1), { ...exportTweaks(files), version: 2 }]) {
+    const newer = JSON.stringify(saved);
+    const mem = new Map([['kirby-melee.tweaks', newer]]);
+    const store = new TweakStore(memoryStorage(mem));
+    assert.deepEqual(store.load(), {});
+    assert.equal(store.newer, true);
+    assert.match(store.warnings[0], /newer version/);
+    assert.equal(mem.get('kirby-melee.tweaks'), newer);
+  }
 });
 
 test('a store that held tweaks from a newer build can be saved to once they are gone', () => {

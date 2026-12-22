@@ -156,7 +156,8 @@ export class TweakStore {
       data = null;
     }
     if (!isObj(data?.files)) { this.warnings = []; this.newer = false; return {}; }
-    const m = migrateTweaks(data.files, data.configVersion ?? 1, this.migrations);
+    const from = data.version > TWEAKS_VERSION ? Number.MAX_SAFE_INTEGER : data.configVersion ?? 1; // (saved in a newer way: newer than any config format we know)
+    const m = migrateTweaks(data.files, from, this.migrations);
     this.warnings = m.warnings;
     this.newer = !!m.newer;
     if (m.changed) { try { this.save(m.files); } catch { /* the old ones are still there */ } }
