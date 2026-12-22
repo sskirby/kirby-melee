@@ -20,6 +20,7 @@ import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { placeShipTip, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
+import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Game, Mode } from './main.ts';
 import type { OnlineSession } from './online.ts';
@@ -214,13 +215,27 @@ function PlayerColumn({ g, i }: PlayerProps) {
                 <p key={`${p} ${mode}`} className="col-start-1 row-start-1 m-0" style={{ visibility: p === i && mode === g.mode ? 'visible' : 'hidden' }}><PickerKeys g={g} i={p} mode={mode} /></p>)))}
             </div>)}
         </>)}
-      {!g.touchUi && <p className={cx('keys fly', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
-        In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
-      </p>}
+      {/* A person's flight keys or the computer's skill, in the same place, so that switching between them moves nothing. */}
+      <div className="grid items-center">
+        {!g.touchUi && <p className={cx('keys fly col-start-1 row-start-1', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
+          In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
+        </p>}
+        {!o && <SkillPicker g={g} i={i} />}
+      </div>
       <ReadyTag shown={!!pick.ready} />
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
 }
+
+/** How well the computer flies for player i: easy, normal or hard (src/skill.ts). */
+const SkillPicker = ({ g, i }: PlayerProps) => (
+  <div className="skill col-start-1 row-start-1 mb-2 flex items-center gap-2.5" style={{ visibility: g.picks[i].human ? 'hidden' : 'visible' }}>
+    <span className="text-xs opacity-75">Skill</span>
+    <div className={cx('flex flex-1', !g.touchUi && 'text-xs [&>button]:py-0.5')}>
+      {SKILLS.map((skill) => (
+        <SwitchButton key={skill} data-skill={skill} pressed={g.picks[i].skill === skill} onClick={() => g.setSkill(i, skill)}>{SKILL_NAMES[skill]}</SwitchButton>))}
+    </div>
+  </div>);
 
 /** What player i's keys do in their column of the picker. */
 function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
@@ -248,7 +263,7 @@ const LIST_HEIGHT = 'h-[46vh] min-h-0';
 
 /** ...down to this much of the picker, which leaves the lists 180 px. In a window shorter still the menu scrolls. */
 function leastPickerHeight(g: Game): string {
-  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? 0 : g.online ? 25 : 50 /* a line or two about the keys */);
+  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? (g.online ? 0 : 42 /* Skill */) : g.online ? 25 : 56 /* a line about the keys, and another or Skill */);
   return `calc(min(46vh, 180px) + ${rest}px)`;
 }
 
@@ -582,10 +597,10 @@ function NetInfo({ g }: GameProps) {
  * bars and the "dead" fade change every frame, so Game.updateHud writes those
  * straight into the page and React leaves them alone.
  */
-/** Who flies player i's ship, after its name: " (CPU)", or online " (you)" / " (online)". */
+/** Who flies player i's ship, after its name: " (CPU)" (" (Easy CPU)"), or online " (you)" / " (online)". */
 function playerTag(g: Game, i: number) {
   const c = g.controllers[i];
-  return c && 'ai' in c ? ' (CPU)' : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
+  return c && 'ai' in c ? ` (${c.ai.skill === 'normal' ? '' : `${SKILL_NAMES[c.ai.skill]} `}CPU)` : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
 }
 
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {

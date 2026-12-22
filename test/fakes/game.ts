@@ -53,7 +53,7 @@ export class FakeGame implements Shared {
     this.tweaks = tweaks;
     const { defaultBudget, minBudget, maxBudget } = config.teams;
     const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget));
-    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, budget, team: drawTeam(config.ships, budget, config.teams) }));
+    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams) }));
   }
 
   render(): void {}

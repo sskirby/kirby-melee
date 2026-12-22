@@ -161,6 +161,34 @@ test('the next visit starts with the mode, ships, opponents and budgets of the l
   expect(await again()).toEqual(start);
 });
 
+test('each computer player has its own skill, which reaches its pilot and is remembered', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 650 });
+  await openGame(page);
+  const skill = (i: number) => page.locator('#players .player').nth(i).locator('.skill');
+  const pressed = (i: number) => skill(i).locator('button[aria-pressed="true"]');
+  await expect(skill(0), 'player 1 is a person').toBeHidden();
+  await expect(pressed(1)).toHaveText('Normal');
+  const lists = async () => (await page.locator('#players .ships').all()).reduce(async (all, l) => [...await all, (await l.boundingBox())!.y], Promise.resolve([] as number[]));
+  const before = await lists();
+  expect(before[0]).toBe(before[1]);
+  await page.evaluate(() => window.kirbyMelee.setHuman(0, false));
+  expect(await lists(), 'the switch takes the place of the flight keys').toEqual(before);
+  await skill(0).getByRole('button', { name: 'Hard' }).click();
+  await skill(1).getByRole('button', { name: 'Easy' }).click();
+  await page.reload();
+  await waitForGame(page);
+  await expect(pressed(0)).toHaveText('Hard');
+  await expect(pressed(1)).toHaveText('Easy');
+  const pilots = () => page.evaluate(() => window.kirbyMelee.controllers.map((c) => 'ai' in c && c.ai.skill));
+  expect(await pilots(), 'the demo behind the menu').toEqual(['normal', 'normal']);
+  await page.locator('#btn-fight').click();
+  expect(await pilots()).toEqual(['hard', 'easy']);
+  await expect(page.locator('#hud')).toContainText('(Hard CPU)');
+  await expect(page.locator('#hud')).toContainText('(Easy CPU)');
+  await page.evaluate(() => { const k = window.kirbyMelee; k.showMenu(); k.setMode('team'); k.startMatch(); });
+  expect(await pilots(), 'in a team battle too').toEqual(['hard', 'easy']);
+});
+
 test('a bigger budget comes back with a team worth it, and one left alone follows the default', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); for (let i = 0; i < 40; i++) k.stepBudget(0, 1); });

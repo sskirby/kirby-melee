@@ -11,6 +11,13 @@ const quality = (level: 'high' | 'low') => ({
   [`render.quality.${level}.multisample`]: 'A 4x multisampled HDR buffer, for smooth edges.',
 });
 
+/** ai.skillLevels.easy and .hard have the same fields. */
+const skillLevel = (level: 'easy' | 'hard', reaction: number, aim: number, energy: number) => ({
+  [`ai.skillLevels.${level}.reactionTimeMultiplier`]: `ai.reactionTime is multiplied by this (default ${reaction}). Well above 1, a ship that turns fast swings past its target and wobbles.`,
+  [`ai.skillLevels.${level}.aimErrorMultiplier`]: `ai.aimErrorDegrees is multiplied by this (default ${aim}).`,
+  [`ai.skillLevels.${level}.energyShare`]: `The share of the energy its battery takes in that it lets itself use, from 0 to 1 (default ${energy}). Below 1 it attacks in bursts and holds its fire in between, though it still uses abilities that get it out of danger. This weakens every ship; the other two do little to ships with homing shots or drones.`,
+});
+
 export const GAME_DOCS: FileDocs = {
   about: 'The rules of the fight and how the arena looks. Units: distance in arena units, time in seconds, angles in degrees.',
   fields: {
@@ -142,6 +149,11 @@ export const GAME_DOCS: FileDocs = {
     'ai.minimumAimToleranceDegrees.beam': 'A straight beam.',
     'ai.minimumAimToleranceDegrees.burn': 'A held close-range burn.',
     'ai.minimumAimToleranceDegrees.dive': 'A damaging blink.',
+    'ai.skillLevels': 'The Skill switch on the menu, one for each computer player: what Easy and Hard do to the settings above. Normal is those settings as they are.',
+    'ai.skillLevels.easy': 'The easy pilot: it thinks less often, aims worse and spares its energy.',
+    'ai.skillLevels.hard': 'The hard pilot: it thinks more often and aims better.',
+    ...skillLevel('easy', 1.5, 1.5, 0.5),
+    ...skillLevel('hard', 0.25, 0, 1),
 
     render: 'How the arena is drawn: camera, sky, glow and effects. Looks only, but for `camera`.',
     'render.cameraFov': 'The camera\'s field of view, in degrees (smaller is flatter, more like a map).',

@@ -85,7 +85,8 @@ ready. Holding an up or down key repeats it, at your system's key-repeat delay a
 The match starts when every human player is ready (Enter also starts it).
 T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
-The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget and human or computer.
+Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, and skill.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
