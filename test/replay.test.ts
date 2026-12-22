@@ -1,10 +1,12 @@
 // What a recording of a fight holds, and which part of it a replay shows (src/replay.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { still, byId } from './arena.ts';
+import { config, still, byId } from './arena.ts';
+import { AIPilot } from '../src/ai.ts';
 import { hashWorld, loadWorld, saveWorld, type WorldState } from '../src/netstate.ts';
 import { Recording, Replay } from '../src/replay.ts';
 import { World } from '../src/sim.ts';
+import type { Skill } from '../src/skill.ts';
 
 /** A fight in which player 1 thrusts for `seconds` and then player 2's ship is lost. */
 function fight(seconds: number) {
@@ -29,6 +31,7 @@ test('catching up leads to the part to show and leaves no events to draw or hear
   const replay = new Replay(recording, 1);
   let calls = 0;
   for (; !replay.ready; calls++) replay.catchUp(1);
+  replay.land();
   assert.ok(calls > 0);
   assert.equal(replay.world.events.length, 0);
   assert.ok(Math.abs(replay.world.time - 5) < 0.02);
@@ -48,6 +51,9 @@ test('going to another moment is unheard and leaves no events, and is where it w
     replay.seek(to);
     assert.ok(Math.abs(replay.position - at) < 1e-3, `sent to ${to}`);
     while (!replay.ready) replay.catchUp(1000);
+    let shown = 0;
+    replay.land((dt) => { shown += dt; });
+    assert.ok(Math.abs(shown - Math.min(1, at * replay.length)) < 0.01, `the second before ${at} is shown to the picture`);
     assert.ok(Math.abs(replay.position - at) < 1e-3, `gone to ${to}`);
     assert.ok(Math.abs(replay.world.time - at * replay.length) < 0.01);
     assert.equal(replay.world.events.length, 0);
@@ -55,6 +61,34 @@ test('going to another moment is unheard and leaves no events, and is where it w
   assert.equal(heard, 0);
   assert.ok(replay.over);
   assert.ok(replay.world.onEvent, 'what plays on is heard again');
+});
+
+test('what a computer pilot carries from step to step is all in its memory, which leads a long fight the same way', () => {
+  const setup = { game: config, ships: [byId('talon_interceptor'), byId('bastion_carrier')], humans: [false, false], skills: ['easy', 'easy'] as Skill[], options: {} };
+  const world = new World(config, setup.ships, { seed: 3 });
+  const pilots = world.ships.map((s) => new AIPilot(world, s, 'easy'));
+  const recording = new Recording(setup, world);
+  const fields = () => Object.fromEntries(Object.entries(pilots[0]).filter(([, v]) => typeof v !== 'object' || v === pilots[0].decision).map(([k, v]) => [k, JSON.stringify(v)]));
+  const first = fields(), changed = new Set<string>(), hashes: number[] = [];
+  while (!world.over && hashes.length < 60 / world.dt) {
+    const inputs = pilots.map((p) => p.update());
+    recording.addInputs(inputs);
+    world.step(inputs);
+    hashes.push(hashWorld(world));
+    for (const [k, v] of Object.entries(fields())) if (v !== first[k]) changed.add(k);
+  }
+  assert.deepEqual([...changed].sort(), Object.keys(pilots[0].memory()).sort());
+  const replay = new Replay(recording);
+  replay.seek(1);
+  for (const to of [1, 0.9, 0.7, 0.5, 0.3, 0.1]) {
+    replay.seek(to);
+    while (!replay.ready) replay.catchUp(1000);
+    replay.land();
+    for (let i = Math.round(to * hashes.length); i < Math.min(hashes.length, to * hashes.length + 600); i++) {
+      replay.advance();
+      assert.equal(hashWorld(replay.world), hashes[i], `step ${i + 1}, after going to ${to}`);
+    }
+  }
 });
 
 test('steps after the end are not part of the fight, and a fight nobody has lost is not complete', () => {

@@ -70,6 +70,10 @@ export class Recording {
 
 /** How many steps apart a replay keeps the fight as it was, to go back to. A jump plays at most this many again, unseen. */
 const CHECKPOINT_STEPS = 60;
+/** How many steps before the moment it goes to a replay is seen from, though not drawn: long enough for a shield to fade in and a blast to be well under way. */
+const RUN_IN_STEPS = 120;
+/** How many of those steps make a frame. */
+const RUN_IN_FRAME = 4;
 
 /** A fight as it was before one of its steps: the world, and what isn't saved with it. */
 interface Checkpoint { world: WorldState; energyUsed: number[]; pilots: (PilotMemory | null)[] }
@@ -82,8 +86,8 @@ export class Replay {
   slow = false;
   /** Its place on the timeline is being dragged: it stands still, whether paused or not. */
   held = false;
-  /** It was sent to another moment, which has not been shown yet. */
-  jumped = false;
+  /** It has yet to `land` on the moment it was sent to, or starts at. */
+  jumped = true;
   private step = 0;
   /** The step it is on its way to, unseen: where it starts, or the last jump. */
   private target: number;
@@ -104,8 +108,10 @@ export class Replay {
     this.target = Math.max(0, recording.steps - Math.round(seconds / this.world.dt));
   }
 
-  /** It has got to the part to show. */
-  get ready(): boolean { return this.step >= this.target; }
+  /** The step its run-in starts from. */
+  private get runIn(): number { return Math.max(0, this.target - RUN_IN_STEPS); }
+  /** It has got near enough to the part to show to `land`. */
+  get ready(): boolean { return this.step >= this.runIn; }
   get over(): boolean { return this.step >= this.recording.steps; }
   get still(): boolean { return this.paused || this.held; }
   /** How long the whole fight took, in seconds. */
@@ -122,21 +128,37 @@ export class Replay {
     this.step++;
   }
 
-  /** Go to a position, forwards or back. `catchUp` until it is `ready`. */
+  /** Go to a position, forwards or back. `catchUp` until it is `ready`, then `land`. */
   seek(position: number): void {
     this.jumped = true;
     this.target = Math.round(Math.max(0, Math.min(1, position)) * this.recording.steps);
-    const nearest = Math.min(Math.floor(this.target / CHECKPOINT_STEPS), this.checkpoints.length - 1);
-    if (this.target < this.step || nearest * CHECKPOINT_STEPS > this.step) this.restore(nearest);
+    const nearest = Math.min(Math.floor(this.runIn / CHECKPOINT_STEPS), this.checkpoints.length - 1);
+    if (this.runIn < this.step || nearest * CHECKPOINT_STEPS > this.step) this.restore(nearest);
   }
 
   /** Play on towards the part to show, unseen and unheard, for about `ms` milliseconds at most: a long fight can take a phone a second. */
   catchUp(ms: number): void {
+    this.unheard(() => { for (const end = performance.now() + ms; !this.ready && performance.now() < end;) this.advance(); });
+    this.world.drainEvents(); // what happened on the way is not for showing
+  }
+
+  /** Once `ready`: play the last steps to the part to show, unheard. `show` is called for each frame of them, with its seconds. */
+  land(show?: (dt: number) => void): void {
+    this.unheard(() => {
+      while (this.step < this.target) {
+        const from = this.step;
+        while (this.step < this.target && this.step < from + RUN_IN_FRAME) this.advance();
+        show?.((this.step - from) * this.world.dt);
+      }
+    });
+    this.world.drainEvents();
+    this.jumped = false;
+  }
+
+  private unheard(play: () => void): void {
     const { onEvent } = this.world;
     this.world.onEvent = undefined;
-    for (const end = performance.now() + ms; !this.ready && performance.now() < end;) this.advance();
-    this.world.onEvent = onEvent;
-    this.world.drainEvents(); // what happened on the way is not for showing
+    try { play(); } finally { this.world.onEvent = onEvent; }
   }
 
   private checkpoint(): Checkpoint {

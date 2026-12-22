@@ -149,6 +149,7 @@ export function Slider({ value, max = 100, step = 5, onChange, onStart, onSettle
            onChange={(e) => onChange(Number(e.currentTarget.value) / max)}
            onFocus={() => { if (!dragging.current) onStart('keys'); }}
            onPointerDown={(e) => {
+             if (e.button !== 0 || dragging.current) return; // the browser's menu, or a second finger, which moves nothing
              onStart('pointer'); // (Safari doesn't focus a slider for the mouse)
              const slider = e.currentTarget, { pointerId } = e;
              dragging.current = true;

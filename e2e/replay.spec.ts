@@ -1,6 +1,7 @@
 // Watching the last fight again from the result screen (src/replay.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, noPixels, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { ShipView } from '../src/views/ship.ts';
 
 test.use({ viewport: { width: 1400, height: 900 } });
 
@@ -130,6 +131,69 @@ test('the timeline shows the moment, and dragging it goes there, back or on, as 
   await press(page, 'Space');
   await play(page, 2);
   await expect(result(page)).toBeVisible();
+});
+
+test('after a jump the picture is of that moment alone, even paused', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  // Player 1 raises a shield 3 s in, for a moment, and falls to the other in the end.
+  await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['tomb_scythe', 'bastion_carrier'], humans: [true, false], skills: ['normal', 'hard'], seed: 5 }));
+  await play(page, 180);
+  await page.keyboard.down('KeyG');
+  await play(page, 10);
+  await page.keyboard.up('KeyG');
+  await play(page, 60 * 300, "k.state === 'over'");
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  await press(page, 'Space');
+  await page.evaluate(() => window.kirbyMelee.setRendering(true));
+  /** What ship 1 looks like at a time: its shield, the parts of its model that show, how it rolls; and the shake, any blasts and glowing rocks. */
+  const look = (seconds: number) => page.evaluate((seconds) => {
+    const k = window.kirbyMelee, { renderer: r } = k;
+    k.seekReplay(seconds / k.replay!.length);
+    for (let i = 0; i < 5; i++) k.tick(1 / 60);
+    const ship = k.world!.ships[0], view = r.views.get(ship.id) as ShipView;
+    let parts = 0;
+    view.obj.traverseVisible(() => { parts++; });
+    const aura = r.abilityFx.auras.get(ship.id)!;
+    return { shield: !!ship.shield, lit: [...aura.layers].filter(([, l]) => l.obj.visible && l.level > 0.5).map(([key]) => key), parts, bank: Math.round(view.bank * 1000), shake: r.shake, sees: k.renderer.view.x };
+  }, seconds);
+  const plain = await look(1), shielded = await look(3.4);
+  expect([plain.shield, plain.lit]).toEqual([false, []]);
+  expect(shielded.shield).toBe(true);
+  expect(shielded.lit, 'drawn at once, though time stands still').toEqual(['shield']);
+  for (let i = 0; i < 3; i++) {
+    expect(await look(1), 'nothing is left over from later').toEqual(plain);
+    expect(await look(3.4), 'and nothing piles up').toEqual(shielded);
+  }
+});
+
+test('Space in the middle of a drag, or the other mouse button, leaves the hold as it is', async ({ page }) => {
+  await openGame(page);
+  await fight(page);
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  const moves = async () => { const from = await time(page); await play(page, 30); return (await time(page)) !== from; };
+  const here = await onTimeline(page, 0.4);
+  await page.mouse.move(...here);
+  await page.mouse.down({ button: 'right' });
+  expect(await moves(), 'the right button holds nothing').toBe(true);
+  await page.mouse.up({ button: 'right' });
+  await page.mouse.down();
+  await play(page, 2);
+  await press(page, 'Space');
+  await press(page, 'Space');
+  expect(await moves(), 'still held').toBe(false);
+  // Its spoken value keeps up, held or not.
+  await page.mouse.up();
+  await play(page, 150);
+  const spoken = await page.locator('#replay-timeline').getAttribute('aria-valuetext');
+  expect(spoken?.split(' of ')[0]).toBe(await page.locator('#replay-time').innerText());
+  // Another window taking over mid-drag lets go of it, and pauses.
+  await page.mouse.down();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  expect(await page.evaluate(() => [window.kirbyMelee.replay!.held, window.kirbyMelee.replay!.paused])).toEqual([false, true]);
+  await page.mouse.up();
 });
 
 test('the timeline moves by keys, and focusing it does not stop the replay', async ({ page }) => {

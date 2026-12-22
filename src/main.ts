@@ -760,7 +760,11 @@ export class Game {
 
   /** Whoever plays here can't just now (see watchLookAway): a local match, or a replay, waits until they say to go on. */
   lookedAway(): void {
-    if (this.replay) { if (!this.replay.paused) this.pauseReplay(); return; } // (online too: it is this player's own)
+    if (this.replay) {
+      this.replay.held = false; // (letting go of the timeline may go unnoticed)
+      if (!this.replay.paused) this.pauseReplay();
+      return;
+    } // (online too: it is this player's own)
     if (this.online || !this.controllers.some((c) => 'human' in c)) return;
     if (this.state === 'playing') this.togglePause();
     else if (this.state === 'between') { this.countdownPaused = true; this.hold = null; this.render(); }
@@ -859,13 +863,8 @@ export class Game {
   /** Show another world of the same match. */
   switchWorld(world: World): void {
     this.world = world;
-    this.renderer.reset();
-    this.cutTo(world);
-  }
-
-  /** What is on screen is not what followed the last frame. */
-  cutTo(world: World): void {
     this.acc = 0;
+    this.renderer.reset();
     this.renderer.updateCamera(world, 0, true);
     this.sound.newFight(this.renderer.ownShips); // (the same ids: it is the same fight)
   }
@@ -873,7 +872,6 @@ export class Game {
   pauseReplay(): void {
     if (!this.replay) return;
     this.replay.paused = !this.replay.paused;
-    this.replay.held = false; // (letting go of the timeline may have been missed: another window took over)
     this.sound.reset();
     this.render();
   }
@@ -887,21 +885,19 @@ export class Game {
   /** `dt` seconds of the replay. */
   playReplay(replay: Replay, dt: number): void {
     const { world } = replay;
-    if (this.world !== world) {
-      replay.catchUp(REPLAY_CATCH_UP_MS);
-      if (!replay.ready) return; // the screen stays as it is until then
-      world.onEvent = (ev, w) => { if (ev.type !== 'over') this.sound.onEvent(ev, w); };
-      this.resultWorld ??= this.world;
-      this.switchWorld(world);
-      this.setOverlay('replay');
-      return;
-    }
     if (replay.jumped) {
       replay.catchUp(REPLAY_CATCH_UP_MS);
-      this.renderer.clearEffects();
-      this.cutTo(world);
-      if (!replay.ready) return;
-      replay.jumped = false;
+      if (!replay.ready) return; // the screen stays as it is until then (see `show`)
+      if (this.world !== world) {
+        world.onEvent = (ev, w) => { if (ev.type !== 'over') this.sound.onEvent(ev, w); };
+        this.resultWorld = this.world;
+        this.switchWorld(world);
+        this.setOverlay('replay');
+      } else this.sound.newFight(this.renderer.ownShips);
+      this.renderer.cut();
+      replay.land(this.rendering ? (dt) => this.renderer.runOn(world, dt) : undefined);
+      this.acc = 0;
+      this.renderer.updateCamera(world, 0, true);
       if (!replay.held) this.waitAtEnd();
       return;
     }
@@ -929,7 +925,9 @@ export class Game {
     if (timeline) {
       const { position, length } = this.replay!;
       timeline.value = String(Math.round(position * Number(timeline.max)));
-      document.getElementById('replay-time')!.textContent = clock(position * length);
+      const at = clock(position * length);
+      document.getElementById('replay-time')!.textContent = at;
+      timeline.ariaValueText = `${at} of ${clock(length)}`;
     }
   }
 
@@ -1085,6 +1083,7 @@ export class Game {
 
   /** Draw the world, play its sounds and bring the HUD up to date. `running`: time passes in this state. */
   show(dt: number, running: boolean): void {
+    if (this.replay?.jumped && this.overlay === 'replay') return; // it is between two moments: keep the picture of the last
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
     // so the ships stay where the pause screen leaves them clear. One waiting for an opponent gone quiet
     // moves only as far as the match does.
