@@ -59,6 +59,7 @@ leaving and pausing.
 | `FreshReady` | A match only starts on a "ready" the guest gave after the last match began, under the host's latest config and at the host's hazard level |
 | `SameConfig` | Every match starts on both screens under the same config |
 | `LevelsAgree` | Once nothing is on its way, both pickers show the same hazard level (and mode) |
+| `LatestStands` | The guest's latest change of the hazard level (or mode) is never undone by the host's word on an earlier one |
 | `ReadyShown` | Once nothing is on its way, each player is shown as ready or not on the other's screen as on their own |
 | `ReadyStarts` | Once nothing is on its way and the host is done with its config, a match both players are ready for has started |
 | no deadlock | Every match reaches its end on both screens (a guest left waiting shows up here) |

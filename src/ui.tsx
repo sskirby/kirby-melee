@@ -10,23 +10,24 @@
 // writes directly every frame, and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
-import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
-import { teamScore } from './teams.ts';
+import { scoreText, teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { placeShipTip, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
+import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { RANDOM_SHIP } from './picks.ts';
-import type { Game, Mode } from './main.ts';
+import type { Game, HeldAction, Mode } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Sub, SwitchButton, TextInput, Title,
+  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -86,9 +87,9 @@ export function renderFatal(container: HTMLElement, { title, message, store, onN
 function App({ g }: GameProps) {
   const ov = g.overlay;
   const hud = ov !== 'menu' && ov !== 'online' && ov !== 'tweaks';
-  // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players.
+  // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players, and the volume slider their arrow keys.
   const { fighting } = g;
-  useLayoutEffect(() => { if (fighting && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur(); }, [fighting]);
+  useLayoutEffect(() => { const el = document.activeElement; if (fighting && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) el.blur(); }, [fighting]);
   const touchP = g.touchUi ? g.touchPlayer() : null;
   return (
     <>
@@ -98,8 +99,9 @@ function App({ g }: GameProps) {
       {ov === 'over' && <Over g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
-      {g.online && <NetInfo g={g} />}
-      {g.netWaiting() && <NetWait g={g} />}
+      {g.online && ov !== 'online' && <NetInfo g={g} />}
+      {/* (While paused it has its place in the pause menu.) */}
+      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
       {g.toastText && (
         <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
           <span className="whitespace-pre-line">{g.toastText}</span>
@@ -114,9 +116,14 @@ function App({ g }: GameProps) {
   );
 }
 
-const NetWait = ({ g }: GameProps) => (
-  <div id="net-wait" className="pointer-events-none absolute top-[40%] left-1/2 -translate-x-1/2 text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]">
+/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. `row`: the last two side by side, in fewer words. */
+const NetWait = ({ g, className, row }: GameProps & { className: string; row?: boolean }) => (
+  <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]', className)}>
     {g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
+    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && 'flex-col')}>
+      {g.online?.givesUpIn != null && <div id="net-wait-left" className="text-lg">{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
+      {g.online?.mayStopWaiting && <HoldEscButton g={g} action="stopWaiting" id="btn-stop-waiting" className="pointer-events-auto text-base font-normal" onClick={() => g.online?.stopWaiting()}>Stop waiting</HoldEscButton>}
+    </div>
   </div>);
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
@@ -150,13 +157,16 @@ function Menu({ g }: GameProps) {
       <div id="players" className="flex max-w-[96vw] gap-7" style={{ minHeight: leastPickerHeight(g) }}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
         {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+        {g.spectating && g.online?.waiting && <Button id="btn-take-seat" big onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>}
         {!g.online && <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>}
         {/* Online, the host's tweaks are everyone's: only the host changes them. */}
         {(!g.online || g.online.me === 0) && <Button id="btn-tweaks" onClick={() => g.openEditor()}>Tweak config</Button>}
       </div>
       {note && <Note id="tweaks-note" className="opacity-90">{note}</Note>}
       {g.spectating
-        ? <Hint className="spectating">You're watching this game. The match starts when both players are ready.</Hint>
+        ? <Hint className="spectating">You're watching this game. {g.online?.waiting
+          ? 'The other player left: take their place, or stay and watch whoever does.'
+          : 'The match starts when both players are ready.'}</Hint>
         : g.online
         ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
         : g.touchUi
@@ -191,6 +201,10 @@ const Key = ({ code }: { code: string }) => <b>{keyLabel(code)}</b>;
 /** A button's keyboard shortcut, "(Enter)". Not on a touch screen, where there are no keys. */
 const Shortcut = ({ g, children }: GameProps & { children: ReactNode }) => (g.touchUi ? null : <small>({children})</small>);
 
+/** A button that holding Esc for a second presses too, filling up meanwhile. A click or a tap presses it at once. */
+const HoldEscButton = ({ g, action, children, ...props }: GameProps & ComponentProps<typeof Button> & { action: HeldAction }) => (
+  <Button {...props} filled={g.holdProgress(action)}>{children} <Shortcut g={g}>hold Esc</Shortcut></Button>);
+
 /** One player's column of the picker: human or computer, then a ship (duel) or a budget and team (team battle). */
 function PlayerColumn({ g, i }: PlayerProps) {
   const pick = g.picks[i];
@@ -214,13 +228,27 @@ function PlayerColumn({ g, i }: PlayerProps) {
                 <p key={`${p} ${mode}`} className="col-start-1 row-start-1 m-0" style={{ visibility: p === i && mode === g.mode ? 'visible' : 'hidden' }}><PickerKeys g={g} i={p} mode={mode} /></p>)))}
             </div>)}
         </>)}
-      {!g.touchUi && <p className={cx('keys fly', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
-        In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
-      </p>}
+      {/* A person's flight keys or the computer's skill, in the same place, so that switching between them moves nothing. */}
+      <div className="grid items-center">
+        {!g.touchUi && <p className={cx('keys fly col-start-1 row-start-1', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
+          In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
+        </p>}
+        {!o && <SkillPicker g={g} i={i} />}
+      </div>
       <ReadyTag shown={!!pick.ready} />
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
 }
+
+/** How well the computer flies for player i: easy, normal or hard (src/skill.ts). */
+const SkillPicker = ({ g, i }: PlayerProps) => (
+  <div className="skill col-start-1 row-start-1 mb-2 flex items-center gap-2.5" style={{ visibility: g.picks[i].human ? 'hidden' : 'visible' }}>
+    <span className="text-xs opacity-75">Skill</span>
+    <div className={cx('flex flex-1', !g.touchUi && 'text-xs [&>button]:py-0.5')}>
+      {SKILLS.map((skill) => (
+        <SwitchButton key={skill} data-skill={skill} pressed={g.picks[i].skill === skill} onClick={() => g.setSkill(i, skill)}>{SKILL_NAMES[skill]}</SwitchButton>))}
+    </div>
+  </div>);
 
 /** What player i's keys do in their column of the picker. */
 function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
@@ -248,7 +276,7 @@ const LIST_HEIGHT = 'h-[46vh] min-h-0';
 
 /** ...down to this much of the picker, which leaves the lists 180 px. In a window shorter still the menu scrolls. */
 function leastPickerHeight(g: Game): string {
-  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? 0 : g.online ? 25 : 50 /* a line or two about the keys */);
+  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? (g.online ? 0 : 42 /* Skill */) : g.online ? 25 : 56 /* a line about the keys, and another or Skill */);
   return `calc(min(46vh, 180px) + ${rest}px)`;
 }
 
@@ -288,7 +316,7 @@ function TeamPick({ g, i }: PlayerProps) {
         <Button className="min-w-[34px]" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
         <span className="val min-w-14 text-center text-3xl font-extrabold text-(--pc)">{pick.budget}</span>
         <Button className="min-w-[34px]" title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>
-        <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{teamScore(pick.team, (id) => g.shipById(id))} pts spent<br />{n} ship{n === 1 ? '' : 's'}</span>
+        <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts spent<br />{n} ship{n === 1 ? '' : 's'}</span>
         <Button title="Draw a new random team" onClick={() => g.reroll(i)}>New team</Button>
       </div>
       <CardList className="team-list min-h-0 flex-1">
@@ -370,12 +398,19 @@ function PauseMenu({ g }: GameProps) {
   }, [players]);
   return (
     <>
-      <Title>Paused</Title>
-      {g.online?.lock && (g.spectating
-        ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
-        : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
+      {/* A stalled match says so in place of these: it comes and goes, and must not move the buttons under anyone's finger. */}
+      <div className="relative">
+        <div className={cx('flex flex-col items-center gap-3.5', g.netWaiting() && 'invisible')}>
+          <Title>Paused</Title>
+          {g.online?.lock && (g.spectating
+            ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
+            : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
+        </div>
+        {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
+      </div>
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
+      {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
     </>);
@@ -488,7 +523,7 @@ function Between({ g }: GameProps) {
       {!o?.watching && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
         ? !o?.next?.me && <small>({left})</small>
         : <small>(Enter{o?.next?.me ? '' : `, ${left}`})</small>}</Button>}
-      <Button id="btn-between-quit" filled={g.leaveProgress} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <Shortcut g={g}>hold Esc</Shortcut></Button>
+      <HoldEscButton g={g} action="leave" id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</HoldEscButton>
     </Overlay>);
 }
 
@@ -521,9 +556,9 @@ function Teams({ g }: GameProps) {
     </div>);
 }
 
-/** Host a game or join one by its room code. The first button takes the focus, for the keyboard (unless an invite link is being followed). */
+/** Host a game or join one by its room code. The first button takes the focus, for the keyboard (unless an invite link is being followed, or the dialog came up by itself). */
 function Online({ g }: GameProps) {
-  const u = g.lobby;
+  const u = g.lobby, watching = g.online?.watcherCount;
   const copy = async () => {
     try { await navigator.clipboard.writeText(u.link); u.setStatus('Link copied.'); }
     catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
@@ -539,7 +574,7 @@ function Online({ g }: GameProps) {
             <Sub>Send your friend the code, or this link:</Sub>
             <div className="flex gap-1.5">
               <TextInput id="invite-link" className="w-[340px] text-xs" readOnly value={u.link} />
-              <Button id="btn-copy-link" autoFocus onClick={copy}>Copy</Button>
+              <Button id="btn-copy-link" autoFocus={g.dialogGrace <= 0 /* one that comes up unasked would get an Enter meant for the match */} onClick={copy}>Copy</Button>
             </div>
           </div>)
         : (
@@ -553,7 +588,9 @@ function Online({ g }: GameProps) {
               <Button type="submit">Join</Button>
             </form>
           </div>)}
-      <p className={cx('m-0 min-h-5 max-w-[520px] text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
+      <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
+      {/* A room whose last guest left keeps its spectators. */}
+      {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
     </Overlay>);
 }
@@ -585,10 +622,10 @@ function NetInfo({ g }: GameProps) {
  * bars and the "dead" fade change every frame, so Game.updateHud writes those
  * straight into the page and React leaves them alone.
  */
-/** Who flies player i's ship, after its name: " (CPU)", or online " (you)" / " (online)". */
+/** Who flies player i's ship, after its name: " (CPU)", or its skill if not normal (no longer than CPU: with a long name it must fit the panel), or online " (you)" / " (online)". */
 function playerTag(g: Game, i: number) {
   const c = g.controllers[i];
-  return c && 'ai' in c ? ' (CPU)' : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
+  return c && 'ai' in c ? ` (${c.ai.skill === 'normal' ? 'CPU' : SKILL_NAMES[c.ai.skill]})` : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
 }
 
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
@@ -644,31 +681,82 @@ function RosterChip({ state, title, children }: { state: 'lost' | 'current' | 'w
 /** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
 const shortName = (name: string) => String(name).split(/\s+/)[0];
 
-/** Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. */
+/** The volume, from silent to as loud as the config allows, with its percentage. */
+function VolumeSlider({ g }: GameProps) {
+  const volume = g.sound.muted ? 0 : g.sound.volume;
+  return (
+    <span className="flex items-center gap-2">
+      <Slider aria-label="Volume" className="w-32" value={volume} onChange={(v) => g.sound.setVolume(v)} onStart={() => g.sound.startVolume()} onSettle={() => g.sound.settleVolume()} />
+      <span className="volume w-9 text-right text-xs">{Math.round(volume * 100)}%</span>
+    </span>);
+}
+
+/** Milliseconds to wait for the click of a press that has lifted. */
+const CLICK_WAIT = 400;
+
+/**
+ * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it
+ * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
+ * in a fight, where the fire buttons are over that corner: there a tap mutes, and the pause screen has the slider.
+ */
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
   const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
-  const label = st === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
-  const unlocking = useRef(false); // the key that presses it is also "any key for sound": then it shouldn't mute as well
+  // A press on the speaker can let sound start before it lifts. The label, and so the button's size, stays until the
+  // press is over, or the click lands on whatever is behind where the button was.
+  const [pressed, setPressed] = useState(false);
+  const shown = pressed && st === 'on' ? 'locked' : st;
+  const label = shown === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
+  const press = () => {
+    unlocking.current = st === 'locked';
+    if (st !== 'locked') return;
+    setPressed(true);
+    // The click comes just after the finger lifts, if it comes at all.
+    const lifted = () => {
+      for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, lifted);
+      setTimeout(() => setPressed(false), CLICK_WAIT);
+    };
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, lifted);
+  };
+  const box = useRef<HTMLDivElement>(null);
+  const [tapped, setTapped] = useState(false);
+  const inFight = () => g.touchPlayer() !== null && !g.onlinePaused, fighting = inFight();
+  useEffect(() => { if (fighting) setTapped(false); }, [fighting]);
+  useEffect(() => {
+    if (!tapped) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setTapped(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [tapped]);
+  // The press or key that first lets the browser play sound does only that: by the time it is a click, sound is on, and it would mute it again.
+  const unlocking = useRef(false);
   const click = (e: ReactMouseEvent<HTMLButtonElement>) => {
     const byKey = e.detail === 0;
-    if (byKey && unlocking.current) return;
     g.sound.unlock();
+    setPressed(false);
+    if (unlocking.current) { if (!byKey) unlocking.current = false; return; } // (a held key clicks again and again)
+    if (g.touchUi && !tapped && !inFight()) { setTapped(true); return; }
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
   };
   return (
-    <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
-            className={cx('absolute right-3 bottom-3 z-5 flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
-                          st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
-            onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
-      <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
-        <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
-        {st === 'muted'
-          ? <path d="M16 9l6 6M22 9l-6 6" />
-          : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
-      </svg>
-      <span>{label}</span>
-    </button>);
+    <div ref={box} className="group absolute right-3 bottom-3 z-5">
+      <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
+              className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
+                            st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
+              onPointerDown={press} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
+        <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
+          <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
+          {st === 'muted'
+            ? <path d="M16 9l6 6M22 9l-6 6" />
+            : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
+        </svg>
+        <span>{label}</span>
+      </button>
+      {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
+      <div id="volume" className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
+        <div className="rounded-md border border-edge bg-space/90 px-2.5 py-1"><VolumeSlider g={g} /></div>
+      </div>
+    </div>);
 }
 
 // ---------------------------------------------------------------- ship stat card

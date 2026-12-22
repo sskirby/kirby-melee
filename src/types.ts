@@ -227,6 +227,17 @@ export interface CameraConfig { minViewHeight: Positive; margin: NonNegative; fo
 
 export interface StartPosition { x: number; y: number; angle?: Degrees }
 
+/** What a skill level does to the computer pilot (see src/skill.ts). */
+export interface SkillLevel {
+  reactionTimeMultiplier?: NonNegative;
+  aimErrorMultiplier?: NonNegative;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  energyShare?: number;
+}
+
 export interface GameConfig {
   physics: {
     /**
@@ -322,6 +333,8 @@ export interface GameConfig {
      * for a small or distant one. Defaults: `DEFAULT_MINIMUM_AIM_TOLERANCE` in src/ai.ts.
      */
     minimumAimToleranceDegrees?: { shot?: Degrees; chargedShot?: Degrees; beam?: Degrees; burn?: Degrees; dive?: Degrees };
+    /** What the levels on the menu do to the settings above. Normal is those settings as they are. Defaults: `DEFAULT_SKILL_LEVELS` in src/skill.ts. */
+    skillLevels?: { easy?: SkillLevel; hard?: SkillLevel };
   };
   render: {
     /**

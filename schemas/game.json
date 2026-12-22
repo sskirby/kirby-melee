@@ -368,6 +368,22 @@
      "patternProperties": {
       "^_": {}
      }
+    },
+    "skillLevels": {
+     "type": "object",
+     "properties": {
+      "easy": {
+       "$ref": "#/definitions/SkillLevel"
+      },
+      "hard": {
+       "$ref": "#/definitions/SkillLevel"
+      }
+     },
+     "additionalProperties": false,
+     "description": "What the levels on the menu do to the settings above. Normal is those settings as they are. Defaults: `DEFAULT_SKILL_LEVELS` in src/skill.ts.",
+     "patternProperties": {
+      "^_": {}
+     }
     }
    },
    "required": [
@@ -897,6 +913,27 @@
     "y"
    ],
    "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "SkillLevel": {
+   "type": "object",
+   "properties": {
+    "reactionTimeMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "aimErrorMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "energyShare": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    }
+   },
+   "additionalProperties": false,
+   "description": "What a skill level does to the computer pilot (see src/skill.ts).",
    "patternProperties": {
     "^_": {}
    }
