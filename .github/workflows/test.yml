@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
-      - run: npm ci
+      - run: npm ci && npx tsc -v || npm ci # (why: the ui job)
       - name: Type check
         run: npx tsc -p .
       - name: Unit tests
