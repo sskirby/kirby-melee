@@ -3,56 +3,99 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { rollTheme } from '../src/theme.ts';
-import { normAngle, radians } from '../src/angles.ts';
-import { onTheWayOut, wayOut, type Side } from '../src/way-out.ts';
+import { hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
+import { HAZARD_LEVELS } from '../src/hazard-level.ts';
+import { angleOf, fromDegrees, normAngle, radians, turned, type Radians } from '../src/angles.ts';
+import { onTheWayOut, wayOut, type LastWay } from '../src/way-out.ts';
 import { byId, config, ships, still } from './arena.ts';
 import type { ShipConfig } from '../src/types.ts';
 
-/** `cfg` alone and at rest `gap` above the surface of the biggest black hole on normal hazards. */
-function deep(cfg: ShipConfig, gap = 1) {
-  const theme = structuredClone(rollTheme(config, 1)), size = config.variety!.centralBodyRadiusMultiplier![1];
+/** How long `cfg` takes to get out of the biggest black hole (its jets left out) by following the arrow, `gap` above the surface at first and circling at `vy`. */
+function secondsOut(cfg: ShipConfig, gap: number, vy: number): number {
+  const highest = HAZARD_LEVELS.reduce((a, b) => (hazardMultiplier(config, b) > hazardMultiplier(config, a) ? b : a));
+  const size = withHazardLevel(config, highest).variety!.centralBodyRadiusMultiplier![1];
+  const theme = structuredClone(rollTheme(config, 1));
   Object.assign(theme.centralBody, { kind: 'planet', radius: config.centralBody.radius * size, mass: config.centralBody.mass * size ** 3 * 1.6 });
   theme.asteroidCount = 0;
-  const w = new World(config, [cfg], { seed: 1, theme });
-  const [s] = w.ships;
-  Object.assign(s, { x: w.centralBody.r + s.r + gap, y: 0, vx: 0, vy: 0, angle: radians(0) });
-  return { w, s };
+  const w = new World(config, [cfg], { seed: 1, theme }), [s] = w.ships;
+  Object.assign(s, { x: w.centralBody.r + s.r + gap, y: 0, vx: 0, vy, angle: radians(0) });
+  const last: LastWay = { shown: false };
+  for (let i = 0; i < 60 / w.dt; i++) {
+    if (w.arena.distance(s, w.centralBody) > 800) return i * w.dt;
+    const way = wayOut(w, s, last);
+    last.shown = !!way; last.side = way?.side ?? last.side;
+    // With no arrow, just burn straight up.
+    const off = normAngle((way?.heading ?? angleOf(s.x, s.y)) - s.angle);
+    w.step([{ thrust: way ? onTheWayOut(s, way) : true, left: off > 0.03, right: off < -0.03 }]);
+    s.crew = s.crewMax; // scraping the surface on the way doesn't count here
+  }
+  return Infinity;
 }
 
-test('every ship that follows the arrow gets out of the well', () => {
+test('every ship that follows the arrow gets out of the well, from the surface up and circling either way', () => {
   const stuck: string[] = [];
-  for (const cfg of ships) {
-    const { w, s } = deep(cfg);
-    let side: Side | undefined, out = false;
-    for (let i = 0; i < 40 / w.dt && !out; i++) {
-      const way = wayOut(w, s, side);
-      side = way?.side;
-      // With no arrow, just burn straight up.
-      const off = normAngle((way?.heading ?? Math.atan2(s.y, s.x)) - s.angle);
-      w.step([{ thrust: way ? onTheWayOut(s, way) : true, left: off > 0.03, right: off < -0.03 }]);
-      s.crew = s.crewMax; // scraping the surface on the way doesn't count here
-      out = w.arena.distance(s, w.centralBody) > 800;
-    }
-    if (!out) stuck.push(cfg.id);
+  for (const cfg of ships) if (secondsOut(cfg, 1, 0) === Infinity) stuck.push(cfg.id);
+  // The slowest two used to settle into a circle halfway up, with the arrow still on.
+  for (const id of ['dominion_wedge', 'basilica_dreadnought']) {
+    for (const gap of [1, 200, 400]) for (const vy of [-150, -100, 100, 150]) if (secondsOut(byId(id), gap, vy) === Infinity) stuck.push(`${id} ${gap} up at ${vy}`);
   }
   assert.deepEqual(stuck, []);
 });
 
-test('the arrow shows only when the ship is not getting out by itself', () => {
+/** A Dominion Wedge round a plain planet, moved to `d` out with this speed. */
+function wedge(d = 250, vx = 0, vy = 0) {
   const w = new World(still, [byId('dominion_wedge')], { seed: 1 }), [s] = w.ships;
-  const at = (d: number, vx = 0, vy = 0) => { Object.assign(s, { x: d, y: 0, vx, vy }); return wayOut(w, s); };
+  Object.assign(s, { x: d, y: 0, vx, vy });
+  return { w, s };
+}
+
+test('the arrow shows only when the ship is not getting out by itself', () => {
+  const at = (d: number, vx = 0, vy = 0) => { const { w, s } = wedge(d, vx, vy); return wayOut(w, s); };
   assert.ok(at(250));
   assert.equal(at(700), null); // its engine is stronger than the pull there
   assert.equal(at(250, 300, 0), null); // on its way up fast enough
   assert.ok(at(300, -400, 0)); // diving straight at the body
 });
 
+test('no arrow for a ship that is gone, shut down, or that gravity does not hold', () => {
+  const { w, s } = wedge();
+  assert.ok(wayOut(w, s));
+  s.status.shutdown = 1;
+  assert.equal(wayOut(w, s), null);
+  s.status.shutdown = 0;
+  const buff = (patch: object) => { s.buff = { t: 1, ab: { thrustMultiplier: 1, ignoreGravity: false, ...patch } } as unknown as typeof s.buff; };
+  buff({ ignoreGravity: true });
+  assert.equal(wayOut(w, s), null);
+  buff({ thrustMultiplier: 3 }); // 180 against a pull of 127
+  assert.equal(wayOut(w, s), null);
+  buff({});
+  assert.ok(wayOut(w, s));
+  s.alive = false;
+  assert.equal(wayOut(w, s), null);
+});
+
+test('an arrow that shows stays until the ship is clearly getting out, so it does not flicker', () => {
+  // Climbing just fast enough to reach the height where its engine beats gravity.
+  const { w, s } = wedge(200);
+  s.vx = 1.002 * Math.sqrt(2 * w.GM * (1 / 200 - 1 / Math.sqrt(w.GM / s.cfg.thrust)));
+  assert.equal(wayOut(w, s), null);
+  assert.ok(wayOut(w, s, { shown: true }));
+  s.vx *= 1.2;
+  assert.equal(wayOut(w, s, { shown: true }), null);
+});
+
 test('the arrow points the way the ship circles, and keeps its side when it slows', () => {
-  const w = new World(still, [byId('dominion_wedge')], { seed: 1 }), [s] = w.ships;
-  Object.assign(s, { x: 250, y: 0, vx: 0, vy: 100 });
+  const { w, s } = wedge(250, 0, 100);
   assert.equal(wayOut(w, s)!.side, 1);
   s.vy = -100;
-  assert.equal(wayOut(w, s, 1)!.side, -1);
+  assert.equal(wayOut(w, s, { side: 1, shown: true })!.side, -1);
   s.vy = -10;
-  assert.equal(wayOut(w, s, 1)!.side, 1);
+  s.angle = radians(-0.5); // the nose on the other side changes nothing
+  assert.equal(wayOut(w, s, { side: 1, shown: true })!.side, 1);
+});
+
+test('a burn counts up to 60 degrees off the way out', () => {
+  const { w, s } = wedge(), way = wayOut(w, s)!;
+  const off = (by: Radians) => { s.angle = turned(way.heading, by); return onTheWayOut(s, way); };
+  assert.deepEqual([off(fromDegrees(55)), off(fromDegrees(-55)), off(fromDegrees(65)), off(fromDegrees(-65))], [true, true, false, false]);
 });

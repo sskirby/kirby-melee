@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { approach } from '../curves.ts';
-import type { Radians } from '../angles.ts';
+import { radians, type Radians } from '../angles.ts';
 
 /** How far the chevrons run, and how far they reach to each side, in arena units. */
 const LENGTH = 150;
@@ -41,7 +41,7 @@ void main() {
 
 export class WayOutArrow {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
-  heading = 0 as Radians;
+  heading = radians(0);
 
   /** `reach` is how far out the ship's gauges go, in arena units; `scale` is how many of those one unit of the mesh's parent is. */
   constructor(reach: number, scale: number) {
@@ -69,6 +69,6 @@ export class WayOutArrow {
     this.mesh.visible = u.uAlpha.value > 0.02;
     this.mesh.rotation.z = this.heading - angle; // undo the ship's turn
     u.uTime.value = time;
-    u.uColor.value.set(burn ? BURN_NOW : TURN_THIS_WAY);
+    if (heading !== null) u.uColor.value.set(burn ? BURN_NOW : TURN_THIS_WAY); // (it fades out in the colour it had)
   }
 }

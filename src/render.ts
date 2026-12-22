@@ -114,6 +114,8 @@ export class Renderer {
   revealCloaked: ReadonlySet<number> = new Set();
   /** The ships flown from this screen: an ability refused for want of energy shows on these. */
   ownShips: ReadonlySet<number> = new Set();
+  /** Those of them being steered (see ViewHost). */
+  steered: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
   cameraAt = new THREE.Vector3();
   aspect = 1;

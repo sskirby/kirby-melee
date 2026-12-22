@@ -6,7 +6,7 @@ import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
-import { onTheWayOut, wayOut, type Side } from '../way-out.ts';
+import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
 import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
@@ -139,7 +139,7 @@ export class ShipView implements EntityView<Ship> {
   highlight?: StartHighlight;
   /** Shows a player stuck in the central body's well how to burn out of it, and which way round it last pointed. */
   arrow?: WayOutArrow;
-  side?: Side;
+  lastWay: LastWay = { shown: false };
   /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
   reach: number;
   /** How hard the ship has been turning lately, which the hull rolls with. */
@@ -203,7 +203,7 @@ export class ShipView implements EntityView<Ship> {
   cut(): void {
     this.bank = 0;
     this.lastAngle = undefined;
-    this.side = undefined;
+    this.lastWay = { shown: false };
     this.arrow?.hide();
     this.hitFlash.glow = new HitGlow();
   }
@@ -259,8 +259,8 @@ export class ShipView implements EntityView<Ship> {
   /** The arrow out of the central body's well. A cloaked ship has none, since it would give the ship away. */
   showWayOut(e: Ship, world: World, cloaked: boolean, frameDt: number): void {
     if (!this.arrow) return;
-    const way = cloaked ? null : wayOut(world, e, this.side);
-    this.side = way?.side;
+    const way = cloaked || !this.host.steered.has(e.id) ? null : wayOut(world, e, this.lastWay);
+    this.lastWay = { side: way?.side ?? this.lastWay.side, shown: !!way };
     if (cloaked) this.arrow.hide();
     this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
   }

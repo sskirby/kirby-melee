@@ -17,10 +17,10 @@ async function sink(page: Page): Promise<void> {
   });
 }
 
-/** Draw for half a second without time passing in the world, and say what each ship's arrow shows. */
+/** Draw for a second without time passing in the world, and say what each ship's arrow shows. */
 const arrows = (page: Page) => page.evaluate(() => {
   const k = window.kirbyMelee;
-  for (let i = 0; i < 30; i++) k.renderer.render(k.world, 1 / 60);
+  for (let i = 0; i < 60; i++) k.renderer.render(k.world, 1 / 60);
   return k.world!.ships.map((s) => {
     const mesh = (k.renderer.views.get(s.id) as unknown as ArrowView).arrow?.mesh;
     return mesh?.visible ? mesh.material.uniforms.uColor.value.getHexString() : null;
@@ -40,6 +40,23 @@ test('a player\'s ship stuck in the well gets an arrow, which turns green once i
   await page.evaluate(() => { window.kirbyMelee.world!.ships[0].cloak = 1; });
   expect((await arrows(page))[0]).toBeNull(); // it would give a cloaked ship away
   await page.evaluate(() => { const s = window.kirbyMelee.world!.ships[0]; s.cloak = 0; s.x = 1200; });
+  expect((await arrows(page))[0]).toBeNull();
+});
+
+test('the arrow goes when nobody steers the ship any more, and at once when the picture jumps', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await sink(page);
+  expect((await arrows(page))[0]).not.toBeNull();
+  const afterJump = await page.evaluate(() => {
+    const k = window.kirbyMelee, view = k.renderer.views.get(k.world!.ships[0].id) as unknown as ArrowView & { cut(): void };
+    view.cut();
+    return view.arrow!.mesh.visible;
+  });
+  expect(afterJump).toBe(false);
+  expect((await arrows(page))[0]).not.toBeNull();
+  // A replay, too, plays while the match is over.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.state = 'over'; k.tick(1 / 60); });
   expect((await arrows(page))[0]).toBeNull();
 });
 

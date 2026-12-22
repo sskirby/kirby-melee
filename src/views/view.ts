@@ -53,6 +53,8 @@ export interface ViewHost {
   revealCloaked: ReadonlySet<number>;
   /** The ships flown from this screen. */
   ownShips: ReadonlySet<number>;
+  /** Those of them whose player can steer now: none in a replay or once the duel is over. */
+  steered: ReadonlySet<number>;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx: AbilityFx;
   /** Where a ship's model comes from. */
