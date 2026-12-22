@@ -125,6 +125,35 @@ test('an empty code is turned down before anything is loaded', async () => {
   assert.deepEqual([err.kind, link.stages], ['empty-code', []]);
 });
 
+test('a room code can be typed in lower case, with spaces or dashes', async () => {
+  for (const typed of ['abcde', ' ABC-de ', 'a b c d e']) {
+    const { result, peer, conn } = await joining(new TestLink(), typed);
+    assert.deepEqual(peer.called, ['test-ABCDE'], typed);
+    conn.opens();
+    conn.emit('data', { type: 'welcome', role: 'play' });
+    assert.deepEqual(await result, { code: 'ABCDE', role: 'play' });
+  }
+});
+
+test('a host whose room code someone else has draws another, and gives up if every one is taken', async (t) => {
+  t.after(() => { FakePeer.server = (peer) => peer.emit('open'); });
+  const taken = (peer: FakePeer) => peer.emit('error', { type: 'unavailable-id', message: 'ID is taken' });
+  let tries = 0;
+  FakePeer.server = (peer) => { if (++tries < 3) taken(peer); else peer.emit('open'); };
+  FakePeer.made = [];
+  const link = new TestLink(), codes = ['AAAAA', 'BBBBB', 'CCCCC'];
+  link.newCode = () => codes.shift()!;
+  assert.equal(await link.host(() => {}), 'CCCCC');
+  assert.deepEqual(FakePeer.made.map((p) => [p.id, p.destroyed]), [['test-AAAAA', true], ['test-BBBBB', true], ['test-CCCCC', false]]);
+  assert.equal(link.peer, FakePeer.made[2] as unknown);
+  link.close();
+
+  FakePeer.server = taken;
+  FakePeer.made = [];
+  const err = await failure(new TestLink().host(() => {}) as Promise<unknown>);
+  assert.deepEqual([err.stage, FakePeer.made.length], ['server', 5]);
+});
+
 test('the host gets its room back after the matchmaking server drops, and says when it can\'t', async () => {
   const link = new TestLink({ ...NET, connectTimeoutSeconds: 0.2 });
   const states: BrokerState[] = [];

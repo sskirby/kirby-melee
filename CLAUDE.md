@@ -47,6 +47,9 @@ adding to that file or writing a helper of your own.
 - **Simulation test:** the `test/<feature>.test.ts` it belongs to. Set up worlds
   with `duel`, `run` and `hold` from `test/arena.ts`, and get an ability as its
   exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
+- **Online session test** (`src/online.ts`): `test/online-session.test.ts`, with a
+  `room` of players from `test/room.ts`. Only what needs the page (screens, keys,
+  sound, the config editor) goes in `e2e/online.spec.ts`.
 
 ### Config fields
 
