@@ -1,9 +1,9 @@
 // Cloaking devices.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
-export interface CloakAbility extends AbilityBase { type: 'cloak'; duration: number; firstShotMultiplier: number }
+export interface CloakAbility extends AbilityBase { type: 'cloak'; duration: NonNegative; firstShotMultiplier: NonNegative }
 
 export const cloak = defineAbility<CloakAbility>({
   type: 'cloak',

@@ -5,7 +5,7 @@
 import type { ShipConfig } from './types.ts';
 
 /** What a ship file is. */
-export const SHIP_ABOUT = 'One ship: how it flies, fights and looks. Any field it leaves out takes its default.';
+export const SHIP_ABOUT = 'One ship: how it flies, fights and looks. Any field it leaves out takes its default, but for id and name.';
 
 /** Every top-level ship field must be described: the type checker enforces it. */
 export const SHIP_FIELDS: Record<keyof ShipConfig, string> = {

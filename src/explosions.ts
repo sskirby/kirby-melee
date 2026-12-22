@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { makeNoise, context2d } from './textures.ts';
 import { makeRng, type Rng } from './util.ts';
-import type { Color, GameConfig, Range } from './types.ts';
+import type { Color, Count, GameConfig, NonNegativeRange, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
 import { freeMaterial, freeTree, markShared } from './dispose.ts';
 import { partsOf } from './hull-merge.ts';
@@ -19,13 +19,18 @@ import { Emission } from './emission.ts';
 
 /** render.explosion in config/game.json. */
 export interface ExplosionConfig {
-  maxPieces: number;
-  extraShards: number;
+  maxPieces: Count;
+  extraShards: Count;
   debrisSpeed: Range;
   debrisSpin: Range;
-  debrisLife: Range;
-  fireballPuffs: number;
-  secondaryBlasts: number;
+  debrisLife: NonNegativeRange;
+  fireballPuffs: Count;
+  secondaryBlasts: Count;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 10000
+   */
   sparks: number;
   smoke: boolean;
 }

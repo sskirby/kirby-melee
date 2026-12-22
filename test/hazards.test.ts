@@ -290,3 +290,8 @@ test('the computer pilot keeps further from a denser central body, which pulls h
   assert.equal(dense.thrust, true);
   assert.notDeepEqual(think(1), dense, 'a plain planet at the same distance is no danger');
 });
+
+test('a big hazard multiplier does not ask for more asteroids than can be moved in time', () => {
+  const game = withHazardLevel({ ...config, hazardMultipliers: { high: 1000 } }, 'high');
+  assert.deepEqual(game.asteroids.count, [500, 500]);
+});

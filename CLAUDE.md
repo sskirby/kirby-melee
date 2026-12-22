@@ -54,7 +54,14 @@ adding to that file or writing a helper of your own.
 ### Config fields
 
 Every field needs a type and a description. Run `mise run docs` after changing
-either.
+either: it also makes the JSON schemas in `schemas/`, which every config file is
+checked against, so the type is the check. Never edit a schema by hand.
+
+- **Numbers:** use `Positive`, `NonNegative` or `Count` (`src/types.ts`), or
+  `@minimum`/`@maximum` in a comment on the field, where others break the game.
+- **Optional:** `?` if the code has a fallback, or a default in
+  `src/config-defaults.ts` or the ability's file.
+- **Two fields that depend on each other:** `contradictions` in `src/config.ts`.
 
 - **Ships:** type in `src/types.ts`, description in `src/ship-fields.ts`.
 - **Abilities:** all in `src/abilities/<type>.ts`, with defaults and stat-card

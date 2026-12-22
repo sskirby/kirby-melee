@@ -438,8 +438,8 @@ test('a renderer that has handed its canvas to the next one no longer follows th
   expect(await page.evaluate(() => (window as unknown as { oldResizes: number }).oldResizes)).toBe(0);
 });
 
-test('a config that asks for endless stars and explosions still draws, within limits', async ({ page }) => {
-  await openGame(page, { tweaks: { 'config/game.json': { render: { starCount: 1e9, galaxyCount: 1e9, distantGalaxyCount: 1e9, explosion: { fireballPuffs: 1e9, secondaryBlasts: 1e9, sparks: 1e9, extraShards: 1e9 } } } } });
+test('a config that asks for the most stars and explosions it may still draws, within limits', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { render: { starCount: 100_000, galaxyCount: 500, distantGalaxyCount: 500, explosion: { fireballPuffs: 500, secondaryBlasts: 500, sparks: 10_000, extraShards: 500 } } } } });
   const made = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
