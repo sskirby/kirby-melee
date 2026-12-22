@@ -33,7 +33,7 @@ const PLACE_TRIES = 30;
 export function placeAsteroid(world: World, r: number, when: 'start' | 'later'): Moving {
   const field = world.theme.asteroidField;
   if (field.layout === 'shower') return when === 'start' ? showerStart(world, r) : showerEntry(world, r);
-  const belt = world.game.asteroids.layouts?.belt;
+  const belt = world.game.asteroids.layouts.belt;
   if (!belt) return showerStart(world, r); // the theme only rolls a belt when there is one
   const rng = world.rng;
   let x = 0, y = 0;
@@ -55,7 +55,7 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
 /** How near and how far from the central body's centre the match's belt can reach (see beltReachAt). Null for a shower. */
 export function beltReach(world: World): { inner: number; outer: number } | null {
   const field = world.theme.asteroidField;
-  if (field.layout !== 'belt' || !world.game.asteroids.layouts?.belt) return null;
+  if (field.layout !== 'belt' || !world.game.asteroids.layouts.belt) return null;
   return beltReachAt(world.game, field.radius);
 }
 
@@ -92,7 +92,7 @@ function clearSpot(world: World, rock: Point & { r: number }): boolean {
 /** A shower rock's velocity: the shower's heading, strayed by up to its spread, at a speed in its range. */
 function showerVelocity(world: World): { vx: number; vy: number } {
   const field = world.theme.asteroidField;
-  const shower = world.game.asteroids.layouts?.shower;
+  const shower = world.game.asteroids.layouts.shower;
   const heading = field.layout === 'shower' ? field.heading : radians(0);
   const spread = toRadians(shower?.spread ?? degrees(0));
   const [lo, hi] = shower?.speed ?? [200, 300];
@@ -182,7 +182,7 @@ function arrive(world: World): void {
  */
 export function updateAsteroidSupply(world: World): void {
   const cfg = world.game.asteroids;
-  if (cfg.respawn === false) return;
+  if (!cfg.respawn) return;
   const pending = world.asteroidRespawnTimers.length;
   for (let i = inPlay(world) + pending; i < world.theme.asteroidCount; i++) world.add(world.asteroidRespawnTimers, cfg.respawnDelay);
   world.asteroidRespawnTimers = world.asteroidRespawnTimers.map((t) => t - world.dt);

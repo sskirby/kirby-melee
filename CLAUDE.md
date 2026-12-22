@@ -12,9 +12,9 @@ The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
 Actions deploys to GitHub Pages on every push to `main`. Libraries (three.js,
 PeerJS) come from npm, pinned exactly in `package.json` and the lockfile, and
 are bundled; nothing loads from a CDN. Add a library with
-`npm install --save-exact`. The JSON in `config/` is never imported: the game
+`npm install --save-exact`. Don't import the JSON in `config/`: the game
 fetches it at run time and the build copies the folder unchanged, so mods and
-saved tweaks keep working on a built copy.
+saved tweaks keep working on a built copy. Only `src/shipped-config.ts` imports it, for what a mod leaves out.
 
 ## TypeScript
 
@@ -59,8 +59,9 @@ checked against, so the type is the check. Never edit a schema by hand.
 
 - **Numbers:** use `Positive`, `NonNegative` or `Count` (`src/types.ts`), or
   `@minimum`/`@maximum` in a comment on the field, where others break the game.
-- **Optional:** `?` if the code has a fallback, or a default in
-  `src/config-defaults.ts` or the ability's file.
+- **Defaults:** only the value in `config/`, never a copy in the code: a setting that a tweak or a mod leaves
+  out is filled in from there (`fillIn`, `src/schema.ts`). For ships, in `src/config-defaults.ts` or the ability's file.
+- **Optional:** `?` only if leaving it out means something (no solar flares), or in the items of a list.
 - **Two fields that depend on each other:** `contradictions` in `src/config.ts`.
 
 - **Ships:** type in `src/types.ts`, description in `src/ship-fields.ts`.

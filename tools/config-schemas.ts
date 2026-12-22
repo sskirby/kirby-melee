@@ -4,7 +4,7 @@
 // tools/write-docs.ts writes them; test/schema.test.ts fails while they are out of date.
 import { fileURLToPath } from 'node:url';
 import { createGenerator } from 'ts-json-schema-generator';
-import { ABILITY_DEFAULTS, BURST_DEFAULTS, NET_DEFAULTS, SHIP_DEFAULTS, TEAM_DEFAULTS } from '../src/config-defaults.ts';
+import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from '../src/config-defaults.ts';
 import type { Schema } from '../src/schema.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -20,11 +20,9 @@ const FILES = {
   'teams.json': 'TeamsConfig',
 };
 
-/** What loadConfig() fills in, by type: a file may leave these out. */
+/** What the code has a default for, by type: a ship's file may leave these out. */
 const DEFAULTS: Record<string, object> = {
   ShipConfig: SHIP_DEFAULTS,
-  NetConfig: NET_DEFAULTS,
-  TeamsConfig: TEAM_DEFAULTS,
   BurstConfig: BURST_DEFAULTS,
   ...Object.fromEntries(Object.entries(ABILITY_DEFAULTS).map(([type, defaults]) => [`${type[0].toUpperCase()}${type.slice(1)}Ability`, defaults])),
 };

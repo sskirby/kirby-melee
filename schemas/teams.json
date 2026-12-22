@@ -38,6 +38,19 @@
    "$ref": "#/definitions/NonNegative"
   }
  },
+ "required": [
+  "defaultBudget",
+  "minBudget",
+  "maxBudget",
+  "budgetStep",
+  "allowDuplicates",
+  "duplicateGap",
+  "drawAttempts",
+  "drawSlack",
+  "survivorKeepsCrew",
+  "survivorKeepsEnergy",
+  "intermissionSeconds"
+ ],
  "additionalProperties": false,
  "definitions": {
   "NonNegative": {

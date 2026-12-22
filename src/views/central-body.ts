@@ -54,7 +54,7 @@ export class CentralBodyView {
       this.slingRing = ring;
     }
 
-    if (game.render?.showGravityRings) {
+    if (game.render.showGravityRings) {
       // Ring spacing follows the body's size; brightness hints at its pull.
       const pull = Math.min(1.6, Math.max(0.6, p.mass / at.mass));
       for (const k of [2, 3.2, 4.6]) {

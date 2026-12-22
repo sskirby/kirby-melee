@@ -3,7 +3,8 @@
 // A tweak is stored as a JSON Merge Patch (RFC 7386) against the file the
 // server sends: only the fields that changed, with null meaning "removed".
 // So a saved tweak keeps working, and keeps picking up everything else,
-// when the game's own config files change later. Arrays are replaced whole.
+// when the game's own config files change later. Arrays are replaced whole,
+// but for the ship list, whose tweak says which ships were added and removed.
 // A tweak for a file the server doesn't have (a new ship) is the whole file.
 //
 // Tweaks carry the config format version they were made with; migrations.ts
@@ -13,6 +14,7 @@
 
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { DownloadError } from './config.ts';
+import { fillIn, kindOf } from './schema.ts';
 import type { Migration } from './migrations.ts';
 import type { Json, ReadJson, TweakFiles } from './types.ts';
 
@@ -52,6 +54,47 @@ function sameJson(a: Json, b: Json): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/**
+ * What a tweak to the ship list keeps in place of the list, so that ships the game gets later still show up.
+ * `order`: every ship of the list as it was saved, if they were moved about. A ship that isn't in it comes last.
+ */
+interface ShipListChange { added?: string[]; removed?: string[]; order?: string[] }
+
+const listOf = (v: unknown): string[] => (Array.isArray(v) ? v : []);
+
+function changeShips(shipped: string[], { added, removed, order }: ShipListChange): string[] {
+  const gone = new Set(listOf(removed)), place = new Map(listOf(order).map((id, i) => [id, i]));
+  const at = (id: string) => place.get(id) ?? place.size;
+  return [...new Set([...shipped, ...listOf(added)])].filter((id) => !gone.has(id)).sort((a, b) => at(a) - at(b));
+}
+
+/** What was done to the ship list `shipped` to make it `ships`. */
+function shipChange(shipped: string[], ships: string[]): ShipListChange {
+  const was = new Set(shipped), is = new Set(ships);
+  const added = ships.filter((id) => !was.has(id)), removed = shipped.filter((id) => !is.has(id));
+  const change = { ...(added.length && { added }), ...(removed.length && { removed }) };
+  return sameJson(changeShips(shipped, change), ships) ? change : { ...change, order: [...ships] };
+}
+
+/** The config file at `path`, `base` as the server sends it, with this tweak. A setting the game needs that the tweak removes is put back. */
+export function applyTweak(path: string, base: Json, patch: Json): Json {
+  const kind = kindOf(path);
+  // (A list, as in tweaks written by hand, takes the place of the whole list.)
+  const file = kind === 'shipList' && isObj(patch) && isObj(patch.ships)
+    ? { ...mergePatch(base, { ...patch, ships: undefined }), ships: changeShips(listOf(base?.ships), patch.ships) }
+    : mergePatch(base, patch);
+  return kind ? fillIn(kind, file, base) : file;
+}
+
+/** The tweak that turns the config file at `path`, `base` as the server sends it, into `edited` (undefined if it needs none). */
+export function tweakFor(path: string, base: Json, edited: Json): Json {
+  const kind = kindOf(path);
+  const patch = diffPatch(base, kind ? fillIn(kind, edited, base) : edited);
+  // (A ship that is in the list twice is a mistake to point out: the list is kept as it is.)
+  const ships = kind === 'shipList' && Array.isArray(base?.ships) && Array.isArray(patch?.ships) && new Set(patch.ships).size === patch.ships.length;
+  return ships ? { ...patch, ships: shipChange(base.ships, patch.ships) } : patch;
+}
+
 /** A null inside a value can't be told apart from "delete" in a merge patch, so the editor refuses them. */
 export function findNull(value: Json, path = ''): string | null {
   if (value === null) return path || '(top level)';
@@ -63,7 +106,7 @@ export function findNull(value: Json, path = ''): string | null {
   return null;
 }
 
-/** Wrap a readJson(path) so saved tweaks (path -> merge patch) are applied on top of what it returns. */
+/** Wrap a readJson(path) so saved tweaks (path -> patch) are applied on top of what it returns. */
 export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | undefined): ReadJson {
   return async (path) => {
     const patch = files?.[path];
@@ -75,7 +118,7 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
       if (e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
       base = {}; // a file that only exists as a tweak, e.g. a new ship
     }
-    return mergePatch(base, patch); // (loadConfig checks the result)
+    return applyTweak(path, base, patch); // (loadConfig checks the result)
   };
 }
 

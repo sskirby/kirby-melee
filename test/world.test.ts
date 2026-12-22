@@ -4,13 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_BODIES, World } from '../src/sim.ts';
-import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
+import { AIPilot } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { destroyAsteroid } from '../src/sim/damage.ts';
-import { cameraConfig, follow, followSight, followWorld, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
+import { follow, followSight, followWorld, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -19,7 +19,7 @@ import type { Asteroid, Projectile, Ship } from '../src/sim.ts';
 import type { Point } from '../src/entities.ts';
 import type { CameraConfig, CentralBodyType } from '../src/types.ts';
 import { makeRng } from '../src/util.ts';
-import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
+import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within } from '../src/angles.ts';
 import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
 test('the arena wraps: the short way between points, and positions folded back in', () => {
@@ -307,10 +307,10 @@ test('normal hazards are the config as written; low and high scale the hazards b
     assert.deepEqual(g.physics, config.physics);
   }
   assert.equal(config.asteroids.count[0], 10, 'the config is not changed in place');
-  // A missing or broken multiplier falls back to the usual one.
-  const broken = { ...config, hazardMultipliers: { high: -1 } };
-  assert.equal(hazardMultiplier(broken, 'high'), 2);
-  assert.equal(hazardMultiplier(broken, 'low'), 0.5);
+  // Hazards can't be divided by 0: it means next to none.
+  const none = withHazardLevel({ ...config, hazardMultipliers: { low: 0, normal: 1, high: 2 } }, 'low');
+  assert.deepEqual(none.asteroids.count, [0, 0]);
+  assert.ok(none.centralBody.solarFlares!.interval[0] > 100 && Number.isFinite(none.asteroids.respawnDelay));
 });
 
 test('a world built at a hazard level plays by it: more stars and black holes, rocks and flares at high', () => {
@@ -733,7 +733,7 @@ test('when the short way between the ships flips, the camera zooms out to hold b
 });
 
 test('whatever a ship jumps to, no window sees past the simulation\'s two, and one drawn at 30 frames a second hardly', () => {
-  const { width, height } = config.arena, arena = new Arena(width, height), cam = cameraConfig(config), rng = makeRng(5);
+  const { width, height } = config.arena, arena = new Arena(width, height), cam = config.render.camera, rng = makeRng(5);
   const somewhere = () => ({ x: (rng() - 0.5) * width, y: (rng() - 0.5) * height });
   for (let n = 0; n < 60; n++) {
     const pair = [0, 1].map(() => ({ ...somewhere(), r: 30, alive: true, vx: (rng() - 0.5) * 900, vy: (rng() - 0.5) * 900 }));
@@ -767,12 +767,12 @@ test('the camera keeps to its settings: any margin round still ships, and no zoo
   const pair = [0, 1].map((i) => ({ x: 0, y: i * 900, r: 30, alive: true }));
   const settle = (view: View, cam: CameraConfig) => { for (let i = 0; i < 5 * 60; i++) follow(view, arena, pair, cam, aspect, 1 / 60); };
   for (const margin of [0, 100, 200]) {
-    const cam = { ...cameraConfig(config), margin }, view = { x: 0, y: 0, h: 0 };
+    const cam = { ...config.render.camera, margin }, view = { x: 0, y: 0, h: 0 };
     follow(view, arena, pair, cam, aspect, 0, true);
     settle(view, cam);
     assert.ok(Math.abs(view.h - (960 + 2 * margin)) < 1e-6, `margin ${margin}: ${view.h}`);
   }
-  const fixed = { ...cameraConfig(config), followSpeed: 0 }, view = { x: 0, y: 0, h: 0 };
+  const fixed = { ...config.render.camera, followSpeed: 0 }, view = { x: 0, y: 0, h: 0 };
   follow(view, arena, pair, fixed, aspect, 0, true);
   const { h } = view;
   pair[1].x = 2000;
@@ -1008,21 +1008,19 @@ test('angular radius: how far off-centre you can aim and still be pointing at so
 
 test('how far off the computer pilot may aim and still fire is a setting', () => {
   /** Does Iron Swarm's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
-  const fires = (off: number, minimumAimToleranceDegrees?: { shot: Degrees }) => {
-    const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees };
+  const fires = (off: number, shot = config.ai.minimumAimToleranceDegrees.shot) => {
+    const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees: { ...still.ai.minimumAimToleranceDegrees, shot } };
     const w = new World({ ...still, ai }, [byId('iron_swarm'), byId('talon_interceptor')], { seed: 2 });
     const [s, t] = w.ships;
     s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = fromDegrees(off);
     t.x = 400; t.y = 400; t.vx = t.vy = 0;
     return new AIPilot(w, s).update().primary;
   };
-  // Without the setting the floor is the 6 degrees it always was.
+  // The floor ships as 6 degrees.
   assert.equal(fires(4), true);
   assert.equal(fires(9), false);
-  assert.equal(fires(9, { shot: degrees(12) }), true, 'a looser floor fires');
-  assert.equal(fires(4, { shot: degrees(2) }), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
-  // The stock file spells out the code's defaults, so the editor shows them.
-  assert.deepEqual(config.ai.minimumAimToleranceDegrees, DEFAULT_MINIMUM_AIM_TOLERANCE);
+  assert.equal(fires(9, degrees(12)), true, 'a looser floor fires');
+  assert.equal(fires(4, degrees(2)), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
 });
 
 test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {

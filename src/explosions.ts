@@ -4,7 +4,7 @@
 //
 // Debris is taken from whatever meshes the ship model is made of, so any hull
 // style (including new ones) breaks apart without extra code. Tunables live in
-// game.json under render.explosion; the defaults are below.
+// game.json under render.explosion.
 
 import * as THREE from 'three';
 import { context2d } from './textures.ts';
@@ -60,18 +60,6 @@ interface Debris {
 interface Blast { t: number; x: number; y: number; size: number; vx: number; vy: number }
 interface Shockwave { obj: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; t: number; duration: number; radius: number }
 interface Mote extends Particle { max: number; vx: number; vy: number }
-
-export const EXPLOSION_DEFAULTS: ExplosionConfig = {
-  maxPieces: 22,           // biggest parts of the ship that fly off
-  extraShards: 10,         // extra jagged hull fragments
-  debrisSpeed: [50, 220],  // outward speed range, added to the ship's own velocity
-  debrisSpin: [1.5, 7],    // tumble rate range, radians/second
-  debrisLife: [2.5, 4.5],  // seconds before a piece burns out
-  fireballPuffs: 14,
-  secondaryBlasts: 4,
-  sparks: 120,
-  smoke: true,
-};
 
 /** The shape of every extra shard: each is scaled and turned its own way. */
 const SHARD = markShared(new THREE.TetrahedronGeometry(1, 0));
@@ -192,7 +180,7 @@ export class Explosions {
 
   constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles) {
     this.root = root;
-    this.cfg = { ...EXPLOSION_DEFAULTS, ...(game.render?.explosion ?? {}) };
+    this.cfg = { ...game.render.explosion };
     for (const k of Object.keys(MOST) as (keyof typeof MOST)[]) this.cfg[k] = Math.min(this.cfg[k], MOST[k]);
     this.spawnParticles = spawnParticles;
     this.buildSparks();

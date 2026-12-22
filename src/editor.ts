@@ -7,7 +7,7 @@
 
 import { fromTweaks, loadConfig } from './config.ts';
 import { describeProblems, problemText, type Problem } from './schema.ts';
-import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
+import { TweakStore, applyTweak, tweakedReadJson, tweakFor, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
 import { jsonPathAt } from './jsonpath.ts';
 import { fieldHelp } from './config-docs.ts';
@@ -550,7 +550,8 @@ export class ConfigEditor {
 
   /** The ship list as these tweaks save it. */
   savedList(files: TweakFiles): { ships?: string[] } {
-    return { ships: (files[INDEX] as { ships?: string[] } | undefined)?.ships ?? this.base.get(INDEX)?.ships };
+    const base = this.base.get(INDEX);
+    return INDEX in files ? applyTweak(INDEX, base, files[INDEX]) : { ships: base?.ships };
   }
 
   /**
@@ -601,7 +602,7 @@ export class ConfigEditor {
       }
       const base = await this.serverFile(path);
       if (value === null && base !== null) { await this.select(path); throw new Error(`${path} can't be empty. Use Restore default instead.`); }
-      const patch = value === null ? undefined : base === null ? value : diffPatch(base, value);
+      const patch = value === null ? undefined : base === null ? value : tweakFor(path, base, value);
       if (patch === undefined) delete files[path];
       else files[path] = patch;
     }

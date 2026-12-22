@@ -1,13 +1,14 @@
-// Loads every JSON file under config/ and fills in defaults, so a mod only has
-// to specify what it changes. Works in the browser (fetch) and in Node (fs).
+// Loads every JSON file under config/ and fills in what they leave out, so a mod
+// only has to specify what it changes. Works in the browser (fetch) and in Node (fs).
 
 import { deepMerge } from './util.ts';
-import { ABILITY_DEFAULTS, BURST_DEFAULTS, NET_DEFAULTS, SHIP_DEFAULTS, TEAM_DEFAULTS } from './config-defaults.ts';
-import { checkFile, ConfigError, describeProblems, problemText, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
+import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from './config-defaults.ts';
+import { checkFile, ConfigError, describeProblems, fillIn, problemText, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
+import { shippedFile } from './shipped-config.ts';
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES } from './abilities/index.ts';
-import type { Ability, Config, Json, NetConfig, ReadJson, ShipConfig, ShipList, TeamsConfig } from './types.ts';
+import type { Ability, Config, Json, ReadJson, ShipConfig, ShipList } from './types.ts';
 
 /** A ship's JSON with every missing field filled in from the defaults. */
 export function normalizeShip(raw: unknown): ShipConfig {
@@ -35,16 +36,22 @@ export function normalizeShip(raw: unknown): ShipConfig {
  */
 export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Problem[]) => void): Promise<Config> {
   const problems: Problem[] = [];
-  /** `fallback`: for a file that may be missing. (A broken or refused one is still an error.) */
-  const read = async <T>(kind: ConfigFileKind, path: string, fallback?: T): Promise<T> => {
+  /** `optional`: the file may be missing. (A broken or refused one is still an error.) */
+  const read = async <T>(kind: ConfigFileKind, path: string, optional = false): Promise<T> => {
     let value: Json;
     try {
       value = await readJson(path);
     } catch (e) {
-      if (fallback === undefined || e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
-      return fallback;
+      if (!optional || e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
+      value = {}; // all of it as the game shipped with it
     }
-    problems.push(...checkFile(kind, value, path));
+    let found = checkFile(kind, value, path);
+    if (found.some((p) => !p.harmless)) {
+      // Something may be missing that the game shipped with: a mod needn't have every setting.
+      value = fillIn(kind, value, await shippedFile(kind).catch((e) => { throw new DownloadError(`Could not download what ${path} leaves out (${(e as Error).message})`); }));
+      found = checkFile(kind, value, path);
+    }
+    problems.push(...found);
     return value as T;
   };
   const refuse = () => {
@@ -55,19 +62,16 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
     read<Config['game']>('game', 'config/game.json'),
     read<Config['controls']>('controls', 'config/controls.json'),
     read<ShipList>('shipList', 'config/ships/index.json'),
-    // Optional: a mod without sound.json simply plays silently.
-    read<Config['sound']>('sound', 'config/sound.json', { enabled: false }),
-    // Optional: without net.json, online play uses NET_DEFAULTS.
-    read<Partial<NetConfig>>('net', 'config/net.json', {}),
-    // Optional: without teams.json, team battles use TEAM_DEFAULTS.
-    read<Partial<TeamsConfig>>('teams', 'config/teams.json', {}),
+    read<Config['sound']>('sound', 'config/sound.json', true),
+    read<Config['net']>('net', 'config/net.json', true),
+    read<Config['teams']>('teams', 'config/teams.json', true),
   ]);
   refuse(); // before the ship ids go into file paths
   const raw = await Promise.all(index.ships.map((id) => read<unknown>('ship', `config/ships/${id}.json`)));
   refuse();
   problems.push(...sharedIds(index.ships, raw));
   refuse();
-  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
+  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams };
   problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
@@ -76,7 +80,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
 /** Notes (names that start with _) are never checked, so no event may play one as a sound. */
 function withoutNotes(sound: Config['sound']): Config['sound'] {
   const strip = <T>(named: Record<string, T>) => Object.fromEntries(Object.entries(named).filter(([name]) => !name.startsWith('_')));
-  return { ...sound, ...(sound.sounds && { sounds: strip(sound.sounds) }), ...(sound.events && { events: strip(sound.events) }) };
+  return { ...sound, sounds: strip(sound.sounds), events: strip(sound.events) };
 }
 
 /** Every ship is looked up by the id in its file, so no two can have the same one. */
@@ -138,18 +142,16 @@ function contradictions({ game, net, teams }: Config): Problem[] {
     ['config/net.json', 'minInputDelayMs', 'maxInputDelayMs', [net.minInputDelayMs, net.maxInputDelayMs]],
     ...([
       ['asteroids.count', asteroids.count],
-      ['asteroids.layouts.belt.radius', asteroids.layouts?.belt?.radius],
-      ['asteroids.layouts.belt.orbitalFraction', asteroids.layouts?.belt?.orbitalFraction],
-      ['asteroids.layouts.shower.speed', asteroids.layouts?.shower?.speed],
+      ['asteroids.layouts.belt.radius', asteroids.layouts.belt?.radius],
+      ['asteroids.layouts.belt.orbitalFraction', asteroids.layouts.belt?.orbitalFraction],
+      ['asteroids.layouts.shower.speed', asteroids.layouts.shower?.speed],
       ['centralBody.solarFlares.interval', centralBody.solarFlares?.interval],
       ['centralBody.ionJets.interval', centralBody.ionJets?.interval],
-      ['variety.centralBodyRadiusMultiplier', variety?.centralBodyRadiusMultiplier],
+      ['variety.centralBodyRadiusMultiplier', variety.centralBodyRadiusMultiplier],
     ] as const).map(([field, range]): [string, string, string, typeof range] => ['config/game.json', `${field}[0]`, `${field}[1]`, range]),
   ];
-  const unused = Object.entries(game.hazardMultipliers ?? {}).filter(([level, m]) => m === 0 && !level.startsWith('_'))
-    .map(([level]) => ({ where: `config/game.json: hazardMultipliers.${level}`, message: 'is 0, which the game takes as the default. For next to no hazards, use a small number such as 0.01', harmless: true }));
-  return [...unused, ...pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
-    ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []))];
+  return pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
+    ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []));
 }
 
 /** A file did not arrive, which says nothing about whether the game has it: the connection dropped, or the server is in trouble. */

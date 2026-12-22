@@ -292,6 +292,6 @@ test('the computer pilot keeps further from a denser central body, which pulls h
 });
 
 test('a big hazard multiplier does not ask for more asteroids than can be moved in time', () => {
-  const game = withHazardLevel({ ...config, hazardMultipliers: { high: 1000 } }, 'high');
+  const game = withHazardLevel({ ...config, hazardMultipliers: { ...config.hazardMultipliers, high: 1000 } }, 'high');
   assert.deepEqual(game.asteroids.count, [500, 500]);
 });

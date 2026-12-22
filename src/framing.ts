@@ -8,7 +8,7 @@
 
 import type { Arena } from './arena.ts';
 import type { Point, Ship } from './entities.ts';
-import type { CameraConfig, GameConfig } from './types.ts';
+import type { CameraConfig } from './types.ts';
 import { shareClosed } from './curves.ts';
 import { exp } from './trig.ts';
 import { clamp } from './util.ts';
@@ -17,11 +17,6 @@ import { clamp } from './util.ts';
 const ZOOM_OUT = 5 / 3;
 /** The most it grows by that, as a rate: at 1.5 the view takes just under half a second to double. */
 const MAX_ZOOM_OUT = 1.5;
-
-/** The camera's settings, with defaults for any missing from config/game.json. */
-export function cameraConfig(game: GameConfig): CameraConfig {
-  return { minViewHeight: 800, margin: 260, followSpeed: 3, ...(game.render?.camera ?? {}) };
-}
 
 /**
  * A box on the arena: the middle of the ships in it, its full height, how far off that middle its centre is
