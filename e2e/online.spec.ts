@@ -464,6 +464,10 @@ test('the online status bar covers nothing in the picker or the match\'s screens
   // A phone's pause, between-duels and result screens, on the guest's page alone.
   await run(host, guest, 2);
   for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => {
+    await run(host, guest, 1);
+    return [(await state(host)).state, (await state(guest)).state];
+  }, { message: 'the match has started on both pages' }).toEqual(['playing', 'playing']);
   await run(host, guest, 60);
   await guest.page.keyboard.press('Escape');
   await run(host, guest, 30);
