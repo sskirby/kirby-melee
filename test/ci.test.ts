@@ -58,12 +58,13 @@ test('the "CI passed" job waits for every other job of the tests', () => {
 test('the "CI passed" job always runs, and passes only if all the others did', () => {
   assert.match(passed, /^    if: always\(\)/m); // GitHub counts a skipped check as passed
   const script = /^        run: \|\n((?:          .*\n)+)/m.exec(passed)![1];
-  const exit = (results: Record<string, string>) => {
-    const needs = Object.fromEntries(Object.entries({ unit: 'success', changes: 'success', tla: 'success', ui: 'success', ...results }).map(([job, result]) => [job, { result, outputs: {} }]));
+  const exit = (results: Record<string, string>, models?: string) => {
+    const needs = Object.fromEntries(Object.entries({ unit: 'success', changes: 'success', tla: 'success', ui: 'success', ...results }).map(([job, result]) => [job, { result, outputs: job === 'changes' ? { models } : {} }]));
     return spawnSync('bash', ['-e', '-c', script], { env: { ...process.env, NEEDS: JSON.stringify(needs) } }).status;
   };
   assert.equal(exit({}), 0);
   assert.equal(exit({ tla: 'skipped' }), 0, 'no model changed');
+  assert.notEqual(exit({ tla: 'skipped' }, 'true'), 0, 'a model changed');
   assert.notEqual(exit({ changes: 'failure', tla: 'skipped' }), 0, 'nobody knows whether a model changed');
   for (const job of ['unit', 'changes', 'tla', 'ui']) for (const bad of ['failure', 'cancelled']) assert.notEqual(exit({ [job]: bad }), 0, `${job} ${bad}`);
   for (const job of ['unit', 'changes', 'ui']) assert.notEqual(exit({ [job]: 'skipped' }), 0, `${job} skipped`);
