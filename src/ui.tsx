@@ -357,8 +357,8 @@ function ShipList({ g, i }: PlayerProps) {
   }, [pick.ship, pick.sort, pick.filter, openUp]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
-      {/* (Not while someone types in it: a tablet's keyboard can leave the page as low as a phone's.) */}
-      <div className="find-row flex items-center gap-2 phone:not-focus-within:[display:none]">
+      {/* (960: wider than phones are. A tablet's keyboard can leave the page as low as a phone's, and the row must not go while someone types in it.) */}
+      <div className="find-row flex items-center gap-2 phone:max-[960px]:[display:none]">
         <TextInput type="search" className="find w-0 flex-1 py-[3px]" placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
                    autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter} onFocus={() => { if (isFilter(pick.filter)) showFirst(); }}
                    onChange={(e) => g.setFilter(i, e.target.value)} onKeyDown={(e) => filterKey(g, i, e)} />
@@ -424,7 +424,7 @@ function ShipCard({ s, open }: { s: ShipConfig; open?: boolean }) {
       {open
         ? (
           <div className="about">
-            {/* (A phone's list has no room for the description either.) */}
+            {/* (In the shortest lists, such as a phone's when a keyboard is used with it, there is no room for the description either.) */}
             {s.description && <p className="my-1 text-xs opacity-85 [@container_(height<140px)]:hidden">{s.description}</p>}
             {/* In a list too short for the abilities' stats, their names alone, so that the row still fits. */}
             <div className="[@container_(height<210px)]:hidden">{[s.primary, s.secondary].map((ab, j) => ab && <AbilityLine key={j} ab={ab} />)}</div>

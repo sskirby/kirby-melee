@@ -352,8 +352,12 @@ test('a phone has no room for the filter box and sort, but a tablet\'s keyboard 
   await expect(page.locator('.find-row:visible')).toHaveCount(2);
   await box.focus();
   await page.setViewportSize({ width: 1180, height: 420 }); // the keyboard opens, where that makes the page smaller
-  await box.pressSequentially('marlin');
-  await expect(page.locator('.ships').first().locator('.ship-card')).toHaveText([/Red Marlin/]);
+  await box.pressSequentially('r');
+  // A tap takes the focus from the box before it lands, and nothing may move under the finger.
+  const second = page.locator('.ships').first().locator('.ship-card').nth(1);
+  const id = await second.getAttribute('data-id');
+  await second.tap();
+  expect(await page.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe(id);
 });
 
 test('on a phone the lists fill the height however little is in them', async ({ page }) => {
