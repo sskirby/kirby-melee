@@ -376,7 +376,7 @@ function PauseMenu({ g }: GameProps) {
         : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-      {g.sound.status !== 'off' && <div id="pause-volume" className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
+      {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
     </>);

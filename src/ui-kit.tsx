@@ -106,7 +106,7 @@ export function Slider({ value, onChange, onStart, onSettle, className, ...props
     <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
            className={cx('h-7 cursor-pointer accent-accent-edge', className)}
            onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
-           onFocus={onStart}
+           onFocus={() => { if (!dragging.current) onStart(); }}
            onPointerDown={(e) => {
              onStart(); // (Safari doesn't focus a slider for the mouse)
              const slider = e.currentTarget;

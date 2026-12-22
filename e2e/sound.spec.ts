@@ -187,11 +187,11 @@ test('the volume slider over the speaker button works at once, mutes at the bott
   // The arrow keys fly Player 2's ship: a click must not leave them moving the slider.
   expect(await slider.evaluate((el) => el === document.activeElement)).toBe(false);
 
-  // Dragged down through every step on the way.
+  // Pressed below where it was and dragged down through every step on the way.
   const box = (await slider.boundingBox())!, y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.move(box.x + 0.3 * box.width, y);
   await page.mouse.down();
-  for (let share = 0.4; share > -0.1; share -= 0.1) await page.mouse.move(box.x + 1 + share * (box.width - 2), y);
+  for (let share = 0.2; share > -0.1; share -= 0.1) await page.mouse.move(box.x + 1 + share * (box.width - 2), y);
   await page.mouse.up();
   expect(await sound()).toEqual({ volume: 0.5, muted: true });
   await expect(button).toContainText('Muted');
@@ -272,6 +272,24 @@ test('Tab reaches the volume slider from the speaker button, and turning it down
   await page.keyboard.press('Enter');
   expect(await sound()).toEqual({ volume: 1, muted: false });
   expect(await page.evaluate(() => localStorage.getItem('kirbyMelee.volume'))).toBe('1');
+});
+
+test('Enter after setting the volume by keyboard on the pause screen resumes, not quits', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    k.togglePause();
+  });
+  await page.locator('#btn-quit').focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#pause-volume input')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-resume');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
 });
 
 test('the click on the speaker that lets sound start does not mute it', async ({ page }) => {
