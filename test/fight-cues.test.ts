@@ -1,0 +1,133 @@
+// Cues for a refused ability, a shield running out, low crew, a hit and the end of a duel
+// (src/fight-cues.ts, src/fx/hit-flash.ts and the 'refused' event).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { resultCue, ShipWatch } from '../src/fight-cues.ts';
+import { HitGlow } from '../src/fx/hit-flash.ts';
+import { duel, run } from './arena.ts';
+import type { Input, Slot } from '../src/types.ts';
+
+/** A duel whose refused presses are noted down. */
+function refusals(id: string) {
+  const d = duel(id, 'iron_swarm');
+  const seen: Slot[] = [];
+  d.w.onEvent = (e) => { if (e.type === 'refused' && e.id === d.s.id) seen.push(e.slot); };
+  return { ...d, seen, play: (seconds: number, input: Partial<Input> = {}) => run(d.w, seconds, [input]) };
+}
+
+test('pressing an ability without the energy for it is refused once a press, however long it is held', () => {
+  const { s, seen, play } = refusals('bastion_carrier');
+  s.energy = 0;
+  s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+  play(0.5, { primary: true });
+  assert.deepEqual(seen, ['primary']);
+  play(0.1);
+  play(0.5, { primary: true, secondary: true });
+  assert.deepEqual(seen, ['primary', 'primary', 'secondary']);
+});
+
+test('a shot the ship can pay for is not refused, nor is a held key that empties the battery', () => {
+  const { s, seen, play } = refusals('bastion_carrier');
+  s.energy = s.cfg.primary!.energyCost * 1.5;
+  s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+  play(2, { primary: true });
+  assert.ok(s.energy < s.cfg.primary!.energyCost, 'ran out');
+  assert.deepEqual(seen, []);
+});
+
+test('charged shots and held beams are refused too', () => {
+  for (const [id, slot] of [['red_marlin', 'primary'], ['zealot_lantern', 'secondary']] as const) {
+    const { s, seen, play } = refusals(id);
+    s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+    s.energy = 0;
+    play(0.5, { [slot]: true });
+    assert.deepEqual(seen, [slot], id);
+  }
+});
+
+test('a key held down through a shutdown is not a new press', () => {
+  const { s, seen, play } = refusals('bastion_carrier');
+  s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+  s.energy = 0;
+  play(0.1, { primary: true });
+  s.status.shutdown = 0.2;
+  play(0.5, { primary: true });
+  assert.deepEqual(seen, ['primary']);
+});
+
+test('a shield running out is noticed once, and one renewed by a held key not at all', () => {
+  const { w, s } = duel('tomb_scythe', 'iron_swarm');
+  const watch = new ShipWatch(), cues: string[] = [];
+  const play = (seconds: number, input: Partial<Input>) => {
+    for (let i = 0; i < seconds / w.dt; i++) { run(w, w.dt, [input]); cues.push(...watch.look([s]).map((c) => c.cue)); }
+  };
+  play(0.1, { secondary: true });
+  assert.ok(s.shield > 0);
+  play(3, {});
+  assert.deepEqual(cues, ['shieldDown']);
+  s.energy = s.cfg.energy.max;
+  play(3, { secondary: true });
+  assert.ok(s.shield > 0, 'still up');
+  assert.deepEqual(cues, ['shieldDown']);
+});
+
+test('low crew is noticed as it falls below a quarter, and again only once it has been back to half', () => {
+  const { s, t } = duel('bastion_carrier', 'iron_swarm');
+  const watch = new ShipWatch();
+  const at = (share: number) => { s.crew = s.cfg.crew * share; return watch.look([s, t]).map((c) => c.cue); };
+  assert.deepEqual([1, 0.25, 0.24, 0.1, 0.4, 0.2].map(at), [[], [], ['lowCrew'], [], [], []]);
+  assert.deepEqual([0.5, 0.2].map(at), [[], ['lowCrew']]);
+});
+
+test('a ship that starts a duel low on crew, or blows up, sets off nothing; nor does a new world whose ships have the same ids', () => {
+  const { s } = duel('tomb_scythe', 'iron_swarm');
+  const watch = new ShipWatch();
+  s.crew = 1; s.shield = 1;
+  assert.deepEqual(watch.look([s]), []);
+  s.alive = false; s.crew = 0; s.shield = 0;
+  assert.deepEqual(watch.look([s]), []);
+  const next = duel('tomb_scythe', 'iron_swarm').s;
+  next.id = s.id; next.shield = 1;
+  watch.look([next]);
+  watch.reset();
+  next.shield = 0; next.crew = 1;
+  assert.deepEqual(watch.look([next]), []);
+});
+
+test('the end of a duel sounds like what it means to the players at this screen', () => {
+  assert.equal(resultCue(0, [0]), 'over');
+  assert.equal(resultCue(1, [0]), 'over.loss');
+  assert.equal(resultCue(1, [0, 1]), 'over', 'two players at one keyboard: one of them won');
+  assert.equal(resultCue(1, []), 'over', 'nobody here was flying');
+  assert.equal(resultCue(-1, [0]), 'over.draw');
+  assert.equal(resultCue(null, [], true), 'over.duel');
+});
+
+const TICK = 1 / 60;
+/** The glow's level at each frame of `seconds`, with these hits (frame -> damage). */
+function glowOver(seconds: number, hits: Record<number, number>): number[] {
+  const glow = new HitGlow(), levels: number[] = [];
+  for (let i = 0; i < seconds / TICK; i++) { if (hits[i]) glow.hit(hits[i]); levels.push(glow.level); glow.update(TICK); }
+  return levels;
+}
+
+test('one hit lights the hull for about an eighth of a second, brighter the harder it is', () => {
+  const light = glowOver(0.5, { 0: 1 }), hard = glowOver(0.5, { 0: 6 });
+  assert.ok(light[0] > 0.3 && hard[0] === 1 && light[0] < hard[0]);
+  assert.ok(hard[5] > 0 && hard[8] < 1e-6, 'gone by 0.13 s');
+});
+
+test('a held beam\'s stream of small hits glows steadily rather than flickering, then goes out', () => {
+  // 5 crew a second, as the Zealot Lantern's projector burns: a hit every 12 frames.
+  const levels = glowOver(3, Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i * 12, 1])));
+  const during = levels.slice(12, 9 * 12);
+  assert.ok(Math.max(...during) - Math.min(...during) < 0.01, `${Math.min(...during)} to ${Math.max(...during)}`);
+  assert.ok(during[0] > 0.3);
+  assert.equal(levels.at(-1), 0);
+});
+
+test('a hard hit still flashes above the steady glow', () => {
+  const levels = glowOver(1, { 0: 1, 12: 1, 24: 6 });
+  assert.ok(levels[24] === 1 && levels[23] < 0.5 && levels[36] < 0.5 && levels[36] > 0.3);
+});

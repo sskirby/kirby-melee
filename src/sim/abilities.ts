@@ -44,8 +44,15 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
   world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
 }
 
+/** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
+function refuse(world: World, s: Ship, slot: Slot): void {
+  if (!s.prev[slot] && !s.heldOver?.[slot]) world.emit({ type: 'refused', id: s.id, slot });
+}
+
+/** Pay for an ability. False if it can't be used yet, or there isn't the energy. */
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
-  if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
+  if (s.energy < ab.energyCost) { refuse(world, s, slot); return false; }
+  if (s.cd[slot] > 0) return false;
   s.energy -= ab.energyCost;
   // A transformation flips once per press, so it needs no slower rate to keep one press from
   // using it twice, and a quick second press to flip back should count.
@@ -169,6 +176,7 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
 export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean): void {
   s.channel = null;
   s.tractorTarget = null;
+  if (held && s.energy <= 0) refuse(world, s, slot);
   if (!held || s.energy <= 0) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
   s.energy = Math.max(0, s.energy - ab.drainPerSecond * world.dt);
   s.channel = ab;

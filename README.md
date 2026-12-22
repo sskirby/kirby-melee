@@ -85,8 +85,10 @@ ready. Holding an up or down key repeats it, at your system's key-repeat delay a
 The match starts when every human player is ready (Enter also starts it).
 Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
-and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
-once (ghosting); if one player's keys stop responding, try different bindings.
+and Enter confirms. Enter rematches, and M toggles sound (`mute` in `controls.json`). The
+pause screen, and the speaker button while the mouse is over it, have a volume slider. Both
+settings are remembered between visits. Some keyboards can't register many keys at once
+(ghosting); if one player's keys stop responding, try different bindings.
 
 ### Touch screens
 
@@ -326,6 +328,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
 | `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
 | `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
+| `src/fight-cues.ts` | What a shield running out, low crew and each way a duel can end sound like |
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/message-parts.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; big messages sent in parts; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |

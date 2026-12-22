@@ -94,6 +94,27 @@ export function SwitchButton({ pressed, onClick, ...props }: ComponentProps<'but
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
 
+/**
+ * A horizontal slider from 0 to 1. `onSettle`: it was let go, or a key moved it.
+ * A drag doesn't leave the focus on it, or a player's arrow keys would move it
+ * instead of their ship. Once focused some other way (by a screen reader), its keys are its own.
+ */
+export function Slider({ value, onChange, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onSettle: () => void }) {
+  return (
+    <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
+           className={cx('h-7 cursor-pointer accent-accent-edge', className)}
+           onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
+           onPointerDown={(e) => {
+             const slider = e.currentTarget;
+             // (On the window: a finger or mouse can be let go anywhere.)
+             const done = () => { for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, done); slider.blur(); onSettle(); };
+             for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, done);
+           }}
+           onKeyDown={(e) => { if (SLIDER_KEYS.has(e.key)) e.stopPropagation(); }}
+           onKeyUp={(e) => { if (SLIDER_KEYS.has(e.key)) onSettle(); }} />);
+}
+const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
+
 /** A text box. */
 export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
   <input {...props} className={cx('rounded-md border border-edge bg-field px-2.5 py-1.5 text-ink', className)} />;

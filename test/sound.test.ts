@@ -113,3 +113,45 @@ test('a pause or a new match silences a charge', () => {
   sound.reset();
   assert.equal(synth.sounding().length, 0);
 });
+
+/** A Sound that notes the names it is asked to play. */
+function named(events: Record<string, string>) {
+  const { sound } = fakeSound({ events });
+  const names: unknown[] = [];
+  sound.play = (name) => { names.push(name); return null; };
+  return { sound, names };
+}
+
+test('the end of a match plays the sound for how it ended, or plain "over" in a mod that has only that', () => {
+  const { sound, names } = named({ over: 'fanfare', 'over.loss': 'dirge' });
+  for (const cue of ['over', 'over.loss', 'over.draw', 'over.duel'] as const) sound.result(cue);
+  assert.deepEqual(names, ['fanfare', 'dirge', 'fanfare', 'fanfare']);
+});
+
+test('only the ships flown from this screen are heard refusing a shot or running low on crew; any shield is heard running out', () => {
+  const { w, s, t } = duel('tomb_scythe', 'tomb_scythe');
+  const { sound, names } = named({ refused: 'click', lowCrew: 'alarm', shieldDown: 'down' });
+  sound.ownShips = new Set([s.id]);
+  for (const ship of [s, t]) {
+    sound.onEvent({ type: 'refused', id: ship.id, slot: 'primary' }, w);
+    ship.shield = 1;
+  }
+  sound.update(w);
+  for (const ship of [s, t]) { ship.shield = 0; ship.crew = 1; }
+  sound.update(w);
+  assert.deepEqual(names, ['click', 'down', 'alarm', 'down']);
+});
+
+test('what happened before sound was on is not heard once it is', () => {
+  const { w, s } = duel('tomb_scythe', 'iron_swarm');
+  const { sound, names } = named({ lowCrew: 'alarm' });
+  sound.ownShips = new Set([s.id]);
+  const { ctx } = sound;
+  sound.ctx = null;
+  sound.update(w);
+  s.crew = 1;
+  sound.update(w);
+  sound.ctx = ctx;
+  sound.update(w);
+  assert.deepEqual(names, []);
+});

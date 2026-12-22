@@ -26,7 +26,7 @@ import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Sub, SwitchButton, TextInput, Title,
+  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -342,6 +342,7 @@ function PauseMenu({ g }: GameProps) {
         : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
+      {g.sound.status !== 'off' && <div id="pause-volume" className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
     </>);
@@ -607,29 +608,61 @@ function RosterChip({ state, title, children }: { state: 'lost' | 'current' | 'w
 /** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
 const shortName = (name: string) => String(name).split(/\s+/)[0];
 
-/** Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. */
+/** The volume, from silent to as loud as the config allows, with its percentage. */
+function VolumeSlider({ g }: GameProps) {
+  const volume = g.sound.muted ? 0 : g.sound.volume;
+  return (
+    <span className="flex items-center gap-2">
+      <Slider aria-label="Volume" className="w-32" value={volume} onChange={(v) => g.sound.setVolume(v)} onSettle={() => g.sound.settleVolume()} />
+      <span className="volume w-9 text-right text-xs">{Math.round(volume * 100)}%</span>
+    </span>);
+}
+
+/**
+ * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it
+ * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
+ * in a fight, where the fire buttons are over that corner: there a tap mutes, and the pause screen has the slider.
+ */
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
   const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
   const label = st === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
+  const box = useRef<HTMLDivElement>(null);
+  const [tapped, setTapped] = useState(false);
+  useEffect(() => {
+    if (!tapped) return;
+    const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setTapped(false); };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [tapped]);
+  // The press that first lets the browser play sound does only that: by the time it is a click, sound is on, and it would mute it again.
+  const unlocking = useRef(false);
   const click = (e: ReactMouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     g.sound.unlock();
+    if (unlocking.current) { unlocking.current = false; return; }
+    if (g.touchUi && !tapped && (g.touchPlayer() === null || g.onlinePaused)) { setTapped(true); return; }
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
   };
   return (
-    <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
-            className={cx('absolute right-3 bottom-3 z-5 flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
-                          st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
-            onClick={click} onKeyDown={(e) => e.preventDefault() /* keys belong to the game */}>
-      <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
-        <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
-        {st === 'muted'
-          ? <path d="M16 9l6 6M22 9l-6 6" />
-          : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
-      </svg>
-      <span>{label}</span>
-    </button>);
+    <div ref={box} className="group absolute right-3 bottom-3 z-5">
+      <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
+              className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
+                            st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
+              onPointerDown={() => { unlocking.current = st === 'locked'; }} onClick={click} onKeyDown={(e) => e.preventDefault() /* keys belong to the game */}>
+        <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
+          <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
+          {st === 'muted'
+            ? <path d="M16 9l6 6M22 9l-6 6" />
+            : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
+        </svg>
+        <span>{label}</span>
+      </button>
+      {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
+      <div id="volume" className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
+        <div className="rounded-md border border-edge bg-space/90 px-2.5 py-1"><VolumeSlider g={g} /></div>
+      </div>
+    </div>);
 }
 
 // ---------------------------------------------------------------- ship stat card

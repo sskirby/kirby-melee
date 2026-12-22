@@ -146,3 +146,25 @@ test('render.showShipGauges false leaves them out', async ({ page }) => {
   });
   expect(gauges).toEqual([false, false]);
 });
+
+test('pressing an ability without the energy blinks the energy arc of a ship flown here, not the computer\'s', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, false], seed: 5 });
+    k.tick(1 / 60);
+    const w = k.world!;
+    const refused = () => w.ships.map((s) => (k.renderer.views.get(s.id) as unknown as GaugeView).model.gauges!.mesh.material.uniforms.refused.value);
+    const press = () => { for (const s of w.ships) { s.energy = 0; w.emit({ type: 'refused', id: s.id, slot: 'primary' }); } k.renderer.render(w, 1 / 60); };
+    const before = refused();
+    press();
+    const after = refused();
+    for (let i = 0; i < 40; i++) k.renderer.render(w, 1 / 60);
+    return { before, after, later: refused() };
+  });
+  expect(seen.before).toEqual([0, 0]);
+  expect(seen.after[0]).toBeGreaterThan(0.9);
+  expect(seen.after[1]).toBe(0);
+  expect(seen.later).toEqual([0, 0]);
+});
