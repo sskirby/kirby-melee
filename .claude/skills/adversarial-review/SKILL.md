@@ -90,7 +90,7 @@ Ask them to report everything they believe is real and leave the weeding to step
 
 Merge duplicates, then give the findings to **new agents (Sonnet) that found none of them and didn't write the
 change**. For more than 5, start two or three at the same time and share the findings out by the code they are about, so
-that no two agents read the same files. For each finding give the claim, the place and the steps, and any objection of yours, marked
+that they read as few of the same files as they can. For each finding give the claim, the place and the steps, and any objection of yours, marked
 as yours. Ask each agent to take its findings one at a time, try to prove each wrong, by running it where that's possible, and
 answer each with one of:
 
