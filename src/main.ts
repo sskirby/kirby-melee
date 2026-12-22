@@ -144,6 +144,8 @@ export class Game {
   controllers: Controller[];
   acc: number;
   picks: PlayerPick[];
+  /** Human or Computer was clicked since the last tick: `menuKeys` checks whether that starts the match, once it has read the keys pressed before the click. */
+  pilotClicked = false;
   /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
   drawn: string[];
   mode: Mode;
@@ -273,23 +275,24 @@ export class Game {
 
   // ---------------------------------------------------------------- picker actions (mouse, keys or the network)
 
-  /** A player clicked a ship in the duel picker. */
+  /** A player clicked a ship in the duel picker. (Their own again too: online by touch, that is how to take a ready back.) */
   choose(i: number, id: string): void {
     if (this.online && i !== this.online.me) return; // the other player picks their own ship
     this.picks[i].ship = id;
-    if (this.online) { this.picks[i].ready = false; this.online.sendPick(); }
-    this.render();
+    this.pickChanged(this.picks[i]);
   }
 
+  /** Human or Computer was clicked. As with the key, if everyone else is ready a switch to Computer starts the match, on the next tick. */
   setHuman(i: number, human: boolean): void {
+    if (human === this.picks[i].human) return;
     this.picks[i].human = human;
-    this.render();
+    this.pilotClicked = true;
+    this.pickChanged(this.picks[i]);
   }
 
   stepBudget(i: number, dir: number): void {
     if (this.online && i !== this.online.me) return;
-    this.changeBudget(this.picks[i], dir);
-    this.pickChanged(this.picks[i]);
+    if (this.changeBudget(this.picks[i], dir)) this.pickChanged(this.picks[i]);
   }
 
   reroll(i: number): void {
@@ -303,12 +306,14 @@ export class Game {
     pick.team = drawTeam(this.config.ships, pick.budget, this.config.teams);
   }
 
-  changeBudget(pick: PlayerPick, dir: number): void {
+  /** Whether there was room for a step: at the limit nothing changes. */
+  changeBudget(pick: PlayerPick, dir: number): boolean {
     const t = this.config.teams;
     const b = Math.max(t.minBudget, Math.min(t.maxBudget, pick.budget + dir * t.budgetStep));
-    if (b === pick.budget) return;
+    if (b === pick.budget) return false;
     pick.budget = b;
     this.rollTeam(pick);
+    return true;
   }
 
   /** A player changed their pick in the menu: they are no longer ready, and the other side hears about it online. */
@@ -321,7 +326,8 @@ export class Game {
   /** Each player drives their own column of the picker with their own flight keys. */
   menuKeys() {
     const { controls } = this.config;
-    let changed = false;
+    let changed = this.pilotClicked;
+    this.pilotClicked = false;
     this.picks.forEach((pick, i) => {
       // Online, this browser drives only its own column, with either set of keys.
       if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick) || changed; return; }
@@ -346,7 +352,7 @@ export class Game {
   /** Team mode picker keys: thrust / down change the budget, left / right draw a new team. */
   teamPickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
     let changed = false;
-    const budget = (d: number) => { this.changeBudget(pick, d); pick.ready = false; changed = true; };
+    const budget = (d: number) => { if (this.changeBudget(pick, d)) { pick.ready = false; changed = true; } };
     if (this.keys.consumeRepeating(k.thrust)) budget(1);
     if (this.keys.consumeRepeating(k.down)) budget(-1);
     if (this.keys.consume(k.left) || this.keys.consume(k.right)) { this.rollTeam(pick); pick.ready = false; changed = true; }

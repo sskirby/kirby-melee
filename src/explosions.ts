@@ -11,7 +11,7 @@ import { makeNoise, context2d } from './textures.ts';
 import { makeRng, type Rng } from './util.ts';
 import type { Color, GameConfig, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
-import { freeMaterial, markShared } from './dispose.ts';
+import { freeMaterial, freeTree, markShared } from './dispose.ts';
 import { partsOf } from './hull-merge.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
@@ -471,5 +471,12 @@ export class Explosions {
     this.sprites = []; this.debris = []; this.waves = []; this.pending = [];
     this.sparks.clear();
     this.smoke.clear();
+  }
+
+  /** Clear, and free the pictures and batches kept from blast to blast. */
+  dispose(): void {
+    this.clear();
+    for (const t of [...this.puffs, this.ringTex]) t.dispose();
+    for (const batch of [this.sparkLines, this.smokePoints]) { this.root.remove(batch); freeTree(batch); }
   }
 }

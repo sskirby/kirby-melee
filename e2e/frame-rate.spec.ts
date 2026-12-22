@@ -1,9 +1,10 @@
 // Things that are smoothed for the eye must move by time passed, not by frames
 // drawn, so the game looks the same on a 60 Hz and a 120 Hz display.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: only the scene's numbers are read, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 test('a ship rolls into a turn, and a transforming hull changes shape, as far in the same time at 60 or 120 frames a second', async ({ page }) => {
   await openGame(page);
@@ -184,8 +185,8 @@ test('a cloud whose picture arrives while the game is paused still fades into th
     k.setRendering(true);
     k.tick(1 / 60);
     k.togglePause();
-    const material = r.nebulas[0].material as (typeof r.fadeIns)[number]['material'];
-    r.fadeIns = [{ material, opacity: 0.8, t: 0 }];
+    const sky = r.sky!, material = sky.nebulas[0].material as (typeof sky.fadeIns)[number]['material'];
+    sky.fadeIns = [{ material, opacity: 0.8, t: 0 }];
     material.opacity = 0;
     for (let i = 0; i < 60; i++) k.tick(1 / 60);
     return material.opacity;
