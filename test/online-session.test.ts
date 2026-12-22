@@ -698,6 +698,16 @@ test('a spectator whose host is gone is told, whether the connection closed or w
   }
 });
 
+test('a spectator whose game breaks can use the invite link again, and a guest cannot', async () => {
+  const r = await room();
+  const watcher = await browser();
+  r.watch(watcher);
+  r.settle();
+  for (const g of [watcher, r.guest]) g.online!.playable(() => { throw new Error('a broken world'); });
+  const reason = 'Something went wrong in the online game, so it ended.';
+  assert.deepEqual([watcher.left, r.guest.left], [{ reason, keepInvite: true }, { reason }]);
+});
+
 test('when a player leaves, the other player and the spectators are told, and the connection closing after that changes nothing', async () => {
   for (const who of ['host', 'guest'] as const) {
     const r = await room();
