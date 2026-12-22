@@ -15,6 +15,8 @@ import type { Color, GameConfig, StatusKind } from '../types.ts';
 
 /** One entity's meshes and how they follow it. */
 export interface EntityView<E> {
+  /** For a view too slow to make afresh: the thing is at another moment of the fight now, and nothing that followed from the last frame does. */
+  cut?(): void;
   /** The top of this view's meshes. The renderer moves it to the entity's position before `update`. */
   obj: THREE.Object3D;
   /** Pose the meshes for this frame. `frameDt` is the seconds since the last drawn frame. */

@@ -819,8 +819,9 @@ export class OnlineSession {
   /** Host: for a spectator who comes between two duels, or on the result screen: the fight that ended last, and how. */
   sendEnded(sp: Spectator): void {
     const g = this.game, { start, results } = this;
-    if (!start || !g.world || (g.state !== 'between' && g.state !== 'over')) return;
-    const n = this.lock?.tick ?? 1, s = saveWorld(g.world); // (any tick but 0 will do: nothing more is played of it)
+    const world = g.resultWorld ?? g.world; // (the host may be watching the replay)
+    if (!start || !world || (g.state !== 'between' && g.state !== 'over')) return;
+    const n = this.lock?.tick ?? 1, s = saveWorld(world); // (any tick but 0 will do: nothing more is played of it)
     const last = results.at(-1);
     sp.ch.send({ type: 'match', start, duels: results.slice(0, -1), n, s, p: false, by: -1, ended: true });
     sp.ch.send(last ? { type: 'duel', k: results.length - 1, crew: last.crew, energy: last.energy } : { type: 'over', n, s });
@@ -1358,17 +1359,19 @@ export class OnlineSession {
       },
     });
     this.wentAway = [...this.away];
-    this.lock.onPause = () => {
-      if (!this.lock?.paused) this.wentAway = [...this.away];
+    const { lock } = this, { recording } = g;
+    lock.onPause = () => {
+      if (!lock.paused) this.wentAway = [...this.away];
       g.pauseChoice = 0; g.holdSound(); g.render();
+    };
+    lock.onTick = (t, a, b) => {
+      if (!lock.paused) recording?.add([a, b]);
+      if (this.me !== 0 || !this.spectators.some((sp) => sp.ready)) return;
+      if (!this.feed.length) this.feedStart = t;
+      this.feed.push(a, b);
     };
     if (this.me === 0) {
       this.feed = [];
-      this.lock.onTick = (t, a, b) => {
-        if (!this.spectators.some((sp) => sp.ready)) return;
-        if (!this.feed.length) this.feedStart = t;
-        this.feed.push(a, b);
-      };
       this.broadcast(this.matchMessage());
     }
     this.stalled = this.waitShown = 0;
@@ -1469,6 +1472,7 @@ export class OnlineSession {
     if (!f || !this.lock || (!now && this.lock.tick < f.n)) return;
     this.final = null;
     try {
+      g.recording?.hostEnding(f.s as Parameters<typeof loadWorld>[1]);
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
     } catch (err) {
       console.error(err);
@@ -1482,6 +1486,9 @@ export class OnlineSession {
   duelOver(result: DuelResult): void {
     this.results.push(result);
     this.lock = null; // this duel's lockstep is done; ships drift until the next one
+    const { recording, world } = this.game;
+    // Our copy may have gone another way since worlds were last compared, or not have got to the end.
+    if (!recording?.complete || TeamMatch.resultOf(world!).crew.join() !== result.crew.join()) this.game.recording = null;
     this.game.endDuel(result);
   }
 

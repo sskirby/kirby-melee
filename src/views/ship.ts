@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
-import { HitFlash } from '../fx/hit-flash.ts';
+import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
 import { clamp } from '../util.ts';
 import { normAngle } from '../angles.ts';
 import { approach, clamp01, drain, flicker, wave } from '../curves.ts';
@@ -190,6 +190,12 @@ export class ShipView implements EntityView<Ship> {
 
   /** An ability was pressed that the ship hasn't the energy for. */
   refuse(): void { this.model.gauges?.refuse(); }
+
+  cut(): void {
+    this.bank = 0;
+    this.lastAngle = undefined;
+    this.hitFlash.glow = new HitGlow();
+  }
 
   update(e: Ship, world: World, frameDt: number): void {
     const m = this.model;

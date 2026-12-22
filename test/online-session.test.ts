@@ -9,6 +9,8 @@ import type { FakeGame } from './fakes/game.ts';
 import type { GameState } from '../src/main.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
 import type { Channel } from '../src/net.ts';
+import { hashWorld } from '../src/netstate.ts';
+import { Replay } from '../src/replay.ts';
 import type { TweakFiles } from '../src/types.ts';
 
 const TALON = 'config/ships/talon_interceptor.json';
@@ -668,6 +670,79 @@ test('a duel ends with the host\'s result on every screen, even when the others\
   }
 });
 
+test('every screen can replay a duel that stayed in step to its end, and only the host\'s one that did not', async () => {
+  // Fragile ships that fall straight into the planet: a real ending, which comes from the keys alone.
+  const crew = { crew: 1, crewMax: 1 };
+  const tweaks = {
+    'config/game.json': { match: { startOrbiting: false, endDelay: 0.5 }, asteroids: { count: [0, 0] } },
+    [TALON]: crew, 'config/ships/bastion_carrier.json': crew,
+  } as unknown as TweakFiles;
+  for (const mishap of ['none', 'drift', 'drift at the end'] as const) {
+    const r = await room({ host: tweaks });
+    r.host.pick({ ship: 'talon_interceptor' });
+    r.guest.pick({ ship: 'bastion_carrier' });
+    r.watch(await browser());
+    await r.until(() => r.watchers[0].online!.settled, 'the spectator has the host\'s config');
+    r.ready();
+    r.host.held = { ...r.host.held, thrust: true, left: true };
+    r.run(60);
+    r.host.online!.lock!.request = 'pause'; // paused steps are no part of the fight
+    r.run(40);
+    r.host.online!.lock!.request = 'resume';
+    r.run(40);
+    if (mishap === 'drift') r.guest.world!.ships[0].x += 1e-6;
+    if (mishap === 'drift at the end') {
+      checksOff(r);
+      r.guest.world!.ships[0].x += 1e-6;
+    }
+    r.runUntil(() => states(r).every((s) => s === 'over'), 'the match is over for everyone');
+    r.host.held = { ...r.host.held, thrust: false, left: false };
+    assert.deepEqual(r.all((g) => g.recording!.complete), [true, mishap === 'none', true], mishap);
+    const { recording } = r.host;
+    for (const g of [r.guest, ...r.watchers]) {
+      const own = g.recording!;
+      if (!own.complete) continue;
+      assert.equal(own.steps, recording!.steps);
+      const replays = [new Replay(own), new Replay(recording!)];
+      for (const p of replays) while (!p.over) {
+        assert.equal(p.world.over, false, 'every step of the replay is one of the fight');
+        p.advance();
+      }
+      assert.equal(hashWorld(replays[0].world), hashWorld(replays[1].world));
+      assert.equal(replays[0].world.winner, r.host.world!.winner);
+      assert.equal(replays[0].world.over, true);
+    }
+  }
+});
+
+test('a team battle\'s last duel can only be replayed where it went as the host says, and to its end', async () => {
+  const battle = async () => {
+    const r = await teamBattle(1);
+    checksOff(r);
+    return r;
+  };
+  let r = await battle();
+  for (const g of r.all((g) => g)) destroy(g, 1, 10);
+  r.runUntil(() => states(r).every((s) => s === 'over'), 'the battle is over for everyone');
+  assert.deepEqual(r.all((g) => !!g.recording?.complete), [true, true, true]);
+
+  // The others' copies drifted: there the other ship died.
+  r = await battle();
+  destroy(r.host, 1, 10);
+  for (const g of [r.guest, ...r.watchers]) destroy(g, 0, 10);
+  r.runUntil(() => states(r).every((s) => s === 'over'), 'the battle is over for everyone');
+  assert.deepEqual(r.all((g) => !!g.recording?.complete), [true, false, false]);
+
+  // They had yet to see it end. A ship that dies behind the result screen makes no fight of it.
+  r = await battle();
+  destroy(r.host, 1, 10);
+  r.runUntil(() => states(r).every((s) => s === 'over'), 'the battle is over for everyone');
+  for (const g of [r.guest, ...r.watchers]) {
+    destroy(g, 1, 10);
+    assert.equal(!!g.recording?.complete, false);
+  }
+});
+
 /** End the host's match with its last keys lost on the way: the guest has its ending, but is held up short of it. */
 async function endWithoutLastKeys(): Promise<Room> {
   const r = await duelUnderway();
@@ -725,6 +800,20 @@ test('a guest that has to leave, as the host\'s ending cannot be loaded, takes n
   }
 });
 
+test('a spectator who comes while the host watches a replay sees how the fight ended, not the replay\'s world', async () => {
+  const r = await room();
+  r.ready();
+  finish(r);
+  const ended = r.host.world!, replay = new Replay(r.host.recording!);
+  replay.advance();
+  r.host.resultWorld = ended; // as Game.playReplay swaps them
+  r.host.world = replay.world;
+  r.watch(await browser());
+  await r.until(() => r.watchers[0].state === 'over', 'the spectator has the result');
+  assert.deepEqual(crews(r.watchers[0]), ended.ships.map((s) => s.crew));
+  assert.equal(r.watchers[0].world!.time, ended.time);
+});
+
 test('spectators follow the host back to the picker, though the guest is still looking at the result', async () => {
   const r = await room();
   r.watch(await browser());
@@ -756,14 +845,14 @@ test('a "ready" the guest sent before the match began does not start the rematch
 // ---------------------------------------------------------------- team battles
 
 /** A team battle with two ships on each side, its first duel under way, and someone watching. */
-async function teamBattle(): Promise<Room> {
+async function teamBattle(size = 2): Promise<Room> {
   const r = await room();
   r.watch(await browser());
   r.host.setMode('team');
   r.settle();
   const ids = r.host.config.ships.slice().sort((a, b) => a.score - b.score).map((s) => s.id);
-  r.host.pick({ team: ids.slice(0, 2) });
-  r.guest.pick({ team: ids.slice(2, 4) });
+  r.host.pick({ team: ids.slice(0, size) });
+  r.guest.pick({ team: ids.slice(2, 2 + size) });
   r.settle();
   r.ready();
   r.run(30);

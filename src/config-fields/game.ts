@@ -137,6 +137,7 @@ export const GAME_DOCS: FileDocs = {
     'match.startPositions[].angle': 'Which way the ship faces at the start, in degrees (0 = right, counter-clockwise).',
     'match.startOrbiting': 'Ships start on a circular orbit round the central body (counter-clockwise), so nobody falls straight in.',
     'match.endDelay': 'Seconds the match keeps running after a ship dies, before the result shows.',
+    'match.replaySeconds': 'How long before the ship died "Watch replay" on the result screen starts, in seconds. Its timeline goes back to the rest of the fight.',
 
     ai: 'The computer pilot.',
     'ai.aimErrorDegrees': 'How far off its aim wanders, re-rolled every reactionTime seconds.',

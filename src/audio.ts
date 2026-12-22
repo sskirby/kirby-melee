@@ -541,6 +541,8 @@ export class Sound {
   private unlockingKey = false;
   /** The fight is paused, and every sound with it (see hold). */
   private paused = false;
+  /** What was playing when it paused has been thrown away. */
+  private dropped = false;
   /** The browser's audio is stopped, or starting again, because of a pause: to the player, sound is still on. */
   private asleep = false;
   private pauseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -617,6 +619,7 @@ export class Sound {
   hold(on: boolean): void {
     if (on === this.paused) return;
     this.paused = on;
+    this.dropped = false;
     clearTimeout(this.pauseTimer);
     if (on) {
       this.asleep = this.ready;
@@ -738,7 +741,8 @@ export class Sound {
   newFight(ownShips: ReadonlySet<number>): void {
     this.reset();
     // Left from the pause screen, the last fight's sounds must not go on in this one.
-    if (this.paused && this.ctx) this.connect(this.ctx);
+    // (Once a pause: a replay's timeline comes here on every frame of a drag, and making the echo again takes too long for that.)
+    if (this.paused && this.ctx && !this.dropped) { this.connect(this.ctx); this.dropped = true; }
     this.watch.reset();
     this.ownShips = ownShips;
   }

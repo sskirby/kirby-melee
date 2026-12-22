@@ -4,6 +4,7 @@
 // there, cut down to what other browsers can notice; the real Game's own side of online play
 // (its keys, screens and config editor) is tested in e2e/online.spec.ts.
 import { World } from '../../src/sim.ts';
+import { Recording } from '../../src/replay.ts';
 import { OnlineSession } from '../../src/online.ts';
 import { RANDOM_SHIP } from '../../src/picks.ts';
 import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.ts';
@@ -16,7 +17,7 @@ import type { Config, Input, ShipConfig } from '../../src/types.ts';
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'withinBudgets' | 'pickKeys' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound'>;
+  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -27,6 +28,8 @@ export class FakeGame implements Shared {
   tweaks: TweakInfo;
   state: GameState = 'menu';
   world: World | null = null;
+  recording: Recording | null = null;
+  resultWorld: World | null = null;
   acc = 0;
   picks: PlayerPick[];
   mode: Mode = 'duel';
@@ -137,8 +140,10 @@ export class FakeGame implements Shared {
     this.online?.sendPick();
   }
 
-  newWorld(ships: ShipConfig[], _humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
-    this.world = new World(this.config.game, ships, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel });
+  newWorld(ships: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
+    const setup = { game: this.config.game, ships, humans, options: { crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel } };
+    this.world = new World(setup.game, ships, { ...setup.options, seed });
+    this.recording = new Recording(setup, this.world);
     this.acc = 0;
   }
 

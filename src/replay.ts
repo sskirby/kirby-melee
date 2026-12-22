@@ -1,0 +1,182 @@
+// Watching a fight again: what was pressed on every step of it (Recording), and playing that
+// back (Replay). A fight comes out the same from the same seed and keys, so nothing else is kept.
+// No DOM or three.js in here: Game (src/main.ts) shows a replay, on the result screen's behalf.
+
+import { AIPilot, type PilotMemory } from './ai.ts';
+import { packInput, unpackInput } from './net.ts';
+import { loadWorld, saveWorld, type WorldState } from './netstate.ts';
+import { World, type WorldOptions } from './sim.ts';
+import type { Skill } from './skill.ts';
+import type { GameConfig, Input, ShipConfig } from './types.ts';
+
+/** What a fight is built from, but for its seed. */
+export interface FightSetup {
+  game: GameConfig;
+  ships: ShipConfig[];
+  /** Which ships people fly: the computer flies the others. */
+  humans: boolean[];
+  /** How well the computer flies each of those (default normal). */
+  skills?: Skill[];
+  options: Omit<WorldOptions, 'seed'>;
+}
+
+/** The host plays at most a frame's steps past the end of a fight before it says how it ended (OnlineSession.step). */
+const STEPS_PAST_END = 30;
+
+/** The keys of a fight, taken down as it is played. */
+export class Recording {
+  readonly setup: FightSetup;
+  /** The world the fight is played in. */
+  readonly world: World;
+  /** Every ship's packed keys, step after step. */
+  private readonly keys: number[] = [];
+  /** The world after the fight ended, and after each of the steps that came then: the host's ending is one of these, if we agree. */
+  private readonly endings: string[] = [];
+  /** The host's ending replaced the world, and changed nothing. */
+  private confirmed = false;
+
+  constructor(setup: FightSetup, world: World) {
+    this.setup = setup;
+    this.world = world;
+  }
+
+  /** How many steps it has. */
+  get steps(): number { return this.keys.length / this.world.ships.length; }
+
+  /** Call before each step of the world, with every ship's packed keys. Online, steps may come after the end: they aren't part of the fight. */
+  add(keys: number[]): void {
+    if (!this.world.over) this.keys.push(...keys);
+    else if (this.endings.length < STEPS_PAST_END) this.endings.push(this.saved());
+  }
+
+  /** As `add`, with the keys not packed yet. */
+  addInputs(inputs: Partial<Input>[]): void { this.add(inputs.map((i) => packInput(i as Input))); }
+
+  private saved(): string { return JSON.stringify(saveWorld(this.world)); }
+
+  /** Online, call before the host's ending replaces the world: if ours ended the same way, the recording still holds. */
+  hostEnding(state: WorldState): void {
+    this.confirmed = !this.world.loads && [...this.endings, this.saved()].includes(JSON.stringify(state));
+  }
+
+  /** It leads to the fight's deciding blow, with no other world loaded on the way (a resync, or arriving mid-match), which no keys lead to. */
+  get complete(): boolean {
+    return this.steps > 0 && this.world.endTimer !== null && (this.world.loads === 0 || this.confirmed);
+  }
+
+  /** Ship i's keys on a step. */
+  at(step: number, i: number): Input { return unpackInput(this.keys[step * this.world.ships.length + i]); }
+}
+
+/** How many steps apart a replay keeps the fight as it was, to go back to. A jump plays at most this many again, unseen. */
+const CHECKPOINT_STEPS = 60;
+/** How many steps before the moment it goes to a replay is seen from, though not drawn: long enough for a shield to fade in and a blast to be well under way. */
+const RUN_IN_STEPS = 120;
+/** How many of those steps make a frame. */
+const RUN_IN_FRAME = 4;
+
+/** A fight as it was before one of its steps: the world, and what isn't saved with it. */
+interface Checkpoint { world: WorldState; energyUsed: number[]; pilots: (PilotMemory | null)[] }
+
+/** A recorded fight, played again in a world of its own. */
+export class Replay {
+  readonly recording: Recording;
+  readonly world: World;
+  paused = false;
+  slow = false;
+  /** Its place on the timeline is being dragged: it stands still, whether paused or not. */
+  held = false;
+  /** It has yet to `land` on the moment it was sent to, or starts at. */
+  jumped = true;
+  private step = 0;
+  /** The step it is on its way to, unseen: where it starts, or the last jump. */
+  private target: number;
+  /** The whole rock that each piece of a broken one so far came from, by id: a view made in the middle of the fight can't know. */
+  readonly rockOrigins = new Map<number, number>();
+  /** The fight before every CHECKPOINT_STEPS'th step, as far as it has been played. */
+  private readonly checkpoints: Checkpoint[] = [];
+  /**
+   * The computer's pilots fly again, though what they pressed is recorded: they draw from the
+   * world's random numbers, and without them everything else would draw others.
+   */
+  private readonly pilots: (AIPilot | null)[];
+
+  /** `seconds`: how much of the end to show at first, counted back from when the world stops waiting to show the result. */
+  constructor(recording: Recording, seconds = Infinity) {
+    this.recording = recording;
+    const { game, ships, humans, skills, options } = recording.setup;
+    this.world = new World(game, ships, { ...options, seed: recording.world.seed });
+    this.pilots = this.world.ships.map((s, i) => (humans[i] ? null : new AIPilot(this.world, s, skills?.[i])));
+    this.target = Math.max(0, recording.steps - Math.round(seconds / this.world.dt));
+  }
+
+  /** The step its run-in starts from. */
+  private get runIn(): number { return Math.max(0, this.target - RUN_IN_STEPS); }
+  /** It has got near enough to the part to show to `land`. */
+  get ready(): boolean { return this.step >= this.runIn; }
+  get over(): boolean { return this.step >= this.recording.steps; }
+  get still(): boolean { return this.paused || this.held; }
+  /** How long the whole fight took, in seconds. */
+  get length(): number { return this.recording.steps * this.world.dt; }
+  /** How far into the fight it is, or is on its way to: from 0, the start, to 1, the end. */
+  get position(): number { return Math.max(this.step, this.target) / this.recording.steps; }
+
+  /** Play the fight's next step. */
+  advance(): void {
+    if (this.over) return;
+    if (this.step % CHECKPOINT_STEPS === 0) this.checkpoints[this.step / CHECKPOINT_STEPS] ??= this.checkpoint();
+    const inputs = this.pilots.map((p, i) => p?.update() ?? this.recording.at(this.step, i));
+    const seen = this.world.events.length;
+    this.world.step(inputs);
+    this.step++;
+    for (const ev of this.world.events.slice(seen)) {
+      if (ev.type === 'explosion' && ev.id !== undefined) for (const id of ev.pieces ?? []) this.rockOrigins.set(id, this.rockOrigins.get(ev.id) ?? ev.id);
+    }
+  }
+
+  /** Go to a position, forwards or back. `catchUp` until it is `ready`, then `land`. */
+  seek(position: number): void {
+    this.jumped = true;
+    this.target = Math.round(Math.max(0, Math.min(1, position)) * this.recording.steps);
+    const nearest = Math.min(Math.floor(this.runIn / CHECKPOINT_STEPS), this.checkpoints.length - 1);
+    if (this.runIn < this.step || nearest * CHECKPOINT_STEPS > this.step) this.restore(nearest);
+  }
+
+  /** Play on towards the part to show, unseen and unheard, for about `ms` milliseconds at most: a long fight can take a phone a second. */
+  catchUp(ms: number): void {
+    this.unheard(() => { for (const end = performance.now() + ms; !this.ready && performance.now() < end;) this.advance(); });
+    this.world.drainEvents(); // what happened on the way is not for showing
+  }
+
+  /** Once `ready`: play the last steps to the part to show, unheard. `show` is called for each frame of them, with its seconds. */
+  land(show?: (dt: number) => void): void {
+    this.unheard(() => {
+      show?.(0); // what is there before the first step, or a rock that breaks on it was never seen
+      while (this.step < this.target) {
+        const from = this.step;
+        while (this.step < this.target && this.step < from + RUN_IN_FRAME) this.advance();
+        show?.((this.step - from) * this.world.dt);
+      }
+    });
+    this.world.drainEvents();
+    this.jumped = false;
+  }
+
+  private unheard(play: () => void): void {
+    const { onEvent } = this.world;
+    this.world.onEvent = undefined;
+    try { play(); } finally { this.world.onEvent = onEvent; }
+  }
+
+  private checkpoint(): Checkpoint {
+    return { world: saveWorld(this.world), energyUsed: [...this.world.energyUsed], pilots: this.pilots.map((p) => p?.memory() ?? null) };
+  }
+
+  private restore(index: number): void {
+    const { world, energyUsed, pilots } = this.checkpoints[index];
+    loadWorld(this.world, world);
+    this.world.energyUsed = [...energyUsed];
+    this.pilots.forEach((p, i) => p?.remember(pilots[i]!));
+    this.step = index * CHECKPOINT_STEPS;
+  }
+}

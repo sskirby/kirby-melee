@@ -25,7 +25,7 @@ import { RockChunks } from './fx/rock-chunks.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
-import { builtFrom, drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
+import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
@@ -690,14 +690,43 @@ export class Renderer {
   /** Remove everything that belongs to a match (call before starting a new one). */
   reset(): void {
     for (const [id, view] of this.views) this.dropView(id, view);
+    this.abilityFx.clear();
+    this.clearEffects();
+  }
+
+  private clearEffects(): void {
     for (const fx of this.effects) this.dropEffect(fx);
     this.effects = [];
     this.explosions.clear();
-    this.abilityFx.clear();
     this.pulses.clear();
     this.rockChunks.clear();
     this.rockPieces.clear();
     this.pool.clear();
+    this.shake = 0;
+  }
+
+  /**
+   * The same fight goes on from another moment: forget all that was still playing out. The ships keep their models,
+   * which are slow to build (80 ms for two), and start afresh. `runOn` then shows what led up to the new moment.
+   * `rockOrigins`: the rock each piece of a broken one goes back to, which it looks like (Replay).
+   */
+  cut(world: World, rockOrigins: ReadonlyMap<number, number>): void {
+    for (const [id, view] of this.views) if (view.cut) view.cut(); else this.dropView(id, view);
+    this.abilityFx.cut();
+    this.clearEffects();
+    for (const { id } of world.asteroids) {
+      const origin = rockOrigins.get(id);
+      if (origin !== undefined) this.rockPieces.set(id, rockLook(origin, this.theme));
+    }
+  }
+
+  /** Bring the scene `dt` seconds on, up to where the world is now, without drawing it. */
+  runOn(world: World, dt: number): void {
+    this.handleEvents(world.drainEvents(), world);
+    this.sync(world, dt);
+    this.updateParticles(dt);
+    this.updateEffects(dt);
+    this.shake = 0;
   }
 
   // ---------------------------------------------------------------- draw

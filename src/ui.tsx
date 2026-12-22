@@ -27,6 +27,7 @@ import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
+import { clock } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
 import {
   Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, TextInput, Title,
@@ -97,6 +98,7 @@ function App({ g }: GameProps) {
       {ov === 'menu' && <Menu g={g} />}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
+      {ov === 'replay' && <ReplayBar g={g} />}
       {ov === 'stopped' && <Stopped g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
@@ -634,7 +636,36 @@ function Over({ g }: GameProps) {
             ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.teamMatch ? 'Change teams' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
             : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
         </>)}
+      {g.canReplay && <Button id="btn-replay" onClick={() => g.watchReplay()}>Watch replay{g.teamMatch && ' of the last duel'}</Button>}
     </Overlay>);
+}
+
+/** The controls of a replay, along the bottom of the screen. */
+function ReplayBar({ g }: GameProps) {
+  const r = g.replay;
+  if (!r) return null;
+  const note = g.parted ? partedNote(g) : rematchNote(g);
+  return (
+    // (Above the online status line, and the sound button in the corner if the window is too narrow for both.)
+    <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[700px]:bottom-3')}>
+      {note && <Note>{note}</Note>}
+      {/* (In one row where it fits, to cover little of the arena. Wide enough to drag in, and short of the sound button.) */}
+      <div className="flex w-4xl max-w-[calc(100%-1rem)] flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2 min-[700px]:max-w-[calc(100%-9rem)]">
+        <span className="mr-1 font-bold tracking-wide text-gold uppercase max-[800px]:hidden">Replay</span>
+        {/* (As wide with either word, or the timeline would shift under the pointer.) */}
+        <Button id="btn-replay-pause" className={g.touchUi ? 'min-w-18' : 'min-w-31'} onClick={() => g.pauseReplay()}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
+        {/* The whole fight, with where the replay is in it. Game.updateHud moves it along. */}
+        <div className="flex min-w-64 flex-1 items-center gap-2 text-sm tabular-nums">
+          <span id="replay-time">{clock(r.position * r.length)}</span>
+          <Slider id="replay-timeline" aria-label="Moment of the fight" aria-valuetext={`${clock(r.position * r.length)} of ${clock(r.length)}`} className="min-w-0 flex-1 touch-none"
+                  value={r.position} max={Math.max(1, Math.round(r.length * 10))} step={1}
+                  onChange={(at) => g.seekReplay(at)} onStart={(how) => { if (how === 'pointer') g.holdReplay(true); }} onSettle={() => g.holdReplay(false)} />
+          <span>{clock(r.length)}</span>
+        </div>
+        <Button id="btn-replay-slow" aria-pressed={r.slow} selected={r.slow} onClick={() => g.slowReplay()}>Half speed <Shortcut g={g}>H</Shortcut></Button>
+        <Button id="btn-replay-back" onClick={() => g.endReplay()}>Back <Shortcut g={g}>Esc</Shortcut></Button>
+      </div>
+    </div>);
 }
 
 /** The result screen's headline. */

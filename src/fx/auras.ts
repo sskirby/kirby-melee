@@ -727,9 +727,24 @@ export class AbilityFx {
     for (const [id, a] of this.auras) if (this.frame - a.seen > 2) this.auras.delete(id);
   }
 
+  /** The same ships, at another moment: every fade is over, and nobody has been anywhere yet. */
+  cut(): void {
+    this.clearTransients();
+    for (const a of this.auras.values()) {
+      for (const l of a.layers.values()) { l.level = 0; l.obj.visible = false; }
+      if (a.shell) { a.shell.t = a.shell.dur; for (const m of a.shell.meshes) m.visible = false; }
+      a.history = [];
+    }
+  }
+
+  /** Forget everything. The auras' parts are left on the ships' models, so throw those away too. */
   clear(): void {
+    this.clearTransients();
+    this.auras.clear();
+  }
+
+  private clearTransients(): void {
     for (const tr of this.transients) { tr.parent.remove(tr.obj); for (const m of tr.mats) freeMaterial(m); }
     this.transients = [];
-    this.auras.clear();
   }
 }

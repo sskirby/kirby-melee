@@ -9,12 +9,19 @@ import { makeRng } from '../util.ts';
 import { drain, lerp } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
 import type { Asteroid, World } from '../sim.ts';
-import type { EntityView, SolidMesh, ViewHost } from './view.ts';
+import type { Theme } from '../theme.ts';
+import type { EntityView, RockLook, SolidMesh, ViewHost } from './view.ts';
 
 /** How long a hit keeps the rock glowing, in seconds. */
 const HIT_GLOW_TIME = 0.25;
 /** How brightly the cracks glow just after a hit, and in a rock about to break. */
 const HIT_HEAT = 2.2, WORN_HEAT = 1.1;
+
+/** The look of a rock that was never part of another. Seeded by its id, so it is the same every time. */
+export function rockLook(id: number, theme: Theme): RockLook {
+  const rng = makeRng(id * 7919), shade = 0.8 + rng() * 0.4;
+  return { kind: ROCKS[pickRock(rng())].kind, color: new THREE.Color(theme.asteroidColor).multiplyScalar(shade), vx: 0, vy: 0 };
+}
 
 export class AsteroidView implements EntityView<Asteroid> {
   host: ViewHost;
