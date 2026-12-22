@@ -107,6 +107,8 @@ export interface Drone extends Body {
   type: DroneType;
   owner: Ship;
   ab: SummonAbility;
+  /** Who launched it, once an effector has turned it. Until then that is its owner. */
+  launcher?: Ship;
   /** Which way a fighter circles its target. */
   side: number;
   angle: Radians;
@@ -132,6 +134,8 @@ export interface Projectile extends Body {
   owner: Ship;
   /** The ability that fired it (null for burst shards and drone bolts). */
   ability: ProjectileAbility | null;
+  /** Who launched it, once an effector has turned it. Until then that is its owner. */
+  launcher?: Ship;
   angle: Radians;
   damage: number;
   age: number;

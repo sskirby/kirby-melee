@@ -65,8 +65,7 @@ function rules(w: World, was: { crew: number; alive: boolean; safe: boolean }[],
 }
 
 test('fights: whatever the ships and keys, the rules hold on every step', () => check(fight, (f) => {
-  // (Each has a config of its own, or in a mirror match stolen shots would count towards the thief's maxActive: issue 156)
-  const w = new World(config, [f.a, f.b].map((id) => structuredClone(byId(id))), { seed: f.seed, hazardLevel: f.level });
+  const w = new World(config, [byId(f.a), byId(f.b)], { seed: f.seed, hazardLevel: f.level });
   w.ships.forEach((s, i) => { w.arena.place(s, f.x + i * f.gap, 500); s.vx = s.vy = 0; s.angle = radians(f.facing[i]); s.crew = Math.min(s.crew, f.crew); });
   for (const { ticks, p1, p2 } of f.keys) {
     // Full batteries, so that keys do something all the way through.

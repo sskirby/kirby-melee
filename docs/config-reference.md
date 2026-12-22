@@ -102,7 +102,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `shootable` |  | Enemy shots can shoot it down. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
-| `maxActive` |  | Most of these shots the ship can have out at once; more uses do nothing. |
+| `maxActive` |  | Most of these shots the ship can have out at once; more uses do nothing. Shots it stole from an enemy don't count. |
 | `burstOnRelease` |  | With burst: one shot per press, held until the key is let go, then it bursts. |
 | `fuse` |  | With explode: goes off only at the end of its life, not on contact. |
 
@@ -217,7 +217,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `drone` | `"fighter"` | Which drone: fighter, leech, swarmer, boarder or decoy. |
 | `count` | `1` | Drones per launch. |
-| `maxActive` | `4` | Most drones out at once; more launches do nothing. |
+| `maxActive` | `4` | Most drones out at once; more launches do nothing. Drones it stole from an enemy don't count. |
 | `droneCrew` | `2` | Crew on each drone: the hits it takes to destroy. |
 | `damage` | `1` | A fighter's shot damage, or a swarmer's ramming damage. |
 | `droneLifetime` | `15` | Seconds a drone lasts. |
