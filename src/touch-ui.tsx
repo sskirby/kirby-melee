@@ -4,10 +4,10 @@
 // the simulation, the AI and online play can't tell a thumb from a key.
 
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { dragStick, pressStick, readStick, STICK } from './touch.ts';
 import type { Point, Stick, StickPosition } from './touch.ts';
-import { cx, playerColor } from './ui-kit.tsx';
+import { cx, endedOn, playerColor } from './ui-kit.tsx';
 import type { Game } from './main.ts';
 import type { Input } from './types.ts';
 
@@ -43,13 +43,6 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
               onTouchEnd={(e) => { e.preventDefault(); if (endedOn(e)) g.togglePause(); }}
               onClick={() => g.togglePause()}>II</button>
     </div>);
-}
-
-/** Did the finger lift over what it pressed, rather than slide off it first? */
-function endedOn(e: ReactTouchEvent): boolean {
-  const { clientX: x, clientY: y } = e.changedTouches[0];
-  const r = e.currentTarget.getBoundingClientRect();
-  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 
 /**
