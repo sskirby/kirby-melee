@@ -283,14 +283,13 @@ test('the cards keep to their columns as the window changes and the menu scrolls
   expect(await tops(), 'a redraw moves nothing').toEqual([sheet, player]);
 });
 
-test('by touch, neither the cards nor the open row show, and the filter box is big enough not to be zoomed in on', async ({ page }) => {
+test('by touch, neither the cards nor the open row show', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.render(); });
   for (const size of [WIDE, NARROW]) {
     await page.setViewportSize(size);
     await expect(page.locator('.picked-sheet, .about')).toHaveCount(0);
   }
-  expect(await column(page, 0).getByPlaceholder('Find a ship').evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
 });
 
 test('a mod\'s very long ship name wraps in its row and its card', async ({ page }) => {

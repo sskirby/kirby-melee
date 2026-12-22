@@ -1,6 +1,7 @@
 // Touch controls (src/touch-ui.tsx): the aiming stick and ability buttons drive the player's ship.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, waitForGame } from './fixtures.ts';
 import type { CDPSession, Page } from '@playwright/test';
+import type { NetLink } from '../src/net.ts';
 
 // A phone held sideways.
 test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
@@ -145,7 +146,7 @@ test('by touch the menus show no keys, and a tapped ship\'s stat card closes wit
 
   await p1.locator(`.ships li[data-id="${id}"]`).tap();
   await expect(tip).toBeVisible();
-  await page.locator('#menu h1').tap(); // anywhere else closes it too
+  await page.locator('#hazard-level span').tap(); // anywhere else closes it too
   await expect(tip).toHaveCount(0);
 });
 
@@ -316,6 +317,304 @@ test('the mode and hazards switches share a line on a phone held sideways', asyn
   await openGame(page);
   const [mode, hazards] = await Promise.all(['#mode-tabs', '#hazard-level'].map((sel) => page.locator(sel).boundingBox()));
   expect(hazards!.y).toBeLessThan(mode!.y + mode!.height);
+});
+
+test('on a phone the menu fits the screen, with Fight! at the bottom and the lists filling what is left', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } }); // the note about tweaks takes room too
+  await expect(page.locator('#menu .intro')).toBeHidden();
+  const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+  for (const [width, height] of [[932, 430], [844, 390], [740, 343], [667, 331], [640, 360], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    for (const [mode, list, least] of [['duel', '.ships', 90], ['team', '.team-list', 55]] as const) {
+      await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+      const at = `${mode} at ${width}x${height}`;
+      const fight = await box('#btn-fight'), players = await box('#players'), hazards = await box('#hazard-level'), sound = await box('#sound-toggle'), online = await box('#btn-online');
+      expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight), `${at}: scrolls`).toBe(0);
+      expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), `${at}: scrolls sideways`).toBe(0);
+      expect(fight.y + fight.height, at).toBeLessThanOrEqual(height);
+      expect(players.y + players.height, at).toBeLessThanOrEqual(fight.y);
+      expect(hazards.y + hazards.height, at).toBeLessThanOrEqual(players.y);
+      expect(online.x + online.width, `${at}: clear of the sound button`).toBeLessThanOrEqual(sound.x);
+      // Player 2's, whose column has a row for the computer's skill on the smallest.
+      expect((await page.locator(`#players ${list}`).nth(1).boundingBox())!.height, `${at}: the list`).toBeGreaterThan(least);
+      const spent = page.locator('#players .budget > span:nth-of-type(2)').first();
+      if (mode === 'team') expect(await spent.evaluate((el) => el.scrollWidth - el.clientWidth), `${at}: what the team cost is cut off`).toBeLessThanOrEqual(0);
+    }
+  }
+});
+
+test('a phone has no room for the filter box and sort, but a tablet\'s keyboard does not take the box from under it', async ({ page }) => {
+  await openGame(page);
+  const box = page.locator('.find').first();
+  await expect(page.locator('.ships').first()).toBeVisible();
+  await expect(page.locator('.find-row:visible')).toHaveCount(0);
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await expect(page.locator('.find-row:visible')).toHaveCount(2);
+  await box.focus();
+  await page.setViewportSize({ width: 1180, height: 420 }); // the keyboard opens, where that makes the page smaller
+  await box.pressSequentially('marlin');
+  await expect(page.locator('.ships').first().locator('.ship-card')).toHaveText([/Red Marlin/]);
+});
+
+test('on a phone the lists fill the height however little is in them', async ({ page }) => {
+  await page.setViewportSize({ width: 932, height: 430 });
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); for (let i = 0; i < 40; i++) k.stepBudget(0, -1); });
+  const bottom = async (sel: string) => { const b = (await page.locator(sel).first().boundingBox())!; return b.y + b.height; };
+  expect((await page.locator('#menu-bar').boundingBox())!.y - await bottom('#players')).toBeLessThan(10);
+  expect(await bottom('#players') - await bottom('#players .team-list')).toBeLessThan(10);
+});
+
+test('on a phone with a keyboard the menu fits too, and picking by key keeps the card clear of the buttons', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setHuman(1, true));
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.keyboard.press('KeyS');
+  await tick(page);
+  expect(await page.locator('#menu').evaluate((el) => el.scrollWidth - el.clientWidth), 'scrolls sideways').toBe(0);
+  await page.keyboard.press('KeyF'); // ready
+  await tick(page);
+  const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+  const tag = await box('#players .ready-tag'), computer = await box('#players button:has-text("Computer")');
+  expect(tag.y, 'READY is clear of the switches').toBeGreaterThan(computer.y + computer.height);
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.evaluate(() => window.kirbyMelee.setMode('team'));
+  expect((await box('#players .team-list')).height, 'the team list').toBeGreaterThan(60);
+  await page.setViewportSize({ width: 844, height: 260 });
+  await page.evaluate(() => window.kirbyMelee.setMode('duel'));
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('KeyS');
+    await tick(page);
+    const card = await box('#players .ships .sel');
+    expect(card.y + card.height).toBeLessThanOrEqual((await box('#menu-bar')).y + 1);
+  }
+});
+
+test('with tweaks saved too, the buttons on a phone stay clear of a toast and of a card picked by key', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } });
+  const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+  for (const online of [false, true]) {
+    if (online) await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+    for (const [width, height] of [[568, 320], [667, 331], [740, 343]]) {
+      const at = `${online ? 'online' : 'offline'} at ${width}x${height}`;
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.toast('The other player left. The host is waiting for someone to join, and you are still watching.'); });
+      const toast = await box('#toast');
+      expect(toast.y + toast.height, at).toBeLessThanOrEqual((await box('#menu-bar')).y);
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('KeyS'); await tick(page); }
+      const card = await box('#players .player:first-child .ships .sel');
+      expect(card.y + card.height, at).toBeLessThanOrEqual((await box('#menu-bar')).y + 1);
+    }
+  }
+});
+
+test('on a tablet the full-screen button of the pause screen is clear of the ships\' sheets', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
+  const button = (await page.locator('#pause .btn-fullscreen').boundingBox())!, sheet = (await page.locator('.pause-ship.p1').boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(sheet.x);
+});
+
+test('on a phone a toast leaves the switches free, and the invisible READY tag lets taps through', async ({ page }) => {
+  await openGame(page);
+  await expect(page.locator('#players .ready-tag').first()).toHaveCSS('pointer-events', 'none');
+  for (const online of [false, true]) {
+    if (online) await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+    await page.evaluate(() => window.kirbyMelee.toast('The other player left. The host is waiting for someone to join, and you are still watching.'));
+    for (const [width, height] of [[844, 390], [667, 331]]) {
+      await page.setViewportSize({ width, height });
+      const toast = (await page.locator('#toast').boundingBox())!, bar = (await page.locator('#menu-bar').boundingBox())!, hazards = (await page.locator('#hazard-level').boundingBox())!;
+      expect(toast.y).toBeGreaterThan(hazards.y + hazards.height);
+      expect(toast.y + toast.height).toBeLessThanOrEqual(bar.y);
+    }
+  }
+});
+
+test('on a phone too short for the menu, Fight! stays in view as it scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 232 });
+  await openGame(page);
+  for (const down of [false, true]) {
+    await page.locator('#menu').evaluate((el, down) => { el.scrollTop = down ? el.scrollHeight : 0; }, down);
+    await expect(page.locator('#btn-fight')).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test('online on a phone, neither the status bar nor the buttons cover any of the menu', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+  await page.evaluate(() => { const k = window.kirbyMelee; k.online!.hostTweaks = 1; k.render(); });
+  await expect(page.locator('#tweaks-note'), 'with no tweaks of one\'s own there is nothing to change').toHaveText('Playing with the host\'s config tweaks for this game.');
+  for (const watchers of [0, 2]) {
+    await page.evaluate((n) => { // the longest the status bar gets in the menu
+      const o = window.kirbyMelee.online!;
+      if (n) { o.rtt = 123; Object.defineProperty(o, 'watcherCount', { value: n }); }
+      window.kirbyMelee.render();
+    }, watchers);
+    for (const [width, height] of [[844, 390], [667, 331], [568, 320]]) {
+      await page.setViewportSize({ width, height });
+      const at = `${width}x${height}, ${watchers} watching`;
+      const bar = (await page.locator('#menu-bar').boundingBox())!, info = (await page.locator('#net-info').boundingBox())!, players = (await page.locator('#players').boundingBox())!;
+      expect(bar.y + bar.height, at).toBeLessThanOrEqual(info.y);
+      expect(players.y + players.height, at).toBeLessThanOrEqual(bar.y);
+    }
+  }
+});
+
+test('the config editor is offered on a tablet, not on a phone, which still says that tweaks are on', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } });
+  const hint = page.locator('#menu .hint.main');
+  await expect(page.locator('#btn-tweaks')).toBeHidden();
+  await expect(hint.getByText('Tweak config')).toBeHidden();
+  await expect(page.locator('#tweaks-note')).toHaveText(/Playing with your config tweaks/);
+  const change = page.locator('#btn-tweaks-saved'); // the way to them, for who has some
+  await expect(change).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator('#btn-tweaks')).toBeVisible();
+  await expect(hint.getByText('Tweak config')).toBeVisible();
+  await expect(change).toBeHidden();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await change.tap();
+  await expect(page.locator('#tweaks')).toBeVisible();
+});
+
+test('text boxes have letters big enough that an iPhone does not zoom in on them', async ({ page }) => {
+  await openGame(page);
+  await expect(page.locator('.find').first()).toHaveCSS('font-size', '16px');
+  await page.evaluate(() => window.kirbyMelee.lobby.open());
+  await expect(page.locator('#join-code')).toHaveCSS('font-size', '16px');
+  await page.evaluate(() => { const { lobby } = window.kirbyMelee; lobby.showCode('ABCD'); window.kirbyMelee.render(); });
+  await expect(page.locator('#invite-link')).toHaveCSS('font-size', '16px');
+});
+
+test('a player who left full screen gets it back with a button, on the menu or the pause screen', async ({ page }) => {
+  await openGame(page);
+  const full = () => page.evaluate(() => !!document.fullscreenElement);
+  const button = page.locator('.btn-fullscreen');
+  await expect(button).toBeVisible();
+  await page.locator('#menu .hint.main').tap(); // the first touch asks by itself
+  await expect.poll(full).toBe(true);
+  await expect(button).toHaveCount(0);
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(button).toBeVisible();
+  await page.locator('#menu .hint.main').tap(); // but only the first
+  await page.waitForTimeout(200);
+  expect(await full()).toBe(false);
+  await button.tap();
+  await expect.poll(full).toBe(true);
+  await expect(button).toHaveCount(0);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
+  await expect(page.locator('#pause')).toBeVisible();
+  await expect(button).toHaveCount(0);
+  const quit = async () => (await page.locator('#btn-quit').boundingBox())!.x;
+  const before = await quit();
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(button).toBeVisible();
+  expect(await quit(), 'Quit stays where it is as the button comes and goes').toBe(before);
+  await button.tap();
+  await expect.poll(full).toBe(true);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); return document.exitFullscreen(); });
+  await expect.poll(full).toBe(false);
+  await expect(button, 'not for a keyboard player').toHaveCount(0);
+});
+
+test('opened from its home screen icon, the game has no full-screen button and asks for nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = (q) => real(q.includes('standalone') ? 'all' : q);
+  });
+  await openGame(page);
+  await expect(page.locator('.btn-fullscreen')).toHaveCount(0);
+  await page.locator('#menu .hint.main').tap();
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+});
+
+test.describe('on an iPhone', () => {
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+  test.use({ userAgent: SAFARI });
+
+  test('Safari says how to get the game full screen, until told not to', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(document, 'fullscreenEnabled', { value: false }));
+    await openGame(page);
+    const hint = page.locator('.home-hint');
+    await expect(page.locator('#menu .home-hint')).toContainText('Add to Home Screen');
+    await expect(page.locator('.btn-fullscreen')).toHaveCount(0);
+    await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
+    await expect(page.locator('#pause .home-hint')).toBeVisible();
+    await page.evaluate(() => window.kirbyMelee.quitMatch());
+    await hint.getByRole('button').tap();
+    await expect(hint).toHaveCount(0);
+    await expect(page.locator('#menu .hint.main')).toBeVisible();
+    await page.reload();
+    await waitForGame(page);
+    await expect(page.locator('#menu .hint.main')).toBeVisible();
+    await expect(hint).toHaveCount(0);
+  });
+});
+
+test('hosting on a phone, the link goes to the share sheet, and the screen stays lit while waiting or watching', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as Window & { shared?: ShareData[]; lit?: number; refuse?: string; lock?: { released: boolean } };
+    w.shared = [];
+    w.lit = 0;
+    Object.defineProperty(navigator, 'share', { writable: true, value: async (data: ShareData) => { w.shared!.push(data); if (w.refuse) throw new DOMException('', w.refuse); } });
+    Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => {
+      if (w.refuse === 'light') throw new DOMException('', 'NotAllowedError');
+      w.lit!++;
+      return w.lock = { released: false, async release() { if (!this.released) { this.released = true; w.lit!--; } } } as { released: boolean };
+    } } });
+  });
+  await openGame(page);
+  const lit = () => page.evaluate(() => (window as Window & { lit?: number }).lit);
+  await page.evaluate(() => window.kirbyMelee.lobby.open());
+  expect(await lit()).toBe(0);
+  await page.evaluate(() => { const { lobby } = window.kirbyMelee; Object.assign(lobby, { pending: { close() {} }, role: 'join' }); window.kirbyMelee.render(); });
+  expect(await lit(), 'not while joining').toBe(0);
+  await page.evaluate(() => { // as once the server has given the room its code
+    const { lobby } = window.kirbyMelee;
+    Object.assign(lobby, { pending: { close() {} }, role: 'host' });
+    lobby.showCode('ABCD');
+    lobby.setStatus('Waiting');
+  });
+  await expect.poll(lit).toBe(1);
+  await page.locator('#btn-share-link').tap();
+  const link = await page.locator('#invite-link').inputValue();
+  expect(await page.evaluate(() => (window as Window & { shared?: ShareData[] }).shared!.map((s) => s.url))).toEqual([link]);
+  // Closing the sheet is no failure; anything else is, and says what to do.
+  const status = page.locator('#online-status');
+  for (const [refuse, says] of [['AbortError', 'Waiting'], ['NotAllowedError', 'Could not share the link. Copy it instead.']]) {
+    await page.evaluate((r) => { (window as Window & { refuse?: string }).refuse = r; }, refuse);
+    await page.locator('#btn-share-link').tap();
+    await expect.poll(() => page.evaluate(() => (window as Window & { shared?: ShareData[] }).shared!.length)).toBe(refuse === 'AbortError' ? 2 : 3);
+    await expect(status).toHaveText(says);
+  }
+  // Worse news that comes while the sheet is up is not replaced by its failure.
+  await page.evaluate(() => {
+    let fail = () => {};
+    Object.assign(window, { failShare: () => fail() });
+    navigator.share = () => new Promise((_, no) => { fail = () => no(new DOMException('', 'DataError')); });
+  });
+  await page.locator('#btn-share-link').tap();
+  await page.evaluate(async () => { window.kirbyMelee.lobby.setStatus('Lost', true); (window as unknown as { failShare(): void }).failShare(); await null; });
+  await page.waitForTimeout(100);
+  await expect(status).toHaveText('Lost');
+  // The browser lets go of the light while the page is hidden: it is asked again.
+  await page.evaluate(() => { const w = window as Window & { lit?: number; lock?: { released: boolean } }; w.lock!.released = true; w.lit!--; document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(lit).toBe(1);
+  await page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect.poll(lit).toBe(0);
+  // Safari refuses a page that wasn't just tapped, as for a spectator who came by a link: the first tap gets it.
+  await page.evaluate(() => { (window as Window & { refuse?: string }).refuse = 'light'; });
+  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 2, 'TEST'));
+  expect(await page.evaluate(() => window.kirbyMelee.spectating)).toBe(true);
+  expect(await lit()).toBe(0);
+  await page.evaluate(() => { (window as Window & { refuse?: string }).refuse = ''; });
+  await page.locator('#menu .spectating').tap();
+  await expect.poll(lit).toBe(1);
+  // Nobody watches any more, before the browser has answered: it is let go once it does.
+  await page.evaluate(() => { const { screenLight } = window.kirbyMelee; screenLight.keepOn(false); screenLight.keepOn(true); screenLight.keepOn(false); });
+  await expect.poll(lit).toBe(0);
 });
 
 test('on the smallest phone the sound button stops short of the rematch button after a team battle', async ({ page }) => {

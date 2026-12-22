@@ -134,7 +134,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 
 ### `channel`
 
-Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front; with trail it lays a light wall behind the ship.
+Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front; with trail it lays a light wall behind the ship. A ship with one in each slot works one at a time: the primary's, while both keys are held.
 
 | Field | Default | What it does |
 |---|---|---|
