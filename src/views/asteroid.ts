@@ -43,13 +43,13 @@ export class AsteroidView implements EntityView<Asteroid> {
     const rng = makeRng(e.id * 7919);
     const shade = 0.8 + rng() * 0.4;
     // A piece of a rock that has just broken up is made of the same stuff.
-    const parent = e.presence === undefined ? host.brokenRocks.find((b) => e.r < b.reach && host.arena.distance(b, e) < b.reach) : undefined;
+    const parent = host.rockPieces.get(e.id);
     this.color = parent?.color.clone() ?? new THREE.Color(host.theme.asteroidColor).multiplyScalar(shade);
     const which = pickRock(rng(), parent?.kind);
     this.kind = ROCKS[which].kind;
     this.obj = buildRock(which, this.color, e.r);
     this.fullColor = this.obj.material.color.clone();
-    this.stretch = new THREE.Vector3(1.05, 0.85 + rng() * 0.2, 0.75 + rng() * 0.25);
+    this.stretch = new THREE.Vector3(1.08, 0.9 + rng() * 0.2, 0.8 + rng() * 0.25);
     this.spin = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize();
     this.spinRate = 0.3 + rng() * 1.2;
     this.obj.setRotationFromEuler(new THREE.Euler(rng() * FULL_TURN, rng() * FULL_TURN, rng() * FULL_TURN));

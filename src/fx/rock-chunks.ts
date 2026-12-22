@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { buildChunks } from '../rocks.ts';
 import { ParticlePool, type Particle } from '../particle-pool.ts';
 import { rampUp } from '../curves.ts';
+import { freeMaterial } from '../dispose.ts';
 import { FULL_TURN } from '../angles.ts';
 import { makeRng } from '../util.ts';
 
@@ -83,5 +84,14 @@ export class RockChunks {
   clear(): void {
     this.pool.clear();
     if (this.batch) this.batch.visible = false;
+  }
+
+  /** Free the batch. The rock it shows, shape and pictures, is every asteroid's and stays. */
+  dispose(): void {
+    if (!this.batch) return;
+    this.root.remove(this.batch);
+    freeMaterial(this.batch.material as THREE.Material);
+    this.batch.dispose();
+    this.batch = undefined;
   }
 }

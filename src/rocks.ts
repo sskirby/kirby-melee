@@ -12,7 +12,7 @@ import type { SolidMesh } from './views/view.ts';
 /** Asteroids at least this big (arena units) are drawn with the fine mesh; the rest with a quarter of the triangles. */
 const FINE_RADIUS = 20;
 
-interface Rock {
+export interface Rock {
   fine: THREE.BufferGeometry;
   coarse: THREE.BufferGeometry;
   /** For small pieces. */
@@ -70,25 +70,23 @@ export function prepareRocks(gl?: THREE.WebGLRenderer): Rock[] {
   return rocks;
 }
 
-function rockMaterial(rock: Rock, color: THREE.ColorRepresentation): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
+/** A rock of radius 1, to be scaled to `radius`: number `which` of ROCKS (see pickRock), in this colour. Its cracks glow with `emissiveIntensity`, 0 to begin with. */
+export function buildRock(which: number, color: THREE.ColorRepresentation, radius: number): SolidMesh {
+  const rock = prepareRocks()[which];
+  return new THREE.Mesh(radius >= FINE_RADIUS ? rock.fine : rock.coarse, new THREE.MeshStandardMaterial({
     color: new THREE.Color(color).multiplyScalar(ROCK_BRIGHTEST),
     map: rock.map, normalMap: rock.normal, normalMapType: THREE.ObjectSpaceNormalMap,
     roughnessMap: rock.finish, metalnessMap: rock.finish, aoMap: rock.finish, roughness: 1, metalness: 1,
     emissiveMap: rock.heat, emissive: '#ffffff', emissiveIntensity: 0,
-  });
-}
-
-/** A rock of radius 1, to be scaled to `radius`: number `which` of ROCKS (see pickRock), in this colour. Its cracks glow with `emissiveIntensity`, 0 to begin with. */
-export function buildRock(which: number, color: THREE.ColorRepresentation, radius: number): SolidMesh {
-  const rock = prepareRocks()[which];
-  return new THREE.Mesh(radius >= FINE_RADIUS ? rock.fine : rock.coarse, rockMaterial(rock, color));
+  }));
 }
 
 /** A batch of up to `max` small splinters of rock, each with a place and a colour of its own. */
 export function buildChunks(max: number): THREE.InstancedMesh {
   const rock = prepareRocks()[pickRock(0, 'shard')];
-  const batch = new THREE.InstancedMesh(rock.chunk, rockMaterial(rock, '#ffffff'), max);
+  // Broken faces, lit as they are turned. (three.js forgets how each copy is turned if a normal map in the rock's own space lights it.)
+  const material = new THREE.MeshStandardMaterial({ color: new THREE.Color('#ffffff').multiplyScalar(ROCK_BRIGHTEST), map: rock.map, roughness: 0.9, metalness: 0, flatShading: true });
+  const batch = new THREE.InstancedMesh(rock.chunk, material, max);
   batch.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
   return batch;
 }

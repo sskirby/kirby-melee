@@ -405,7 +405,7 @@ function toolkit(m: ModelConfig, seed: number) {
 
 export const MODEL_TYPES = Object.keys(HULLS);
 
-/** Shared building blocks for other procedural meshes (asteroids, drones, projectiles: see props.ts). */
+/** Shared building blocks for other procedural meshes (drones, projectiles: see props.ts). */
 export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh };
 
 /** World units covered by one repeat of the plating texture, and the fewest and most repeats across a unit of the model. */

@@ -5,7 +5,6 @@
 
 import * as THREE from 'three';
 import type { AbilityFx } from '../fx/auras.ts';
-import type { Arena } from '../arena.ts';
 import type { FxHost } from '../fx/beams.ts';
 import type { ShipModel } from '../models.ts';
 import type { RockKind } from '../rockgen.ts';
@@ -29,8 +28,8 @@ export interface EntityView<E> {
   dispose(): void;
 }
 
-/** An asteroid that has just broken up: what is new within `reach` of it is a piece of it. */
-export interface BrokenRock { x: number; y: number; reach: number; kind: RockKind; color: THREE.Color }
+/** What a piece of a broken asteroid has from the rock it came from. */
+export interface RockLook { kind: RockKind; color: THREE.Color; vx: number; vy: number }
 
 /** What a view needs from the renderer to build and animate itself. */
 export interface ViewHost {
@@ -38,9 +37,8 @@ export interface ViewHost {
   root: THREE.Object3D;
   game: GameConfig;
   theme: Theme;
-  arena: Arena;
-  /** Rocks that have broken up since the last frame. */
-  brokenRocks: readonly BrokenRock[];
+  /** Asteroid id -> the look it has from its parent, for the pieces of rocks broken since the last frame. */
+  rockPieces: ReadonlyMap<number, RockLook>;
   /** Shapes shared by everything simple enough not to need its own. */
   geo: { bolt: THREE.BufferGeometry; flash: THREE.BufferGeometry };
   /** The renderer's own random numbers (never the simulation's). */
