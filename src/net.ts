@@ -579,8 +579,10 @@ export class NetLink implements Channel {
   conn: DataConnection | null = null;
   /** The players' keys, alongside `conn` (KEYS_CHANNEL). */
   keys: RTCDataChannel | null = null;
-  /** The connection that took the seat, while it is still opening. */
-  seat: DataConnection | null = null;
+  /** Host: those on their way to the open seat, who have yet to get through. */
+  knocks = new Set<DataConnection>();
+  /** Host: those who got through while the seat was being taken: each asks again (NetLink.attach) once we know whether it was. */
+  #late: (() => void)[] = [];
   /** The two games may talk: until then anything we say could arrive before the host's welcome, where the joiner takes it for an older build's. */
   joined = false;
   /** Host: the link to the matchmaking server, as onBroker last said. */
@@ -644,28 +646,28 @@ export class NetLink implements Channel {
       }
       this.keepRoom(this.peer);
       this.peer.on('connection', (conn: DataConnection) => {
-        // Everyone after the first caller watches. A caller takes the seat as soon as they knock,
-        // not when their connection finishes opening, so two quick joiners can't both get in. A
-        // knock that hasn't opened yet gives the seat up to the next one, though: a joiner who gave
-        // up and tried again sends no word that the first try is over, and would be told "full".
-        if (this.conn) {
+        if (this.joined) {
           // They can't know yet that they will only watch, so they wait for the keys channel too.
           try { conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL); } catch { /* their join times out, as for any broken connection */ }
-          whenAsked(conn, () => {
-            if (this.onSpectator?.(new PeerChannel(conn))) return;
-            conn.send({ type: 'full' });
-            setTimeout(() => conn.close(), 500);
-          });
+          whenAsked(conn, () => this.admitSpectator(conn));
           return;
         }
-        const before = this.seat;
-        this.seat = conn;
-        try { before?.close(); } catch { /* already gone */ }
-        this.attach(conn, false).then(() => { this.joined = true; onConnected(); }, (err) => {
+        // The first whose connection gets through, and who asks, has the seat; the others watch. Not
+        // the first to knock: a joiner who gave up and tried again sends no word that the first try
+        // is over, and it must not keep the second one out.
+        this.knocks.add(conn);
+        this.attach(conn, false).then((role) => {
+          if (role === 'watch') return;
+          this.joined = true;
+          this.knocks.clear(); // the others may still get in, to watch, but most likely one is this joiner's own first try
+          onConnected();
+          this.askAgain();
+        }, (err) => {
+          const awaited = this.knocks.delete(conn);
+          if (this.conn === conn) this.conn = this.keys = null; // free for the next
           try { conn.close(); } catch { /* already gone */ }
-          if (this.seat !== conn) return; // someone knocked after them, and has the seat
-          this.seat = null; // free for the next caller
-          this.onKnockFailed(joinError('connect', err));
+          this.askAgain();
+          if (awaited && !this.conn && !this.knocks.size) this.onKnockFailed(joinError('connect', err));
         });
       });
       return code;
@@ -673,13 +675,24 @@ export class NetLink implements Channel {
     throw new JoinError('server', 'codes-taken', 'Could not get a free room code. Try again.');
   }
 
-  get seatFree(): boolean { return !this.conn && !this.seat; }
+  /** Host: the seat has been taken, or is open again after all: answer those who got through meanwhile. */
+  askAgain(): void {
+    for (const ask of this.#late.splice(0)) ask();
+  }
+
+  /** Host: someone who asks to join while another has the seat. */
+  admitSpectator(conn: DataConnection): void {
+    if (this.onSpectator?.(new PeerChannel(conn))) return;
+    conn.send({ type: 'full' });
+    setTimeout(() => conn.close(), 500);
+  }
+
+  get seatFree(): boolean { return !this.conn && !this.knocks.size; }
 
   freeSeat(): BrokerState {
-    const conn = this.conn ?? this.seat;
+    const conn = this.conn;
     this.conn = null; // nothing more from this one is passed on
     this.keys = null;
-    this.seat = null;
     this.joined = false;
     // What the next player says before anyone listens must wait for their session, not go to the last one's.
     this.#onMessage = null;
@@ -773,18 +786,19 @@ export class NetLink implements Channel {
 
   /**
    * Wait for `conn` to open, and the keys channel beside it. The guest also listens for the
-   * broker saying there is no such host.
+   * broker saying there is no such host. Resolves with 'watch' for the host when someone else
+   * got the seat first, and this one was let in to watch or told that the room is full.
    */
-  attach(conn: DataConnection, guest: boolean): Promise<void> {
+  attach(conn: DataConnection, guest: boolean): Promise<'play' | 'watch'> {
     return new Promise((resolve, reject) => {
       const peer = this.peer!;
       let settled = false;
-      const done = (err?: unknown) => {
+      const done = (err?: unknown, role: 'play' | 'watch' = 'play') => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         peer.off('error', onPeerError);
-        if (err === undefined) resolve();
+        if (err === undefined) resolve(role);
         else reject(joinError('connect', err));
       };
       const timer = setTimeout(() => done(new JoinError('connect', 'timeout', NO_DIRECT)), this.net.connectTimeoutSeconds * 1000);
@@ -803,28 +817,30 @@ export class NetLink implements Channel {
       // Ready once both are open, whichever opens first, and the host once it has welcomed them:
       // nothing else may come before the welcome. (The other side may already talk on the
       // first: the host sends its welcome as soon as we ask, which we do as it opens.)
-      let welcomed = guest;
-      const ready = () => { if (!settled && welcomed && this.conn === conn && this.keys === keys) done(); };
+      let keysOpen = false;
+      const ready = () => {
+        if (settled || this.conn !== conn || !keysOpen) return;
+        this.keys = keys;
+        done();
+      };
       if (!guest) {
-        whenAsked(conn, () => {
-          if (settled || this.seat !== conn) return;
+        const ask = () => {
+          if (settled || !conn.open) return;
+          if (this.joined) { done(undefined, 'watch'); this.admitSpectator(conn); return; }
+          if (this.conn) { this.#late.push(ask); return; } // someone is taking the seat: soon we know whether they did
+          this.conn = conn;
           conn.send({ type: 'welcome', role: 'play' });
-          welcomed = true;
           ready();
-        });
+        };
+        whenAsked(conn, ask);
       }
       conn.on('open', () => {
-        if (settled) return;
-        if (!guest && this.seat !== conn) { done(new JoinError('connect', 'replaced', 'Someone else knocked after them.')); return; }
+        if (settled || !guest) return;
         this.conn = conn;
-        if (guest) conn.send({ type: 'ask' } satisfies NetMessage); // the host answers once it hears from us (whenAsked)
+        conn.send({ type: 'ask' } satisfies NetMessage); // the host answers once it hears from us (whenAsked)
         ready();
       });
-      keys.addEventListener('open', () => {
-        if (settled || (!guest && this.seat !== conn)) return;
-        this.keys = keys;
-        ready();
-      });
+      keys.addEventListener('open', () => { keysOpen = true; ready(); });
       // Closing either one ends the link. (The keys channel can't close on its own today: it
       // goes with the connection they share. But if it ever did, the match would stall unseen.)
       keys.addEventListener('close', () => {
@@ -899,6 +915,7 @@ export class NetLink implements Channel {
     this.joined = false;
     this.peer = null; // ...nor through onBroker
     this.onSpectator = null;
+    this.#late = [];
     try { conn?.close(); } catch { /* already gone */ }
     try { peer?.destroy(); } catch { /* already gone */ }
   }
