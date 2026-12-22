@@ -28,7 +28,12 @@
 (* that cross settle on one), and a start names its level. Switching between duel and team      *)
 (* battle goes by the same messages in the same way, so the level stands   *)
 (* for both here.                                                          *)
-(* Left out: spectators, leaving and pausing.                              *)
+(* And a guest whose page reloads, or whose connection is lost, in the     *)
+(* middle of a match (Drop): it forgets everything, the host's match       *)
+(* stands still once the host notices (Hold), and the guest, back in its   *)
+(* seat (Return), says hello as on its first visit, gets the host's tweaks *)
+(* if it needs them, and then the match as it stands.                      *)
+(* Left out: spectators, leaving (so a guest lost for good) and pausing.   *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, TLC
 
@@ -39,6 +44,7 @@ CONSTANTS
   MaxToggles,  \* ready toggles in the picker, in all
   MaxDrift,    \* times the guest's world may drift, in all
   MaxTweaks,   \* times the host saves new tweaks, in all
+  MaxDrops,    \* times the guest is lost in a match and comes back, in all
   MaxLevels    \* times a player changes the hazard level, in all
 
 H == 0
@@ -69,12 +75,14 @@ VARIABLES st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
           levels,  \* times a player changed it
           nth,     \* the guest's changes of it: how many it made, and the latest the host has taken
           undone,  \* the guest's latest level was replaced by one the host named before it knew of it
-          held     \* guest: the host's word on how a duel match ended, while it lacks the host's last keys
+          held,    \* guest: the host's word on how a duel match ended, while it lacks the host's last keys
+          link,    \* "up", "down" (the guest is gone, unnoticed), "kept" (its seat is, by the host) or "back" (in its seat, but without the match)
+          drops    \* times the guest was lost
 
 cfgVars == <<hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, loading, waiting>>
 lvlVars == <<lvl, levels, nth, undone>>
 vars == <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
-          fate, result, grace, toggles, chan, stale, cfgVars, lvlVars, held>>
+          fate, result, grace, toggles, chan, stale, cfgVars, lvlVars, held, link, drops>>
 
 Init ==
   /\ st = [p \in Ps |-> "menu"]
@@ -97,6 +105,7 @@ Init ==
   /\ editing = FALSE /\ saving = FALSE /\ opens = 0 /\ loading = NoCfg /\ waiting = NoStart
   /\ lvl = [p \in Ps |-> 0] /\ levels = 0 /\ nth = [p \in Ps |-> 0] /\ undone = FALSE
   /\ held = None
+  /\ link = "up" /\ drops = 0
 
 Running(p) == st[p] = "playing"
 SameDuel == m[H] = m[G] /\ k[H] = k[G]
@@ -330,7 +339,52 @@ KeysArrive ==
   /\ ShowEnding(held) /\ held' = None
   /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, chan, stale, cfgVars, lvlVars>>
 
+(* The guest's page or its connection is gone in the middle of a match, with all the guest knew: its own config
+   and hazard level are back. The host may have the keys to play on to the end of the duel. *)
+Drop ==
+  /\ link = "up" /\ drops < MaxDrops /\ st[H] \in {"playing", "between"}
+  /\ link' = "down" /\ drops' = drops + 1
+  /\ st' = [st EXCEPT ![G] = "menu"] /\ m' = [m EXCEPT ![G] = 0] /\ k' = [k EXCEPT ![G] = 0]
+  /\ ready' = [ready EXCEPT ![G] = FALSE] /\ seen' = [seen EXCEPT ![G].r = FALSE]
+  /\ nextMe' = [nextMe EXCEPT ![G] = FALSE] /\ nextThem' = [nextThem EXCEPT ![G] = FALSE]
+  /\ wover' = [wover EXCEPT ![G] = FALSE] /\ drift' = FALSE /\ held' = None
+  /\ \E b \in BOOLEAN : grace' = [p \in Ps |-> p = H /\ (grace[H] \/ b)]
+  /\ chan' = [c \in {"HG", "GH"} |-> <<>>]
+  /\ gcfg' \in {0, 1} /\ loading' = NoCfg /\ waiting' = NoStart
+  /\ lvl' = [lvl EXCEPT ![G] = 0] /\ nth' = [nth EXCEPT ![G] = 0]
+  /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, mixed, editing, saving, opens, levels, undone>>
+
+(* The host notices, and keeps the seat for the guest (OnlineSession.hold). *)
+Hold ==
+  /\ link = "down" /\ st[H] \in {"playing", "between"}
+  /\ link' = "kept"
+  /\ nextThem' = [nextThem EXCEPT ![H] = FALSE] /\ grace' = [grace EXCEPT ![H] = FALSE]
+  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, wover, drift, drifts, fate, result, toggles, chan, stale, cfgVars, lvlVars, held, drops>>
+
+(* The guest has its seat back (OnlineSession.guestBack), and says hello, and what it has picked. *)
+Return ==
+  /\ link = "kept" /\ link' = "back"
+  /\ acked' = NoCfg /\ nth' = [nth EXCEPT ![H] = 0]
+  /\ chan' = [c \in {"HG", "GH"} |-> IF c = "HG" THEN <<>> ELSE
+                <<[type |-> "hello", cfg |-> gcfg], [type |-> "pick", ready |-> FALSE, round |-> 0, cfg |-> gcfg, lvl |-> lvl[G]]>>]
+  /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
+                 hcfg, gcfg, tweaks, mixed, editing, saving, opens, loading, waiting, lvl, levels, undone, held, drops>>
+
+(* Host: the match as it stands, for a guest that is back and has our config (OnlineSession.sendGame): between two
+   duels with the last one's result, and that we are ready for the next, if we are. *)
+Game(c) ==
+  LET c1 == Push(c, H, [type |-> "match", m |-> m[H], k |-> k[H], between |-> st[H] = "between",
+                        w |-> result[H][Round(H)], cfg |-> hcfg, lvl |-> lvl[H]])
+  IN IF st[H] = "between" /\ nextMe[H] THEN Push(c1, H, [type |-> "next", k |-> k[H]]) ELSE c1
+
+(* Someone has the seat, so messages go both ways. *)
+Seated == link \in {"up", "back"}
+(* The guest was lost, but the host had the keys to play its match to the end: there is none to come back to. *)
+LostLate == link = "down" /\ st[H] = "over"
+
 Receive(p) ==
+  /\ Seated
+  /\ link' = IF p = H /\ link = "back" /\ chan["GH"] # <<>> /\ Head(chan["GH"]).type = "hello" /\ Head(chan["GH"]).cfg = hcfg THEN "up" ELSE link
   /\ chan[In(p)] # <<>>
   /\ LET msg == Head(chan[In(p)])
          c1 == [chan EXCEPT ![In(p)] = Tail(@)]
@@ -371,6 +425,18 @@ Receive(p) ==
                   ELSE /\ nextThem' = [nextThem EXCEPT ![p] = st[p] = "between" /\ msg.k = k[p]]
                        /\ UNCHANGED <<st, k, nextMe, wover, grace, drift>>
                /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale, cfgVars, lvlVars, held>>
+          [] msg.type = "match" ->   \* a guest that is back: the match as it stands (watchMatch)
+               /\ chan' = c1
+               /\ st' = [st EXCEPT ![G] = IF msg.between THEN "between" ELSE "playing"]
+               /\ m' = [m EXCEPT ![G] = msg.m] /\ k' = [k EXCEPT ![G] = msg.k]
+               /\ ready' = [ready EXCEPT ![G] = FALSE] /\ seen' = [seen EXCEPT ![G].r = FALSE]
+               /\ nextMe' = [nextMe EXCEPT ![G] = FALSE] /\ nextThem' = [nextThem EXCEPT ![G] = FALSE]
+               /\ wover' = [wover EXCEPT ![G] = msg.between] /\ grace' = [grace EXCEPT ![G] = FALSE]
+               /\ result' = IF msg.between THEN [result EXCEPT ![G][<<msg.m, msg.k>>] = msg.w] ELSE result
+               /\ mixed' = (mixed \/ gcfg # msg.cfg)
+               /\ lvl' = [lvl EXCEPT ![G] = msg.lvl]
+               /\ UNCHANGED <<drift, drifts, fate, toggles, stale, hcfg, gcfg, acked, tweaks, editing, saving, opens, loading, waiting,
+                              levels, nth, undone, held>>
           [] msg.type = "tweaks" ->  \* guest: starts loading them; an older load still under way is dropped
                /\ chan' = c1
                /\ loading' = IF st[G] \in {"menu", "over"} THEN msg.cfg ELSE loading
@@ -379,7 +445,8 @@ Receive(p) ==
           [] msg.type = "hello" ->   \* host: the guest's config. If it isn't ours, our newer tweaks are already on their way (sendTweaks).
                \* If it is, the host says its pick again: the guest checked the last one by the config it had then.
                /\ acked' = msg.cfg
-               /\ chan' = IF msg.cfg = hcfg /\ st[H] \in {"menu", "over"}
+               /\ chan' = IF link = "back" THEN (IF msg.cfg = hcfg THEN Game(c1) ELSE Push(c1, H, [type |-> "tweaks", cfg |-> hcfg]))
+                          ELSE IF msg.cfg = hcfg /\ st[H] \in {"menu", "over"}
                           THEN Push(c1, H, [type |-> "pick", ready |-> ready[H], round |-> m[H], cfg |-> hcfg, lvl |-> lvl[H]])
                           ELSE c1
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
@@ -411,12 +478,19 @@ Done ==
   /\ chan["HG"] = <<>> /\ chan["GH"] = <<>>
   /\ loading = NoCfg /\ waiting = NoStart   \* (a start left waiting is a guest that never plays it)
 
-Next ==
-  \/ \E p \in Ps : (Toggle(p) \/ Rematch(p) \/ WorldEnd(p) \/ NextReady(p) \/ LeaveResult(p)) /\ UNCHANGED <<lvlVars, held>>
-  \/ \E p \in Ps : Receive(p) \/ (ChangeLevel(p) /\ UNCHANGED held)
+(* What the browsers do by themselves. (A guest that is gone does nothing.) *)
+Act ==
+  \/ \E p \in Ps : (p = H \/ Seated) /\ (Toggle(p) \/ Rematch(p) \/ WorldEnd(p) \/ NextReady(p) \/ LeaveResult(p)) /\ UNCHANGED <<lvlVars, held>>
+  \/ \E p \in Ps : (p = H \/ Seated) /\ ChangeLevel(p) /\ UNCHANGED held
   \/ (Drift \/ Resync \/ OpenEditor \/ SaveTweaks \/ SaveFailed \/ SaveSame \/ HostTweak \/ CloseEditor) /\ UNCHANGED <<lvlVars, held>>
   \/ GuestLoaded
   \/ KeysArrive
+
+Next ==
+  \/ ~LostLate /\ Act /\ UNCHANGED <<link, drops>>
+  \/ \E p \in Ps : Receive(p) /\ UNCHANGED drops
+  \/ Drop \/ Hold \/ Return
+  \/ LostLate /\ UNCHANGED vars
   \/ Done /\ UNCHANGED vars
 
 Spec == Init /\ [][Next]_vars

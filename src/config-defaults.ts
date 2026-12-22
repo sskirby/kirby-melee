@@ -38,7 +38,7 @@ export const NET_DEFAULTS: NetConfig = {
   hashCheckSeconds: 1,        // how often the two sides compare worlds
   waitingNoticeSeconds: 0.5,  // show "Waiting for opponent", and silence the ships, after stalling this long
   connectTimeoutSeconds: 20,
-  pingSeconds: 1, awaySeconds: 60,
+  pingSeconds: 1, awaySeconds: 60, rejoinSeconds: 30,
   maxSpectators: 8,           // people who join after the other player watch; turn away any more than this
 };
 

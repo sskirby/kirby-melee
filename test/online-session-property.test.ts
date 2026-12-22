@@ -71,6 +71,17 @@ function eavesdrop(): Record<Way, Msg[]> {
   fight();
   for (const g of [r.host, r.guest]) g.online!.sendNextReady();
   r.pass(1);
+  // The guest is lost, and back.
+  r.hostLink.token = 'secret';
+  r.hostLink.drop();
+  r.rejoin(player());
+  listen([r.hostLink, r.guestLink], ['host to guest', 'guest to host']);
+  r.settle();
+  r.guest.online!.close(true);
+  r.settle();
+  r.rejoin(player());
+  listen([r.hostLink, r.guestLink], ['host to guest', 'guest to host']);
+  r.settle();
   r.guest.leaveOnline();
   r.settle();
   // One of each keys message will do: they are most of the talk, and all alike.
@@ -157,7 +168,8 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
   const g = player();
   const sent: NetMessage[] = [];
   const channel = (): Channel => ({ send: (m) => { sent.push(m); }, close() {}, onMessage() {}, onClose() {} });
-  const link = Object.assign(channel(), { onSpectator: null as ((ch: Channel) => boolean) | null });
+  // (A guest who is back in a match it was lost from: a 'match' means nothing to any other.)
+  const link = Object.assign(channel(), { onSpectator: null as ((ch: Channel) => boolean) | null, back: way === 'host to guest' });
   const me = way === 'host to guest' ? 1 : way === 'host to spectator' ? SPECTATOR : 0;
   g.connectOnline(link, me, 'TEST');
   const hear = (m: Msg) => link.onMessage(m as Received);
@@ -227,7 +239,7 @@ function picksAreAllowed(g: FakeGame) {
 }
 
 /** The messages that may start a match or duel, for each kind of listener... */
-const STARTS: Record<Way, string[]> = { 'guest to host': ['pick', 'next'], 'host to guest': ['start', 'next'], 'host to spectator': ['match'], 'spectator to host': [] };
+const STARTS: Record<Way, string[]> = { 'guest to host': ['pick', 'next'], 'host to guest': ['start', 'next', 'match'], 'host to spectator': ['match'], 'spectator to host': [] };
 /** ...that may end one (the host's word on it can wait, until they send something from the picker)... */
 const ENDS: Record<Way, string[]> = { 'guest to host': [], 'host to guest': ['over', 'duel', 'pick', 'mode', 'hazards'], 'host to spectator': ['over', 'duel', 'view'], 'spectator to host': [] };
 /** ...and that may end the game. */
@@ -287,6 +299,7 @@ for (const way of WAYS) {
       if (began) {
         assert.ok(STARTS[way].includes(m.type), `${m.type} started a match`);
         if (way === 'host to guest' && m.type === 'start') assert.ok(state === 'menu' || state === 'over', `a match started while ${state}`);
+        if (way === 'host to guest' && m.type === 'match') assert.deepEqual([state, matches, session.matches], ['menu', 0, m.round], 'back in a match while in another');
         if (m.type === 'next') assert.deepEqual([state, m.k], ['between', duels], 'ready for another duel');
         if (m.type === 'match') assert.equal(session.lock!.tick, m.n, 'not where the host is');
         if (m.type === 'match' && g.teamMatch) assert.equal(g.teamMatch.duels.length, (m.duels as unknown[]).length, 'duels left out');

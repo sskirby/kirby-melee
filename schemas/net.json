@@ -55,6 +55,9 @@
   "awaySeconds": {
    "$ref": "#/definitions/NonNegative"
   },
+  "rejoinSeconds": {
+   "$ref": "#/definitions/NonNegative"
+  },
   "maxSpectators": {
    "$ref": "#/definitions/Count"
   }

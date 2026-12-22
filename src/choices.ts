@@ -2,7 +2,7 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also whether an iPhone player has closed the hint about the home screen.
+// Also whether an iPhone player has closed the hint about the home screen, and the online seat this browser last had.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
 // everything read is checked, and whatever doesn't fit is left out.
@@ -15,6 +15,8 @@ import type { Mode, PlayerPick } from './main.ts';
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
+/** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
+const SEAT_KEY = 'kirbyMelee.seat';
 
 /** What is remembered of one player's column of the menu. */
 export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'skill' | 'budget' | 'sort'>;
@@ -61,4 +63,27 @@ export function parseLocalChoices(text: string | null): LocalChoices {
       ...(isShipSort(p?.sort) ? { sort: p.sort } : {}),
     })),
   };
+}
+
+/** The online seat this page last had, for when nothing can be saved. */
+let seat: { code: string; token: string } | null = null;
+
+/** What to ask for the guest's seat in this room with: the token this tab, or else this browser, last had it with, or a new one. */
+export function seatToken(code: string): string {
+  if (seat?.code === code) return seat.token;
+  for (const store of [() => sessionStorage, () => localStorage]) {
+    try {
+      const saved = JSON.parse(store().getItem(SEAT_KEY) ?? 'null') as { code?: unknown; token?: unknown } | null;
+      if (saved?.code === code && typeof saved.token === 'string' && saved.token) return saved.token;
+    } catch { /* blocked, or not ours */ }
+  }
+  return [...crypto.getRandomValues(new Uint32Array(4))].map((n) => n.toString(16).padStart(8, '0')).join('');
+}
+
+/** We have the guest's seat in this room, with this token: a reloaded page gets it back with it. */
+export function rememberSeat(code: string, token: string): void {
+  seat = { code, token };
+  const saved = JSON.stringify(seat);
+  write(SEAT_KEY, saved);
+  try { sessionStorage.setItem(SEAT_KEY, saved); } catch { /* as in write */ }
 }

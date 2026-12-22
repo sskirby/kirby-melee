@@ -28,6 +28,9 @@ export function wait(ms: number): void {
   mock.timers.tick(ms);
 }
 
+/** This much time goes by while no page's timers run: they are all asleep. */
+export function sleepThrough(ms: number): void { now += ms; }
+
 export const shipped = await loadConfig(readJson);
 
 /** One end of a connection between two browsers. Like a NetLink, it keeps what arrives before anyone listens. */
@@ -66,8 +69,24 @@ export class RoomLink implements Channel {
   /** The host's link to the matchmaking server, which its room code lives on. */
   broker: BrokerState = 'back';
   seatFree = false;
+  /** What the guest asked for the seat with (NetLink.token). Without one, as here at first, nobody comes back to a match. */
+  token = '';
+  onReturn: () => boolean = () => false;
+  /** Host: the seat is kept, for Room.rejoin. */
+  kept = false;
+  /** Guest: back in it. */
+  back = false;
+  holdSeat(): BrokerState {
+    const { token } = this, state = this.freeSeat();
+    this.token = token;
+    this.seatFree = false;
+    this.kept = true;
+    return state;
+  }
   /** Host: the seat is free, for Room.join. What was sent before still arrives. */
   freeSeat(): BrokerState {
+    this.kept = false;
+    this.token = '';
     while (this.deliver());
     const last = new RoomLink(); // takes over this end of the connection, to hang up a moment later as a NetLink does
     last.other = this.other;
@@ -145,9 +164,25 @@ export class Room {
     guest.connectOnline(this.guestLink, 1, 'TEST');
   }
 
-  /** Someone joins to watch. `heardFirst`: the host's first words arrive before their session begins. */
-  watch(watcher: FakeGame, { heardFirst = false } = {}): RoomLink {
+  /** The guest, lost in the middle of a match, takes its seat again: from a page of its own, `guest`. */
+  rejoin(guest: FakeGame): void {
+    assert.ok(this.hostLink.kept || this.hostLink.onReturn(), 'the seat is kept for them');
+    this.guest = guest;
+    this.guestLink = new RoomLink();
+    this.guestLink.token = this.hostLink.token;
+    this.guestLink.back = true;
+    this.guestLink.other = this.hostLink;
+    this.hostLink.other = this.guestLink;
+    this.hostLink.closed = this.hostLink.kept = false;
+    this.links.push(this.guestLink);
+    this.host.online!.guestBack();
+    guest.connectOnline(this.guestLink, 1, 'TEST');
+  }
+
+  /** Someone joins to watch. `heardFirst`: the host's first words arrive before their session begins. `token`: what they asked with. */
+  watch(watcher: FakeGame, { heardFirst = false, token = '' } = {}): RoomLink {
     const [hosts, theirs] = connection();
+    hosts.token = token;
     this.links.push(hosts, theirs);
     this.watchers.push(watcher);
     assert.ok(this.hostLink.onSpectator!(hosts), 'the host takes them');

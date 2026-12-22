@@ -43,7 +43,7 @@ export class FakeGame implements Shared {
   editor = { saving: false };
   /** The room this browser went on to join by itself, if any. */
   joining: string | null = null;
-  lobby = { open: (code: string) => { this.joining = code; } };
+  lobby = { open: (code: string) => { this.joining = code; }, comeBack: (code: string) => { this.joining = code; } };
   /** The keys held down here. */
   held: Input = NO_KEYS;
   keys = { player: (i: number): Input => (i === 0 ? this.held : NO_KEYS) };

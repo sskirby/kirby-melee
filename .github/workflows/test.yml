@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         # Shared out so that each machine takes about as long. Every tla/*.cfg is in one of them (test/ci.test.ts checks).
-        models: [Lockstep.Players, Lockstep.Resync Lockstep.Retune Lockstep.Spectator, Match]
+        models: [Lockstep.Players Lockstep.RejoinRetune, Lockstep.Rejoin Lockstep.Resync Lockstep.Retune Lockstep.Spectator, Match]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node from mise.toml; the tla task adds Java

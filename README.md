@@ -300,6 +300,12 @@ presses ready; the match starts when you both are. Either of you can press Esc t
 the match for both players, and either of you can resume it (or leave the game). Putting the
 game out of sight, with another tab in front or your phone asleep, pauses it too: your opponent is told why, and
 either of you can go on once you are back. A sleeping phone is waited for up to `awaySeconds`.
+
+If your page reloads or your connection drops in the middle of a match you joined, you get back into it: the
+host's game stands still, keeps your seat for `rejoinSeconds` (30), and goes on from the same spot, paused, once you
+are back. A page that only lost touch tries by itself; otherwise open the invite link again in the same browser. The host can stop
+waiting sooner. (A host's own page can't come back: the match lives there, so its reload still ends the game.)
+
 While your tab is hidden, its title says when your opponent joins (with a chime for the host) or is ready.
 
 Anyone else who opens the same code or link after your opponent has joined watches as a

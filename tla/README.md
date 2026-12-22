@@ -27,7 +27,9 @@ Three browsers (host, guest, one spectator), covering:
   (the code follows the ping),
 - the fingerprint check that notices a drift, and the resync that copies the
   host's world over,
-- a spectator joining mid-match.
+- a spectator joining mid-match,
+- a guest whose page or connection is lost at any moment, and who comes back: the host's
+  lockstep starts afresh from the tick it stands at, and the guest's from the world it is sent.
 
 | Property | Meaning |
 | --- | --- |
@@ -49,10 +51,11 @@ the result screen, team battles' duel results and the Next handshake between
 duels, and the host changing its config tweaks in the editor between matches
 (they take time to load, for the host, who may close the editor meanwhile, and
 then for the guest), and either player changing the hazard level in the
-picker. The lockstep is abstracted to "a copy can only play on while the other
+picker, and a guest who is lost in the middle of a match and comes back to it with
+none of what it knew. The lockstep is abstracted to "a copy can only play on while the other
 side still sends inputs". Switching between duel and team battle works just as
 the hazard level does, so the level stands for both. It leaves out spectators,
-leaving and pausing.
+leaving (so a guest who never comes back) and pausing.
 
 | Property | Meaning |
 | --- | --- |
@@ -75,9 +78,12 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Lockstep.Retune.cfg`: the two players retuning their input delays, and a guest that drifts.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
 - `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: its keys can run on past the snapshot it asked for.
+- `Lockstep.Rejoin.cfg`: a guest that is lost and comes back, with a pause and a spectator watching.
+- `Lockstep.RejoinRetune.cfg`: such a guest, while the players retune their input delays.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
 - `Match.Team.cfg`: team battles of two duels, and rematches.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.
+- `Match.Rejoin.cfg`: team battles, with a guest that is lost twice and comes back, and a change of the hazard level.
 - `Match.Tweaks.cfg`: one duel, with the host changing its tweaks three times, back and forth between two configs.
 
 The sizes are small (a few ticks, two matches) so CI checks them all in a minute or two; the
