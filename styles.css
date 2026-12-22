@@ -135,6 +135,7 @@ body:has(button:focus-visible:not(.sel)) button.sel { outline: none; }
 #tweaks .mine pre { max-height: 140px; overflow: auto; margin: 6px 0 0; background: #050912; border: 1px solid #263050; border-radius: 6px; padding: 8px; }
 #tweaks .status { margin: 0; white-space: pre-line; min-height: 20px; font-size: 13px; color: #9fe0a0; }
 #tweaks .status.error { color: #ff8a8a; }
+#tweaks .btn-anyway { align-self: flex-start; }
 #tweaks footer button.big { font-size: 16px; padding: 8px 22px; }
 #tweaks button.danger.armed { background: #5a1a1a; border-color: #c04040; }
 #tweaks-note { color: #ffd27a; opacity: 0.9; }

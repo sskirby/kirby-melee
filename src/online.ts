@@ -25,7 +25,7 @@
 // shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
-import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
+import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
@@ -309,7 +309,7 @@ export class OnlineSession {
   configHash: string;
   /** Host: the config the guest last said it plays with (its hello); a match starts only once it is ours. */
   guestConfig = '';
-  /** Guest playing with the host's tweaks: how many files they change. */
+  /** Guest playing with the host's tweaks: how many files they change (not counting what only the host uses, such as its controls). */
   hostTweaks?: number;
   /** Guest and spectators: host tweaks received so far; only the latest is loaded. */
   tweaksSeen = 0;
@@ -490,9 +490,9 @@ export class OnlineSession {
   }
 
   /** If this error is a limit the game went over, count it: too many would mean that honest matches meet it. */
-  countOverLimit(err: unknown, kind: string, tweaked: unknown = this.hostTweaks ?? this.game.tweaks.tweaked): void {
+  countOverLimit(err: unknown, kind: string): void {
     const limit = err instanceof WorldFullError ? 'things' : err instanceof TooSlowError ? 'time' : null;
-    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? { mode: this.game.mode }, { role: this.role, kind, tweaked: tweaked ? 'yes' : 'no' });
+    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? { mode: this.game.mode }, { role: this.role, kind, tweaked: this.game.fightTweaked });
   }
 
   /**
@@ -918,7 +918,7 @@ export class OnlineSession {
     const g = this.game;
     g.useGameConfig(config);
     this.configHash = hash;
-    this.hostTweaks = Object.keys(files).length;
+    this.hostTweaks = countFightFiles(files);
     this.settled = true;
     this.sayHello(); // before our pick (showMenu), so the host counts it
     const waiting = this.waitingStart;

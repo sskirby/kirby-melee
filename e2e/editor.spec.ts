@@ -309,7 +309,7 @@ test('saving or importing a config without a section the game needs is refused',
   expect(await savedTweaks(page)).toBeNull();
 });
 
-test('a misspelt setting is refused on save, pointed out on import, and does not stop the game', async ({ page }) => {
+test('a misspelt setting is asked about on save, pointed out on import, and does not stop the game', async ({ page }) => {
   const misspelt = { [TALON]: { thurst: 300 } }, says = /talon_interceptor\.json: thurst is not a setting the game knows \(did you mean "thrust"\?\)/;
   await openGame(page);
   await openEditor(page, TALON);
@@ -329,6 +329,35 @@ test('a misspelt setting is refused on save, pointed out on import, and does not
   await setEditorText(page, (await editorText(page)).replace('"budgetStep": 5', '"budgetStep": 10'));
   await saveAndReload(page);
   expect(await savedTweaks(page)).toEqual({ ...misspelt, 'config/teams.json': { budgetStep: 10 } });
+});
+
+test('mistakes the game can live with are saved only when the player says so', async ({ page }) => {
+  const CONTROLS = 'config/controls.json', status = page.locator('#tweaks .status'), anyway = page.locator('#tweaks .btn-anyway');
+  await openGame(page);
+  await openEditor(page, CONTROLS);
+  await expect(anyway).toBeHidden();
+  const text = await editorText(page), wrong = text.replace('"Escape"', '"Esc"');
+  await setEditorText(page, wrong);
+  await page.click('#tweaks .btn-save');
+  await expect(status).toHaveText(/pause is "Esc", which is not the name of a key \(did you mean "Escape"\?\)/);
+  await expect(anyway).toBeVisible();
+  // Another edit takes the offer back, as it was made for the text as it was.
+  await setEditorText(page, wrong.replace('"KeyM"', '"KeyT"'));
+  await expect(anyway).toBeHidden();
+  await page.click('#tweaks .btn-save');
+  await expect(status).toHaveText(/pause is "Esc"[^]*mode is "KeyT", the same key as mute/);
+  expect(await savedTweaks(page)).toBeNull();
+  // One more mistake, made while the offer stands without the box saying so, is not covered by it.
+  await page.evaluate(([path, text]) => { window.kirbyMelee.editor.drafts.set(path, text); }, [CONTROLS, wrong.replace('"KeyM"', '"KeyT"').replace('"KeyW"', '"KeyA"')]);
+  await anyway.click();
+  await expect(status).toHaveText(/players\[0\]\.left is "KeyA", the same key as players\[0\]\.thrust/);
+  await expect(status).not.toHaveText(/Esc/);
+  expect(await savedTweaks(page)).toBeNull();
+  await setEditorText(page, wrong);
+  await page.click('#tweaks .btn-save');
+  await Promise.all([page.waitForEvent('load'), anyway.click()]);
+  await waitForGame(page);
+  expect(await savedTweaks(page)).toEqual({ [CONTROLS]: { pause: 'Esc' } });
 });
 
 test("a mistake in a mod's own file is not put down to the player's tweaks", async ({ page }) => {
@@ -711,6 +740,32 @@ test('importing tweaks from an older version says what they lost, before playing
   expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 } });
   await saveAndReload(page);
   expect((await shipCfg(page, 'talon_interceptor'))?.crew).toBe(30);
+});
+
+test('the keyboard gets out of the text box both ways, and Tab still indents in it', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const box = page.getByRole('textbox', { name: `Text of ${TALON}` }), text = await editorText(page);
+  await box.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  expect(await editorText(page)).toBe(`  ${text}`);
+  // Back to the buttons before it...
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#tweaks .btn-default')).toBeFocused();
+  // ...and through it to those after, leaving the text alone.
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#tweaks .new-id')).toBeFocused();
+  expect(await editorText(page)).toBe(`  ${text}`);
+  // Someone who came by keyboard and moves the cursor is there to edit.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  expect(await editorText(page)).toBe(`    ${text}`);
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

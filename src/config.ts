@@ -3,7 +3,9 @@
 
 import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, NET_DEFAULTS, SHIP_DEFAULTS, TEAM_DEFAULTS } from './config-defaults.ts';
-import { checkFile, ConfigError, describeProblems, type ConfigFileKind, type Problem } from './schema.ts';
+import { checkFile, ConfigError, describeProblems, problemText, suggest, type ConfigFileKind, type Problem } from './schema.ts';
+import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
+import { isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES } from './abilities/index.ts';
 import type { Ability, Config, Json, NetConfig, ReadJson, ShipConfig, ShipList, TeamsConfig } from './types.ts';
 
@@ -29,7 +31,7 @@ export function normalizeShip(raw: unknown): ShipConfig {
 /**
  * Load, check and fill in every config file. `readJson` reads a path relative to the project root.
  * Throws a ConfigError if a file holds something the game can't be played with. `onHarmless` gets
- * what else is wrong, if anything: settings the game doesn't know, and pairs that contradict each other.
+ * what else is wrong, if anything: settings, keys and hulls the game doesn't know, and settings that contradict each other.
  */
 export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Problem[]) => void): Promise<Config> {
   const problems: Problem[] = [];
@@ -66,7 +68,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   problems.push(...sharedIds(index.ships, raw));
   refuse();
   const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
-  problems.push(...contradictions(config));
+  problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
 }
@@ -95,8 +97,33 @@ export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promi
   if (!problems.length) return problems;
   let without: Problem[] = [];
   await loadConfig(readJson, (found) => { without = found; }).catch(() => {}); // (tweaks may even mend a broken file)
-  const key = (p: Problem) => `${p.where} ${p.message}`, known = new Set(without.map(key));
-  return problems.filter((p) => !known.has(key(p)));
+  const known = new Set(without.map(problemText));
+  return problems.filter((p) => !known.has(problemText(p)));
+}
+
+/** Keys that do nothing, as no key has that name, or that are given two things to do. */
+function uselessKeys({ players, pause, mute, mode }: Config['controls']): Problem[] {
+  const keys = [
+    ...players.flatMap((keys, i) => Object.entries(keys).filter(([use]) => !use.startsWith('_')).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
+    ...Object.entries({ pause, mute, mode }),
+  ];
+  const usedBy = new Map<string, string>();
+  return keys.flatMap(([use, key]) => {
+    if (key === undefined) return [];
+    const problem = (message: string) => [{ where: `config/controls.json: ${use}`, message, harmless: true }];
+    if (!isKeyName(key)) return problem(`is "${key}", which is not the name of a key${suggestKey(key)}`);
+    const other = usedBy.get(key);
+    if (other !== undefined) return problem(`is "${key}", the same key as ${other}`);
+    usedBy.set(key, use);
+    return [];
+  });
+}
+
+function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
+  return ships.flatMap(({ model: { type } }, i) => (isHullType(type) ? [] : [{
+    where: `config/ships/${files[i]}.json: model.type`, harmless: true,
+    message: `is ${JSON.stringify(type.slice(0, 40))}, which is not a hull the game has, so the ship looks like a ${FALLBACK_HULL}${suggest(type, [...HULL_TYPES])}`,
+  }]));
 }
 
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */

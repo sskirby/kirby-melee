@@ -172,7 +172,7 @@ export class MatchStats {
   /** The longest frame, in milliseconds. */
   worst = 0;
 
-  /** What was played: mode, ships, online or not, draw quality. */
+  /** What was played: mode, ships, online or not, draw quality, and whether the rules, ships or teams were tweaked. */
   readonly info: Record<string, string>;
   /** A player's online match: how the connection held up. */
   readonly net?: NetStats;
@@ -280,6 +280,7 @@ export function median(xs: number[]): number {
 
 /** One duel that was fought to the end (a team battle has one per ship lost). Player order: ships[0] is player 1's. */
 export interface DuelReport {
+  /** Ship ids, or 'custom' for a player's own ship. */
   ships: string[];
   /** Crew at the start and at the end, as a percentage of the ship's normal crew (0 = destroyed; a ship that steals crew can pass 100). */
   crewStart: number[];
@@ -289,7 +290,7 @@ export interface DuelReport {
   seconds: number;
   /** Who flew each ship: human, ai, ai-easy or ai-hard. */
   pilots: string[];
-  /** What was played: mode, players, quality (as MatchStats.info). */
+  /** What was played: mode, players, quality, tweaked (as MatchStats.info). */
   info: Record<string, string>;
 }
 

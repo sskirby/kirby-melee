@@ -2,7 +2,7 @@
 
 import { fromTweaks, loadConfig, browserReadJson, readJsonWithin } from './config.ts';
 import { describeProblems, type Problem } from './schema.ts';
-import { TweakStore, tweakedReadJson } from './tweaks.ts';
+import { TweakStore, countFightFiles, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
@@ -25,7 +25,7 @@ import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import type { DuelResult } from './teams.ts';
-import type { Color, Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
+import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, TweakFiles } from './types.ts';
 
 /** The one element matching `sel`; the page always has it (index.html). */
 function $<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -59,7 +59,11 @@ export interface PlayerPick {
 }
 
 /** Saved config tweaks in use this visit. */
-export interface TweakInfo { files?: TweakFiles; tweaked?: number; tweaksOff?: boolean; saved?: number }
+export interface TweakInfo {
+  files?: TweakFiles; tweaked?: number; tweaksOff?: boolean; saved?: number;
+  /** The ids of the ships the game has without them. */
+  shipped?: string[];
+}
 
 type Controller = { human: number } | { ai: AIPilot };
 type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'>;
@@ -80,11 +84,17 @@ async function boot() {
   let game: Game, where = 'config';
   try {
     let problems: Problem[] = [];
-    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks), (found) => { problems = found; });
+    let shipped: string[] = [];
+    const readJson: ReadJson = async (path) => {
+      const file = await browserReadJson(path);
+      if (path === 'config/ships/index.json' && Array.isArray(file?.ships)) shipped = file.ships;
+      return file;
+    };
+    const config = await loadConfig(tweakedReadJson(readJson, tweaks), (found) => { problems = found; });
     if (problems.length) console.warn(`The config has mistakes the game can be played with:\n${describeProblems(problems)}`); // for whoever is editing the files
     const mine = tweaked ? await fromTweaks(problems, browserReadJson) : [];
     where = 'start';
-    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
+    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length, shipped });
     // Saved tweaks that had to be updated for a new config format, and lost something on the way.
     const notes = [...store.warnings];
     // The game can be played with these, but the player may be wondering why a tweak does nothing.
@@ -602,6 +612,15 @@ export class Game {
     this.beginPlaying();
   }
 
+  /** For reports: whether the rules, ships or teams played with (online, the host's) are tweaked. */
+  get fightTweaked(): 'yes' | 'no' { return (this.online?.hostTweaks ?? countFightFiles(this.tweaks.files)) ? 'yes' : 'no'; }
+
+  /** For reports: this ship's id, or 'custom' for one the game doesn't ship, whose id is the player's own words. */
+  reportedShip(id: string): string {
+    const { shipped } = this.tweaks;
+    return id === RANDOM_SHIP || !shipped || shipped.includes(id) ? id : 'custom';
+  }
+
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
@@ -613,7 +632,8 @@ export class Game {
       mode: this.mode,
       players: who,
       quality,
-      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => p.ship).join(' vs ') } : {}),
+      tweaked: this.fightTweaked,
+      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => this.reportedShip(p.ship)).join(' vs ') } : {}),
     }, who === 'online' ? new NetStats() : undefined);
   }
 
@@ -622,14 +642,14 @@ export class Game {
     if (this.online && this.online.me !== 0) return;
     const { crew } = TeamMatch.resultOf(world); // crew back aboard from drones counts
     reportDuel({
-      ships: world.ships.map((s) => s.cfg.id),
+      ships: world.ships.map((s) => this.reportedShip(s.cfg.id)),
       crewStart,
       crewEnd: world.ships.map((s, i) => percent(crew[i], s.cfg.crew)),
       winner: world.winner ?? -1,
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
       pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
-      info: this.matchStats?.info ?? { mode: this.mode },
+      info: this.matchStats?.info ?? { mode: this.mode, tweaked: this.fightTweaked },
     });
   }
 

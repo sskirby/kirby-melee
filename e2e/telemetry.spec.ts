@@ -1,5 +1,6 @@
 // Visitor counting (src/telemetry.ts): off in tests unless ?telemetry turns it on.
 import { test, expect, openGame, waitForGame } from './fixtures.ts';
+import { readFile } from 'node:fs/promises';
 
 test('counts the page view and each match started, only when reporting is on', async ({ page }) => {
   const hits: URL[] = [];
@@ -52,6 +53,43 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect(attr('crew_end_2')).toBe(0);
   expect(attr('winner')).toBe(a);
   expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai-easy', 'human']);
+  expect(attr('tweaked')).toBe('no');
+});
+
+test('says when a fight was tweaked, and does not send the names of the player\'s own ships', async ({ page }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  const mine = JSON.parse(await readFile('config/ships/talon_interceptor.json', 'utf8')), list = JSON.parse(await readFile('config/ships/index.json', 'utf8'));
+  const tweaks = { 'config/ships/my_secret_ship.json': { ...mine, id: 'my_secret_ship' }, 'config/ships/index.json': { ships: [...list.ships, 'my_secret_ship'] } };
+  await openGame(page, { query: '?telemetry', tweaks });
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['my_secret_ship', 'talon_interceptor'], humans: [true, true], seed: 1 });
+    for (let i = 0; i < 40; i++) k.matchStats!.frame(16);
+    k.world!.damageShip(k.world!.ships[1], k.world!.ships[1].crew);
+    for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
+    k.endTracking('finished');
+  });
+  await expect.poll(() => bodies.some((x) => x.includes('duel custom vs talon_interceptor')) && bodies.some((x) => x.includes('match.fps')), { timeout: 15000 }).toBe(true);
+  const items = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes('"items"')).flatMap((l) => JSON.parse(l).items);
+  const duel = items.find((i) => i.body === 'duel custom vs talon_interceptor'), fps = items.find((i) => i.name === 'match.fps');
+  expect([duel.attributes.tweaked.value, duel.attributes.winner.value]).toEqual(['yes', 'custom']);
+  expect([fps.attributes.tweaked.value, fps.attributes.ships.value]).toEqual(['yes', 'custom vs talon_interceptor']);
+  expect(bodies.join('\n')).not.toContain('my_secret_ship');
+  // Online the host's config counts, not the player's own.
+  const online = (hostTweaks?: number) => page.evaluate((n) => {
+    const k = window.kirbyMelee;
+    k.online = { hostTweaks: n } as typeof k.online;
+    const said = k.fightTweaked;
+    k.online = null;
+    return said;
+  }, hostTweaks);
+  expect([await online(0), await online(2), await online()]).toEqual(['no', 'yes', 'yes']);
 });
 
 test('counts online games that go over a limit, in what they ask of the page or in time, once each', async ({ page }) => {
@@ -71,7 +109,7 @@ test('counts online games that go over a limit, in what they ask of the page or 
     };
     // Too much in the world. The guest has tweaks of its own, but the host plays without any.
     match();
-    k.tweaks.tweaked = 1;
+    k.tweaks.files = { 'config/game.json': { physics: { gravity: 1 } } };
     k.online!.hostTweaks = 0;
     k.world!.theme.asteroidCount = 1e9;
     k.tick(1 / 60);
