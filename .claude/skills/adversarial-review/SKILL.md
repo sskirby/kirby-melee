@@ -1,0 +1,144 @@
+---
+name: adversarial-review
+description: Review a pull request the way this project does it - independent reviewers look for real problems, other agents try to disprove each one, and the survivors are posted on the PR and fixed with tests. Use on every PR before reporting it ready, or when asked to review a PR.
+---
+
+# Review a pull request adversarially
+
+Three jobs, done by different agents, so that nobody judges their own work:
+
+| Who | Does |
+|---|---|
+| **Reviewers** (step 2) | Find problems |
+| **Challengers** (step 3) | Try to disprove each one |
+| **You**, running this skill | Pass findings between them, post what survives, fix it |
+
+You often wrote the change, so you don't get to drop a finding because you disagree with it. Give
+your reason to its challenger and let them decide.
+
+If you were asked to review a PR, and not to finish or fix it, stop after step 4, whoever opened it.
+
+## 1. Set up
+
+The PR has to exist, because the findings go on it. Push everything, then:
+
+- Note the PR number and the commit you're reviewing
+  (`gh api repos/sskirby/kirby-melee/pulls/<number> --jq .head.sha`).
+- Write the briefing for the second reviewer: what the change is for, how it works, what must stay true,
+  and where you'd attack it (the orders of events, ships, screen sizes or slow networks it may not have
+  thought of). Give facts and places to look, not your belief that something is fine.
+
+Reviewers and challengers run code to prove things. Each works in its own checkout, never yours, and
+outside the repository's folder (inside it, a running `mise run serve` reloads the page of whoever is playing):
+
+```sh
+git fetch https://github.com/sskirby/kirby-melee pull/<number>/head   # works from a fork too
+git worktree add --detach /tmp/review-<number>-<name> <sha>
+cd /tmp/review-<number>-<name> && npm ci
+E2E_PORT=<port> npx playwright test <spec>   # browser tests, on the agent's own port
+git worktree remove --force /tmp/review-<number>-<name>   # when it's done, run from your own checkout
+```
+
+Give each agent its name and its own port: 20000 + 10 × the PR number, plus 1, 2, 3... (21141 is the first agent
+on PR 114). On the same port, one agent's tests can run against another's build, or another review's.
+
+**If the PR comes from someone you don't know**, read the whole diff before running any of it, `npm ci`
+included, since that runs install scripts from the PR. Look hardest at `package.json`, the lockfile,
+`mise.toml`, config files and `tools/`. Then ask the person you work for before you run it.
+
+## 2. Find
+
+Run two reviewers, without showing either the other's findings:
+
+1. **A fresh agent running the built-in `code-review` skill** in its checkout, at high effort, on the PR by number:
+   `/code-review high <number> --include-pre-existing --include-nits --max-findings all`. (If the agent can't
+   use skills, run it yourself. `--max-findings` sticks, so your next review in that session needs
+   `--max-findings default`.) Always give the number: without one it may review a different PR. Leave out `--comment` and `--fix`, since nothing has been challenged yet.
+   If you don't have that skill, give a fresh agent the PR number and ask it for bugs and broken
+   `CLAUDE.md` rules in the diff and the code it touches, with no briefing.
+2. **A fresh agent with your briefing**, told to break the change: run it, try the cases in the
+   briefing and others it thinks of, and check that each new test fails when the code it covers is undone.
+
+A PR with no code gets the same two, but the second one *uses* what was written: follows the skill or
+the instructions cold, and checks each command and claim against the repository.
+
+Ask each for: the file and line, what goes wrong, the exact steps or inputs that cause it, and whether
+`main` does it too. Older bugs count. Matters of taste don't.
+Ask them to report everything they believe is real and leave the weeding to step 3.
+
+## 3. Challenge
+
+Merge duplicates, then give every finding to a **new agent that didn't find it and didn't write the
+change**. One agent may take a few findings about the same code. Give it the claim, the place and the
+steps, and any objection of yours, marked as yours. Ask it to try to prove the finding wrong, by running it where that's possible, and
+to answer with one of:
+
+- **Stands**: it reproduced the problem, or followed the code from cause to effect and found nothing
+  that prevents it. It says which.
+- **Wrong**: it names what prevents the problem, or shows a run where it doesn't happen.
+- **Not shown**: neither. Treat it as dropped.
+
+It also says how much a player or contributor would notice, and whether `main` has the problem.
+
+If you can't start other agents, do steps 2 and 3 in separate new sessions, and say in the review if
+even that wasn't possible.
+
+## 4. Post
+
+Post one review on the PR, before fixing anything, with each surviving finding as a comment on its line.
+Write it to a file outside the repository, named after the PR, and send it:
+
+```sh
+gh api repos/sskirby/kirby-melee/pulls/<number>/reviews --input /tmp/review-<number>.json
+```
+
+```json
+{
+  "commit_id": "<sha>",
+  "event": "COMMENT",
+  "body": "Adversarial review: 7 findings, 4 survived. Dropped: ...",
+  "comments": [
+    { "path": "src/ai.ts", "line": 374, "side": "RIGHT", "body": "**The computer pilot steers its ram late.** ..." }
+  ]
+}
+```
+
+- Open each comment with the problem in one bold sentence, then how to make it happen and what it
+  does to the player. Say if it's **already on `main`**.
+- GitHub only takes comments on lines in the diff. For a line the PR deletes, use `"side": "LEFT"` and its
+  old line number. Put a finding about any other line in the review's body, with its file and line.
+- **Never post a security hole that `main` already has**, in a review or an issue: the repository is public and
+  `main` is the live site. Tell the owner privately and skip step 5 for it, since a pushed test or fix gives it
+  away too: the owner decides how it gets fixed. Post it once the fix is live.
+- In the body, say how many findings there were, and give each dropped one a line with the reason.
+- If nothing survived, post the body anyway, so the PR shows it was reviewed.
+
+## 5. Fix
+
+For each finding that stands:
+
+1. Write a test that reproduces it, or extend one that nearly does, and **run it to see it fail**.
+2. Fix it, and see the test pass.
+3. Reply to the comment with the commit and the test's name
+   (`gh api repos/sskirby/kirby-melee/pulls/<number>/comments/<comment id>/replies -f body=...`).
+   For findings in the review's body, post one comment on the PR that says the same for each
+   (`gh api repos/sskirby/kirby-melee/issues/<number>/comments -f body=...`).
+
+- A mistake in prose has nothing to test: fix it and say so in the reply. If a wrong
+  command or list could be checked by a test, write the test.
+- A bug that was **already on `main`** doesn't have to be fixed here if the fix is difficult or complex, would
+  bloat the PR, or the bug is very unlikely. Put it on the backlog instead: a GitHub issue labelled `backlog`
+  (look for one that already covers it first) saying what goes wrong, how to make it happen, and why it was
+  left. Link the issue in the reply.
+- If you leave any other finding unfixed, say why in the reply.
+
+Then have one fresh agent read the fixes and try to break them, as in step 3. Fix what it proves; go round
+again only if that took more than a few lines.
+
+## 6. Finish
+
+Push the fixes and wait for CI. Then run `/verify` last, so its pictures show the code that will be merged.
+
+In the report that says the PR is ready, give one line on the review: how many findings survived,
+what was fixed, and anything left for someone to decide. List every bug you put on the backlog, with a link
+to its issue, so the owner knows about it.

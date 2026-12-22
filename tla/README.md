@@ -46,10 +46,10 @@ for a rematch, starting a match, how each duel ends (including a drift too
 late for a resync to fix, or a guest that lacks the host's last keys), leaving
 the result screen, team battles' duel results and the Next handshake between
 duels, and the host changing its config tweaks in the editor between matches
-(while the guest's copy of them takes time to load), and either player
-changing the hazard level in the picker. The lockstep is abstracted to "a copy
-can only play on while the other side still
-sends inputs". It leaves out spectators, leaving, pausing, and
+(they take time to load, for the host, who may close the editor meanwhile, and
+then for the guest), and either player changing the hazard level in the
+picker. The lockstep is abstracted to "a copy can only play on while the other
+side still sends inputs". It leaves out spectators, leaving, pausing, and
 switching between duels and team battles.
 
 | Property | Meaning |
@@ -59,6 +59,7 @@ switching between duels and team battles.
 | `SameConfig` | Every match starts on both screens under the same config |
 | `LevelsAgree` | Once nothing is on its way, both pickers show the same hazard level |
 | `ReadyShown` | Once nothing is on its way, each player is shown as ready or not on the other's screen as on their own |
+| `ReadyStarts` | Once nothing is on its way and the host is done with its config, a match both players are ready for has started |
 | no deadlock | Every match reaches its end on both screens (a guest left waiting shows up here) |
 
 ## Models
@@ -72,7 +73,7 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
 - `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: its keys can run on past the snapshot it asked for.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
-- `Match.Team.cfg`: team battles of two duels, and rematches, with the host changing its tweaks once.
+- `Match.Team.cfg`: team battles of two duels, and rematches.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.
 - `Match.Tweaks.cfg`: one duel, with the host changing its tweaks three times, back and forth between two configs.
 

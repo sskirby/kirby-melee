@@ -163,6 +163,110 @@ test('export, then import into a fresh browser', async ({ page, browser }) => {
   await ctx.close();
 });
 
+/** Hold back the config files this page asks for from now on, until the returned function is called. */
+async function holdConfig(page: Page): Promise<() => Promise<void>> {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/config/**', async (route) => { await released; await route.continue(); });
+  return async () => { release(); await expect.poll(() => page.evaluate(() => window.kirbyMelee?.editor.saving)).toBe(false); };
+}
+const withCrew = (text: string, crew: number) => text.replace(/"crew": \d+/, `"crew": ${crew}`);
+const withMass = (text: string, mass: number) => text.replace(/"mass": [\d.]+/, `"mass": ${mass}`);
+const tweaksFile = (files: object) => ({ name: 'tweaks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: CONFIG_VERSION, files })) });
+
+test('two saves in quick succession are both kept', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const release = await holdConfig(page);
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.locator('#tweaks textarea').press('Control+s');
+  await setEditorText(page, withMass(await editorText(page), 9.5));
+  await page.locator('#tweaks textarea').press('Control+s');
+  await Promise.all([page.waitForEvent('load'), release()]); // the last one loads the page afresh
+  await waitForGame(page);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30, mass: 9.5 } });
+  expect((await shipCfg(page, 'talon_interceptor'))?.mass).toBe(9.5);
+});
+
+test('an import while a save is loading replaces it, but not what was typed after', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const release = await holdConfig(page);
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.locator('#tweaks textarea').press('Control+s');
+  await page.setInputFiles('#tweaks .import-file', tweaksFile({ [TALON]: { crew: 31 } }));
+  const typed = withMass(await editorText(page), 9.5);
+  await setEditorText(page, typed);
+  await release();
+  await expect(page.locator('#tweaks .status')).toHaveText(/Imported/);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 31 } });
+  expect(await editorText(page)).toBe(typed);
+});
+
+test('an import and a reset both drop the edits made before them', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => false; }); // stay on the page, to look at what is left
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.setInputFiles('#tweaks .import-file', tweaksFile({ [TALON]: { crew: 31 } }));
+  await expect(page.locator('#tweaks .status')).toHaveText(/Imported/);
+  expect(await editorText(page)).toContain('"crew": 31');
+  await setEditorText(page, withCrew(await editorText(page), 32));
+  await page.click('#tweaks .btn-reset');
+  await page.click('#tweaks .btn-reset');
+  await expect(page.locator('#tweaks .status')).toHaveText(/All tweaks removed/);
+  expect(await editorText(page)).toContain('"crew": 12');
+  await expect(page.locator('#tweaks .files button.draft')).toHaveCount(0);
+});
+
+test('edits typed while a save is loading are not lost to a reload, and a reset works at once', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const release = await holdConfig(page);
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.locator('#tweaks textarea').press('Control+s');
+  const typed = withMass(await editorText(page), 9.5);
+  await setEditorText(page, typed);
+  await release();
+  await expect(page.locator('#tweaks .status')).toHaveText(/Saved\. They apply from the next match/);
+  expect(await editorText(page)).toBe(typed);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 } });
+
+  await holdConfig(page);
+  await page.locator('#tweaks textarea').press('Control+s');
+  await page.click('#tweaks .btn-reset');
+  await page.click('#tweaks .btn-reset');
+  expect(await savedTweaks(page)).toBeNull(); // though the save before it never gets an answer
+});
+
+test('saving again before the page has reloaded adds to what was just saved', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await page.evaluate(() => { window.kirbyMelee.editor.reload = () => {}; }); // a page that is slow to come
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/Reloading/);
+  await selectFile(page, 'config/teams.json');
+  await setEditorText(page, (await editorText(page)).replace(/"defaultBudget": \d+/, '"defaultBudget": 41'));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/Reloading/);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
+});
+
+test('a save the browser has no room for says so, and the next one still works', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await page.evaluate(() => {
+    const { store } = window.kirbyMelee.editor;
+    store.save = () => { delete (store as Partial<typeof store>).save; throw new Error('The quota has been exceeded.'); };
+  });
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/quota/);
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'talon_interceptor'))?.crew).toBe(30);
+});
+
 test('a tweak that breaks startup offers a way out', async ({ page }) => {
   await openGame(page, { tweaks: { [TALON]: { primary: { type: 'bogus' } } }, wait: false });
   await expect(page.locator('#fatal')).toBeVisible();

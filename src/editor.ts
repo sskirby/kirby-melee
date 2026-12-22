@@ -1,8 +1,9 @@
 // In-browser config editor: players change any config file as JSON, and the
 // changes are saved in this browser as tweaks (see tweaks.ts) that apply on
 // top of the files the server sends. Saving reloads the page so the whole game
-// restarts from the tweaked config, except for an online host (`live`), who
-// keeps the connection: the game applies the tweaks in place and sends them on.
+// restarts from the tweaked config, unless that would interrupt something (see
+// `use`), such as an online host's connection: then the game applies the tweaks
+// in place, and an online host sends them on.
 
 import { loadConfig } from './config.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
@@ -43,7 +44,15 @@ export interface ConfigEditorOptions {
   readJson: ReadJson;
   /** The loaded ships (for names in the file list). */
   ships: Pick<ShipConfig, 'id' | 'name'>[];
+  /** Play with these tweaks without reloading the page. Returns what happened, for the editor to say. */
+  apply: (files: TweakFiles) => Promise<string>;
+  /** Whether reloading the page now would interrupt nothing (a match, or playing online). */
+  mayReload: () => boolean;
   onClose?: () => void;
+  /** A save was refused or could not be loaded, for this reason. */
+  onFailed?: (reason: string) => void;
+  /** No save is under way any more: its tweaks apply now, or could not be used. */
+  onSettled?: () => void;
   store?: TweakStore;
   reload?: (url: string) => void;
 }
@@ -53,13 +62,18 @@ export class ConfigEditor {
   readJson: ReadJson;
   ships: Pick<ShipConfig, 'id' | 'name'>[];
   onClose?: () => void;
+  onFailed?: (reason: string) => void;
+  onSettled?: () => void;
   store: TweakStore;
   reload: (url: string) => void;
-  /**
-   * Set while the game can't reload (hosting online): saved tweaks are handed to this instead,
-   * which applies them in place and says what happened.
-   */
-  live: ((files: TweakFiles) => Promise<string>) | null = null;
+  apply: (files: TweakFiles) => Promise<string>;
+  mayReload: () => boolean;
+  /** Opened while hosting online: saved tweaks are applied without reloading, which would drop the connection. */
+  live = false;
+  /** Saves (or imports, or resets) still being checked or applied. They go on when the editor closes. */
+  savesUnderWay = 0;
+  /** Settles once the latest of them is done: they run one after another, so the last one made is the one that stays. */
+  lastSave: Promise<void> = Promise.resolve();
   /** Path -> server file (or null if the server has none). */
   base = new Map<string, Json>();
   /** Path -> unsaved text. */
@@ -75,11 +89,15 @@ export class ConfigEditor {
   marksQueued = false;
   lineCount = 0;
 
-  constructor({ root, readJson, ships, onClose, store = new TweakStore(), reload = (url) => location.assign(url) }: ConfigEditorOptions) {
+  constructor({ root, readJson, ships, apply, mayReload, onClose, onFailed, onSettled, store = new TweakStore(), reload = (url) => location.assign(url) }: ConfigEditorOptions) {
     this.root = root;
     this.readJson = readJson;
     this.ships = ships;
+    this.apply = apply;
+    this.mayReload = mayReload;
     this.onClose = onClose;
+    this.onFailed = onFailed;
+    this.onSettled = onSettled;
     this.store = store;
     this.reload = reload;
     this.build();
@@ -143,19 +161,19 @@ export class ConfigEditor {
       const undo = (e.target as Element).closest<HTMLElement>('[data-hunk]');
       if (undo) this.restoreHunk(Number(undo.dataset.hunk));
     });
-    $(r, '.btn-save').addEventListener('click', () => this.saveAndReload());
+    $(r, '.btn-save').addEventListener('click', () => this.save());
     $(r, '.btn-close').addEventListener('click', () => this.close());
     $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
     $(r, '.btn-copy').addEventListener('click', () => this.copyShip());
     $(r, '.btn-export').addEventListener('click', () => this.exportFile());
     $(r, '.btn-import').addEventListener('click', () => $(r, '.import-file').click());
-    $(r, '.import-file').addEventListener('change', (e) => this.importFile((e.target as HTMLInputElement).files?.[0]));
+    $(r, '.import-file').addEventListener('change', (e) => this.importFile(e.target as HTMLInputElement));
     $(r, '.btn-reset').addEventListener('click', (e) => this.resetAll(e.currentTarget as HTMLButtonElement));
   }
 
   onKey(e: KeyboardEvent): void {
     if (e.key === 'Escape') { e.preventDefault(); this.close(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.saveAndReload(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(); }
     else if (e.key === 'Tab' && e.target === this.text) {
       e.preventDefault();
       this.text.setRangeText('  ', this.text.selectionStart, this.text.selectionEnd, 'end');
@@ -250,13 +268,17 @@ export class ConfigEditor {
     if (this.current !== path) return; // another file was picked while this one loaded
     // Switch everything over at once, so the markers never compare one file with another.
     const ship = path.startsWith('config/ships/') && path !== INDEX;
-    $(this.root, '.path').textContent = path;
+    const shown = $(this.root, '.path'), text = this.drafts.get(path) ?? saved;
+    // The same text again (saved while it is being edited): stay where it was scrolled to.
+    if (shown.textContent !== path || this.text.value !== text) {
+      this.text.value = text;
+      this.text.scrollTop = 0;
+    }
+    shown.textContent = path;
     $(this.root, '.newship').hidden = !ship;
-    this.text.value = this.drafts.get(path) ?? saved;
     this.defaultText = pretty(base);
     this.savedText = saved;
     this.text.readOnly = false;
-    this.text.scrollTop = 0;
     this.renderMarks();
     this.showHelp();
     $(this.root, '.btn-default').textContent = base === null ? 'Delete ship' : 'Restore default';
@@ -463,10 +485,10 @@ export class ConfigEditor {
     this.status(`New ship "${id}" added to the ship list. Change it, then ${this.saveName}.`);
   }
 
-  /** Saved tweaks plus every draft, checked the way the game will load them. Throws a readable error. */
-  async candidate(): Promise<TweakFiles> {
+  /** Saved tweaks plus these drafts, checked the way the game will load them. Throws a readable error. */
+  async candidate(drafts: Map<string, string>): Promise<TweakFiles> {
     const files = structuredClone(this.saved);
-    for (const [path, text] of this.drafts) {
+    for (const [path, text] of drafts) {
       let value: Json = null;
       if (text.trim()) {
         try { value = JSON.parse(text); } catch (e) { await this.select(path); throw new Error(`${path} is not valid JSON: ${(e as Error).message}`); }
@@ -491,34 +513,70 @@ export class ConfigEditor {
     }
   }
 
-  async saveAndReload(): Promise<void> {
+  /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */
+  get saving(): boolean { return this.savesUnderWay > 0; }
+
+  failed({ message }: Error): void {
+    this.status(message, true);
+    this.onFailed?.(message);
+  }
+
+  /** Do this save once the ones before it are done. */
+  async whileSaving(work: () => Promise<void>): Promise<void> {
+    this.savesUnderWay++;
+    const mine = this.lastSave.then(work);
+    this.lastSave = mine.catch(() => {});
+    try {
+      await mine;
+    } finally {
+      this.savesUnderWay--;
+      if (!this.saving) this.onSettled?.();
+    }
+  }
+
+  /** Save the drafts as they are now: what is typed while this one is under way stays a draft. */
+  save(): void {
+    const drafts = new Map(this.drafts), live = this.live;
+    void this.whileSaving(() => this.saveDrafts(drafts, live));
+  }
+
+  /** These drafts are saved: they are drafts no more, except any edited since. */
+  forget(drafts: Map<string, string>): void {
+    for (const [path, text] of drafts) if (this.drafts.get(path) === text) this.drafts.delete(path);
+  }
+
+  async saveDrafts(drafts: Map<string, string>, live: boolean): Promise<void> {
     if (this.store.newer) { this.status('Your saved tweaks come from a newer version of the game; saving here would overwrite them.', true); return; }
     let files: TweakFiles;
     try {
-      files = await this.candidate();
+      files = await this.candidate(drafts);
+      this.store.save(files);
     } catch (e) {
-      this.status((e as Error).message, true);
+      this.failed(e as Error);
       return;
     }
-    this.store.save(files);
-    this.drafts.clear();
-    await this.use(files, 'Saved');
+    this.forget(drafts);
+    await this.use(files, 'Saved', live);
   }
 
-  /** Saved tweaks take effect: reload the page, or (online) hand them to the game. `done` says what was done. */
-  async use(files: TweakFiles, done: string): Promise<void> {
-    if (!this.live) {
+  /**
+   * Saved tweaks take effect: reload the page, or hand them to the game if a reload would lose something. That is
+   * when they were saved while hosting (`live`) or the player has started playing since, when another save waits
+   * for this one, and when something was edited meanwhile. `done` says what was done.
+   */
+  async use(files: TweakFiles, done: string, live: boolean): Promise<void> {
+    this.saved = files;
+    if (!live && this.mayReload() && this.savesUnderWay === 1 && !this.drafts.size) {
       this.status(`${done}. Reloading...`);
       this.restart();
       return;
     }
-    this.saved = files;
     try {
-      const said = await this.live(files);
+      const said = await this.apply(files);
       await this.select(this.current!); // the marks now show the saved file
       this.status(`${done}. ${said}`);
     } catch (e) {
-      this.status((e as Error).message, true);
+      this.failed(e as Error);
     }
   }
 
@@ -541,19 +599,24 @@ export class ConfigEditor {
     this.status(this.drafts.size ? 'Exported your saved tweaks (unsaved edits are not included).' : 'Exported your saved tweaks.');
   }
 
-  async importFile(file: File | undefined): Promise<void> {
-    $<HTMLInputElement>(this.root, '.import-file').value = '';
-    if (!file) return;
+  importFile(input: HTMLInputElement): void {
+    const file = input.files?.[0], drafts = new Map(this.drafts), live = this.live;
+    input.value = '';
+    if (file) void this.whileSaving(() => this.importTweaks(file, drafts, live));
+  }
+
+  /** Play with the tweaks in this file, in place of the saved ones and these drafts. */
+  async importTweaks(file: File, drafts: Map<string, string>, live: boolean): Promise<void> {
     let files: TweakFiles, warnings: string[];
     try {
       ({ files, warnings } = parseTweaks(await file.text()));
       await this.check(files);
       this.store.save(files);
     } catch (e) {
-      this.status((e as Error).message, true);
+      this.failed(e as Error);
       return;
     }
-    this.drafts.clear();
+    this.forget(drafts);
     if (warnings.length) {
       // Show what an older export lost before reloading away from it.
       this.saved = files;
@@ -561,7 +624,7 @@ export class ConfigEditor {
       this.status(`Imported, but these were made for an older config format: ${warnings.join(' ')} Press ${this.saveName} to play with them.`, true);
       return;
     }
-    await this.use(files, 'Imported');
+    await this.use(files, 'Imported', live);
   }
 
   resetAll(btn: HTMLButtonElement): void {
@@ -572,8 +635,12 @@ export class ConfigEditor {
       setTimeout(() => { btn.classList.remove('armed'); btn.textContent = 'Reset all tweaks'; }, 4000);
       return;
     }
-    this.store.clear();
+    const { live } = this;
     this.drafts.clear();
-    void this.use({}, 'All tweaks removed');
+    this.store.clear(); // at once, whatever is still loading...
+    void this.whileSaving(async () => {
+      this.store.clear(); // ...and again, as an earlier save may have stored its tweaks meanwhile
+      await this.use({}, 'All tweaks removed', live);
+    });
   }
 }
