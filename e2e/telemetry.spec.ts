@@ -16,6 +16,7 @@ test('counts the page view and each match started, only when reporting is on', a
   await expect.poll(() => hits.length).toBe(1);
   expect(hits[0].searchParams.get('p')).toBe('/');
   expect(hits[0].searchParams.get('e')).toBeNull();
+  expect(hits[0].searchParams.get('b'), 'a test browser says so, and GoatCounter leaves it out').toBe('153');
 
   await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.startMatch(); });
   await expect.poll(() => hits.length).toBe(2);
@@ -51,6 +52,46 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect(attr('crew_end_2')).toBe(0);
   expect(attr('winner')).toBe(a);
   expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai', 'human']);
+});
+
+test('counts an online match that went over the limit on things in its world', async ({ page }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
+  const ships = await page.evaluate(() => {
+    const k = window.kirbyMelee, ships = k.config.ships.slice(0, 2).map((s) => s.id);
+    k.setRendering(false);
+    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
+    k.online!.beginMatch({ seed: 1, mode: 'duel', ships, teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60, tune: { adaptiveDelay: false, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10 } });
+    k.world!.theme.asteroidCount = 1e9;
+    k.tick(1 / 60);
+    return ships;
+  });
+  expect(await page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
+  const name = 'match.online.over_limit';
+  await expect.poll(() => bodies.some((x) => x.includes(name)), { timeout: 15000 }).toBe(true);
+  const metric = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes(name)).flatMap((l) => JSON.parse(l).items).find((i) => i.name === name);
+  const attr = (k: string) => metric.attributes[k]?.value;
+  expect([metric.value, attr('limit'), attr('role'), attr('kind'), attr('mode'), attr('tweaked')]).toEqual([1, 'things', 'join', 'play', 'duel', 'no']);
+  expect(JSON.stringify(metric.attributes)).toContain(ships[0]);
+});
+
+test('on the live site, a test browser\'s reports are filed apart from the players\'', async ({ page, baseURL }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  // This build, at the live site's address.
+  await page.route('https://sskirby.github.io/**', async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('https://sskirby.github.io/', baseURL!) }) }));
+  await page.goto('https://sskirby.github.io/?telemetry');
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  await expect.poll(() => bodies.join('\n'), { timeout: 15000 }).toContain('live-check');
+  expect(bodies.join('\n')).not.toContain('"production"');
 });
 
 /** The error messages in what was sent to Sentry: one per error event (envelope lines: header, then item header + payload pairs). */

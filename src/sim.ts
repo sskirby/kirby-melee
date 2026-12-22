@@ -49,6 +49,9 @@ export interface WorldOptions {
  */
 export const MAX_BODIES = 1000;
 
+/** More was put in a world than it may hold (WorldOptions.maxBodies). */
+export class WorldFullError extends Error {}
+
 /** A light wall takes so little of a step that this many count as one thing: a long-lasting trail is made of thousands. */
 const WALLS_PER_BODY = 10;
 
@@ -146,7 +149,7 @@ export class World {
 
   /** Put something new in one of the world's lists. Always add through here, so that nothing gets past `maxBodies`. */
   add<T>(list: T[], thing: T): void {
-    if (this.bodies() >= this.maxBodies) throw new Error(`the world has over ${this.maxBodies} things in it`);
+    if (this.bodies() >= this.maxBodies) throw new WorldFullError(`the world has over ${this.maxBodies} things in it`);
     list.push(thing);
   }
 

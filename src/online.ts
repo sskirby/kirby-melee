@@ -23,12 +23,12 @@ import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
-import { countEvent, reportError } from './telemetry.ts';
+import { countEvent, reportError, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
-import { FloodGuard, WorkBudget } from './flood.ts';
-import { MAX_BODIES } from './sim.ts';
+import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
+import { MAX_BODIES, WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { RANDOM_SHIP } from './ui.tsx';
@@ -338,6 +338,13 @@ export class OnlineSession {
   /** A world the host sent could not be loaded, or something that came of it went wrong, so we are leaving. */
   reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending' | 'play'): void {
     reportError(err, { where: 'online', role: this.role, kind });
+    this.countOverLimit(err, kind);
+  }
+
+  /** If this error is a limit the game went over, count it: too many would mean that honest matches meet it. */
+  countOverLimit(err: unknown, kind: string, tweaked = this.game.config.game !== this.game.ownConfig.game || this.game.tweaks.tweaked): void {
+    const limit = err instanceof WorldFullError ? 'things' : err instanceof TooSlowError ? 'time' : null;
+    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? {}, { role: this.role, kind, tweaked: tweaked ? 'yes' : 'no' });
   }
 
   /**
@@ -669,6 +676,7 @@ export class OnlineSession {
       loaded = config;
     } catch (err) {
       console.error(err);
+      this.countOverLimit((err as Error).cause ?? err, 'tweaks', true);
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';

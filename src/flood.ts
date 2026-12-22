@@ -38,6 +38,9 @@ export class FloodGuard {
 const WORK_MS = 3000;
 const WORK_SHARE = 0.75;
 
+/** The online game took up more than that. */
+export class TooSlowError extends Error {}
+
 /** The time one online game may take up. */
 export class WorkBudget {
   #left = WORK_MS;
@@ -60,6 +63,6 @@ export class WorkBudget {
     const now = performance.now();
     this.#left -= now - this.#counted;
     this.#counted = now;
-    if (this.#left < 0) throw new Error('an online game that takes up too much time');
+    if (this.#left < 0) throw new TooSlowError('an online game that takes up too much time');
   }
 }

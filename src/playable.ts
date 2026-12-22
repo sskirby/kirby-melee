@@ -45,7 +45,7 @@ export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>, m
       new World({ ...game, asteroids: { ...game.asteroids, count: [count[1], count[1]] } }, [ships[0], ships[1] ?? ships[0]], { seed: 1, maxBodies, hazardLevel: 'high' });
     }
   } catch (e) {
-    throw new ConfigError(`a trial fight with it failed: ${(e as Error).message}`);
+    throw new ConfigError(`a trial fight with it failed: ${(e as Error).message}`, { cause: e });
   }
 }
 

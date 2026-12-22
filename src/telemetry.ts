@@ -6,6 +6,8 @@
 // Only the copy at sskirby.github.io reports, so local servers, branch
 // previews and the browser tests stay out of the numbers. ?telemetry in the
 // address turns reporting on anywhere (to try it), ?notelemetry turns it off.
+// A test browser that turns it on (the check of the live site after a deploy,
+// live/site.spec.ts) is kept apart from the players: see whoReports and send.
 //
 // The build stamps the commit it was made from (GITHUB_SHA in CI, see
 // vite.config.ts) as Sentry's release, so an error names the version it came
@@ -18,6 +20,8 @@
 
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
 const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
+/** GoatCounter's number for a browser driven by a program, which it leaves out of the visitors. */
+const GOATCOUNTER_BOT = '153';
 /** Where Sentry sends reports. Public by design: it only lets a page send events, not read them. */
 const SENTRY_DSN = 'https://1d350dc6dd422f2d404684c8e31017c0@o4512629913550848.ingest.us.sentry.io/4512629979807744';
 declare const __RELEASE__: string;
@@ -31,6 +35,12 @@ export function telemetryOn(loc: { hostname: string; search: string } = location
   if (q.has('notelemetry')) return false;
   if (q.has('telemetry')) return true;
   return loc.hostname === LIVE_HOST && !automated;
+}
+
+/** Sentry's "environment" for what this page sends: players, the check of the live site, or someone trying it elsewhere. */
+export function whoReports(hostname: string = location.hostname, automated = navigator.webdriver): string {
+  if (hostname !== LIVE_HOST) return 'dev';
+  return automated ? 'live-check' : 'production';
 }
 
 const on = typeof location !== 'undefined' && telemetryOn();
@@ -75,7 +85,7 @@ async function loadSentry(): Promise<void> {
     s.init({
       dsn: SENTRY_DSN,
       release: typeof __RELEASE__ === 'string' ? __RELEASE__ : undefined,
-      environment: location.hostname === LIVE_HOST ? 'production' : 'dev',
+      environment: whoReports(),
       integrations: [s.browserTracingIntegration()],
       tracesSampleRate: 1, // a small game: keep every page load and match
       dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
@@ -137,6 +147,7 @@ export function countEvent(name: string): void {
 function send(params: Record<string, string>): void {
   const q = new URLSearchParams({
     ...params,
+    ...(navigator.webdriver ? { b: GOATCOUNTER_BOT } : {}),
     s: `${screen.width},${screen.height},${devicePixelRatio}`,
     rnd: Math.random().toString(36).slice(2),
   });
@@ -328,6 +339,16 @@ export function onlineNumbers(stats: MatchStats): Record<string, number> | null 
     aways: n.aways,
     high_delay_share: n.playMs ? Math.round((n.highDelayMs / n.playMs) * 1000) / 1000 : 0,
   };
+}
+
+/**
+ * An online game went over one of the limits on what the other browser may ask of this one, and ended:
+ * counted in Sentry as match.online.over_limit, by which `limit` (things: over MAX_BODIES in the world;
+ * time: too much of this page's), the match (`info`) and `where` it showed.
+ */
+export function reportOverLimit(limit: 'things' | 'time', info: Record<string, string>, where: { role: string; kind: string; tweaked: string }): void {
+  if (!on || !sentry) return;
+  sentry.metrics.count('match.online.over_limit', 1, { attributes: { ...info, ...where, limit } });
 }
 
 const ONLINE_UNITS: Record<string, string> = {

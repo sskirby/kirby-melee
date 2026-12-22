@@ -12,7 +12,7 @@
 // to the simulation are picked up without touching this file. That is also why
 // the encoder works on loosely typed JSON rather than the entity types.
 
-import { bodiesIn, type World } from './sim.ts';
+import { bodiesIn, WorldFullError, type World } from './sim.ts';
 import type { Json } from './types.ts';
 
 /** A saved world: JSON-safe, sent over the network as is. */
@@ -93,7 +93,7 @@ function checkSaved(world: World, state: WorldState): void {
   const lists = [...ENTITY_LISTS, ...OTHER_LISTS, 'orphans'].map((k) => state[k]);
   if (!lists.every(Array.isArray)) throw new Error('a saved world without its lists');
   const bodies = bodiesIn(state as Parameters<typeof bodiesIn>[0]) + state.orphans.length;
-  if (bodies > world.maxBodies) throw new Error(`a saved world with ${bodies} things in it`);
+  if (bodies > world.maxBodies) throw new WorldFullError(`a saved world with ${bodies} things in it`);
   const players = (ships: Fields[]) => ships.map((s) => s.player).join();
   if (players(state.ships) !== players(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
   if (![null, -1, ...world.ships.map((s) => s.player)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
