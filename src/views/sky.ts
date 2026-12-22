@@ -39,9 +39,11 @@ const SKY_DRIFT = 0.08;
 export const skyDrift = (at: number, size: number): number => furthestDrift(size) * wave(at, FULL_TURN / size);
 const furthestDrift = (size: number): number => (size * SKY_DRIFT) / FULL_TURN;
 
-/** One star: where it is (see SkyView.fit, which spreads x and y over the view), its colour and brightness, and its size in CSS pixels. Above SPIKED it is drawn with a telescope's cross of light. */
+/** One star: where it is (see SkyView.fit, which spreads x and y over the view), its colour and brightness, and its size in CSS pixels in a window of FULL_SIZE_HEIGHT or more. Above SPIKED it is drawn with a telescope's cross of light. */
 interface Star { x: number; y: number; z: number; color: THREE.Color; size: number }
 const SPIKED = 12;
+/** In a window at least this high, in CSS pixels, the stars have their full size. */
+const FULL_SIZE_HEIGHT = 720;
 const STAR_COLORS = ['#9bb0ff', '#cad7ff', '#f8f7ff', '#fff4ea', '#ffd2a1', '#ffcc6f'];
 
 export class SkyView {
@@ -62,13 +64,14 @@ export class SkyView {
   arena: GameConfig['arena'];
   disposed = false;
 
-  /** `pixelRatio`: see setPixelRatio. */
-  constructor(game: GameConfig, bg: Theme['background'], pixelRatio: number) {
+  /** `pixelRatio`, `windowHeight`: see setWindow. */
+  constructor(game: GameConfig, bg: Theme['background'], pixelRatio: number, windowHeight: number) {
     this.arena = game.arena;
     const r: Partial<GameConfig['render']> = game.render ?? {};
     const rng = makeRng(bg.seed);
-    this.starMaterial = starMaterial(pixelRatio);
-    this.clusterMaterial = starMaterial(pixelRatio);
+    this.starMaterial = starMaterial();
+    this.clusterMaterial = starMaterial();
+    this.setWindow(pixelRatio, windowHeight);
     this.clusterMaterial.uniforms.light.value = 0;
 
     const all = r.nebulaPalettes ?? [
@@ -167,9 +170,15 @@ export class SkyView {
     return new THREE.Points(g, material);
   }
 
-  /** How many pixels are drawn per CSS pixel each way: the stars are sized in pixels. */
-  setPixelRatio(ratio: number): void {
-    for (const m of [this.starMaterial, this.clusterMaterial]) m.uniforms.pixelRatio.value = ratio;
+  /**
+   * The stars are sized in pixels, so they need to know how many are drawn per CSS pixel each way, and the window's
+   * height in CSS pixels: a phone shows the same sky in a smaller window, and full-size stars would crowd it.
+   */
+  setWindow(pixelRatio: number, height: number): void {
+    for (const m of [this.starMaterial, this.clusterMaterial]) {
+      m.uniforms.pixelRatio.value = pixelRatio;
+      m.uniforms.shrink.value = Math.min(1, height / FULL_SIZE_HEIGHT);
+    }
   }
 
   /** Twinkle, and fade in the pictures that have arrived. `time`: seconds since the renderer started. `realDt` passes even while the game stands still. */
@@ -227,18 +236,18 @@ export function skyPalettes(all: string[][], picked: number[] | null, rng: Rng):
 /** A number around 0, mostly near it and seldom past 1 either way. */
 const spread = (rng: Rng): number => rng() + rng() + rng() - 1.5;
 
-function starMaterial(pixelRatio: number): THREE.ShaderMaterial {
+function starMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, light: { value: 1 }, pixelRatio: { value: pixelRatio } },
+    uniforms: { time: { value: 0 }, light: { value: 1 }, pixelRatio: { value: 1 }, shrink: { value: 1 } },
     vertexShader: `
       attribute float size; attribute float phase; attribute vec3 color;
-      uniform float time; uniform float light; uniform float pixelRatio;
+      uniform float time; uniform float light; uniform float pixelRatio; uniform float shrink;
       varying vec3 vColor; varying float vSpiked;
       void main() {
         float tw = 0.75 + 0.25 * sin(time * (1.5 + fract(phase * 7.0) * 2.5) + phase);
         vColor = color * tw * light;
         vSpiked = step(${SPIKED.toFixed(1)}, size);
-        gl_PointSize = size * pixelRatio * (0.8 + 0.4 * tw);
+        gl_PointSize = size * pixelRatio * shrink * (0.8 + 0.4 * tw);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     // A soft dot, or a small bright core with four thin rays, as a space telescope sees a bright star.

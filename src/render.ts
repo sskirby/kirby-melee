@@ -271,7 +271,7 @@ export class Renderer {
   followDensity(): void {
     const density = window.devicePixelRatio, ratio = Math.min(density, this.maxPixelRatio);
     if (ratio !== this.gl.getPixelRatio()) this.gl.setPixelRatio(ratio);
-    this.sky?.setPixelRatio(ratio);
+    this.sky?.setWindow(ratio, window.innerHeight);
     // A new screen can come without a resize. The query matches only this density, so each change needs a new one.
     this.densityChange?.removeEventListener('change', this.onResize);
     this.densityChange = window.matchMedia(`(resolution: ${density}dppx)`);
@@ -331,7 +331,7 @@ export class Renderer {
     this.centralBody = new CentralBodyView(this.game, theme.centralBody);
     this.root.add(this.centralBody.obj);
     if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
-    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio());
+    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), window.innerHeight);
     this.bgScene.add(this.sky.obj);
   }
 

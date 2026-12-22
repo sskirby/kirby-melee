@@ -375,6 +375,38 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   expect(await size()).toEqual({ canvas: 2, composer: 2, stars: 2, cluster: 2 });
 });
 
+test('the stars are smaller in a low window, such as a phone\'s, so they don\'t crowd it', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 720 });
+  await startFight(page);
+  // How far across the brightest star is drawn, in pixels.
+  const across = () => page.evaluate(() => {
+    const { gl, sky, bgCamera } = window.kirbyMelee.renderer, stars = sky!.stars[1];
+    const Points = stars.constructor as new (...parts: ConstructorParameters<typeof import('three').Points>) => typeof stars;
+    const one = new Points(stars.geometry.clone(), sky!.starMaterial), { position, size, color } = one.geometry.attributes;
+    position.setXYZ(0, 0, 0, bgCamera.position.z - 1000); size.setX(0, 40); color.setXYZ(0, 1, 1, 1);
+    one.geometry.setDrawRange(0, 1);
+    one.frustumCulled = false;
+    const camera = bgCamera.clone();
+    camera.position.x = camera.position.y = 0;
+    gl.setRenderTarget(null); gl.setClearColor(0, 1); gl.clear();
+    gl.render(one, camera);
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl.getContext(), px = new Uint8Array(w * h * 4);
+    gl.getContext().readPixels(0, 0, w, h, gl.getContext().RGBA, gl.getContext().UNSIGNED_BYTE, px);
+    let left = w, right = -1;
+    for (let i = 0; i < w * h; i++) if (px[i * 4 + 2] > 8) { left = Math.min(left, i % w); right = Math.max(right, i % w); }
+    return right - left + 1;
+  });
+  const full = await across();
+  expect(full, 'the star is drawn').toBeGreaterThan(10);
+  await page.setViewportSize({ width: 640, height: 360 });
+  await expect.poll(async () => (await across()) / full, { message: 'half as high' }).toBeLessThan(0.65);
+  expect((await across()) / full).toBeGreaterThan(0.35);
+  // The next match's sky starts out right.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 77 }); k.tick(1 / 60); });
+  const next = await page.evaluate(() => { const s = window.kirbyMelee.renderer.sky!; return [s.starMaterial, s.clusterMaterial].map((m) => m.uniforms.shrink.value as number); });
+  expect(next).toEqual([0.5, 0.5]);
+});
+
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
