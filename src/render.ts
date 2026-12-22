@@ -246,7 +246,7 @@ export class Renderer {
     this.explosions.dispose();
     this.sky?.dispose();
     this.centralBody?.dispose();
-    // What is left is this renderer's own: the batches of sparks and smoke, and the simple shapes.
+    // What is left is this renderer's own: the particle batch with its picture, and the simple shapes.
     freeTree(this.scene, { pictures: true });
     for (const shape of Object.values(this.geo)) shape.dispose();
     this.composer.dispose();
