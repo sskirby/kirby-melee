@@ -66,6 +66,8 @@ export interface Ship extends Body {
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
   channel: ChannelAbility | null;
   tractorTarget: Ship | null;
+  /** Held abilities the battery cut out, waiting for it to charge up a little or for a fresh press. */
+  ranDry: Record<Slot, boolean>;
   /** Damage owed by a held beam, paid in whole crew. */
   channelAcc: number;
   /** How far a held beam reaches this step (for drawing). */

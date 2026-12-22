@@ -230,7 +230,7 @@ export interface GameConfig {
   hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', number>>;
   collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
   roasts?: RoastsConfig;
-  combat: { friendlyFire?: boolean; projectileArmTime: number; repeatsPerSecond?: number; secondaryRepeatsPerSecond?: number };
+  combat: { friendlyFire?: boolean; projectileArmTime: number; repeatsPerSecond?: number; secondaryRepeatsPerSecond?: number; heldRestartSeconds?: number };
   match: { startPositions: StartPosition[]; startOrbiting?: boolean; endDelay: number };
   ai: {
     aimErrorDegrees: Degrees;

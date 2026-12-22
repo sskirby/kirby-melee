@@ -1,11 +1,10 @@
 // Shots: launching volleys, flying (homing, orbiting, returning), and what
 // they do when they burst, explode, stop or hit.
 
-import { FULL_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turnIn } from '../angles.ts';
+import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
-import { countActive } from './abilities.ts';
 import { lureOf } from './drones.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
@@ -127,12 +126,25 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
   return p;
 }
 
+/**
+ * Where round the ship a new knife missile goes: the first empty one of maxActive evenly
+ * spaced places, counted from the oldest knife still circling, or behind the ship if none is.
+ */
+function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
+  const circling = world.projectiles.filter((p) => p.alive && p.owner === s && p.ability === ab && !p.launched);
+  if (!circling.length) return turned(s.angle, HALF_TURN);
+  const places = ab.maxActive || 6, gap = times(FULL_TURN, 1 / places);
+  const place = (n: number) => turned(circling[0].theta, times(gap, n));
+  for (let n = 1; n < places; n++) {
+    if (!circling.some((p) => within(normAngle(p.theta - place(n)), gap / 2))) return place(n);
+  }
+  return place(circling.length); // every place is taken: with no maxActive, they double up
+}
+
 export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1): void {
   if (ab.spawnAt === 'enemy') { beamIn(world, s, ab, mult); return; }
   if (ab.orbit) {
-    // Knife missiles take up evenly spaced places around the ship.
-    const n = countActive(world, s, ab);
-    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: radians(s.angle + Math.PI + (n * FULL_TURN) / (ab.maxActive || 6)) });
+    spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: freeOrbitPlace(world, s, ab) });
     return;
   }
   const noseX = cos(s.angle), noseY = sin(s.angle);

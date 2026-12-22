@@ -5,11 +5,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
-import type { SimEvent } from '../src/sim.ts';
+import type { SimEvent, World } from '../src/sim.ts';
 import type { ShipConfig } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
 import { shootDown } from '../src/sim/projectiles.ts';
-import { radians, toRadians } from '../src/angles.ts';
+import { radians, toDegrees, toRadians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
   const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
@@ -114,6 +114,41 @@ test('knife missiles circle the ship, then strike when an enemy comes close', ()
   assert.ok(w.projectiles.every((k) => k.launched));
   run(w, 1.5);
   assert.ok(t.crew <= t.cfg.crew - ab.damage * 2);
+});
+
+/** The gaps between neighbouring knives round the ship, in degrees. */
+const knifeGaps = (w: World) => {
+  const at = w.projectiles.filter((p) => p.alive && !p.launched).map((p) => (toDegrees(p.theta) + 360) % 360).sort((a, b) => a - b);
+  return at.map((a, i) => ((at[(i + 1) % at.length] - a + 360) % 360));
+};
+const evenlySpaced = (gaps: number[], places: number) => {
+  assert.equal(gaps.length, places);
+  for (const g of gaps) assert.ok(Math.abs(g - 360 / places) < 0.01, `gaps ${gaps.map((x) => x.toFixed(1))}`);
+};
+
+test('knife missiles fired by holding the key take up evenly spaced places round the ship', () => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless });
+  const places = ability(s.cfg, 'primary', 'projectile').maxActive!;
+  t.x = 2000; // far away
+  for (let i = 0; i < 1.5 / w.dt; i++) { s.energy = s.cfg.energy.max; w.step([{ primary: true }]); }
+  evenlySpaced(knifeGaps(w), places);
+});
+
+test('a new knife missile takes the place of one that is gone, not one that is taken', () => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless });
+  const places = ability(s.cfg, 'primary', 'projectile').maxActive!;
+  t.x = 2000;
+  const fill = () => { for (let i = 0; i < 1.5 / w.dt; i++) { s.energy = s.cfg.energy.max; w.step([{ primary: true }]); } };
+  fill();
+  for (const gone of [[0], [2], [1, 4], [0, 1, 5]]) {
+    const knives = w.projectiles.filter((p) => p.alive);
+    for (const k of gone) knives[k].alive = false;
+    w.step([{}]);
+    assert.equal(w.projectiles.length, places - gone.length);
+    s.angle = radians(s.angle + 1); // where the ship points now makes no difference
+    fill();
+    evenlySpaced(knifeGaps(w), places);
+  }
 });
 
 test('a held plasma cannon charges up and hits harder the longer it charged', () => {
