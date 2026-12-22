@@ -139,7 +139,9 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   (`src/migrations.ts`); any that no longer have a place are dropped with a
   message saying which. If you change the format in a mod or a fork, add a
   migration step there.
-- If a tweak stops the game from starting, the error screen offers to start without
+- Saving and importing check that the game can still start and fight with the
+  result, and say what is wrong if it can't.
+- If a tweak stops the game from starting anyway, the error screen offers to start without
   tweaks (or add `?notweaks` to the URL) or to delete them.
 
 **[docs/config-reference.md](docs/config-reference.md)** says what every field in every

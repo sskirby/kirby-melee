@@ -115,12 +115,18 @@ export function parseTweaks(text: string, migrations?: Migration[]): { files: Tw
   return { files: m.files, warnings: m.warnings };
 }
 
-/** Saved tweaks in localStorage (or any object with getItem / setItem / removeItem). */
 /** The parts of localStorage TweakStore uses. */
 export type TweakStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
+/** This browser's localStorage, or null if it is set to block saved data (then even reading `localStorage` throws). */
+function browserStorage(): TweakStorage | null {
+  try { return globalThis.localStorage ?? null; } catch { return null; }
+}
+
+/** Saved tweaks in localStorage (or any object with getItem / setItem / removeItem). */
 export class TweakStore {
-  storage: TweakStorage;
+  /** Null when the browser blocks saved data: there are no saved tweaks, and saving some throws. */
+  storage: TweakStorage | null;
   key: string;
   migrations: Migration[] | undefined;
   configVersion: number;
@@ -129,7 +135,7 @@ export class TweakStore {
   /** The saved tweaks were made by a newer build: leave them alone. */
   newer = false;
 
-  constructor(storage: TweakStorage = globalThis.localStorage, key = TWEAKS_KEY, migrations: Migration[] | undefined = undefined) {
+  constructor(storage: TweakStorage | null = browserStorage(), key = TWEAKS_KEY, migrations: Migration[] | undefined = undefined) {
     this.storage = storage;
     this.key = key;
     this.migrations = migrations;
@@ -138,7 +144,7 @@ export class TweakStore {
 
   /**
    * path -> merge patch, in the current config format. Empty if nothing is saved or
-   * storage is unavailable. Old tweaks are migrated and saved back.
+   * storage is unavailable. Old tweaks are migrated and saved back (if there is room: otherwise they are migrated again next time).
    */
   load(): TweakFiles {
     let data: Json;
@@ -148,17 +154,23 @@ export class TweakStore {
     } catch {
       data = null;
     }
-    if (!isObj(data?.files)) { this.warnings = []; return {}; }
+    if (!isObj(data?.files)) { this.warnings = []; this.newer = false; return {}; }
     const m = migrateTweaks(data.files, data.configVersion ?? 1, this.migrations);
     this.warnings = m.warnings;
     this.newer = !!m.newer;
-    if (m.changed) this.save(m.files);
+    if (m.changed) { try { this.save(m.files); } catch { /* the old ones are still there */ } }
     return m.files;
   }
 
+  /** Throws a readable error if the browser won't keep them. */
   save(files: TweakFiles): void {
-    if (!Object.keys(files).length) { this.storage.removeItem(this.key); return; }
-    this.storage.setItem(this.key, JSON.stringify(exportTweaks(files, this.configVersion)));
+    if (!Object.keys(files).length) { this.clear(); return; }
+    if (!this.storage) throw new Error('This browser is set to block saved data, so your tweaks could not be saved. Allow it for this site, then try again.');
+    try {
+      this.storage.setItem(this.key, JSON.stringify(exportTweaks(files, this.configVersion)));
+    } catch (e) {
+      throw new Error(`The browser would not save your tweaks: ${(e as Error).message}`);
+    }
   }
 
   clear() { this.storage?.removeItem(this.key); }

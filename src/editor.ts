@@ -6,6 +6,7 @@
 // in place, and an online host sends them on.
 
 import { loadConfig } from './config.ts';
+import { checkPlayable } from './playable.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
 import { jsonPathAt } from './jsonpath.ts';
@@ -485,9 +486,9 @@ export class ConfigEditor {
     this.status(`New ship "${id}" added to the ship list. Change it, then ${this.saveName}.`);
   }
 
-  /** Saved tweaks plus these drafts, checked the way the game will load them. Throws a readable error. */
-  async candidate(drafts: Map<string, string>): Promise<TweakFiles> {
-    const files = structuredClone(this.saved);
+  /** These saved tweaks plus these drafts, checked the way the game will load them. Throws a readable error. */
+  async candidate(saved: TweakFiles, drafts: Map<string, string>): Promise<TweakFiles> {
+    const files = structuredClone(saved);
     for (const [path, text] of drafts) {
       let value: Json = null;
       if (text.trim()) {
@@ -507,7 +508,7 @@ export class ConfigEditor {
 
   async check(files: TweakFiles): Promise<void> {
     try {
-      await loadConfig(tweakedReadJson(this.readJson, files));
+      checkPlayable(await loadConfig(tweakedReadJson(this.readJson, files)));
     } catch (e) {
       throw new Error(`The game couldn't load this config: ${(e as Error).message}`);
     }
@@ -545,11 +546,23 @@ export class ConfigEditor {
     for (const [path, text] of drafts) if (this.drafts.get(path) === text) this.drafts.delete(path);
   }
 
+  /** The tweaks saved in this browser at this moment, to save others on top of. Throws if that would lose some. */
+  stored(): TweakFiles {
+    const files = this.store.load();
+    if (this.store.newer) throw new Error('Your saved tweaks come from a newer version of the game; saving here would overwrite them.');
+    return files;
+  }
+
   async saveDrafts(drafts: Map<string, string>, live: boolean): Promise<void> {
-    if (this.store.newer) { this.status('Your saved tweaks come from a newer version of the game; saving here would overwrite them.', true); return; }
     let files: TweakFiles;
     try {
-      files = await this.candidate(drafts);
+      // On top of what is saved now, not when the editor opened: another tab may have saved some since.
+      // Checking takes a while, so if another tab saves meanwhile, start again from that.
+      for (let saved = this.stored(), now; ; saved = now) {
+        files = await this.candidate(saved, drafts);
+        now = this.stored();
+        if (JSON.stringify(now) === JSON.stringify(saved)) break;
+      }
       this.store.save(files);
     } catch (e) {
       this.failed(e as Error);
