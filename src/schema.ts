@@ -186,7 +186,11 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
       for (const [key, x] of Object.entries(v)) {
         const pattern = patterns.find((p) => p.matches.test(key));
         if (Object.hasOwn(known, key)) visit(x, known[key], inside(key));
-        else if (pattern) visit(x, pattern.schema, inside(key));
+        else if (pattern) {
+          named = short(key); // a note, `_` and whatever its writer called it
+          visit(x, pattern.schema, inside(key));
+          named = undefined;
+        }
         else if (s.additionalProperties) {
           named = short(key);
           visit(x, s.additionalProperties, inside(key));

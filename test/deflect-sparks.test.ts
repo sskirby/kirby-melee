@@ -9,10 +9,18 @@ test('they take the shield\'s colour, whichever slot it is in', () => {
   for (const cfg of [{ primary: shield, secondary: other }, { primary: other, secondary: shield }]) {
     const colors: unknown[] = [];
     const renderer = { abilityFx: { handleEvents: () => {} }, spawnParticles: (_x: number, _y: number, _n: number, color: unknown) => colors.push(color) };
-    const world = { ships: [{ id: 1, cfg }] } as unknown as World;
+    const world = { ships: [{ id: 1, cfg, shield: 1 }] } as unknown as World;
     Renderer.prototype.handleEvents.call(renderer as unknown as Renderer, [{ type: 'deflect', id: 1, x: 0, y: 0 } as SimEvent], world);
     assert.deepEqual(colors, ['#111111']);
   }
+});
+
+test('with its shield down, a shot turned aside by invulnerability sparks in the secondary\'s colour', () => {
+  const colors: unknown[] = [];
+  const renderer = { abilityFx: { handleEvents: () => {} }, spawnParticles: (_x: number, _y: number, _n: number, color: unknown) => colors.push(color) };
+  const world = { ships: [{ id: 1, shield: 0, cfg: { primary: { type: 'shield', color: '#111111' }, secondary: { type: 'blink', color: '#333333' } } }] } as unknown as World;
+  Renderer.prototype.handleEvents.call(renderer as unknown as Renderer, [{ type: 'deflect', id: 1, x: 0, y: 0 } as SimEvent], world);
+  assert.deepEqual(colors, ['#333333']);
 });
 
 test('a ship with no shield, turned aside by invulnerability, sparks in its secondary\'s colour', () => {

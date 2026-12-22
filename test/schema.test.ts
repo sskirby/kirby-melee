@@ -343,6 +343,8 @@ test('an error report leaves out names typed as keys, and only the typed part of
     assert.match(message, /^config\/sound\.json: (sounds|events)\.\(name\) must be/);
     assert.doesNotMatch(message, /some words/);
   }
+  // A note's name (a key starting with _) is made up too.
+  assert.match(await report({ 'config/sound.json': { sounds: { '_some words': 'x'.repeat(2001) } } }), /^config\/sound\.json: sounds\.\(name\) is too long/);
   // Text that is also in the message's own words: the quote at its end is what was typed.
   const [first] = Object.keys((await fsRead('config/sound.json') as { sounds: Record<string, unknown> }).sounds);
   assert.match(await report({ 'config/sound.json': { sounds: { [first]: { wave: ' or ' } } } }), / or "[a-z]+", not \(typed text\)$|, not \(typed text\)$/m);

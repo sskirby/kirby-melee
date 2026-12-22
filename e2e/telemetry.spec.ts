@@ -300,3 +300,21 @@ test('a config error is reported without the text that was typed, at the start a
   await expect.poll(reported, { timeout: 15000 }).toContain('(typed text)');
   expect(reported()).not.toContain('zq host words');
 });
+
+test.describe('a config error with error reporting already loaded', () => {
+  test.use({ allowedErrors: /an unrelated error/ });
+
+  test('leaves what was typed out of the console trail too', async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route('https://*.sentry.io/**', (route) => {
+      bodies.push(route.request().postData() ?? '');
+      return route.fulfill({ status: 200, body: '{}' });
+    });
+    // An error while the config is still loading brings in error reporting early.
+    await page.route('**/config/teams.json', async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
+    await page.addInitScript(() => { setTimeout(() => { throw new Error('an unrelated error'); }, 700); });
+    await openGame(page, { query: '?telemetry', tweaks: { 'config/ships/talon_interceptor.json': { crew: 'zq typed words' } }, wait: false });
+    await expect.poll(() => bodies.join('\n'), { timeout: 15000 }).toContain('crew must be a number, not (typed text)');
+    expect(bodies.join('\n')).not.toContain('zq typed words');
+  });
+});

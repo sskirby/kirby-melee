@@ -464,7 +464,7 @@ export class Renderer {
           break;
         case 'deflect': {
           const s = world.ships.find((sh) => sh.id === e.id);
-          this.spawnParticles(e.x, e.y, 14, (s && (abilityOfType(s.cfg, 'shield') ?? s.cfg.secondary)?.color) ?? '#88bbff', 140, 0.4);
+          this.spawnParticles(e.x, e.y, 14, (s && ((s.shield > 0 && abilityOfType(s.cfg, 'shield')) || s.cfg.secondary)?.color) ?? '#88bbff', 140, 0.4);
           break;
         }
         case 'impact':
