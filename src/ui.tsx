@@ -137,7 +137,7 @@ function Announcer({ g }: GameProps) {
     toast: g.toastText,
     ...waitNews(g),
     screen: screenNews(g),
-    tally: g.overlay === 'over' ? tallyNews(g) : '',
+    tally: g.overlay === 'over' || g.overlay === 'replay' /* or it is read again afterwards */ ? tallyNews(g) : '',
     roasts: result ? roastLines(g).join(' ') : '',
     next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
     note: noteNews(g),
@@ -731,8 +731,8 @@ function Over({ g }: GameProps) {
       {/* (Named after the match that ended: online, the other player may have switched the mode since.) */}
       {g.parted ? <PartedButtons g={g} why /> : !g.spectating && (
         <>
-          {/* (Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
-          {again && <Button id="btn-rematch" big className="max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>Rematch{g.teamMatch && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {/* (Always in view, as on a phone big teams are taller than the screen. Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
+          {again && <Button id="btn-rematch" big className="sticky bottom-0 z-1 max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>Rematch{g.teamMatch && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>}
           {again
             ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.teamMatch ? 'Change teams' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
             : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}

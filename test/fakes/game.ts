@@ -165,7 +165,7 @@ export class FakeGame implements Shared {
   showResult(): void {
     this.state = 'over';
     this.overlay = 'over';
-    this.tally = withResult(this.tally, (this.teamMatch ?? this.world)!.winner!, [this.picks[0].human, this.picks[1].human]);
+    this.tally = withResult(this.tally, (this.teamMatch ?? this.world)!.winner!);
     this.endings.push({ winner: this.world!.winner, crew: this.world!.ships.map((s) => s.crew) });
   }
 

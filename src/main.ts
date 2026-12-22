@@ -24,7 +24,7 @@ import { resultCue } from './fight-cues.ts';
 import { DIALOG_GRACE_SECONDS, forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, asReported, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
-import { NO_TALLY, withResult, type Tally } from './tally.ts';
+import { forSeats, NO_TALLY, withResult, type Tally } from './tally.ts';
 import { Recording, Replay, type FightSetup } from './replay.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
@@ -243,7 +243,7 @@ export class Game {
   betweenTimer = 0;
   /** Each ship's crew when the result came up, boarders still flying home included. The fight goes on behind that screen, so it isn't worked out again. */
   crewLeft: number[] = [];
-  /** Who won how many matches since these two began to play each other. A match someone leaves counts for nobody. */
+  /** Who won how many matches since a seat last went from human to computer or back, or someone joined online (a guest who reloads between two matches too). A match someone leaves counts for nobody. */
   tally: Tally = NO_TALLY;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
@@ -737,6 +737,7 @@ export class Game {
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     for (const p of this.picks) p.ready = false;
+    this.tally = forSeats(this.tally, [this.picks[0].human, this.picks[1].human]);
     this.trackMatch();
     if (this.mode === 'team') {
       this.teamMatch = new TeamMatch(this.picks.map((p) => p.team), this.config.teams);
@@ -1003,7 +1004,7 @@ export class Game {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
     const winner = (this.teamMatch ?? this.world)?.winner ?? null;
-    if (winner !== null) this.tally = withResult(this.tally, winner, [this.picks[0].human, this.picks[1].human]);
+    if (winner !== null) this.tally = withResult(this.tally, winner);
     this.state = 'over';
     this.setOverlay('over');
     this.sound.result(resultCue(winner, this.playersHere()));

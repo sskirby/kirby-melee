@@ -758,7 +758,10 @@ test('when the other player leaves, the fight or its result stays on screen unti
   await expect.poll(async () => { await run(host, guest, 2); return (await state(guest)).state; }).toBe('playing');
   await destroy(host, 1);
   await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  const wins = (p: Page) => p.evaluate(() => window.kirbyMelee.tally.wins);
+  expect([await wins(h), await wins(g)]).toEqual([[1, 0], [1, 0]]);
   await h.evaluate(() => window.kirbyMelee.leaveOnline());
+  expect(await wins(h), 'whoever plays here next starts at nothing').toEqual([0, 0]);
   const over = g.locator('#over');
   await expect(over).toContainText('Your opponent left the game.');
   await expect(over).toContainText('You lose');

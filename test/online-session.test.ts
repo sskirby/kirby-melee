@@ -1997,13 +1997,18 @@ test('the running score is the same on every screen: also for whoever came late,
 
 test('the running score starts again with another opponent, though the result stays up with it until then', async () => {
   const r = await duelUnderway();
+  r.watch(await browser());
+  r.settle();
+  r.run(30);
   finish(r);
   r.guest.leaveOnline();
   r.settle();
-  assert.deepEqual([r.host.state, r.host.tally.wins, r.guest.tally.wins], ['over', [1, 0], [0, 0]]);
+  assert.deepEqual(states(r), ['over', 'menu', 'over']);
+  assert.deepEqual(r.all((g) => g.tally.wins), [[1, 0], [0, 0], [1, 0]]);
   r.join(await browser());
   r.settle();
-  assert.deepEqual(r.all((g) => g.tally.wins), [[0, 0], [0, 0]]);
+  assert.equal(r.watchers[0].state, 'over', 'still reading the result');
+  assert.deepEqual(r.all((g) => g.tally.wins), [[0, 0], [0, 0], [0, 0]]);
 });
 
 test('someone who comes to watch between two duels, or once it is all over, sees how it stands', async () => {

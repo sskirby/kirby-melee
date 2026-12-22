@@ -496,6 +496,16 @@ test('on a phone the running score stands beside the result, not over the button
   await tick(page, 200);
   const middle = async (sel: string) => { const b = (await page.locator(sel).boundingBox())!; return b.y + b.height / 2; };
   expect(Math.abs(await middle('#tally') - await middle('#over p:has-text("crew left")'))).toBeLessThan(4);
+
+  // After a team battle, whose line and teams take more room, Rematch is still in view on a small phone.
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [ids.slice(0, 1), ids.slice(1, 7)], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[0], 999);
+  });
+  await tick(page, 200);
+  await expect(page.locator('#btn-rematch')).toBeInViewport({ ratio: 1 });
 });
 
 test('the mode and hazards switches share a line on a phone held sideways', async ({ page }) => {

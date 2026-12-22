@@ -1,9 +1,9 @@
 // The running score over rematches (src/tally.ts).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchesIn, NO_TALLY, packTally, unpackTally, withResult, type Tally } from '../src/tally.ts';
+import { forSeats, matchesIn, NO_TALLY, packTally, unpackTally, withResult, type Tally } from '../src/tally.ts';
 
-const played = (winners: number[], humans: [boolean, boolean], from: Tally = NO_TALLY) => winners.reduce((t, w) => withResult(t, w, humans), from);
+const played = (winners: number[], humans: [boolean, boolean], from: Tally = NO_TALLY) => winners.reduce(withResult, forSeats(from, humans));
 
 test('each match counts for its winner, or as a draw', () => {
   const tally = played([0, 1, 0, -1], [true, false]);
@@ -11,12 +11,13 @@ test('each match counts for its winner, or as a draw', () => {
   assert.equal(matchesIn(NO_TALLY), 0);
 });
 
-test('the count starts again once a seat goes from a human to the computer, or back', () => {
+test('the count starts again once a match begins with a human where the computer was, or the other way round', () => {
   const before = played([0, 0, -1], [true, false]);
+  assert.equal(forSeats(before, [true, false]), before);
   for (const humans of [[true, true], [false, false], [false, true]] as [boolean, boolean][]) {
-    const after = withResult(before, 1, humans);
-    assert.deepEqual([after.wins, after.draws], [[0, 1], 0]);
-    assert.deepEqual(withResult(after, 1, humans).wins, [0, 2], 'and goes on from there');
+    assert.equal(matchesIn(forSeats(before, humans)), 0);
+    assert.equal(matchesIn(forSeats(forSeats(before, humans), [true, false])), 0, 'for good, though nobody finished that match');
+    assert.deepEqual(played([1, 1], humans, before).wins, [0, 2], 'and goes on from there');
   }
 });
 

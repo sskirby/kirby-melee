@@ -227,6 +227,16 @@ test('the result screen keeps score over rematches, and speaks to the only human
   await lose(1);
   await expect(tally).toHaveText('You 2 – 1 The computer, 1 draw');
 
+  // Watching the replay is no reason to read the score out again.
+  await page.locator('#announcer').evaluate((el) => {
+    new MutationObserver((all) => { for (const m of all) if (m.target.textContent?.includes('Score:')) el.dataset.again = 'yes'; }).observe(el, { subtree: true, childList: true, characterData: true });
+  });
+  await page.evaluate(() => window.kirbyMelee.watchReplay());
+  await expect.poll(async () => { await tick(page, 5); return page.evaluate(() => window.kirbyMelee.overlay); }).toBe('replay');
+  await page.evaluate(() => window.kirbyMelee.endReplay());
+  await expect(tally).toBeVisible();
+  await expect(page.locator('#announcer')).not.toHaveAttribute('data-again');
+
   // A friend in the computer's seat is someone else to play.
   await page.getByRole('button', { name: /Change ships/ }).click();
   await p2.getByRole('button', { name: 'Human' }).click();

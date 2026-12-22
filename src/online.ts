@@ -1301,6 +1301,7 @@ export class OnlineSession {
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
     if (this.gone) return; // as in playWith
     if (msg.waiting === true && !this.waiting && g.state !== 'over') g.toast('The other player left. The host is waiting for someone else to join.');
+    if (this.waiting && msg.waiting !== true) g.tally = NO_TALLY; // someone took the seat: the host counts from nothing too
     this.waiting = msg.waiting === true;
     this.absent = false;
     if (this.waiting) this.away[1] = false; // whoever comes next is another
