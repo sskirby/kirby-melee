@@ -717,7 +717,7 @@
     "belt",
     "shower"
    ],
-   "description": "The ways a match's asteroids can be laid out (config `asteroids.layouts`)."
+   "description": "The ways a match's asteroids can be laid out (config `asteroids.layouts`). There is always a shower to fall back on, for an arena with no belt or no room for one."
   },
   "AsteroidLayouts": {
    "type": "object",
@@ -780,6 +780,9 @@
      }
     }
    },
+   "required": [
+    "shower"
+   ],
    "additionalProperties": false,
    "patternProperties": {
     "^_": {}

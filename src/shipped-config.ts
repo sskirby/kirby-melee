@@ -1,19 +1,16 @@
 // The config files as this build of the game shipped with them, for a mod whose copy of config/ leaves
-// out a file or a setting the game needs. The game plays with the files it fetches (loadConfig in
-// src/config.ts): these are only read, each as a script of its own, when something is missing there.
+// out a file or a setting the game needs. The game plays with the files it fetches: loadConfig
+// (src/config.ts) loads this script only when something is missing there.
 
+import controls from '../config/controls.json' with { type: 'json' };
+import game from '../config/game.json' with { type: 'json' };
+import net from '../config/net.json' with { type: 'json' };
+import sound from '../config/sound.json' with { type: 'json' };
+import teams from '../config/teams.json' with { type: 'json' };
 import type { ConfigFileKind } from './schema.ts';
 import type { Json } from './types.ts';
 
-const FILES: Partial<Record<ConfigFileKind, () => Promise<{ default: Json }>>> = {
-  game: () => import('../config/game.json', { with: { type: 'json' } }),
-  controls: () => import('../config/controls.json', { with: { type: 'json' } }),
-  net: () => import('../config/net.json', { with: { type: 'json' } }),
-  sound: () => import('../config/sound.json', { with: { type: 'json' } }),
-  teams: () => import('../config/teams.json', { with: { type: 'json' } }),
-};
+const FILES: Partial<Record<ConfigFileKind, Json>> = { controls, game, net, sound, teams };
 
 /** The file of this kind that the game shipped with, or undefined for a kind that has none of its own (a ship, or the list of them). */
-export async function shippedFile(kind: ConfigFileKind): Promise<Json> {
-  return structuredClone((await FILES[kind]?.())?.default);
-}
+export const shippedFile = (kind: ConfigFileKind): Json => FILES[kind];

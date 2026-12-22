@@ -5,7 +5,7 @@
 // in upwind; destroyed rocks come back after a while if the
 // config says so (in a shower too, at the upwind edge). Breaking rocks up is in damage.ts.
 
-import { FULL_TURN, degrees, radians, toRadians, turned, times } from '../angles.ts';
+import { FULL_TURN, radians, toRadians, turned, times } from '../angles.ts';
 import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
@@ -94,8 +94,8 @@ function showerVelocity(world: World): { vx: number; vy: number } {
   const field = world.theme.asteroidField;
   const shower = world.game.asteroids.layouts.shower;
   const heading = field.layout === 'shower' ? field.heading : radians(0);
-  const spread = toRadians(shower?.spread ?? degrees(0));
-  const [lo, hi] = shower?.speed ?? [200, 300];
+  const spread = toRadians(shower.spread);
+  const [lo, hi] = shower.speed;
   const course = turned(heading, times(spread, world.rng() * 2 - 1));
   const speed = world.rng.range(lo, hi);
   return { vx: cos(course) * speed, vy: sin(course) * speed };

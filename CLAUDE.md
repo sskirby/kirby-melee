@@ -68,8 +68,8 @@ checked against, so the type is the check. Never edit a schema by hand.
 - **Abilities:** all in `src/abilities/<type>.ts`, with defaults and stat-card
   wording.
 - **Other files:** type in `src/types.ts`, description in
-  `src/config-fields/<file>.ts`. Put an optional field in the shipped JSON too,
-  set to its default: a test compares the descriptions with that file.
+  `src/config-fields/<file>.ts`. Put an optional field in the shipped JSON too:
+  a test compares the descriptions with that file.
 
 ### Use these instead of writing the maths out
 

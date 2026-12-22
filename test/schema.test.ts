@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
-import { checkFile, checkValue, ConfigError, describeProblems, type Problem, type Schema } from '../src/schema.ts';
+import { checkFile, fillIn, checkValue, ConfigError, describeProblems, type Problem, type Schema } from '../src/schema.ts';
 import { asReported } from '../src/telemetry.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
@@ -84,6 +84,7 @@ test('a mod can leave out what it does not change, or a whole file', async () =>
   assert.deepEqual(game.arena, { ...shipped.game.arena, width: 3000 });
   assert.deepEqual(game.render.quality, { low: { ...shipped.game.render.quality.low, maxPixelRatio: 1 } });
   assert.deepEqual(game.ai, shipped.game.ai);
+  assert.deepEqual(Object.keys(game), Object.keys(shipped.game), 'in the order of the shipped file');
   for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json']] as const) {
     const gone = async (path: string) => { if (path === file) throw new Error(`Could not load ${path} (404)`); return fsRead(path); };
     assert.deepEqual((await loadConfig(gone))[kind], shipped[kind], kind);
@@ -96,7 +97,10 @@ test('a setting the game needs that no shipped file has is missing', async () =>
   await assert.rejects(load({ [GAME]: { render: { quality: { high: null, low: null } } } }), /quality needs "high" or "low"/);
   await assert.rejects(loadConfig(modded(SINGULARITY, (ship) => { delete ship.secondary.well.strength; return ship; })), /singularity_frigate\.json: secondary\.well\.strength is missing/);
   // Another type of ability doesn't get what the shipped one had.
-  await assert.rejects(load({ [TALON]: { primary: { type: 'channel', trail: {} } } }), /primary\.trail\.duration is missing/);
+  const ship = (primary: object) => ({ id: 'x', name: 'X', primary });
+  const channel = ship({ type: 'channel', trail: {} });
+  assert.deepEqual(fillIn('ship', channel, ship({ type: 'summon', trail: { duration: 2, damage: 1 } })), channel);
+  assert.deepEqual(fillIn('ship', channel, ship({ type: 'channel', trail: { duration: 2, damage: 1 } })), ship({ type: 'channel', trail: { duration: 2, damage: 1 } }));
 });
 
 test('a setting the game can do without stays out', async () => {

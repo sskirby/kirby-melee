@@ -60,13 +60,15 @@ function sameJson(a: Json, b: Json): boolean {
  */
 interface ShipListChange { added?: string[]; removed?: string[]; order?: string[] }
 
-const listOf = (v: unknown): string[] => (Array.isArray(v) ? v : []);
-
-function changeShips(shipped: string[], { added, removed, order }: ShipListChange): string[] {
-  const gone = new Set(listOf(removed)), place = new Map(listOf(order).map((id, i) => [id, i]));
+function changeShips(shipped: string[], { added = [], removed = [], order = [] }: ShipListChange): string[] {
+  const gone = new Set(removed), place = new Map(order.map((id, i) => [id, i]));
   const at = (id: string) => place.get(id) ?? place.size;
-  return [...new Set([...shipped, ...listOf(added)])].filter((id) => !gone.has(id)).sort((a, b) => at(a) - at(b));
+  return [...new Set([...shipped, ...added])].filter((id) => !gone.has(id)).sort((a, b) => at(a) - at(b));
 }
+
+/** Whether it says what to do to the ship list, and nothing else: a slip in one written by hand must not go unnoticed. */
+const isShipListChange = (v: Json): v is ShipListChange =>
+  isObj(v) && Object.entries(v).every(([key, ids]) => ['added', 'removed', 'order'].includes(key) && Array.isArray(ids));
 
 /** What was done to the ship list `shipped` to make it `ships`. */
 function shipChange(shipped: string[], ships: string[]): ShipListChange {
@@ -79,9 +81,9 @@ function shipChange(shipped: string[], ships: string[]): ShipListChange {
 /** The config file at `path`, `base` as the server sends it, with this tweak. A setting the game needs that the tweak removes is put back. */
 export function applyTweak(path: string, base: Json, patch: Json): Json {
   const kind = kindOf(path);
-  // (A list, as in tweaks written by hand, takes the place of the whole list.)
-  const file = kind === 'shipList' && isObj(patch) && isObj(patch.ships)
-    ? { ...mergePatch(base, { ...patch, ships: undefined }), ships: changeShips(listOf(base?.ships), patch.ships) }
+  // (A list, as in tweaks written by hand, takes the place of the whole list. Any other object does too, and is refused.)
+  const file = kind === 'shipList' && isObj(patch) && isShipListChange(patch.ships)
+    ? { ...mergePatch(base, { ...patch, ships: undefined }), ships: changeShips(base?.ships ?? [], patch.ships) }
     : mergePatch(base, patch);
   return kind ? fillIn(kind, file, base) : file;
 }

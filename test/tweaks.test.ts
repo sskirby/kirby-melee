@@ -86,7 +86,8 @@ test('a ship list tweak says what was added, removed or moved, so ships the game
   assert.deepEqual(applyTweak(path, { ships: ['a', 'mine'] }, { ships: { added: ['mine'] } }), { ships: ['a', 'mine'] });
   // The same ship twice is left for the checks to refuse, and so is nonsense from an online host.
   assert.deepEqual(tweakFor(path, { ships: ['a'] }, { ships: ['a', 'a'] }), { ships: ['a', 'a'] });
-  assert.deepEqual(applyTweak(path, { ships: ['a'] }, { ships: { added: 5, removed: {}, order: 'x' } }), { ships: ['a'] });
+  const nonsense = { ships: { added: 5, removed: {}, order: 'x' } };
+  assert.deepEqual(applyTweak(path, { ships: ['a'] }, nonsense), nonsense);
 });
 
 test('a tweak that only removes settings the game needs is no tweak', () => {
@@ -171,14 +172,35 @@ test('migration 9: a saved ship list becomes the ships added to it and removed f
 
 test('migration 10: a setting removed to turn something off stays off', () => {
   const r = migrateTweaks({
-    'config/game.json': { combat: { friendlyFire: null }, match: { startOrbiting: null, endDelay: null }, render: { quality: { low: { bloom: null } }, showPlayerRings: null }, asteroids: { layouts: { shower: null } } },
-    'config/sound.json': { vary: null, master: { reverb: null }, events: null },
+    'config/game.json': { combat: { friendlyFire: null }, match: { startOrbiting: null, endDelay: null }, render: { showGravityRings: null, quality: { high: { multisample: null }, low: { bloom: null } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: null } } } },
+    'config/sound.json': { vary: null, master: { reverb: null, compressor: null, lowpass: null, bassBoost: null }, events: null },
   }, 9);
   assert.deepEqual(r.files, {
-    'config/game.json': { combat: { friendlyFire: false }, match: { startOrbiting: false, endDelay: null }, render: { quality: { low: { bloom: false } }, showPlayerRings: null }, asteroids: { layouts: { shower: null } } },
-    'config/sound.json': { vary: false, master: { reverb: false }, events: null, enabled: false },
+    'config/game.json': { combat: { friendlyFire: false }, match: { startOrbiting: false, endDelay: null }, render: { showGravityRings: false, quality: { high: { multisample: false }, low: { bloom: false } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: 0 } } } },
+    'config/sound.json': { vary: false, master: { reverb: false, compressor: false, lowpass: 0, bassBoost: 0 }, events: null, enabled: false },
   });
+  assert.match(r.warnings.join(), /all sound is switched off/);
+  const sound = migrateTweaks({ 'config/sound.json': { master: null } }, 9);
+  assert.deepEqual([sound.files, sound.warnings], [{ 'config/sound.json': { master: { reverb: false } } }, []]);
   assert.deepEqual(migrateTweaks({ ['config/ships/talon_interceptor.json']: { crew: 5 } }, 9).files, { ['config/ships/talon_interceptor.json']: { crew: 5 } });
+});
+
+test('migration 10: removed asteroid layouts and central body types stay as they played', async () => {
+  const game = async (patch: object) => (await loadConfig(tweakedReadJson(fsRead, migrateTweaks({ 'config/game.json': patch }, 9).files))).game;
+  const shipped = await game({});
+  const { belt } = shipped.asteroids.layouts;
+  assert.deepEqual((await game({ asteroids: { layouts: null } })).asteroids.layouts, { shower: { weight: 1, speed: [200, 300], spread: 0 } });
+  assert.deepEqual((await game({ asteroids: { layouts: { shower: null } } })).asteroids.layouts, { belt, shower: { weight: 0, speed: [200, 300], spread: 0 } });
+  const look = ({ variety }: typeof shipped) => [variety.centralBodyTypes, variety.centralBodyRadiusMultiplier];
+  assert.deepEqual(look(await game({ variety: null })), [[], [1, 1]]);
+  assert.deepEqual(look(await game({ variety: { centralBodyTypes: null } })), [[], shipped.variety.centralBodyRadiusMultiplier]);
+  assert.deepEqual(look(await game({ variety: { centralBodyRadiusMultiplier: null } })), [shipped.variety.centralBodyTypes, [1, 1]]);
+});
+
+test('a slip in a ship list change written by hand is refused', async () => {
+  for (const ships of [{ add: ['talon_interceptor'] }, { added: 'talon_interceptor' }]) {
+    await assert.rejects(loadConfig(tweakedReadJson(fsRead, { 'config/ships/index.json': { ships } })), /ships must be a list, not an object/);
+  }
 });
 
 test('migrations run in order from the saved version, and say what they dropped', () => {

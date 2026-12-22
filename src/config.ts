@@ -4,7 +4,6 @@
 import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from './config-defaults.ts';
 import { checkFile, ConfigError, describeProblems, fillIn, problemText, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
-import { shippedFile } from './shipped-config.ts';
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES } from './abilities/index.ts';
@@ -38,17 +37,20 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   const problems: Problem[] = [];
   /** `optional`: the file may be missing. (A broken or refused one is still an error.) */
   const read = async <T>(kind: ConfigFileKind, path: string, optional = false): Promise<T> => {
-    let value: Json;
+    let value: Json, absent = false;
     try {
       value = await readJson(path);
     } catch (e) {
       if (!optional || e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
-      value = {}; // all of it as the game shipped with it
+      [value, absent] = [{}, true]; // all of it as the game shipped with it
     }
     let found = checkFile(kind, value, path);
     if (found.some((p) => !p.harmless)) {
       // Something may be missing that the game shipped with: a mod needn't have every setting.
-      value = fillIn(kind, value, await shippedFile(kind).catch((e) => { throw new DownloadError(`Could not download what ${path} leaves out (${(e as Error).message})`); }));
+      const shipped = await import('./shipped-config.ts').catch((e: Error) => {
+        if (absent) throw new DownloadError(`Could not download ${path} (${e.message})`);
+      }); // (without it, what is wrong with a file that is there can still be told)
+      value = fillIn(kind, value, shipped?.shippedFile(kind));
       found = checkFile(kind, value, path);
     }
     problems.push(...found);

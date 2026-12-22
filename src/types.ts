@@ -3,7 +3,8 @@
 // these types describe what the game expects, not what it is guaranteed to get.
 // `mise run docs` turns them into the JSON schemas in schemas/, which src/schema.ts
 // checks every loaded file against before the game uses it. So a type here is also a
-// rule for players: a field without `?` has to be there (or have a default in src/config-defaults.ts),
+// rule for players: a field without `?` has to be there (one that is left out is filled in from the
+// shipped file, or for a ship from src/config-defaults.ts),
 // and a number that breaks the game out of some range needs a type below that says so.
 
 import type { Degrees } from './angles.ts';
@@ -51,7 +52,7 @@ export type NonNegativeRange = [NonNegative, NonNegative];
 /** [min, max] */
 export type CountRange = [Count, Count];
 
-/** The ways a match's asteroids can be laid out (config `asteroids.layouts`). */
+/** The ways a match's asteroids can be laid out (config `asteroids.layouts`). There is always a shower to fall back on, for an arena with no belt or no room for one. */
 export type AsteroidLayout = 'belt' | 'shower';
 
 export interface AsteroidLayouts {
@@ -66,7 +67,7 @@ export interface AsteroidLayouts {
     orbitalFraction: NonNegativeRange;
   };
   /** Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
-  shower?: {
+  shower: {
     weight: NonNegative;
     /** How fast they fly, at random in this range. */
     speed: NonNegativeRange;
