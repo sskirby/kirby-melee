@@ -429,6 +429,9 @@
     "showShipGauges": {
      "type": "boolean"
     },
+    "showWayOut": {
+     "type": "boolean"
+    },
     "startHighlightSeconds": {
      "type": "number",
      "description": "Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off."

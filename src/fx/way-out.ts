@@ -55,6 +55,12 @@ export class WayOutArrow {
     this.mesh.visible = false;
   }
 
+  /** Gone at once, without fading. */
+  hide(): void {
+    this.mesh.material.uniforms.uAlpha.value = 0;
+    this.mesh.visible = false;
+  }
+
   /** Point along `heading` (null: fade out where it points) on a ship turned `angle`. `burn`: the ship points that way already. */
   update(heading: Radians | null, burn: boolean, angle: Radians, time: number, dt: number): void {
     const u = this.mesh.material.uniforms;

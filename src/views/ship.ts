@@ -138,7 +138,7 @@ export class ShipView implements EntityView<Ship> {
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
   highlight?: StartHighlight;
   /** Shows a player stuck in the central body's well how to burn out of it, and which way round it last pointed. */
-  arrow: WayOutArrow;
+  arrow?: WayOutArrow;
   side?: Side;
   /** How far out from the ship's centre its hull, player ring and gauges reach, in arena units. */
   reach: number;
@@ -175,8 +175,10 @@ export class ShipView implements EntityView<Ship> {
     }
     // The model is scaled up to the ship's size; the hull stays inside the ring.
     this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
-    this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
-    model.root.add(this.arrow.mesh);
+    if (r.showWayOut !== false && host.ownShips.has(e.id)) {
+      this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
+      model.root.add(this.arrow.mesh);
+    }
     model.charge = new THREE.Mesh(host.geo.flash, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     model.charge.position.set(1.1, 0, 0.3);
     model.charge.visible = false;
@@ -201,6 +203,8 @@ export class ShipView implements EntityView<Ship> {
   cut(): void {
     this.bank = 0;
     this.lastAngle = undefined;
+    this.side = undefined;
+    this.arrow?.hide();
     this.hitFlash.glow = new HitGlow();
   }
 
@@ -222,9 +226,7 @@ export class ShipView implements EntityView<Ship> {
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
     this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
-    const way = !cloaked && this.host.ownShips.has(e.id) ? wayOut(world, e, this.side) : null;
-    this.side = way?.side;
-    this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
+    this.showWayOut(e, world, cloaked, frameDt);
 
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
     // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
@@ -252,6 +254,15 @@ export class ShipView implements EntityView<Ship> {
     this.lastAngle = e.angle;
     if (frameDt > 0) this.bank = approach(this.bank, (turned / frameDt) * BANK_PER_TURN_RATE, BANK_RATE, frameDt);
     this.model.root.children[0].rotation.x = clamp(this.bank * 4, -MAX_BANK, MAX_BANK);
+  }
+
+  /** The arrow out of the central body's well. A cloaked ship has none, since it would give the ship away. */
+  showWayOut(e: Ship, world: World, cloaked: boolean, frameDt: number): void {
+    if (!this.arrow) return;
+    const way = cloaked ? null : wayOut(world, e, this.side);
+    this.side = way?.side;
+    if (cloaked) this.arrow.hide();
+    this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
   }
 
   /** A charging beam or a held charge shot: a glow at the nose that grows until it fires. */
