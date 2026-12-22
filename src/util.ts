@@ -5,6 +5,12 @@ export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/** A time in seconds as a clock shows it, such as 1:05. */
+export function clock(seconds: number): string {
+  const whole = Math.floor(seconds + 1e-6); // (steps add up to a hair under a second)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
 /** A seeded random number generator: call it for a number in [0, 1). */
 export interface Rng {
   (): number;

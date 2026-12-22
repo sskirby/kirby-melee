@@ -170,6 +170,9 @@ class Situation {
   }
 }
 
+/** What a pilot carries from one step to the next. A field added to that belongs here, or replays drift after a jump. */
+export type PilotMemory = Pick<AIPilot, 'decision' | 'thinkTimer' | 'aimError' | 'holdingFire' | 'spent' | 'lastUsed'>;
+
 export class AIPilot {
   world: World;
   ship: Ship;
@@ -202,6 +205,14 @@ export class AIPilot {
     this.thinkTimer = 0;
     this.aimError = radians(0);
   }
+
+  /** What it has in mind now, for `remember` to go back to. */
+  memory(): PilotMemory {
+    const { decision, thinkTimer, aimError, holdingFire, spent, lastUsed } = this;
+    return { decision: { ...decision }, thinkTimer, aimError, holdingFire, spent, lastUsed };
+  }
+
+  remember(memory: PilotMemory): void { Object.assign(this, memory, { decision: { ...memory.decision } }); }
 
   /** Called once per simulation step. Re-plans every `reactionTime` seconds (more or less often, by its skill). */
   update(): Input {

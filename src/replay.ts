@@ -2,9 +2,9 @@
 // back (Replay). A fight comes out the same from the same seed and keys, so nothing else is kept.
 // No DOM or three.js in here: Game (src/main.ts) shows a replay, on the result screen's behalf.
 
-import { AIPilot } from './ai.ts';
+import { AIPilot, type PilotMemory } from './ai.ts';
 import { packInput, unpackInput } from './net.ts';
-import { saveWorld, type WorldState } from './netstate.ts';
+import { loadWorld, saveWorld, type WorldState } from './netstate.ts';
 import { World, type WorldOptions } from './sim.ts';
 import type { Skill } from './skill.ts';
 import type { GameConfig, Input, ShipConfig } from './types.ts';
@@ -68,45 +68,86 @@ export class Recording {
   at(step: number, i: number): Input { return unpackInput(this.keys[step * this.world.ships.length + i]); }
 }
 
+/** How many steps apart a replay keeps the fight as it was, to go back to. A jump plays at most this many again, unseen. */
+const CHECKPOINT_STEPS = 60;
+
+/** A fight as it was before one of its steps: the world, and what isn't saved with it. */
+interface Checkpoint { world: WorldState; energyUsed: number[]; pilots: (PilotMemory | null)[] }
+
 /** A recorded fight, played again in a world of its own. */
 export class Replay {
   readonly recording: Recording;
   readonly world: World;
-  /** The first step to show. */
-  readonly from: number;
   paused = false;
   slow = false;
+  /** Its place on the timeline is being dragged: it stands still, whether paused or not. */
+  held = false;
+  /** It was sent to another moment, which has not been shown yet. */
+  jumped = false;
   private step = 0;
+  /** The step it is on its way to, unseen: where it starts, or the last jump. */
+  private target: number;
+  /** The fight before every CHECKPOINT_STEPS'th step, as far as it has been played. */
+  private readonly checkpoints: Checkpoint[] = [];
   /**
    * The computer's pilots fly again, though what they pressed is recorded: they draw from the
    * world's random numbers, and without them everything else would draw others.
    */
   private readonly pilots: (AIPilot | null)[];
 
-  /** `seconds`: how much of the end to show, counted back from when the world stops waiting to show the result. */
+  /** `seconds`: how much of the end to show at first, counted back from when the world stops waiting to show the result. */
   constructor(recording: Recording, seconds = Infinity) {
     this.recording = recording;
     const { game, ships, humans, skills, options } = recording.setup;
     this.world = new World(game, ships, { ...options, seed: recording.world.seed });
     this.pilots = this.world.ships.map((s, i) => (humans[i] ? null : new AIPilot(this.world, s, skills?.[i])));
-    this.from = Math.max(0, recording.steps - Math.round(seconds / this.world.dt));
+    this.target = Math.max(0, recording.steps - Math.round(seconds / this.world.dt));
   }
 
   /** It has got to the part to show. */
-  get ready(): boolean { return this.step >= this.from; }
+  get ready(): boolean { return this.step >= this.target; }
   get over(): boolean { return this.step >= this.recording.steps; }
+  get still(): boolean { return this.paused || this.held; }
+  /** How long the whole fight took, in seconds. */
+  get length(): number { return this.recording.steps * this.world.dt; }
+  /** How far into the fight it is, or is on its way to: from 0, the start, to 1, the end. */
+  get position(): number { return Math.max(this.step, this.target) / this.recording.steps; }
 
   /** Play the fight's next step. */
   advance(): void {
     if (this.over) return;
+    if (this.step % CHECKPOINT_STEPS === 0) this.checkpoints[this.step / CHECKPOINT_STEPS] ??= this.checkpoint();
     const inputs = this.pilots.map((p, i) => p?.update() ?? this.recording.at(this.step, i));
     this.world.step(inputs);
     this.step++;
   }
 
-  /** Play on towards the part to show, unseen, for about `ms` milliseconds at most: a long fight can take a phone a second. */
+  /** Go to a position, forwards or back. `catchUp` until it is `ready`. */
+  seek(position: number): void {
+    this.jumped = true;
+    this.target = Math.round(Math.max(0, Math.min(1, position)) * this.recording.steps);
+    const nearest = Math.min(Math.floor(this.target / CHECKPOINT_STEPS), this.checkpoints.length - 1);
+    if (this.target < this.step || nearest * CHECKPOINT_STEPS > this.step) this.restore(nearest);
+  }
+
+  /** Play on towards the part to show, unseen and unheard, for about `ms` milliseconds at most: a long fight can take a phone a second. */
   catchUp(ms: number): void {
+    const { onEvent } = this.world;
+    this.world.onEvent = undefined;
     for (const end = performance.now() + ms; !this.ready && performance.now() < end;) this.advance();
+    this.world.onEvent = onEvent;
     this.world.drainEvents(); // what happened on the way is not for showing
+  }
+
+  private checkpoint(): Checkpoint {
+    return { world: saveWorld(this.world), energyUsed: [...this.world.energyUsed], pilots: this.pilots.map((p) => p?.memory() ?? null) };
+  }
+
+  private restore(index: number): void {
+    const { world, energyUsed, pilots } = this.checkpoints[index];
+    loadWorld(this.world, world);
+    this.world.energyUsed = [...energyUsed];
+    this.pilots.forEach((p, i) => p?.remember(pilots[i]!));
+    this.step = index * CHECKPOINT_STEPS;
   }
 }

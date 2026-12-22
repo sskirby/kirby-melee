@@ -72,22 +72,90 @@ test('the result screen plays the last seconds again, and comes back as it was',
   expect(await crews(page)).toEqual(before);
 });
 
-test('a replay can show the whole fight, and Esc and a rematch leave it', async ({ page }) => {
+/** Where on the page a share of the way along the timeline is. The thumb's middle stops half its width short of the ends. */
+async function onTimeline(page: Page, share: number) {
+  const box = (await page.locator('#replay-timeline').boundingBox())!;
+  return [box.x + 8 + share * (box.width - 16), box.y + box.height / 2] as const;
+}
+const position = (page: Page) => page.evaluate(() => { const t = document.querySelector<HTMLInputElement>('#replay-timeline')!; return Number(t.value) / Number(t.max); });
+
+test('the timeline shows the moment, and dragging it goes there, back or on, as in a video', async ({ page }) => {
+  await openGame(page);
+  const length = await fight(page);
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  await play(page, 60);
+  expect(await position(page)).toBeCloseTo((await time(page)) / length, 2);
+  const shown = await page.locator('#replay-time').innerText();
+  const [min, sec] = shown.split(':').map(Number);
+  expect(min * 60 + sec).toBe(Math.floor(await time(page)));
+
+  // Held, it stands still where it is dragged to; let go, anywhere, it plays on from there.
+  await page.mouse.move(...await onTimeline(page, await position(page)));
+  await page.mouse.down();
+  for (const share of [0.5, 0.2]) {
+    await page.mouse.move(...await onTimeline(page, share), { steps: 5 });
+    await play(page, 30);
+    expect((await time(page)) / length).toBeCloseTo(share, 1);
+    expect(await position(page)).toBeCloseTo((await time(page)) / length, 2);
+  }
+  const at = await time(page);
+  await play(page, 30);
+  expect(await time(page)).toBe(at);
+  await page.mouse.move(700, 300);
+  await page.mouse.up();
+  const from = await time(page);
+  await play(page, 60);
+  expect((await time(page)) - from).toBeGreaterThan(0.9);
+  // The keys are the replay's again.
+  await press(page, 'Space');
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
+
+  // Paused, it stays paused through a click elsewhere on it.
+  await page.mouse.click(...await onTimeline(page, 0.7));
+  await play(page, 30);
+  expect((await time(page)) / length).toBeCloseTo(0.7, 1);
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
+
+  // At the very end it waits, and can be taken back. Playing on from there leads to the result.
+  await press(page, 'Space');
+  await page.mouse.move(...await onTimeline(page, 0.7));
+  await page.mouse.down();
+  await page.mouse.move(...await onTimeline(page, 1.2));
+  await play(page, 5);
+  await page.mouse.up();
+  await play(page, 30);
+  expect(await position(page)).toBe(1);
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
+  await press(page, 'Space');
+  await play(page, 2);
+  await expect(result(page)).toBeVisible();
+});
+
+test('the timeline moves by keys, and focusing it does not stop the replay', async ({ page }) => {
   await openGame(page);
   await fight(page);
   await page.locator('#btn-replay').click();
   await play(page, 200, 'k.world === k.replay?.world');
-  await page.locator('#btn-replay-slow').click();
-  // A double click there presses nothing else: the buttons stay where they are.
-  const box = (await page.locator('#btn-replay-whole').boundingBox())!;
-  await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
-  await play(page, 200, 'k.world === k.replay?.world');
+  await page.locator('#replay-timeline').focus();
+  const before = await time(page);
+  await play(page, 30);
+  expect((await time(page)) - before, 'the focus alone does not hold it').toBeGreaterThan(0.4);
+  await page.keyboard.press('Home');
+  await play(page, 1);
   expect(await time(page)).toBeLessThan(0.1);
-  await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
-  await play(page, 2);
-  await expect(bar(page)).toBeVisible();
-  await expect(page.locator('#btn-replay-whole')).toBeDisabled();
-  await expect(page.locator('#btn-replay-slow')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('End');
+  await play(page, 200, 'k.replay?.ready');
+  await play(page, 5);
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
+  expect(await position(page)).toBe(1);
+});
+
+test('looking away, Esc and a rematch stop a replay', async ({ page }) => {
+  await openGame(page);
+  await fight(page);
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
   // Looking away pauses it.
   await page.evaluate(() => { for (let i = 0; i < 2; i++) window.dispatchEvent(new Event('blur')); });
   await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);

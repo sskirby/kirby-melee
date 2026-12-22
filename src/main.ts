@@ -22,6 +22,7 @@ import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { Recording, Replay, type FightSetup } from './replay.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
+import { clock } from './util.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { BrokerState, Channel, NetLink } from './net.ts';
@@ -819,14 +820,32 @@ export class Game {
   /** The result screen can show the fight again. */
   get canReplay(): boolean { return this.state === 'over' && !!this.recording?.complete; }
 
-  /** Watch the end of the fight again, or all of it. It starts within a few frames (playReplay). */
-  watchReplay({ whole = false } = {}): void {
-    if (!this.canReplay || (this.replay && !whole)) return; // (it may be getting ready)
-    if (!this.replay) countEvent('replay');
+  /** Watch the end of the fight again. It starts within a few frames (playReplay). */
+  watchReplay(): void {
+    if (!this.canReplay || this.replay) return; // (it may be getting ready)
+    countEvent('replay');
     const { match } = this.config.game;
-    const slow = this.replay?.slow ?? false;
-    this.replay = new Replay(this.recording!, whole ? undefined : (match.replaySeconds ?? 10) + match.endDelay);
-    this.replay.slow = slow;
+    this.replay = new Replay(this.recording!, (match.replaySeconds ?? 10) + match.endDelay);
+  }
+
+  /** Go to another moment of the fight, from 0 (its start) to 1 (its end). Within a few frames too, if it hasn't been played that far. */
+  seekReplay(position: number): void {
+    if (!this.replay) return;
+    this.replay.seek(position);
+    this.render();
+  }
+
+  /** The replay's timeline was taken hold of, or let go. */
+  holdReplay(held: boolean): void {
+    if (!this.replay) return;
+    this.replay.held = held;
+    if (held) this.sound.reset();
+    else if (!this.replay.jumped) this.waitAtEnd();
+  }
+
+  /** Sent to the very end, a replay stops there: the result screen would take the timeline away from whoever is using it. */
+  waitAtEnd(): void {
+    if (this.replay?.over && !this.replay.paused) this.pauseReplay();
   }
 
   /** Back to the result screen, as it was. */
@@ -840,8 +859,13 @@ export class Game {
   /** Show another world of the same match. */
   switchWorld(world: World): void {
     this.world = world;
-    this.acc = 0;
     this.renderer.reset();
+    this.cutTo(world);
+  }
+
+  /** What is on screen is not what followed the last frame. */
+  cutTo(world: World): void {
+    this.acc = 0;
     this.renderer.updateCamera(world, 0, true);
     this.sound.newFight(this.renderer.ownShips); // (the same ids: it is the same fight)
   }
@@ -849,6 +873,7 @@ export class Game {
   pauseReplay(): void {
     if (!this.replay) return;
     this.replay.paused = !this.replay.paused;
+    this.replay.held = false; // (letting go of the timeline may have been missed: another window took over)
     this.sound.reset();
     this.render();
   }
@@ -871,7 +896,16 @@ export class Game {
       this.setOverlay('replay');
       return;
     }
-    if (replay.paused) return;
+    if (replay.jumped) {
+      replay.catchUp(REPLAY_CATCH_UP_MS);
+      this.renderer.clearEffects();
+      this.cutTo(world);
+      if (!replay.ready) return;
+      replay.jumped = false;
+      if (!replay.held) this.waitAtEnd();
+      return;
+    }
+    if (replay.still) return;
     for (this.acc += dt; this.acc >= world.dt && !replay.over; this.acc -= world.dt) replay.advance();
     if (replay.over) this.endReplay();
   }
@@ -891,6 +925,12 @@ export class Game {
       part('.energy .label').textContent = `Energy ${Math.floor(s.energy)}`;
       p.classList.toggle('dead', !s.alive);
     });
+    const timeline = this.replay && document.querySelector<HTMLInputElement>('#replay-timeline');
+    if (timeline) {
+      const { position, length } = this.replay!;
+      timeline.value = String(Math.round(position * Number(timeline.max)));
+      document.getElementById('replay-time')!.textContent = clock(position * length);
+    }
   }
 
   // ---------------------------------------------------------------- loop
@@ -1006,7 +1046,7 @@ export class Game {
     this.keys.clearPressed();
 
     if (this.replay?.slow) dt *= SLOW_MOTION;
-    const running = !this.replay?.paused && (this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between');
+    const running = !this.replay?.still && (this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between');
     const lock = this.online?.lock;
     // The match is over here, but the other side may have lost our last keys and still be
     // playing towards the end: keep sending them until it says it has them.

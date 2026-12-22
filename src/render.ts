@@ -685,6 +685,11 @@ export class Renderer {
   /** Remove everything that belongs to a match (call before starting a new one). */
   reset(): void {
     for (const [id, view] of this.views) this.dropView(id, view);
+    this.clearEffects();
+  }
+
+  /** Forget what is still playing out (blasts, beams, sparks) but keep the views: the same world, at another moment. */
+  clearEffects(): void {
     for (const fx of this.effects) this.dropEffect(fx);
     this.effects = [];
     this.explosions.clear();

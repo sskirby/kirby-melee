@@ -19,9 +19,9 @@ function fight(seconds: number) {
 test('a replay starts the asked time before the end, or with a shorter fight at its start', () => {
   const { recording } = fight(6);
   const last = new Replay(recording, 2);
-  assert.ok(Math.abs((recording.steps - last.from) * last.world.dt - 2) < 0.01);
-  assert.equal(new Replay(recording, 60).from, 0);
-  assert.equal(new Replay(recording).from, 0);
+  assert.ok(Math.abs((recording.steps - last.position * recording.steps) * last.world.dt - 2) < 0.01);
+  assert.equal(new Replay(recording, 60).position, 0);
+  assert.equal(new Replay(recording).position, 0);
 });
 
 test('catching up leads to the part to show and leaves no events to draw or hear', () => {
@@ -37,6 +37,24 @@ test('catching up leads to the part to show and leaves no events to draw or hear
   const at = replay.world.time;
   replay.advance();
   assert.equal(replay.world.time, at, 'no further than the fight went');
+});
+
+test('going to another moment is unheard and leaves no events, and is where it was asked to be at once', () => {
+  const { recording } = fight(6);
+  const replay = new Replay(recording, 1);
+  let heard = 0;
+  replay.world.onEvent = () => { heard++; };
+  for (const [to, at] of [[0.5, 0.5], [0.1, 0.1], [1, 1], [-1, 0], [2, 1]]) {
+    replay.seek(to);
+    assert.ok(Math.abs(replay.position - at) < 1e-3, `sent to ${to}`);
+    while (!replay.ready) replay.catchUp(1000);
+    assert.ok(Math.abs(replay.position - at) < 1e-3, `gone to ${to}`);
+    assert.ok(Math.abs(replay.world.time - at * replay.length) < 0.01);
+    assert.equal(replay.world.events.length, 0);
+  }
+  assert.equal(heard, 0);
+  assert.ok(replay.over);
+  assert.ok(replay.world.onEvent, 'what plays on is heard again');
 });
 
 test('steps after the end are not part of the fight, and a fight nobody has lost is not complete', () => {

@@ -13,7 +13,7 @@ import { SKILLS } from '../src/skill.ts';
 
 const ship = fc.constantFrom(...ships);
 
-test('a replay plays every step as it was, with people or computers flying, and from saved crew and energy', () => check(fc.record({
+test('a replay plays every step as it was, wherever it jumps to, with people or computers flying, and from saved crew and energy', () => check(fc.record({
   ships: fc.tuple(ship, ship),
   humans: fc.tuple(fc.boolean(), fc.boolean()),
   skills: fc.tuple(fc.constantFrom(...SKILLS), fc.constantFrom(...SKILLS)),
@@ -21,8 +21,10 @@ test('a replay plays every step as it was, with people or computers flying, and 
   hazardLevel: fc.constantFrom('low' as const, 'normal' as const, 'high' as const),
   crew: fc.option(fc.tuple(fc.integer({ min: 1, max: 20 }), fc.integer({ min: 1, max: 20 }))),
   // Keys held for a quarter of a second at a time.
+  // Where the timeline is dragged to, one place after another.
+  jumps: fc.array(fc.double({ min: 0, max: 1, noNaN: true }), { maxLength: 6 }),
   keys: fc.array(fc.tuple(fc.nat(31), fc.nat(31)), { minLength: 1, maxLength: 40 }),
-}), ({ seed, keys, crew, ...rest }) => {
+}), ({ seed, keys, crew, jumps, ...rest }) => {
   const setup = { game: config, ships: rest.ships, humans: rest.humans, skills: rest.skills, options: { hazardLevel: rest.hazardLevel, crew: crew ?? undefined } };
   const world = new World(config, setup.ships, { ...setup.options, seed });
   const pilots = world.ships.map((s, i) => (setup.humans[i] ? null : new AIPilot(world, s, setup.skills[i])));
@@ -40,4 +42,13 @@ test('a replay plays every step as it was, with people or computers flying, and 
     if (hashWorld(replay.world) !== h) assert.fail(`differs from step ${i + 1} of ${hashes.length}`);
   });
   assert.ok(replay.over);
+  // Going back and forth in it, before and after it was played that far, leads to the same fight.
+  for (const r of [replay, new Replay(recording)]) for (const to of jumps) {
+    r.seek(to);
+    while (!r.ready) r.catchUp(1000);
+    for (let i = Math.round(to * hashes.length); i < hashes.length && i < to * hashes.length + 90; i++) {
+      r.advance();
+      if (hashWorld(r.world) !== hashes[i]) assert.fail(`differs from step ${i + 1} of ${hashes.length} after going to ${to}`);
+    }
+  }
 }, { runs: 40 }));

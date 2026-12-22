@@ -98,9 +98,10 @@ settings are remembered between visits. Some keyboards can't register many keys 
 (ghosting); if one player's keys stop responding, try different bindings.
 
 **Watch replay** on the result screen shows the last seconds of the fight again (`match.replaySeconds` in
-`config/game.json`, 10 to start with), and from there the whole fight. Space pauses it, H plays it at half speed
-and Esc goes back. After a team battle it shows the last duel. Online each player can watch on their own, but not if their
-copy of the fight had to be corrected from the host's on the way, or if they arrived in the middle of it.
+`config/game.json`, 10 to start with), and dragging
+its timeline goes to any other moment of the fight. Space pauses it, H plays it at half speed and Esc goes back.
+After a team battle it shows the last duel. Online each player can watch on their own, but not if their copy of
+the fight had to be corrected from the host's on the way, or if they arrived in the middle of it.
 
 ### Touch screens
 

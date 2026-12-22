@@ -136,19 +136,20 @@ export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & {
 }
 
 /**
- * A horizontal slider from 0 to 1. `onStart`: it was taken hold of. `onSettle`: it was let go, or a key moved it.
+ * A horizontal slider from 0 to 1, in steps of `step / max`. `onStart`: it was taken hold of, or focused for its keys.
+ * `onSettle`: it was let go, or a key moved it.
  * A drag doesn't leave the focus on it, or a player's arrow keys would move it
  * instead of their ship. Once focused by Tab, its keys are its own.
  */
-export function Slider({ value, onChange, onStart, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onStart: () => void; onSettle: () => void }) {
+export function Slider({ value, max = 100, step = 5, onChange, onStart, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'max' | 'step' | 'onChange'> & { value: number; max?: number; step?: number; onChange: (value: number) => void; onStart: (how: 'pointer' | 'keys') => void; onSettle: () => void }) {
   const dragging = useRef(false);
   return (
-    <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
+    <input {...props} type="range" min={0} max={max} step={step} value={Math.round(value * max)}
            className={cx('h-7 cursor-pointer accent-accent-edge', className)}
-           onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
-           onFocus={() => { if (!dragging.current) onStart(); }}
+           onChange={(e) => onChange(Number(e.currentTarget.value) / max)}
+           onFocus={() => { if (!dragging.current) onStart('keys'); }}
            onPointerDown={(e) => {
-             onStart(); // (Safari doesn't focus a slider for the mouse)
+             onStart('pointer'); // (Safari doesn't focus a slider for the mouse)
              const slider = e.currentTarget, { pointerId } = e;
              dragging.current = true;
              // (On the window: a finger or mouse can be let go anywhere.)
