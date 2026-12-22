@@ -16,7 +16,7 @@ const ready = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p
 const humans = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => p.human));
 const teams = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => p.team.join()));
 const column = (page: Page, i: number) => page.locator('#players .player').nth(i);
-const clickPilot = (page: Page, i: number, name: 'Human' | 'Computer') => column(page, i).getByRole('button', { name }).click();
+const clickPilot = async (page: Page, i: number, name: 'Human' | 'Computer') => { await column(page, i).getByRole('button', { name }).click(); await tick(page); };
 /** Destroy player i's ship and play on until the duel is called. */
 const destroy = async (page: Page, i: number) => {
   await page.evaluate((i) => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[i], 999); }, i);
@@ -59,6 +59,56 @@ for (const mode of ['duel', 'team'] as const) test(`${mode}: with one player rea
   expect(await page.evaluate(() => window.kirbyMelee.controllers.map((c) => 'human' in c))).toEqual([true, false]);
 });
 
+test('switching both players to Computer starts nothing', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 0, 'Computer');
+  expect(await humans(page)).toEqual([false, false]);
+  expect(await state(page)).toBe('menu');
+});
+
+test('a key pressed just before the click on Computer still counts', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 1, 'Human');
+  for (const key of ['KeyF', 'KeyG', 'KeyW', 'Tab']) { // not ready after all, computer, another ship, team battle
+    await press(page, 'KeyF');
+    expect(await ready(page), key).toEqual([true, false]);
+    await page.keyboard.press(key);
+    await clickPilot(page, 1, 'Computer');
+    expect(await state(page), key).toBe('menu');
+    expect((await ready(page))[0], key).toBe(false);
+    await clickPilot(page, 0, 'Human');
+    await clickPilot(page, 1, 'Human');
+  }
+  expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+});
+
+test('Space does not press Computer again after a click on it', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 1, 'Human');
+  await clickPilot(page, 1, 'Computer');
+  await press(page, 'Slash');
+  await press(page, 'KeyF');
+  await press(page, 'Space');
+  expect(await humans(page)).toEqual([true, true]);
+  expect(await state(page)).toBe('menu');
+});
+
+test('a budget already at its limit leaves READY alone', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await clickPilot(page, 1, 'Human');
+  for (const [limit, title, key] of [['maxBudget', 'Bigger budget', 'KeyW'], ['minBudget', 'Smaller budget', 'KeyS']] as const) {
+    await page.evaluate((limit) => { const k = window.kirbyMelee; k.picks[0].budget = k.config.teams[limit]; k.picks[0].ready = false; k.render(); }, limit);
+    await press(page, 'KeyF');
+    await column(page, 0).getByTitle(title).click();
+    expect(await ready(page), title).toEqual([true, false]);
+    await press(page, key);
+    expect(await ready(page), key).toEqual([true, false]);
+  }
+  await press(page, 'KeyW'); // a real change
+  expect(await ready(page)).toEqual([false, false]);
+});
+
 test('Enter starts the match as it is shown, without pressing the last button clicked again', async ({ page }) => {
   await openGame(page);
   await clickPilot(page, 1, 'Human');
@@ -89,6 +139,10 @@ test('the ready keys start a match once every human is ready', async ({ page }) 
   await press(page, 'KeyF');
   expect(await ready(page)).toEqual([true, false]);
   await press(page, 'KeyF'); // changed their mind
+  await press(page, 'KeyF');
+  await press(page, 'KeyG'); // over to the computer and back: not ready any more
+  await press(page, 'KeyG');
+  expect(await ready(page)).toEqual([false, false]);
   await press(page, 'Period');
   expect(await ready(page)).toEqual([false, true]);
   expect(await state(page)).toBe('menu');
