@@ -2,26 +2,26 @@
 
 import { degrees, type Degrees } from '../angles.ts';
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, Count, NonNegative, Positive } from '../types.ts';
 
 export type DroneType = 'fighter' | 'leech' | 'swarmer' | 'boarder' | 'decoy';
 
 export interface SummonAbility extends AbilityBase {
   type: 'summon';
   drone: DroneType;
-  count: number;
-  maxActive: number;
-  droneCrew: number;
-  droneLifetime: number;
-  droneRadius: number;
+  count: Count;
+  maxActive: Count;
+  droneCrew: Positive;
+  droneLifetime: NonNegative;
+  droneRadius: Positive;
   speed: number;
   turnRate: Degrees;
   damage: number;
-  fireCooldown: number;
-  drainPerSecond: number;
-  drainTime: number;
-  crewPerSecond: number;
-  boardTime: number;
+  fireCooldown: NonNegative;
+  drainPerSecond: NonNegative;
+  drainTime: NonNegative;
+  crewPerSecond: NonNegative;
+  boardTime: NonNegative;
   crewFromShip: boolean;
 }
 

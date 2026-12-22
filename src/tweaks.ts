@@ -12,7 +12,6 @@
 // Nothing in here touches the DOM, so it also runs under Node for the tests.
 
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { checkTypes } from './schema.ts';
 import type { Migration } from './migrations.ts';
 import type { Json, ReadJson, TweakFiles } from './types.ts';
 
@@ -73,10 +72,7 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
       if (/not valid JSON/.test((e as Error).message)) throw e;
       base = {}; // a file that only exists as a tweak, e.g. a new ship
     }
-    const merged = mergePatch(base, patch);
-    // A tweak may change values but not their type (a number stays a number, and so on).
-    checkTypes(merged, base, path);
-    return merged;
+    return mergePatch(base, patch); // (loadConfig checks the result)
   };
 }
 

@@ -19,7 +19,6 @@
 // shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
-import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
@@ -581,16 +580,14 @@ export class OnlineSession {
     let files: TweakFiles = {};
     try {
       // Treat the host's tweaks like an imported file: checked shape, then loaded through the
-      // same type checks as any config (loadConfig). They are only kept in memory, never saved.
+      // same checks as any config (loadConfig). They are only kept in memory, never saved.
       files = checkTweakFiles(sent);
       if (configVersion !== undefined && !isInt(configVersion)) throw new Error('bad configVersion');
       // A host on an older build may send tweaks in an older format: update them the same way saved ones are.
       const m = migrateTweaks(files, configVersion ?? 1);
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
-      const config = await loadConfig(tweakedReadJson(browserReadJson, files));
-      if (Object.keys(files).length) checkPlayable(config);
-      loaded = config;
+      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
     } catch (err) {
       console.error(err);
     }

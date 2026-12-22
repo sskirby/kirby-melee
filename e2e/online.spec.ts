@@ -947,7 +947,7 @@ async function readyMeanwhile(host: Player, guest: Player) {
 }
 const bothPlaying = (host: Player, guest: Player) => expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
 
-for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no answer/]] as const) {
+for (const [what, reason] of [['refuses', /model\.color must be a color/], ['can\'t load', /no answer/]] as const) {
   test(`the host closes the editor on tweaks the game ${what}: it is told, and the match waits until it is ready again`, async ({ browser }) => {
     const host = await player(browser);
     const guest = await player(browser);
@@ -956,7 +956,7 @@ for (const [what, reason] of [['refuses', /not a color/], ['can\'t load', /no an
     const refused = what === 'refuses';
     // (a stalled download is given up on after 20 seconds: 2 here)
     if (!refused) await host.page.evaluate(() => { const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(2000); });
-    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { color: '#not-a-color' } : {}) }));
+    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { model: { ...talon.model, color: '#not-a-color' } } : {}) }));
     await readyMeanwhile(host, guest);
     if (refused) release();
     await expect(host.page.locator('#toast')).toHaveText(/Your tweaks were not applied/);

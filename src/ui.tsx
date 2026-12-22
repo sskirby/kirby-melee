@@ -99,7 +99,7 @@ function App({ g }: GameProps) {
       {g.netWaiting() && <NetWait g={g} />}
       {g.toastText && (
         <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
-          <span>{g.toastText}</span>
+          <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
       <ShipTip g={g} />

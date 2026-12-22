@@ -1,0 +1,28 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "ships": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/ShipId"
+   },
+   "minItems": 1,
+   "uniqueItems": true
+  }
+ },
+ "required": [
+  "ships"
+ ],
+ "additionalProperties": false,
+ "description": "config/ships/index.json.",
+ "definitions": {
+  "ShipId": {
+   "type": "string",
+   "pattern": "^[A-Za-z0-9_-]{1,64}$"
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

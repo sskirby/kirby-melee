@@ -1,0 +1,1476 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "id": {
+   "$ref": "#/definitions/ShipId"
+  },
+  "name": {
+   "type": "string"
+  },
+  "inspiration": {
+   "type": "string"
+  },
+  "role": {
+   "type": "string"
+  },
+  "description": {
+   "type": "string"
+  },
+  "score": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "crew": {
+   "$ref": "#/definitions/Positive"
+  },
+  "crewMax": {
+   "$ref": "#/definitions/Positive"
+  },
+  "energy": {
+   "type": "object",
+   "properties": {
+    "max": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "regenPerSecond": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "mass": {
+   "$ref": "#/definitions/Positive"
+  },
+  "radius": {
+   "$ref": "#/definitions/Positive"
+  },
+  "thrust": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "maxSpeed": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "turnRate": {
+   "$ref": "#/definitions/Degrees"
+  },
+  "model": {
+   "$ref": "#/definitions/ModelConfig"
+  },
+  "ai": {
+   "type": "object",
+   "properties": {
+    "preferredRange": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "primary": {
+   "$ref": "#/definitions/Ability"
+  },
+  "secondary": {
+   "$ref": "#/definitions/Ability"
+  }
+ },
+ "required": [
+  "id",
+  "name"
+ ],
+ "additionalProperties": false,
+ "definitions": {
+  "ShipId": {
+   "type": "string",
+   "pattern": "^[A-Za-z0-9_-]{1,64}$"
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "Degrees": {
+   "type": "number",
+   "description": "An angle in degrees (or a turn rate in degrees per second), as the config files give it."
+  },
+  "ModelConfig": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "type": "string"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "accent": {
+     "$ref": "#/definitions/Color"
+    },
+    "engine": {
+     "$ref": "#/definitions/Color"
+    },
+    "windows": {
+     "$ref": "#/definitions/Color"
+    },
+    "scale": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Color": {
+   "type": "string",
+   "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+  },
+  "Ability": {
+   "anyOf": [
+    {
+     "$ref": "#/definitions/ProjectileAbility"
+    },
+    {
+     "$ref": "#/definitions/BeamAbility"
+    },
+    {
+     "$ref": "#/definitions/ChannelAbility"
+    },
+    {
+     "$ref": "#/definitions/ShieldAbility"
+    },
+    {
+     "$ref": "#/definitions/BlinkAbility"
+    },
+    {
+     "$ref": "#/definitions/TeleportAbility"
+    },
+    {
+     "$ref": "#/definitions/RewindAbility"
+    },
+    {
+     "$ref": "#/definitions/SummonAbility"
+    },
+    {
+     "$ref": "#/definitions/BuffAbility"
+    },
+    {
+     "$ref": "#/definitions/AreaAbility"
+    },
+    {
+     "$ref": "#/definitions/CloakAbility"
+    },
+    {
+     "$ref": "#/definitions/ManeuverAbility"
+    },
+    {
+     "$ref": "#/definitions/TransformAbility"
+    },
+    {
+     "$ref": "#/definitions/ImprobabilityAbility"
+    }
+   ]
+  },
+  "ProjectileAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "projectile"
+    },
+    "speed": {
+     "type": "number"
+    },
+    "inheritVelocity": {
+     "type": "boolean"
+    },
+    "inheritFraction": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damage": {
+     "type": "number"
+    },
+    "lifetime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "mass": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "gravity": {
+     "type": "boolean"
+    },
+    "look": {
+     "type": "string"
+    },
+    "count": {
+     "$ref": "#/definitions/Count"
+    },
+    "spread": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "spacing": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "sides": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Degrees"
+     }
+    },
+    "jitter": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "recoil": {
+     "type": "number"
+    },
+    "muzzles": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "x": {
+        "type": "number"
+       },
+       "y": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "x",
+       "y"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+       "^_": {}
+      }
+     }
+    },
+    "alternateMuzzles": {
+     "type": "boolean"
+    },
+    "spawnOffset": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "range": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "homing": {
+     "type": "object",
+     "properties": {
+      "turnRate": {
+       "$ref": "#/definitions/Degrees"
+      },
+      "acceleration": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "maxSpeed": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "turnRate",
+      "acceleration",
+      "maxSpeed"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "drift": {
+     "type": "object",
+     "properties": {
+      "acceleration": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "maxSpeed": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "acceleration",
+      "maxSpeed"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "shootable": {
+     "type": "boolean"
+    },
+    "destroysProjectiles": {
+     "type": "boolean"
+    },
+    "triggerRadius": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "maxActive": {
+     "$ref": "#/definitions/Count"
+    },
+    "burstOnRelease": {
+     "type": "boolean"
+    },
+    "burst": {
+     "$ref": "#/definitions/BurstConfig"
+    },
+    "tether": {
+     "$ref": "#/definitions/TetherConfig"
+    },
+    "well": {
+     "type": "object",
+     "properties": {
+      "strength": {
+       "type": "number"
+      },
+      "radius": {
+       "$ref": "#/definitions/Positive"
+      },
+      "duration": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "softening": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "strength",
+      "radius",
+      "duration"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "explode": {
+     "type": "object",
+     "properties": {
+      "radius": {
+       "$ref": "#/definitions/Positive"
+      },
+      "damage": {
+       "type": "number"
+      },
+      "push": {
+       "type": "number"
+      },
+      "hurtsOwner": {
+       "type": "boolean"
+      },
+      "chain": {
+       "type": "object",
+       "properties": {
+        "radiusPerSize": {
+         "$ref": "#/definitions/NonNegative"
+        }
+       },
+       "required": [
+        "radiusPerSize"
+       ],
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "required": [
+      "radius",
+      "damage"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "fuse": {
+     "type": "boolean"
+    },
+    "spawnAt": {
+     "type": "string",
+     "const": "enemy"
+    },
+    "zone": {
+     "type": "object",
+     "properties": {
+      "radius": {
+       "$ref": "#/definitions/Positive"
+      },
+      "damagePerSecond": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "duration": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "radius",
+      "damagePerSecond",
+      "duration"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "flak": {
+     "$ref": "#/definitions/FlakConfig"
+    },
+    "corrode": {
+     "type": "object",
+     "properties": {
+      "damage": {
+       "type": "number"
+      },
+      "ticks": {
+       "$ref": "#/definitions/Count"
+      },
+      "interval": {
+       "$ref": "#/definitions/Positive"
+      }
+     },
+     "required": [
+      "damage",
+      "ticks",
+      "interval"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "status": {
+     "$ref": "#/definitions/StatusConfig"
+    },
+    "pierces": {
+     "type": "boolean"
+    },
+    "orbit": {
+     "type": "object",
+     "properties": {
+      "radius": {
+       "$ref": "#/definitions/Positive"
+      },
+      "degPerSecond": {
+       "$ref": "#/definitions/Degrees"
+      },
+      "strikeRange": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "strikeTime": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "radius",
+      "degPerSecond",
+      "strikeRange"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "returns": {
+     "type": "object",
+     "properties": {
+      "after": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "refund": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "turnRate": {
+       "$ref": "#/definitions/Degrees"
+      }
+     },
+     "required": [
+      "after",
+      "refund",
+      "turnRate"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "bounces": {
+     "$ref": "#/definitions/Count"
+    },
+    "holdCharge": {
+     "type": "object",
+     "properties": {
+      "maxTime": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "drainPerSecond": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "maxMultiplier": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "maxTime",
+      "drainPerSecond",
+      "maxMultiplier"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Count": {
+   "type": "integer",
+   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
+   "minimum": 0,
+   "maximum": 500
+  },
+  "BurstConfig": {
+   "type": "object",
+   "properties": {
+    "count": {
+     "$ref": "#/definitions/Count"
+    },
+    "damage": {
+     "type": "number"
+    },
+    "speed": {
+     "type": "number"
+    },
+    "lifetime": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "TetherConfig": {
+   "type": "object",
+   "properties": {
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "reelSpeed": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "minLength": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "duration",
+    "reelSpeed",
+    "minLength"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "FlakConfig": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "damage": {
+     "type": "number"
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "radius",
+    "damage",
+    "duration"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "StatusConfig": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "$ref": "#/definitions/StatusKind"
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "kind",
+    "duration"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "StatusKind": {
+   "type": "string",
+   "enum": [
+    "invert",
+    "freeze",
+    "shutdown"
+   ]
+  },
+  "BeamAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "beam"
+    },
+    "range": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damage": {
+     "type": "number"
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "width": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "chargeTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "sweepArc": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "sweepTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "pierces": {
+     "type": "boolean"
+    },
+    "crewStolen": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "energyDrain": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "scalesWithEnergy": {
+     "type": "boolean"
+    },
+    "status": {
+     "$ref": "#/definitions/StatusConfig"
+    },
+    "chain": {
+     "type": "object",
+     "properties": {
+      "jumps": {
+       "$ref": "#/definitions/Count"
+      },
+      "range": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "jumps",
+      "range"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "autoAim": {
+     "type": "boolean"
+    },
+    "look": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ChannelAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "channel"
+    },
+    "drainPerSecond": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "range": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "pullForce": {
+     "type": "number"
+    },
+    "drag": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damagePerSecond": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "width": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "trail": {
+     "type": "object",
+     "properties": {
+      "duration": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "damage": {
+       "type": "number"
+      },
+      "spacing": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "duration",
+      "damage",
+      "spacing"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "look": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ShieldAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "shield"
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "BlinkAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "blink"
+    },
+    "distance": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "invulnerableTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "pathDamage": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "TeleportAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "teleport"
+    },
+    "spoolTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "minDistanceFromEnemy": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "destination": {
+     "type": "string",
+     "enum": [
+      "random",
+      "behindEnemy"
+     ]
+    },
+    "behindDistance": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "RewindAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "rewind"
+    },
+    "seconds": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "invulnerableTime": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "SummonAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "summon"
+    },
+    "drone": {
+     "$ref": "#/definitions/DroneType"
+    },
+    "count": {
+     "$ref": "#/definitions/Count"
+    },
+    "maxActive": {
+     "$ref": "#/definitions/Count"
+    },
+    "droneCrew": {
+     "$ref": "#/definitions/Positive"
+    },
+    "droneLifetime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "droneRadius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "speed": {
+     "type": "number"
+    },
+    "turnRate": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "damage": {
+     "type": "number"
+    },
+    "fireCooldown": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "drainPerSecond": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "drainTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "crewPerSecond": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "boardTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "crewFromShip": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "DroneType": {
+   "type": "string",
+   "enum": [
+    "fighter",
+    "leech",
+    "swarmer",
+    "boarder",
+    "decoy"
+   ]
+  },
+  "BuffAbility": {
+   "type": "object",
+   "properties": {
+    "thrustMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "maxSpeedMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "turnMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damageMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "buff"
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "zeroVelocity": {
+     "type": "boolean"
+    },
+    "ignoreGravity": {
+     "type": "boolean"
+    },
+    "ramDamage": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "evadeChance": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "AreaAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "area"
+    },
+    "look": {
+     "$ref": "#/definitions/PulseLook"
+    },
+    "radius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "push": {
+     "type": "number"
+    },
+    "destroysEnergyProjectiles": {
+     "type": "boolean"
+    },
+    "subvert": {
+     "type": "boolean"
+    },
+    "status": {
+     "$ref": "#/definitions/StatusConfig"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "PulseLook": {
+   "type": "string",
+   "enum": [
+    "deflector",
+    "emp",
+    "glyphs",
+    "plain"
+   ],
+   "description": "How an area pulse is drawn; by default it follows what the pulse does."
+  },
+  "CloakAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "cloak"
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "firstShotMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ManeuverAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "maneuver"
+    },
+    "rotate": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "velocity": {
+     "type": "string",
+     "enum": [
+      "keep",
+      "rotate",
+      "reverse",
+      "stop"
+     ]
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "TransformAbility": {
+   "type": "object",
+   "properties": {
+    "thrustMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "maxSpeedMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "turnMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damageMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "transform"
+    },
+    "modes": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "minItems": 2,
+     "maxItems": 2
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ImprobabilityAbility": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "energyCost": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    },
+    "sound": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Sound to play (a name from config/sound.json), or false for silence."
+    },
+    "type": {
+     "type": "string",
+     "const": "improbability"
+    },
+    "effects": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "kind": {
+        "$ref": "#/definitions/ImprobableEffect"
+       },
+       "weight": {
+        "$ref": "#/definitions/NonNegative"
+       }
+      },
+      "required": [
+       "kind",
+       "weight"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+       "^_": {}
+      }
+     }
+    },
+    "whaleRadius": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "whaleDistance": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "jumpDistance": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ImprobableEffect": {
+   "type": "string",
+   "enum": [
+    "swap",
+    "petunias",
+    "whale",
+    "tea",
+    "spin",
+    "jump"
+   ]
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

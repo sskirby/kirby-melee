@@ -1,14 +1,14 @@
 // Jump drives that spool up, then jump.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
 export interface TeleportAbility extends AbilityBase {
   type: 'teleport';
-  spoolTime: number;
-  minDistanceFromEnemy: number;
+  spoolTime: NonNegative;
+  minDistanceFromEnemy: NonNegative;
   destination: 'random' | 'behindEnemy';
-  behindDistance: number;
+  behindDistance: NonNegative;
 }
 
 export const teleport = defineAbility<TeleportAbility>({

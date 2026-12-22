@@ -6,7 +6,7 @@
 // in place, and an online host sends them on.
 
 import { loadConfig } from './config.ts';
-import { checkPlayable } from './playable.ts';
+import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
 import { jsonPathAt } from './jsonpath.ts';
@@ -502,16 +502,21 @@ export class ConfigEditor {
       if (patch === undefined) delete files[path];
       else files[path] = patch;
     }
-    await this.check(files);
+    // What the game can live with is refused too, but only in the files being saved: not for a tweak saved long ago.
+    const harmless = (await this.check(files)).filter((p) => [...drafts.keys()].some((path) => p.where.startsWith(`${path}:`)));
+    if (harmless.length) throw new Error(describeProblems(harmless));
     return files;
   }
 
-  async check(files: TweakFiles): Promise<void> {
+  /** Throws a readable error if the game can't be played with these tweaks. Returns whatever else is wrong with them. */
+  async check(files: TweakFiles): Promise<Problem[]> {
+    let harmless: Problem[] = [];
     try {
-      checkPlayable(await loadConfig(tweakedReadJson(this.readJson, files)));
+      await loadConfig(tweakedReadJson(this.readJson, files), (problems) => { harmless = problems; });
     } catch (e) {
       throw new Error(`The game couldn't load this config: ${(e as Error).message}`);
     }
+    return harmless;
   }
 
   /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */
@@ -620,21 +625,25 @@ export class ConfigEditor {
 
   /** Play with the tweaks in this file, in place of the saved ones and these drafts. */
   async importTweaks(file: File, drafts: Map<string, string>, live: boolean): Promise<void> {
-    let files: TweakFiles, warnings: string[];
+    let files: TweakFiles;
+    const notes: string[] = [];
     try {
-      ({ files, warnings } = parseTweaks(await file.text()));
-      await this.check(files);
+      const parsed = parseTweaks(await file.text());
+      files = parsed.files;
+      if (parsed.warnings.length) notes.push(`These were made for an older config format: ${parsed.warnings.join(' ')}`);
+      const harmless = await this.check(files);
+      if (harmless.length) notes.push(`Something in them is not right: ${describeProblems(harmless)}`);
       this.store.save(files);
     } catch (e) {
       this.failed(e as Error);
       return;
     }
     this.forget(drafts);
-    if (warnings.length) {
-      // Show what an older export lost before reloading away from it.
+    if (notes.length) {
+      // Show what an older export lost, or what has no effect, before reloading away from it.
       this.saved = files;
       await this.select(this.current!);
-      this.status(`Imported, but these were made for an older config format: ${warnings.join(' ')} Press ${this.saveName} to play with them.`, true);
+      this.status(`Imported. ${notes.join('\n')}\nPress ${this.saveName} to play with them.`, true);
       return;
     }
     await this.use(files, 'Imported', live);

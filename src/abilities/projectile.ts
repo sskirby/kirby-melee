@@ -3,55 +3,55 @@
 
 import type { Degrees } from '../angles.ts';
 import { defineAbility, STATUS_FIELD, type CardRow } from './kind.ts';
-import type { AbilityBase, StatusConfig } from '../types.ts';
+import type { AbilityBase, Count, NonNegative, Positive, StatusConfig } from '../types.ts';
 
-export interface BurstConfig { count: number; damage: number; speed: number; lifetime: number }
-export interface FlakConfig { radius: number; damage: number; duration: number }
-export interface TetherConfig { duration: number; reelSpeed: number; minLength: number }
+export interface BurstConfig { count: Count; damage: number; speed: number; lifetime: NonNegative }
+export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative }
+export interface TetherConfig { duration: NonNegative; reelSpeed: NonNegative; minLength: NonNegative }
 
 export interface ProjectileAbility extends AbilityBase {
   type: 'projectile';
   speed: number;
   inheritVelocity: boolean;
-  inheritFraction?: number;
+  inheritFraction?: NonNegative;
   damage: number;
-  lifetime: number;
-  radius: number;
-  mass: number;
+  lifetime: NonNegative;
+  radius: Positive;
+  mass: NonNegative;
   gravity: boolean;
   look: string;
-  count?: number;
+  count?: Count;
   spread?: Degrees;
-  spacing?: number;
+  spacing?: NonNegative;
   sides?: Degrees[];
   jitter?: Degrees;
   recoil?: number;
   muzzles?: { x: number; y: number }[];
   alternateMuzzles?: boolean;
-  spawnOffset?: number;
-  range?: number;
-  homing?: { turnRate: Degrees; acceleration: number; maxSpeed: number };
-  drift?: { acceleration: number; maxSpeed: number };
+  spawnOffset?: NonNegative;
+  range?: NonNegative;
+  homing?: { turnRate: Degrees; acceleration: NonNegative; maxSpeed: NonNegative };
+  drift?: { acceleration: NonNegative; maxSpeed: NonNegative };
   shootable?: boolean;
   destroysProjectiles?: boolean;
-  triggerRadius?: number;
-  maxActive?: number;
+  triggerRadius?: NonNegative;
+  maxActive?: Count;
   burstOnRelease?: boolean;
   burst?: BurstConfig;
   tether?: TetherConfig;
-  well?: { strength: number; radius: number; duration: number; softening?: number };
-  explode?: { radius: number; damage: number; push?: number; hurtsOwner?: boolean; chain?: { radiusPerSize: number } };
+  well?: { strength: number; radius: Positive; duration: NonNegative; softening?: NonNegative };
+  explode?: { radius: Positive; damage: number; push?: number; hurtsOwner?: boolean; chain?: { radiusPerSize: NonNegative } };
   fuse?: boolean;
   spawnAt?: 'enemy';
-  zone?: { radius: number; damagePerSecond: number; duration: number };
+  zone?: { radius: Positive; damagePerSecond: NonNegative; duration: NonNegative };
   flak?: FlakConfig;
-  corrode?: { damage: number; ticks: number; interval: number };
+  corrode?: { damage: number; ticks: Count; interval: Positive };
   status?: StatusConfig;
   pierces?: boolean;
-  orbit?: { radius: number; degPerSecond: Degrees; strikeRange: number; strikeTime?: number };
-  returns?: { after: number; refund: number; turnRate: Degrees };
-  bounces?: number;
-  holdCharge?: { maxTime: number; drainPerSecond: number; maxMultiplier: number };
+  orbit?: { radius: Positive; degPerSecond: Degrees; strikeRange: NonNegative; strikeTime?: NonNegative };
+  returns?: { after: NonNegative; refund: NonNegative; turnRate: Degrees };
+  bounces?: Count;
+  holdCharge?: { maxTime: NonNegative; drainPerSecond: NonNegative; maxMultiplier: NonNegative };
 }
 
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */

@@ -17,7 +17,7 @@ type Freq = number | [number, number] | [number];
 type NoiseColor = 'noise' | 'pink' | 'brown';
 
 /** One oscillator or noise source (see config/sound.json and the README's Sound section). */
-interface Voice {
+export interface Voice {
   wave?: OscillatorType | NoiseColor;
   freq?: Freq;
   /** Seconds, or "time" to last as long as the event's `time` (charge-ups). */
@@ -58,7 +58,7 @@ interface Voice {
 }
 
 /** A named sound: one voice, layers played together, or a sequence played one after another. */
-interface Recipe extends Voice {
+export interface Recipe extends Voice {
   layers?: Voice[];
   sequence?: Voice[];
   step?: number;
@@ -79,27 +79,27 @@ interface Recipe extends Voice {
 }
 
 /** Each play picks a factor within ± these fractions: 0.08 = ±8%. */
-interface Vary { pitch?: number; filter?: number; volume?: number }
+export interface Vary { pitch?: number; filter?: number; volume?: number }
 
 /** config/sound.json with defaults filled in. */
-interface SoundSettings {
+export interface SoundSettings {
   enabled: boolean;
   masterVolume: number;
   menuVolume: number;
   stereoWidth: number;
-  /** Event name -> sound name (null or missing = silent). */
-  events: Record<string, string | null | undefined>;
+  /** Event name -> sound name (false or missing = silent). */
+  events: Record<string, string | false>;
   sounds: Record<string, Recipe>;
   bumpMaxVolumeSpeed: number;
   /** Per-play randomness for every one-shot that doesn't set its own. */
-  vary: Vary;
+  vary: Vary | false;
   /** A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume. */
   hitMaxVolumeDamage: number;
   hitMinVolume: number;
   master: MasterSettings;
 }
-interface ReverbSettings { seconds?: number; damping?: number; send?: number; volume?: number }
-interface MasterSettings { lowpass?: number; bassBoost?: number; compressor?: boolean; reverb?: ReverbSettings | false }
+export interface ReverbSettings { seconds?: number; damping?: number; send?: number; volume?: number }
+export interface MasterSettings { lowpass?: number; bassBoost?: number; compressor?: boolean; reverb?: ReverbSettings | false }
 
 /** Event fields a recipe can use: `time` for charge-ups, `intensity` scales the volume. */
 type SoundContext = { time?: number; intensity?: number; /** Per-play filter factor (vary). */ filterK?: number };
@@ -168,9 +168,9 @@ export class Synth {
   }
 
   /** Play a one-shot recipe at t0. Returns the output node and when it ends. */
-  oneShot(r: Recipe, t0: number, panValue: number, ev: SoundContext, vary: Vary = {}): { out: StereoPannerNode; end: number } {
+  oneShot(r: Recipe, t0: number, panValue: number, ev: SoundContext, vary: Vary | false = {}): { out: StereoPannerNode; end: number } {
     const out = this.output(r, panValue);
-    const v = r.vary === false ? {} : r.vary ?? vary;
+    const v = (r.vary ?? vary) || {};
     const rnd = (x = 0) => 1 + (Math.random() * 2 - 1) * x;
     const detune = (r.detune ? (Math.random() * 2 - 1) * r.detune : 0) + 1200 * Math.log2(rnd(v.pitch));
     ev = { ...ev, intensity: (ev.intensity ?? 1) * rnd(v.volume), filterK: rnd(v.filter) };
@@ -477,7 +477,7 @@ export class Sound {
   onChange: (() => void) | null = null;
 
   constructor(cfg: SoundConfig = {}) {
-    this.cfg = { ...DEFAULTS, ...(cfg as Partial<SoundSettings>) };
+    this.cfg = { ...DEFAULTS, ...cfg };
     if (!this.cfg.enabled || typeof window === 'undefined') return;
     // Browsers only allow audio after a user gesture, so create/resume lazily.
     const unlock = () => this.unlock();
@@ -672,7 +672,7 @@ export class Sound {
 
   /** Start (or keep) a looped sound for a ship; returns its key. */
   loop(name: string, ship: Ship): string {
-    return this.loopSound(this.cfg.events[name] ?? '', ship, `${name}:${ship.id}`);
+    return this.loopSound(this.cfg.events[name] || '', ship, `${name}:${ship.id}`);
   }
 
   /** Start (or keep) a looped recipe by its sound name for a ship; returns its key. */

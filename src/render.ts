@@ -88,7 +88,7 @@ function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
   const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
   const { low, high } = game.render.quality;
-  return { lowPower, ...(lowPower ? low ?? high : high ?? low) };
+  return { lowPower, ...(lowPower ? low ?? high : high ?? low)! };
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */

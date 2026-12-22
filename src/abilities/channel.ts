@@ -1,17 +1,17 @@
 // Held abilities: tractor beams, held burning beams, light walls.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
 export interface ChannelAbility extends AbilityBase {
   type: 'channel';
-  drainPerSecond: number;
-  range: number;
+  drainPerSecond: NonNegative;
+  range: NonNegative;
   pullForce: number;
-  drag: number;
-  damagePerSecond: number;
-  width: number;
-  trail?: { duration: number; damage: number; spacing: number };
+  drag: NonNegative;
+  damagePerSecond: NonNegative;
+  width: NonNegative;
+  trail?: { duration: NonNegative; damage: number; spacing: NonNegative };
   look?: string;
 }
 

@@ -1,0 +1,56 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "defaultBudget": {
+   "$ref": "#/definitions/Positive"
+  },
+  "minBudget": {
+   "$ref": "#/definitions/Positive"
+  },
+  "maxBudget": {
+   "$ref": "#/definitions/Positive"
+  },
+  "budgetStep": {
+   "$ref": "#/definitions/Positive"
+  },
+  "allowDuplicates": {
+   "type": "boolean"
+  },
+  "duplicateGap": {
+   "$ref": "#/definitions/Count"
+  },
+  "drawAttempts": {
+   "$ref": "#/definitions/Count"
+  },
+  "survivorKeepsCrew": {
+   "type": "boolean"
+  },
+  "survivorKeepsEnergy": {
+   "type": "boolean"
+  },
+  "intermissionSeconds": {
+   "$ref": "#/definitions/NonNegative"
+  }
+ },
+ "additionalProperties": false,
+ "definitions": {
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "Count": {
+   "type": "integer",
+   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
+   "minimum": 0,
+   "maximum": 500
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

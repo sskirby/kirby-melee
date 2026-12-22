@@ -1,0 +1,935 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "enabled": {
+   "type": "boolean"
+  },
+  "masterVolume": {
+   "type": "number"
+  },
+  "menuVolume": {
+   "type": "number"
+  },
+  "stereoWidth": {
+   "type": "number"
+  },
+  "events": {
+   "type": "object",
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "boolean",
+      "const": false
+     }
+    ]
+   },
+   "description": "Event name -> sound name (false or missing = silent)."
+  },
+  "sounds": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/definitions/Recipe"
+   }
+  },
+  "bumpMaxVolumeSpeed": {
+   "type": "number"
+  },
+  "vary": {
+   "anyOf": [
+    {
+     "$ref": "#/definitions/Vary"
+    },
+    {
+     "type": "boolean",
+     "const": false
+    }
+   ],
+   "description": "Per-play randomness for every one-shot that doesn't set its own."
+  },
+  "hitMaxVolumeDamage": {
+   "type": "number",
+   "description": "A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume."
+  },
+  "hitMinVolume": {
+   "type": "number"
+  },
+  "master": {
+   "$ref": "#/definitions/MasterSettings"
+  }
+ },
+ "additionalProperties": false,
+ "description": "config/sound.json: src/audio.ts has a default for whatever it leaves out.",
+ "definitions": {
+  "Recipe": {
+   "type": "object",
+   "properties": {
+    "wave": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "sawtooth",
+      "sine",
+      "square",
+      "triangle",
+      "noise",
+      "pink",
+      "brown"
+     ]
+    },
+    "freq": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 1,
+       "maxItems": 1
+      }
+     ],
+     "description": "A frequency in Hz, or [start, end] for a sweep."
+    },
+    "duration": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string",
+       "const": "time"
+      }
+     ],
+     "description": "Seconds, or \"time\" to last as long as the event's `time` (charge-ups)."
+    },
+    "delay": {
+     "type": "number",
+     "description": "Seconds after the sound starts before this layer starts."
+    },
+    "attack": {
+     "type": "number"
+    },
+    "hold": {
+     "type": "number",
+     "description": "Seconds held at full volume before the fade-out."
+    },
+    "volume": {
+     "type": "number"
+    },
+    "unison": {
+     "type": "number",
+     "description": "Copies played together, detuned across `spread` cents and panned across `width`."
+    },
+    "spread": {
+     "type": "number"
+    },
+    "width": {
+     "type": "number"
+    },
+    "fm": {
+     "type": "object",
+     "properties": {
+      "ratio": {
+       "type": "number"
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "depth": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "sawtooth",
+        "sine",
+        "square",
+        "triangle"
+       ]
+      }
+     },
+     "additionalProperties": false,
+     "description": "Frequency modulation: a second oscillator at `ratio` x the pitch (or at `freq`) wobbling the pitch by `depth` Hz.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "vibrato": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "type": "number"
+      },
+      "depth": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "tremolo": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "type": "number"
+      },
+      "depth": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Volume wobble: `depth` 0 to 1.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "drive": {
+     "type": "number",
+     "description": "Saturation: 0 is clean, 1 is gritty, more is fuzz."
+    },
+    "sweep": {
+     "type": "number",
+     "description": "Seconds the `freq` sweep takes (default: the whole layer), then it holds: a fast \"pew\" drop."
+    },
+    "filter": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "allpass",
+        "bandpass",
+        "highpass",
+        "highshelf",
+        "lowpass",
+        "lowshelf",
+        "notch",
+        "peaking"
+       ]
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "q": {
+       "type": "number"
+      },
+      "sweep": {
+       "type": "number"
+      },
+      "lfo": {
+       "type": "object",
+       "properties": {
+        "rate": {
+         "type": "number"
+        },
+        "depth": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "description": "`sweep`: seconds the cutoff sweep takes; `lfo`: cutoff wobble, `depth` in cents (1200 = an octave each way).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "ring": {
+     "type": "object",
+     "properties": {
+      "freq": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "mix": {
+       "type": "number"
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "sawtooth",
+        "sine",
+        "square",
+        "triangle"
+       ]
+      }
+     },
+     "additionalProperties": false,
+     "description": "Ring modulation: multiply by an oscillator at `freq` (or `ratio` x the pitch); `mix` 0 to 1. Metallic, robotic, bell-like.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "crush": {
+     "type": "number",
+     "description": "Bitcrush: round the wave to this many bits (2 is harsh, 6 is a light grit)."
+    },
+    "resonate": {
+     "type": "object",
+     "properties": {
+      "freqs": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "q": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "freqs"
+     ],
+     "additionalProperties": false,
+     "description": "Struck-metal body: narrow band-pass filters ringing at these frequencies (Hz), `q` how narrow (default 40).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "pan": {
+     "type": "number",
+     "description": "Stereo offset of this layer, -1 (left) to 1 (right)."
+    },
+    "repeat": {
+     "type": "object",
+     "properties": {
+      "count": {
+       "type": "number"
+      },
+      "every": {
+       "type": "number"
+      },
+      "jitter": {
+       "type": "number"
+      },
+      "decay": {
+       "type": "number"
+      },
+      "detune": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "fade": {
+     "type": "number",
+     "description": "Looped sounds: fade in and out over this long."
+    },
+    "layers": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Voice"
+     }
+    },
+    "sequence": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Voice"
+     }
+    },
+    "step": {
+     "type": "number"
+    },
+    "detune": {
+     "type": "number"
+    },
+    "minInterval": {
+     "type": "number"
+    },
+    "positional": {
+     "type": "boolean"
+    },
+    "loop": {
+     "type": "boolean"
+    },
+    "holdFor": {
+     "type": "number",
+     "description": "Loops played for a held trigger (an ability's sound): keep going this long after the last shot (default 0.3 s)."
+    },
+    "start": {
+     "type": "string",
+     "description": "Loops: a one-shot sound to play when the loop starts (a whoosh before a roar)."
+    },
+    "reverb": {
+     "type": "number",
+     "description": "How much goes to the space reverb, 0 to 1 (default master.reverb.send)."
+    },
+    "vary": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Vary"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Per-play randomness (default: the file's top-level `vary`); false for none."
+    },
+    "sizePitch": {
+     "type": "number",
+     "description": "Loops: pitch follows ship size, (30 / radius) ^ sizePitch, so small ships whine and big ones rumble."
+    }
+   },
+   "additionalProperties": false,
+   "description": "A named sound: one voice, layers played together, or a sequence played one after another.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Voice": {
+   "type": "object",
+   "properties": {
+    "wave": {
+     "type": "string",
+     "enum": [
+      "custom",
+      "sawtooth",
+      "sine",
+      "square",
+      "triangle",
+      "noise",
+      "pink",
+      "brown"
+     ]
+    },
+    "freq": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 1,
+       "maxItems": 1
+      }
+     ],
+     "description": "A frequency in Hz, or [start, end] for a sweep."
+    },
+    "duration": {
+     "anyOf": [
+      {
+       "type": "number"
+      },
+      {
+       "type": "string",
+       "const": "time"
+      }
+     ],
+     "description": "Seconds, or \"time\" to last as long as the event's `time` (charge-ups)."
+    },
+    "delay": {
+     "type": "number",
+     "description": "Seconds after the sound starts before this layer starts."
+    },
+    "attack": {
+     "type": "number"
+    },
+    "hold": {
+     "type": "number",
+     "description": "Seconds held at full volume before the fade-out."
+    },
+    "volume": {
+     "type": "number"
+    },
+    "unison": {
+     "type": "number",
+     "description": "Copies played together, detuned across `spread` cents and panned across `width`."
+    },
+    "spread": {
+     "type": "number"
+    },
+    "width": {
+     "type": "number"
+    },
+    "fm": {
+     "type": "object",
+     "properties": {
+      "ratio": {
+       "type": "number"
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "depth": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "sawtooth",
+        "sine",
+        "square",
+        "triangle"
+       ]
+      }
+     },
+     "additionalProperties": false,
+     "description": "Frequency modulation: a second oscillator at `ratio` x the pitch (or at `freq`) wobbling the pitch by `depth` Hz.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "vibrato": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "type": "number"
+      },
+      "depth": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "tremolo": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "type": "number"
+      },
+      "depth": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Volume wobble: `depth` 0 to 1.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "drive": {
+     "type": "number",
+     "description": "Saturation: 0 is clean, 1 is gritty, more is fuzz."
+    },
+    "sweep": {
+     "type": "number",
+     "description": "Seconds the `freq` sweep takes (default: the whole layer), then it holds: a fast \"pew\" drop."
+    },
+    "filter": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "allpass",
+        "bandpass",
+        "highpass",
+        "highshelf",
+        "lowpass",
+        "lowshelf",
+        "notch",
+        "peaking"
+       ]
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "q": {
+       "type": "number"
+      },
+      "sweep": {
+       "type": "number"
+      },
+      "lfo": {
+       "type": "object",
+       "properties": {
+        "rate": {
+         "type": "number"
+        },
+        "depth": {
+         "type": "number"
+        }
+       },
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "description": "`sweep`: seconds the cutoff sweep takes; `lfo`: cutoff wobble, `depth` in cents (1200 = an octave each way).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "ring": {
+     "type": "object",
+     "properties": {
+      "freq": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "number"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "ratio": {
+       "type": "number"
+      },
+      "mix": {
+       "type": "number"
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "custom",
+        "sawtooth",
+        "sine",
+        "square",
+        "triangle"
+       ]
+      }
+     },
+     "additionalProperties": false,
+     "description": "Ring modulation: multiply by an oscillator at `freq` (or `ratio` x the pitch); `mix` 0 to 1. Metallic, robotic, bell-like.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "crush": {
+     "type": "number",
+     "description": "Bitcrush: round the wave to this many bits (2 is harsh, 6 is a light grit)."
+    },
+    "resonate": {
+     "type": "object",
+     "properties": {
+      "freqs": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       }
+      },
+      "q": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "freqs"
+     ],
+     "additionalProperties": false,
+     "description": "Struck-metal body: narrow band-pass filters ringing at these frequencies (Hz), `q` how narrow (default 40).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "pan": {
+     "type": "number",
+     "description": "Stereo offset of this layer, -1 (left) to 1 (right)."
+    },
+    "repeat": {
+     "type": "object",
+     "properties": {
+      "count": {
+       "type": "number"
+      },
+      "every": {
+       "type": "number"
+      },
+      "jitter": {
+       "type": "number"
+      },
+      "decay": {
+       "type": "number"
+      },
+      "detune": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "fade": {
+     "type": "number",
+     "description": "Looped sounds: fade in and out over this long."
+    }
+   },
+   "additionalProperties": false,
+   "description": "One oscillator or noise source (see config/sound.json and the README's Sound section).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Vary": {
+   "type": "object",
+   "properties": {
+    "pitch": {
+     "type": "number"
+    },
+    "filter": {
+     "type": "number"
+    },
+    "volume": {
+     "type": "number"
+    }
+   },
+   "additionalProperties": false,
+   "description": "Each play picks a factor within ± these fractions: 0.08 = ±8%.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "MasterSettings": {
+   "type": "object",
+   "properties": {
+    "lowpass": {
+     "type": "number"
+    },
+    "bassBoost": {
+     "type": "number"
+    },
+    "compressor": {
+     "type": "boolean"
+    },
+    "reverb": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/ReverbSettings"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ReverbSettings": {
+   "type": "object",
+   "properties": {
+    "seconds": {
+     "type": "number"
+    },
+    "damping": {
+     "type": "number"
+    },
+    "send": {
+     "type": "number"
+    },
+    "volume": {
+     "type": "number"
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

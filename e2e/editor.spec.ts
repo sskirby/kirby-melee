@@ -72,7 +72,7 @@ test('invalid JSON and configs the game cannot load are refused', async ({ page 
   await selectFile(page, 'config/game.json');
   await setEditorText(page, text);
   await page.click('#tweaks .btn-save');
-  await expect(page.locator('#tweaks .status')).toHaveText(/couldn't load this config.*unknown ability type "bogus"/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/couldn't load this config.*primary\.type must be "projectile", .*, not "bogus"/);
   expect(await savedTweaks(page)).toBeNull();
 });
 
@@ -270,7 +270,7 @@ test('a save the browser has no room for says so, and the next one still works',
 test('a tweak that breaks startup offers a way out', async ({ page }) => {
   await openGame(page, { tweaks: { [TALON]: { primary: { type: 'bogus' } } }, wait: false });
   await expect(page.locator('#fatal')).toBeVisible();
-  await expect(page.locator('#fatal pre')).toHaveText(/unknown ability type "bogus"/);
+  await expect(page.locator('#fatal pre')).toHaveText(/primary\.type must be .*, not "bogus"/);
   await Promise.all([page.waitForEvent('load'), page.click('#btn-fatal-notweaks')]);
   await waitForGame(page);
   expect(page.url()).toContain('notweaks');
@@ -286,7 +286,7 @@ test('a tweak that breaks startup offers a way out', async ({ page }) => {
 for (const section of ['match', 'arena', 'centralBody', 'render']) {
   test(`saved tweaks without the ${section} section offer a way out`, async ({ page }) => {
     await openGame(page, { tweaks: { 'config/game.json': { [section]: null } }, wait: false });
-    await expect(page.locator('#fatal pre')).toHaveText(`config/game.json: the game needs a "${section}" section`);
+    await expect(page.locator('#fatal pre')).toHaveText(`config/game.json: ${section} is missing, and the game needs it`);
     await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
   });
 }
@@ -295,13 +295,35 @@ test('saving or importing a config without a section the game needs is refused',
   await openGame(page);
   await openEditor(page, 'config/game.json');
   await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/game.json': { render: null } }));
-  await expect(page.locator('#tweaks .status')).toHaveText(/needs a "render" section/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/render is missing/);
   const game = JSON.parse(await editorText(page));
   delete game.match;
   await setEditorText(page, JSON.stringify(game));
   await page.click('#tweaks .btn-save');
-  await expect(page.locator('#tweaks .status')).toHaveText(/needs a "match" section/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/match is missing/);
   expect(await savedTweaks(page)).toBeNull();
+});
+
+test('a misspelt setting is refused on save, pointed out on import, and does not stop the game', async ({ page }) => {
+  const misspelt = { [TALON]: { thurst: 300 } }, says = /talon_interceptor\.json: thurst is not a setting the game knows \(did you mean "thrust"\?\)/;
+  await openGame(page);
+  await openEditor(page, TALON);
+  await setEditorText(page, JSON.stringify({ ...JSON.parse(await editorText(page)), ...misspelt[TALON] }));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(says);
+  expect(await savedTweaks(page)).toBeNull();
+  // A friend's tweaks can't be edited before they are in, so those are let in.
+  await page.setInputFiles('#tweaks .import-file', tweaksFile(misspelt));
+  await expect(page.locator('#tweaks .status')).toHaveText(/^Imported\. /);
+  await expect(page.locator('#tweaks .status')).toHaveText(says);
+  await page.goto('/');
+  await waitForGame(page);
+  await expect(page.locator('#toast')).toHaveText(says);
+  // It doesn't get in the way of saving another file.
+  await openEditor(page, 'config/teams.json');
+  await setEditorText(page, (await editorText(page)).replace('"budgetStep": 5', '"budgetStep": 10'));
+  await saveAndReload(page);
+  expect(await savedTweaks(page)).toEqual({ ...misspelt, 'config/teams.json': { budgetStep: 10 } });
 });
 
 test('an error after the menu is up offers a way out in its place, which the keyboard can press', async ({ page }) => {
@@ -323,11 +345,14 @@ test('an error after the menu is up offers a way out in its place, which the key
 });
 
 test.describe('an error in a frame', () => {
-  test.use({ allowedErrors: /Invalid typed array length/ });
+  test.use({ allowedErrors: /drawing test error/ });
 
   test('says the game stopped and offers a way out', async ({ page }) => {
     // Not with openGame, which stops the loop before its first frame.
-    await page.addInitScript(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/game.json': { render: { starCount: -1 } } }).buffer.toString()] as const);
+    await page.addInitScript(([key, tweaks]) => {
+      localStorage.setItem(key, tweaks);
+      WebGL2RenderingContext.prototype.drawElements = () => { throw new Error('drawing test error'); };
+    }, [TWEAKS_KEY, tweaksFile({ [TALON]: { crew: 30 } }).buffer.toString()] as const);
     await page.goto('/');
     await expect(page.locator('#fatal')).toContainText('The game stopped', { timeout: 30_000 });
     await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
@@ -473,10 +498,10 @@ test('an imported file with script in it is refused, and text is shown as text',
   await page.click('#btn-tweaks');
   const bad = { format: 'kirby-melee-tweaks', version: 1, configVersion: 1, files: { [TALON]: { score: XSS } } };
   await page.setInputFiles('#tweaks .import-file', { name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad)) });
-  await expect(page.locator('#tweaks .status')).toHaveText(/score: must be a number/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/score must be a number/);
   const badColor = { ...bad, files: { 'config/game.json': { render: { playerColors: ['red;}</style><script>', '#fff'] } } } };
   await page.setInputFiles('#tweaks .import-file', { name: 'evil.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(badColor)) });
-  await expect(page.locator('#tweaks .status')).toHaveText(/not a color/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/playerColors\[0\] must be a color/);
   expect(await savedTweaks(page)).toBeNull();
 
   // A name with HTML in it is fine, and shows up literally.
@@ -493,7 +518,7 @@ test('an imported file with script in it is refused, and text is shown as text',
 
 test('a saved tweak with script in a number field does not start the game', async ({ page }) => {
   await openGame(page, { tweaks: { [TALON]: { crew: XSS } }, wait: false });
-  await expect(page.locator('#fatal pre')).toHaveText(/crew: must be a number/);
+  await expect(page.locator('#fatal pre')).toHaveText(/crew must be a number/);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
 

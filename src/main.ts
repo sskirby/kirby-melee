@@ -1,8 +1,8 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
 import { loadConfig, browserReadJson, readJsonWithin } from './config.ts';
+import { describeProblems } from './schema.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
-import { checkPlayable } from './playable.ts';
 import { ConfigEditor } from './editor.ts';
 import { World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
@@ -67,12 +67,14 @@ async function boot() {
   const tweaked = Object.keys(tweaks).length;
   let game: Game, where = 'config';
   try {
-    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks));
-    if (tweaked) checkPlayable(config); // the game's own files always are (test/playable.test.ts)
+    const notes: string[] = [];
+    const config = await loadConfig(tweakedReadJson(browserReadJson, tweaks), (problems) => notes.push(describeProblems(problems)));
     where = 'start';
     game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
     // Saved tweaks that had to be updated for a new config format, and lost something on the way.
     if (store.warnings.length) game.toast(store.warnings.join(' '), 15000);
+    // The game can be played with these, but the player may be wondering why a tweak does nothing.
+    else if (tweaked && notes.length) game.toast(`Something in your tweaks is not right:\n${notes[0]}`, 15000);
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     await afterPaint();

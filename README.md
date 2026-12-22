@@ -139,8 +139,9 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   (`src/migrations.ts`); any that no longer have a place are dropped with a
   message saying which. If you change the format in a mod or a fork, add a
   migration step there.
-- Saving and importing check that the game can still start and fight with the
-  result, and say what is wrong if it can't.
+- Saving and importing check the result against the schemas in `schemas/`, and say what
+  is wrong: a setting that is missing, of the wrong type or out of range, or one the game
+  doesn't know. A key that starts with `_` is a note to yourself, allowed anywhere.
 - If a tweak stops the game from starting anyway, the error screen offers to start without
   tweaks (or add `?notweaks` to the URL) or to delete them.
 
@@ -158,7 +159,12 @@ file does (the config editor shows the same note for the field under the cursor)
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
 
-Any field you leave out of a ship falls back to a default.
+Any field you leave out of a ship falls back to a default (all but `id` and `name`).
+
+`schemas/` has a [JSON Schema](https://json-schema.org/) for each kind of file, made from the
+types in `src/types.ts`, `src/abilities/` and `src/audio.ts` (`mise run docs`). The game checks
+every file it loads against them (`src/schema.ts`), and VS Code uses them to complete and check
+the files as you type (`.vscode/settings.json`).
 
 ### Ships and abilities
 
@@ -326,7 +332,8 @@ page into a video (needs Playwright and ffmpeg).
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |
 | `tools/simulate.ts` | Balance simulator |
-| `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
+| `src/schema.ts`, `src/config-defaults.ts`, `schemas/` | The check every config file goes through; what the game fills in for settings a file leaves out; the JSON schemas, made from the types |
+| `tools/write-docs.ts`, `tools/config-schemas.ts` | Write `docs/config-reference.md` and `schemas/` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
 | `tools/verify-kit.ts` | Plays the built game in a headless browser and takes stills and clips, for checking a change by eye (the `/verify` skill) |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only). Click one to see it alone, then left and right go to the previous and next; `?props` shows asteroids, drones and projectiles |
