@@ -16,7 +16,7 @@ import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
 import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
-import { cameraConfig, followShips, newSight, type Sight } from './framing.ts';
+import { cameraConfig, followShips, framedShips, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
@@ -325,7 +325,7 @@ export class World {
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
     for (const d of this.drones) if (d.alive) updateDrone(this, d);
-    followShips(this.sight, this.arena, this.ships.filter((s) => s.alive), this.camera, this.dt);
+    followShips(this.sight, this.arena, framedShips(this), this.camera, this.dt);
     moveAsteroids(this);
     for (const s of this.ships) if (s.tether) updateTether(this, s);
 

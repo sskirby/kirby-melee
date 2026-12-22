@@ -1,4 +1,4 @@
-// What the camera shows: the box it frames round the live ships, and how it
+// What the camera shows: the box it frames round the ships, and how it
 // eases toward that box. The renderer's camera follows the ships this way, and
 // the simulation follows them the same way (World.sight) to tell whether a
 // shower rock is out of everyone's sight, so rocks are only ever removed where
@@ -7,7 +7,7 @@
 // in, which between them see all that any other window does.
 
 import type { Arena } from './arena.ts';
-import type { Point } from './entities.ts';
+import type { Point, Ship } from './entities.ts';
 import type { CameraConfig, GameConfig } from './types.ts';
 import { shareClosed } from './curves.ts';
 
@@ -22,6 +22,14 @@ export interface Frame { x: number; y: number; width: number; height: number }
 /** The tallest view that still fits inside the arena both ways, for a window this shape (width / height). */
 export function maxViewHeight(arena: Arena, aspect: number): number {
   return Math.min(arena.height, arena.width / aspect);
+}
+
+/**
+ * The ships the camera keeps in view: a ship that explodes too, where it died, so the explosion stays on
+ * screen until the result shows. From then on, only those still alive.
+ */
+export function framedShips(world: { ships: readonly Ship[]; over: boolean }): Ship[] {
+  return world.ships.filter((s) => s.alive || !world.over);
 }
 
 /**
@@ -87,7 +95,7 @@ export function newSight(arena: Arena, ships: readonly (Point & { r: number })[]
   return sight;
 }
 
-/** Ease the views `dt` seconds toward the live ships, as the players' cameras do. */
+/** Ease the views `dt` seconds toward these ships (framedShips), as the players' cameras do. */
 export function followShips(sight: Sight, arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig, dt: number, snap = false): void {
   follow(sight.wide, frameShips(arena, ships, cam, WIDEST), arena, cam, WIDEST, dt, snap);
   follow(sight.square, frameShips(arena, ships, cam, SQUAREST), arena, cam, SQUAREST, dt, snap);
