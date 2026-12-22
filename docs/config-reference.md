@@ -408,6 +408,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].land` | Shifts the coastline of terran and water planets: higher is more land. |
 | `variety.centralBodyTypes[].iceCaps` | Where polar ice starts on terran and water planets, as the sine of the latitude (1 = none). |
 | `variety.centralBodyTypes[].glow` | How brightly a magma planet's lava glows. |
+| `variety.centralBodyTypes[].rings` | How likely a planet is to have rings, 0 to 1 (default 0; looks only: ships and shots pass over them). |
 | `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default 6; looks only). |
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex, default grey). |
 | `hazardMultipliers` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |

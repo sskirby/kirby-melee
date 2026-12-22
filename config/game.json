@@ -301,6 +301,7 @@
           "#d8f0a0"
         ],
         "clouds": 0,
+        "rings": 0.65,
         "rotationSpeed": 10,
         "asteroidColors": [
           "#8a8178",

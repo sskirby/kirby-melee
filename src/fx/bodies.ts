@@ -1,5 +1,4 @@
-// The central bodies that aren't planets (planets are textured spheres, built
-// in src/views/central-body.ts from src/textures.ts):
+// The central bodies that aren't planets (those are in src/fx/planet.ts):
 //
 //  - starView:      a star. A sphere of boiling, granulated plasma with dark
 //    sunspots and a darker limb, in over-bright colours so the bloom makes it

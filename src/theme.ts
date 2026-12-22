@@ -36,6 +36,8 @@ export interface Theme {
     land?: number;
     iceCaps?: number;
     glow?: number;
+    /** Whether it has rings (gas giants, some of the time). */
+    rings?: boolean;
     rotationSpeed: Degrees;
     seed: number;
   };
@@ -181,9 +183,11 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
   const pal = type.palettes?.length ? Math.floor(rng() * type.palettes.length) : -1;
   const atmos = type.atmosphereColors ?? [];
 
+  const name = type.names?.length ? pick(rng, type.names) : type.type;
+  const bodySeed = Math.floor(rng() * 1e6);
   return {
     centralBody: {
-      name: type.names?.length ? pick(rng, type.names) : type.type,
+      name,
       type: type.type,
       kind: type.kind ?? 'planet',
       look: type.look ?? type.type,
@@ -198,8 +202,10 @@ export function rollTheme(game: GameConfig, seed: number): Theme {
       land: type.land,
       iceCaps: type.iceCaps,
       glow: type.glow ?? 0,
+      // (From the body's own seed, which leaves the rest of the match's rolls as they were.)
+      rings: makeRng(bodySeed)() < (type.rings ?? 0),
       rotationSpeed: type.rotationSpeed ?? degrees(6),
-      seed: Math.floor(rng() * 1e6),
+      seed: bodySeed,
     },
     ...asteroids,
     asteroidColor: type.asteroidColors?.length ? pick(rng, type.asteroidColors) : '#888888',

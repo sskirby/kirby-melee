@@ -810,6 +810,10 @@
     "glow": {
      "type": "number"
     },
+    "rings": {
+     "$ref": "#/definitions/NonNegative",
+     "maximum": 1
+    },
     "rotationSpeed": {
      "$ref": "#/definitions/Degrees"
     },

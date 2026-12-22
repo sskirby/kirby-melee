@@ -137,10 +137,10 @@ interface Spot {
 type Surface = (x: number, y: number, z: number, out: Spot) => void;
 
 /** A round mark on the surface: a crater, a boulder, a dimple. `size` is its radius, in radians round the rock. */
-interface Mark { x: number; y: number; z: number; size: number; near: number; tone: number }
+export interface Mark { x: number; y: number; z: number; size: number; near: number; tone: number }
 
 /** `count` marks strewn over the rock, mostly small ones between `min` and `max`. `reach` is how far a mark's effect goes, in its own sizes. */
-function strew(rng: Rng, count: number, min: number, max: number, reach = 1): Mark[] {
+export function strew(rng: Rng, count: number, min: number, max: number, reach = 1): Mark[] {
   return Array.from({ length: count }, () => {
     const z = rng() * 2 - 1, a = rng() * FULL_TURN, flat = Math.sqrt(1 - z * z);
     const size = lerp(min, max, rng() ** 3);
@@ -149,7 +149,7 @@ function strew(rng: Rng, count: number, min: number, max: number, reach = 1): Ma
 }
 
 /** How far a spot is from a mark's middle, in the mark's own size; Infinity beyond its reach. */
-function from(m: Mark, x: number, y: number, z: number): number {
+export function from(m: Mark, x: number, y: number, z: number): number {
   const c = x * m.x + y * m.y + z * m.z;
   return c <= m.near ? Infinity : Math.acos(Math.min(1, c)) / m.size;
 }

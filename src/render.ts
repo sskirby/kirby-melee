@@ -340,7 +340,7 @@ export class Renderer {
     this.themeKey = key;
     // The central body first: its picture is the one that matters, and a machine with few cores makes them in turn.
     if (this.centralBody) { this.root.remove(this.centralBody.obj); this.centralBody.dispose(); }
-    this.centralBody = new CentralBodyView(this.game, theme.centralBody);
+    this.centralBody = new CentralBodyView(this.game, theme.centralBody, this.lowPower);
     this.root.add(this.centralBody.obj);
     if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
     this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), window.innerHeight);
