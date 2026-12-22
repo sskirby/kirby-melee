@@ -150,7 +150,10 @@ test('while it holds its fire, a pilot still gets clear of the central body, and
   // The Basilica keeps its prow on the enemy, and its engine on.
   const ram = holding('basilica_dreadnought', (w) => { Object.assign(w.ships[1], { x: 300, y: 1200 }); w.step([{ secondary: true }]); });
   assert.deepEqual(ram.map((d) => [d.thrust, d.left, d.right]), [[true, true, false], [true, true, false]]);
-  // But any other special waits.
+  // A boost already on is no reason to buy another.
+  const boost = holding('iron_swarm', (w) => { Object.assign(w.ships[1], { x: 900 }); w.step([{ secondary: true }]); w.ships[0].cd.secondary = 0; });
+  assert.deepEqual(boost.map((d) => d.secondary), [true, false]);
+  // Any other special waits too.
   const web = holding('stasis_warden', () => {});
   assert.deepEqual(web.map((d) => d.secondary), [true, false]);
 });

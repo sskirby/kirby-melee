@@ -227,7 +227,7 @@ export class AIPilot {
    */
   mayUse(slot: Slot, sit: Situation): boolean {
     const s = this.ship, ab = s.cfg[slot];
-    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (!!ab && s.buff?.ab === ab);
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab);
   }
 
   think(): Input {
