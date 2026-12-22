@@ -318,7 +318,7 @@ test('when the opponent leaves during a replay it plays on, and Esc still goes b
   await play(page, 200, 'k.world === k.replay?.world');
   await page.evaluate(() => window.kirbyMelee.stayBehind('Your opponent left the game.')); // as online play does
   await play(page, 90); // past the moment in which keys do nothing
-  await expect(bar(page)).toBeVisible();
+  await expect(bar(page)).toContainText('Your opponent left the game.');
   await press(page, 'Escape');
   await expect(result(page)).toContainText('Your opponent left the game.');
   await expect(page.locator('#btn-replay')).toBeVisible();

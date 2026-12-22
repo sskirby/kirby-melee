@@ -644,7 +644,7 @@ function Over({ g }: GameProps) {
 function ReplayBar({ g }: GameProps) {
   const r = g.replay;
   if (!r) return null;
-  const note = rematchNote(g);
+  const note = g.parted ? partedNote(g) : rematchNote(g);
   return (
     // (Above the online status line, and the sound button in the corner if the window is too narrow for both.)
     <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[700px]:bottom-3')}>
