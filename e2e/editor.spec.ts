@@ -27,6 +27,11 @@ const setEditorText = (page: Page, text: string) => page.locator('#tweaks textar
   (t as HTMLTextAreaElement).value = text;
   t.dispatchEvent(new Event('input', { bubbles: true }));
 }, text);
+async function copyShip(page: Page, id: string) {
+  await page.fill('#tweaks .new-id', id);
+  await page.click('#tweaks .btn-copy');
+  await expect(page.locator('#tweaks .path')).toHaveText(`config/ships/${id}.json`);
+}
 const shipCfg = (page: Page, id: string) => page.evaluate((i) => window.kirbyMelee.shipById(i), id);
 
 async function saveAndReload(page: Page) {
@@ -466,6 +471,127 @@ test('a save keeps what another tab saved since the editor opened', async ({ pag
   await setEditorText(page, withCrew(await editorText(page), 30));
   await saveAndReload(page);
   expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
+});
+
+test('ships added in two tabs are both kept in the ship list', async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(page, 'mine'); // one tab's list is drafted before the other saves, and then saved after
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'theirs'))?.name).toBe('Talon Interceptor II');
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+});
+
+test('a ship deleted while its save is under way stays deleted', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => false; });
+  const release = await holdConfig(page);
+  await page.click('#tweaks .btn-save');
+  await page.click('#tweaks .btn-default'); // Delete ship
+  await release();
+  await expect(page.locator('#tweaks .status')).toHaveText(/Saved/);
+  await page.click('#tweaks .btn-save');
+  await expect.poll(() => savedTweaks(page)).toBeNull(); // nothing left that differs from the game
+});
+
+test("a ship another tab added and took away again doesn't stop this one saving", async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await page.click('#tweaks .btn-close'); // the editor reads what is saved again as it opens
+  await openEditor(page);
+  await openEditor(other, 'config/ships/theirs.json');
+  await other.click('#tweaks .btn-default');
+  await saveAndReload(other);
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  expect(await shipCfg(page, 'theirs')).toBeUndefined();
+});
+
+test("another tab's ship can be deleted here", async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await page.click('#tweaks .btn-close');
+  await openEditor(page, 'config/ships/theirs.json');
+  await page.click('#tweaks .btn-default'); // Delete ship
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  expect(await shipCfg(page, 'theirs')).toBeUndefined();
+});
+
+test('a first load that fails still lists the files to pick from', async ({ page }) => {
+  await openGame(page);
+  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#btn-tweaks');
+  await expect(page.locator('#tweaks .status')).toHaveText(/game\.json \(503\)/);
+  await selectFile(page, 'config/game.json');
+});
+
+test('a file that fails to load once is not taken for a ship of your own', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const before = await editorText(page), WEDGE = 'config/ships/dominion_wedge.json';
+  await page.route(`**/${WEDGE}`, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  const pick = page.locator(`#tweaks .files button[title^="${WEDGE}"]`);
+  await pick.click();
+  await expect(page.locator('#tweaks .status')).toHaveText(/dominion_wedge\.json \(503\).*retry/);
+  await expect(page.locator('#tweaks .path')).toHaveText(TALON);
+  expect(await editorText(page)).toBe(before);
+  await pick.click();
+  await expect(page.locator('#tweaks .path')).toHaveText(WEDGE);
+  await expect(page.locator('#tweaks .btn-default')).toHaveText('Restore default');
+  expect(await editorText(page)).toContain('"crew"');
+});
+
+test('Tab and the restore arrow do nothing while a file loads', async ({ page }) => {
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } } });
+  await openEditor(page, TALON);
+  const before = await editorText(page);
+  const release = await holdConfig(page);
+  await page.locator('#tweaks .files button[title^="config/ships/dominion_wedge.json"]').click();
+  await page.locator('#tweaks textarea').press('Tab');
+  await page.locator('#tweaks .gutter .undo').first().dispatchEvent('click');
+  expect(await editorText(page)).toBe(before);
+  await release();
+  await expect(page.locator('#tweaks .path')).toHaveText('config/ships/dominion_wedge.json');
+  await expect(page.locator('#tweaks .files button.draft')).toHaveCount(0);
+});
+
+test('a broken ship list is pointed out by Copy ship and Delete ship, which change nothing', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const mine = await editorText(page);
+  for (const [list, says] of [['', /ship list first: it has no "ships" list/], ['{}', /ship list first: it has no "ships" list/], ['{,', /ship list first: .*JSON/]] as const) {
+    await selectFile(page, 'config/ships/index.json');
+    await setEditorText(page, list);
+    await selectFile(page, 'config/ships/mine.json');
+    await page.fill('#tweaks .new-id', 'another');
+    await page.click('#tweaks .btn-copy');
+    await expect(page.locator('#tweaks .status')).toHaveText(says);
+    await page.click('#tweaks .btn-default');
+    await expect(page.locator('#tweaks .status')).toHaveText(says);
+    expect(await editorText(page)).toBe(mine);
+    await expect(page.locator('#tweaks .files button[title^="config/ships/another.json"]')).toHaveCount(0);
+  }
 });
 
 test('a save starts again from what another tab saved while it was being checked', async ({ page }) => {
