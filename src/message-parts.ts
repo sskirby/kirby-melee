@@ -22,11 +22,12 @@ interface Part { type: 'part'; s: string; last: boolean }
 export const PART_CHARS = 5000;
 
 /**
- * The longest message joined, in characters. Well above the most tweaks a guest takes
- * (MAX_TWEAKS_BYTES in tweaks.ts), so that a host's that are too big still arrive, and
- * the guest is told why it can't use them.
+ * The longest message joined, in characters: more than a browser stores for a page
+ * (about 5 million), so any tweaks a host has saved arrive. A guest that can't use them
+ * (MAX_TWEAKS_BYTES in tweaks.ts) is told why, where a message dropped here would
+ * leave it waiting.
  */
-export const MAX_JOINED_CHARS = 2_000_000;
+export const MAX_JOINED_CHARS = 6_000_000;
 
 /** What to send for `msg`, in order: itself, or its parts if it is too long. */
 export function inParts(msg: NetMessage): (NetMessage | Part)[] {

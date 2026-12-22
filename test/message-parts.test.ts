@@ -39,6 +39,12 @@ test('a message just as long as a part, and one just longer, both arrive', () =>
   }
 });
 
+test('the most tweaks a browser can store still arrive, so a guest that can\'t use them is told, not left waiting', () => {
+  const STORAGE_CHARS = 5 * 1024 * 1024; // localStorage in Chrome, Firefox and Safari
+  const msg: NetMessage = { type: 'tweaks', files: { 'config/game.json': { name: 'x'.repeat(STORAGE_CHARS) } }, configVersion: 1, config: 'abc' };
+  assert.equal(joinAll(inParts(msg)).length, 1);
+});
+
 test('broken parts, and a message that never ends, are dropped, and the next message still arrives', () => {
   const full = 'x'.repeat(PART_CHARS);
   const good: NetMessage = { type: 'hello', v: 1, config: 'y'.repeat(3 * PART_CHARS) };
