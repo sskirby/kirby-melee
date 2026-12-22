@@ -214,7 +214,7 @@ function endBattle(g: FakeGame, hear: (m: Msg) => void) {
   const session = g.online!;
   while (g.state === 'between') {
     session.sendNextReady();
-    if (session.watching) hear({ ...session.start, type: 'match', start: { ...session.start, type: 'start' }, duels: session.results, n: 0 });
+    if (session.watching) hear({ ...session.start, type: 'match', start: { ...session.start, type: 'start' }, duels: session.results, n: 0, tally: [0, 0, 0] });
     else hear({ type: 'next', k: g.teamMatch!.duels.length });
     assert.equal(g.state, 'playing');
     if (session.me === 0) { g.world!.ships[1].alive = false; g.world!.over = true; g.tick(1 / 60); }

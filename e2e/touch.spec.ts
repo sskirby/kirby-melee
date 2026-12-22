@@ -249,6 +249,12 @@ test('on a phone the fight\'s panels are small', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   expect((await page.locator('#hud .p0').boundingBox())!.width).toBe(260);
   await expect(page.locator('#hud .energy .label').first()).toBeVisible();
+  // By touch the names are on the fire buttons; for a keyboard they are on the panel, but not on a phone's.
+  await expect(page.locator('#hud .ability')).toHaveCount(0);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); });
+  await expect(page.locator('#hud .ability').first()).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator('#hud .ability').first()).toBeHidden();
 });
 
 test('a phone held upright is asked to turn sideways', async ({ page }) => {
@@ -484,6 +490,28 @@ test('a stat card opened between two duels closes when the next one starts, not 
   await tick(page, 2);
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await expect(tip).toHaveCount(0);
+});
+
+test('on a phone the running score stands beside the result, not over the buttons\' room', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[1], 999);
+  });
+  await tick(page, 200);
+  const middle = async (sel: string) => { const b = (await page.locator(sel).boundingBox())!; return b.y + b.height / 2; };
+  expect(Math.abs(await middle('#tally') - await middle('#over p:has-text("crew left")'))).toBeLessThan(4);
+
+  // After a team battle, whose line and teams take more room, Rematch is still in view on a small phone.
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [ids.slice(0, 1), ids.slice(1, 7)], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[0], 999);
+  });
+  await tick(page, 200);
+  await expect(page.locator('#btn-rematch')).toBeInViewport({ ratio: 1 });
 });
 
 test('the mode and hazards switches share a line on a phone held sideways', async ({ page }) => {
