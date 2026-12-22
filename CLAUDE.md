@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
+`preview`, `test`, `explore`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -132,6 +132,14 @@ Keep the whole wait on CI under two minutes.
   `PROTOCOL_VERSION` (`src/protocol.ts`), or old and new builds play each other
   and disagree. No test notices.
 - **UI behaviour:** add or update a spec in `e2e/`.
+
+### Random-case tests
+
+A rule that must hold for any input (a round trip, both players ending in the same fight) can be a
+property: `test/<feature>-property.test.ts`, with `check` from `test/property.ts` (fast-check). They
+run with the unit tests, on the same cases every time. After changing what one covers, also run
+`mise run explore`, which tries 50 times as many new ones. Keep a case it finds as an ordinary test.
+A rule about one situation is better as one from the start.
 
 ### Writing browser tests
 
