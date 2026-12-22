@@ -167,7 +167,27 @@ test('typing in a filter box picks nothing by itself; Enter picks the first ship
     await box.press('Enter');
     expect((await ship(page, 0)).id).toBe(first);
   }
+  // Nor is the first one out of sight when a filter is left in the box, whatever the list went through since.
+  await choose(page, 'dawnstar_battleship');
+  await box.fill('b');
+  const first = row(page, 0, (await listed(page, 0))[0]!);
+  const top = () => expect(first).toBeInViewport({ ratio: 0.95 });
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.setMode('duel'); });
+  await top();
+  await page.setViewportSize(NARROW);
+  await expect(page.locator('.picked-sheet')).toHaveCount(0);
+  await top();
+  await page.setViewportSize(WIDE);
+  await column(page, 0).getByRole('button', { name: 'Name' }).click();
+  await expect(row(page, 0, (await listed(page, 0))[0]!)).toBeInViewport({ ratio: 0.95 });
+  await column(page, 0).getByRole('button', { name: 'Score' }).click();
+  await press(page, 'KeyW'); // the keys do move the list, to the pick...
+  await expect(row(page, 0, (await ship(page, 0)).id)).toBeInViewport({ ratio: 0.95 });
+  await box.focus(); // ...until the box is used again
+  await top();
+
   await box.fill('-');
+  await expect(row(page, 0, (await ship(page, 0)).id), 'no filter: the pick stays in view').toBeInViewport({ ratio: 0.95 });
   await box.press('Enter');
   expect((await ship(page, 0)).id).not.toBe('random');
   // Nor does the Enter that ends a composition pick anything (in Safari it says so only by its keyCode).

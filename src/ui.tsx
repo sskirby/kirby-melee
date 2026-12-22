@@ -21,7 +21,7 @@ import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
-import { RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
+import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -295,15 +295,13 @@ function ShipList({ g, i }: PlayerProps) {
   const roomy = useRoomForCards(), openUp = !roomy && !g.touchUi;
   const selected = useRef<HTMLLIElement>(null);
   const ships = useRef<HTMLUListElement>(null);
+  const showFirst = () => { if (ships.current) ships.current.scrollTop = 0; };
   const drawn = useRef<string | null>(null);
-  const filtered = useRef(pick.filter);
   // Shows the picked ship by scrolling its list alone, so the menu opens at its top and a tap doesn't move it.
   // With the keys, the menu scrolls too if it has to: in a short window the card may be below the edge.
-  // While a filter is typed, the first ship found shows instead, as that is the one Enter picks.
+  // With a filter on, the first ship found shows instead, as that is the one Enter picks, unless the pick has just moved.
   useLayoutEffect(() => {
-    const typed = pick.filter !== filtered.current;
-    filtered.current = pick.filter;
-    if (typed && pick.filter) { if (ships.current) ships.current.scrollTop = 0; return; }
+    if (isFilter(pick.filter) && (drawn.current === null || drawn.current === pick.ship)) { drawn.current = pick.ship; showFirst(); return; }
     const card = selected.current, list = ships.current;
     if (card && list) list.scrollTop += scrollToShow(card.getBoundingClientRect(), list.getBoundingClientRect());
     if (drawn.current !== null && drawn.current !== pick.ship && mine && !g.touchUi) card?.scrollIntoView({ block: 'nearest' });
@@ -313,7 +311,7 @@ function ShipList({ g, i }: PlayerProps) {
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
       <div className="flex items-center gap-2">
         <TextInput type="search" className={cx('find w-0 flex-1 py-[3px]', g.touchUi && 'text-[16px]' /* smaller, and an iPhone zooms in on it */)} placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
-                   autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter}
+                   autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter} onFocus={() => { if (isFilter(pick.filter)) showFirst(); }}
                    onChange={(e) => g.setFilter(i, e.target.value)} onKeyDown={(e) => filterKey(g, i, e)} />
         <span className="text-xs opacity-75 max-[700px]:hidden">Sort</span>
         <div className="sort flex text-xs [&>button]:px-2 [&>button]:py-1">
