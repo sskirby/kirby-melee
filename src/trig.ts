@@ -1,11 +1,10 @@
-// Sine, cosine, arctangent and exponential that come out the same to the last
+// Sine, cosine, arctangent, exponential and the length of an arrow that come out the same to the last
 // bit on every computer. The language lets Math.sin and its like round as they
 // please, and on an ARM processor (a newer Mac) the last digit differs from a
 // PC's, which over a fight adds up to another fight: the saved fights
 // (test/golden/replays.json) failed there, and the two sides of an online match
 // could drift apart. These use only sums and products, which are exact rules of
-// the language. (Math.hypot, which the simulation does use, agrees between
-// processors, though another browser's may still round differently.)
+// the language, as is Math.sqrt. (Math.hypot isn't: each browser rounds it its own way.)
 //
 // So whatever the simulation or the computer pilot works out uses these
 // (test/trig.test.ts checks). What is only seen or heard can use Math.
@@ -91,6 +90,9 @@ export function atan2(y: number, x: number): number {
   const angle = x > 0 ? a : Math.PI - (a - 1.2246467991473531772e-16);
   return y < 0 ? -angle : angle;
 }
+
+/** `Math.hypot` of two numbers, the same on every computer: how long the arrow (x, y) is (Infinity past about 1e154). */
+export function hypot(x: number, y: number): number { return Math.sqrt(x * x + y * y); }
 
 const LN2_HI = 6.93147180369123816490e-01, LN2_LO = 1.90821492927058770002e-10;
 /** 2 to the power -1022 to 1023, by its place in the list, each made exactly by doubling or halving. */

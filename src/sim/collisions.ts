@@ -7,6 +7,7 @@ import { shootDown, detonate, burstFlak, endShot, afflict, stopShot, ricochet, p
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy } from './damage.ts';
+import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, Body, CentralBody, Projectile, Ship } from '../entities.ts';
 
@@ -18,7 +19,7 @@ export function bounce(world: World, a: Body, b: Body | CentralBody, restitution
   if (dx >= minD || dx <= -minD) return 0;
   const dy = world.arena.dy(a, b);
   if (dy >= minD || dy <= -minD) return 0;
-  const d = Math.hypot(dx, dy);
+  const d = hypot(dx, dy);
   if (d >= minD || d === 0) return 0;
   const nx = dx / d, ny = dy / d;
   const ima = inverseMass(a), imb = b.kind === 'centralBody' ? 0 : inverseMass(b);

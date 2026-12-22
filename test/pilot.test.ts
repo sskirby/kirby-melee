@@ -196,6 +196,20 @@ test('every type of ability, and every ship\'s special one, has a row above', ()
   assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
 });
 
+test('with a web as the primary and a burning beam as the secondary, the computer lets go of the web to burn', () => {
+  const web = byId('stasis_warden').secondary, burn = byId('zealot_lantern').secondary;
+  const keys = (setup: Setup, primary = web, secondary = burn) => { const at = scene({ ...byId('zealot_lantern'), primary, secondary }); setup(at); const { primary: p, secondary: q } = think(at); return [p, q]; };
+  assert.deepEqual(keys(enemyAt(300)), [false, true]);
+  assert.deepEqual(keys(enemyAt(300, 40)), [true, false], 'the web, with the enemy out of its sights');
+  assert.deepEqual(keys(enemyAt(300), burn, web), [true, true], 'the other way round, the primary burns anyway');
+});
+
+test('the computer shields against a beam in either slot of the enemy', () => {
+  const beam = ability(byId('concord_explorer'), 'primary', 'beam'), short = { ...beam, range: 100 };
+  const shields = (primary: typeof beam, secondary: typeof beam) => { const at = scene(byId('tomb_scythe')); beamBears(180)(at); at.t.cfg = { ...at.t.cfg, primary, secondary }; return think(at).secondary; };
+  assert.deepEqual([shields(beam, short), shields(short, beam), shields(short, short)], [true, true, false]);
+});
+
 // ---------------------------------------------------------------- steering
 
 /** What the pilot of ship `id` does in that position. */
