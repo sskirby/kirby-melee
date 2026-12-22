@@ -47,6 +47,6 @@ export const summon = defineAbility<SummonAbility>({
     fireCooldown: { doc: 'Fighters: seconds between shots.' },
     drainPerSecond: { doc: 'Leeches: energy drained per second while latched on, even through a shield.' },
     drainTime: { doc: 'Leeches: seconds they stay latched on.' },
-    boardTime: { doc: 'Boarders: seconds they stay latched on, or less if the ship blows up. Then they fly home.' },
+    boardTime: { doc: 'Boarders: most seconds they stay latched on. They leave sooner if the ship blows up or their lifetime ends.' },
   },
 });

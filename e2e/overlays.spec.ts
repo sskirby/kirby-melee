@@ -193,6 +193,24 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
   await expect(page.locator('#over .roast')).toHaveCount(0);
 });
 
+test('the result screen counts boarders still on their way home', async ({ page }) => {
+  await openGame(page);
+  const crew = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['ravager_hulk', 'dominion_wedge'], humans: [true, true], seed: 1 });
+    const w = k.world!, [s, t] = w.ships;
+    s.energy = s.cfg.energy.max;
+    w.useAbility(s, 'secondary');
+    // Too far away to be back before the result.
+    for (const d of w.drones) { d.x = s.x; d.y = s.y + 1300; d.returning = true; }
+    w.damageShip(t, 999);
+    return s.cfg.crew;
+  });
+  await tick(page, 160);
+  await expect(page.locator('#over')).toContainText(`with ${crew} crew left`);
+  expect(await page.evaluate(() => window.kirbyMelee.world!.drones.length)).toBeGreaterThan(0);
+});
+
 test('ships that destroy each other end a duel, and a team battle on its last ships, in a draw', async ({ page }) => {
   await openGame(page);
   /** Starts a match, destroys both ships at once and plays on until it is over. */

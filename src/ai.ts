@@ -84,9 +84,9 @@ const FOLD_MIN_DISTANCE = 500;
 const FOLD_SHOTS_TO_SPARE = 2;
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
-/** ...counting an enemy drone as this many shots, since it keeps coming back. */
+/** How many shots an enemy drone near us is worth, to an effector or any other area that clears the space around us: it keeps coming back. */
 const DRONE_THREAT = 2;
-/** Clear the space around us (or turn what is in it) when at least this many threats are inside the area. */
+/** Set such an area off when at least this many threats are inside the area. */
 const AREA_THREATS = 2;
 /** Set off an area that disables the enemy's ship once it is inside this share of the radius, so that it doesn't slip out... */
 const AREA_STATUS_REACH = 0.9;
@@ -102,7 +102,7 @@ const JUMP_WARNING = 0.2;
 const EVADE_WARNING = 0.4;
 /** The enemy's beam is a threat when its nose is this near to pointing at us... */
 const BEAM_THREAT_AIM = fromDegrees(10);
-/** ...and it could fire within this many seconds. */
+/** ...and either of its abilities is ready within this many seconds. */
 const BEAM_THREAT_TIME = 0.05;
 /** Dive through an enemy only when dead on for this share of its radius, not just its edge. */
 const DIVE_TARGET_SHARE = 0.8;
@@ -123,7 +123,7 @@ const REWIND_FALL_SHARE = 0.8;
 const DRONE_LAUNCH_DISTANCE = 1000;
 /** Drop a decoy when the enemy is this close, whether or not anything hunts us... */
 const DECOY_ENEMY_DISTANCE = 280;
-/** ...or when a homing shot is within this distance... */
+/** ...or when a homing or orbiting shot is within this distance... */
 const DECOY_SHOT_DISTANCE = 500;
 /** ...or a drone within this one. */
 const DECOY_DRONE_DISTANCE = 450;
@@ -166,10 +166,10 @@ const BURST_DISTANCE = 90;
 const BURST_BEFORE_END = 0.05;
 /** Lay a mine with an enemy within this distance. */
 const MINE_DISTANCE = 450;
-/** A shot that spreads this many degrees or more goes all round, so it needs no aiming. */
-const ALL_ROUND_SPREAD = 180;
-/** Fire that at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
-const ALL_ROUND_MARGIN = 40;
+/** Fire a shot that spreads this many degrees or more without aiming it (at 360 it goes all round). */
+const WIDE_SPREAD = 180;
+/** Fire such a shot at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
+const WIDE_SHOT_MARGIN = 40;
 /** A homing shot finds its own way when fired within this angle of the aim. */
 const HOMING_AIM = fromDegrees(50);
 /** How much of a shot's spread to count as extra room for our aim. */
@@ -678,9 +678,9 @@ export class AIPilot {
     if (!enemy || !affordable) return false;
     if (ab.tether && s.tether) return false; // already hooked: save the energy
     if (ab.triggerRadius) return distance < MINE_DISTANCE;
-    if ((ab.spread ?? 0) >= ALL_ROUND_SPREAD) {
-      // An all-round burst: fire when anything hostile is inside it.
-      return this.hostileWithin(range + ALL_ROUND_MARGIN) || distance < range + enemy.r;
+    if ((ab.spread ?? 0) >= WIDE_SPREAD) {
+      // A wide burst: fire when anything hostile is in its range.
+      return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
     return distance < range && sit.aimedWithin(tolerance);

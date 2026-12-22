@@ -124,7 +124,7 @@ function fly(world: World, d: Drone): void {
   world.integrate(d, false);
 }
 
-/** Head back to the mothership and dock on contact, returning the crew aboard. */
+/** Head back to the mothership and dock on contact, returning the crew that came off a ship. */
 export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
   const tx = world.arena.dx(d, home), ty = world.arena.dy(d, home);
@@ -138,7 +138,7 @@ export function flyHome(world: World, d: Drone): void {
 
 export function dock(world: World, d: Drone): void {
   const s = d.owner;
-  const crew = Math.max(0, Math.round(d.crew));
+  const crew = d.ab.crewFromShip ? Math.max(0, Math.round(d.crew)) : 0;
   s.crew = Math.min(s.crewMax, s.crew + crew);
   d.alive = false;
   world.emit({ type: 'dock', id: s.id, x: d.x, y: d.y, crew, color: d.color });

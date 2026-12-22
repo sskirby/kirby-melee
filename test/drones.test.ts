@@ -185,6 +185,18 @@ test('boarders leave a ship that blows up, and fly home', () => {
   assert.equal(s.crew, s.cfg.crew, 'everyone came home');
 });
 
+test('boarders that did not come off the ship add no crew to it when they come home', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: withAbility('ravager_hulk', 'secondary', { crewFromShip: false }) });
+  t.x = 400; s.crew = 10;
+  w.step([{ secondary: true }]);
+  hold(w, 1.5, [{}], s, t);
+  assert.ok(w.drones.length > 0 && w.drones.every((d) => d.attached === t));
+  w.damageShip(t, 999);
+  hold(w, 4, [{}], s, t);
+  assert.equal(w.drones.length, 0);
+  assert.equal(s.crew, 10);
+});
+
 test('a leech goes with the ship it is latched on to', () => {
   const { w, s, t } = duel('shard_lattice', 'dominion_wedge');
   w.useAbility(s, 'secondary');
