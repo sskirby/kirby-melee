@@ -10,7 +10,7 @@ import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
 import { still, byId, ships, withAbility } from './arena.ts';
 import { degrees, fromDegrees, radians } from '../src/angles.ts';
-import type { AbilityType, Input, ShipConfig, Slot } from '../src/types.ts';
+import type { AbilityType, DroneType, Input, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
 
 /** A pilot that aims exactly, so a test's angles mean what they say. */
@@ -102,6 +102,11 @@ const rows: Row[] = [
   // Getting out of the way
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a shot about to hit', press: shotAt(80), leave: shotAt(400) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam the enemy has no energy for', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.energy = 1; }) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a beam that has just fired, though the enemy\'s other ability is ready', press: beamBears(180), leave: both(beamBears(180), ({ t }) => { t.cd.primary = 0.3; }) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that is charging, with no energy left for another', press: both(beamBears(180), ({ t }) => { t.energy = 0; t.charging = { ab: ability(t.cfg, 'primary', 'beam'), slot: 'primary', t: 0.2 }; }), leave: both(beamBears(180), ({ t }) => { t.energy = 0; }) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a mine before it goes off', press: mineAt(150), leave: mineAt(300) },
+  { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks away from a mine before it goes off', press: both(enemyAt(400), mineAt(130)), leave: both(enemyAt(400), mineAt(300)) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks away from a shot about to hit', press: both(enemyAt(400), shotAt(50)), leave: enemyAt(400) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks to close in on a distant enemy ahead', press: enemyAt(600), leave: enemyAt(600, 40) },
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks out of a fall only when pointing away from it', press: falling(0), leave: falling(90) },
@@ -119,6 +124,10 @@ const rows: Row[] = [
   // Launching things
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when the enemy is close', press: enemyAt(200), leave: enemyAt(500) },
   { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a homing shot hunts it', press: both(enemyAt(700), shotAt(300, { homing: { turnRate: degrees(90), acceleration: 0, maxSpeed: 400 } })), leave: both(enemyAt(700), shotAt(300)) },
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a mine drifts after it', press: both(enemyAt(700), mineAt(400)), leave: enemyAt(700) },
+  ...(['boarder', 'leech'] as const).map((type): Row => (
+    { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: `launches a decoy against a fighter, not a ${type}, which no decoy draws off`, press: both(enemyAt(700), droneAt(300, 'fighter')), leave: both(enemyAt(700), droneAt(300, type)) })),
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches no decoy against a fighter on its way home', press: both(enemyAt(700), droneAt(300, 'fighter')), leave: both(enemyAt(700), droneAt(300, 'fighter', true)) },
   ...['bastion_carrier', 'hive_kraken', 'ravager_hulk', 'shard_lattice'].map((ship): Row => (
     { ship, slot: 'secondary', type: 'summon', decision: 'launches its drones at an enemy they can reach', press: enemyAt(800), leave: enemyAt(1100) })),
 
@@ -171,6 +180,22 @@ function beamBears(degreesOff: number): Setup {
   return ({ w, s, t }) => {
     Object.assign(t, { cfg: byId('concord_explorer'), r: byId('concord_explorer').radius, angle: fromDegrees(degreesOff) });
     w.arena.placeFrom(t, s, radians(0), 300);
+  };
+}
+/** A Mire Leech's mine this far from us, coming at us at 250. */
+function mineAt(distance: number): Setup {
+  return shotAt(distance, { ...ability(byId('mire_leech'), 'secondary', 'projectile'), speed: 250 });
+}
+/** One of the enemy's drones this far off, on its way to us or home. */
+function droneAt(distance: number, type: DroneType, returning = false): Setup {
+  return ({ w, s, t }) => {
+    const { cfg } = t;
+    t.cfg = withAbility('ravager_hulk', 'secondary', { drone: type, count: 1 });
+    t.energy = 99;
+    assert.ok(w.useAbility(t, 'secondary'));
+    t.cfg = cfg;
+    w.arena.placeFrom(w.drones[0], s, radians(0), distance);
+    w.drones[0].returning = returning;
   };
 }
 function crewLeft(share: number): Setup { return ({ s }) => { s.crew = Math.floor(s.crewMax * share); }; }

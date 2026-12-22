@@ -11,7 +11,9 @@ import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, Buff
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
+import { chasesDecoys } from './sim/drones.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, hypot, sin } from './trig.ts';
@@ -102,7 +104,7 @@ const JUMP_WARNING = 0.2;
 const EVADE_WARNING = 0.4;
 /** The enemy's beam is a threat when its nose is this near to pointing at us... */
 const BEAM_THREAT_AIM = fromDegrees(10);
-/** ...and, unless the beam is a held one or already charging, either of its abilities is ready within this many seconds. */
+/** ...and it is firing or charging already, or has the energy to and is ready within this many seconds. */
 const BEAM_THREAT_TIME = 0.05;
 /** Dive through an enemy only when dead on for this share of its radius, not just its edge. */
 const DIVE_TARGET_SHARE = 0.8;
@@ -123,9 +125,9 @@ const REWIND_FALL_SHARE = 0.8;
 const DRONE_LAUNCH_DISTANCE = 1000;
 /** Drop a decoy when the enemy is this close, whether or not anything hunts us... */
 const DECOY_ENEMY_DISTANCE = 280;
-/** ...or when a homing or orbiting shot is within this distance... */
+/** ...or when a homing or orbiting shot, or a mine that chases, is within this distance... */
 const DECOY_SHOT_DISTANCE = 500;
-/** ...or a drone within this one. */
+/** ...or a drone that a decoy can draw off within this one. */
 const DECOY_DRONE_DISTANCE = 450;
 /** Change to the dogfighting form within this many times the distance we like to fight at. */
 const DOGFIGHT_RANGES = 1.5;
@@ -738,11 +740,11 @@ export class AIPilot {
       || w.drones.some((d) => d.owner.player !== s.player && w.arena.distance(s, d) < range);
   }
 
-  /** Is something that hunts us (a homing or orbiting shot, or a drone) close enough for a decoy to help? */
+  /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
-      || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
+    return w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
+      || w.drones.some((d) => d.owner.player !== s.player && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
   /** How much is coming at us within `radius`: one for each enemy shot, DRONE_THREAT for each drone. */
@@ -754,14 +756,16 @@ export class AIPilot {
     return threats;
   }
 
-  /** Is a beam of the enemy's pointed at us and in range? */
+  /** Is a beam of the enemy's pointed at us, in range and able to fire? */
   beamOnMe(enemy: Ship | null, dist: number): boolean {
     if (!enemy) return false;
     const w = this.world, s = this.ship;
-    const bears = [enemy.cfg.primary, enemy.cfg.secondary].some((beam) => {
+    const bears = (['primary', 'secondary'] as const).some((slot) => {
+      const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
       if (dist > beam.range + s.r) return false;
-      return beam.type === 'channel' || !!enemy.charging || enemy.cd.primary <= BEAM_THREAT_TIME || enemy.cd.secondary <= BEAM_THREAT_TIME;
+      if (enemy.charging?.ab === beam || enemy.sweep?.ab === beam) return true;
+      return isPowered(w, enemy, slot) && enemy.cd[slot] <= BEAM_THREAT_TIME;
     });
     if (!bears) return false;
     const toMe = w.arena.bearing(enemy, s);
@@ -771,7 +775,7 @@ export class AIPilot {
   /**
    * Is an enemy shot about to hit us within `t` seconds? A shot that is
    * closing on us but will pass wide of everything it could hurt us with
-   * doesn't count, unless it steers.
+   * doesn't count, unless it steers. A mine hits from as far off as it goes off.
    */
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
@@ -781,7 +785,7 @@ export class AIPilot {
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.
       const closingSpeed = speedToward(s.vx - p.vx, s.vy - p.vy, dx, dy, Math.max(distance, 1));
-      if (!(closingSpeed > 0 && (distance - s.r) / closingSpeed < t)) continue;
+      if (!(closingSpeed > 0 && (distance - s.r - p.triggerRadius) / closingSpeed < t)) continue;
       if (steers(p)) return true;
       // How near will it come, if we both keep going straight?
       const rvx = p.vx - s.vx, rvy = p.vy - s.vy;

@@ -6,6 +6,7 @@ import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward 
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
+import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -166,6 +167,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   const noseX = cos(s.angle), noseY = sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
+  let room = ab.maxActive ? ab.maxActive - countActive(world, s, ab) : Infinity;
   const ring = spread >= FULL_TURN - 1e-6;
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
@@ -174,12 +176,14 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
     let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r * fc, y: s.r * fs }];
     if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
     for (const m of muzzles) {
-      for (let i = 0; i < count; i++) {
+      const shots = Math.min(count, room); // no more than it may have out
+      room -= shots;
+      for (let i = 0; i < shots; i++) {
         let off = 0, lateral = 0;
-        if (count > 1) {
-          if (ring) off = (i * FULL_TURN) / count;
-          else if (spread > 0) off = -spread / 2 + (spread * i) / (count - 1);
-          else lateral = (i - (count - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
+        if (shots > 1) {
+          if (ring) off = (i * FULL_TURN) / shots;
+          else if (spread > 0) off = -spread / 2 + (spread * i) / (shots - 1);
+          else lateral = (i - (shots - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
         }
         if (ab.jitter) off += toRadians(times(ab.jitter, world.rng() * 2 - 1));
         // Side-by-side shots line up across the firing direction.

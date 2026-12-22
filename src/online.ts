@@ -1607,6 +1607,11 @@ export class OnlineSession {
       }
     }));
     if (!played) return;
+    // Time spent waiting is gone, not owed: our clock settles behind the other side's, by just enough for its keys to be here in
+    // time. Owing it, we would play each tick the moment its keys came, and ships would move as unevenly as the network. The half
+    // step more is so that they aren't here only just in time. (A picture that stands still is left where it is until we go on.)
+    if (waiting) g.acc = Math.min(g.acc, steps ? world.dt / 2 : world.dt);
+    else if (steps && this.stalled) g.acc = Math.max(0, g.acc - world.dt / 2);
     lock.flush();
     this.flushFeed();
     this.played = steps * world.dt;

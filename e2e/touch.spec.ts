@@ -914,6 +914,9 @@ test('turning the phone upright between two duels stops the countdown, and the b
   for (const [width, height] of [[844, 390], [568, 320]]) {
     await page.setViewportSize({ width, height });
     await expect(page.locator('#btn-next')).toBeInViewport({ ratio: 1 });
+    // Who fights next is in view above it, without scrolling.
+    const [next, button] = [await page.getByText(/^Next: /).boundingBox(), await page.locator('#btn-next').boundingBox()];
+    expect(next!.y >= 0 && next!.y + next!.height <= button!.y, `${width}x${height}: ${JSON.stringify([next, button])}`).toBe(true);
   }
   await tick(page, 300);
   expect(await state()).toBe('between');

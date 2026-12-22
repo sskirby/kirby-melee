@@ -722,8 +722,9 @@ function Between({ g }: GameProps) {
             <Sub>{names[w]} survives with {duel.crew[w]} crew{repaired}. {names[1 - w]} is lost.</Sub>
           </>)}
       <Roasts g={g} />
-      <Teams g={g} />
+      {/* Above the teams: below them, a phone's Next battle button would cover it. */}
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
+      <Teams g={g} />
       {!g.parted && <Note>{!o ? pausedNote : whoIsLost(g) ? `${whoIsLost(g)}${o.absence === 'gone' ? ` ${o.givesUpIn}` : ''}` : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
         {o && g.leaveHint && !o.mayStopWaiting && ' Hold Esc to leave.'}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}

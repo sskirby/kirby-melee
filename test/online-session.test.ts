@@ -2128,3 +2128,28 @@ test('one that has to leave as the picker comes up, as its demo fight cannot be 
   assert.equal(late.online, null);
   assert.equal(late.left!.reason, 'too much', 'still told why, and not that the players left');
 });
+
+test('ships move evenly on both screens of a match with lag, or after a hiccup, however fast the screens', async () => {
+  const hiccup = (at: number) => (at > 3 && at < 3.3 ? 3.31 - at : 0.01); // everything sent in those 0.3 s comes at their end
+  for (const rate of [60, 90, 144]) for (const [name, lag] of [['30 ms', 0.03], ['50 ms', 0.05], ['100 ms', 0.1], ['a hiccup', hiccup]] as const) {
+    const r = await room();
+    r.host.online!.setReady();
+    r.guest.online!.setReady();
+    const drawn = [0, 0], uneven = [0, 0], perFrame = 1 / rate / shipped.game.physics.timestep;
+    let frames = 0;
+    r.play(8, rate, lag, () => {
+      const games = [r.host, r.guest];
+      if (!games.every((g) => g.online!.lock)) return;
+      const settled = r.host.online!.lock!.tick > 5 / shipped.game.physics.timestep;
+      if (settled) frames++;
+      games.forEach((g, i) => {
+        // The moment a frame shows, in steps: between the last two, by what is left over (Game.stepShare).
+        const at = g.online!.lock!.tick + Math.min(1, g.acc / g.world!.dt);
+        if (settled && Math.abs(at - drawn[i] - perFrame) > 0.1) uneven[i]++;
+        drawn[i] = at;
+      });
+    });
+    assert.ok(frames > 2 * rate, `${rate} Hz, ${name}: ${frames} frames`);
+    assert.ok(uneven.every((n) => n <= frames * 0.02), `${rate} Hz, ${name}: ${uneven} of ${frames} frames (host, guest) moved ships unevenly`);
+  }
+});

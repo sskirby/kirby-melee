@@ -1,16 +1,23 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
-import { angleOf, turnIn } from '../angles.ts';
-import { aimAgainstDrift, courseOf, setCourse, speedOf, turnToward } from '../motion.ts';
+import { angleOf, times, turned, turnIn, type Radians } from '../angles.ts';
+import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
 import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip } from './damage.ts';
-import { hypot } from '../trig.ts';
+import { cos, hypot, sin } from '../trig.ts';
+import { clamp } from '../util.ts';
 import type { World } from '../sim.ts';
 import type { Drone, Point, Ship, Target } from '../entities.ts';
 
 /** How fast a fighter's bolt leaves it, on top of the fighter's own speed. */
 const FIGHTER_BOLT_SPEED = 600;
+/** How long that bolt lasts, in seconds. */
+const FIGHTER_BOLT_LIFETIME = 0.6;
+/** A fighter shoots at a target nearer than this, if the bolt can reach it. */
+const FIGHTER_RANGE = 320;
+/** Room a drone leaves between itself and the central body when it flies round it on its way home. */
+const ROUND_BODY_ROOM = 25;
 
 /**
  * The enemy a seeker goes for: the enemy ship nearest to it, unless a decoy
@@ -27,6 +34,11 @@ export function lureOf(world: World, owner: Ship, from: Point = owner): Target |
     if (dd < bestD) { bestD = dd; best = d; }
   }
   return best;
+}
+
+/** Does this drone fly at whatever looks nearest, so that a decoy can draw it off? A boarding party or a leech goes for the ship itself, and one on its way home for nobody. */
+export function chasesDecoys(d: Drone): boolean {
+  return !d.returning && (d.type === 'fighter' || d.type === 'swarmer');
 }
 
 export function updateDrone(world: World, d: Drone): void {
@@ -80,7 +92,10 @@ function goHome(world: World, d: Drone, t: Ship): void {
 /** Come off the hull it latched on to, and push clear so it isn't still touching it. */
 function letGo(world: World, d: Drone, t: Ship): void {
   d.attached = null;
-  world.arena.placeFrom(d, t, angleOf(d.offX!, d.offY!), t.r + d.r + 6);
+  const off = t.r + d.r + 6;
+  world.arena.placeFrom(d, t, angleOf(d.offX!, d.offY!), off);
+  // Not into the central body, if the ship is right beside it: off the far side instead.
+  if (world.arena.touching(d, world.centralBody)) world.arena.placeFrom(d, t, world.arena.bearing(world.centralBody, t), off);
 }
 
 /** A latched leech drains the enemy's energy until its time runs out. */
@@ -109,11 +124,12 @@ function fly(world: World, d: Drone): void {
     if (d.type === 'fighter') {
       d.fireCd -= dt;
       const ax = world.arena.dx(d, target), ay = world.arena.dy(d, target);
-      if (d.fireCd <= 0 && hypot(ax, ay) < 320) {
+      const angle = aimAgainstDrift(ax, ay, d.vx, d.vy, FIGHTER_BOLT_SPEED);
+      if (d.fireCd <= 0 && boltReaches(d, target, ax, ay, angle)) {
         d.fireCd = d.ab.fireCooldown;
         spawnProjectile(world, d.owner, {
-          x: d.x, y: d.y, angle: aimAgainstDrift(ax, ay, d.vx, d.vy, FIGHTER_BOLT_SPEED), speed: FIGHTER_BOLT_SPEED, vx: d.vx, vy: d.vy,
-          ab: { damage: d.ab.damage, radius: 2.5, lifetime: 0.6, color: d.ab.color, look: 'bolt', gravity: false, mass: 0 },
+          x: d.x, y: d.y, angle, speed: FIGHTER_BOLT_SPEED, vx: d.vx, vy: d.vy,
+          ab: { damage: d.ab.damage, radius: 2.5, lifetime: FIGHTER_BOLT_LIFETIME, color: d.ab.color, look: 'bolt', gravity: false, mass: 0 },
           noFriendly: true,
         });
       }
@@ -124,12 +140,33 @@ function fly(world: World, d: Drone): void {
   world.integrate(d, false);
 }
 
+/** Is the target, (ax, ay) away, in range of a bolt fired at `angle`, and not drawing away too fast for it to get there in its lifetime? */
+function boltReaches(d: Drone, target: Target, ax: number, ay: number, angle: Radians): boolean {
+  const distance = hypot(ax, ay);
+  if (distance >= FIGHTER_RANGE) return false;
+  const vx = d.vx + cos(angle) * FIGHTER_BOLT_SPEED - target.vx, vy = d.vy + sin(angle) * FIGHTER_BOLT_SPEED - target.vy;
+  return distance - target.r <= speedToward(vx, vy, ax, ay, Math.max(distance, 1)) * FIGHTER_BOLT_LIFETIME;
+}
+
+/** Which way to fly to something (tx, ty) away: straight there, or past the edge of the central body if that is in between. */
+function roundCentralBody(world: World, d: Drone, tx: number, ty: number): Radians {
+  const body = world.centralBody;
+  const bx = world.arena.dx(d, body), by = world.arena.dy(d, body);
+  // (Something close beside the body is reached by going as close.)
+  const room = Math.min(body.r + d.r + ROUND_BODY_ROOM, hypot(bx - tx, by - ty));
+  const along = clamp((bx * tx + by * ty) / Math.max(1e-6, tx * tx + ty * ty), 0, 1);
+  if (hypot(bx - tx * along, by - ty * along) >= room) return angleOf(tx, ty);
+  // Along the line that just touches a circle of that size round the body, on the side the way there passes.
+  const aside = angleOf(Math.sqrt(Math.max(0, bx * bx + by * by - room * room)), room);
+  return turned(angleOf(bx, by), times(aside, bx * ty - by * tx >= 0 ? 1 : -1));
+}
+
 /** Head back to the mothership and dock on contact, returning the crew that came off a ship. */
 export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
   const tx = world.arena.dx(d, home), ty = world.arena.dy(d, home);
   if (hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
-  const heading = turnToward(courseOf(d), angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
+  const heading = turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
   setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * 1.3));
   d.angle = heading;

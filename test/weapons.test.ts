@@ -682,3 +682,9 @@ test('a volley fans out over its spread, jitter stays within its limit, and alte
   for (let i = 0; i < 4; i++) { s.cd.primary = 0; w.useAbility(s, 'primary'); }
   assert.deepEqual(w.projectiles.map((p) => Math.round(p.y - s.y)), [5, -5, 5, -5]);
 });
+
+test('a volley sends only as many shots as the ship may have out, still evenly spread', () => {
+  const { w, s } = duel('iron_swarm', 'dominion_wedge', { rules: weightless, aCfg: withAbility('iron_swarm', 'primary', { type: 'projectile', count: 3, spread: 40, jitter: 0, maxActive: 5, lifetime: 9 }) });
+  const fire = () => { const n = w.projectiles.length; s.energy = 99; s.cd.primary = 0; w.useAbility(s, 'primary'); return w.projectiles.slice(n).map((p) => Math.round(toDegrees(p.angle))); };
+  assert.deepEqual([fire(), fire(), fire()], [[-20, 0, 20], [-20, 20], []]);
+});

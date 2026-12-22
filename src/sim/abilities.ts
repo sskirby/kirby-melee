@@ -36,7 +36,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
-  if (!held || s.heldShot[slot] || s.spool || s.charging) return;
+  if (!held || s.heldShot[slot] || s.spool || s.charging || allOut(world, s, ab)) return;
   if (!spend(world, s, slot, ab)) return;
   if (s.cloak > 0) decloak(world, s);
   s.heldShot[slot] = true;
@@ -92,7 +92,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   // Abilities that last a while can't be renewed early: a held key fires
   // again only once the current one has run out.
   if (ab.type === 'projectile' && ab.tether && s.tether) return false;
-  if ((ab.type === 'projectile' || ab.type === 'summon') && ab.maxActive && countActive(world, s, ab) >= ab.maxActive) return false;
+  if ((ab.type === 'projectile' || ab.type === 'summon') && allOut(world, s, ab)) return false;
   // Crewed drones take their crew from the ship, and a ship won't launch its last hands.
   if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab)) return false;
   // A transformation flips once per press; holding the key doesn't flicker it.
@@ -185,6 +185,11 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
   for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) n++;
   for (const d of world.drones) if (d.alive && isOwn(d, s, ab)) n++;
   return n;
+}
+
+/** Does the ship have as many of these shots or drones out as it may? */
+function allOut(world: World, s: Ship, ab: ProjectileAbility | SummonAbility): boolean {
+  return !!ab.maxActive && countActive(world, s, ab) >= ab.maxActive;
 }
 
 /**
