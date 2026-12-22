@@ -11,17 +11,18 @@ test('a property that breaks fails', async () => {
 });
 
 test('a busy machine fails no rule that holds: only cutting a failing case down has a time limit', async (t) => {
-  let now = 0; // (in ms: every case takes a second)
-  t.mock.method(performance, 'now', () => now);
+  let now = 0; // (in seconds: every case takes one)
+  t.mock.method(process.hrtime, 'bigint', () => BigInt(now * 1e9));
+  t.mock.method(performance, 'now', () => now * 1e6); // a test's own clock, as in test/room.ts, has no say
   let tried = 0;
-  await check(fc.nat(9), () => { now += 1000; tried++; }, { runs: 50, seconds: 0.01 });
+  await check(fc.nat(9), () => { now++; tried++; }, { runs: 50, seconds: 0.01 });
   assert.equal(tried, 50);
 
   // The 20th case is skipped and one after the 30th fails. Cutting that down takes some 20 more.
   const cutDown = async (seconds: number) => {
     let cases = 0, more = -1;
     await assert.rejects(check(fc.nat(1e6), (n) => {
-      now += 1000;
+      now++;
       if (more >= 0) more++;
       if (++cases === 20) fc.pre(false);
       if (cases < 30 || n <= 500) return;

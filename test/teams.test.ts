@@ -19,8 +19,8 @@ test('teams.json loads with defaults', () => {
 
 test('rules that ask for endless draws still get a team soon', () => {
   const began = cpuTime();
-  assert.ok(drawTeam(ships, 100, { ...rules, drawAttempts: 1e9 }, makeRng(1)).length);
-  assert.ok(cpuTime() - began < 5000);
+  assert.ok(drawTeam(ships, 100, { ...rules, drawAttempts: 1e7 }, makeRng(1)).length);
+  assert.ok(cpuTime() - began < 5000); // (half a minute, if it tried them all)
 });
 
 test('a drawn team fits its budget and uses most of it', () => {

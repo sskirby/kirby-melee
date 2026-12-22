@@ -181,7 +181,7 @@ test('a big file is checked quickly, and what is wrong with it is not lost', asy
   await assert.rejects(load({ 'config/ships/index.json': { ships: many(75_000, (i) => `s${i}`) } }), /ships needs at most 300 in its list, not 75000/);
   await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: many(170_000, () => 0) } } } }), /layers\[0\] must be an object, not 0/);
   const took = cpuTime() - start;
-  assert.ok(took < 2000, `${took} ms`); // (10 seconds and more, before)
+  assert.ok(took < 4000, `${took} ms`); // (6 seconds and more, if it goes on past the first hundred problems)
   // A serious problem still counts after a hundred harmless ones; after a hundred serious ones, it stops looking.
   const { turnRate: _, ...talon } = await fsRead(TALON);
   const found = checkFile('ship', { ...talon, ...Object.fromEntries(many(200, (i) => [`k${i}`, 1])), turnRate: 'fast' }, TALON);

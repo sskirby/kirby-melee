@@ -13,8 +13,10 @@ import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   inputDelayMs: 100, adaptiveDelay: true, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10,
-  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 0.05, pingSeconds: 1, maxSpectators: 8,
+  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, maxSpectators: 8,
 };
+/** For a test that waits for the timeout. The rest keep a long one, or a busy machine could time them out. */
+const IMPATIENT: NetConfig = { ...NET, connectTimeoutSeconds: 0.05 };
 
 class TestLink extends NetLink {
   stages: JoinStage[] = [];
@@ -57,7 +59,7 @@ test('a code nobody hosts: the broker says so, and so do we', async () => {
 });
 
 test('no route between the two networks fails at once, not after the timeout, and says why', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   const { result, conn } = await joining(link);
   conn.emit('error', { type: 'negotiation-failed', message: 'Negotiation of connection to test-ABCDE failed.' });
   const err = await failure(result);
@@ -66,7 +68,7 @@ test('no route between the two networks fails at once, not after the timeout, an
 });
 
 test('a connection that closes before it opens is a connection that could not get through', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   const { result, conn } = await joining(link);
   conn.emit('close');
   const err = await failure(result);
@@ -74,7 +76,7 @@ test('a connection that closes before it opens is a connection that could not ge
 });
 
 test('a connection that never opens times out at the connect step', async () => {
-  const { result } = await joining(new TestLink());
+  const { result } = await joining(new TestLink(IMPATIENT));
   const err = await failure(result);
   assert.deepEqual([err.stage, err.kind], ['connect', 'timeout']);
   assert.match(err.message, /direct connection/);
@@ -82,7 +84,7 @@ test('a connection that never opens times out at the connect step', async () => 
 
 test('the matchmaking server: no answer, or an error, fail at the server step', async () => {
   FakePeer.server = () => {}; // never opens
-  let err = await failure(new TestLink().join('ABCDE'));
+  let err = await failure(new TestLink(IMPATIENT).join('ABCDE'));
   assert.deepEqual([err.stage, err.kind], ['server', 'timeout']);
   assert.ok(FakePeer.made.at(-1)!.destroyed);
 
@@ -104,7 +106,7 @@ test('the host\'s answer: welcome, full, an older build, or silence', async () =
     [{ type: 'hello', v: 1, config: 'x' }, 'version'],
     [null, 'timeout'],
   ] as const) {
-    const link = new TestLink();
+    const link = new TestLink(answer ? NET : { ...NET, connectTimeoutSeconds: 0.3 }); // (long enough to connect first)
     const { result, conn } = await joining(link);
     conn.opens();
     await tick();
@@ -180,7 +182,7 @@ test('the host gets its room back after the matchmaking server drops, and says w
 });
 
 test('a host whose code was taken while it was away hears that it is gone', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   const states: BrokerState[] = [];
   link.onBroker = (s) => states.push(s);
   FakePeer.made = [];
@@ -193,7 +195,7 @@ test('a host whose code was taken while it was away hears that it is gone', asyn
 });
 
 test('the host hears about a caller who could not get through, and the seat stays free for the next', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   const failed: JoinError[] = [];
   link.onKnockFailed = (e) => failed.push(e);
   let joined = 0;
@@ -219,7 +221,7 @@ test('the host hears about a caller who could not get through, and the seat stay
 });
 
 test('a joiner who tries again while their first knock is still opening gets the seat, not "full"', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   const failed: JoinError[] = [];
   link.onKnockFailed = (e) => failed.push(e);
   let joined = 0;
@@ -242,7 +244,7 @@ test('a joiner who tries again while their first knock is still opening gets the
 });
 
 test('the host answers only once the joiner asks: Chromium can lose what it says on a connection before that', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   let joined = 0;
   FakePeer.made = [];
   await link.host(() => joined++);
@@ -278,7 +280,7 @@ test('the host answers only once the joiner asks: Chromium can lose what it says
 });
 
 test('a joiner who leaves while the host waits for them to ask frees the seat at once, and says they left', async () => {
-  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  const link = new TestLink();
   const failed: JoinError[] = [];
   link.onKnockFailed = (e) => failed.push(e);
   FakePeer.made = [];
