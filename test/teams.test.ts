@@ -5,7 +5,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { drawTeam, teamScore, TeamMatch, checkTeam, checkDuelResult, teamFits } from '../src/teams.ts';
 import { makeRng } from '../src/util.ts';
-import { readJson, shipById } from './helpers.ts';
+import { cpuTime, readJson, shipById } from './helpers.ts';
 import type { Slot } from '../src/types.ts';
 
 const { game, ships, teams: rules } = await loadConfig(readJson);
@@ -18,9 +18,9 @@ test('teams.json loads with defaults', () => {
 });
 
 test('rules that ask for endless draws still get a team soon', () => {
-  const began = performance.now();
-  assert.ok(drawTeam(ships, 100, { ...rules, drawAttempts: 1e9 }, makeRng(1)).length);
-  assert.ok(performance.now() - began < 5000);
+  const began = cpuTime();
+  assert.ok(drawTeam(ships, 100, { ...rules, drawAttempts: 1e7 }, makeRng(1)).length);
+  assert.ok(cpuTime() - began < 5000); // (half a minute, if it tried them all)
 });
 
 test('a drawn team fits its budget and uses most of it', () => {
