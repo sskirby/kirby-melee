@@ -171,9 +171,9 @@ export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
 // ---------------------------------------------------------------- panels and cards
 
 /** A player's box with a coloured top edge: a picker column, a team list. */
-export function Panel({ color, className, children }: Children & { color: Color; className?: string }) {
+export function Panel({ color, className, children, ...props }: Omit<ComponentProps<'section'>, 'color'> & { color: Color }) {
   return (
-    <section className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
+    <section {...props} className={cx('relative rounded-lg border border-line border-t-3 border-t-(--pc) bg-panel/85', className)} style={playerColor(color)}>
       {children}
     </section>);
 }

@@ -2,6 +2,9 @@
 // components so it can be read and tested on its own. No DOM in here, so it
 // also runs under Node for the tests.
 
+/** From this window width the menu has room for each picked ship's full stat card, about 270 px wide, beside its player's column. */
+export const ROOM_FOR_CARDS = 1340;
+
 /** A box on screen in px, as getBoundingClientRect gives it. */
 export interface Box { left: number; top: number; width: number; height: number }
 
@@ -26,4 +29,25 @@ export function placeShipTip({ card, row, column, screen, gap = 12 }: {
     : Math.min(column.left + column.width + gap, screen.width - gap - card.width);
   const top = Math.min(Math.max(gap, row.top + row.height / 2 - card.height / 2), screen.height - card.height - gap);
   return { left, top };
+}
+
+/** The widest a ship's stat card gets, in px: what its stats are laid out for. */
+const CARD_WIDTH = 300;
+/** Kept clear under a picked ship's card, in px: the sound button is in that corner. */
+const CORNER = 56;
+
+/**
+ * Where the card of the ship a player has picked stays: on the outer side of their column, as wide as
+ * there is room for, and level with the column's top. One too tall for that moves up.
+ */
+export function pickedCardSide({ column, screen }: { column: Box; screen: { width: number; height: number } }): { left: number; width: number } {
+  const right = column.left + column.width, outerIsLeft = column.left + column.width / 2 < screen.width / 2;
+  const room = outerIsLeft ? column.left : screen.width - right;
+  const width = Math.min(CARD_WIDTH, room - 16), gap = Math.min(12, (room - width) / 2);
+  return { left: outerIsLeft ? column.left - gap - width : right + gap, width };
+}
+
+/** ...and how far down, once it is that wide and so has its height. */
+export function pickedCardTop({ height, column, screen }: { height: number; column: Box; screen: { height: number } }): number {
+  return Math.max(12, Math.min(column.top, screen.height - CORNER - height));
 }

@@ -120,7 +120,7 @@ test('the ship lists stay where they are between modes, side by side, however lo
     { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'ShiftRight', secondary: 'Slash' }] } } });
   await page.evaluate(() => window.kirbyMelee.setHuman(1, true));
   const tops = async (sel: string) => (await page.locator(sel).all()).reduce(async (all, l) => [...await all, (await l.boundingBox())!.y], Promise.resolve([] as number[]));
-  const duel = await tops('#players .ships');
+  const duel = await tops('#players .player > :last-child');
   expect(duel[0]).toBe(duel[1]);
   await page.evaluate(() => window.kirbyMelee.setMode('team'));
   expect(await tops('#players .player > :last-child')).toEqual(duel);
@@ -203,7 +203,8 @@ test('the lists keep their least height in a very short window, with the mouse a
   await openGame(page);
   for (const touch of [false, true]) {
     await page.evaluate((on) => { const k = window.kirbyMelee; k.touchUi = on; k.render(); }, touch);
-    expect((await page.locator('#players .ships').first().boundingBox())!.height, touch ? 'touch' : 'mouse').toBeGreaterThan(178);
+    // (With its filter box and sort.)
+    expect((await page.locator('#players .player > :has(> .ships)').first().boundingBox())!.height, touch ? 'touch' : 'mouse').toBeGreaterThan(178);
   }
 });
 
@@ -268,10 +269,10 @@ test('Cancel in Play online leaves the picks as they were', async ({ page }) => 
   expect(await page.evaluate(() => { const { ship, human } = window.kirbyMelee.picks[1]; return { ship, human }; })).toEqual({ ship: 'red_marlin', human: true });
 });
 
-test('the mode and hazards switches fit across a small phone held sideways', async ({ page }) => {
+test('the mode and hazards switches and both columns fit across a small phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await openGame(page);
-  for (const sel of ['#mode-tabs', '#hazard-level']) {
+  for (const sel of ['#mode-tabs', '#hazard-level', '.player:first-child', '.player:last-child']) {
     const box = (await page.locator(sel).boundingBox())!;
     expect(box.x, sel).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width, sel).toBeLessThanOrEqual(667);
@@ -291,7 +292,7 @@ test('holding a picker key repeats it, as the OS repeats the key', async ({ page
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.setRendering(false)); // keys and state only
   const step = () => page.evaluate(() => window.kirbyMelee.tick(1 / 60));
-  const index = () => page.evaluate(() => { const k = window.kirbyMelee; return k.duelChoices().indexOf(k.picks[0].ship); });
+  const index = () => page.evaluate(() => { const k = window.kirbyMelee; return k.duelChoices(k.picks[0]).indexOf(k.picks[0].ship); });
   const before = await index();
   // Playwright marks a keydown for a key that is already down as an OS repeat (event.repeat).
   await page.keyboard.down('KeyS');
@@ -299,7 +300,7 @@ test('holding a picker key repeats it, as the OS repeats the key', async ({ page
   for (let i = 0; i < 3; i++) { await page.keyboard.down('KeyS'); await step(); }
   await page.keyboard.up('KeyS');
   await step();
-  const n = await page.evaluate(() => window.kirbyMelee.duelChoices().length);
+  const n = await page.evaluate(() => window.kirbyMelee.duelChoices(window.kirbyMelee.picks[0]).length);
   expect(await index()).toBe((before + 4) % n);
 
   // The team budget repeats too.

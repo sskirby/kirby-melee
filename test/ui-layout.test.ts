@@ -1,7 +1,7 @@
 // Where the ship stat card goes, and how far a list scrolls to a card (src/ui-layout.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeShipTip, scrollToShow } from '../src/ui-layout.ts';
+import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from '../src/ui-layout.ts';
 
 const screen = { width: 1400, height: 900 }, card = { width: 300, height: 400 };
 const row = (top: number) => ({ left: 0, top, width: 380, height: 80 });
@@ -28,4 +28,22 @@ test('a list scrolls just far enough to show a row, and not at all for one it sh
   assert.equal(scrollToShow({ top: 60, height: 50 }, list), -40); // above: its top comes to the list's top
   assert.equal(scrollToShow({ top: 280, height: 50 }, list), 30); // below: its bottom comes to the list's bottom
   assert.equal(scrollToShow({ top: 280, height: 250 }, list), 180); // taller than the list: from its top
+});
+
+test('a picked ship\'s card stays beside its column, in what room there is, and clear of the sound button', () => {
+  const box = (left: number) => ({ left, top: 200, width: 380, height: 500 });
+  const wide = { width: 1600, height: 900 };
+  assert.deepEqual(pickedCardSide({ column: box(406), screen: wide }), { left: 94, width: 300 });
+  assert.deepEqual(pickedCardSide({ column: box(814), screen: wide }), { left: 1206, width: 300 });
+  // The narrowest window that has them: two columns 12 px apart in the middle.
+  const least = { width: ROOM_FOR_CARDS, height: 700 }, side = (ROOM_FOR_CARDS - 772) / 2;
+  for (const left of [side, side + 392]) {
+    const card = pickedCardSide({ column: box(left), screen: least });
+    assert.ok(card.width >= 260, `${card.width} px wide`);
+    assert.ok(card.left >= 8 && card.left + card.width <= least.width - 8, 'on screen');
+    assert.ok(card.left + card.width < left || card.left > left + 380, 'not over its column');
+  }
+  assert.equal(pickedCardTop({ height: 400, column: box(0), screen: wide }), 200); // level with the column
+  assert.equal(pickedCardTop({ height: 480, column: box(0), screen: least }), 700 - 56 - 480); // too tall for that
+  assert.equal(pickedCardTop({ height: 900, column: box(0), screen: least }), 12);
 });

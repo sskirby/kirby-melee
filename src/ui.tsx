@@ -9,8 +9,8 @@
 // Two things stay outside React on purpose: the HUD bars, which Game.updateHud
 // writes directly every frame, and the config editor (editor.ts).
 
-import { useLayoutEffect, useRef, useState, useEffect } from 'react';
-import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } from 'react';
+import type { ComponentProps, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
@@ -18,10 +18,10 @@ import { scoreText, teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
-import { placeShipTip, scrollToShow } from './ui-layout.ts';
+import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
-import { RANDOM_SHIP } from './picks.ts';
+import { RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -108,7 +108,7 @@ function App({ g }: GameProps) {
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
       {g.sound.status !== 'off' && <SoundToggle g={g} />}
-      <ShipTip g={g} />
+      <ShipCards g={g} />
       {touchP !== null && !g.onlinePaused && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
       {g.fps.on && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
@@ -154,7 +154,7 @@ function Menu({ g }: GameProps) {
         : <p className="m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px]">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
-      <div id="players" className="flex max-w-[96vw] gap-7" style={{ minHeight: leastPickerHeight(g) }}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
+      <div id="players" className="flex max-w-[96vw] gap-7 min-[1340px]:max-[1435px]:gap-3" style={{ minHeight: leastPickerHeight(g) }}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
         {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
         {g.spectating && g.online?.waiting && <Button id="btn-take-seat" big onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>}
@@ -213,7 +213,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
   const mine = !o || i === o.me;
   const keys = 'm-0 mb-2 text-xs';
   return (
-    <Panel color={g.colors[i]} className={cx('player flex w-[380px] flex-col px-3.5 py-3', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
+    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col px-3.5 py-3', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
       <h2 className="m-0 mb-2 text-lg text-(--pc)">Player {i + 1}<span>{!o || o.watching ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
       {!o && (
         <>
@@ -280,31 +280,64 @@ function leastPickerHeight(g: Game): string {
   return `calc(min(46vh, 180px) + ${rest}px)`;
 }
 
+/** Is the window wide enough for the picked ships' cards beside the columns (ShipCards)? */
+const roomQuery = window.matchMedia(`(min-width: ${ROOM_FOR_CARDS}px)`);
+const useRoomForCards = () => useSyncExternalStore(
+  (changed) => { roomQuery.addEventListener('change', changed); return () => roomQuery.removeEventListener('change', changed); },
+  () => roomQuery.matches);
+
+/** The duel picker: a filter box and the ways to sort, over the ships. */
 function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const mine = !g.online || i === g.online.me;
+  const ids = g.duelChoices(pick);
+  // With no room for its card beside the column, the picked ship's row says what it does instead. (By touch, a tap shows the card.)
+  const roomy = useRoomForCards(), openUp = !roomy && !g.touchUi;
   const selected = useRef<HTMLLIElement>(null);
-  const drawn = useRef(false);
+  const drawn = useRef<string | null>(null);
   // Shows the picked ship by scrolling its list alone, so the menu opens at its top and a tap doesn't move it.
   // With the keys, the menu scrolls too if it has to: in a short window the card may be below the edge.
   useLayoutEffect(() => {
     const card = selected.current, list = card?.parentElement;
     if (card && list) list.scrollTop += scrollToShow(card.getBoundingClientRect(), list.getBoundingClientRect());
-    if (drawn.current && mine && !g.touchUi) card?.scrollIntoView({ block: 'nearest' });
-    drawn.current = true;
-  }, [pick.ship]);
+    if (drawn.current !== null && drawn.current !== pick.ship && mine && !g.touchUi) card?.scrollIntoView({ block: 'nearest' });
+    drawn.current = pick.ship;
+  }, [pick.ship, pick.sort, pick.filter, openUp]);
   return (
-    <CardList className={cx('ships', LIST_HEIGHT)}>
-      {g.duelChoices().map((id) => {
-        const sel = id === pick.ship;
-        const s = id === RANDOM_SHIP ? null : g.shipById(id);
-        return (
-          <Card key={id} ref={sel ? selected : null} data-id={id} data-tip-ship={s?.id} selected={sel}
-                className={mine ? 'cursor-pointer' : ''} onClick={() => g.choose(i, id)}>
-            {s ? <ShipCard s={s} /> : <RandomCard />}
-          </Card>);
-      })}
-    </CardList>);
+    <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
+      <div className="flex items-center gap-2">
+        <TextInput type="search" className={cx('find w-0 flex-1 py-[3px]', g.touchUi && 'text-base' /* smaller, and an iPhone zooms in on it */)} placeholder="Find a ship" aria-label={`Find a ship for player ${i + 1}`}
+                   autoComplete="off" spellCheck="false" maxLength={40} value={pick.filter}
+                   onChange={(e) => g.setFilter(i, e.target.value)} onKeyDown={(e) => filterKey(g, i, e)} />
+        <span className="text-xs opacity-75 max-[700px]:hidden">Sort</span>
+        <div className="sort flex text-xs [&>button]:px-2 [&>button]:py-1">
+          {SHIP_SORTS.map((sort) => (
+            <SwitchButton key={sort} data-sort={sort} pressed={pick.sort === sort} onClick={() => g.setSort(i, sort)}>{sort[0].toUpperCase() + sort.slice(1)}</SwitchButton>))}
+        </div>
+      </div>
+      <CardList className="ships min-h-0 flex-1 [container-type:size]">
+        {ids.map((id) => {
+          const sel = id === pick.ship;
+          const s = id === RANDOM_SHIP ? null : g.shipById(id);
+          return (
+            <Card key={id} ref={sel ? selected : null} data-id={id} data-tip-ship={s?.id} selected={sel}
+                  className={mine ? 'cursor-pointer' : ''} onClick={() => g.choose(i, id)}>
+              {s ? <ShipCard s={s} open={sel && openUp} /> : <RandomCard />}
+            </Card>);
+        })}
+        {!ids.length && <li className="none px-2.5 py-2 text-sm opacity-70">No ship's name, role or abilities match.</li>}
+      </CardList>
+    </div>);
+}
+
+/** Typing in a filter box presses none of the game's keys. Enter picks the first ship found, and Esc shows them all again; both leave the box. */
+function filterKey(g: Game, i: number, e: ReactKeyboardEvent<HTMLInputElement>) {
+  e.stopPropagation();
+  if (e.nativeEvent.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  if (e.key === 'Enter') g.chooseFiltered(i); else g.setFilter(i, '');
+  e.currentTarget.blur();
 }
 
 function TeamPick({ g, i }: PlayerProps) {
@@ -325,16 +358,32 @@ function TeamPick({ g, i }: PlayerProps) {
     </div>);
 }
 
-/** A ship's row in the duel picker and the team lists: the same card in both modes. */
-function ShipCard({ s }: { s: ShipConfig }) {
+/** A ship's row in the duel picker and the team lists: the same card in both modes. `open`: it also says what the ship and its abilities do. */
+function ShipCard({ s, open }: { s: ShipConfig; open?: boolean }) {
+  const abilities = <Detail>{s.primary?.name ?? '-'} · {s.secondary?.name ?? '-'}</Detail>;
   return (
     <>
       <CardHead name={s.name} role={s.role} score={s.score} />
       <Detail>Crew {s.crew} · Energy {s.energy.max} (+{s.energy.regenPerSecond}/s) · Turn {s.turnRate}°/s · Thrust {s.thrust}</Detail>
-      <Detail>{s.primary?.name ?? '-'} · {s.secondary?.name ?? '-'}</Detail>
+      {open
+        ? (
+          <div className="about">
+            {s.description && <p className="my-1 text-xs opacity-85">{s.description}</p>}
+            {/* In a list too short for the abilities' stats, their names alone, so that the row still fits. */}
+            <div className="[@container_(height<210px)]:hidden">{[s.primary, s.secondary].map((ab, j) => ab && <AbilityLine key={j} ab={ab} />)}</div>
+            <div className="[@container_(height>=210px)]:hidden">{abilities}</div>
+          </div>)
+        : abilities}
     </>
   );
 }
+
+/** An ability's stats run together, where there is no room for its sheet. */
+const AbilityLine = ({ ab }: { ab: Ability }) => (
+  <p className="m-0 text-xs wrap-anywhere">
+    <span className="text-gold">{ab.name ?? ab.type}</span>
+    <span className="opacity-70"> {[['Energy', ab.energyCost] as const, ...cardRows(ab)].map(([label, v, unit]) => (v === true ? label : `${label} ${fmt(v, unit)}`)).join(' · ')}</span>
+  </p>);
 
 /** The duel picker's Random card, shaped like a ship card. */
 function RandomCard() {
@@ -762,11 +811,12 @@ function SoundToggle({ g }: GameProps) {
 // ---------------------------------------------------------------- ship stat card
 
 /**
- * Hovering any ship in a list shows its full stat sheet beside the list. On a
- * touch screen there is no hover: tapping a ship shows it, and the next tap
- * anywhere else (the card itself too) closes it.
+ * The stat sheets on screen. The ship each player has picked for a duel has its own beside their
+ * column, if the window has room. Hovering any ship in a list shows that ship's beside the list, or
+ * in place of the picked one's. On a touch screen there is no hover: tapping a ship shows its sheet,
+ * and the next tap anywhere else (the sheet itself too) closes it.
  */
-function ShipTip({ g }: GameProps) {
+function ShipCards({ g }: GameProps) {
   const [hover, setHover] = useState<{ id: string; el: HTMLElement } | null>(null);
   const tip = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLElement | null>(null);
@@ -781,8 +831,13 @@ function ShipTip({ g }: GameProps) {
       shown.current = el;
       setHover({ id: el.dataset.tipShip ?? '', el });
     };
+    // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
+    let mouse = '', resting = false;
     const over = (e: MouseEvent) => {
-      if (touch) return;
+      const at = `${e.screenX} ${e.screenY}`;
+      if (at !== mouse) resting = false;
+      mouse = at;
+      if (touch || resting) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       if (el === shown.current) return;
       shown.current = el;
@@ -790,19 +845,24 @@ function ShipTip({ g }: GameProps) {
     };
     document.addEventListener('pointerdown', pointer, true);
     document.addEventListener('click', tap, true);
-    document.addEventListener('mouseover', over);
-    document.addEventListener('keydown', hide);
+    const key = () => { resting = true; hide(); };
+    for (const type of ['mouseover', 'mousemove'] as const) document.addEventListener(type, over);
+    document.addEventListener('keydown', key);
     document.documentElement.addEventListener('mouseleave', hide);
     return () => {
       document.removeEventListener('pointerdown', pointer, true);
       document.removeEventListener('click', tap, true);
-      document.removeEventListener('mouseover', over);
-      document.removeEventListener('keydown', hide);
+      for (const type of ['mouseover', 'mousemove'] as const) document.removeEventListener(type, over);
+      document.removeEventListener('keydown', key);
       document.documentElement.removeEventListener('mouseleave', hide);
     };
   }, []);
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
   useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
+  const roomy = useRoomForCards();
+  const picking = roomy && !g.touchUi && g.overlay === 'menu' && g.mode === 'duel';
+  const hovered = picking && hover ? Number(hover.el.closest<HTMLElement>('.player')?.dataset.player) : null;
+  const sheets = picking ? g.picks.map((p, i) => ({ i, s: g.shipById(i === hovered && hover ? hover.id : p.ship) })) : [];
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
   useLayoutEffect(() => {
     if (!hover || !tip.current) return;
@@ -815,12 +875,33 @@ function ShipTip({ g }: GameProps) {
     Object.assign(tip.current.style, { left: `${left}px`, top: `${top}px` });
   }, [hover]);
   const s = hover && g.shipById(hover.id);
+  if (picking) return sheets.map(({ i, s }) => s && <PickedSheet key={i} g={g} i={i} s={s} hovered={i === hovered} />);
   if (!s) return null;
   return (
     <SheetBox id="ship-tip" ref={tip}
          className={cx('fixed z-20 max-h-[calc(100dvh-24px)] w-[300px] overflow-y-auto',
            !g.touchUi && 'pointer-events-none' /* by touch, a tap on the card closes it rather than reaching what's under it */)}>
       {g.touchUi && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
+      <ShipSheet s={s} />
+    </SheetBox>);
+}
+
+/** The sheet that stays beside player i's column: of the ship they picked, or the one the mouse is on. */
+function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovered: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  // After every drawing, as the column moves with whatever else the menu shows.
+  const place = () => {
+    const el = box.current, column = document.querySelector(`.player[data-player="${i}"]`)?.getBoundingClientRect();
+    if (!el || !column) return;
+    const screen = { width: window.innerWidth, height: window.innerHeight };
+    const { left, width } = pickedCardSide({ column, screen });
+    Object.assign(el.style, { left: `${left}px`, width: `${width}px` });
+    el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen })}px`;
+  };
+  useLayoutEffect(place);
+  useEffect(() => { window.addEventListener('resize', place); return () => window.removeEventListener('resize', place); }, []);
+  return (
+    <SheetBox ref={box} color={g.colors[i]} data-ship={s.id} className={cx('picked-sheet fixed z-4 max-h-[calc(100dvh-68px)] overflow-y-auto', `p${i}`, hovered && 'hovered')}>
       <ShipSheet s={s} />
     </SheetBox>);
 }

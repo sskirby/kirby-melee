@@ -1,5 +1,5 @@
 // The menu choices this browser remembers between visits: the hazard level, and for local play the
-// mode and each player's ship, budget, whether a person or the computer flies it, and how well the computer does. Read and written
+// mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
 //
@@ -8,13 +8,14 @@
 
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill } from './skill.ts';
+import { isShipSort } from './picks.ts';
 import type { Mode, PlayerPick } from './main.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
 
 /** What is remembered of one player's column of the menu. */
-export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'skill' | 'budget'>;
+export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'skill' | 'budget' | 'sort'>;
 /** The local choices: all of them as the menu has them, but perhaps only some as read back. */
 export interface LocalChoices { mode?: Mode; players: Partial<PlayerChoice>[] }
 
@@ -50,6 +51,7 @@ export function parseLocalChoices(text: string | null): LocalChoices {
       ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),
       ...(isSkill(p?.skill) ? { skill: p.skill } : {}),
       ...(Number.isFinite(p?.budget) ? { budget: p.budget } : {}),
+      ...(isShipSort(p?.sort) ? { sort: p.sort } : {}),
     })),
   };
 }

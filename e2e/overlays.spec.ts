@@ -230,6 +230,7 @@ test('a team battle shows the standings between duels', async ({ page }) => {
 });
 
 test('every ship\'s stat card is written out in words', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 }); // (wider, and the picker has its own place for it: picker.spec)
   await openGame(page);
   const ships = await page.evaluate(() => window.kirbyMelee.config.ships.map((s) => ({ id: s.id, name: s.name })));
   const list = page.locator('#players .player').first().locator('.ships');
@@ -339,7 +340,8 @@ test('the stat card goes when its row becomes another ship\'s', async ({ page })
   await expect(page.locator('#ship-tip')).toHaveCount(0);
 });
 
-test('a mod\'s very long word wraps inside the stat card', async ({ page }) => {
+test('a mod\'s very long word wraps inside the stat card, and in the picked ship\'s row', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openGame(page);
   const id = await page.evaluate(() => {
     const k = window.kirbyMelee, ship = k.config.ships.find((s) => s.secondary?.type === 'transform')!;
@@ -350,6 +352,10 @@ test('a mod\'s very long word wraps inside the stat card', async ({ page }) => {
   const tip = page.locator('#ship-tip');
   await expect(tip).toContainText('WWWW');
   expect(await tip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.evaluate((id) => window.kirbyMelee.choose(0, id), id);
+  const row = page.locator('#players .player').first().locator('.ships .sel');
+  await expect(row).toContainText('WWWW');
+  expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });
 
 test('the key press that says ready does not fire when it starts the match, but the next one does', async ({ page }) => {

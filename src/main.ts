@@ -21,7 +21,7 @@ import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, repor
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
-import { RANDOM_SHIP } from './picks.ts';
+import { isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import type { DuelResult } from './teams.ts';
@@ -56,6 +56,9 @@ export interface PlayerPick {
   budget: number;
   team: string[];
   ready?: boolean;
+  /** How this column's ship list is sorted, and what was typed to filter it. Only this browser's view of it: never sent online. */
+  sort: ShipSort;
+  filter: string;
 }
 
 /** Saved config tweaks in use this visit. */
@@ -213,7 +216,7 @@ export class Game {
     this.controllers = [];
     this.acc = 0;
     // Team battles: each player has their own budget (a handicap when they differ) and a random team.
-    this.picks = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [] }));
+    this.picks = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [], filter: '' }));
     this.drawn = this.picks.map(() => this.randomShip());
     this.mode = 'duel';
     this.teamMatch = null;
@@ -296,7 +299,7 @@ export class Game {
   /** Player i's column as it is before anyone has chosen anything. */
   firstChoice(i: number): PlayerChoice {
     const { ships } = this.config;
-    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, skill: 'normal', budget: this.withinBudgets(this.config.teams.defaultBudget) };
+    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, skill: 'normal', budget: this.withinBudgets(this.config.teams.defaultBudget), sort: 'score' };
   }
 
   /** As everywhere else, the least wins if tweaks put it above the most. */
@@ -309,7 +312,7 @@ export class Game {
   rememberChoices(): void {
     if (this.online) return;
     // A budget left at the default isn't a choice: it follows the default if that is tweaked.
-    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, skill, budget }, i) => ({ ship, human, skill, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
+    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, skill, budget, sort }, i) => ({ ship, human, skill, sort, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
     // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
     if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
   }
@@ -319,10 +322,10 @@ export class Game {
     const { mode, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     this.picks.forEach((pick, i) => {
-      const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, budget: chosen = first.budget } = players[i] ?? {};
+      const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, sort = first.sort, budget: chosen = first.budget } = players[i] ?? {};
       const budget = this.withinBudgets(chosen);
       const redraw = budget !== pick.budget || !pick.team.length || !teamFits(pick.team, budget, ships, teams);
-      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, skill, budget });
+      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, skill, budget, sort });
       if (redraw) this.rollTeam(pick);
     });
   }
@@ -351,6 +354,29 @@ export class Game {
     this.pickChanged(this.picks[i]);
   }
 
+  /** Sort player i's ship list. Neither this nor the filter changes the pick, so a player who is ready still is. */
+  setSort(i: number, sort: unknown): void {
+    if (!isShipSort(sort) || sort === this.picks[i].sort) return;
+    this.picks[i].sort = sort;
+    this.rememberChoices();
+    this.render();
+  }
+
+  /** Show only the ships that match `filter` in player i's list. */
+  setFilter(i: number, filter: string): void {
+    this.picks[i].filter = filter;
+    this.render();
+  }
+
+  /** Enter in the filter box: pick the first ship listed, and list them all again. */
+  chooseFiltered(i: number): void {
+    const pick = this.picks[i], first = this.duelChoices(pick)[0];
+    if (!pick.filter.trim() || first === undefined) return;
+    pick.filter = '';
+    this.choose(i, first);
+    this.render(); // (`choose` does nothing in an online opponent's column)
+  }
+
   stepBudget(i: number, dir: number): void {
     if (this.online && i !== this.online.me) return;
     if (this.changeBudget(this.picks[i], dir)) this.pickChanged(this.picks[i]);
@@ -369,8 +395,7 @@ export class Game {
 
   /** Whether there was room for a step: at the limit nothing changes. */
   changeBudget(pick: PlayerPick, dir: number): boolean {
-    const t = this.config.teams;
-    const b = Math.max(t.minBudget, Math.min(t.maxBudget, pick.budget + dir * t.budgetStep));
+    const b = this.withinBudgets(pick.budget + dir * this.config.teams.budgetStep);
     if (b === pick.budget) return false;
     pick.budget = b;
     this.rollTeam(pick);
@@ -394,13 +419,7 @@ export class Game {
       // Online, this browser drives only its own column, with either set of keys.
       if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick) || changed; return; }
       const k = controls.players[i];
-      if (this.mode === 'team') changed = this.teamPickKeys(pick, k) || changed;
-      else {
-        const ids = this.duelChoices(), idx = ids.indexOf(pick.ship);
-        const move = (d: number) => { pick.ship = ids[(idx + d + ids.length) % ids.length]; pick.ready = false; changed = true; };
-        if (this.keys.consumeRepeating(k.thrust) || this.keys.consumeRepeating(k.left)) move(-1);
-        if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
-      }
+      changed = this.pickKeys(pick, k) || changed;
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
     });
@@ -409,6 +428,26 @@ export class Game {
     // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
     const humans = this.picks.filter((p) => p.human);
     if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
+  }
+
+  /** The keys that change a pick, in either mode, locally and online. Returns whether they changed anything. */
+  pickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
+    return this.mode === 'team' ? this.teamPickKeys(pick, k) : this.duelPickKeys(pick, k);
+  }
+
+  /** Duel picker keys: thrust / left go up the list as it is shown, down / right go down it. */
+  duelPickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
+    let changed = false;
+    const move = (dir: 1 | -1) => {
+      const ship = stepPick(this.duelChoices(pick), pick.ship, dir);
+      if (ship === pick.ship) return;
+      pick.ship = ship;
+      pick.ready = false;
+      changed = true;
+    };
+    if (this.keys.consumeRepeating(k.thrust) || this.keys.consumeRepeating(k.left)) move(-1);
+    if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
+    return changed;
   }
 
   /** Team mode picker keys: thrust / down change the budget, left / right draw a new team. */
@@ -426,7 +465,7 @@ export class Game {
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during a match (applyTweaks)
     this.teamMatch = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
-    this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
+    this.picks.forEach((p, i) => { p.filter = ''; if (!this.online || i === this.online.me) p.ready = false; });
     if (this.online) this.online.lock = null;
     this.setOverlay('menu');
     this.startDemo();
@@ -476,7 +515,7 @@ export class Game {
     for (const p of this.picks) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
       // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
-      const budget = Math.max(teams.minBudget, Math.min(teams.maxBudget, p.budget));
+      const budget = this.withinBudgets(p.budget);
       if (budget !== p.budget || !p.team || !teamFits(p.team, budget, ships, teams)) { p.budget = budget; this.rollTeam(p); }
     }
     this.render();
@@ -528,8 +567,8 @@ export class Game {
 
   shipById(id: string): ShipConfig | undefined { return this.config.ships.find((s) => s.id === id); }
 
-  /** The duel picker's choices, top to bottom: Random, then every ship. */
-  duelChoices(): string[] { return [RANDOM_SHIP, ...this.config.ships.map((s) => s.id)]; }
+  /** The choices in a player's duel list, top to bottom, as they sorted and filtered it. */
+  duelChoices(pick: PlayerPick): string[] { return listShips(this.config.ships, pick); }
 
   randomShip(): string {
     const ships = this.config.ships;
