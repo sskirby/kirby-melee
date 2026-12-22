@@ -7,6 +7,7 @@ import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
 import { checkFile, checkValue, describeProblems, type Problem, type Schema } from '../src/schema.ts';
 import { World } from '../src/sim.ts';
+import { tryOut } from '../src/trial.ts';
 import { AIPilot } from '../src/ai.ts';
 import { makeRng } from '../src/util.ts';
 import { configSchemas } from '../tools/config-schemas.ts';
@@ -226,6 +227,18 @@ test('whatever the checks let through can be fought with', async () => {
     assert.ok(world.time >= 6, `${what}: the clock stands still`);
     for (const o of [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones]) assert.ok([o.x, o.y, o.vx, o.vy].every(Number.isFinite), `${what}: a ${o.kind} is nowhere`);
   }
+});
+
+test('numbers so big that ships and shots end up nowhere fail a trial fight', async () => {
+  tryOut(await load({}));
+  const nowhere = async (files: TweakFiles, ship: RegExp) => { const config = await load(files); assert.throws(() => tryOut(config), ship); };
+  await nowhere({ [TALON]: { radius: 1e308 } }, /trial fight with Talon Interceptor.*far too big/);
+  await nowhere({ [TALON]: { primary: { mass: 1e308 } } }, /Talon Interceptor/); // (only once a shot lands)
+  await nowhere({ [GAME]: { physics: { gravitationalConstant: 1e308 } } }, /config\/game\.json/);
+  await nowhere({ [GAME]: { hazardMultipliers: { high: 1e308 } } }, /config\/game\.json/);
+  const { variety } = await fsRead(GAME);
+  variety.centralBodyTypes.at(-1).densityMultiplier = 1e308; // one that few matches roll
+  await nowhere({ [GAME]: { variety } }, /config\/game\.json/);
 });
 
 test('a number field cannot become a string of HTML', async () => {

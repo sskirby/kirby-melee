@@ -39,7 +39,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
     try {
       value = await readJson(path);
     } catch (e) {
-      if (fallback === undefined || /not valid JSON/.test((e as Error).message)) throw e;
+      if (fallback === undefined || e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
       return fallback;
     }
     problems.push(...checkFile(kind, value, path));
@@ -124,16 +124,39 @@ function contradictions({ game, net, teams }: Config): Problem[] {
     ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []))];
 }
 
+/** A file did not arrive, which says nothing about whether the game has it: the connection dropped, or the server is in trouble. */
+export class DownloadError extends Error {}
+
+/** How long to wait before each new try at a file that did not arrive, in milliseconds. */
+const RETRY_WAITS = [500, 1500];
+
 async function fetchJson(path: string, signal?: AbortSignal): Promise<Json> {
-  const res = await fetch(path, { cache: 'no-cache', signal });
-  if (!res.ok) throw new Error(`Could not load ${path} (${res.status})`);
+  for (const wait of RETRY_WAITS) {
+    try {
+      return await fetchOnce(path, signal);
+    } catch (e) {
+      if (signal?.aborted || !(e instanceof DownloadError)) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  return fetchOnce(path, signal);
+}
+
+async function fetchOnce(path: string, signal?: AbortSignal): Promise<Json> {
   try {
+    const res = await fetch(path, { cache: 'no-cache', signal });
+    if (res.status >= 500 || res.status === 408 || res.status === 429) throw new Error(String(res.status)); // the server is too busy, or broken
+    if (!res.ok) throw new MissingError(`Could not load ${path} (${res.status})`);
     return await res.json();
   } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new Error(`${path} is not valid JSON: ${(e as Error).message}`);
+    if (signal?.aborted || e instanceof MissingError) throw e;
+    if (e instanceof SyntaxError) throw new Error(`${path} is not valid JSON: ${e.message}`);
+    throw new DownloadError(`Could not download ${path} (${(e as Error).message})`);
   }
 }
+
+/** The server answered that it has no such file, or won't give it. */
+class MissingError extends Error {}
 
 export const browserReadJson: ReadJson = (path) => fetchJson(path);
 
@@ -143,6 +166,6 @@ export const readJsonWithin = (seconds: number): ReadJson => async (path) => {
   try {
     return await fetchJson(path, signal);
   } catch (e) {
-    throw signal.aborted ? new Error(`Could not load ${path}: no answer for ${seconds} seconds`) : e;
+    throw signal.aborted ? new DownloadError(`Could not load ${path}: no answer for ${seconds} seconds`) : e;
   }
 };

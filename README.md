@@ -151,9 +151,11 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   migration step there.
 - Saving and importing check the result against the schemas in `schemas/`, and say what
   is wrong: a setting that is missing, of the wrong type or out of range, or one the game
-  doesn't know. A key that starts with `_` is a note to yourself, allowed anywhere.
+  doesn't know. They also run a few short fights, and refuse numbers so big that ships or
+  shots end up nowhere. A key that starts with `_` is a note to yourself, allowed anywhere.
 - If a tweak stops the game from starting anyway, the error screen offers to start without
-  tweaks (or add `?notweaks` to the URL) or to delete them.
+  tweaks (or add `?notweaks` to the URL) or to delete them. If it hangs the page, reload:
+  the game offers the same before it tries again.
 
 **[docs/config-reference.md](docs/config-reference.md)** says what every field in every
 file does (the config editor shows the same note for the field under the cursor):

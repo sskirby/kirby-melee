@@ -309,6 +309,15 @@ test('saving or importing a config without a section the game needs is refused',
   expect(await savedTweaks(page)).toBeNull();
 });
 
+test('saving numbers too big to fight with is refused', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await setEditorText(page, JSON.stringify({ ...JSON.parse(await editorText(page)), radius: 1e308 }));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/In a trial fight with Talon Interceptor.*far too big/);
+  expect(await savedTweaks(page)).toBeNull();
+});
+
 test('a misspelt setting is refused on save, pointed out on import, and does not stop the game', async ({ page }) => {
   const misspelt = { [TALON]: { thurst: 300 } }, says = /talon_interceptor\.json: thurst is not a setting the game knows \(did you mean "thrust"\?\)/;
   await openGame(page);
@@ -389,9 +398,8 @@ test.describe('an error in a later frame', () => {
   test('waits for the config editor to close, whose keys still work', async ({ page }) => {
     await openGame(page);
     await openEditor(page, TALON);
-    const thrown = page.waitForEvent('pageerror');
     await breakLoop(page);
-    await thrown;
+    await page.waitForFunction(() => window.kirbyMelee.stoppedBehindEditor); // (after several frames)
     await expect(page.locator('#fatal')).toHaveCount(0);
     await page.locator('#tweaks textarea').press('Escape');
     await expect(page.locator('#tweaks')).toBeHidden();
@@ -403,7 +411,7 @@ test.describe('an error in a later frame', () => {
     await page.evaluate(() => { const k = window.kirbyMelee; k.useGameConfig({ ...k.ownConfig, game: structuredClone(k.ownConfig.game) }); k.startDemo(); });
     await breakLoop(page);
     await expect(page.locator('#fatal')).toContainText('later test error');
-    await expect(page.locator('#fatal button')).toHaveCount(0);
+    await expect(page.locator('#fatal button')).toHaveText(['Reload']);
   });
 });
 
@@ -441,7 +449,7 @@ test('a browser without WebGL is told so, and its tweaks are not blamed', async 
   });
   await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
   await expect(page.locator('#fatal pre')).toHaveText(/can't show 3D graphics.*hardware acceleration.*another browser/);
-  await expect(page.locator('#fatal button')).toHaveCount(0);
+  await expect(page.locator('#fatal button')).toHaveText(['Reload']);
 });
 
 test('a browser that blocks saved data still starts the game, and saving tweaks says why it cannot', async ({ page }) => {
@@ -539,7 +547,7 @@ test("another tab's ship can be deleted here", async ({ page, context }) => {
 
 test('a first load that fails still lists the files to pick from', async ({ page }) => {
   await openGame(page);
-  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 3 });
   await page.click('#btn-tweaks');
   await expect(page.locator('#tweaks .status')).toHaveText(/game\.json \(503\)/);
   await selectFile(page, 'config/game.json');
@@ -549,7 +557,7 @@ test('a file that fails to load once is not taken for a ship of your own', async
   await openGame(page);
   await openEditor(page, TALON);
   const before = await editorText(page), WEDGE = 'config/ships/dominion_wedge.json';
-  await page.route(`**/${WEDGE}`, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route(`**/${WEDGE}`, (route) => route.fulfill({ status: 503 }), { times: 3 });
   const pick = page.locator(`#tweaks .files button[title^="${WEDGE}"]`);
   await pick.click();
   await expect(page.locator('#tweaks .status')).toHaveText(/dominion_wedge\.json \(503\).*retry/);

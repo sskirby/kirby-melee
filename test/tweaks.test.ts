@@ -1,8 +1,8 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks } from '../src/tweaks.ts';
-import { loadConfig, readJsonWithin } from '../src/config.ts';
+import { browserReadJson, DownloadError, loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
 import type { TweakStorage } from '../src/tweaks.ts';
@@ -382,4 +382,43 @@ test('the editor gives up on a config file that never comes, and says which', as
   clearTimeout(alive);
   t.mock.method(globalThis, 'fetch', async () => new Response('{"a":1}'));
   assert.deepEqual(await readJsonWithin(5)('config/net.json'), { a: 1 });
+});
+
+/** Stands in for the network: answers each request for `path` with the next of `answers` (then the last again), and for other files with their real text. */
+function network(t: TestContext, path: string, answers: (() => Response)[]): { asked: number } {
+  const seen = { asked: 0 };
+  t.mock.method(globalThis, 'fetch', async (asked: string) => (asked === path ? answers[Math.min(seen.asked++, answers.length - 1)]() : new Response(JSON.stringify(await fsRead(asked)))));
+  // The waits between tries take no time.
+  t.mock.method(globalThis, 'setTimeout', (run: () => void) => { queueMicrotask(run); });
+  return seen;
+}
+const dropped = (): Response => { throw new TypeError('Failed to fetch'); };
+/** The connection drops halfway through the file. */
+const cutShort = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"a":')); c.error(new TypeError('network error')); } }));
+const status = (status: number) => () => new Response('', { status });
+
+test('a config file that does not arrive is asked for twice more', async (t) => {
+  const seen = network(t, 'config/net.json', [dropped, cutShort, () => new Response('{"a":1}')]);
+  assert.deepEqual(await browserReadJson('config/net.json'), { a: 1 });
+  assert.equal(seen.asked, 3);
+});
+
+test('a config file that never arrives stops the load by name, even one the game could do without or with tweaks for it', async (t) => {
+  for (const [path, answer, why] of [['config/game.json', dropped, 'Failed to fetch'], ['config/sound.json', status(503), '503']] as const) {
+    const seen = network(t, path, [answer]);
+    const says = (e: Error) => e instanceof DownloadError && e.message === `Could not download ${path} (${why})`;
+    await assert.rejects(loadConfig(browserReadJson), says);
+    assert.equal(seen.asked, 3);
+    await assert.rejects(loadConfig(tweakedReadJson(browserReadJson, { [path]: { enabled: false } })), says);
+    t.mock.restoreAll();
+  }
+});
+
+test('a config file that is missing or broken is not asked for again', async (t) => {
+  for (const [answer, says] of [[status(404), /Could not load config\/net\.json \(404\)/], [() => new Response('{'), /config\/net\.json is not valid JSON/]] as const) {
+    const seen = network(t, 'config/net.json', [answer]);
+    await assert.rejects(browserReadJson('config/net.json'), says);
+    assert.equal(seen.asked, 1);
+    t.mock.restoreAll();
+  }
 });

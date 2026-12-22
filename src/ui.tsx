@@ -61,7 +61,7 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
 }
 
 /** The "could not start" screen (or "the game stopped"), for when there is no game to show. It takes the place of a menu that is already up. */
-export function renderFatal(container: HTMLElement, { title, message, store, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; onNoTweaks: () => void; onReset: () => void }): void {
+export function renderFatal(container: HTMLElement, { title, message, store, reload, onReload, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; reload: string; onReload: () => void; onNoTweaks: () => void; onReset: () => void }): void {
   const fileHint = location.protocol === 'file:'
     ? '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.'
     : '';
@@ -79,6 +79,7 @@ export function renderFatal(container: HTMLElement, { title, message, store, onN
           <Button id="btn-fatal-notweaks" big onClick={onNoTweaks}>Start without tweaks</Button>
           <Button id="btn-fatal-reset" onClick={onReset}>Delete all tweaks</Button>
         </div>)}
+      <Button id="btn-fatal-reload" big={!store} onClick={onReload}>{reload}</Button>
     </Overlay>)));
 }
 

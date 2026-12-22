@@ -12,6 +12,7 @@
 // Nothing in here touches the DOM, so it also runs under Node for the tests.
 
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
+import { DownloadError } from './config.ts';
 import type { Migration } from './migrations.ts';
 import type { Json, ReadJson, TweakFiles } from './types.ts';
 
@@ -71,7 +72,7 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
     try {
       base = await readJson(path);
     } catch (e) {
-      if (/not valid JSON/.test((e as Error).message)) throw e;
+      if (e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
       base = {}; // a file that only exists as a tweak, e.g. a new ship
     }
     return mergePatch(base, patch); // (loadConfig checks the result)
