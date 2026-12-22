@@ -472,10 +472,9 @@ test('the HUD names each player\'s abilities, with keys and energy costs, and di
   }
   await setEnergy(0);
   for (const i of [0, 1]) await expect(label(i, 'secondary')).toHaveCSS('opacity', '0.45');
-  // A redraw (a pause) keeps them dim.
-  await page.evaluate(() => { const k = window.kirbyMelee; k.togglePause(); });
+  // New ones (here as a player goes from touch to keys) come up dimmed, before the next frame.
+  await page.evaluate(() => { const k = window.kirbyMelee; for (const touch of [true, false]) { k.touchUi = touch; k.render(); } });
   await expect(label(0, 'secondary')).toHaveCSS('opacity', '0.45');
-  await page.evaluate(() => { const k = window.kirbyMelee; k.togglePause(); });
   await setEnergy(await page.evaluate(() => Math.min(...window.kirbyMelee.world!.ships.map((s) => s.cfg.energy.max))));
   for (const i of [0, 1]) await expect(label(i, 'secondary')).toHaveCSS('opacity', '1');
 
@@ -490,6 +489,23 @@ test('the HUD names each player\'s abilities, with keys and energy costs, and di
   await tick(page, 5);
   await expect(page.locator('#replay-timeline')).toBeVisible();
   await expect(page.locator('#hud .ability')).toHaveCount(0);
+});
+
+test('the HUD dims a held ability, and names one that has no name', async ({ page }) => {
+  await openGame(page);
+  const slot = await page.evaluate(() => {
+    const k = window.kirbyMelee, jet = k.ship('grid_lightjet');
+    const held = jet.primary?.type === 'channel' ? 'primary' : 'secondary', other = held === 'primary' ? 'secondary' : 'primary';
+    jet[other]!.name = '';
+    k.startMatch({ ships: [jet.id, jet.id], humans: [true, false], seed: 1 });
+    k.world!.ships[0].energy = 0;
+    return { held, other };
+  });
+  await tick(page);
+  const held = page.locator(`#hud .ability[data-slot="${slot.held}"]`);
+  await expect(held.locator('.cost')).toHaveText(/^\d+\/s$/);
+  await expect(held).toHaveCSS('opacity', '0.45');
+  await expect(page.locator(`#hud .ability[data-slot="${slot.other}"] .name`)).toHaveText(slot.other === 'primary' ? 'Primary' : 'Special');
 });
 
 test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {

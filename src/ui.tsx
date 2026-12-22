@@ -28,7 +28,7 @@ import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
 import { COMING_BACK, type OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
-import { clock } from './util.ts';
+import { clock, short } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig, Slot } from './types.ts';
 import {
   Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
@@ -646,6 +646,9 @@ function keysFor(g: Game, i: number, action: keyof PlayerKeys): string[] {
   return [...new Set(codes)].map(keyLabel);
 }
 
+/** An ability's name, or which key it is on if it has none. */
+const abilityName = (ship: ShipConfig, slot: Slot): string => ship[slot]?.name || (slot === 'primary' ? 'Primary' : 'Special');
+
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
 function PauseKeys({ g }: GameProps) {
   const { controls } = g.config;
@@ -665,8 +668,8 @@ function PauseKeys({ g }: GameProps) {
               {([
                 ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
                 ['Thrust', keys(i, 'thrust')],
-                [s.cfg.primary?.name ?? 'Primary', keys(i, 'primary')],
-                [s.cfg.secondary?.name ?? 'Special', keys(i, 'secondary')],
+                [abilityName(s.cfg, 'primary'), keys(i, 'primary')],
+                [abilityName(s.cfg, 'secondary'), keys(i, 'secondary')],
               ] as const).map(([what, key]) => (
                 <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
             </dl>
@@ -996,7 +999,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
             <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
-            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ab={ship.cfg[slot]} />)}
+            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={ship.cfg} />)}
           </HudPanel>);
       })}
     </div>);
@@ -1024,12 +1027,16 @@ function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
 }
 
 /** One of a player's abilities under their energy bar: its key, name and energy cost. Game.updateAbilityLabels sets `data-no-energy`, which dims it. */
-function AbilityLabel({ g, i, slot, ab }: PlayerProps & { slot: Slot; ab: Ability | undefined }) {
+function AbilityLabel({ g, i, slot, ship }: PlayerProps & { slot: Slot; ship: ShipConfig }) {
+  const ab = ship[slot];
   if (!ab) return null;
   return (
     <div className={cx('ability mt-1 flex items-start gap-1.5 text-2xs leading-4 data-no-energy:opacity-45 phone:[display:none]', i > 0 && 'flex-row-reverse')} data-player={i} data-slot={slot}>
-      {keysFor(g, i, slot).map((key) => <span key={key} className="key min-w-4 flex-none rounded-[3px] border border-edge px-1 text-center leading-3.5 font-bold">{key}</span>)}
-      <span className="name min-w-0 flex-1 wrap-anywhere">{ab.name ?? (slot === 'primary' ? 'Primary' : 'Special')}</span>
+      {/* (Two long key names go one above the other, or they would leave no room for the ability's.) */}
+      <span className={cx('flex max-w-1/2 flex-none flex-wrap gap-1', i > 0 && 'justify-end')}>
+        {keysFor(g, i, slot).map((key) => <span key={key} className="key min-w-4 rounded-[3px] border border-edge px-1 text-center leading-3.5 font-bold">{key}</span>)}
+      </span>
+      <span className="name min-w-0 flex-1 wrap-anywhere">{abilityName(ship, slot)}</span>
       <span className="cost flex-none font-bold text-energy">{energyPrice(ab)}</span>
     </div>);
 }
@@ -1225,7 +1232,7 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
 }
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
-const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
+const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? short(v) : v}${unit}`);
 /** How many characters fit on one line of a stat sheet's column. */
 const COLUMN_CHARS = 18;
 /** A stat: its label and value in one column, or across both when they are too long for that. A long value is text to read, so it isn't bold. */

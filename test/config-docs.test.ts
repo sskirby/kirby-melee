@@ -138,7 +138,13 @@ test('an ability\'s energy cost is written short for the HUD', () => {
   assert.equal(price('Launch Strike Fighters', { energyCost: 14 }), '14');
   assert.equal(price('Launch Strike Fighters', { energyCost: 0 }), '', 'free');
   assert.equal(price('Tractor Beam', { drainPerSecond: 6 }), '6/s', 'held');
+  assert.equal(price('Tractor Beam', { drainPerSecond: 0 }), '', 'held for free');
   assert.equal(price('Plasma Cannon', { energyCost: 2 }), '2+', 'holding the key charges it');
+  for (const holdCharge of [{ maxTime: 1, maxMultiplier: 3 }, { maxTime: 0, drainPerSecond: 6, maxMultiplier: 3 }]) {
+    assert.equal(price('Plasma Cannon', { energyCost: 2, holdCharge }), '2', 'charging takes nothing more');
+  }
+  assert.equal(price('Plasma Cannon', { energyCost: 0.1 + 0.2 }), '0.3+');
+  assert.equal(price('Tractor Beam', { drainPerSecond: 0.1 + 0.2 }), '0.3/s');
   const lance = all.find((ab) => ab.type === 'beam' && ab.scalesWithEnergy)!;
   assert.equal(energyPrice(lance), `${lance.energyCost}+`, 'takes the whole battery');
 });

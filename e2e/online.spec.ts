@@ -353,7 +353,18 @@ test('either player pauses an online match for both, and either resumes it', asy
   for (const p of [host, guest]) expect((await loops(p)).filter((l) => l.startsWith('thrust'))).toHaveLength(1);
 
   // Each sees their own ship's abilities, with both keys that use them.
-  await expect(guest.page.locator('#hud .p1 .ability[data-slot="primary"] .key')).toHaveText(['F', '.']);
+  const primary = guest.page.locator('#hud .p1 .ability[data-slot="primary"]');
+  await expect(primary.locator('.key')).toHaveText(['F', '.']);
+  const [f, dot] = await primary.locator('.key').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().left));
+  expect(f, 'in the order the pause screen has them').toBeLessThan(dot);
+  // Long key names leave the ability's name room, and a key that is in both sets shows once.
+  const bind = (keys: string[]) => guest.page.evaluate((keys) => { const k = window.kirbyMelee; k.config.controls.players.forEach((p, i) => { p.primary = keys[i]; }); k.render(); }, keys);
+  await bind(['NumpadSubtract', 'NumpadMultiply']);
+  expect((await primary.locator('.name').boundingBox())!.width).toBeGreaterThan(80);
+  expect((await primary.boundingBox())!.height).toBeLessThan(40);
+  await bind(['KeyF', 'KeyF']);
+  await expect(primary.locator('.key')).toHaveText(['F']);
+  await bind(['KeyF', 'Period']);
   await expect(guest.page.locator('#hud .p0 .ability')).toHaveCount(0);
   await expect(host.page.locator('#hud .p0 .ability')).toHaveCount(2);
   await expect(host.page.locator('#hud .p1 .ability')).toHaveCount(0);
