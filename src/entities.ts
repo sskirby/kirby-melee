@@ -281,7 +281,7 @@ export type SimEvent =
   | ({ type: 'subvert' | 'collapse' } & At)
   | ({ type: 'zone' | 'well' | 'flak'; radius: number } & At)
   | ({ type: 'pulse'; radius: number; look: PulseLook } & At)
-  | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number } & At)
+  | ({ type: 'explosion'; size: number; debris?: boolean; what: ExplosionKind; id?: number; /** The asteroids that a broken one leaves. */ pieces?: number[] } & At)
   | ({ type: 'fizzle'; size?: number; debris?: boolean; what?: ExplosionKind } & At)
   | { type: 'beam'; x: number; y: number; angle: Radians; length: number; color: Color; width: number; duration: number; owner: number; arc?: boolean; look?: string }
   | { type: 'decloak' | 'tether' | 'snap' | 'ram'; id: number; x: number; y: number }

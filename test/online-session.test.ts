@@ -731,3 +731,38 @@ test('a big message still arriving counts as hearing from the other side, howeve
   r.pass(limit + 1);
   assert.equal(r.host.online, null);
 });
+
+test('one that has to leave as the picker comes up, as its demo fight cannot be played, takes nothing more from the host', async () => {
+  const leavesAtPicker = (g: FakeGame) => {
+    const showMenu = g.showMenu;
+    g.showMenu = () => { g.showMenu = showMenu; g.leaveOnline({ reason: 'too much' }); };
+  };
+  const r = await room();
+  leavesAtPicker(r.guest);
+  r.guest.online!.playWith({ ...shipped }, 'x', width(3000), true);
+  assert.equal(r.guest.online, null);
+  assert.notEqual(r.guest.toastText, 'The host changed the config tweaks.');
+
+  const s = await room();
+  s.watch(await browser());
+  s.settle();
+  const [watcher] = s.watchers;
+  watcher.state = 'over';
+  leavesAtPicker(watcher);
+  watcher.online!.showView({ type: 'view', mode: 'team', hazards: 'high', menu: true, picks: [] } as never); // (not a whole one: nothing happens)
+  assert.ok(watcher.online);
+  watcher.online.showView({ type: 'view', mode: 'team', hazards: 'high', menu: true, picks: [{}, {}] } as never);
+  assert.deepEqual([watcher.online, watcher.mode, watcher.hazardLevel], [null, 'duel', 'normal']);
+
+  // The same, for a picker still to be drawn when the next message comes.
+  const t = await room();
+  t.watch(await browser());
+  t.settle();
+  const [late] = t.watchers, session = late.online!;
+  late.state = 'over';
+  leavesAtPicker(late);
+  session.newestView = { type: 'view', mode: 'duel', hazards: 'normal', menu: true, picks: [{}, {}] } as never;
+  session.take({ type: 'bye' });
+  assert.equal(late.online, null);
+  assert.equal(late.left!.reason, 'too much', 'still told why, and not that the players left');
+});

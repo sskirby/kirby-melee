@@ -287,7 +287,7 @@ export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
   const [lx, ly] = s.wallLast;
   const dx = world.arena.shortX(sx - lx), dy = world.arena.shortY(sy - ly);
   if (Math.hypot(dx, dy) < (tr.spacing ?? 14)) return;
-  world.walls.push({ id: world.nextId++, kind: 'wall', owner: s, x: lx, y: ly, dx, dy, t: tr.duration, duration: tr.duration, damage: tr.damage, color: ab.color, alive: true });
+  world.add(world.walls, { id: world.nextId++, kind: 'wall', owner: s, x: lx, y: ly, dx, dy, t: tr.duration, duration: tr.duration, damage: tr.damage, color: ab.color, alive: true });
   s.wallLast = [sx, sy];
 }
 
@@ -395,7 +395,7 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
       Object.assign(d, { x: s.x, y: s.y, angle: s.angle, r: s.r, mass: s.mass,
         vx: s.vx + cos(s.angle) * ab.speed, vy: s.vy + sin(s.angle) * ab.speed });
     }
-    world.drones.push(d);
+    world.add(world.drones, d);
   }
   world.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
 }

@@ -81,10 +81,13 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
 }
 
 export const MAX_TWEAKS_BYTES = 512 * 1024;
+/** Each file is fetched and checked on its own: more than this is no real mod, only a long wait. */
+const MAX_TWEAKED_FILES = 400;
 
 /** Tweaks from outside (an import, an online host): only config files, as objects, of a sane size. Throws if not. */
 export function checkTweakFiles(files: unknown): TweakFiles {
   if (!isObj(files)) throw new Error('Tweaks must be an object of files.');
+  if (Object.keys(files).length > MAX_TWEAKED_FILES) throw new Error(`Those tweaks change more than ${MAX_TWEAKED_FILES} files.`);
   for (const [path, patch] of Object.entries(files)) {
     if (!/^config\/(?:[\w-]+\/)?[\w-]+\.json$/.test(path)) throw new Error(`Unexpected file in tweaks: ${String(path).slice(0, 80)}`);
     if (!isObj(patch)) throw new Error(`Tweaks for ${path} must be an object.`);
