@@ -4,9 +4,9 @@ import { Worker } from 'node:worker_threads';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.ts';
-import { World } from '../src/sim.ts';
+import { MAX_BODIES, World } from '../src/sim.ts';
 import { Lockstep, SPECTATOR, inputDelayFor, packInput, unpackInput } from '../src/net.ts';
-import { saveWorld, loadWorld, hashWorld, BadWorldError } from '../src/netstate.ts';
+import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import { makeRng } from '../src/util.ts';
 import { headingOff, steerToward } from '../src/touch.ts';
@@ -69,13 +69,13 @@ test('every matchup plays out exactly as recorded', async () => {
  * whether to lose the nth key message each way, and `jitter` adds up to that many frames more
  * to each (so they overtake each other).
  */
-function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number, _from: number): boolean => false, jitter = 0 } = {}) {
+function pair({ latency = 3, delayTicks = 12, hashEvery = 60, lose = (_n: number, _from: number): boolean => false, jitter = 0, maxBodies = Infinity } = {}) {
   const queues: { at: number; m: NetMessage }[][] = [[], []];
   const keysSent = [0, 0];
   const rng = makeRng(99);
   let frame = 0;
   const mk = (me: 0 | 1) => {
-    const world = new World(game, [ships[2], ships[5]], { seed: 77 });
+    const world = new World(game, [ships[2], ships[5]], { seed: 77, maxBodies });
     return new Lockstep({ world, me, delayTicks, hashEvery, send: (m: NetMessage) => {
       let at = frame + latency;
       if (m.type === 'in') {
@@ -405,9 +405,9 @@ test('either player pauses and resumes both worlds on the same tick', () => {
   assert.equal(g.resyncs, 0);
 });
 
-/** A guest 50 ticks into a duel that has asked for the host's world, and that world. */
+/** A guest 50 ticks into a duel, both worlds with the limits of an online match, that has asked for the host's world, and that world. */
 function awaiting() {
-  const { sides, run } = pair();
+  const { sides, run } = pair({ maxBodies: MAX_BODIES });
   run(25);
   const [host, guest] = sides;
   guest.askForSnapshot();
@@ -417,36 +417,44 @@ function awaiting() {
 test('a saved world that is broken, or has far too much in it, is refused as it arrives', () => {
   const bad: Record<string, (s: ReturnType<typeof saveWorld>) => object> = {
     'an empty one': () => ({}),
-    'one with nothing in its lists': (s) => ({ ...s, ships: [null] }),
-    'too many bodies': (s) => ({ ...s, orphans: Array.from({ length: 300_000 }, (_, i) => ({ id: 1000 + i })) }),
-    'too many rocks about to come': (s) => ({ ...s, asteroidRespawnTimers: Array(300_000).fill(0) }),
-    'too many rocks to come later': (s) => ({ ...s, theme: { ...s.theme, asteroidCount: 1e9 } }),
-    'a ship with an endless list': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: Array(300_000).fill({}) }, s.ships[1]] }),
-    'a ship with an endless set': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: { $set: Array(300_000).fill(1) } }, s.ships[1]] }),
-    'a gun that never stops firing': (s) => ({ ...s, ships: [{ ...s.ships[0], cfg: { ...ships[2], primary: { ...ships[2].primary, count: 1e9 } } }, s.ships[1]] }),
+    'one with nothing in its lists': (s) => ({ ...s, asteroids: [null] }),
+    'too many bodies': (s) => ({ ...s, orphans: Array.from({ length: 20_000 }, (_, i) => ({ id: 1000 + i })) }),
+    'too many rocks about to come': (s) => ({ ...s, asteroidRespawnTimers: Array(20_000).fill(0) }),
+    'more ships than the match has': (s) => ({ ...s, ships: [...s.ships, { ...s.ships[0], id: 999 }] }),
+    'a ship with an endless list': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: Array(100_000).fill(1) }, s.ships[1]] }),
+    'a ship with an endless set': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: { $set: Array(100_000).fill(1) } }, s.ships[1]] }),
   };
   for (const [what, change] of Object.entries(bad)) {
     const { host, guest, saved } = awaiting();
-    assert.throws(() => guest.receive({ type: 'snap', n: host.tick, s: change(saved), p: false }), BadWorldError, what);
+    assert.throws(() => guest.receive({ type: 'snap', n: host.tick, s: change(saved), p: false }), /saved world|null/, what);
   }
 });
 
-test('a match stops once there is far too much in its world', () => {
-  const { sides, run } = pair();
-  run(25);
-  const [host] = sides;
-  for (let i = 0; i < 1600; i++) host.world.spawnAsteroid({ x: 1000, y: 0, vx: 0, vy: 0, r: 1 });
-  assert.throws(() => host.stepOnce(), BadWorldError);
+test('a saved world cannot change what a ship is', () => {
+  const { host, guest, saved } = awaiting();
+  const cfg = guest.world.ships[1].cfg;
+  guest.receive({ type: 'snap', n: host.tick, s: { ...saved, ships: [saved.ships[0], { ...saved.ships[1], cfg: { ...cfg, crew: 1e9 } }] }, p: false });
+  assert.equal(guest.world.ships[1].cfg, cfg);
 });
 
-test('a resync gives up on a world too slow to catch up from', () => {
+test('a ship that can rewind five minutes still has its world saved and loaded', () => {
+  const { host, guest } = awaiting();
+  host.world.ships[0].trail = Array.from({ length: 6000 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, angle: host.world.ships[0].angle, crew: 1 }) as never);
+  guest.receive({ type: 'snap', n: host.tick, s: JSON.parse(JSON.stringify(saveWorld(host.world))), p: false });
+  assert.equal(guest.world.ships[0].trail!.length, 6000);
+});
+
+test('worlds that take too long to catch up from are given up on, together as well as each', (t) => {
   const { host, guest, saved } = awaiting();
-  let clock = 0;
-  const now = performance.now;
-  performance.now = () => (clock += 1000); // each tick replayed takes a second
-  try {
-    assert.throws(() => guest.receive({ type: 'snap', n: host.tick - 30, s: saved, p: false }), BadWorldError);
-  } finally { performance.now = now; }
+  let clock = 0, perTick = 100;
+  t.mock.method(performance, 'now', () => (clock += perTick));
+  const take = () => { guest.awaitingSnapshot = true; guest.receive({ type: 'snap', n: host.tick - 5, s: saved, p: false }); };
+  assert.doesNotThrow(take, 'under a second');
+  assert.throws(() => { for (let i = 0; i < 5; i++) take(); }, /too long/);
+  perTick = 0.01;
+  guest.replaying = false;
+  clock += 60_000;
+  assert.doesNotThrow(() => { for (let i = 0; i < 100; i++) take(); }, 'ordinary ones, a minute later');
 });
 
 /**

@@ -58,6 +58,8 @@ interface Spark extends Particle { max: number; vx: number; vy: number; r: numbe
 /** What the picture is cleared to: the deep blue behind the sky. */
 const CLEAR_COLOR = '#020309';
 const MAX_PARTICLES = 4000;
+/** The most stars, and galaxies of each kind, drawn whatever the config asks for: an online host's could freeze the page. */
+const MAX_STARS = 50_000, MAX_GALAXIES = 100;
 /** How far from its position a particle's glow can reach (its sprite is 9 across). */
 const PARTICLE_REACH = 9;
 
@@ -438,9 +440,9 @@ export class Renderer {
     // Distant galaxies: every type at least once, then random picks, each with its
     // own tint, size, tilt and spin. A sprinkle of tiny far-off smudges behind them.
     const tints = ['#bcd4ff', '#ffd2b0', '#d8c4ff', '#b8fff0', '#ffe9c4', '#c4dcff'];
-    const count = r.galaxyCount ?? 8;
+    const count = Math.min(MAX_GALAXIES, r.galaxyCount ?? 8);
     const gseed = Math.floor(rng() * 10000);
-    for (let i = 0; i < count + (r.distantGalaxyCount ?? 14); i++) {
+    for (let i = 0; i < count + Math.min(MAX_GALAXIES, r.distantGalaxyCount ?? 14); i++) {
       const far = i >= count;
       const type = far ? GALAXY_TYPES[Math.floor(rng() * GALAXY_TYPES.length)]
         : i < GALAXY_TYPES.length ? GALAXY_TYPES[i] : GALAXY_TYPES[Math.floor(rng() * GALAXY_TYPES.length)];
@@ -457,7 +459,7 @@ export class Renderer {
     }
 
     // Stars: varied size and color, gently twinkling.
-    const n = r.starCount ?? 1500;
+    const n = Math.min(MAX_STARS, r.starCount ?? 1500);
     const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), size = new Float32Array(n), phase = new Float32Array(n);
     const temps = ['#9bb0ff', '#cad7ff', '#f8f7ff', '#fff4ea', '#ffd2a1', '#ffcc6f'];
     for (let i = 0; i < n; i++) {

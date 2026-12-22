@@ -21,8 +21,7 @@
 // they check fingerprints and take snapshots just as the guest does.
 
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
-import { saveWorld, loadWorld, hashWorld, bodyCount, BadWorldError, type WorldState } from './netstate.ts';
-import { MAX_BODIES } from './limits.ts';
+import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
 import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
@@ -42,8 +41,11 @@ const HISTORY_TICKS = 1200;
  * (tla/Lockstep.tla checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
-/** The longest a resync may spend replaying, in milliseconds. It usually takes a few: more means a world made to be slow. */
-const MAX_REPLAY_MS = 2000;
+/**
+ * How long resyncs may keep the page busy, in milliseconds: at most this much at once, and then this
+ * share of the time. One usually takes a few: more means worlds made to be slow, or sent without end.
+ */
+const RESYNC_MS = 2000, RESYNC_SHARE = 0.25;
 
 const BITS: Record<keyof Input, number> = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
@@ -134,6 +136,9 @@ export class Lockstep {
   awaitingSnapshot = false;
   pendingSnapshot: Snapshot | null = null;
   resyncs = 0;
+  /** Milliseconds resyncs may still take, as of the end of the last one (`resyncedAt`). */
+  resyncLeft = RESYNC_MS;
+  resyncedAt = 0;
   lastRemoteTick = 0;
   replaying = false;
   /**
@@ -239,9 +244,6 @@ export class Lockstep {
     if (!this.replaying) this.onTick?.(t, ins[0], ins[1]);
     if (!this.paused) this.world.step([unpackInput(ins[0]), unpackInput(ins[1])]);
     this.tick++;
-    // The host's rules and worlds come from another browser: stop before there is so much that the page freezes.
-    const bodies = bodyCount(this.world);
-    if (bodies > MAX_BODIES) throw new BadWorldError(`${bodies} things in the world`);
     // Keep a few seconds of history so a resync can replay from the host's snapshot.
     const old = this.tick - HISTORY_TICKS;
     this.inputs[0].delete(old); this.inputs[1].delete(old);
@@ -379,7 +381,7 @@ export class Lockstep {
   /**
    * Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently.
    * A spectator also jumps forward this way, to a tick it hasn't reached yet.
-   * Throws a BadWorldError if that world can't be played.
+   * Throws if that world can't be played, or takes too long (RESYNC_MS).
    */
   applySnapshot({ n, s, p, by }: Snapshot): void {
     this.pendingSnapshot = null;
@@ -388,9 +390,12 @@ export class Lockstep {
     this.resyncs++;
     const now = this.tick;
     const w = this.world;
+    const began = performance.now();
+    this.resyncLeft = Math.min(RESYNC_MS, this.resyncLeft + (began - this.resyncedAt) * RESYNC_SHARE);
+    const spend = () => { if (performance.now() - began > this.resyncLeft) throw new Error('worlds that take too long to catch up from'); };
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
-    try { loadWorld(w, s); } catch (err) { throw err instanceof BadWorldError ? err : new BadWorldError(`a saved world that is broken: ${err}`); }
+    loadWorld(w, s);
     const wasPaused = this.paused, wasBy = this.pausedBy;
     this.paused = p === true;
     this.pausedBy = isPlayer(by) ? by : -1;
@@ -401,12 +406,10 @@ export class Lockstep {
       for (const m of this.inputs) for (const k of m.keys()) if (k < n) m.delete(k);
     }
     this.replaying = true;
-    const giveUpAt = performance.now() + MAX_REPLAY_MS;
-    while (this.tick < now) {
-      this.stepOnce();
-      if (performance.now() > giveUpAt) throw new BadWorldError('a saved world too slow to catch up from');
-    }
+    while (this.tick < now) { this.stepOnce(); spend(); }
     this.replaying = false;
+    this.resyncedAt = performance.now();
+    this.resyncLeft -= this.resyncedAt - began;
     w.events.length = events;
     w.onEvent = onEvent;
     if (this.paused !== wasPaused || (this.paused && this.pausedBy !== wasBy)) this.onPause();

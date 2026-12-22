@@ -21,7 +21,9 @@ export function drawables(world: World): Drawable[] {
 
 /** Build the view for something that has just appeared. */
 export function makeView(host: ViewHost, e: Drawable): EntityView<Drawable> {
-  return build(host, e) as EntityView<Drawable>;
+  const view = build(host, e) as EntityView<Drawable> | undefined;
+  if (!view) throw new Error(`nothing draws a ${String(e.kind)}`); // only another browser's world could hold one
+  return view;
 }
 
 function build(host: ViewHost, e: Drawable) {

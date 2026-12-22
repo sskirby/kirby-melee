@@ -12,7 +12,6 @@
 // to the simulation are picked up without touching this file. That is also why
 // the encoder works on loosely typed JSON rather than the entity types.
 
-import { MAX_ASTEROIDS, MAX_BODIES, MAX_SAVED_LIST, overLimit } from './limits.ts';
 import type { World } from './sim.ts';
 import type { Json } from './types.ts';
 
@@ -84,33 +83,27 @@ export function saveWorld(world: World): WorldState {
   return state;
 }
 
-/** Lists of things that take time every step, besides ENTITY_LISTS. */
-const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers'] as const;
+/** Lists of other things that take time every step. */
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers'];
+/** The longest list inside anything in a saved world, such as the trail of a ship that can rewind (20 places a second). */
+const MAX_LIST = 50_000;
 
-/** How many things there are in the world. */
-export function bodyCount(world: World): number {
-  return [...ENTITY_LISTS, ...OTHER_LISTS].reduce((n, k) => n + world[k].length, 0);
-}
-
-/** A saved world from the other browser that can't be played: broken, or with more in it than the page could take. */
-export class BadWorldError extends Error {}
-
-/** Throws unless a saved world has its lists and a sane number of things in them, before any of it is loaded. */
-function checkSize(state: WorldState): void {
+/** Throws unless a saved world has the ships of this match and no more in it than this world may hold (World.maxBodies). */
+function checkSaved(world: World, state: WorldState): void {
   const lists = [...ENTITY_LISTS, ...OTHER_LISTS, 'orphans'].map((k) => state[k]);
-  if (!lists.every(Array.isArray)) throw new BadWorldError('a saved world without its lists');
+  if (!lists.every(Array.isArray)) throw new Error('a saved world without its lists');
   const bodies = lists.reduce((n, list) => n + list.length, 0);
-  if (bodies > MAX_BODIES) throw new BadWorldError(`a saved world with ${bodies} things in it`);
-  // Rocks that leave are replaced up to this many.
-  if (state.theme && !(state.theme.asteroidCount <= MAX_ASTEROIDS)) throw new BadWorldError('a saved world with too many asteroids to come');
+  if (bodies > world.maxBodies) throw new Error(`a saved world with ${bodies} things in it`);
+  const players = (ships: Fields[]) => ships.map((s) => s.player).join();
+  if (players(state.ships) !== players(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
 }
 
 /**
  * Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id).
- * It comes from the other browser: throws if it can't be used, perhaps with part of it loaded.
+ * It may come from another browser: throws if it can't be used, perhaps with part of it loaded.
  */
 export function loadWorld(world: World, state: WorldState): void {
-  checkSize(state);
+  checkSaved(world, state);
   const fields = world as unknown as Fields;
   const roots: Record<string, Json> = { game: world.game };
   world.ships.forEach((s, i) => { roots[`ship${i}`] = s.cfg; });
@@ -128,25 +121,20 @@ export function loadWorld(world: World, state: WorldState): void {
   const dec = (v: Json): Json => {
     if (v === null || typeof v !== 'object') return v;
     const list = '$set' in v ? v.$set : v;
-    if (Array.isArray(list) && list.length > MAX_SAVED_LIST) throw new BadWorldError(`a saved world with a list of ${list.length}`);
-    if (Array.isArray(v)) return v.map((x) => dec(x));
+    if (Array.isArray(list) && list.length > MAX_LIST) throw new Error(`a saved world with a list of ${list.length}`);
+    if (Array.isArray(v)) return v.map(dec);
     if ('$n' in v) return Number(v.$n);
     if ('$cfg' in v) return resolvePath(roots, v.$cfg);
     if ('$centralBody' in v) return world.centralBody;
     if ('$e' in v) return byId.get(v.$e);
-    if ('$set' in v) return new Set(v.$set.map((x: Json) => dec(x)));
+    if ('$set' in v) return new Set(v.$set.map(dec));
     const out: Record<string, Json> = {};
-    for (const [k, x] of Object.entries(v)) {
-      if (UNSAFE.has(k)) continue;
-      // Ability settings are sent by name ($cfg), but nothing makes the other browser do so.
-      const over = overLimit('', k, x);
-      if (over) throw new BadWorldError(`a saved world whose ${k} ${over}`);
-      out[k] = dec(x);
-    }
+    for (const [k, x] of Object.entries(v)) if (!UNSAFE.has(k)) out[k] = dec(x);
     return out;
   };
   for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x);
   for (const k of STATE_KEYS) fields[k] = isList(k) ? state[k].map((raw: Fields) => byId.get(raw.id)) : dec(state[k]);
+  world.ships.forEach((s, i) => { s.cfg = roots[`ship${i}`]; }); // the ships themselves are never the sender's to change
   world.rng.state = state.rng;
   if (state.theme) world.theme = state.theme;
   if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = state.centralBody.GM; }

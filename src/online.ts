@@ -26,8 +26,9 @@ import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inp
 import { countEvent, reportError } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
-import { saveWorld, loadWorld, BadWorldError } from './netstate.ts';
+import { saveWorld, loadWorld } from './netstate.ts';
 import { FloodGuard } from './flood.ts';
+import { MAX_BODIES } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { RANDOM_SHIP } from './ui.tsx';
@@ -46,6 +47,9 @@ interface Spectator {
   heard: number;
   flood: FloodGuard;
 }
+
+/** How long a connection stays open after our last words, or they would never arrive. */
+const GOODBYE_MS = 200;
 
 /** What the dialog says while each step of hosting or joining is under way. */
 const STAGE_TEXT: Partial<Record<JoinStage, string>> = {
@@ -320,21 +324,24 @@ export class OnlineSession {
     };
   }
 
-  /** A world the host sent could not be loaded, or has become too much to play, so we are leaving. */
+  /** A world the host sent could not be loaded, or something that came of it went wrong, so we are leaving. */
   reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending' | 'play'): void {
     reportError(err, { where: 'online', role: this.role, kind });
   }
 
-  /** Run part of the match. False if its world can't be played, broken or with too much in it, so we left the game. */
+  /**
+   * Run something that works on what the other browser sent. Its rules or its world may be broken, or
+   * too much for the page: then this player leaves with a message, where the error would have stopped
+   * the whole game. Returns whether it went well.
+   */
   playable(part: () => void): boolean {
     try {
       part();
       return true;
     } catch (err) {
-      if (!(err instanceof BadWorldError)) throw err;
       console.error(err);
       this.reportBadWorld(err, 'play');
-      this.game.leaveOnline({ reason: 'The match could not go on: its world is broken, or has too much in it.' });
+      if (this.game.online === this) this.game.leaveOnline({ reason: 'Something went wrong in the online game, so it ended.' });
       return false;
     }
   }
@@ -372,7 +379,7 @@ export class OnlineSession {
     for (const sp of this.spectators) sp.ch.send({ type: 'bye' });
     const all = [this.link, ...this.spectators.map((sp) => sp.ch)];
     this.spectators = [];
-    setTimeout(() => all.forEach((ch) => ch.close()), 200);
+    setTimeout(() => all.forEach((ch) => ch.close()), GOODBYE_MS);
   }
 
   // ------------------------------------------------------------ host: spectators
@@ -406,7 +413,7 @@ export class OnlineSession {
     if (!sp.flood.allows(msg.type, performance.now())) {
       countEvent('online/flooded/watch');
       sp.ch.send({ type: 'bye' });
-      sp.ch.close();
+      setTimeout(() => sp.ch.close(), GOODBYE_MS);
       this.dropSpectator(sp);
       return;
     }
@@ -511,8 +518,13 @@ export class OnlineSession {
       g.leaveOnline({ reason: `${this.watching ? 'The host' : 'Your opponent'}'s game sent far too many messages, so you left it.` });
       return;
     }
-    let taken = false;
-    if (!this.playable(() => { taken = !!this.lock?.receive(msg); }) || taken) return;
+    this.playable(() => this.take(msg));
+  }
+
+  /** Act on a message from the other browser. */
+  take(msg: Received): void {
+    const g = this.game;
+    if (this.lock?.receive(msg)) return;
     const them = 1 - this.me;
     switch (msg.type) {
       case 'hello':
@@ -640,7 +652,7 @@ export class OnlineSession {
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
       const config = await loadConfig(tweakedReadJson(browserReadJson, files));
-      if (Object.keys(files).length) checkPlayable(config);
+      if (Object.keys(files).length) checkPlayable(config, MAX_BODIES);
       loaded = config;
     } catch (err) {
       console.error(err);
@@ -663,7 +675,13 @@ export class OnlineSession {
       g.leaveOnline({ reason, reload: !!loaded });
       return;
     }
-    g.useGameConfig(loaded);
+    this.playable(() => this.playWith(loaded, hash, files, changed));
+  }
+
+  /** Guest or spectator: switch to the host's config, with these of its tweaks, and say so. `changed`: we were already playing with an earlier one. */
+  playWith(config: Config, hash: string, files: TweakFiles, changed: boolean): void {
+    const g = this.game;
+    g.useGameConfig(config);
     this.configHash = hash;
     this.hostTweaks = Object.keys(files).length;
     this.settled = true;
@@ -825,7 +843,7 @@ export class OnlineSession {
       hashEvery: Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep))),
     };
     this.link.send({ type: 'start', ...start, config: this.configHash });
-    this.beginMatch(start);
+    this.playable(() => this.beginMatch(start));
   }
 
   /** Guest: the host's start message, checked; null to ignore it. */
@@ -1020,7 +1038,7 @@ export class OnlineSession {
 
   maybeNextDuel(): void {
     if (this.game.state !== 'between' || !this.next?.me || !this.next.them) return;
-    this.beginDuel();
+    this.playable(() => this.beginDuel());
   }
 }
 

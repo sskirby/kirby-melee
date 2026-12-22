@@ -1,4 +1,4 @@
-// How many messages the other browser may send. Reading one can be real work (a
+// How many messages the other browser may send. Answering one can be real work (a
 // start builds a world, a resync sends one back), so a page that sent them without
 // end would freeze this one. No game comes near the allowance.
 
@@ -13,9 +13,9 @@ const PER_SECOND = 40;
 /** What a message costs, if not 1. Those sent every frame, or that take next to nothing to read, are free. */
 const COST: Partial<Record<MessageType, number>> = {
   in: 0, feed: 0, hash: 0, ping: 0.1, pong: 0.1,
-  // Even worlds that drift apart again after every comparison need only one each a second.
-  resync: 20,
-  snap: 0, // only one we asked for is read
+  snap: 0, // Lockstep limits the time they take
+  view: 0.2, pick: 0.5, // many a second while keys are held in the picker
+  resync: 2,
   start: 10, match: 10, tweaks: 10,
 };
 

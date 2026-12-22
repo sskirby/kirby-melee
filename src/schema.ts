@@ -1,11 +1,9 @@
 // Checks a loaded config before the game uses it. Config can come from places a
 // player doesn't control (an imported tweaks file, an online host's tweaks), so
 // every value must have the type the game expects: numbers are finite numbers,
-// colors are #hex, ids and key codes are plain words, and nothing asks for more
-// than the page can take (limits.ts). Anything else is refused
+// colors are #hex, ids and key codes are plain words. Anything else is refused
 // with an error naming the field. (HTML is escaped as well; this is the first wall.)
 
-import { MAX_SHIPS, overLimit } from './limits.ts';
 import type { Config } from './types.ts';
 
 type Obj = Record<string, unknown>;
@@ -27,7 +25,7 @@ function fail(where: string, msg: string): never {
 }
 
 /**
- * Every leaf: no nulls, numbers finite and within the limits, strings short, colors as #hex.
+ * Every leaf: no nulls, numbers finite, strings short, colors as #hex.
  * Under a color key (a string, or arrays of them), every string is a color.
  */
 function checkLeaves(value: unknown, where: string, inColor = false): void {
@@ -41,15 +39,7 @@ function checkLeaves(value: unknown, where: string, inColor = false): void {
     }
     case 'boolean': return;
     case 'array': (value as unknown[]).forEach((v, i) => checkLeaves(v, `${where}[${i}]`, inColor)); return;
-    case 'object': {
-      const parent = where.slice(where.lastIndexOf('.') + 1);
-      for (const [k, v] of Object.entries(value as Obj)) {
-        const over = overLimit(parent, k, v);
-        if (over) fail(`${where}.${k}`, over);
-        checkLeaves(v, `${where}.${k}`, !isObj(v) && COLOR_KEY.test(k));
-      }
-      return;
-    }
+    case 'object': for (const [k, v] of Object.entries(value as Obj)) checkLeaves(v, `${where}.${k}`, !isObj(v) && COLOR_KEY.test(k)); return;
     default: fail(where, `${kind(value)} is not allowed here`);
   }
 }
@@ -111,7 +101,6 @@ export function checkConfig(config: Config, d: ConfigDefaults): void {
 /** Ship ids from the ship list, checked before they're used in file paths. */
 export function checkShipIndex(index: unknown): string[] {
   if (!isObj(index) || !Array.isArray(index.ships)) fail('config/ships/index.json', 'needs a "ships" list');
-  if (index.ships.length > MAX_SHIPS) fail('config/ships/index.json', `lists ${index.ships.length} ships, more than the ${MAX_SHIPS} it may`);
   for (const id of index.ships) if (typeof id !== 'string' || !SHIP_ID.test(id)) fail('config/ships/index.json', `ship id "${String(id).slice(0, 40)}" must be letters, digits, _ or -`);
   return index.ships as string[];
 }

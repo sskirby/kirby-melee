@@ -17,10 +17,16 @@ const NEEDED = ['physics', 'arena', 'centralBody', 'asteroids', 'collisions', 'c
 /** How long each trial fight runs. What is missing shows in the first few ticks, if building the fight doesn't trip over it. */
 const TRIAL_TICKS = 5;
 
+const KINDS: readonly CentralBodyKind[] = ['planet', 'star', 'blackHole'];
+const LAYOUTS: readonly AsteroidLayout[] = ['belt', 'shower'];
+
 const isSection = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** Throws a readable error if the game could not start, or fight a match, with this config. */
-export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>): void {
+/**
+ * Throws a readable error if the game could not start, or fight a match, with this config, or if a
+ * match would start with more than `maxBodies` things in it.
+ */
+export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>, maxBodies?: number): void {
   for (const path of NEEDED) {
     const value = path.split('.').reduce<unknown>((at, key) => (at as Record<string, unknown> | undefined)?.[key], game);
     if (!isSection(value)) throw new ConfigError(`config/game.json: the game needs a "${path}" section`);
@@ -29,7 +35,7 @@ export function checkPlayable({ game, ships }: Pick<Config, 'game' | 'ships'>): 
   if (!isSection(high ?? low)) throw new ConfigError('config/game.json: the game needs a "render.quality.high" or "render.quality.low" section');
   try {
     for (const trial of trials(game)) {
-      const world = new World(trial, [ships[0], ships[1] ?? ships[0]], { seed: 1 });
+      const world = new World(trial, [ships[0], ships[1] ?? ships[0]], { seed: 1, maxBodies });
       for (let i = 0; i < TRIAL_TICKS; i++) world.step([]);
       const numbers = [world.time, ...[...world.ships, ...world.asteroids].flatMap((o) => [o.x, o.y, o.vx, o.vy])];
       if (!numbers.every(Number.isFinite)) throw new Error('a number it needs is missing or impossible, so nothing in it has a place');
@@ -44,10 +50,10 @@ function trials(game: GameConfig): GameConfig[] {
   const types = new Map<CentralBodyKind, CentralBodyType>();
   for (const type of game.variety?.centralBodyTypes ?? []) {
     const kind = type.kind ?? 'planet';
-    if (!types.has(kind)) types.set(kind, type);
+    if (KINDS.includes(kind) && !types.has(kind)) types.set(kind, type);
   }
   const { layout, layouts } = game.asteroids;
-  const rolled = layout && layout !== 'random' ? [] : Object.keys(layouts ?? {}) as AsteroidLayout[];
+  const rolled = layout && layout !== 'random' ? [] : LAYOUTS.filter((l) => layouts?.[l]);
   return [
     game,
     ...[...types.values()].map((type) => ({ ...game, variety: { ...game.variety, centralBodyTypes: [type] } })),

@@ -4,7 +4,7 @@ import { loadConfig, browserReadJson, readJsonWithin } from './config.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { checkPlayable } from './playable.ts';
 import { ConfigEditor } from './editor.ts';
-import { World } from './sim.ts';
+import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
@@ -485,7 +485,7 @@ export class Game {
 
   newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
     this.renderer.reset();
-    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel });
+    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
     this.world = world;
     this.renderer.setTheme(world.theme);
     this.sound.reset();
@@ -793,15 +793,20 @@ export class Game {
     if (lock && this.state === 'playing') {
       this.online!.step(lock, dt);
     } else if (running && this.world) {
-      this.acc += dt;
-      let steps = 0;
-      while (this.acc >= this.world.dt && steps++ < 30) {
-        // After an online match ends the ships just drift; nobody steers them any more.
-        const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
-        this.world.step(inputs);
-        this.acc -= this.world.dt;
-      }
-      if (steps >= 30) this.acc = 0;
+      const world = this.world;
+      const play = () => {
+        this.acc += dt;
+        let steps = 0;
+        while (this.acc >= world.dt && steps++ < 30) {
+          // After an online match ends the ships just drift; nobody steers them any more.
+          const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
+          world.step(inputs);
+          this.acc -= world.dt;
+        }
+        if (steps >= 30) this.acc = 0;
+      };
+      if (this.online) this.online.playable(play);
+      else play();
       if (this.world.over && this.state === 'playing') {
         if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world));
         else this.showResult();
@@ -809,6 +814,12 @@ export class Game {
       if (this.world.over && this.state === 'menu') this.startDemo();
     }
 
+    if (this.online) this.online.playable(() => this.show(dt, running));
+    else this.show(dt, running);
+  }
+
+  /** Draw the world, play its sounds and bring the HUD up to date. `running`: time passes in this state. */
+  show(dt: number, running: boolean): void {
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
     // so the ships stay where the pause screen leaves them clear. So does one waiting for an opponent gone quiet.
     const standstill = this.onlinePaused || this.netWaiting();

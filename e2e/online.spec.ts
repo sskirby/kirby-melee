@@ -880,8 +880,28 @@ test('a guest sent a broken world leaves the match and can go on using the page'
     o.receive({ type: 'snap', n: o.lock!.tick, s: {}, p: false });
   });
   expect((await state(guest)).state).toBe('menu');
-  await expect(g.locator('#toast')).toContainText('The match could not go on');
+  await expect(g.locator('#toast')).toContainText('Something went wrong in the online game');
   expect(await g.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a guest sent a broken ending, or a world that only breaks once it is drawn, leaves too', async ({ browser }) => {
+  test.slow();
+  const { host, guest } = await duelUnderway(browser);
+  await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, w = k.world!;
+    k.setRendering(true);
+    // Everything the checks look at is there, but the ships themselves are empty.
+    const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [] };
+    k.online!.receive({ type: 'over', n: 0, s });
+    k.acc = 0;
+    k.tick(0.001); // too short for a step, so drawing is the first to meet it
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  await guest.page.evaluate(() => { for (let i = 0; i < 3; i++) window.kirbyMelee.tick(1 / 60); });
+  expect(await guest.page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
   expect(guest.errors).toEqual([]);
   for (const p of [host, guest]) await p.context.close();
 });
@@ -889,12 +909,11 @@ test('a guest sent a broken world leaves the match and can go on using the page'
 test('a match with far too much in its world ends with a message, not a frozen page', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
   await host.page.evaluate(() => {
-    const k = window.kirbyMelee, w = k.world!;
-    for (let i = 0; i < 1600; i++) w.spawnAsteroid({ x: 1000, y: 0, vx: 0, vy: 0, r: 1 });
+    window.kirbyMelee.world!.theme.asteroidCount = 1e9; // as many rocks as a host's tweaks could ask for
   });
   await run(host, guest, 5);
   expect((await state(host)).state).toBe('menu');
-  await expect(host.page.locator('#toast')).toContainText('The match could not go on');
+  await expect(host.page.locator('#toast')).toContainText('Something went wrong in the online game');
   await expect(guest.page.locator('#toast')).toContainText('Your opponent left the game');
   expect(host.errors).toEqual([]);
   for (const p of [host, guest]) await p.context.close();
@@ -905,11 +924,22 @@ test('a page that sends messages without end is hung up on: the other player, an
   const spectator = await player(browser);
   await spectate(host, spectator);
   await expect.poll(async () => (await state(spectator)).state).toBe('playing');
-  await spectator.page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
+  // A connection closed at once takes the goodbye with it.
+  await host.page.evaluate(() => {
+    const { ch } = window.kirbyMelee.online!.spectators[0], log = ((window as unknown as { log: [string, number][] }).log = []) as [string, number][];
+    const send = ch.send, close = ch.close;
+    ch.send = (m) => { log.push([m.type, performance.now()]); return send.call(ch, m); };
+    ch.close = () => { log.push(['closed', performance.now()]); close.call(ch); };
+  });
+  await spectator.page.evaluate(() => { for (let i = 0; i < 200; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
   await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.spectators.length)).toBe(0);
   await expect(spectator.page.locator('#toast')).toContainText('The players left');
   expect((await state(host)).state, 'the players play on').toBe('playing');
-  await guest.page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
+  const times = () => host.page.evaluate(() => Object.fromEntries((window as unknown as { log: [string, number][] }).log) as Record<string, number>);
+  await expect.poll(async () => (await times()).closed).toBeDefined();
+  const { bye, closed } = await times();
+  expect(closed - bye).toBeGreaterThan(100);
+  await guest.page.evaluate(() => { for (let i = 0; i < 200; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
   await expect(host.page.locator('#toast')).toContainText('Your opponent\'s game sent far too many messages');
   expect((await state(host)).state).toBe('menu');
   for (const p of [host, guest, spectator]) await p.context.close();
