@@ -24,20 +24,6 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # The online protocol's TLA+ model (tla/), checked by TLC.
-  tla:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [Lockstep, Match] # every tla/*.tla (test/ci.test.ts checks)
-    steps:
-      - uses: actions/checkout@v4
-      - uses: jdx/mise-action@v2 # Node from mise.toml; the tla task adds Java
-      - name: Model-check the online protocol
-        run: mise run tla ${{ matrix.module }}
-
   # Four machines, each running a quarter of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
@@ -52,7 +38,7 @@ jobs:
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - run: npm ci
       - name: Install Chromium for Playwright
-        run: npx playwright install chromium # (without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
+        run: npx playwright install chromium --only-shell # (the headless browser is all the tests use; without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
         run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1

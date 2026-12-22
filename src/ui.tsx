@@ -622,7 +622,7 @@ function SoundToggle({ g }: GameProps) {
   return (
     <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
             className={cx('absolute right-3 bottom-3 z-5 flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
-                          st === 'muted' && 'border-danger text-muted', st === 'locked' && 'animate-nudge text-gold')}
+                          st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
             onClick={click} onKeyDown={(e) => e.preventDefault() /* keys belong to the game */}>
       <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
         <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
