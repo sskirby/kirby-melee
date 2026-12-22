@@ -77,6 +77,9 @@ const STALL_SECONDS = 0.1;
 /** With more than this share of frames waiting for keys, ships move unevenly: our clock is a little too early (dropOwed). */
 const LATE_SHARE = 0.1;
 
+/** A screen whose frames take longer than this many seconds is a slow one (dropOwed). */
+const SLOW_FRAME = 1 / 40;
+
 /** What OnlineSession.dropOwed looks at, over the last second: its frames, those that waited for keys, and the least time left over after one. */
 const nothingOwed = () => ({ seconds: 0, frames: 0, late: 0, least: Infinity });
 
@@ -1600,6 +1603,7 @@ export class OnlineSession {
    * and ships would move as unevenly as the network. So once a second we let go of what we have owed all through it, and
    * our clock runs that far behind the other side's from then on. (What a stall or a slow frame cost is won back within
    * the second.) If some ticks still come only just in time, we let go of half a step more, which is too little to notice.
+   * A slow screen lets go of nothing: it cannot show smooth motion, and its keys would only reach the other side later still.
    */
   dropOwed(step: number, dt: number): void {
     const g = this.game, o = this.owed;
@@ -1607,7 +1611,8 @@ export class OnlineSession {
     if (this.stalled > STALL_SECONDS) { o.seconds = o.frames = o.late = 0; o.least = Infinity; return; }
     o.seconds += dt;
     if (o.seconds < 1) return;
-    if (o.least >= step) g.acc -= o.least;
+    if (o.seconds > o.frames * SLOW_FRAME) { /* keep it all */ }
+    else if (o.least >= step) g.acc -= o.least;
     else if (o.late > o.frames * LATE_SHARE) g.acc = Math.max(0, g.acc - step / 2);
     o.seconds = o.frames = o.late = 0;
     o.least = Infinity;

@@ -16,7 +16,7 @@ const FIGHTER_BOLT_SPEED = 600;
 const FIGHTER_BOLT_LIFETIME = 0.6;
 /** A fighter shoots at a target nearer than this, if the bolt can reach it. */
 const FIGHTER_RANGE = 320;
-/** Room a drone leaves between itself and the central body when it flies round it on its way home. */
+/** Room a drone leaves between itself and the central body when it flies round it on its way home: little enough to touch a ship right beside the body as it passes. */
 const ROUND_BODY_ROOM = 25;
 
 /**
@@ -159,8 +159,7 @@ function roundCentralBody(world: World, d: Drone, tx: number, ty: number): Radia
   const bx = world.arena.dx(d, body), by = world.arena.dy(d, body);
   const along = clamp((bx * tx + by * ty) / Math.max(1e-6, tx * tx + ty * ty), 0, 1);
   if (along === 0) return angleOf(tx, ty); // it is behind us
-  // (Something close beside the body is reached by going as close, but never through it.)
-  const room = Math.max(body.r + d.r + 1, Math.min(body.r + d.r + ROUND_BODY_ROOM, hypot(bx - tx, by - ty)));
+  const room = body.r + d.r + ROUND_BODY_ROOM;
   if (hypot(bx - tx * along, by - ty * along) >= room) return angleOf(tx, ty);
   // Along the line that just touches a circle of that size round the body, on the side the way there passes.
   const aside = angleOf(Math.sqrt(Math.max(0, bx * bx + by * by - room * room)), room);

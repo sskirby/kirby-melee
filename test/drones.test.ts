@@ -404,8 +404,8 @@ test('a drone goes round the planet by the shorter side, and one bigger than its
 });
 
 test('a boarder let go by a ship beside the planet gets home, wherever on the hull it was', () => {
-  for (const gap of [1, 15, 40]) for (const side of [0, 90, 180, 270]) {
-    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
+  for (const enemy of ['dominion_wedge', 'grid_lightjet']) for (const gap of [1, 15, 40]) for (const side of [0, 90, 180, 270]) {
+    const { w, s, t } = duel('ravager_hulk', enemy, { rules: weightless });
     const { centralBody: body } = w;
     w.useAbility(s, 'secondary');
     w.drones.length = 1;
@@ -414,7 +414,7 @@ test('a boarder let go by a ship beside the planet gets home, wherever on the hu
     w.arena.place(t, body.x - body.r - t.r - gap, body.y);
     Object.assign(d, { attached: t, offX: cos(fromDegrees(side)) * t.r, offY: sin(fromDegrees(side)) * t.r, life: 0 });
     hold(w, 5, [{}], s, t);
-    assert.ok(s.crew > crew, `${gap} from the planet, at ${side} degrees`);
+    assert.ok(s.crew > crew, `${enemy} ${gap} from the planet, at ${side} degrees`);
   }
 });
 

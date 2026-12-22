@@ -2131,7 +2131,7 @@ test('one that has to leave as the picker comes up, as its demo fight cannot be 
 
 test('ships move evenly on both screens of a match with lag, or after a hiccup, however fast the screens', async () => {
   const hiccup = (at: number) => (at > 3 && at < 3.3 ? 3.31 - at : 0.01); // everything sent in those 0.3 s comes at their end
-  for (const rate of [60, 90, 144]) for (const [name, lag] of [['30 ms', 0.03], ['50 ms', 0.05], ['100 ms', 0.1], ['a hiccup', hiccup]] as const) {
+  for (const rate of [60, 90, 144]) for (const [name, lag] of [['30 ms', 0.03], ['40 ms', 0.04], ['45 ms', 0.045], ['50 ms', 0.05], ['70 ms', 0.07], ['100 ms', 0.1], ['a hiccup', hiccup]] as const) {
     const r = await room();
     r.host.online!.setReady();
     r.guest.online!.setReady();
@@ -2158,13 +2158,18 @@ test('a match goes on at full speed though one player\'s screen is slow, or the 
   const stalls = (at: number) => (at % 1.3 < 0.12 ? 0.15 - at % 1.3 : 0.03); // nothing comes for 0.12 s, every 1.3 s
   let sent = 0;
   const jitter = () => 0.03 + (sent++ % 7) / 700; // (up to 10 ms more)
-  for (const [name, slow, lag] of [['12 frames a second', 5, jitter], ['15 frames a second', 4, jitter], ['stalls', 1, stalls]] as const) {
+  for (const [name, slow, lag, slowHost = 1] of [['12 frames a second', 5, jitter], ['15 frames a second', 4, jitter], ['stalls', 1, stalls],
+    ['a host with 12 frames a second', 1, 0.03, 5], ['a host with 15 frames a second', 1, jitter, 4]] as const) {
     const r = await room();
     r.host.online!.setReady();
     r.guest.online!.setReady();
-    const ticks: number[] = [];
-    r.play(20, 60, lag, () => ticks.push(r.host.online!.lock?.tick ?? 0), slow);
+    const ticks: number[] = [], guestTicks: number[] = [];
+    r.play(20, 60, lag, () => { ticks.push(r.host.online!.lock?.tick ?? 0); guestTicks.push(r.guest.online!.lock?.tick ?? 0); }, slow, slowHost);
     const played = (ticks.at(-1)! - ticks[ticks.length / 2]) * shipped.game.physics.timestep;
+    if (slow === 1 && name !== 'stalls') {
+      const still = guestTicks.filter((t, i) => i > guestTicks.length / 2 && t === guestTicks[i - 1]).length;
+      assert.ok(still < 12, `${name}: ${still} of 600 frames of the guest's stood still`);
+    }
     assert.ok(played > 9.85, `${name}: ${played.toFixed(2)} s of the match in 10 s`);
   }
 });
