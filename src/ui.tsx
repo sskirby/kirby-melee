@@ -628,9 +628,22 @@ function Online({ g }: GameProps) {
       if (!closed && u.status === status /* or there is worse news */) u.setStatus('Could not share the link. Copy it instead.', true);
     }
   };
+  // On a touch screen the on-screen keyboard covers the lower half or more (all but a strip, on a phone held sideways),
+  // and the page can't count on being moved out of its way: the code box goes at the top, and stays there.
+  const typing = !u.code && g.touchUi;
+  const status = <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>;
+  const host = <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>;
+  const join = (
+    <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
+      <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
+             onChange={(e) => u.setJoinCode(e.target.value)}
+             onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
+      <Button type="submit">Join</Button>
+    </form>);
   return (
-    <Overlay id="online" dense>
-      <Title>Play online</Title>
+    <Overlay id="online" dense top={typing}>
+      {/* Nor is there room for a title over the box on a phone. */}
+      <div className={typing ? 'phone:[display:none]' : undefined}><Title>Play online</Title></div>
       {u.code
         ? (
           <div className="flex flex-col items-center gap-1.5">
@@ -645,16 +658,12 @@ function Online({ g }: GameProps) {
           </div>)
         : (
           <div className="flex flex-col items-center gap-2.5">
-            <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>
-            <p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>
-            <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
-              <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
-                     onChange={(e) => u.setJoinCode(e.target.value)}
-                     onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
-              <Button type="submit">Join</Button>
-            </form>
+            {/* What the game says about a code stays by the box, above the keyboard too. */}
+            {typing
+              ? <>{join}{status}<p className="m-0 opacity-70">or start your own</p>{host}</>
+              : <>{host}<p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>{join}</>}
           </div>)}
-      <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
+      {!typing && status}
       {/* A room whose last guest left keeps its spectators. */}
       {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>

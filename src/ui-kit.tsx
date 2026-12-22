@@ -25,11 +25,12 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
  * On a short screen (a phone held sideways) it scrolls, and its top never goes out of reach.
  * `bar`: a status bar (a Float) is at the bottom of the screen, so what the overlay holds ends above it.
  * `dense`: on a phone, less room is left between things and around them, and scrolling to something keeps it clear of a bar of buttons at the bottom.
+ * `top`: what it holds starts at the top of the screen instead of the middle, clear of an on-screen keyboard.
  */
-export function Overlay({ id, dim = 'light', clear, bar, dense, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[]; bar?: boolean; dense?: boolean }) {
+export function Overlay({ id, dim = 'light', clear, bar, dense, top, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[]; bar?: boolean; dense?: boolean; top?: boolean }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
   return (
-    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto pt-3', bar ? 'pb-14' : 'pb-3', dense && cx('phone:gap-1.5 phone:pt-1.5', bar ? 'phone:scroll-pb-26' : 'phone:scroll-pb-14 phone:pb-1.5'))}>
+    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center gap-3.5 overflow-y-auto pt-3', top ? 'justify-start' : 'justify-center-safe', bar ? 'pb-14' : 'pb-3', dense && cx('phone:gap-1.5 phone:pt-1.5', bar ? 'phone:scroll-pb-26' : 'phone:scroll-pb-14 phone:pb-1.5'))}>
       {/* The dimming, behind what the overlay holds; `clear` cuts holes in it (and only in it). */}
       <div className={cx('veil fixed inset-0 -z-10 backdrop-blur-[1px]', veil)} style={clear?.length ? holes(clear) : undefined} />
       {children}

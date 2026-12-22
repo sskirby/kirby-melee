@@ -634,6 +634,24 @@ test('typing a room code is not switching to a keyboard', async ({ page }) => {
   expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(false);
 });
 
+for (const size of [{ width: 844, height: 390 }, { width: 568, height: 320 }]) {
+  test(`on a ${size.width}x${size.height} phone the room code box, and what is said about the code, stay above the keyboard`, async ({ page }) => {
+    await page.setViewportSize(size); // before any tap, which fills the screen and fixes its size
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.lobby.open());
+    await page.locator('#join-code').tap();
+    await page.locator('#join-code').fill('ab');
+    await page.keyboard.press('Enter'); // the keyboard's Go key leaves it up
+    await expect(page.locator('#online-status')).not.toBeEmpty();
+    // Held sideways, a phone's keyboard leaves about the top 40% of the screen.
+    for (const id of ['#join-code', '#online-join button', '#online-status']) {
+      const box = (await page.locator(id).boundingBox())!;
+      expect(box.y, id).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, id).toBeLessThanOrEqual(size.height * 0.4);
+    }
+  });
+}
+
 test('turning the phone upright pauses a local fight, which waits to be resumed once it is sideways again', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
