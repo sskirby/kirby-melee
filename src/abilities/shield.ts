@@ -1,9 +1,9 @@
 // Shields: a bubble that stops all damage for a while.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
-export interface ShieldAbility extends AbilityBase { type: 'shield'; duration: number }
+export interface ShieldAbility extends AbilityBase { type: 'shield'; duration: NonNegative }
 
 export const shield = defineAbility<ShieldAbility>({
   type: 'shield',

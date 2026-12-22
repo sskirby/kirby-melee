@@ -1,7 +1,7 @@
 // Pulses around the ship: deflectors, EMPs, subverting glyphs.
 
 import { defineAbility, STATUS_FIELD } from './kind.ts';
-import type { AbilityBase, StatusConfig } from '../types.ts';
+import type { AbilityBase, Positive, StatusConfig } from '../types.ts';
 
 /** How an area pulse is drawn; by default it follows what the pulse does. */
 export type PulseLook = 'deflector' | 'emp' | 'glyphs' | 'plain';
@@ -9,7 +9,7 @@ export type PulseLook = 'deflector' | 'emp' | 'glyphs' | 'plain';
 export interface AreaAbility extends AbilityBase {
   type: 'area';
   look?: PulseLook;
-  radius: number;
+  radius: Positive;
   push: number;
   destroysEnergyProjectiles: boolean;
   subvert: boolean;

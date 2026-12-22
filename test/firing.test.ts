@@ -312,7 +312,7 @@ test('a light wall that cut out starts afresh, with no wall across the gap', () 
   const { w, s, ab } = holding('grid_lightjet', 2);
   s.vx = 200;
   run(w, 4, [{ secondary: true }]);
-  const { spacing } = ab.trail!;
+  const spacing = ab.trail!.spacing!;
   assert.ok(w.walls.length > 10);
   let gaps = 0;
   w.walls.forEach((p, i) => {

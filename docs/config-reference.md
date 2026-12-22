@@ -15,7 +15,7 @@ In a field's name, `[]` stands for any item of a list and `*` for any key.
 
 ## Ship fields
 
-One ship: how it flies, fights and looks. Any field it leaves out takes its default. Each ship is one file, `config/ships/<id>.json`.
+One ship: how it flies, fights and looks. Any field it leaves out takes its default, but for id and name. Each ship is one file, `config/ships/<id>.json`.
 
 | Field | What it does |
 |---|---|
