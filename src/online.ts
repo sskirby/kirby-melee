@@ -913,8 +913,7 @@ export class OnlineSession {
         const current = (this.me === 1 || this.guestConfig === this.configHash) && msg.hazards === g.hazardLevel && msg.mode === g.mode;
         const wasReady = pick.ready;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
-        if (pick.ready && !wasReady) g.notify('Opponent is ready');
-        else if (wasReady && !pick.ready) g.notify(this.cameUnseen ? 'Opponent joined!' : null);
+        this.noteReady(wasReady);
         this.themInPicker = msg.menu === true;
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -937,8 +936,9 @@ export class OnlineSession {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the mode
         if (!this.settingCounts('mode', msg.n) || !this.betweenMatches) break;
-        const before = g.mode;
+        const before = g.mode, wasReady = g.picks[them].ready;
         g.setMode(msg.mode, { fromNet: true });
+        this.noteReady(wasReady);
         if (this.me !== 0 && g.mode === before) break;
         // Host: say it back, changed or not: the guest may have passed over our last word on it, or be off it
         // again (it changed just as we started a match, which put it back).
@@ -951,8 +951,9 @@ export class OnlineSession {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the level
         if (!this.settingCounts('hazards', msg.n) || !this.betweenMatches) break;
-        const before = g.hazardLevel;
+        const before = g.hazardLevel, wasReady = g.picks[them].ready;
         g.setHazardLevel(msg.level, { fromNet: true });
+        this.noteReady(wasReady);
         if (this.me !== 0 && g.hazardLevel === before) break;
         if (this.me === 0) this.sendSetting('hazards'); // as with the mode
         // Our "ready" (cleared, if it changed) was for the level before: let the other side know.
@@ -1427,6 +1428,13 @@ export class OnlineSession {
       this.broadcast(duel);
       this.duelOver(r);
     }
+  }
+
+  /** The other player's choice came in: a tab out of sight says so if it made them ready, or takes that back. */
+  noteReady(wasReady: boolean | undefined): void {
+    const { ready } = this.game.picks[1 - this.me];
+    if (ready && !wasReady) this.game.notify('Opponent is ready');
+    else if (wasReady && !ready) this.game.notify(this.cameUnseen ? 'Opponent joined!' : null);
   }
 
   /** Guest or spectator, duel matches: the host's match ended at tick n with world s. */

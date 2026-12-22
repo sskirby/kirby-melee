@@ -1370,17 +1370,20 @@ test('the tab of a player who looks elsewhere says that the other is ready for t
   const next = await browser();
   q.join(next);
   await q.until(() => q.host.online!.guestConfig === q.host.online!.configHash, 'the next guest is in');
-  const readyAndNot = (ship: number) => {
+  const readyAndNot = (change: () => void) => {
     next.online!.setReady();
     q.settle();
-    next.pick({ ship: next.config.ships[ship].id });
+    assert.equal(q.host.notices.at(-1), 'Opponent is ready');
+    change();
     q.settle();
   };
-  readyAndNot(7);
-  assert.equal(q.host.notices.at(-1), 'Opponent joined!');
+  for (const change of [() => next.pick({ ship: next.config.ships[7].id }), () => next.setMode('team'), () => next.setHazardLevel('high')]) {
+    readyAndNot(change);
+    assert.equal(q.host.notices.at(-1), 'Opponent joined!');
+  }
   q.host.hide(false);
   q.host.hide();
-  readyAndNot(8);
+  readyAndNot(() => next.setMode('duel'));
   assert.deepEqual(q.host.notices, []);
 });
 
