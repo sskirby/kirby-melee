@@ -4,11 +4,14 @@ name: Stamps
 # in the PR's description). It runs when the description, title or base branch is edited, and fails until both
 # stamps are there. A push makes the check go missing, as nobody has looked at that commit yet.
 #
-# pull_request_target runs main's copy of this file and of the tool, so a PR can't change what it is
-# judged by. Never check out or run the PR's own code here.
+# GitHub starts it only on a PR that has no conflict with main.
+#
+# The tool is main's copy, so a PR that changes the tool isn't judged by its own. One that changes this file is.
+# (The event pull_request_target would use main's copy of both, but GitHub blocks it in public repositories
+# unless the owner allows it.)
 
 on:
-  pull_request_target:
+  pull_request:
     types: [edited] # (don't skip the job when there is nothing to check: GitHub counts a skipped check as passed)
 
 permissions:
@@ -25,7 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4 # main
+      - uses: actions/checkout@v4
+        with:
+          ref: main # (test/ci.test.ts checks)
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - run: node tools/stamp.ts check ${{ github.event.pull_request.number }}
         env:

@@ -54,7 +54,7 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai', 'human']);
 });
 
-test('counts an online match that went over the limit on things in its world', async ({ page }) => {
+test('counts online games that go over a limit, in what they ask of the page or in time, once each', async ({ page }) => {
   const bodies: string[] = [];
   await page.route('https://*.sentry.io/**', (route) => {
     bodies.push(route.request().postData() ?? '');
@@ -65,19 +65,38 @@ test('counts an online match that went over the limit on things in its world', a
   const ships = await page.evaluate(() => {
     const k = window.kirbyMelee, ships = k.config.ships.slice(0, 2).map((s) => s.id);
     k.setRendering(false);
-    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
-    k.online!.beginMatch({ seed: 1, mode: 'duel', ships, teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60, tune: { adaptiveDelay: false, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10 } });
+    const match = () => {
+      k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
+      k.online!.beginMatch({ seed: 1, mode: 'duel', ships, teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60, tune: { adaptiveDelay: false, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10 } });
+    };
+    // Too much in the world. The guest has tweaks of its own, but the host plays without any.
+    match();
+    k.tweaks.tweaked = 1;
+    k.online!.hostTweaks = 0;
     k.world!.theme.asteroidCount = 1e9;
     k.tick(1 / 60);
+    // A world that takes too long to catch up from.
+    match();
+    const lock = k.online!.lock!;
+    k.tick(1 / 60);
+    const s = saved();
+    k.world!.step = () => {}; // (its ships are empty, and it is the catching up that counts here)
+    lock.resyncLeft = -1e9;
+    lock.awaitingSnapshot = true;
+    k.online!.receive({ type: 'snap', n: 0, s, p: false });
     return ships;
+    function saved() {
+      const w = k.world!;
+      return { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+    }
   });
   expect(await page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
   const name = 'match.online.over_limit';
-  await expect.poll(() => bodies.some((x) => x.includes(name)), { timeout: 15000 }).toBe(true);
-  const metric = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes(name)).flatMap((l) => JSON.parse(l).items).find((i) => i.name === name);
-  const attr = (k: string) => metric.attributes[k]?.value;
-  expect([metric.value, attr('limit'), attr('role'), attr('kind'), attr('mode'), attr('tweaked')]).toEqual([1, 'things', 'join', 'play', 'duel', 'no']);
-  expect(JSON.stringify(metric.attributes)).toContain(ships[0]);
+  const metrics = () => bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes(name)).flatMap((l) => JSON.parse(l).items).filter((i) => i.name === name);
+  await expect.poll(() => metrics().length, { timeout: 15000 }).toBe(2);
+  const attrs = metrics().map((m) => ['limit', 'role', 'kind', 'mode', 'tweaked'].map((k) => m.attributes[k]?.value));
+  expect(attrs).toEqual([['things', 'join', 'play', 'duel', 'no'], ['time', 'join', 'play', 'duel', 'yes']]);
+  expect(JSON.stringify(metrics()[0].attributes)).toContain(ships[0]);
 });
 
 test('on the live site, a test browser\'s reports are filed apart from the players\'', async ({ page, baseURL }) => {

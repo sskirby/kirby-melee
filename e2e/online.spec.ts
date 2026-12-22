@@ -801,6 +801,20 @@ test('a match with far too much in its world ends with a message, not a frozen p
   for (const p of [host, guest]) await p.context.close();
 });
 
+test('a player whose own tweaks ask for too much for an online game leaves it with a message, and still has them', async ({ browser }) => {
+  const host = await player(browser, { 'config/game.json': { asteroids: { count: [1100, 1100] } } });
+  const k = await host.page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as NetLink, 0, 'TEST');
+    k.tick(1 / 60);
+    return { online: !!k.online, state: k.state, rocks: k.world!.asteroids.length };
+  });
+  expect(k).toEqual({ online: false, state: 'menu', rocks: 1100 });
+  await expect(host.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(host.errors).toEqual([]);
+  await host.context.close();
+});
+
 test('a spectator sent the picker many times at once draws it twice: the first, and the newest', async ({ browser }) => {
   const host = await player(browser), spectator = await player(browser);
   const guest = await player(browser);

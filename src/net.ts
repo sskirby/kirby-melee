@@ -23,6 +23,7 @@
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
+import { TooSlowError } from './flood.ts';
 import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
 import type { DelayTuning, Input, NetConfig } from './types.ts';
@@ -392,7 +393,7 @@ export class Lockstep {
     const w = this.world;
     const began = performance.now();
     this.resyncLeft = Math.min(RESYNC_MS, this.resyncLeft + (began - this.resyncedAt) * RESYNC_SHARE);
-    const spend = () => { if (performance.now() - began > this.resyncLeft) throw new Error('worlds that take too long to catch up from'); };
+    const spend = () => { if (performance.now() - began > this.resyncLeft) throw new TooSlowError('worlds that take too long to catch up from'); };
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
     loadWorld(w, s);

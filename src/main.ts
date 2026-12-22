@@ -510,9 +510,14 @@ export class Game {
 
   /** AI vs AI battle playing behind the menu. */
   startDemo() {
-    this.state = 'menu';
-    this.newWorld([this.ship(this.randomShip()), this.ship(this.randomShip())], [false, false]);
-    this.orderShips();
+    const start = () => {
+      this.state = 'menu';
+      this.newWorld([this.ship(this.randomShip()), this.ship(this.randomShip())], [false, false]);
+      this.orderShips();
+    };
+    // Online it leaves a game whose rules ask for too much, and that starts a demo of its own.
+    if (this.online) this.online.playable(start);
+    else start();
   }
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */

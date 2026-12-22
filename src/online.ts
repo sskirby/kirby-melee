@@ -342,9 +342,9 @@ export class OnlineSession {
   }
 
   /** If this error is a limit the game went over, count it: too many would mean that honest matches meet it. */
-  countOverLimit(err: unknown, kind: string, tweaked = this.game.config.game !== this.game.ownConfig.game || this.game.tweaks.tweaked): void {
+  countOverLimit(err: unknown, kind: string, tweaked: unknown = this.hostTweaks ?? this.game.tweaks.tweaked): void {
     const limit = err instanceof WorldFullError ? 'things' : err instanceof TooSlowError ? 'time' : null;
-    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? {}, { role: this.role, kind, tweaked: tweaked ? 'yes' : 'no' });
+    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? { mode: this.game.mode }, { role: this.role, kind, tweaked: tweaked ? 'yes' : 'no' });
   }
 
   /**
@@ -358,8 +358,9 @@ export class OnlineSession {
       return true;
     } catch (err) {
       console.error(err);
+      if (this.game.online !== this) return false; // it left the game before it went wrong: counted then, if need be
       this.reportBadWorld(err, 'play');
-      if (this.game.online === this) this.game.leaveOnline({ reason: 'Something went wrong in the online game, so it ended.' });
+      this.game.leaveOnline({ reason: 'Something went wrong in the online game, so it ended.' });
       return false;
     }
   }
