@@ -2,23 +2,23 @@
 
 import { degrees, type Degrees } from '../angles.ts';
 import { defineAbility, STATUS_FIELD } from './kind.ts';
-import type { AbilityBase, StatusConfig } from '../types.ts';
+import type { AbilityBase, Count, NonNegative, StatusConfig } from '../types.ts';
 
 export interface BeamAbility extends AbilityBase {
   type: 'beam';
-  range: number;
+  range: NonNegative;
   damage: number;
-  duration: number;
-  width: number;
-  chargeTime: number;
+  duration: NonNegative;
+  width: NonNegative;
+  chargeTime: NonNegative;
   sweepArc: Degrees;
-  sweepTime: number;
+  sweepTime: NonNegative;
   pierces: boolean;
-  crewStolen: number;
-  energyDrain: number;
+  crewStolen: NonNegative;
+  energyDrain: NonNegative;
   scalesWithEnergy: boolean;
   status?: StatusConfig;
-  chain?: { jumps: number; range: number };
+  chain?: { jumps: Count; range: NonNegative };
   autoAim?: boolean;
   look?: string;
 }

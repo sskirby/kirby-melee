@@ -542,7 +542,7 @@ test('a meteor shower streaks one way, and its rocks leave only once they have w
   const heading = f.layout === 'shower' ? f.heading : radians(0);
   const offCourse = (a: { vx: number; vy: number }) => Math.abs(normAngle(angleOf(a.vx, a.vy) - heading));
   for (const a of w.asteroids) {
-    assert.ok(offCourse(a) <= toRadians(shower.spread) + 1e-9);
+    assert.ok(offCourse(a) <= toRadians(shower.spread!) + 1e-9);
     const speed = Math.hypot(a.vx, a.vy);
     assert.ok(speed >= shower.speed[0] && speed <= shower.speed[1]);
   }
@@ -565,7 +565,7 @@ test('a meteor shower streaks one way, and its rocks leave only once they have w
   assert.ok(left > 20, `only ${left} rocks left`);
   assert.ok(w.asteroids.every((a) => !first.has(a.id)), 'the first rocks have all passed through');
   // Most are still flying roughly the shower's way (the planet bends a few).
-  const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread) + 0.5).length;
+  const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread!) + 0.5).length;
   assert.ok(onCourse >= w.asteroids.length * 0.7, `only ${onCourse} of ${w.asteroids.length} on course`);
 });
 

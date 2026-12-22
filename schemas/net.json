@@ -1,0 +1,79 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "peerjs": {
+   "type": "object",
+   "additionalProperties": {},
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "roomPrefix": {
+   "type": "string"
+  },
+  "roomCodeLength": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 20
+  },
+  "roomCodeAlphabet": {
+   "type": "string",
+   "description": "A typed code loses anything but capital letters and digits.",
+   "pattern": "^[A-Z0-9]+$"
+  },
+  "inputDelayMs": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "adaptiveDelay": {
+   "type": "boolean"
+  },
+  "minInputDelayMs": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "maxInputDelayMs": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "delayMarginMs": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "delayWindowSeconds": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "hashCheckSeconds": {
+   "$ref": "#/definitions/Positive"
+  },
+  "waitingNoticeSeconds": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "connectTimeoutSeconds": {
+   "$ref": "#/definitions/Positive"
+  },
+  "pingSeconds": {
+   "$ref": "#/definitions/Positive"
+  },
+  "maxSpectators": {
+   "$ref": "#/definitions/Count"
+  }
+ },
+ "additionalProperties": false,
+ "definitions": {
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "Count": {
+   "type": "integer",
+   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
+   "minimum": 0,
+   "maximum": 500
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}
