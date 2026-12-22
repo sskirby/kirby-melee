@@ -327,6 +327,7 @@ export class ConfigEditor {
       this.text.value = text;
       this.text.scrollTop = 0;
     }
+    if (shown.textContent !== path) $(this.root, '.file').scrollTop = 0;
     shown.textContent = path;
     this.text.setAttribute('aria-label', `Text of ${path}`);
     $(this.root, '.newship').hidden = !ship;
@@ -490,7 +491,7 @@ export class ConfigEditor {
     const el = $(this.root, '.status');
     el.textContent = text;
     el.classList.toggle('error', isError);
-    if (text) el.scrollIntoView({ block: 'nearest' }); // (a short window scrolls: styles.css)
+    if (isError) el.scrollIntoView({ block: 'nearest' }); // (In a short window the column scrolls: styles.css. Good news is no reason to move the text away.)
     // Save anyway goes with the message that offers it. If it has the focus, that must stay in the editor, or its keys (Ctrl+S) wouldn't work.
     const anyway = $(this.root, '.btn-anyway');
     if (document.activeElement === anyway) $(this.root, '.btn-save').focus({ preventScroll: true });

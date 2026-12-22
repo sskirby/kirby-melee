@@ -790,6 +790,7 @@ test('a long list of mistakes fits a short window, and leaves the text and the b
   await expect(page.locator('#tweaks .btn-anyway')).toBeInViewport({ ratio: 0.95 });
   const box = async (sel: string) => (await page.locator(`#tweaks ${sel}`).boundingBox())!;
   const status = await box('.status'), button = await box('.btn-anyway'), footer = await box('footer');
+  expect(status.height).toBeGreaterThanOrEqual(80);
   expect(status.y + status.height).toBeLessThanOrEqual(button.y);
   expect(button.y + button.height).toBeLessThanOrEqual(footer.y);
   expect(await page.locator('#tweaks .status').evaluate((e) => getComputedStyle(e).overflowY)).toBe('auto');
@@ -800,6 +801,11 @@ test('a long list of mistakes fits a short window, and leaves the text and the b
   await page.click('#tweaks .btn-save');
   await expect(page.locator('#tweaks .status')).toHaveText(/not valid JSON/);
   await expect(page.locator('#tweaks .status')).toBeInViewport({ ratio: 0.95 });
+  // Another file starts at its top, and good news doesn't scroll it away.
+  await selectFile(page, TALON);
+  await page.click('#tweaks .btn-default');
+  await expect(page.locator('#tweaks .status')).toHaveText(/Back to the default/);
+  expect(await page.locator('#tweaks .file').evaluate((e) => e.scrollTop)).toBe(0);
 });
 
 test('a note among a player\'s keys does not take the mode key', async ({ page }) => {
