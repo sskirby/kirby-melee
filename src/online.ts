@@ -1237,7 +1237,7 @@ export class OnlineSession {
         if (m.type === 'hash') { this.flushFeed(); this.broadcast(m); } // spectators check their copy too
       },
     });
-    this.lock.onPause = () => { g.pauseChoice = 0; g.sound.reset(); g.render(); };
+    this.lock.onPause = () => { g.pauseChoice = 0; g.holdSound(); g.render(); };
     if (this.me === 0) {
       this.feed = [];
       this.lock.onTick = (t, a, b) => {

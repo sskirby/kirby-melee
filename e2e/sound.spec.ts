@@ -26,6 +26,25 @@ test('every recipe renders: audible, finite and without clipping', async ({ page
   }
 });
 
+test("a held beam's hum is not lost under an engine", async ({ page }) => {
+  await openGame(page);
+  const [beam, engine] = await page.evaluate(async () => {
+    const { sound } = window.kirbyMelee, { events } = sound.cfg;
+    const decibels = async (name: string) => {
+      let power = 0;
+      for (let i = 0; i < 4; i++) { // (the noise in them differs each time)
+        const heard = (await sound.render(name, { seconds: 1.5 })).getChannelData(0).slice(22050, 61740); // once it has faded in
+        power += heard.reduce((sum, v) => sum + v * v, 0) / heard.length / 4;
+      }
+      return 10 * Math.log10(power);
+    };
+    return [await decibels(events.channelBeam as string), await decibels(events.thrust as string)];
+  });
+  // About 2 dB louder; it was 6 dB quieter.
+  expect(beam - engine, `beam ${beam} dB, engine ${engine} dB`).toBeGreaterThan(-2);
+  expect(beam - engine, `beam ${beam} dB, engine ${engine} dB`).toBeLessThan(6);
+});
+
 test('every sound plays live and held loops start and stop', async ({ page }) => {
   await openGame(page);
   await page.keyboard.press('Shift'); // browsers only start audio after a key press or click
@@ -139,11 +158,181 @@ test('an engine falls silent when the page goes to the background, in a match an
     if (where === 'playing') await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 }));
     expect(await page.evaluate(() => window.kirbyMelee.state)).toBe(where);
     expect(await thrust(), where).toBe(1);
-    expect(await show('hidden'), where).toBe(0);
-    expect(await show('visible'), where).toBe(0);
-    if (where === 'playing') await page.locator('#btn-resume').click(); // hiding the page paused the fight
+    // Hiding the page pauses the fight, which holds the engine where it is.
+    const left = where === 'playing' ? 1 : 0;
+    expect(await show('hidden'), where).toBe(left);
+    if (left) await page.waitForFunction(() => window.kirbyMelee.sound.ctx!.state === 'suspended');
+    expect(await show('visible'), where).toBe(left);
+    if (left) await page.locator('#btn-resume').click();
     expect(await thrust(), `${where}, back again`).toBe(1);
   }
+});
+
+test.describe('a pause', () => {
+  /** A fight on, sound with it, unless `quiet`: no key or click yet has let the browser play any. */
+  const fight = async (page: Page, { quiet = false } = {}) => {
+    await openGame(page);
+    if (!quiet) {
+      await page.keyboard.press('Shift');
+      await page.waitForFunction(() => window.kirbyMelee.sound.ready && window.kirbyMelee.sound.chimed);
+    }
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+      k.world!.step = () => { k.world!.ships[0].thrusting = true; };
+      k.tick(1 / 30);
+    });
+  };
+  const audio = (page: Page, state: string) => page.waitForFunction((state) => window.kirbyMelee.sound.ctx?.state === state, state);
+  const time = (page: Page) => page.evaluate(() => window.kirbyMelee.sound.ctx!.currentTime);
+  const pause = (page: Page) => page.evaluate(() => window.kirbyMelee.togglePause());
+
+  test('holds every sound where it is, whatever is pressed meanwhile, and they go on with the fight', async ({ page }) => {
+    await fight(page);
+    /** How many of the warning's parts are still connected, and the engines running. */
+    const sounds = () => page.evaluate(() => { const w = window as unknown as { cut: number }, { loops } = window.kirbyMelee.sound; return { cut: w.cut, engines: loops.size }; });
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, w = window as unknown as { cut: number }, { synth } = k.sound;
+      w.cut = 0;
+      const oneShot = synth!.oneShot.bind(synth);
+      synth!.oneShot = (...args) => {
+        const p = oneShot(...args), disconnect = p.out.disconnect.bind(p.out);
+        p.out.disconnect = () => { w.cut++; disconnect(); };
+        return p;
+      };
+      k.sound.onEvent({ type: 'hazard', hazard: 'flare', phase: 'warning', x: 0, y: 0, time: 0.6 } as unknown as Parameters<typeof k.sound.onEvent>[0], k.world!);
+    });
+    await pause(page);
+    await audio(page, 'suspended');
+    const stopped = await time(page);
+    // Faded out first, so that it doesn't click.
+    expect(await page.evaluate(() => { const { master, cfg } = window.kirbyMelee.sound; return master!.gain.value / cfg.masterVolume; })).toBeLessThan(0.2);
+    await page.keyboard.press('Shift');
+    await page.mouse.click(5, 5);
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+    await page.waitForTimeout(1200); // past where the warning would have ended
+    await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+    expect(await time(page)).toBe(stopped);
+    expect(await sounds()).toEqual({ cut: 0, engines: 1 });
+    await pause(page);
+    await audio(page, 'running');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+    expect(await sounds()).toEqual({ cut: 0, engines: 1 });
+    // The warning plays out, and only then is it let go.
+    await expect.poll(async () => { await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); return (await sounds()).cut; }).toBeGreaterThan(0);
+    expect(await time(page)).toBeGreaterThan(stopped + 0.4);
+  });
+
+  test('left for the menu, takes the sounds of the fight with it, and their echo', async ({ page }) => {
+    await fight(page);
+    await page.evaluate(() => { window.kirbyMelee.sound.play('shipExplosion', 0); });
+    await page.waitForTimeout(400);
+    await pause(page);
+    await audio(page, 'suspended');
+    /** The loudest that comes out over the next 0.3 s, as a share of full volume. */
+    const peak = await page.evaluate(async () => {
+      const k = window.kirbyMelee, { sound } = k;
+      k.quitMatch();
+      k.world!.step = () => {}; // (the menu's demo keeps quiet)
+      const ctx = sound.ctx!, ear = ctx.createAnalyser(), wave = new Float32Array(ear.fftSize);
+      sound.master!.connect(ear);
+      k.tick(1 / 60);
+      let peak = 0;
+      const until = performance.now() + 300;
+      while (performance.now() < until) {
+        await new Promise((r) => setTimeout(r, 20));
+        ear.getFloatTimeDomainData(wave);
+        for (const v of wave) peak = Math.max(peak, Math.abs(v));
+      }
+      return { peak, state: ctx.state };
+    });
+    expect(peak.state).toBe('running');
+    expect(peak.peak).toBeLessThan(1e-3);
+  });
+
+  test('lets the volume be heard, but not the fight', async ({ page }) => {
+    await fight(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { blips: string[]; aside: AudioContext };
+      w.blips = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) { w.blips.push(this.context === window.kirbyMelee.sound.ctx ? 'fight' : 'aside'); w.aside = this.context as AudioContext; start.apply(this, args); };
+    });
+    await pause(page);
+    await audio(page, 'suspended');
+    const slider = (await page.locator('#pause-volume input').boundingBox())!;
+    await page.mouse.click(slider.x + slider.width / 2, slider.y + slider.height / 2);
+    const blips = await page.evaluate(() => (window as unknown as { blips: string[] }).blips);
+    expect(blips.length).toBeGreaterThan(0);
+    expect(blips).not.toContain('fight');
+    // Muting cuts the blip short.
+    const blipVolume = () => page.evaluate(() => (window.kirbyMelee.sound as unknown as { aside: { master: GainNode } }).aside.master.gain.value);
+    expect(await blipVolume()).toBeGreaterThan(0);
+    await page.evaluate(() => window.kirbyMelee.sound.toggleMute());
+    expect(await blipVolume()).toBe(0);
+    await page.evaluate(() => window.kirbyMelee.sound.toggleMute());
+    await pause(page);
+    await page.waitForFunction(() => (window as unknown as { aside: AudioContext }).aside.state === 'closed');
+    await audio(page, 'running');
+    await expect.poll(() => page.evaluate(() => { const s = window.kirbyMelee.sound; return s.master!.gain.value / s.cfg.masterVolume; })).toBeCloseTo(0.25, 2);
+  });
+
+  test('that the browser will not start sound after asks for a key, and drops what was held', async ({ page }) => {
+    await fight(page);
+    await page.evaluate(() => { window.kirbyMelee.sound.play('flareBuild', 0, { time: 30 }); });
+    await pause(page);
+    await audio(page, 'suspended');
+    await page.evaluate(() => { const ctx = window.kirbyMelee.sound.ctx!; ctx.resume = () => { delete (ctx as Partial<AudioContext>).resume; return Promise.reject(new Error('no')); }; });
+    await pause(page);
+    await expect(page.locator('#sound-toggle')).toContainText('Press any key');
+    expect(await page.evaluate(() => { const s = window.kirbyMelee.sound as unknown as { playing: Set<unknown>; loops: Map<string, unknown> }; return [s.playing.size, s.loops.size]; })).toEqual([0, 0]);
+    await page.keyboard.press('Shift');
+    await audio(page, 'running');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+  });
+
+  test('that ends while the page is hidden starts no engine there', async ({ page }) => {
+    await fight(page);
+    await pause(page);
+    await audio(page, 'suspended');
+    // As when a spectator's hidden page catches up with players who have gone on.
+    const loops = await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const { sound } = window.kirbyMelee, before = sound.loops.size;
+      sound.hold(false);
+      return [before, sound.loops.size];
+    });
+    expect(loops).toEqual([1, 0]);
+  });
+
+  test('is where sound can be let start, to be heard once the fight goes on', async ({ page }) => {
+    await fight(page, { quiet: true });
+    await pause(page);
+    await expect(page.locator('#sound-toggle')).toContainText('Press any key');
+    await page.keyboard.press('Shift');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+    await audio(page, 'suspended');
+    await pause(page);
+    await audio(page, 'running');
+  });
+});
+
+test('sound turned off in the config stays off on the pause screen', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/sound.json': { enabled: false } } });
+  const started = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    let started = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) { started++; start.apply(this, args); };
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    k.togglePause();
+    for (let i = 0; i < 2; i++) k.sound.muteKey();
+    return started;
+  });
+  expect(started).toBe(0);
 });
 
 test('the button waiting for a key press pulses, but not for a player who asked for less motion', async ({ page }) => {
@@ -394,6 +583,27 @@ test('the mute key as the very first key only lets sound start, and the next pre
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+  test('a tap lets sound start where only the finger lifting counts as a gesture, as on an iPhone', async ({ page }) => {
+    await page.addInitScript(() => {
+      const lifted = ['pointerup', 'click', 'touchend'];
+      let allowed = false;
+      window.AudioContext = class extends AudioContext {
+        constructor() { super(); void super.suspend(); } // (Playwright's own calls count as gestures here)
+        override resume() {
+          if (lifted.includes(window.event?.type ?? '')) allowed = true;
+          return allowed ? super.resume() : Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
+        }
+      };
+    });
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
+    await page.locator('h1').first().tap();
+    await page.waitForTimeout(300); // (whatever the finger going down did is over)
+    expect(await page.evaluate(() => window.kirbyMelee.sound.ctx!.state)).toBe('running');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Tap for sound');
+  });
+
   test('"Tap for sound" keeps its size until the finger lifts, so the tap opens nothing behind it', async ({ page }) => {
     await openGame(page);
     await page.evaluate(() => window.kirbyMelee.setRendering(false));
