@@ -258,7 +258,7 @@ Every `config/sound.json` setting outside the recipes, including every event nam
 Pick **Team battle** at the top of the menu (or press T). Each player sets a
 **budget** and gets a random team of ships whose balance scores add up to no more than
 it. There is no set team size: it follows from the budget, about one ship per 20 points
-(scores run 12 to 27), so 100 points gives 4 to 6 ships. A team can hold the same ship
+(scores run 14 to 28), so 100 points gives 4 or 5 ships. A team can hold the same ship
 twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
 In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
 draws a new team, and primary marks you ready.
