@@ -272,17 +272,19 @@ export class Game {
 
   // ---------------------------------------------------------------- picker actions (mouse, keys or the network)
 
-  /** A player clicked a ship in the duel picker. */
+  /** A player clicked a ship in the duel picker. (Their own again too: online by touch, that is how to take a ready back.) */
   choose(i: number, id: string): void {
     if (this.online && i !== this.online.me) return; // the other player picks their own ship
     this.picks[i].ship = id;
-    if (this.online) { this.picks[i].ready = false; this.online.sendPick(); }
-    this.render();
+    this.pickChanged(this.picks[i]);
   }
 
+  /** Human or Computer was clicked. As with the key, if everyone else is ready a switch to Computer starts the match. */
   setHuman(i: number, human: boolean): void {
+    if (human === this.picks[i].human) return;
     this.picks[i].human = human;
-    this.render();
+    this.pickChanged(this.picks[i]);
+    this.startIfReady();
   }
 
   stepBudget(i: number, dir: number): void {
@@ -337,9 +339,13 @@ export class Game {
     });
     if (changed) this.render();
     if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
-    // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
+    if (changed) this.startIfReady();
+  }
+
+  /** Offline: start once every human is ready (computer players are always ready), and at least one human pressed ready. */
+  startIfReady(): void {
     const humans = this.picks.filter((p) => p.human);
-    if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
+    if (humans.length && humans.every((p) => p.ready)) this.startMatch();
   }
 
   /** Team mode picker keys: thrust / down change the budget, left / right draw a new team. */
