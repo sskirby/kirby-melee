@@ -18,6 +18,7 @@ import { keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
+import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
@@ -99,7 +100,7 @@ function App({ g }: GameProps) {
     <>
       <Announcer g={g} />
       <Hud g={g} hidden={!hud} />
-      {ov === 'menu' && <Menu g={g} />}
+      {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
       {ov === 'replay' && <ReplayBar g={g} />}
@@ -175,6 +176,7 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 function screenNews(g: Game): string {
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
+  if (g.howToPlay) return 'How to play.';
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
   return r ? `${r.title}${/\W$/.test(r.title) ? '' : '.'} ${r.sub}` : '';
@@ -282,6 +284,7 @@ function Menu({ g }: GameProps) {
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}
           {(!g.online || g.online.me === 0) && <Button id="btn-tweaks" className="phone:[display:none]" onClick={() => g.openEditor()}>Tweak config</Button>}
+          <HowToPlayButton g={g} />
         </div>
         <div className="contents phone:col-start-1 phone:row-start-1 phone:block phone:text-2xs phone:leading-tight">
           {note && (
@@ -311,6 +314,14 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
   ? <Button id="btn-take-seat" big className={className} onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>
   : null);
 
+/** Pointed out to someone who has never been here. */
+const HowToPlayButton = ({ g }: GameProps) => (
+  <Button id="btn-how" className={cx('phone:py-2', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
+    {g.newHere && <span className="phone:max-[700px]:[display:none]">New here? </span>}
+    {/* (The smallest phones have room for a question mark, beside the sound button.) */}
+    <span className="phone:max-[600px]:sr-only">How to play</span><span aria-hidden="true" className="[display:none] phone:max-[600px]:inline">?</span>
+  </Button>);
+
 /** The menu's main button, a size smaller on a phone. */
 const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';
 
@@ -336,7 +347,7 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <SwitchRow id="hazard-level" label="Hazards" className="w-80 phone:w-auto phone:gap-2">
+  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className="w-80 phone:w-auto phone:gap-2">
     {HAZARD_LEVELS.map((level) => (
       <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
                     onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
@@ -1151,7 +1162,7 @@ function ShipCards({ g }: GameProps) {
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
   useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
   const roomy = useRoomForCards();
-  const picking = roomy && !g.touchUi && g.overlay === 'menu' && g.mode === 'duel';
+  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.howToPlay && g.mode === 'duel';
   const hovered = picking && hover ? Number(hover.el.closest<HTMLElement>('.player')?.dataset.player) : null;
   const sheets = picking ? g.picks.map((p, i) => ({ i, s: g.shipById(i === hovered && hover ? hover.id : p.ship) })) : [];
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.

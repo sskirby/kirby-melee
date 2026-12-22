@@ -8,7 +8,7 @@ import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill, type Skill } from './skill.ts';
-import { homeHintClosed, loadHazardLevel, loadLocalChoices, saveHazardLevel, saveHomeHintClosed, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
+import { firstVisit, homeHintClosed, loadHazardLevel, loadLocalChoices, saveHazardLevel, saveHomeHintClosed, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchLookAway, watchTouch } from './input.ts';
@@ -206,6 +206,10 @@ export class Game {
   teamMatch: TeamMatch | null;
   teamSeed?: number;
   overlay: Overlay;
+  /** The How to play screen is up, in place of the menu (`overlay` is still 'menu'). */
+  howToPlay = false;
+  /** Point out the How to play button: on a browser's first visit, until it is pressed. */
+  newHere = firstVisit();
   /** The host / join dialog. */
   lobby: OnlineLobby;
   /** The connection to the other browser, while playing online. */
@@ -566,7 +570,20 @@ export class Game {
 
   setOverlay(name: Overlay): void {
     this.overlay = name;
+    this.howToPlay = false;
     $('#tweaks').hidden = name !== 'tweaks'; // the config editor is drawn by editor.ts, not ui.tsx
+    this.render();
+  }
+
+  /** Open the How to play screen from the menu, or go back. Online no match starts under someone reading it: they are not ready until they say so again. */
+  showHowToPlay(on: boolean): void {
+    if (on && this.overlay !== 'menu') return;
+    this.howToPlay = on;
+    if (on) {
+      this.newHere = false;
+      const mine = this.online && !this.online.watching ? this.picks[this.online.me] : null;
+      if (mine?.ready) { mine.ready = false; this.online!.sendPick(); }
+    }
     this.render();
   }
 
@@ -1248,6 +1265,12 @@ export class Game {
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
       this.dialogGrace -= dt;
       if (this.pausePressed() && this.dialogGrace <= 0) this.leaveOnline();
+      if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
+      this.keys.clearPressed();
+    }
+    if (this.howToPlay) {
+      // Nor does anything here reach the picker behind it: Esc and Enter go back, and the mute key still mutes.
+      if (this.pausePressed() || this.keys.consume('Enter')) this.showHowToPlay(false);
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
