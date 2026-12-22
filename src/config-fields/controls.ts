@@ -14,7 +14,7 @@ export const CONTROLS_DOCS: FileDocs = {
     'players[].right': 'Turn right (clockwise). In the menu: pick the next ship (in a team battle, draw a new team).',
     'players[].primary': 'Use the ship\'s first ability. In the menu: ready (press again to un-ready).',
     'players[].secondary': 'Use the ship\'s second (special) ability. In the menu: switch the player between human and computer.',
-    pause: `Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, it quits the battle (online: leaves the game). Also closes the config editor and the online dialog. ${KEY}`,
+    pause: `Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, a tap pauses the countdown (not online) and holding it for a second quits the battle (online: leaves the game). Also closes the config editor and the online dialog. ${KEY}`,
     mute: `Turn sound off and on. ${KEY}`,
     mode: `In the menu: switch between a single duel and a team battle. ${KEY}`,
   },
