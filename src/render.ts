@@ -31,6 +31,7 @@ import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
+import { abilityOfType } from './abilities/index.ts';
 import { cameraConfig, follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, fromDegrees } from './angles.ts';
 import type { Ship, SimEvent, World } from './sim.ts';
@@ -459,7 +460,7 @@ export class Renderer {
           break;
         case 'deflect': {
           const s = world.ships.find((sh) => sh.id === e.id);
-          this.spawnParticles(e.x, e.y, 14, s?.cfg.secondary?.color ?? '#88bbff', 140, 0.4);
+          this.spawnParticles(e.x, e.y, 14, (s && abilityOfType(s.cfg, 'shield')?.color) ?? '#88bbff', 140, 0.4);
           break;
         }
         case 'impact':

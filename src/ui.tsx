@@ -697,13 +697,13 @@ function playerTag(g: Game, i: number) {
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   const tm = g.teamMatch;
   return (
-    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex justify-between" hidden={hidden}>
+    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
+            <div className="wrap-anywhere"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
             <div className={cx('roster mt-1 flex flex-wrap gap-[3px] text-2xs empty:hidden', i > 0 && 'justify-end')}>
@@ -741,7 +741,7 @@ function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
 /** A ship in the HUD's team list: struck out once lost, in the player's colour while fighting. */
 function RosterChip({ state, title, children }: { state: 'lost' | 'current' | 'waiting'; title: string; children: ReactNode }) {
   const look = { lost: 'lost border-line line-through opacity-35', current: 'border-(--pc) text-(--pc) opacity-85', waiting: 'border-line opacity-85' }[state];
-  return <span className={cx('rounded-[3px] border bg-track px-1', look)} title={title}>{children}</span>;
+  return <span className={cx('min-w-0 max-w-full truncate rounded-[3px] border bg-track px-1', look)} title={title}>{children}</span>;
 }
 
 /** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */

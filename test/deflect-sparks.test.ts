@@ -1,0 +1,16 @@
+// The sparks of a shot that a shield turns aside.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Renderer } from '../src/render.ts';
+import type { SimEvent, World } from '../src/sim.ts';
+
+test('they take the shield\'s colour, whichever slot it is in', () => {
+  const shield = { type: 'shield', color: '#111111' }, other = { type: 'projectile', color: '#222222' };
+  for (const cfg of [{ primary: shield, secondary: other }, { primary: other, secondary: shield }]) {
+    const colors: unknown[] = [];
+    const renderer = { abilityFx: { handleEvents: () => {} }, spawnParticles: (_x: number, _y: number, _n: number, color: unknown) => colors.push(color) };
+    const world = { ships: [{ id: 1, cfg }] } as unknown as World;
+    Renderer.prototype.handleEvents.call(renderer as unknown as Renderer, [{ type: 'deflect', id: 1, x: 0, y: 0 } as SimEvent], world);
+    assert.deepEqual(colors, ['#111111']);
+  }
+});

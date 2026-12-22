@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
-import { checkFile, checkValue, describeProblems, type Problem, type Schema } from '../src/schema.ts';
+import { checkFile, checkValue, ConfigError, describeProblems, type Problem, type Schema } from '../src/schema.ts';
+import { asReported } from '../src/telemetry.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { makeRng } from '../src/util.ts';
@@ -302,4 +303,19 @@ test('imported and online tweak files must be config files of objects', () => {
   assert.throws(() => checkTweakFiles([]), /must be an object/);
   assert.throws(() => checkTweakFiles({ 'config/game.json': { pad: 'x'.repeat(600 * 1024) } }), /too big/);
   assert.throws(() => parseTweaks(JSON.stringify(exportTweaks({ 'config/game.json': 'nope' }))), /must be an object/);
+});
+
+test('an error report leaves out text that was typed, which the player is still told', async () => {
+  for (const [files, where] of [
+    [{ [TALON]: { crew: 'some words' } }, /crew must be a number, not \(typed text\)/],
+    [{ [TALON]: { primary: { type: 'some words' } } }, /primary\.type must be .*, not \(typed text\)/],
+    [{ [TALON]: { id: 'some_words' }, [SINGULARITY]: { id: 'some_words' } }, /id must be this ship's own: .* has \(typed text\) too/],
+  ] as const) {
+    const err = await load(files as TweakFiles).then(() => assert.fail('should be refused'), (e: unknown) => e);
+    assert.ok(err instanceof ConfigError);
+    assert.match(err.message, /"some[ _]words"/);
+    const reported = asReported(err) as Error;
+    assert.match(reported.message, where);
+    assert.doesNotMatch(`${reported.name} ${reported.message} ${reported.stack}`, /some[ _]words/);
+  }
 });

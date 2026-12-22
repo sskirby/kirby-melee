@@ -19,6 +19,7 @@
 // sent once it has.
 
 import { RANDOM_SHIP } from './picks.ts';
+import { ConfigError } from './schema.ts';
 
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
 const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
@@ -137,11 +138,19 @@ export function withoutPrivateNames<T>(value: T): T {
   }
 }
 
+/** An error as it is reported: a config error without the text that was typed into the config. */
+export function asReported(err: unknown): unknown {
+  if (!(err instanceof ConfigError) || err.report === err.message) return err;
+  const safe = new ConfigError(err.report);
+  safe.stack = err.stack?.replace(err.message, () => err.report);
+  return safe;
+}
+
 /** Report an error the game caught itself (and so the global handlers never see). */
 export function reportError(err: unknown, context: Record<string, string> = {}): void {
   if (!on) return;
-  if (sentry) sentry.captureException(err, { tags: context });
-  else if (SENTRY_DSN) keep(err, context);
+  if (sentry) sentry.captureException(asReported(err), { tags: context });
+  else if (SENTRY_DSN) keep(asReported(err), context);
 }
 
 /** Count a page view (GoatCounter). */

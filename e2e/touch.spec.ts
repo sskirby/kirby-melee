@@ -256,6 +256,14 @@ test('Resume and Quit can be tapped while a thumb still rests where the stick wa
   await expect.poll(state).toBe('playing');
   await page.evaluate(() => window.kirbyMelee.togglePause());
 
+  // Nor when another finger lands and lifts while this one is on the button: the browser drops its own tap then.
+  await touch(cdp, 'touchStart', [resume]);
+  await touch(cdp, 'touchStart', [resume, thumb]);
+  await touch(cdp, 'touchEnd', [thumb]);
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(state).toBe('playing');
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+
   const before = await toggles();
   await touch(cdp, 'touchStart', [thumb, resume]);
   await touch(cdp, 'touchEnd', [resume]);
