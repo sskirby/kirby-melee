@@ -50,7 +50,7 @@ const WARNING_BEATS = { start: 1, end: 2 } as const;
 /**
  * How brightly a warning's marked area is lit `r` of the way out, when the
  * warning is `k` of the way through: a faint tint, brighter where the fill has
- * come from the body's edge at `inner`, with a bright line at its leading edge.
+ * come from the body, starting at `inner`, with a bright line at its leading edge.
  */
 const COUNTDOWN = /* glsl */ `
   float countdown(float r, float k, float inner, float line, float pulse) {
@@ -126,7 +126,8 @@ const JETS = /* glsl */ `
       float edges = exp(-sq((y - halfWidth) / line)) * step(0.5, fract(x * 22.0 - time * 2.0)) * (0.15 + 0.6 * k);
       float band = 1.0 - smoothstep(0.0, line, y - halfWidth);
       float end = (1.0 - x) / line;
-      float base = sqrt(max(0.0, inner * inner - halfWidth * halfWidth)); // where the band's edges meet the body: the fill starts there
+      // The fill starts where the band's edges meet the body (or from its middle, if the band is the wider).
+      float base = sqrt(max(0.0, inner * inner - halfWidth * halfWidth));
       float far = exp(-end * end) * (0.2 + 0.5 * k);
       c = color * ((axis * (0.25 + 1.6 * k) * pulse + sparks * 1.5 * k + edges) * taper + band * (countdown(x, k, base, line, pulse) + far));
     } else {

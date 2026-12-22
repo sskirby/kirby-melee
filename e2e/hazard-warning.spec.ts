@@ -137,10 +137,15 @@ test("a black hole's jets touch its round edge all the way across", async ({ pag
   // 210 units across the picture's 320 pixels. 60 units to the side, near the jets' edge, the hole ends
   // 67 units out (pixel 102), though on the middle line it ends 90 out (pixel 137).
   const shoot = { matchTime: 5, moments: [1.5], aside: 91, seen: 0.2 };
-  const pictures = await drawHazard(page, 'blackHole', [{ ...shoot, phase: 'warning' }, { ...shoot, phase: 'firing' }]);
+  const pictures = await drawHazard(page, 'blackHole', [{ ...shoot, phase: 'warning' }, { ...shoot, phase: 'firing' }, { ...shoot, moments: [0.1] }]);
   for (const [i, phase] of (['warning', 'firing'] as const).entries()) {
     const [line] = pictures[i];
     expect(Math.min(...line.slice(107, 137)), `${phase}: no gap beside the hole`).toBeGreaterThan(0);
     expect(Math.max(...line.slice(0, 97)), `${phase}: nothing over the hole`).toBe(0);
   }
+  // The fill starts where the band's edges meet the hole, 57 units out: a tenth of a second in, its bright
+  // line is 90 out (pixel 137). Had it started level with the hole's far point, it would be at pixel 186.
+  const [start] = pictures[2], brightest = start.indexOf(Math.max(...start));
+  expect(brightest, 'the fill comes out of the hole').toBeGreaterThan(127);
+  expect(brightest, 'the fill comes out of the hole').toBeLessThan(147);
 });
