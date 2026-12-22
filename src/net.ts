@@ -568,9 +568,10 @@ export function normalizeCode(code: unknown): string {
   return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-/** The room code in what was typed or pasted: the one an invite link carries, or else its letters and digits. */
-export function typedCode(text: string): string {
-  return normalizeCode(/[?&]join=([^&#\s]*)/i.exec(text)?.[1] ?? text);
+/** The room code an invite link in `text` carries, or null. It ends at the first thing that is not a letter or digit. */
+export function linkCode(text: string): string | null {
+  const code = /[?&]join=([A-Z0-9]+)/i.exec(text)?.[1];
+  return code ? normalizeCode(code) : null;
 }
 
 /**

@@ -556,6 +556,17 @@ test('an invite link pasted in the code box leaves its code there, and a code of
   await openGame(page);
   await fakePeerJs(page);
   await page.click('#btn-online');
+  // Fixing a code in the middle: the cursor stays where it is.
+  await page.locator('#join-code').pressSequentially('axyde');
+  for (const key of ['ArrowLeft', 'ArrowLeft', 'Backspace', 'Backspace']) await page.keyboard.press(key);
+  await page.keyboard.type('bc');
+  await expect(page.locator('#join-code')).toHaveValue('abcde');
+  // A keyboard that composes its words doesn't double them.
+  await page.fill('#join-code', '');
+  const ime = await page.context().newCDPSession(page);
+  for (const text of ['q', 'qw', 'qwx']) await ime.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await ime.send('Input.insertText', { text: 'qwx' });
+  await expect(page.locator('#join-code')).toHaveValue('qwx');
   await page.fill('#join-code', 'abc');
   await page.click('#online-join button[type=submit]');
   await expect(status(page)).toHaveText('A room code has 5 letters and digits.');

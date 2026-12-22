@@ -323,7 +323,7 @@ test('typing a room code is not switching to a keyboard', async ({ page }) => {
   await page.evaluate(() => window.kirbyMelee.lobby.open());
   await page.locator('#join-code').tap();
   await page.keyboard.type('ab');
-  await expect(page.locator('#join-code')).toHaveValue('AB');
+  await expect(page.locator('#join-code')).toHaveValue('ab');
   expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(true);
   await expect(page.locator('#btn-online-cancel')).toHaveText('Cancel');
 

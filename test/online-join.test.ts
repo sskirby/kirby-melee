@@ -2,7 +2,7 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NetLink, PeerChannel, JoinError, joinError, typedCode, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
+import { NetLink, PeerChannel, JoinError, joinError, linkCode, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { OnlineLobby } from '../src/online.ts';
 import type { Game } from '../src/main.ts';
@@ -507,25 +507,53 @@ test('invite codes stay out of everything else in a report, however deep', () =>
   assert.deepEqual(withoutInviteCodes(span), { name: '/', attributes: { 'url.full': { value: 'https://x/' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-(room)' }], release: 'kirby-melee-tweaks' });
 });
 
-test('what is typed or pasted as a room code keeps its letters and digits, or the code an invite link carries', () => {
-  assert.equal(typedCode(' ab-c d2 '), 'ABCD2');
-  assert.equal(typedCode('https://x.io/kirby-melee/?join=QWXYZ'), 'QWXYZ');
-  assert.equal(typedCode('Join me: http://localhost:8000/?quality=low&Join=qwxyz&telemetry#top now'), 'QWXYZ');
-  assert.equal(typedCode('https://x.io/kirby-melee/?join=QWXYZ.'), 'QWXYZ', 'the full stop after it');
+test('an invite link gives its code, and nothing that follows it', () => {
+  assert.equal(linkCode('https://x.io/kirby-melee/?join=QWXYZ'), 'QWXYZ');
+  assert.equal(linkCode('Join me: http://localhost:8000/?quality=low&Join=qwxyz&telemetry#top now'), 'QWXYZ');
+  for (const after of ['.', ', come', '](https://x.io/?join=QWXYZ)', '">play</a>']) assert.equal(linkCode(`https://x.io/?join=QWXYZ${after}`), 'QWXYZ', after);
+  assert.equal(linkCode('qw-xyz'), null);
+  assert.equal(linkCode('https://x.io/?join='), null);
 });
 
-test('only a code of the right length is looked up, though a link that is followed is taken as it is', () => {
+/** The dialog's state alone: `asked` has the codes it goes to look up. */
+function codeBox() {
   const lobby = new OnlineLobby({ config: { net: NET }, render() {}, setOverlay() {} } as unknown as Game);
   const asked: string[] = [];
   lobby.join = async (code) => { asked.push(code); };
-  for (const typed of ['abcd', 'abcdef', 'https://x.io/?join=AB']) {
-    lobby.setJoinCode(typed);
+  const submit = (typed?: string) => {
+    if (typed !== undefined) lobby.setJoinCode(typed);
     lobby.submit();
+  };
+  return { lobby, asked, submit };
+}
+
+test('a typed code is looked up by its letters and digits, and only at the right length', () => {
+  const { lobby, asked, submit } = codeBox();
+  lobby.setJoinCode('ab-c d');
+  assert.equal(lobby.joinCode, 'ab-c d', 'left as typed until Join');
+  for (const typed of ['ab-cd', 'abcdef']) {
+    submit(typed);
     assert.deepEqual([lobby.status, lobby.error], ['A room code has 5 letters and digits.', true], typed);
   }
   assert.deepEqual(asked, []);
-  lobby.setJoinCode('abcde');
-  lobby.submit();
-  lobby.open('ABCDEFGH'); // the host's codes are longer than ours
-  assert.deepEqual(asked, ['ABCDE', 'ABCDEFGH']);
+  submit(' ab-cd e');
+  assert.deepEqual([asked, lobby.joinCode], [['ABCDE'], 'ABCDE']);
+});
+
+test('a code from an invite link is looked up at any length, pasted or followed, and again on Join', () => {
+  const { lobby, asked, submit } = codeBox();
+  submit('https://x.io/?join=abcdefgh');
+  lobby.open('ABCDEFG'); // followed: the host's codes are longer than ours
+  submit();
+  lobby.open('QWXYZ.'); // a full stop that came along
+  submit();
+  assert.deepEqual(asked, ['ABCDEFGH', 'ABCDEFG', 'ABCDEFG', 'QWXYZ.', 'QWXYZ']);
+});
+
+test('Join on a code of the wrong length drops the connection still being made', () => {
+  const { lobby, submit } = codeBox();
+  let closed = false;
+  lobby.pending = { close: () => { closed = true; } } as unknown as NetLink;
+  submit('abc');
+  assert.deepEqual([closed, lobby.pending], [true, null]);
 });
