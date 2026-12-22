@@ -104,7 +104,9 @@ function App({ g }: GameProps) {
       {/* (While paused it has its place in the pause menu.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
       {g.toastText && (
-        <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */)}>
+        <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
+                                                             // While a room code is typed its box is at the top: the toast keeps out of the way, as long as the box is up.
+                                                             '[body:has(#join-code[data-typing])_&]:top-auto [body:has(#join-code[data-typing])_&]:bottom-3')}>
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
@@ -736,6 +738,13 @@ function Online({ g }: GameProps) {
       if (!closed && u.status === status /* or there is worse news */) u.setStatus('Could not share the link. Copy it instead.', true);
     }
   };
+  // A phone's keyboard covers the lower half or more of the screen, and the page can't count on being moved out of
+  // its way. So while the code is typed the dialog scrolls the box to the top (the spacer at its end gives the room).
+  const [typing, setTyping] = useState(false);
+  const box = useRef<HTMLInputElement>(null), down = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useLayoutEffect(() => { if (typing) box.current?.scrollIntoView({ block: 'start' }); }, [typing]);
+  // A box that goes (hosting went through while it had the focus) says no blur.
+  if (typing && u.code) setTyping(false);
   return (
     <Overlay id="online" dense>
       <Title>Play online</Title>
@@ -756,8 +765,11 @@ function Online({ g }: GameProps) {
             <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>
             <p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>
             <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
-              <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
+              <TextInput id="join-code" ref={box} data-typing={typing || undefined} className="w-[150px] scroll-mt-2 text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
                      onChange={(e) => u.setJoinCode(e.target.value)}
+                     onFocus={() => { clearTimeout(down.current); setTyping(window.matchMedia('(pointer: coarse)').matches); }}
+                     // Not at once: a tap on Join or Cancel takes the focus first, and its button must not move from under the finger.
+                     onBlur={() => { down.current = setTimeout(() => setTyping(false), 300); }}
                      onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
               <Button type="submit">Join</Button>
             </form>
@@ -766,6 +778,7 @@ function Online({ g }: GameProps) {
       {/* A room whose last guest left keeps its spectators. */}
       {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
+      {typing && <div className="h-full shrink-0" />}
     </Overlay>);
 }
 
