@@ -281,6 +281,7 @@ export interface GameConfig {
     maxRadius: Positive;
     density: Positive;
     hpPerRadius: NonNegative;
+    healthMultiplier: NonNegative;
     /**
      * (Much smaller, and every rock turns into a cloud of crumbs too many to move.)
      * @minimum 5

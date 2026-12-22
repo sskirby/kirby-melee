@@ -545,8 +545,8 @@ test('one blast hurts and pushes ships and rocks, kills drones and wipes out sho
   const enemyDrone = w.drones.find((d) => d.owner === t)!, ownDrone = w.drones.find((d) => d.owner === s)!;
   const [shell, farShell] = w.projectiles.filter((p) => p.owner === t);
   const ownShot = Object.assign(w.projectiles[w.projectiles.length - 1], { owner: s });
-  const rock = w.spawnAsteroid({ x: 0, y: 0, vx: 0, vy: 0, r: 40 }), hp = rock.hp;
-  assert.ok(hp > blast.damage);
+  const rock = w.spawnAsteroid({ x: 0, y: 0, vx: 0, vy: 0, r: 40 }), hp = blast.damage + 5;
+  rock.hp = hp; // enough to outlast it
   const { x, y } = bomb;
   Object.assign(t, { x: x + 100, y });
   Object.assign(s, { x: x - 60, y });
