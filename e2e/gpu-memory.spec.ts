@@ -1,11 +1,7 @@
 // Things that leave the arena give back what they held on the GPU: fight after
 // fight, the renderer's count of geometries and textures stays where it was.
-<<<<<<< HEAD
-import { test, expect, openGame, noPixels } from './fixtures.ts';
-=======
 import type { Page } from '@playwright/test';
-import { test, expect, openGame } from './fixtures.ts';
->>>>>>> origin/main
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: this counts what is built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
