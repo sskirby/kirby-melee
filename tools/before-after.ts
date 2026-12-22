@@ -4,13 +4,19 @@
 //
 //   node tools/before-after.ts .verify/flak.ts
 //
-// For each clip there is also a sheet of twelve of its frames, to look at in one picture. Everything goes in .verify/flak/,
-// and what the check says on each side is printed. It needs ffmpeg. The check has to give its stills and clips no folder of its own (`out`), and to run on both
-// games: `process.env.VERIFY_SIDE` is 'before' or 'after', if it has to tell them apart.
+// For each clip there is also a sheet of twelve of its frames, to look at in one picture. Everything goes in
+// .verify/flak/, and what the check says on each side is printed. It needs ffmpeg.
+//
+// The check has to give its stills and clips no folder of its own (`out`), and to run on both games:
+// `process.env.VERIFY_SIDE` is 'before' or 'after', if it has to tell them apart. Run one comparison at a time
+// in a checkout, as each builds the game into dist/.
 
 import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,7 +52,12 @@ function checkOutBefore(folder: string): void {
 
 /** Builds and serves the game in a folder. Returns the server and its address. */
 async function serve(folder: string): Promise<{ server: ChildProcess; url: string }> {
-  const server = start(['tools/serve.ts', '--built'], { cwd: folder });
+  // A port of its own: the server would pick one before it builds, and two that start together would pick the same.
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as AddressInfo;
+  probe.close();
+  const server = start(['tools/serve.ts', '--built', String(port)], { cwd: folder });
   let said = '';
   return new Promise((resolve, reject) => {
     for (const stream of [server.stdout, server.stderr]) stream.on('data', (chunk) => {
