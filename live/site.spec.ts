@@ -1,0 +1,111 @@
+// Checks the site players get, after each deploy: that it is the new version, that a match can be
+// played on it, and that its error reports and visitor counts are accepted by the real services.
+// What the game does in detail is e2e/'s job, on a local build with stand-ins for those services.
+//
+// What this sends is kept apart from players' (src/telemetry.ts): Sentry gets it under the
+// environment "live-check", and GoatCounter counts it as a bot.
+import { test, expect } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
+
+/** Open the game with its clock stopped (as openGame does in e2e/fixtures.ts, but at any address). */
+async function open(page: Page, query: string): Promise<void> {
+  await page.addInitScript(() => {
+    let game: Window['kirbyMelee'] | undefined;
+    Object.defineProperty(window, 'kirbyMelee', {
+      configurable: true,
+      get: () => game,
+      set: (g: Window['kirbyMelee']) => { game = g; g.setManual(true); },
+    });
+  });
+  await page.goto(`${query}&fresh=${Date.now()}`); // (an address no server has an old copy of)
+  await page.waitForFunction(() => window.kirbyMelee);
+}
+
+/** Whether the commit `served` holds `release`: it is that one, or a later one on main. */
+async function holds(request: APIRequestContext, served: string, release: string): Promise<boolean> {
+  if (served === release) return true;
+  const token = process.env.GH_TOKEN; // (without one, GitHub answers only 60 questions an hour)
+  const r = await request.get(`https://api.github.com/repos/sskirby/kirby-melee/compare/${release}...${served}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  return r.ok() && (await r.json() as { status: string }).status === 'ahead';
+}
+
+test('the site serves the version just deployed, or a later one', async ({ request, baseURL }) => {
+  const release = process.env.LIVE_RELEASE;
+  test.skip(!release, 'LIVE_RELEASE does not say which commit to expect');
+  // The commit is in the game's script, for error reports. Old copies can linger on GitHub's servers for a while.
+  await expect.poll(async () => {
+    const html = await (await request.get(`?fresh=${Date.now()}`)).text();
+    const script = /<script[^>]* src="([^"]+)"/.exec(html)?.[1];
+    if (!script) return 'a page with no script';
+    const commits = (await (await request.get(new URL(script, baseURL).href)).text()).match(/\b[0-9a-f]{40}\b/g) ?? [];
+    for (const c of new Set(commits)) if (await holds(request, c, release!)) return 'up to date';
+    return `built from ${commits.join() || 'no commit'}, which does not hold ${release}`;
+  }, { timeout: 80_000, intervals: [2000, 5000] }).toBe('up to date');
+});
+
+test('a match can be started and played', async ({ page, baseURL }) => {
+  const problems: string[] = [];
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); }); // three.js reports a broken shader here
+  page.on('response', (r) => { if (r.url().startsWith(baseURL!) && r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
+  page.on('requestfailed', (r) => { if (r.url().startsWith(baseURL!)) problems.push(`${r.failure()?.errorText} ${r.url()}`); });
+
+  await open(page, '?notelemetry');
+  await expect(page.locator('#menu')).toBeVisible();
+  await page.keyboard.press('Enter');
+  const played = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.tick(1 / 60); // starts the match, and draws it
+    k.setRendering(false);
+    for (let i = 0; i < 120; i++) k.tick(1 / 60);
+    k.setRendering(true);
+    k.tick(1 / 60);
+    // How much of the picture is ships and planet: the same moment with them hidden, compared.
+    const picture = () => {
+      k.tick(0); // draws, and no time passes
+      const g = Object.assign(document.createElement('canvas'), { width: 160, height: 100 }).getContext('2d')!;
+      g.drawImage(k.renderer.gl.domElement, 0, 0, 160, 100); // read at once: the browser clears the picture later
+      return new Uint32Array(g.getImageData(0, 0, 160, 100).data.buffer);
+    };
+    const all = picture();
+    k.renderer.scene.visible = false;
+    const sky = picture();
+    k.renderer.scene.visible = true;
+    const colours = new Set(all).size, inScene = all.filter((c, i) => c !== sky[i]).length;
+    return { state: k.state, ships: k.world!.ships.length, time: k.world!.time, colours, inScene };
+  });
+  expect(played.state).toBe('playing');
+  expect(played.ships).toBe(2);
+  expect(played.time).toBeGreaterThan(1.9);
+  expect(played.colours, 'the sky is drawn').toBeGreaterThan(50);
+  expect(played.inScene, 'pixels of ships and planet').toBeGreaterThan(50);
+  await expect(page.locator('#hud')).toBeVisible();
+  // Then with the game's own clock, as for a player (undrawn, which is slow here).
+  await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.setManual(false); });
+  await expect.poll(() => page.evaluate(() => window.kirbyMelee.world!.time), 'the game runs by itself').toBeGreaterThan(played.time + 0.5);
+  expect(problems).toEqual([]);
+});
+
+test('GoatCounter takes the page view', async ({ page }) => {
+  const counted: number[] = [];
+  page.on('response', (r) => { if (new URL(r.url()).hostname.endsWith('.goatcounter.com')) counted.push(r.status()); });
+  await open(page, '?telemetry');
+  await expect.poll(() => counted).toEqual([200]);
+});
+
+test('Sentry takes error and speed reports', async ({ page }) => {
+  /** Sentry's answers to what holds an error, and to what holds the page load's timings. */
+  const errors: number[] = [], speeds: number[] = [];
+  page.on('response', (r) => {
+    if (!new URL(r.url()).hostname.endsWith('.sentry.io')) return;
+    const sent = r.request().postData() ?? '';
+    if (sent.includes('"type":"event"')) errors.push(r.status());
+    if (/"type":"(span|transaction)"/.test(sent)) speeds.push(r.status());
+  });
+  await open(page, '?telemetry');
+  await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
+  // Always the same words, so that Sentry keeps them all as one issue.
+  await page.evaluate(() => { setTimeout(() => { throw new Error('Live-site check: thrown on purpose after each deploy'); }); });
+  await expect.poll(() => errors, 'an error').toEqual([200]);
+  await expect.poll(() => speeds, 'the page load').toContain(200);
+});
