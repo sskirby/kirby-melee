@@ -6,6 +6,7 @@
   "allowDuplicates": true,
   "duplicateGap": 3,
   "drawAttempts": 40,
+  "drawSlack": 2,
   "survivorKeepsCrew": true,
   "survivorKeepsEnergy": false,
   "intermissionSeconds": 4

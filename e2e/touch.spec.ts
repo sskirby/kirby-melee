@@ -189,7 +189,7 @@ test('the resting stick hides while a ship is under it', async ({ page }) => {
     const k = window.kirbyMelee, view = k.renderer.view, s = k.world!.ships[i], scale = innerHeight / view.h;
     Object.assign(k.world!.ships[1 - i], { x: s.x + k.world!.arena.width / 2, y: s.y });
     Object.assign(view, { x: s.x - (x - innerWidth / 2) / scale, y: s.y + (y - innerHeight / 2) / scale });
-    k.updateHud();
+    k.tick(0); // drawn there, with no time passing
   }, [x, y, i]);
   const at = await centre(page, '#touch-rest');
   await showAt(at.x, at.y);
