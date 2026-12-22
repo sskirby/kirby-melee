@@ -2,9 +2,9 @@
 // picking, starting, ending and rematches, team battles, spectators, the host's tweaks, and
 // losing the other side. Two or more sessions talk to each other in one process (test/room.ts).
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { room, browser, shipped, Room } from './room.ts';
+import { room, browser, shipped, wait, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
 import type { Channel } from '../src/net.ts';
@@ -376,6 +376,80 @@ test('every screen compares fingerprints as often as the host\'s settings say, w
   assert.ok(start && Number.isInteger(start.hashEvery));
 });
 
+test('a start that comes during a match is ignored, and the match goes on', async () => {
+  const r = await room();
+  let start: NetMessage | undefined;
+  r.hostLink.loses = (m) => { if (m.type === 'start') start = m; return false; };
+  r.ready();
+  r.run(30);
+  const session = r.guest.online!, { lock } = session;
+  session.receive({ ...start, seed: 7 } as Received);
+  session.receive({ ...start, config: 'one still to load' } as Received);
+  assert.deepEqual([session.lock, session.waitingStart, [...session.odd]], [lock, null, ['start']]);
+  r.run(150);
+  inStep(r);
+});
+
+test('tweaks that come, or have loaded, during a match are left alone, and so is a start that waited for them', async () => {
+  // What the host sends when it saves these.
+  const [other] = [await room({ host: width(3000) })].map((r) => ({ type: 'tweaks', files: width(3000), config: r.host.online!.configHash }) as Received);
+  for (const when of ['during', 'before', 'before, with a start'] as const) {
+    const r = await room(), session = r.guest.online!;
+    let start: NetMessage | undefined;
+    r.hostLink.loses = (m) => { if (m.type === 'start') start = m; return false; };
+    const applied = mock.method(r.guest, 'useGameConfig');
+    if (when !== 'during') session.receive(other); // still loading when the match begins
+    if (when.endsWith('start')) session.waitingStart = { start: { ...r.host.online!.start!, seed: 7 }, config: (other as { config: string }).config };
+    r.ready();
+    const { lock } = session;
+    assert.ok(start && lock, when);
+    if (when === 'during') session.receive(other);
+    await r.until(() => session.odd.has('tweaks'), 'they are noted');
+    r.run(150);
+    assert.deepEqual([session.lock === lock, session.waitingStart, applied.mock.callCount()], [true, null, 0], when);
+    inStep(r);
+  }
+});
+
+test('a match that begins while the guest loads the tweaks it has once more goes on, with nothing to note', async () => {
+  const r = await room({ host: width(3000) }), session = r.guest.online!;
+  const said: string[] = [];
+  r.guestLink.loses = (m) => { said.push(m.type); return false; };
+  session.receive({ type: 'tweaks', files: width(3000), config: session.configHash });
+  r.ready();
+  const { lock } = session;
+  assert.ok(lock);
+  await r.until(() => said.includes('hello'), 'they have loaded');
+  r.run(150);
+  assert.deepEqual([session.lock === lock, [...session.odd]], [true, []]);
+  inStep(r);
+});
+
+test('tweaks that reach a spectator during a match are not loaded', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.settle();
+  r.ready();
+  const session = r.watchers[0].online!, seen = session.tweaksSeen;
+  session.receive({ type: 'tweaks', files: width(3000), config: 'theirs' });
+  assert.deepEqual([session.tweaksSeen, [...session.odd]], [seen, ['tweaks']]);
+  r.run(150);
+  inStep(r);
+});
+
+test('only an answer to a ping of ours counts as a round trip, and only once', async () => {
+  const r = await room();
+  r.pass(1);
+  const session = r.guest.online!;
+  session.rtts = [];
+  r.hostLink.loses = (m) => m.type === 'pong'; // this test answers
+  wait(1000);
+  const [ts] = session.pings;
+  wait(50);
+  for (const t of [ts + 1e6, -5, 0, ts, ts]) session.receive({ type: 'pong', ts: t });
+  assert.deepEqual(session.rtts, [50]);
+});
+
 test('the input delay follows the ping: a quick link starts and plays with a shorter delay than the fixed 100 ms', async () => {
   const r = await room();
   for (const g of [r.host, r.guest]) { g.online!.rtts = []; g.online!.measured(20); }
@@ -437,6 +511,20 @@ test('someone who arrives during a match watches it live from there, and the rem
   r.run(90);
   inStep(r);
   assert.equal(new Set(r.all((g) => g.world!.game.asteroids.respawnDelay)).size, 1, 'the same hazards');
+});
+
+test('a match sent to a spectator without the world it has reached is not begun', async () => {
+  const r = await duelUnderway();
+  r.watch(await browser());
+  const late = r.watchers[0].online!;
+  const { s, ...match } = r.host.online!.matchMessage(true) as Extract<NetMessage, { type: 'match' }>;
+  assert.ok(s && match.n > 0);
+  late.receive(match);
+  assert.deepEqual([late.lock, r.watchers[0].state], [null, 'menu']);
+  r.settle(); // the host's own
+  r.run(60);
+  assert.equal(r.watchers[0].state, 'playing');
+  assert.ok(late.lock!.tick > match.n);
 });
 
 test('someone who arrives while the match is paused is told who paused it', async () => {
@@ -632,6 +720,45 @@ test('a team battle goes on to its next duel once both players are ready, the wi
   r.ready();
   assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
   for (const g of r.all((g) => g)) assert.deepEqual([shipIds(g), g.teamMatch!.duels], [[first, lost], []]);
+});
+
+test('a duel\'s result that comes while no duel is on is ignored', async () => {
+  const r = await teamBattle();
+  const say = (k: number) => { for (const g of [r.guest, r.watchers[0]]) g.online!.receive({ type: 'duel', k, crew: [3, 0], energy: [0, 0] }); };
+  finishDuel(r, 1, 3);
+  say(1);
+  assert.deepEqual(states(r), ['between', 'between', 'between']);
+  for (const g of r.all((g) => g)) assert.equal(g.teamMatch!.duels.length, 1);
+  for (const g of [r.host, r.guest]) g.online!.sendNextReady();
+  r.settle();
+  finishDuel(r, 1, 2);
+  say(2); // the battle is over
+  assert.deepEqual(states(r), ['over', 'over', 'over']);
+  for (const g of r.all((g) => g)) assert.deepEqual([!!g.online, g.teamMatch!.duels.length], [true, 2]);
+  assert.deepEqual([...r.guest.online!.odd], ['duel'], 'noted');
+  r.ready();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+});
+
+test('a "ready" for the next duel counts only between duels, and for that duel', async () => {
+  const r = await teamBattle();
+  const say = (k: number) => { for (const g of [r.host, r.guest]) g.online!.receive({ type: 'next', k }); };
+  say(1); // during the first duel
+  finishDuel(r, 1, 3);
+  say(2);
+  r.host.online!.sendNextReady();
+  r.settle();
+  assert.deepEqual(states(r), ['between', 'between', 'between'], 'the guest has yet to say so');
+  assert.deepEqual([...r.host.online!.odd], ['next'], 'noted');
+  r.guest.online!.sendNextReady();
+  r.settle();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+});
+
+test('a team battle\'s duel result means nothing in a duel match, numbered or not', async () => {
+  const r = await duelUnderway();
+  for (const k of [0, undefined]) r.guest.online!.receive({ type: 'duel', k, crew: [3, 0], energy: [0, 0] });
+  assert.deepEqual([r.guest.state, r.guest.online!.lock !== null, r.guest.online!.results], ['playing', true, []]);
 });
 
 test('a duel of a team battle ends as the host says, though the guest\'s copy drifted', async () => {
@@ -875,6 +1002,53 @@ test('a spectator who asks for the free seat gets it; one who asks a moment late
   r.settle();
   r.ready();
   assert.deepEqual([r.host.state, second.state, late.state], ['playing', 'playing', 'playing']);
+});
+
+test('a host whose guest has gone silent mid-match sees how long is left, and can stop waiting: a guest already back gets the seat at once', async () => {
+  const r = await duelUnderway();
+  const back = await browser();
+  const s = r.host.online!;
+  r.pass(3);
+  assert.equal(s.givesUpIn, null, 'still heard from');
+  s.stalled = 0;
+  r.guestLink.loses = () => true;
+  s.stopWaiting();
+  assert.equal(r.host.online, s, 'not while the match runs');
+  r.pass(3);
+  const left = s.givesUpIn!;
+  assert.ok(left > 0 && left < s.patience / 1000, `${left}`);
+  r.pass(1);
+  assert.equal(s.givesUpIn, left - 1);
+  r.watch(back);
+  r.settle();
+  r.host.tick(3); // (one step that finds none of the guest's keys)
+  r.host.tick(3);
+  assert.ok(s.mayStopWaiting);
+  s.stopWaiting();
+  assert.deepEqual([r.host.online!.waiting, r.host.awaiting], [true, { reason: 'You stopped waiting for your opponent.', broker: 'back' }]);
+  r.settle();
+  assert.equal(back.joining, 'TEST');
+});
+
+test('a guest who was still there after all hears that the host stopped waiting, and that the code still works', async () => {
+  const r = await duelUnderway();
+  r.guestLink.loses = (m) => m.type === 'in' || m.type === 'ping';
+  for (let i = 0; i < 300 && !r.host.online!.mayStopWaiting; i++) r.host.tick(1 / 60);
+  r.host.online!.stopWaiting();
+  r.settle();
+  assert.match(r.guest.left!.reason!, /^The host stopped waiting for you\. Join again with the same code/);
+  assert.equal(r.guest.left!.keepInvite, true);
+});
+
+test('only an answer to a question says that the seat is taken: any other is out of turn', async () => {
+  const r = await room();
+  const watcher = await browser();
+  r.watch(watcher);
+  r.settle();
+  watcher.online!.take({ type: 'seat', free: false });
+  assert.deepEqual([watcher.toastText, [...watcher.online!.odd]], [null, ['seat']]);
+  r.guest.online!.take({ type: 'seat', free: true });
+  assert.deepEqual([r.guest.joining, [...r.guest.online!.odd]], [null, ['seat']]);
 });
 
 test('a guest who was ready in the picker as it left is not shown as ready while the host waits', async () => {

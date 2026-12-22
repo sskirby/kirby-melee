@@ -286,6 +286,9 @@ go back to the dialog with the same code, and whoever opens it next is your new 
 old one too, with the same link). Spectators stay and watch the next match, and any
 of them can take the free place with a button. When the host leaves, the game ends for everyone.
 
+If your opponent goes silent in the middle of a match (their browser crashed, say), the match stands
+still while a countdown shows how long until it ends. The host can press "Stop waiting" to end it at once.
+
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
 server, and the PeerJS library loads (from the game's own site) the first time you go online.

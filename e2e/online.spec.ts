@@ -170,7 +170,7 @@ test('someone who joins after the guest watches the match live, with the host\'s
   // When the guest leaves, the spectator waits in the picker with the host for the next one; when the host leaves, the game is over.
   await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
   await expect(s.locator('#toast')).toHaveText(/The other player left/);
-  await expect(s.locator('#menu .spectating')).toHaveText(/waiting for another player.*leave and join again/);
+  await expect(s.locator('#menu .spectating')).toHaveText(/The other player left: take their place/);
   await host.page.evaluate(() => window.kirbyMelee.leaveOnline());
   await expect(s.locator('#toast')).toHaveText(/The host left/, CONFIG_SWITCH);
   expect(await s.evaluate(() => window.kirbyMelee.online)).toBeNull();
@@ -605,6 +605,38 @@ const destroy = (p: Player, i: number, ticks = 1) => p.page.evaluate(([i, ticks]
 /** How this browser's match ended, as it was when the result came up (kept by duelUnderway). */
 interface Ending { state: string; winner: number | null; crew: number[] }
 const ending = (p: Player) => p.page.evaluate(() => (window as unknown as { __ending: Ending }).__ending);
+
+test('a match whose guest has gone silent counts down on the host\'s screen, and the host can stop waiting and keep the room', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const h = host.page, wait = h.locator('#net-wait'), stop = h.locator('#btn-stop-waiting');
+  await h.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.config.net.connectTimeoutSeconds = 20; }); // (as shipped)
+  const play = (seconds: number) => h.evaluate((s) => { for (let t = 0; t < s; t += 1 / 60) window.kirbyMelee.tick(1 / 60); }, seconds);
+  await play(1.5);
+  await expect(wait).toHaveText('Waiting for opponent...');
+  // A stall that lasts, with the guest still heard from (it switched tab, say): no countdown, but no need to wait either.
+  await play(2);
+  await expect(stop).toBeVisible();
+  await expect(h.locator('#net-wait-left')).toHaveCount(0);
+  const silentFor = (seconds: number) => h.evaluate((s) => { const k = window.kirbyMelee; k.online!.heard = performance.now() - s * 1000; k.tick(1 / 60); }, seconds);
+  await silentFor(4.5);
+  await expect(h.locator('#net-wait-left')).toHaveText('Ending the match in 6');
+  await silentFor(7.5);
+  await expect(h.locator('#net-wait-left')).toHaveText('Ending the match in 3');
+
+  // On the pause screen it stands in the menu, where it covers nothing, on a small phone too.
+  await h.setViewportSize({ width: 667, height: 375 });
+  await h.evaluate(() => { const k = window.kirbyMelee; k.online!.lock!.paused = true; k.render(); });
+  await expect(h.locator('#pause #btn-stop-waiting')).toBeVisible();
+  const box = async (id: string) => (await h.locator(id).boundingBox())!;
+  const notice = await box('#net-wait'), resume = await box('#btn-resume');
+  expect(notice.y + notice.height).toBeLessThanOrEqual(resume.y);
+
+  await stop.click();
+  await expect(h.locator('#online-status')).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
+  await expect(h.locator('#room-code')).toBeVisible();
+  await expect(wait).toHaveCount(0);
+  await expect(guest.page.locator('#toast')).toHaveText(/^The host stopped waiting for you\./);
+});
 
 test('a duel ends with the host\'s result on both screens, even when the guest\'s world drifted at the end', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);

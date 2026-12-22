@@ -638,7 +638,7 @@ export class Game {
     if (tm.over) { this.showResult(); return; }
     this.state = 'between';
     this.betweenTimer = this.config.teams.intermissionSeconds;
-    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+    if (this.online) this.online.next = null;
     this.setOverlay('between');
   }
 
@@ -888,8 +888,8 @@ export class Game {
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: the countdown between duels, the online status line.
-    const live = [this.state === 'between' && Math.ceil(this.betweenTimer), this.online && netInfoText(this.online), this.netWaiting()].join('|');
+    // Redraw the UI when something that changes on its own does: the countdowns between duels and for a silent opponent, the online status line.
+    const live = [this.state === 'between' && Math.ceil(this.betweenTimer), this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

@@ -92,6 +92,8 @@ test('parseTweaks rejects files that are not tweak exports', () => {
   assert.throws(() => parseTweaks('{"a":1}'), /not a Kirby Melee tweaks export/);
   assert.throws(() => parseTweaks(JSON.stringify(exportTweaks({ '../evil.json': {} }))), /Unexpected file/);
   assert.throws(() => parseTweaks(JSON.stringify({ ...exportTweaks({}), version: 99 })), /newer version/);
+  assert.throws(() => parseTweaks('{"format":"kirby-melee-tweaks","version":99,"tweaks":[]}'), /newer version/);
+  assert.throws(() => parseTweaks(JSON.stringify(exportTweaks({ 'config/game.json': {} }, CONFIG_VERSION + 1))), /newer version/);
 });
 
 // Pretend the format changed twice since version 1.
@@ -348,6 +350,19 @@ test('a browser that blocks saved data has no tweaks, and says so when asked to 
   assert.throws(() => store.save({ 'config/game.json': {} }), /set to block saved data/);
   store.save({});
   store.clear();
+});
+
+test('looking at saved tweaks from a newer build leaves them as they are', () => {
+  const files = { 'config/game.json': { arena: { width: 5 } } };
+  for (const saved of [exportTweaks(files, CONFIG_VERSION + 1), { ...exportTweaks(files), version: 2 }, { format: 'kirby-melee-tweaks', version: 2, tweaks: [] }]) {
+    const newer = JSON.stringify(saved);
+    const mem = new Map([['kirby-melee.tweaks', newer]]);
+    const store = new TweakStore(memoryStorage(mem));
+    assert.deepEqual(store.load(), {});
+    assert.equal(store.newer, true);
+    assert.match(store.warnings[0], /newer version/);
+    assert.equal(mem.get('kirby-melee.tweaks'), newer);
+  }
 });
 
 test('a store that held tweaks from a newer build can be saved to once they are gone', () => {
