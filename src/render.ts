@@ -241,10 +241,12 @@ export class Renderer {
     window.removeEventListener('resize', this.onResize);
     this.densityChange?.removeEventListener('change', this.onResize);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    this.shipYard.stop();
     this.reset();
+    this.explosions.dispose();
     this.sky?.dispose();
     this.centralBody?.dispose();
-    // What is left is this renderer's own: the particle batches with their pictures, and the simple shapes.
+    // What is left is this renderer's own: the batches of sparks and smoke, and the simple shapes.
     freeTree(this.scene, { pictures: true });
     for (const shape of Object.values(this.geo)) shape.dispose();
     this.composer.dispose();

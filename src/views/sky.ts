@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from '../angles.ts';
+import { rampUp } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
 import { GALAXY_TYPES, galaxyTexture, nebulaFullness, nebulaTexture } from '../textures.ts';
 import type { Theme } from '../theme.ts';
@@ -18,12 +19,15 @@ const SKY_PIXELS = 512;
 /** How far the background camera drifts for each unit the arena's camera moves, for a hint of parallax. */
 export const SKY_DRIFT = 0.08;
 
+/** How long a cloud takes to fade in, in seconds. */
+const CLOUD_FADE = 0.6;
+
 export class SkyView {
   /** The top of the sky's meshes, to be drawn with a camera of its own, behind the arena. */
   obj = new THREE.Group();
   /** The clouds. They are only ever drawn into the picture. */
   nebulas: THREE.Mesh[] = [];
-  /** Clouds fading in after their textures arrive. */
+  /** Clouds fading in after their textures arrive, `t` seconds ago. */
   fadeIns: { material: THREE.MeshBasicMaterial; opacity: number; t: number }[] = [];
   /** What the clouds are blended into, and the one plane that shows it (see bake). */
   target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
@@ -166,9 +170,9 @@ export class SkyView {
     this.starMaterial.uniforms.time.value = time;
     if (this.fadeIns.length) this.stale = true;
     this.fadeIns = this.fadeIns.filter((f) => {
-      f.t = Math.min(1, f.t + realDt / 0.6);
-      f.material.opacity = f.opacity * f.t;
-      return f.t < 1;
+      f.t += realDt;
+      f.material.opacity = f.opacity * rampUp(f.t, CLOUD_FADE);
+      return f.t < CLOUD_FADE;
     });
   }
 

@@ -24,6 +24,7 @@ import { build, preview } from 'vite';
 import { openGame } from '../e2e/fixtures.ts';
 import type { TweakFiles } from '../src/types.ts';
 import type { Game } from '../src/main.ts';
+import type { SkyView } from '../src/views/sky.ts';
 import { fromDegrees } from '../src/angles.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -51,6 +52,9 @@ export interface StillOptions {
   /** Move the camera onto ship 0 or 1, showing this many arena units from top to bottom. */
   closeUp?: { ship: number; height: number };
 }
+
+/** A renderer from before the sky had a view of its own (PR 137): it kept the clouds fading in itself. For comparing with an older build. */
+type Fading = Pick<SkyView, 'fadeIns'>;
 
 /** Where to put a ship: `x`, `y` from the middle of the arena (y up), in arena units, and the way it faces and flies. */
 export interface Placement {
@@ -108,11 +112,14 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
       const drawPicture = composer.render;
       if (!drawn) composer.render = () => {};
       try { k.tick(dt); } finally { composer.render = drawPicture; }
-      return r.texturesPending > 0 || r.sky!.fadeIns.length > 0;
+      return r.texturesPending > 0 || (r.sky!.fadeIns ?? (r as unknown as Fading).fadeIns).length > 0;
     }, [dt, drawn] as const);
     if (!unfinished) return;
     await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 60_000 });
-    await page.evaluate(() => { for (const f of window.kirbyMelee.renderer.sky!.fadeIns) f.t = 1; });
+    await page.evaluate(() => {
+      const r = window.kirbyMelee.renderer;
+      for (const f of r.sky!.fadeIns ?? (r as unknown as Fading).fadeIns) f.t = 1;
+    });
     await draw(page, 1);
   }
 

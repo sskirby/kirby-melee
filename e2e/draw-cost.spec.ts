@@ -207,6 +207,15 @@ test('the sky picture is taken again for a window of another shape or a reset GP
     const none = await page.evaluate((aspect) => { const r = window.kirbyMelee.renderer; r.bgCamera.aspect = aspect; r.sky!.stale = true; r.sky!.bake(r.gl, r.bgScene, r.bgCamera); return [r.sky!.target.width, r.sky!.target.height]; }, aspect);
     expect(none, `aspect ${aspect}`).toEqual(tall.size);
   }
+  // Nor does a frame drawn in one lose the camera once there is a window again.
+  const height = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, { aspect } = r;
+    for (const none of [Infinity, NaN, 0]) { r.aspect = none; r.updateCamera(k.world, 1 / 60); }
+    r.aspect = aspect;
+    r.updateCamera(k.world, 0, true);
+    return r.view.h;
+  });
+  expect(height).toBeGreaterThan(0);
 });
 
 test('the canvas has no antialiasing of its own, and the slingshot ring is one shape', async ({ page }) => {
@@ -305,6 +314,14 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   // Another screen may not: then only the change of density tells it, each time.
   await page.evaluate(() => window.removeEventListener('resize', window.kirbyMelee.renderer.onResize));
   for (const [i, density] of [1.5, 1, 2].entries()) await change(density, 316 - 2 * i, 'told by the density alone');
+  // The next match's sky starts out right.
+  expect(await page.evaluate(() => {
+    const k = window.kirbyMelee, last = k.renderer.sky;
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 77 });
+    k.tick(1 / 60);
+    return k.renderer.sky !== last;
+  }), 'a new sky').toBe(true);
+  expect(await size()).toEqual({ canvas: 2, composer: 2, stars: 2 });
 });
 
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {
