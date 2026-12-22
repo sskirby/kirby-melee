@@ -24,11 +24,12 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
  * A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more.
  * On a short screen (a phone held sideways) it scrolls, and its top never goes out of reach.
  * `bar`: a status bar (a Float) is at the bottom of the screen, so what the overlay holds ends above it.
+ * `dense`: on a phone, less room is left between things and around them.
  */
-export function Overlay({ id, dim = 'light', clear, bar, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[]; bar?: boolean }) {
+export function Overlay({ id, dim = 'light', clear, bar, dense, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[]; bar?: boolean; dense?: boolean }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
   return (
-    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto pt-3', bar ? 'pb-14' : 'pb-3')}>
+    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto pt-3', bar ? 'pb-14' : 'pb-3', dense && cx('phone:gap-1.5 phone:pt-1.5', bar ? 'phone:pb-12' : 'phone:pb-1.5'))}>
       {/* The dimming, behind what the overlay holds; `clear` cuts holes in it (and only in it). */}
       <div className={cx('veil fixed inset-0 -z-10 backdrop-blur-[1px]', veil)} style={clear?.length ? holes(clear) : undefined} />
       {children}
@@ -50,10 +51,10 @@ export function holes(spots: readonly Spot[]): CSSProperties {
   return { maskImage, maskComposite: 'intersect', maskRepeat: 'no-repeat' };
 }
 
-/** The game's name, glowing. Smaller in a short window. */
+/** The game's name, glowing. Smaller in a short window, and smaller still on a phone, where the smallest have no room for it. */
 export function Logo() {
   return (
-    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl [text-shadow:0_0_18px_#3d7bff]">
+    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[640px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
       KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
     </h1>);
 }
@@ -164,9 +165,9 @@ export function Slider({ value, onChange, onStart, onSettle, className, ...props
 }
 const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 
-/** A text box. */
+/** A text box. On a touch screen its letters are 16px: iPhones zoom in on a box with smaller ones. */
 export const TextInput = ({ className, ...props }: ComponentProps<'input'>) =>
-  <input {...props} className={cx('rounded-md border border-edge bg-field px-2.5 py-1.5 text-ink', className)} />;
+  <input {...props} className={cx('rounded-md border border-edge bg-field px-2.5 py-1.5 text-ink pointer-coarse:text-[16px]', className)} />;
 
 // ---------------------------------------------------------------- panels and cards
 
@@ -181,7 +182,7 @@ export function Panel({ color, className, children }: Children & { color: Color;
 /** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
 export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
   const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';
-  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px]', look, className)} />;
+  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px] phone:py-1', look, className)} />;
 }
 
 /**
@@ -206,4 +207,4 @@ export const Badge = ({ title, className, children }: Children & { title?: strin
 export const Role = ({ children }: Children) => <span className="ml-1 text-2xs font-normal opacity-55">{children}</span>;
 
 /** A small faded line of details. */
-export const Detail = ({ children }: Children) => <div className="text-xs opacity-70">{children}</div>;
+export const Detail = ({ children }: Children) => <div className="text-xs opacity-70 phone:text-2xs">{children}</div>;

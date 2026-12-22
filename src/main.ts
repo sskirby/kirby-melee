@@ -7,10 +7,11 @@ import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill, type Skill } from './skill.ts';
-import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
+import { homeHintClosed, loadHazardLevel, loadLocalChoices, saveHazardLevel, saveHomeHintClosed, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchLookAway, watchTouch } from './input.ts';
+import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
@@ -193,6 +194,10 @@ export class Game {
   toastTimer?: ReturnType<typeof setTimeout>;
   /** Playing by touch: show the on-screen flight pad and ability buttons (src/touch.ts). */
   touchUi = false;
+  /** Say how an iPhone gets the game full screen. */
+  homeHint = needsHomeScreen() && !homeHintClosed();
+  /** Keeps the screen lit for a host who waits and for spectators, who touch nothing. (Players do.) */
+  screenLight = new ScreenLight();
   /** ?fps in the address: show the frame rate (frames drawn in the last half second, per second). */
   fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
   /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
@@ -206,6 +211,7 @@ export class Game {
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
+    watchFullScreen(() => this.render());
     watchLookAway(() => this.lookedAway());
     this.sound = new Sound(config.sound);
     this.state = 'menu'; // 'between': a team battle, between duels
@@ -233,6 +239,7 @@ export class Game {
   render() {
     this.ui.render();
     this.orderShips();
+    this.screenLight.keepOn(this.spectating || (this.lobby.role === 'host' && !!this.lobby.pending));
   }
 
   /** Have the next match's ships built while a menu is up, so that it starts without a wait. */
@@ -278,6 +285,12 @@ export class Game {
   get modeKey(): string | undefined {
     const { mode, players } = this.config.controls;
     return players.some((keys) => Object.values(keys).includes(mode ?? '')) ? undefined : mode;
+  }
+
+  closeHomeHint(): void {
+    this.homeHint = false;
+    saveHomeHintClosed();
+    this.render();
   }
 
   /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
