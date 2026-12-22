@@ -31,7 +31,7 @@ import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { cameraConfig, follow, frameShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
+import { cameraConfig, follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, fromDegrees } from './angles.ts';
 import type { Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -314,10 +314,10 @@ export class Renderer {
     return maxViewHeight(this.arena, this.aspect);
   }
 
-  /** Frame both ships (taking the short way across the wrap), easing toward the target. */
+  /** Frame the ships in play (framedShips, taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
-    const ships = world ? world.ships.filter((s) => s.alive) : [];
-    follow(this.view, frameShips(this.arena, ships, this.camCfg, this.aspect), this.arena, this.camCfg, this.aspect, dt, snap);
+    if (world) followWorld(this.view, world, this.camCfg, this.aspect, dt, snap);
+    else follow(this.view, this.arena, [], this.camCfg, this.aspect, dt, snap);
   }
 
   /**
