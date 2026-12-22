@@ -164,13 +164,21 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
 /**
  * Held abilities, which drain energy for as long as the key is down: a light
  * wall laid behind the ship (trail), a burning beam (damagePerSecond), or a
- * tractor beam or stasis web.
+ * tractor beam or stasis web. A battery that can't pay for a step cuts the ability
+ * out. A key still held brings it back once there is combat.heldRestartSeconds of
+ * drain in the battery (or it is full), so it doesn't flicker on every drop of
+ * regen; a fresh press (`pressed`: the key went down on this step) brings it back on
+ * whatever there is.
  */
-export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean): void {
+export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean, pressed: boolean): void {
   s.channel = null;
   s.tractorTarget = null;
-  if (!held || s.energy <= 0) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
-  s.energy = Math.max(0, s.energy - ab.drainPerSecond * world.dt);
+  const cost = ab.drainPerSecond * world.dt;
+  const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
+  if (pressed || s.energy >= restart) s.ranDry[slot] = false;
+  if (held && s.energy < cost) s.ranDry[slot] = true;
+  if (!held || s.ranDry[slot]) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
+  s.energy -= cost;
   s.channel = ab;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);
