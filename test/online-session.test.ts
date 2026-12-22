@@ -2,7 +2,7 @@
 // picking, starting, ending and rematches, team battles, spectators, the host's tweaks, and
 // losing the other side. Two or more sessions talk to each other in one process (test/room.ts).
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, browser, shipped, wait, type Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
@@ -388,6 +388,27 @@ test('a start that comes during a match is ignored, and the match goes on', asyn
   inStep(r);
 });
 
+test('tweaks that come, or have loaded, during a match are left alone, and so is a start that waited for them', async () => {
+  // What the host sends when it saves these.
+  const [other] = [await room({ host: width(3000) })].map((r) => ({ type: 'tweaks', files: width(3000), config: r.host.online!.configHash }) as Received);
+  for (const when of ['during', 'before', 'before, with a start'] as const) {
+    const r = await room(), session = r.guest.online!;
+    let start: NetMessage | undefined;
+    r.hostLink.loses = (m) => { if (m.type === 'start') start = m; return false; };
+    const applied = mock.method(r.guest, 'useGameConfig');
+    if (when !== 'during') session.receive(other); // still loading when the match begins
+    if (when.endsWith('start')) session.waitingStart = { start: { ...r.host.online!.start!, seed: 7 }, config: (other as { config: string }).config };
+    r.ready();
+    const { lock } = session;
+    assert.ok(start && lock, when);
+    if (when === 'during') session.receive(other);
+    await r.until(() => session.odd.has('tweaks'), 'they are noted');
+    r.run(150);
+    assert.deepEqual([session.lock === lock, session.waitingStart, applied.mock.callCount()], [true, null, 0], when);
+    inStep(r);
+  }
+});
+
 test('only an answer to a ping of ours counts as a round trip, and only once', async () => {
   const r = await room();
   r.pass(1);
@@ -688,6 +709,21 @@ test('a duel\'s result that comes while no duel is on is ignored', async () => {
   for (const g of r.all((g) => g)) assert.deepEqual([!!g.online, g.teamMatch!.duels.length], [true, 2]);
   assert.deepEqual([...r.guest.online!.odd], ['duel'], 'noted');
   r.ready();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+});
+
+test('a "ready" for the next duel counts only between duels, and for that duel', async () => {
+  const r = await teamBattle();
+  const say = (k: number) => { for (const g of [r.host, r.guest]) g.online!.receive({ type: 'next', k }); };
+  say(1); // during the first duel
+  finishDuel(r, 1, 3);
+  say(2);
+  r.host.online!.sendNextReady();
+  r.settle();
+  assert.deepEqual(states(r), ['between', 'between', 'between'], 'the guest has yet to say so');
+  assert.deepEqual([...r.host.online!.odd], ['next'], 'noted');
+  r.guest.online!.sendNextReady();
+  r.settle();
   assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
 });
 

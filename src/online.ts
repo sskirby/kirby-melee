@@ -570,13 +570,16 @@ export class OnlineSession {
 
   /**
    * The other side sent something that makes no sense where the game stands. It is ignored, and logged
-   * the first time for each kind: only a bug or a changed copy of the game sends one.
+   * the first time for each kind: it takes a bug or a changed copy of the game.
    */
   outOfTurn({ type }: Received): void {
     if (this.odd.has(type)) return;
     this.odd.add(type);
     reportOutOfTurn(type, { role: this.role, state: this.game.state, mode: this.game.mode });
   }
+
+  /** In the picker or on the result screen, where the next match is agreed on. */
+  get betweenMatches(): boolean { return this.game.state === 'menu' || this.game.state === 'over'; }
 
   /** Act on a message from the other browser. */
   take(msg: Received): void {
@@ -601,10 +604,14 @@ export class OnlineSession {
           if (this.watching) this.link.send({ type: 'watch' });
           // Host: our pick again. The guest checked the one before by the config it had then, which may
           // not know our ship or may cost our team differently.
-          if (this.me === 0 && (g.state === 'menu' || g.state === 'over')) this.sendPick();
+          if (this.me === 0 && this.betweenMatches) this.sendPick();
         }
         break;
-      case 'tweaks': if (this.me !== 0) this.useHostTweaks(msg); break;
+      case 'tweaks':
+        // The host changes them only in the picker. (A spectator behind it is there too by now: showNewestView, above.)
+        if (this.me === 0 || !this.betweenMatches) { this.outOfTurn(msg); break; }
+        this.useHostTweaks(msg);
+        break;
       case 'watchers': if (this.me !== 0 && isInt(msg.n) && msg.n >= 0) { this.watchers = msg.n; g.render(); } break;
       case 'view': if (this.watching) this.viewCame(msg); break;
       case 'match': if (this.watching) this.watchMatch(msg); break;
@@ -642,7 +649,7 @@ export class OnlineSession {
       }
       case 'start': {
         // The host starts a match only once we are ready for one, never while we play.
-        if (this.me !== 1 || (g.state !== 'menu' && g.state !== 'over')) { this.outOfTurn(msg); break; }
+        if (this.me !== 1 || !this.betweenMatches) { this.outOfTurn(msg); break; }
         const start = this.checkStart(msg);
         if (!start) break;
         // Under the host's config only: if its latest tweaks are still loading here, start once they are.
@@ -653,7 +660,7 @@ export class OnlineSession {
       case 'mode': {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the mode
-        if (g.state !== 'menu' && g.state !== 'over') break;
+        if (!this.betweenMatches) break;
         const before = g.mode;
         g.setMode(msg.mode, { fromNet: true });
         if (g.mode === before) break;
@@ -666,7 +673,7 @@ export class OnlineSession {
       case 'hazards': {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the level
-        if (g.state !== 'menu' && g.state !== 'over') break;
+        if (!this.betweenMatches) break;
         const before = g.hazardLevel;
         g.setHazardLevel(msg.level, { fromNet: true });
         if (g.hazardLevel === before) break;
@@ -685,7 +692,8 @@ export class OnlineSession {
         break;
       }
       case 'next':
-        if (this.watching) break;
+        // (Its duel's result came first, so we are between duels too.)
+        if (this.watching || g.state !== 'between' || msg.k !== g.teamMatch!.duels.length) { this.outOfTurn(msg); break; }
         this.next = { me: this.next?.me ?? false, them: true };
         g.render();
         this.maybeNextDuel();
@@ -720,6 +728,8 @@ export class OnlineSession {
       console.error(err);
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
+    // A match began meanwhile, which a real host starts only once we have its latest tweaks.
+    if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
     const hash = loaded ? configHash(loaded) : '';
     if (loaded && hash === this.configHash && this.settled) {
       // Tweaks we already play with (the host sent them again, or saved the same config): just say so,
@@ -780,7 +790,7 @@ export class OnlineSession {
     // The host went back to the picker (after a match; the host is never in it during one).
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
     if (g.online !== this) return; // as in playWith
-    if (g.state !== 'menu' && g.state !== 'over') return;
+    if (!this.betweenMatches) return;
     g.setMode(msg.mode, { fromNet: true });
     g.setHazardLevel(msg.hazards, { fromNet: true });
     const t = g.config.teams;
@@ -955,6 +965,7 @@ export class OnlineSession {
     for (const p of g.picks) p.ready = false;
     this.matches++;
     this.final = null;
+    this.waitingStart = null;
     this.start = start;
     this.results = results.slice();
     g.mode = mode === 'team' && teams ? 'team' : 'duel';

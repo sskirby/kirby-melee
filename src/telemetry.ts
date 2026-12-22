@@ -356,8 +356,8 @@ export function reportOverLimit(limit: 'things' | 'time', info: Record<string, s
  * warning in Sentry's logs, "online message out of turn: <type>", with who got it (`role`) and what their game was doing.
  */
 export function reportOutOfTurn(type: string, where: { role: string; state: string; mode: string }): void {
-  if (!on || !sentry) return;
-  sentry.logger.warn(`online message out of turn: ${type}`, { message_type: type, ...where });
+  // (It may come before Sentry has loaded, and is reported once.)
+  void loadErrorReporting().then(() => sentry?.logger.warn(`online message out of turn: ${type}`, { message_type: type, ...where }));
 }
 
 const ONLINE_UNITS: Record<string, string> = {

@@ -202,7 +202,7 @@ function endBattle(g: FakeGame, hear: (m: Msg) => void) {
   while (g.state === 'between') {
     session.sendNextReady();
     if (session.watching) hear({ ...session.start, type: 'match', start: { ...session.start, type: 'start' }, duels: session.results, n: 0 });
-    else hear({ type: 'next' });
+    else hear({ type: 'next', k: g.teamMatch!.duels.length });
     assert.equal(g.state, 'playing');
     if (session.me === 0) { g.world!.ships[1].alive = false; g.world!.over = true; g.tick(1 / 60); }
     else hear({ type: 'duel', k: g.teamMatch!.duels.length, crew: [1, 0], energy: [0, 0] });
@@ -243,7 +243,7 @@ function keepsOnlySense({ online: session, world, teamMatch }: FakeGame) {
   assert.equal(typeof guestConfig, 'string');
   if (final) assert.ok(!teamMatch && whole(final.n, 0) && typeof final.s === 'object', `the match ends at ${final.n}`);
   for (const { crew, energy } of results) {
-    assert.ok(crew.length === 2 && crew.every((c) => c >= 0 && c <= MOST_CREW), `crew ${crew}`);
+    assert.ok(crew.length === 2 && crew.every((c) => Number.isFinite(c) && c >= 0 && c <= MOST_CREW), `crew ${crew}`);
     assert.ok(energy.length === 2 && energy.every((e) => e === null || (e >= 0 && e <= MOST_ENERGY)), `energy ${energy}`);
   }
   if (!lock) return;
@@ -286,6 +286,7 @@ for (const way of WAYS) {
       if (began) {
         assert.ok(STARTS[way].includes(m.type), `${m.type} started a match`);
         if (way === 'host to guest' && m.type === 'start') assert.ok(state === 'menu' || state === 'over', `a match started while ${state}`);
+        if (m.type === 'next') assert.deepEqual([state, m.k], ['between', duels], 'ready for another duel');
         if (m.type === 'match') assert.equal(session.lock!.tick, m.n, 'not where the host is');
         if (m.type === 'match' && g.teamMatch) assert.equal(g.teamMatch.duels.length, (m.duels as unknown[]).length, 'duels left out');
         if (m.type === 'start') assert.equal(m.config, session.configHash, 'a match under another config');

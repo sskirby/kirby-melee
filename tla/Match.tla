@@ -362,14 +362,14 @@ Receive(p) ==
                /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars, lvlVars>>
           [] msg.type = "next" ->
                /\ chan' = c1
-               /\ IF st[p] = "between" /\ nextMe[p]
+               /\ IF st[p] = "between" /\ msg.k = k[p] /\ nextMe[p]
                   THEN BeginDuel(p)
-                  ELSE /\ nextThem' = [nextThem EXCEPT ![p] = TRUE]
+                  ELSE /\ nextThem' = [nextThem EXCEPT ![p] = st[p] = "between" /\ msg.k = k[p]]
                        /\ UNCHANGED <<st, k, nextMe, wover, grace, drift>>
                /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale, cfgVars, lvlVars, held>>
           [] msg.type = "tweaks" ->  \* guest: starts loading them; an older load still under way is dropped
                /\ chan' = c1
-               /\ loading' = msg.cfg
+               /\ loading' = IF st[G] \in {"menu", "over"} THEN msg.cfg ELSE loading
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                               hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, waiting, lvlVars, held>>
           [] msg.type = "hello" ->   \* host: the guest's config. If it isn't ours, our newer tweaks are already on their way (sendTweaks).
