@@ -151,6 +151,29 @@ test('a new knife missile takes the place of one that is gone, not one that is t
   }
 });
 
+test('a new knife missile ignores knives that struck out and the other ship\'s, and with no maxActive there are six places', () => {
+  const lone = (setUp: (w: World) => void) => {
+    const { w, s, t } = duel('polite_disagreement', 'polite_disagreement', { rules: weightless });
+    t.x = 2000;
+    setUp(w);
+    s.angle = radians(1);
+    const before = w.projectiles.length;
+    w.useAbility(s, 'primary');
+    assert.equal(w.projectiles.length, before + 1);
+    return w.projectiles.at(-1)!.theta;
+  };
+  const behind = lone(() => {});
+  assert.ok(Math.abs(behind - (1 + Math.PI)) < 1e-9, 'the first goes behind the ship');
+  assert.equal(lone((w) => { w.useAbility(w.ships[0], 'primary'); w.projectiles[0].launched = true; w.ships[0].cd.primary = 0; }), behind, 'one that struck out');
+  assert.equal(lone((w) => { w.useAbility(w.ships[1], 'primary'); }), behind, 'the other ship\'s');
+
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'primary', { maxActive: undefined }) });
+  t.x = 2000;
+  for (let i = 0; i < 12; i++) { s.energy = s.cfg.energy.max; s.cd.primary = 0; w.useAbility(s, 'primary'); if (i === 5) evenlySpaced(knifeGaps(w), 6); }
+  const at = w.projectiles.map((p) => Math.round(toDegrees(radians(p.theta - w.projectiles[0].theta))) % 360);
+  assert.deepEqual(at, [0, 60, 120, 180, 240, 300, 0, 60, 120, 180, 240, 300], 'the seventh and on double up in turn');
+});
+
 test('a held plasma cannon charges up and hits harder the longer it charged', () => {
   const shot = (seconds: number) => {
     const still = { ...byId('red_marlin'), energy: { ...byId('red_marlin').energy, regenPerSecond: 0 } };

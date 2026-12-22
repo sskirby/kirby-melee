@@ -269,7 +269,7 @@ test('pressing the key of a cut-out held ability again brings it back for as lon
     assert.equal(step(true), false, `${id}: still held`);
     step(false);
     let steps = 0;
-    while (step(true)) steps++;
+    while (steps < 2 / w.dt && step(true)) steps++;
     const lasts = 0.25 / (1 - s.cfg.energy.regenPerSecond / ab.drainPerSecond);
     assert.ok(Math.abs(steps * w.dt - lasts) < 0.05, `${id}: ${steps * w.dt} s, not ${lasts}`);
   }
@@ -290,6 +290,48 @@ test('a cut-out held ability does nothing: no burn, no pull, no web, no wall', (
   s.vy = 200;
   run(w, 0.5, [{ secondary: true }]);
   assert.equal(w.walls.length, 0);
+});
+
+test('a held ability still waits after a shutdown if its key was down all along, but not if it was pressed anew', () => {
+  for (const id of HELD) {
+    const returnsAt = (letGo: boolean) => {
+      const { w, s, step } = holding(id, 0);
+      step(true);
+      s.status.shutdown = 0.5;
+      while (s.status.shutdown > 0) step(!letGo || s.status.shutdown > 0.25);
+      for (let i = 0; i < 10 / w.dt; i++) if (step(true)) return s.energy;
+      return null;
+    };
+    const { ab, regen } = holding(id, 0);
+    assert.ok(Math.abs(returnsAt(false)! - ab.drainPerSecond) < 0.2, `${id}: held, back at ${returnsAt(false)}`);
+    assert.ok(Math.abs(returnsAt(true)! - regen / 2) < 0.2, `${id}: pressed anew, back at ${returnsAt(true)}`);
+  }
+});
+
+test('a light wall that cut out starts afresh, with no wall across the gap', () => {
+  const { w, s, ab } = holding('grid_lightjet', 2);
+  s.vx = 200;
+  run(w, 4, [{ secondary: true }]);
+  const { spacing } = ab.trail!;
+  assert.ok(w.walls.length > 10);
+  let gaps = 0;
+  w.walls.forEach((p, i) => {
+    assert.ok(Math.hypot(p.dx, p.dy) < 2 * spacing, `a stretch ${Math.hypot(p.dx, p.dy)} long`);
+    const next = w.walls[i + 1];
+    if (next && w.arena.distance({ x: p.x + p.dx, y: p.y + p.dy }, next) > spacing) gaps++;
+  });
+  assert.ok(gaps >= 1, 'it did cut out and come back');
+});
+
+test('a gun held along with a cut-out ability can keep the battery too low for it; letting go of the gun brings it back', () => {
+  const { w, s, ab } = holding('zealot_lantern', 0);
+  const onFor = (seconds: number, input: Partial<Input>) => {
+    let n = 0;
+    for (let i = 0; i < seconds / w.dt; i++) { w.step([input]); if (s.channel === ab) n++; }
+    return n * w.dt;
+  };
+  assert.equal(onFor(10, { primary: true, secondary: true }), 0);
+  assert.ok(onFor(5, { secondary: true }) > 0.5);
 });
 
 test('combat.heldRestartSeconds sets how much energy a cut-out held ability waits for: 1 second of drain if left out, never more than a full battery', () => {

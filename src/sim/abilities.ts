@@ -167,14 +167,15 @@ export function countActive(world: World, s: Ship, ab: Ability): number {
  * tractor beam or stasis web. A battery that can't pay for a step cuts the ability
  * out. A key still held brings it back once there is combat.heldRestartSeconds of
  * drain in the battery (or it is full), so it doesn't flicker on every drop of
- * regen; a fresh press brings it back on whatever there is.
+ * regen; a fresh press (`pressed`: the key went down on this step) brings it back on
+ * whatever there is.
  */
-export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean): void {
+export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean, pressed: boolean): void {
   s.channel = null;
   s.tractorTarget = null;
   const cost = ab.drainPerSecond * world.dt;
   const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
-  if (!held || s.energy >= restart) s.ranDry[slot] = false;
+  if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
   s.energy -= cost;
