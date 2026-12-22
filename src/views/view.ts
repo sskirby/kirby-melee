@@ -9,7 +9,7 @@ import type { FxHost } from '../fx/beams.ts';
 import type { ShipModel } from '../models.ts';
 import type { RockKind } from '../rockgen.ts';
 import type { ShipYard } from '../ship-yard.ts';
-import type { Ship, World } from '../sim.ts';
+import type { Drone, Projectile, Ship, World } from '../sim.ts';
 import type { Theme } from '../theme.ts';
 import type { Color, GameConfig, StatusKind } from '../types.ts';
 
@@ -58,6 +58,9 @@ export interface ViewHost {
   /** What the beam effects (src/fx/beams.ts) draw with. */
   fxHost: FxHost;
 }
+
+/** The ship a shot or drone came from, whose hull it is drawn with. One turned by an effector has another owner now. */
+export const launcherOf = (e: Drone | Projectile): Ship => e.launcher ?? e.owner;
 
 export type GlowMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 export type SolidMesh = THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
