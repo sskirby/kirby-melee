@@ -18,7 +18,7 @@ const SLANT_AT_TOP = 30;
 /** Circling slower than this (units a second), a ship can still go round either way. */
 const CIRCLING = 40;
 
-/** How much further out than it needs to a ship must be coasting before its arrow goes, so that the arrow doesn't flicker (a frame's positions are up to a step older than its speeds). */
+/** How much more than it needs to a ship must beat gravity by, or be coasting further out, before its arrow goes, so that the arrow doesn't flicker (a frame's positions are up to a step older than its speeds). */
 const CLEARLY = 1.25;
 
 /** A way round the central body: 1 is anticlockwise, -1 clockwise. */
@@ -39,9 +39,10 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
   const thrust = s.cfg.thrust * statMultiplier(s, 'thrustMultiplier');
   if (!s.alive || s.status.shutdown > 0 || s.buff?.ab.ignoreGravity || !(thrust > 0)) return null;
   const dx = world.arena.dx(body, s), dy = world.arena.dy(body, s), d = hypot(dx, dy);
-  if (!(d > 0) || d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening) <= thrust) return null;
+  const margin = last?.shown ? CLEARLY : 1;
+  if (!(d > 0) || d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening) * margin <= thrust) return null;
   const spin = dx * s.vy - dy * s.vx; // distance times how fast it circles
-  const top = Math.sqrt(world.GM / thrust), surface = body.r + s.r, margin = last?.shown ? CLEARLY : 1;
+  const top = Math.sqrt(world.GM / thrust), surface = body.r + s.r;
   const falling = dx * s.vx + dy * s.vy < 0;
   if (coastsClear(world.GM, d, speedOf(s), spin, top * margin, falling ? surface * margin : 0)) return null;
   const up = angleOf(dx, dy);

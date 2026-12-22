@@ -82,6 +82,20 @@ test('an arrow that shows stays until the ship is clearly getting out, so it doe
   assert.ok(wayOut(w, s, { shown: true }));
   s.vx *= 1.2;
   assert.equal(wayOut(w, s, { shown: true }), null);
+  // Hovering where its engine just beats gravity.
+  const top = Math.sqrt(w.GM / s.cfg.thrust);
+  Object.assign(s, { x: top + 2, vx: 0 });
+  assert.equal(wayOut(w, s), null);
+  assert.ok(wayOut(w, s, { shown: true }));
+  s.x = top * 1.2;
+  assert.equal(wayOut(w, s, { shown: true }), null);
+  // Falling fast enough to come back out as far, past the body with a little to spare: `vy` misses it by 5.
+  const near = w.centralBody.r + s.r + 5, vx = -500;
+  s.x = 300;
+  s.vx = vx;
+  s.vy = Math.sqrt((vx * vx + 2 * w.GM * (1 / near - 1 / 300)) / ((300 / near) ** 2 - 1));
+  assert.equal(wayOut(w, s), null);
+  assert.ok(wayOut(w, s, { shown: true }));
 });
 
 test('the arrow points the way the ship circles, and keeps its side when it slows', () => {

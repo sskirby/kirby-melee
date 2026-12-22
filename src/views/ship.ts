@@ -256,12 +256,13 @@ export class ShipView implements EntityView<Ship> {
     this.model.root.children[0].rotation.x = clamp(this.bank * 4, -MAX_BANK, MAX_BANK);
   }
 
-  /** The arrow out of the central body's well. A cloaked ship has none, since it would give the ship away. */
+  /** The arrow out of the central body's well. A cloaked ship has none, since it would give the ship away, nor one nobody steers. */
   showWayOut(e: Ship, world: World, cloaked: boolean, frameDt: number): void {
     if (!this.arrow) return;
-    const way = cloaked || !this.host.steered.has(e.id) ? null : wayOut(world, e, this.lastWay);
+    const never = cloaked || !this.host.steered.has(e.id);
+    const way = never ? null : wayOut(world, e, this.lastWay);
     this.lastWay = { side: way?.side ?? this.lastWay.side, shown: !!way };
-    if (cloaked) this.arrow.hide();
+    if (never) this.arrow.hide(); // (a stopped match's time stands still, so it couldn't fade)
     this.arrow.update(way?.heading ?? null, !!way && onTheWayOut(e, way), e.angle, world.time, frameDt);
   }
 

@@ -37,6 +37,16 @@ test('a player\'s ship stuck in the well gets an arrow, which turns green once i
   await page.evaluate(() => { const s = window.kirbyMelee.world!.ships[0]; s.angle = (75 * Math.PI / 180) as typeof s.angle; });
   const [burn] = await arrows(page);
   expect(burn).toBe('4dff88');
+  // Climbing out fast, it keeps its colour while it fades.
+  const fading = await page.evaluate(() => {
+    const k = window.kirbyMelee, s = k.world!.ships[0], vx = s.vx;
+    s.vx = 900;
+    k.renderer.render(k.world, 1 / 60);
+    s.vx = vx;
+    const mesh = (k.renderer.views.get(s.id) as unknown as ArrowView).arrow!.mesh;
+    return mesh.visible && mesh.material.uniforms.uColor.value.getHexString();
+  });
+  expect(fading).toBe('4dff88');
   await page.evaluate(() => { window.kirbyMelee.world!.ships[0].cloak = 1; });
   expect((await arrows(page))[0]).toBeNull(); // it would give a cloaked ship away
   await page.evaluate(() => { const s = window.kirbyMelee.world!.ships[0]; s.cloak = 0; s.x = 1200; });
@@ -55,9 +65,14 @@ test('the arrow goes when nobody steers the ship any more, and at once when the 
   });
   expect(afterJump).toBe(false);
   expect((await arrows(page))[0]).not.toBeNull();
-  // A replay, too, plays while the match is over.
-  await page.evaluate(() => { const k = window.kirbyMelee; k.state = 'over'; k.tick(1 / 60); });
-  expect((await arrows(page))[0]).toBeNull();
+  // At once, since time stands still on some screens. (A replay, too, plays while the match is over.)
+  const once = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.state = 'over';
+    k.tick(0);
+    return (k.renderer.views.get(k.world!.ships[0].id) as unknown as ArrowView).arrow!.mesh.visible;
+  });
+  expect(once).toBe(false);
 });
 
 test('the arrow can be turned off', async ({ page }) => {
