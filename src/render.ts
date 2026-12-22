@@ -15,7 +15,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { prepareSurfaces, type ShipModel } from './models.ts';
 import { jobsInFlight } from './texture-jobs.ts';
-import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
+import { forgetKept, freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
@@ -55,6 +55,8 @@ interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k:
 
 interface Spark extends Particle { max: number; vx: number; vy: number; r: number; g: number; b: number }
 
+/** What the picture is cleared to: the deep blue behind the sky. */
+const CLEAR_COLOR = '#020309';
 const MAX_PARTICLES = 4000;
 /** How far from its position a particle's glow can reach (its sprite is 9 across). */
 const PARTICLE_REACH = 9;
@@ -174,6 +176,10 @@ export class Renderer {
   geo: { bolt: THREE.SphereGeometry; beam: THREE.BoxGeometry; flash: THREE.SphereGeometry; ring: THREE.RingGeometry };
   matCache = new Map<string, THREE.MeshBasicMaterial | THREE.MeshStandardMaterial>();
   onResize: () => void;
+  /** Fires when the screen's pixel density stops being what it was at the last `resize` (null: none yet). */
+  densityChange: MediaQueryList | null = null;
+  /** The most pixels drawn per CSS pixel each way, however dense the screen (quality.maxPixelRatio). */
+  maxPixelRatio: number;
   theme!: Theme;
   themeKey?: string;
   /** The theme buildTheme() last checked. */
@@ -206,9 +212,9 @@ export class Renderer {
     this.gl = gpu?.gl ?? openGpu(canvas);
     keepShadersOf(this.gl);
     const draw = drawSettings(game);
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));
+    this.maxPixelRatio = draw.maxPixelRatio;
     this.gl.autoClear = false;
-    this.gl.setClearColor('#020309');
+    this.gl.setClearColor(CLEAR_COLOR);
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
     this.gl.toneMappingExposure = 0.9;
     this.sprite = glowSprite();
@@ -262,11 +268,18 @@ export class Renderer {
       flash: markShared(new THREE.SphereGeometry(1, 16, 10)),
       ring: markShared(new THREE.RingGeometry(0.92, 1, 64)),
     };
-    this.resize();
     this.onResize = () => this.resize();
+    this.resize();
     window.addEventListener('resize', this.onResize);
-    // A GPU that was reset has lost the sky picture: take it again.
-    this.onContextRestored = () => { this.skyStale = true; };
+    // A GPU that was reset has lost what was drawn into textures, the sky picture and the environment
+    // map, and three.js has forgotten its shaders and the clear colour: the next frame makes them again.
+    this.onContextRestored = () => {
+      this.skyStale = true;
+      this.scene.environment = null;
+      this.prepared = false;
+      this.gl.setClearColor(CLEAR_COLOR);
+      forgetKept();
+    };
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
@@ -278,6 +291,7 @@ export class Renderer {
    */
   handOver(): Gpu {
     window.removeEventListener('resize', this.onResize);
+    this.densityChange?.removeEventListener('change', this.onResize);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.explosions.clear();
     disposeTree(this.scene);
@@ -292,13 +306,25 @@ export class Renderer {
 
   resize(): void {
     const w = window.innerWidth, h = window.innerHeight;
+    this.followDensity();
     this.gl.setSize(w, h);
-    this.composer?.setPixelRatio(this.gl.getPixelRatio());
-    this.composer?.setSize(w, h);
+    this.composer.setPixelRatio(this.gl.getPixelRatio());
+    this.composer.setSize(w, h);
     this.aspect = w / h;
     this.camera.aspect = this.bgCamera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
     this.bgCamera.updateProjectionMatrix();
+  }
+
+  /** Draw as finely as the screen shows (up to the quality's limit): it changes with the browser's zoom, or when the window moves to another screen. */
+  followDensity(): void {
+    const density = window.devicePixelRatio, ratio = Math.min(density, this.maxPixelRatio);
+    if (ratio !== this.gl.getPixelRatio()) this.gl.setPixelRatio(ratio);
+    if (this.starMaterial) this.starMaterial.uniforms.pixelRatio.value = ratio;
+    // A new screen can come without a resize. The query matches only this density, so each change needs a new one.
+    this.densityChange?.removeEventListener('change', this.onResize);
+    this.densityChange = window.matchMedia(`(resolution: ${density}dppx)`);
+    this.densityChange.addEventListener('change', this.onResize);
   }
 
   /** Texture jobs still being made in the workers: each changes the picture when it arrives. */
@@ -920,7 +946,8 @@ export class Renderer {
     prepareSurfaces();
   }
 
-  render(world: World | null | undefined, frameDt: number): void {
+  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: clouds appearing as their textures arrive. */
+  render(world: World | null | undefined, frameDt: number, realDt = frameDt): void {
     this.prepare();
     this.buildTheme();
     if (world) {
@@ -931,7 +958,7 @@ export class Renderer {
     this.updateEffects(frameDt);
     if (this.fadeIns.length) this.skyStale = true;
     this.fadeIns = this.fadeIns.filter((f) => {
-      f.t = Math.min(1, f.t + frameDt / 0.6);
+      f.t = Math.min(1, f.t + realDt / 0.6);
       f.material.opacity = f.opacity * f.t;
       return f.t < 1;
     });

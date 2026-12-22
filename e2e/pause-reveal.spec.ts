@@ -37,7 +37,8 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
   });
   // The ships' and central body's textures are made in workers, and each changes the picture when it arrives.
   await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0);
-  await page.evaluate(() => window.kirbyMelee.renderer.render(window.kirbyMelee.world, 0));
+  // (A second passes for the sky's clouds, which fade in even while the game stands still, but not for the fight.)
+  await page.evaluate(() => window.kirbyMelee.renderer.render(window.kirbyMelee.world, 0, 1));
   const beforeShot = await page.screenshot();
 
   // A hit just before the pause shakes the camera: pausing stills the picture, so the ships stay in their holes.

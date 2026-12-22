@@ -346,7 +346,15 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   const guest = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
   await connect(host, guest);
   const g = guest.page;
-  await expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
+  /** The host's own tweaks have arrived: any still on their way would replace the bad ones the test sends next. */
+  const joined = () => expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
+  await joined();
+  /** Join again once the host knows the guest left: a goodbye still on its way would end the new game too. */
+  const rejoin = async () => {
+    await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
+    await connect(host, guest);
+    await joined();
+  };
   await g.evaluate(() => window.kirbyMelee.setMode('team'));
   await g.evaluate(() => window.kirbyMelee.setMode('duel'));
   await expect(g.locator('#players .ship-card img')).toHaveCount(0);
@@ -358,14 +366,12 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // ...so are tweaks without a section the game needs...
-  await connect(host, guest);
-  await expect.poll(() => g.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await rejoin();
   await g.evaluate(() => { const k = window.kirbyMelee; k.toastText = null; k.render(); void k.online!.receive({ type: 'tweaks', files: { 'config/game.json': { render: null } }, config: 'x' }); });
   await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // ...and so is a file outside config/.
-  await connect(host, guest);
-  await expect.poll(() => g.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await rejoin();
   await g.evaluate(() => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'index.html': {} }, config: 'x' }));
   await expect.poll(() => g.evaluate(() => window.kirbyMelee.online)).toBeNull();
 
@@ -458,12 +464,24 @@ test('either player pauses an online match for both, and either resumes it', asy
   await run(host, guest, 30);
   expect((await state(host)).state).toBe('playing');
   const shipX = (p: Player) => p.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.x));
+  // The host is thrusting, and both hear its engine.
+  const loops = (p: Player) => p.page.evaluate(() => [...window.kirbyMelee.sound.loops.keys()]);
+  for (const p of [host, guest]) {
+    await p.page.keyboard.press('Shift'); // browsers only start audio after a key press or click
+    await p.page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  }
+  await host.page.keyboard.down('KeyW');
+  await run(host, guest, 20);
+  for (const p of [host, guest]) expect((await loops(p)).filter((l) => l.startsWith('thrust'))).toHaveLength(1);
 
   // The guest pauses: both games stop and say who paused.
   await guest.page.keyboard.press('Escape');
   await run(host, guest, 20);
   await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
   await expect(guest.page.locator('#pause')).toContainText(/You paused/);
+  // The ships stand still, so nothing drones on, though the key is still down.
+  for (const p of [host, guest]) expect(await loops(p)).toEqual([]);
+  await host.page.keyboard.up('KeyW');
   // Each sees the keys for their own ship only: either set flies it online.
   await expect(guest.page.locator('#pause-keys .p1')).toContainText('W or ↑Thrust');
   await expect(guest.page.locator('#pause-keys .p0')).toHaveCount(0);
@@ -501,6 +519,74 @@ test('either player pauses an online match for both, and either resumes it', asy
   expect(await shipX(host)).not.toEqual(frozen);
   expect((await state(guest)).resyncs).toBe(0);
 
+  expect(host.errors).toEqual([]);
+  expect(guest.errors).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('while the other player\'s game has gone quiet, the ships standing still make no sound or exhaust', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await host.page.keyboard.press('Shift'); // browsers only start audio after a key press or click
+  await host.page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await host.page.keyboard.down('KeyW');
+  await run(host, guest, 30);
+  const engines = () => host.page.evaluate(() => [...window.kirbyMelee.sound.loops.keys()].filter((l) => l.startsWith('thrust')).length);
+  expect(await engines()).toBe(1);
+
+  // The guest's browser stops running its page (it switched tab, say).
+  const quiet = await host.page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer;
+    r.composer.render = () => {}; // (the scene is worked out, but not sent to the software GPU)
+    k.setRendering(true);
+    const heard = () => k.sound.loops.size;
+    while (!k.online!.stalled) k.tick(1 / 60);
+    for (let i = 0; i < 6; i++) k.tick(1 / 60);
+    const hiccup = heard();
+    for (let i = 0; i < 60; i++) k.tick(1 / 60);
+    const add = r.pool.add;
+    let puffs = 0;
+    r.pool.add = ((...a: Parameters<typeof add>) => { puffs++; return add.apply(r.pool, a); }) as typeof add;
+    for (let i = 0; i < 60; i++) k.tick(1 / 60);
+    r.pool.add = add;
+    k.setRendering(false);
+    return { waiting: k.netWaiting(), hiccup, after: heard(), puffs };
+  });
+  expect(quiet).toEqual({ waiting: true, hiccup: 1, after: 0, puffs: 0 });
+
+  // It comes back, and so does the engine.
+  await run(host, guest, 20);
+  expect(await engines()).toBe(1);
+  expect(host.errors).toEqual([]);
+  expect(guest.errors).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
+test('the key press that says ready online does not fire when it starts the match, but the next one does', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await host.page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; window.kirbyMelee.online!.sendPick(); });
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 2);
+  const shots = () => host.page.evaluate(() => {
+    const k = window.kirbyMelee, s = k.world!.ships[0];
+    return { state: k.state, shots: k.world!.projectiles.filter((p) => p.owner === s).length, full: s.energy === s.cfg.energy.max };
+  });
+  await host.page.keyboard.down('KeyF');
+  await run(host, guest, 40);
+  expect(await shots(), 'still held from the picker').toEqual({ state: 'playing', shots: 0, full: true });
+  await host.page.keyboard.up('KeyF');
+  await run(host, guest, 2);
+  await host.page.keyboard.down('KeyF');
+  await run(host, guest, 20);
+  expect((await shots()).shots, 'pressed again').toBeGreaterThan(0);
+  await host.page.keyboard.up('KeyF');
   expect(host.errors).toEqual([]);
   expect(guest.errors).toEqual([]);
   await host.context.close();

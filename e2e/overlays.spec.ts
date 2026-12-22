@@ -236,3 +236,62 @@ test('the mute key works on the Play online screen, but not while typing a room 
   expect(await muted()).toBe(!before);
   await expect(page.locator('#join-code')).toBeVisible(); // the dialog stays open
 });
+
+test('the key press that says ready does not fire when it starts the match, but the next one does', async ({ page }) => {
+  await openGame(page);
+  const shots = () => page.evaluate(() => {
+    const w = window.kirbyMelee.world!, s = w.ships[0];
+    return { state: window.kirbyMelee.state, shots: w.projectiles.filter((p) => p.owner === s).length, full: s.energy === s.cfg.energy.max };
+  });
+  await page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; });
+  await page.keyboard.down('KeyF');
+  await tick(page, 20);
+  expect(await shots(), 'still held from the picker').toEqual({ state: 'playing', shots: 0, full: true });
+  await page.keyboard.up('KeyF');
+  await tick(page);
+  await page.keyboard.down('KeyF');
+  await tick(page, 2);
+  expect((await shots()).shots, 'pressed again').toBeGreaterThan(0);
+  await page.keyboard.up('KeyF');
+});
+
+test('a ready key still held after switching to another window and back does not fire, and one let go meanwhile fires at the next press', async ({ page }) => {
+  await openGame(page);
+  const shots = () => page.evaluate(() => { const w = window.kirbyMelee.world!; return w.projectiles.filter((p) => p.owner === w.ships[0]).length; });
+  await page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; });
+  await page.keyboard.down('KeyF');
+  await tick(page, 5);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.keyboard.down('KeyF'); // (already down, so the browser sends what a held key repeats)
+  await tick(page, 20);
+  expect(await shots(), 'held all along').toBe(0);
+  // Let go in the other window: this page never hears of it.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF' }));
+  });
+  await tick(page, 2);
+  expect(await shots(), 'pressed again').toBeGreaterThan(0);
+  await page.keyboard.up('KeyF');
+});
+
+test('fire held through the countdown between duels still fires as the next one starts', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ teams: [['talon_interceptor', 'talon_interceptor'], ['bastion_carrier', 'bastion_carrier']], humans: [true, false], seed: 1 });
+  });
+  await tick(page, 2);
+  await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
+  await tick(page, 300);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('between');
+  await page.keyboard.down('KeyF');
+  await tick(page);
+  await page.evaluate(() => { window.kirbyMelee.betweenTimer = 0; });
+  await tick(page, 3);
+  const after = await page.evaluate(() => { const k = window.kirbyMelee; return { state: k.state, shots: k.world!.projectiles.filter((p) => p.owner === k.world!.ships[0]).length }; });
+  expect(after.state).toBe('playing');
+  expect(after.shots).toBeGreaterThan(0);
+  await page.keyboard.up('KeyF');
+});
