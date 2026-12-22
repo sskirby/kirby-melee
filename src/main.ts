@@ -183,6 +183,8 @@ export class Game {
   world: World | null;
   controllers: Controller[];
   acc: number;
+  /** How far between the world's last two steps the picture shows it: 0 to 1 (Renderer.render). It holds still when the game does. */
+  stepShare = 1;
   picks: PlayerPick[];
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
@@ -1065,7 +1067,9 @@ export class Game {
     const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, passed, dt);
+    // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
+    if (passed && this.world) this.stepShare = rampUp(this.acc, this.world.dt);
+    if (this.rendering) this.renderer.render(this.world, passed, dt, this.stepShare);
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
     if (this.onlinePaused) { /* the sound is held */ }
@@ -1075,8 +1079,8 @@ export class Game {
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line.
-    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
+    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
+    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

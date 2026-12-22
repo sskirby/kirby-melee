@@ -20,14 +20,15 @@ const MAX_DRAW_ATTEMPTS = 1000;
  * A random team whose scores add up to at most `budget`.
  * Ships are drawn one at a time, at random from those that still fit, until
  * none fits or there are MAX_TEAM_SHIPS (with `allowDuplicates`, a repeat must be more than `duplicateGap`
- * places after the last copy of that ship). `rules.drawAttempts` teams are drawn and the one that uses the
- * most of the budget is kept, so a budget is rarely left half spent.
+ * places after the last copy of that ship). `rules.drawAttempts` teams are drawn and the
+ * first one within `rules.drawSlack` points of the fullest is kept, so a budget is rarely left half spent,
+ * and one that few teams fill exactly still gives different ships each time.
  * The order of the result is the order the ships fight in.
  * Returns ship ids.
  */
 export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, rng: () => number = Math.random): string[] {
   const attempts = Math.min(MAX_DRAW_ATTEMPTS, Math.max(1, rules.drawAttempts ?? 1));
-  let best: string[] = [], bestTotal = -1;
+  const tried: { team: string[]; total: number }[] = [];
   for (let a = 0; a < attempts; a++) {
     let pool = ships.slice();
     const team: string[] = [];
@@ -43,10 +44,13 @@ export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsCo
       total += s.score;
       if (!rules.allowDuplicates) pool = pool.filter((x) => x !== s);
     }
-    if (total > bestTotal) { best = team; bestTotal = total; }
+    tried.push({ team, total });
   }
+  // (The 1e-9 is for decimal scores: 16.1 - 14.1 comes out a hair over 2.)
+  const fullest = Math.max(...tried.map((t) => t.total));
+  const best = tried.find((t) => fullest - t.total <= (rules.drawSlack ?? 0) + 1e-9)!.team;
   // A budget below the cheapest ship still gets one ship: a team can't be empty.
-  if (!best.length && ships.length) best = [ships.reduce((a, b) => (b.score < a.score ? b : a)).id];
+  if (!best.length && ships.length) return [ships.reduce((a, b) => (b.score < a.score ? b : a)).id];
   return best;
 }
 

@@ -7,14 +7,16 @@
 // game.json under render.explosion; the defaults are below.
 
 import * as THREE from 'three';
-import { makeNoise, context2d } from './textures.ts';
+import { context2d } from './textures.ts';
+import { PUFF_SIZE, PUFFS } from './puffgen.ts';
+import { runJob } from './texture-jobs.ts';
 import { makeRng, type Rng } from './util.ts';
 import type { Color, Count, GameConfig, NonNegativeRange, Range } from './types.ts';
 import { FULL_TURN } from './angles.ts';
 import { freeMaterial, freeTree, markShared } from './dispose.ts';
 import { partsOf } from './hull-merge.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
-import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
+import { lerp, rampUp, rampDown, wave } from './curves.ts';
 import { Emission } from './emission.ts';
 
 /** render.explosion in config/game.json. */
@@ -88,32 +90,37 @@ const TRAIL_RATE = 54;
 /** The most of each in one explosion whatever the config asks for: an online host's could freeze the page. */
 const MOST = { extraShards: 500, fireballPuffs: 200, secondaryBlasts: 50, sparks: MAX_SPARKS };
 
-/** Soft, noisy puffs of flame or smoke: grey on transparent, tinted per sprite. */
-function puffTextures(count = 3, N = 256) {
-  return Array.from({ length: count }, (_, v) => {
-    const noise = makeNoise(500 + v);
-    const c = document.createElement('canvas');
-    c.width = c.height = N;
-    const g = context2d(c);
-    const img = g.createImageData(N, N);
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const dx = (x + 0.5) / N * 2 - 1, dy = (y + 0.5) / N * 2 - 1;
-        const r = Math.hypot(dx, dy);
-        const n = noise.fbm(dx * 2.2 + v * 9, dy * 2.2, v * 3.1, 5);
-        // Billowy edge: the noise pushes the outline in and out.
-        const edge = 1 - clamp01((r - 0.55 - n * 0.35) / 0.3);
-        const a = edge * Math.max(0, 1 - r) ** 0.5 * (0.75 + n * 0.5);
-        const lum = 0.75 + n * 0.5;
-        const i = (y * N + x) * 4;
-        img.data[i] = img.data[i + 1] = img.data[i + 2] = Math.max(0, Math.min(255, lum * 255));
-        img.data[i + 3] = Math.max(0, Math.min(255, a * 255));
-      }
-    }
-    g.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
+/** The pictures explosions are drawn with: a few puffs of flame or smoke, grey on transparent and tinted per sprite, and the shockwave's soft ring. */
+interface Pictures { puffs: THREE.DataTexture[]; ring: THREE.CanvasTexture }
+/** Made once, and kept for every later renderer: they all draw on the same GPU context. */
+let pictures: Pictures | null = null;
+let puffsAsked = false;
+
+function explosionPictures(): Pictures {
+  return pictures ??= { puffs: Array.from({ length: PUFFS }, blankPuff), ring: ringTexture() };
+}
+
+/** A puff's picture before a worker has made it: nothing to see. */
+function blankPuff(): THREE.DataTexture {
+  const t = new THREE.DataTexture(new Uint8Array(PUFF_SIZE * PUFF_SIZE * 4), PUFF_SIZE, PUFF_SIZE);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Start making the puffs' pictures now (in the workers), the first time this is called, and hand them to the GPU as they arrive, not in the middle of a fight. */
+export function preparePuffs(gl: THREE.WebGLRenderer): void {
+  if (puffsAsked) return;
+  puffsAsked = true;
+  explosionPictures().puffs.forEach((t, which) => {
+    runJob({ kind: 'puff', which }).then((px) => {
+      t.image.data = px;
+      t.needsUpdate = true;
+      gl.initTexture(t);
+    }, (err) => console.error('Could not make an explosion picture', err));
   });
 }
 
@@ -162,8 +169,7 @@ export class Explosions {
   cfg: ExplosionConfig;
   spawnParticles: SpawnParticles;
   rng = makeRng(4242);
-  puffs = puffTextures();
-  ringTex = ringTexture();
+  pictures = explosionPictures();
   /** Flame and smoke puffs. */
   sprites: Puff[] = [];
   /** Flying ship parts. */
@@ -213,7 +219,7 @@ export class Explosions {
     this.mCol = new Float32Array(MAX_SMOKE * 4);
     g.setAttribute('position', new THREE.BufferAttribute(this.mPos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.mCol, 4).setUsage(THREE.DynamicDrawUsage));
-    this.smokePoints = new THREE.Points(g, new THREE.PointsMaterial({ size: 16, map: this.puffs[0], vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
+    this.smokePoints = new THREE.Points(g, new THREE.PointsMaterial({ size: 16, map: this.pictures.puffs[0], vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true }));
     this.smokePoints.visible = false;
     this.root.add(this.smokePoints);
     this.smoke = new ParticlePool(MAX_SMOKE, () => ({ life: 0, max: 1, x: 0, y: 0, vx: 0, vy: 0 }));
@@ -278,7 +284,7 @@ export class Explosions {
 
   puff(p: PuffSpec): void {
     const mat = new THREE.SpriteMaterial({
-      map: this.puffs[Math.floor(this.rng() * this.puffs.length)],
+      map: this.pictures.puffs[Math.floor(this.rng() * PUFFS)],
       transparent: true, depthWrite: false, opacity: 0,
       blending: p.flame ? THREE.AdditiveBlending : THREE.NormalBlending,
       rotation: this.rng() * FULL_TURN,
@@ -301,7 +307,7 @@ export class Explosions {
   }
 
   wave(x: number, y: number, radius: number, color: Color, duration: number): void {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.ringTex, color: new THREE.Color(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.pictures.ring, color: new THREE.Color(color), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     m.position.set(x, y, 3);
     this.root.add(m);
     this.waves.push({ obj: m, t: 0, duration, radius });
@@ -495,10 +501,9 @@ export class Explosions {
     this.smoke.clear();
   }
 
-  /** Clear, and free the pictures and batches kept from blast to blast. */
+  /** Clear, and free the batches kept from blast to blast. */
   dispose(): void {
     this.clear();
-    for (const t of [...this.puffs, this.ringTex]) t.dispose();
     for (const batch of [this.sparkLines, this.smokePoints]) { this.root.remove(batch); freeTree(batch); }
   }
 }

@@ -580,7 +580,8 @@ Team battles: each player gets a random team of ships whose balance scores add u
 | `budgetStep` | How far one key press moves the budget. |
 | `allowDuplicates` | true lets a team hold more than one of the same ship. |
 | `duplicateGap` | With duplicates allowed, at least this many other ships fight between two copies of the same ship. |
-| `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept. |
+| `drawAttempts` | Random teams tried per draw. Which one is kept depends on drawSlack. |
+| `drawSlack` | The team kept is the first one tried that comes within this many points of the one that spends the most of the budget. 0 always keeps the fullest, which gives small budgets the same few ships every time. |
 | `survivorKeepsCrew` | false repairs the winner of a duel to full crew before its next one. |
 | `survivorKeepsEnergy` | true carries the winner's energy into its next duel instead of refilling it. |
 | `intermissionSeconds` | How long the standings show before the next duel starts on its own (Enter skips the wait, and offline Esc pauses it). |
