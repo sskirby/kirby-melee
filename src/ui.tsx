@@ -105,7 +105,7 @@ function App({ g }: GameProps) {
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
       {g.toastText && (
         <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
-                                                             ov === 'online' && !g.lobby.code && 'pointer-coarse:top-auto pointer-coarse:bottom-3' /* and of the code box */)}>
+                                                             ov === 'online' && !g.lobby.code && 'pointer-coarse:top-auto pointer-coarse:bottom-3 pointer-coarse:w-max pointer-coarse:max-w-[min(560px,calc(100vw-2rem))]' /* and of the code box, and wide so that a long one stays clear of the buttons */)}>
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}

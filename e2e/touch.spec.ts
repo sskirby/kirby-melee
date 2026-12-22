@@ -667,12 +667,20 @@ test('after a key press the room code box stays put, and takes the first tap', a
   await expect(page.locator('#online-status')).not.toBeEmpty();
 });
 
-test('a toast does not cover the room code box', async ({ page }) => {
+test('a long toast covers none of the online dialog on the smallest phone', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
   await openGame(page);
-  await page.evaluate(() => { const k = window.kirbyMelee; k.toast('Lost connection to the other player.'); k.lobby.open(); });
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.toast('You and the host are running different versions of the game (or of its config files). Reload the page to join again.', 30000, { label: 'Reload', run: () => {} });
+    k.lobby.open();
+  });
   await expect(page.locator('#toast')).toBeVisible();
-  const toast = (await page.locator('#toast').boundingBox())!, box = (await page.locator('#join-code').boundingBox())!;
-  expect(toast.y).toBeGreaterThan(box.y + box.height);
+  const toast = (await page.locator('#toast').boundingBox())!;
+  for (const id of ['#join-code', '#online-join button', '#btn-host', '#btn-online-cancel']) {
+    const box = (await page.locator(id).boundingBox())!;
+    expect(toast.y, id).toBeGreaterThanOrEqual(box.y + box.height);
+  }
 });
 
 test('turning the phone upright pauses a local fight, which waits to be resumed once it is sideways again', async ({ page }) => {
