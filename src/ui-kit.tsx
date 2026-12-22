@@ -89,15 +89,24 @@ const TAP_SLOP = 10;
  * Such a tap clicks as it lifts; a tap on its own is left to the browser, which knows a tap from a scroll.
  */
 function useTapBesideFinger() {
-  const from = useRef(new Map<number, { x: number; y: number }>());
+  // Each finger on the button that may still be a tap: where it landed, and whether another was down then.
+  const taps = useRef(new Map<number, { x: number; y: number; beside: boolean }>());
+  const strayed = (t: { clientX: number; clientY: number }, from: { x: number; y: number }) => Math.hypot(t.clientX - from.x, t.clientY - from.y) > TAP_SLOP;
   return {
     onTouchStart: (e: ReactTouchEvent) => {
-      for (const t of Array.from(e.changedTouches)) from.current.set(t.identifier, { x: t.clientX, y: t.clientY });
+      const beside = e.touches.length > e.changedTouches.length;
+      for (const t of Array.from(e.changedTouches)) taps.current.set(t.identifier, { x: t.clientX, y: t.clientY, beside });
+    },
+    onTouchMove: (e: ReactTouchEvent) => {
+      for (const t of Array.from(e.changedTouches)) {
+        const from = taps.current.get(t.identifier);
+        if (from && strayed(t, from)) taps.current.delete(t.identifier); // a drag, even if it comes back
+      }
     },
     onTouchEnd: (e: ReactTouchEvent<HTMLButtonElement>) => {
-      const t = e.changedTouches[0], start = from.current.get(t.identifier);
-      from.current.delete(t.identifier);
-      if (!e.touches.length || !start || Math.hypot(t.clientX - start.x, t.clientY - start.y) > TAP_SLOP || !endedOn(e)) return;
+      const t = e.changedTouches[0], from = taps.current.get(t.identifier);
+      taps.current.delete(t.identifier);
+      if (!from || !(from.beside || e.touches.length) || strayed(t, from) || !endedOn(e)) return;
       e.preventDefault(); // no second click from the browser
       e.currentTarget.click();
     },

@@ -242,8 +242,18 @@ test('Resume and Quit can be tapped while a thumb still rests where the stick wa
   const resume = await pauseUnderThumb('#btn-resume');
   await touch(cdp, 'touchStart', [thumb, resume]);
   await touch(cdp, 'touchMove', [thumb, { ...resume, x: resume.x + 30 }]);
-  await touch(cdp, 'touchEnd', [{ ...resume, x: resume.x + 30 }]);
+  await touch(cdp, 'touchMove', [thumb, resume]);
+  await touch(cdp, 'touchEnd', [resume]);
   expect(await state()).toBe('paused');
+  await touch(cdp, 'touchEnd', []);
+
+  // The thumb may lift first: the browser sends no click for this finger even then.
+  await touch(cdp, 'touchStart', [thumb]);
+  await touch(cdp, 'touchStart', [thumb, resume]);
+  await touch(cdp, 'touchEnd', [thumb]);
+  await touch(cdp, 'touchEnd', [resume]);
+  await expect.poll(state).toBe('playing');
+  await page.evaluate(() => window.kirbyMelee.togglePause());
 
   const before = await toggles();
   await touch(cdp, 'touchStart', [thumb, resume]);
