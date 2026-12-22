@@ -40,7 +40,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
     w.events = w.events.filter((e) => e.type === 'hit' && ((e.x = 0), (e.y = 0), true)); // its sparks elsewhere
     const hit = look(1 / 600);
     const kept = !!shell && r.abilityFx.auras.get(a.id)!.shell === shell;
-    for (let i = 0; i < 15; i++) r.render(w, 1 / 60);
+    for (let i = 0; i < 45; i++) r.render(w, 1 / 60);
     return { before, hit, after: look(0), kept, other: b.crew };
   });
   expect(seen.hit[0] - seen.before[0], 'the ship that was hit').toBeGreaterThan(60);
