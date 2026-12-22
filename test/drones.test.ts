@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
+import { TeamMatch } from '../src/teams.ts';
 import { ability } from './helpers.ts';
 import { ships, still, byId, duel, run, hold, weightless, withAbility } from './arena.ts';
 import type { Drone } from '../src/sim.ts';
@@ -164,6 +165,47 @@ test('a boarder whose time runs out while latched on lets go, so the planet can 
   assert.ok(d.alive && !w.arena.touching(d, t), 'clear of the hull');
   d.x = w.centralBody.x + w.centralBody.r; d.y = w.centralBody.y;
   w.collide();
+  assert.equal(d.alive, false);
+});
+
+test('boarders leave a ship that blows up, and fly home', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge');
+  const ab = ability(s.cfg, 'secondary', 'summon');
+  t.x = 400;
+  w.step([{ secondary: true }]);
+  hold(w, 1.5, [{}], s, t);
+  assert.ok(w.drones.length === ab.count && w.drones.every((d) => d.attached === t));
+  w.damageShip(t, 999);
+  hold(w, w.dt, [{}], s, t);
+  assert.equal(w.drones.length, ab.count);
+  for (const d of w.drones) assert.ok(d.returning && !d.attached && !w.arena.touching(d, t), 'clear of the wreck');
+  assert.equal(TeamMatch.resultOf(w).crew[0], s.cfg.crew, 'they count for the next duel before they are back');
+  hold(w, 4, [{}], s, t);
+  assert.equal(w.drones.length, 0);
+  assert.equal(s.crew, s.cfg.crew, 'everyone came home');
+});
+
+test('boarders that did not come off the ship add no crew to it when they come home', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: withAbility('ravager_hulk', 'secondary', { crewFromShip: false }) });
+  t.x = 400; s.crew = 10;
+  w.step([{ secondary: true }]);
+  hold(w, 1.5, [{}], s, t);
+  assert.ok(w.drones.length > 0 && w.drones.every((d) => d.attached === t));
+  w.damageShip(t, 999);
+  hold(w, 4, [{}], s, t);
+  assert.equal(w.drones.length, 0);
+  assert.equal(s.crew, 10);
+});
+
+test('a leech goes with the ship it is latched on to', () => {
+  const { w, s, t } = duel('shard_lattice', 'dominion_wedge');
+  w.useAbility(s, 'secondary');
+  const d = w.drones[0];
+  d.x = t.x - t.r; d.y = t.y;
+  w.collide();
+  assert.equal(d.attached, t);
+  w.damageShip(t, 999);
+  w.step([{}]);
   assert.equal(d.alive, false);
 });
 

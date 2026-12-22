@@ -607,9 +607,8 @@ function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
-  const ship = world.ships[w];
   const title = !g.online || g.spectating ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
-  return { title, color: g.colors[w], sub: `${ship.cfg.name} with ${ship.crew} crew left` };
+  return { title, color: g.colors[w], sub: `${world.ships[w].cfg.name} with ${g.crewLeft[w]} crew left` };
 }
 
 function teamResult(g: Game): Result | null {
