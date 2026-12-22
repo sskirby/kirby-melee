@@ -64,6 +64,8 @@ export interface Problem {
   harmless?: boolean;
   /** The part of `message` that quotes text someone typed: left out of error reports. */
   typed?: string;
+  /** A name in `where` that someone made up, such as a sound's: left out of error reports too. */
+  named?: string;
 }
 
 /** A config value the game refuses (as opposed to a file that's simply missing). */
@@ -77,7 +79,18 @@ export class ConfigError extends Error {
 }
 
 /** A problem as error reports tell it: what was typed is left out. */
-export const withoutTyped = (p: Problem): Problem => (p.typed === undefined ? p : { ...p, message: p.message.replace(p.typed, () => '(typed text)') });
+export function withoutTyped(p: Problem): Problem {
+  let { where, message } = p;
+  if (p.typed !== undefined) {
+    const at = message.lastIndexOf(p.typed); // the value comes last, after words that it could match
+    message = `${message.slice(0, at)}(typed text)${message.slice(at + p.typed.length)}`;
+  }
+  if (p.named !== undefined) {
+    const at = where.indexOf(': '); // past the file's path, which has dots of its own
+    where = where.slice(0, at) + where.slice(at).replace(`.${p.named}`, () => '.(name)');
+  }
+  return { ...p, where, message };
+}
 
 /** 'config/game.json: arena.width must be a number, not "wide"' */
 export const problemText = ({ where, message }: Problem): string => `${where} ${message}`;
@@ -123,12 +136,14 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
   const problems: Problem[] = [];
   /** How many of each kind there are: enough is enough. */
   const found = { serious: 0, harmless: 0 };
+  /** The made-up name we are inside, if any (additionalProperties). */
+  let named: string | undefined;
 
   const visit = (v: unknown, from: Schema, at: string): void => {
     if (found.serious >= MOST_FOUND) return;
     /** `quoted`: a value `message` shows, which reports leave out if it is text. */
     const add = (message: string, harmless = false, where = at, quoted?: unknown) => {
-      if (found[harmless ? 'harmless' : 'serious']++ < MOST_FOUND) problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }), ...(typeof quoted === 'string' && { typed: show(quoted) }) });
+      if (found[harmless ? 'harmless' : 'serious']++ < MOST_FOUND) problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }), ...(typeof quoted === 'string' && { typed: show(quoted) }), ...(named !== undefined && { named }) });
     };
     const { schema: s, name } = resolve(from, root);
 
@@ -172,7 +187,11 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
         const pattern = patterns.find((p) => p.matches.test(key));
         if (Object.hasOwn(known, key)) visit(x, known[key], inside(key));
         else if (pattern) visit(x, pattern.schema, inside(key));
-        else if (s.additionalProperties) visit(x, s.additionalProperties, inside(key));
+        else if (s.additionalProperties) {
+          named = short(key);
+          visit(x, s.additionalProperties, inside(key));
+          named = undefined;
+        }
         else if (s.additionalProperties === false && found.harmless < MOST_FOUND) add(`is not a setting the game knows${suggest(key, Object.keys(known))}`, true, inside(key));
       }
     }

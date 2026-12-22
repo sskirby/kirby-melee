@@ -113,6 +113,7 @@ function useTapBesideFinger() {
       taps.current.delete(t.identifier);
       // Another finger may have been down as it landed, be down now, or have come and gone in between.
       if (!from || !(from.beside || e.touches.length || from.crowdings !== crowdings) || strayed(t, from) || !endedOn(e)) return;
+      taps.current.clear(); // another finger on this button was part of the same press
       e.preventDefault(); // no second click from the browser
       e.currentTarget.click();
     },

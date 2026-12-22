@@ -332,3 +332,18 @@ test('an error report leaves out text that was typed, which the player is still 
     assert.doesNotMatch(`${reported.name} ${reported.message} ${reported.stack}`, /some[ _]words/);
   }
 });
+
+test('an error report leaves out names typed as keys, and only the typed part of a message', async () => {
+  const report = async (files: TweakFiles) => {
+    const err = await load(files).then(() => assert.fail('should be refused'), (e: unknown) => e);
+    return (asReported(err) as Error).message;
+  };
+  for (const sounds of [{ sounds: { 'some words': 5 } }, { events: { 'some words': 5 } }, { sounds: { json: 5 } }]) {
+    const message = await report({ 'config/sound.json': sounds });
+    assert.match(message, /^config\/sound\.json: (sounds|events)\.\(name\) must be/);
+    assert.doesNotMatch(message, /some words/);
+  }
+  // Text that is also in the message's own words: the quote at its end is what was typed.
+  const [first] = Object.keys((await fsRead('config/sound.json') as { sounds: Record<string, unknown> }).sounds);
+  assert.match(await report({ 'config/sound.json': { sounds: { [first]: { wave: ' or ' } } } }), / or "[a-z]+", not \(typed text\)$|, not \(typed text\)$/m);
+});

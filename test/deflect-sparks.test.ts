@@ -14,3 +14,11 @@ test('they take the shield\'s colour, whichever slot it is in', () => {
     assert.deepEqual(colors, ['#111111']);
   }
 });
+
+test('a ship with no shield, turned aside by invulnerability, sparks in its secondary\'s colour', () => {
+  const colors: unknown[] = [];
+  const renderer = { abilityFx: { handleEvents: () => {} }, spawnParticles: (_x: number, _y: number, _n: number, color: unknown) => colors.push(color) };
+  const world = { ships: [{ id: 1, cfg: { primary: { type: 'projectile', color: '#222222' }, secondary: { type: 'blink', color: '#333333' } } }] } as unknown as World;
+  Renderer.prototype.handleEvents.call(renderer as unknown as Renderer, [{ type: 'deflect', id: 1, x: 0, y: 0 } as SimEvent], world);
+  assert.deepEqual(colors, ['#333333']);
+});
