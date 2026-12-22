@@ -186,7 +186,6 @@
     "maxRadius",
     "density",
     "hpPerRadius",
-    "healthMultiplier",
     "splitMinRadius",
     "fragments",
     "respawnDelay",

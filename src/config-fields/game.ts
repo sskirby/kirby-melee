@@ -67,7 +67,7 @@ export const GAME_DOCS: FileDocs = {
     'asteroids.maxRadius': 'Largest rock radius.',
     'asteroids.density': 'A rock\'s mass is this times its radius squared: heavier rocks shove ships harder and hurt more.',
     'asteroids.hpPerRadius': 'A rock\'s hit points per unit of radius, before healthMultiplier, so big rocks take more shooting.',
-    'asteroids.healthMultiplier': 'Multiplies every rock\'s hit points: 0.5 halves them, 2 doubles them. The result is rounded up, and is at least 1.',
+    'asteroids.healthMultiplier': 'Multiplies every rock\'s hit points: 0.5 halves them, 2 doubles them. The result is rounded up to a whole number, and is at least 1.',
     'asteroids.splitMinRadius': 'A destroyed rock at least this big breaks into fragments.',
     'asteroids.fragments': 'How many smaller rocks a big one breaks into (0 = none).',
     'asteroids.respawnDelay': 'Seconds before a destroyed rock comes back (with respawn on).',

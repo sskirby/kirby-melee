@@ -246,7 +246,7 @@ test('a shot rock breaks into smaller ones flying apart, a pebble and one that h
 });
 
 test('healthMultiplier scales the hit points of every rock, the pieces of a broken one included', () => {
-  const pieces = (healthMultiplier: number) => {
+  const pieces = (healthMultiplier?: number) => {
     const w = new World({ ...weightless, asteroids: { ...weightless.asteroids, hpPerRadius: 0.5, healthMultiplier, fragments: 2 } }, [ships[0], ships[1]], { seed: 1 });
     const rock = w.spawnAsteroid({ x: 800, y: 800, vx: 0, vy: 0, r: 40 }), hp = rock.hp;
     assert.equal(rock.maxHp, hp);
@@ -255,6 +255,7 @@ test('healthMultiplier scales the hit points of every rock, the pieces of a brok
     return [hp, ...w.asteroids.map((a) => a.hp)];
   };
   assert.deepEqual(pieces(1), [20, 13, 13]);
+  assert.deepEqual(pieces(undefined), pieces(1), 'a game.json from before the setting');
   assert.deepEqual(pieces(0.5), [10, 7, 7]);
   assert.deepEqual(pieces(2), [40, 26, 26]);
   assert.deepEqual(pieces(0), [1, 1, 1], 'at least 1');
