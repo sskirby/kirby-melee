@@ -1,16 +1,16 @@
 // The improbability drive: something unlikely happens.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
 export type ImprobableEffect = 'swap' | 'petunias' | 'whale' | 'tea' | 'spin' | 'jump';
 
 export interface ImprobabilityAbility extends AbilityBase {
   type: 'improbability';
-  effects: { kind: ImprobableEffect; weight: number }[];
-  whaleRadius: number;
-  whaleDistance: number;
-  jumpDistance: number;
+  effects: { kind: ImprobableEffect; weight?: NonNegative }[];
+  whaleRadius: NonNegative;
+  whaleDistance: NonNegative;
+  jumpDistance: NonNegative;
 }
 
 const WORDS: Record<string, string> = { swap: 'swap places', petunias: 'turn shots to petunias', whale: 'summon a whale', tea: 'refill (tea)', spin: 'spin them round', jump: 'jump away' };

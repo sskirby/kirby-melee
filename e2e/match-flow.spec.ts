@@ -1,5 +1,6 @@
 // Starting a local match and moving through it as players do: by the picker's keys, Enter and the buttons.
 import { test, expect, openGame } from './fixtures.ts';
+import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1400, height: 900 } });
@@ -157,6 +158,52 @@ test('the ready keys start a match once every human is ready', async ({ page }) 
   await press(page, 'Slash');
   expect(await state(page)).toBe('playing');
   expect(await humans(page)).toEqual([true, false]);
+});
+
+test('browser shortcuts with a game key in them are left to the browser, unless a player flies with Ctrl', async ({ page, browser }) => {
+  // Hold a modifier, press a key: whether the game kept that key from the browser, and what it did with it.
+  const shortcut = async (p: Page, modifier: string, key: string) => {
+    await p.keyboard.down(modifier);
+    await p.evaluate(() => window.addEventListener('keydown', (e) => { document.title = `prevented: ${e.defaultPrevented}`; }, { once: true }));
+    await p.keyboard.down(key);
+    const seen = await p.evaluate(() => {
+      const k = window.kirbyMelee, { right } = k.keys.player(0);
+      k.tick(1 / 60);
+      return { title: document.title, state: k.state, ship: k.picks[0].ship, right };
+    });
+    await p.keyboard.up(key);
+    await p.keyboard.up(modifier);
+    return seen;
+  };
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  const ship = await page.evaluate(() => window.kirbyMelee.picks[0].ship);
+  for (const [modifier, key] of [['Control', 'KeyD'], ['Meta', 'KeyD'], ['Control', 'KeyF']]) {
+    expect(await shortcut(page, modifier, key), `${modifier} ${key}`).toEqual({ title: 'prevented: false', state: 'menu', ship, right: false });
+  }
+
+  // A flight key still down when Ctrl comes up flies from then on. On a Mac nobody says that a key came up while Cmd was down.
+  const right = () => page.evaluate(() => window.kirbyMelee.keys.player(0).right);
+  await page.keyboard.down('Control');
+  await page.keyboard.down('KeyD');
+  expect(await right()).toBe(false);
+  await page.keyboard.up('Control');
+  expect(await right(), 'Ctrl let go').toBe(true);
+  await page.keyboard.down('Meta');
+  await page.keyboard.up('Meta');
+  expect(await right(), 'Cmd let go').toBe(false);
+  await page.keyboard.up('KeyD');
+
+  // Player 1 has moved thrust to Ctrl, or Cmd: it must not switch their other keys off.
+  const { players: [one, two], ...rest } = JSON.parse(await readFile(new URL('../config/controls.json', import.meta.url), 'utf8'));
+  for (const thrust of ['ControlLeft', 'MetaLeft']) {
+    const own = await browser.newPage();
+    await own.route('**/config/controls.json', (route) => route.fulfill({ json: { ...rest, players: [{ ...one, thrust }, two] } }));
+    await openGame(own);
+    await own.evaluate(() => window.kirbyMelee.setRendering(false));
+    expect(await shortcut(own, thrust, 'KeyD'), thrust).toMatchObject({ title: 'prevented: true', right: true });
+    await own.close();
+  }
 });
 
 test('Enter and the buttons start a match, a rematch, and go back to the picker', async ({ page }) => {

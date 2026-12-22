@@ -100,7 +100,8 @@ function checkSaved(world: World, state: WorldState): void {
 }
 
 /**
- * Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id).
+ * Replace the world's state with a saved one, in place. The renderer sees `loads` go up, and
+ * rebuilds what it draws for any id that now means something else.
  * It may come from another browser: throws if it can't be used, perhaps with part of it loaded.
  */
 export function loadWorld(world: World, state: WorldState): void {
@@ -137,6 +138,7 @@ export function loadWorld(world: World, state: WorldState): void {
   for (const k of STATE_KEYS) fields[k] = isList(k) ? state[k].map((raw: Fields) => byId.get(raw.id)) : dec(state[k]);
   world.ships.forEach((s, i) => { s.cfg = roots[`ship${i}`]; }); // the ships themselves are never the sender's to change
   world.rng.state = state.rng;
+  world.loads++;
   if (state.theme) world.theme = state.theme;
   if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = state.centralBody.GM; }
 }

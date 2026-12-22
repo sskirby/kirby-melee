@@ -1,0 +1,71 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "players": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/PlayerKeys"
+   },
+   "minItems": 2
+  },
+  "pause": {
+   "$ref": "#/definitions/KeyCode"
+  },
+  "mute": {
+   "$ref": "#/definitions/KeyCode"
+  },
+  "mode": {
+   "$ref": "#/definitions/KeyCode"
+  }
+ },
+ "required": [
+  "players"
+ ],
+ "additionalProperties": false,
+ "definitions": {
+  "PlayerKeys": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "down": {
+     "$ref": "#/definitions/KeyCode"
+    },
+    "thrust": {
+     "$ref": "#/definitions/KeyCode"
+    },
+    "left": {
+     "$ref": "#/definitions/KeyCode"
+    },
+    "right": {
+     "$ref": "#/definitions/KeyCode"
+    },
+    "primary": {
+     "$ref": "#/definitions/KeyCode"
+    },
+    "secondary": {
+     "$ref": "#/definitions/KeyCode"
+    }
+   },
+   "required": [
+    "left",
+    "primary",
+    "right",
+    "secondary",
+    "thrust"
+   ],
+   "description": "One player's keys (KeyboardEvent.code values). Without `down`, the menu uses `right` to move down.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "KeyCode": {
+   "type": "string",
+   "description": "A KeyboardEvent.code value.",
+   "pattern": "^[A-Za-z0-9]{1,32}$"
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

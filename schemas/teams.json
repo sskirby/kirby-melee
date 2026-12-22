@@ -1,0 +1,57 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "defaultBudget": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "minBudget": {
+   "$ref": "#/definitions/NonNegative"
+  },
+  "maxBudget": {
+   "$ref": "#/definitions/Positive"
+  },
+  "budgetStep": {
+   "$ref": "#/definitions/Positive"
+  },
+  "allowDuplicates": {
+   "type": "boolean"
+  },
+  "duplicateGap": {
+   "$ref": "#/definitions/WholeNumber"
+  },
+  "drawAttempts": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 10000
+  },
+  "survivorKeepsCrew": {
+   "type": "boolean"
+  },
+  "survivorKeepsEnergy": {
+   "type": "boolean"
+  },
+  "intermissionSeconds": {
+   "$ref": "#/definitions/NonNegative"
+  }
+ },
+ "additionalProperties": false,
+ "definitions": {
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "WholeNumber": {
+   "type": "integer",
+   "description": "How many times, where a big number costs nothing.",
+   "minimum": 0
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}
