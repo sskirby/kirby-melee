@@ -158,3 +158,21 @@ test('a dive also hurts what the ship overlaps where it sets off and where it la
   assert.equal(hurt(-(reach - 2)), dive.pathDamage, 'centre behind the start, within reach of it');
   assert.equal(hurt(-(reach + 2)), 0, 'just out of reach behind');
 });
+
+test('every blink says which ability caused it, whatever else the ship did in the same step', () => {
+  const causes = (id: string, slot: 'primary' | 'secondary', patch: object = {}, input: object = {}) => {
+    const { w, s, t } = duel(id, 'iron_swarm', { aCfg: withAbility(id, slot, patch) });
+    const seen: { id: number; by: string }[] = [];
+    w.onEvent = (e: SimEvent) => { if (e.type === 'blink') seen.push({ id: e.id, by: e.by.type }); };
+    run(w, 1, [{}]); // (somewhere to rewind to)
+    s.energy = s.cfg.energy.max;
+    w.useAbility(s, slot);
+    run(w, 1, [input]);
+    return seen.map((e) => `${e.id === s.id ? 'self' : e.id === t.id ? 'enemy' : '?'}: ${e.by}`);
+  };
+  assert.deepEqual(causes('chrome_raider', 'secondary', {}, { primary: true }), ['self: teleport'], 'firing as the jump lands');
+  assert.deepEqual(causes('fold_navigator', 'secondary'), ['self: teleport']);
+  assert.deepEqual(causes('teardrop_probe', 'secondary'), ['self: blink']);
+  assert.deepEqual(causes('golden_improbability', 'secondary', { effects: [{ kind: 'swap', weight: 1 }] }), ['self: improbability', 'enemy: improbability']);
+  assert.deepEqual(causes('golden_improbability', 'secondary', { effects: [{ kind: 'jump', weight: 1 }] }), ['self: improbability']);
+});

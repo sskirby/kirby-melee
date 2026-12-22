@@ -88,3 +88,61 @@ for (const kind of ['invert', 'freeze', 'shutdown'] as const) {
     expect(seen.after).toEqual({ drawn: false, halo: false });
   });
 }
+
+/** Whether each blink was drawn in its own look (not the plain flash), and how many effects it left. */
+const watchBlinks = (page: Page) => page.evaluate(() => {
+  const w = window as Window & { __blinks?: { drawn: boolean; by: string; effects: number }[] };
+  const fx = window.kirbyMelee.renderer.abilityFx;
+  w.__blinks = [];
+  const blink = fx.blink.bind(fx);
+  fx.blink = (e, world) => {
+    const before = fx.transients.length, drawn = blink(e, world);
+    w.__blinks!.push({ drawn, by: e.by.type, effects: fx.transients.length - before });
+    return drawn;
+  };
+});
+const blinks = (page: Page) => page.evaluate(() => (window as Window & { __blinks?: unknown[] }).__blinks);
+
+test('a jump draws its burst even when the ship is firing as it lands', async ({ page }) => {
+  await openGame(page);
+  await watchBlinks(page);
+  const flash = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['chrome_raider', 'bastion_carrier'], humans: [true, true], seed: 2 });
+    const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
+    k.keys.player = (h: number) => (h === 0 ? { ...none, primary: true } : none);
+    k.setRendering(true);
+    k.tick(1 / 60);
+    const s = k.world!.ships[0];
+    s.energy = s.cfg.energy.max;
+    k.world!.useAbility(s, 'secondary');
+    s.cd.primary = s.spool!.t; // (the held trigger's next shot falls on the step the jump lands)
+    k.setRendering(false);
+    // Frames up to the landing, which is the one drawn.
+    while (s.spool && s.spool.t > 1.5 / 60) k.tick(1 / 60);
+    k.setRendering(true);
+    let shots = 0;
+    k.world!.onEvent = (e) => { if (e.type === 'ability' && e.slot === 'primary' && e.id === s.id) shots++; };
+    for (let i = 0; i < 3 && s.spool; i++) k.tick(1 / 60);
+    return { shots, look: k.renderer.abilityFx.auras.get(s.id)?.shell?.look };
+  });
+  expect(flash, 'it fired in the frame it landed, and its hull flashed').toEqual({ shots: 1, look: 'shell' });
+  expect(await blinks(page)).toEqual([{ drawn: true, by: 'teleport', effects: 2 }]);
+});
+
+test('an improbable swap draws a rainbow burst where each ship was and is', async ({ page }) => {
+  await openGame(page);
+  await watchBlinks(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    Object.assign(k.ship('golden_improbability').secondary!, { effects: [{ kind: 'swap', weight: 1 }] });
+    k.startMatch({ ships: ['golden_improbability', 'bastion_carrier'], humans: [true, true], seed: 2 });
+    k.setRendering(true);
+    k.tick(1 / 60);
+    const s = k.world!.ships[0];
+    s.energy = s.cfg.energy.max;
+    k.world!.useAbility(s, 'secondary');
+    k.tick(1 / 60);
+  });
+  expect(await blinks(page)).toEqual([1, 2].map(() => ({ drawn: true, by: 'improbability', effects: 2 })));
+});
