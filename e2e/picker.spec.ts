@@ -72,7 +72,10 @@ test('every ship\'s card fits beside the columns, over nothing else', async ({ p
           }
           for (const r of el.querySelectorAll('.stat')) {
             const [label, value] = [...r.children].map((x) => x.getBoundingClientRect());
-            if (value.left - label.right < 7) wrong.push(`${s.id} ${i}: ${r.textContent}`);
+            const lines = document.createRange();
+            lines.selectNodeContents(r.children[1]);
+            if (value.width < 30 && lines.getClientRects().length > 1) wrong.push(`${s.id} ${i}: broken up: ${r.textContent}`);
+            if (value.top < label.bottom && value.left - label.right < 7) wrong.push(`${s.id} ${i}: ${r.textContent}`);
           }
         }
       }
@@ -275,6 +278,8 @@ test('the cards keep to their columns as the window changes and the menu scrolls
 test('by touch, no picked ship\'s card shows', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.render(); });
+  await page.setViewportSize({ width: 1024, height: 768 });
+  expect(await column(page, 0).evaluate((el) => (el as HTMLElement).offsetWidth), 'nor does a column make room for one').toBe(380);
   for (const size of [WIDE, { width: 1024, height: 768 }]) {
     await page.setViewportSize(size);
     await expect(page.locator('.picked-sheet')).toHaveCount(0);

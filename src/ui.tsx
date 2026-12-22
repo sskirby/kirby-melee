@@ -145,7 +145,7 @@ function Menu({ g }: GameProps) {
         <Logo />
         <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 min-[960px]:max-[1110px]:gap-x-4 phone:flex-nowrap phone:gap-x-3">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] min-[960px]:max-[1110px]:w-72 phone:w-auto', g.touchUi ? 'w-80' : 'w-88' /* room for the key hint */)}>
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto', g.touchUi ? 'w-80' : 'w-88 min-[960px]:max-[1110px]:w-72' /* room for the key hint */)}>
             {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={() => g.setMode(mode)}>{label}</SwitchButton>))}
             <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] min-[960px]:max-[1110px]:[display:none] phone:[display:none]">{g.modeKey && !g.touchUi && !g.spectating ? `${keyLabel(g.modeKey)} switches` : ''}</span>
@@ -257,7 +257,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
   const mine = !o || i === o.me;
   const keys = 'm-0 mb-2 text-xs';
   return (
-    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col min-[960px]:max-[1110px]:w-[calc(50vw-175px)] px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
+    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* room for the cards; in both modes, so that switching moves nothing */, pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
       {/* On a phone these share a row. On one too narrow for that the skill has its own, which goes to the list while a person plays. */}
       <div className="phone:mb-1.5 phone:flex phone:shrink-0 phone:flex-wrap phone:items-center phone:gap-x-2 phone:gap-y-1">
         <h2 className="m-0 mb-2 text-lg whitespace-nowrap text-(--pc) phone:mb-0 phone:text-sm">Player {i + 1}<span>{!o || o.watching ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
@@ -971,9 +971,9 @@ const COLUMN_CHARS = 18;
 function Stat({ label, v, unit }: { label: string; v: unknown; unit?: string }) {
   const value = fmt(v, unit);
   return (
-    <div className={cx('stat flex justify-between gap-2 border-b border-rule leading-[18px]', label.length + value.length > COLUMN_CHARS && 'col-span-2 @max-[240px]:col-span-1')}>
+    <div className={cx('stat flex justify-between gap-x-2 border-b border-rule leading-[18px] @max-[240px]:flex-wrap', label.length + value.length > COLUMN_CHARS && 'col-span-2 @max-[240px]:col-span-1')}>
       <span className="opacity-65">{label}</span>
-      <span className={cx('min-w-0 text-right wrap-anywhere', value.length <= COLUMN_CHARS && 'font-bold')}>{value}</span>
+      <span className={cx('ml-auto min-w-0 text-right wrap-anywhere', value.length <= COLUMN_CHARS && 'font-bold', value.length <= 6 && 'flex-none' /* beside a long label, the label wraps instead */)}>{value}</span>
     </div>);
 }
 /** Dense: a short stat moves up into the gap that a full-width one leaves beside the stat before it. A narrow card (PickedSheet, the only one that is a container) has one column. */
@@ -998,7 +998,7 @@ function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
 function ShipSheet({ s }: { s: ShipConfig }) {
   return (
     <>
-      <h3 className="m-0 flex items-center justify-between gap-2 text-md"><span className="min-w-0 wrap-anywhere">{s.name}</span> <Badge className="flex-none font-semibold">{s.score}</Badge></h3>
+      <h3 className="m-0 flex items-center justify-between gap-2 text-md @max-[170px]:gap-1 @max-[170px]:text-sm @max-[170px]:tracking-tight"><span className="min-w-0 wrap-anywhere">{s.name}</span> <Badge className="flex-none font-semibold">{s.score}</Badge></h3>
       <p className="mt-0.5 opacity-60 in-data-brief:[display:none]">{[s.role, s.inspiration].filter(Boolean).join(' · ')}</p>
       {s.description && <p className="about mt-1.5 opacity-85 in-data-brief:[display:none]">{s.description}</p>}
       <div className={cx(STATS, 'mt-1.5')}>
