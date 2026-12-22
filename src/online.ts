@@ -28,6 +28,7 @@ import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type R
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
+import { clamp } from './util.ts';
 import { RANDOM_SHIP } from './ui.tsx';
 import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
@@ -994,9 +995,16 @@ function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'tea
   return hashText(JSON.stringify({ game, ships, teams }));
 }
 
-/** Host: the input delay settings a start carries to the guest (StartInfo.tune). */
+/** The highest number the guest takes for an input delay setting. */
+const MAX_TUNING = 60_000;
+
+/** Host: the input delay settings a start carries to the guest (StartInfo.tune), within what checkTuning takes. */
 function pickTuning({ adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds }: NetConfig): DelayTuning {
-  return { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds };
+  const within = (v: number) => clamp(v, 0, MAX_TUNING);
+  return {
+    adaptiveDelay, minInputDelayMs: within(minInputDelayMs), maxInputDelayMs: within(maxInputDelayMs),
+    delayMarginMs: within(delayMarginMs), delayWindowSeconds: within(delayWindowSeconds),
+  };
 }
 
 /** Guest: the host's input delay settings, checked; null if they are not sensible numbers. */
@@ -1004,6 +1012,6 @@ function checkTuning(t: unknown): DelayTuning | null {
   if (!t || typeof t !== 'object') return null;
   const { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } = t as Record<string, unknown>;
   const ms = [minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds];
-  if (typeof adaptiveDelay !== 'boolean' || !ms.every((v) => isNum(v) && v >= 0 && v <= 60_000)) return null;
+  if (typeof adaptiveDelay !== 'boolean' || !ms.every((v) => isNum(v) && v >= 0 && v <= MAX_TUNING)) return null;
   return { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } as DelayTuning;
 }

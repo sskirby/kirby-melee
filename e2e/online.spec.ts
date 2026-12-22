@@ -1028,12 +1028,24 @@ test('a guest shows the host\'s own team once it has tweaks that allow it', asyn
   for (const p of [host, guest]) await p.context.close();
 });
 
-test('a team battle starts when tweaks put the most a team may cost below the usual budget', async ({ browser }) => {
-  const host = await player(browser, budgets({ maxBudget: 60 }));
-  const guest = await player(browser, budgets({ maxBudget: 60 }));
+for (const [most, budget, below] of [[60, 60, 'the usual budget'], [15, 20, 'the least']] as const) {
+  test(`a team battle starts when tweaks put the most a team may cost below ${below}`, async ({ browser }) => {
+    const host = await player(browser, budgets({ maxBudget: most }));
+    const guest = await player(browser, budgets({ maxBudget: most }));
+    await connect(host, guest);
+    expect((await samePicks(host, guest)).map((p) => p.budget)).toEqual([budget, budget]);
+    await teamBattleStarts(host, guest);
+    for (const p of [host, guest]) await p.context.close();
+  });
+}
+
+test('a match starts on both screens however odd the host\'s input delay settings', async ({ browser }) => {
+  const host = await player(browser, { 'config/net.json': { delayMarginMs: -10, maxInputDelayMs: 100_000 } });
+  const guest = await player(browser);
   await connect(host, guest);
-  expect((await samePicks(host, guest)).map((p) => p.budget)).toEqual([60, 60]);
-  await teamBattleStarts(host, guest);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
   for (const p of [host, guest]) await p.context.close();
 });
 
