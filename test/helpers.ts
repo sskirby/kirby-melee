@@ -20,6 +20,16 @@ export function ability<T extends AbilityType>(cfg: ShipConfig, slot: Slot, type
   return ab as Extract<Ability, { type: T }>;
 }
 
+/**
+ * Milliseconds of processor time this test file has used, to check that something is quick. Time by
+ * the clock also counts the wait for a processor, so a busy machine would fail the test. (Node's own
+ * threads count too, so it can come to half as much again as the clock on an idle machine.)
+ */
+export function cpuTime(): number {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+}
+
 /** A seeded stream of random key presses for one player. */
 export function randomInputs(seed: number): () => Input {
   const r = makeRng(seed);

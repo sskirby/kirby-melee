@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.ts';
 import { tweakedReadJson } from '../src/tweaks.ts';
-import { SPECTATOR, type Channel } from '../src/net.ts';
+import { SPECTATOR, GOODBYE_MS, type BrokerState, type Channel } from '../src/net.ts';
 import { FakeGame } from './fakes/game.ts';
 import { readJson } from './helpers.ts';
 import type { NetMessage, Received } from '../src/protocol.ts';
@@ -63,6 +63,25 @@ export class RoomLink implements Channel {
     return true;
   }
 
+  /** The host's link to the matchmaking server, which its room code lives on. */
+  broker: BrokerState = 'back';
+  seatFree = false;
+  /** Host: the seat is free, for Room.join. What was sent before still arrives. */
+  freeSeat(): BrokerState {
+    while (this.deliver());
+    const last = new RoomLink(); // takes over this end of the connection, to hang up a moment later as a NetLink does
+    last.other = this.other;
+    last.other.other = last;
+    last.closed = this.closed;
+    this.closed = this.seatFree = true;
+    this.sending = [];
+    this.#listener = null;
+    this.#waiting = [];
+    this.onClose = () => {};
+    setTimeout(() => last.close(), GOODBYE_MS);
+    return this.broker;
+  }
+
   /** Hang up: the other end hears of it. */
   close(): void {
     if (this.closed) return;
@@ -106,12 +125,24 @@ export class Room {
     this.connect();
   }
 
-  /** Join host and guest (again, after they left). */
+  /** Join host and guest. */
   connect(): void {
     [this.hostLink, this.guestLink] = connection();
     this.links.push(this.hostLink, this.guestLink);
     this.host.connectOnline(this.hostLink, 0, 'TEST');
     this.guest.connectOnline(this.guestLink, 1, 'TEST');
+  }
+
+  /** Someone takes the free seat in the host's room. */
+  join(guest: FakeGame): void {
+    this.guest = guest;
+    this.guestLink = new RoomLink();
+    this.guestLink.other = this.hostLink;
+    this.hostLink.other = this.guestLink;
+    this.hostLink.closed = this.hostLink.seatFree = false;
+    this.links.push(this.guestLink);
+    this.host.connectOnline(this.hostLink, 0, 'TEST');
+    guest.connectOnline(this.guestLink, 1, 'TEST');
   }
 
   /** Someone joins to watch. `heardFirst`: the host's first words arrive before their session begins. */

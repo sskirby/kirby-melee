@@ -287,7 +287,7 @@ export interface DuelReport {
   /** The winning player (0 or 1), or -1 when both died. */
   winner: number;
   seconds: number;
-  /** Who flew each ship: human or ai. */
+  /** Who flew each ship: human, ai, ai-easy or ai-hard. */
   pilots: string[];
   /** What was played: mode, players, quality (as MatchStats.info). */
   info: Record<string, string>;
@@ -349,6 +349,15 @@ export function onlineNumbers(stats: MatchStats): Record<string, number> | null 
 export function reportOverLimit(limit: 'things' | 'time', info: Record<string, string>, where: { role: string; kind: string; tweaked: string }): void {
   if (!on || !sentry) return;
   sentry.metrics.count('match.online.over_limit', 1, { attributes: { ...info, ...where, limit } });
+}
+
+/**
+ * The other browser sent a message that makes no sense where the online game stands (OnlineSession.outOfTurn): a
+ * warning in Sentry's logs, "online message out of turn: <type>", with who got it (`role`) and what their game was doing.
+ */
+export function reportOutOfTurn(type: string, where: { role: string; state: string; mode: string }): void {
+  // (It may come before Sentry has loaded, and is reported once.)
+  void loadErrorReporting().then(() => sentry?.logger.warn(`online message out of turn: ${type}`, { message_type: type, ...where }));
 }
 
 const ONLINE_UNITS: Record<string, string> = {

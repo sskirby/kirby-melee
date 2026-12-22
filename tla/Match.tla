@@ -23,8 +23,9 @@
 (* start names its config, so a guest still loading waits for it. Also     *)
 (* either player changing the hazard level in the picker: it unreadies     *)
 (* both, a "ready" given at another level is not taken, the host says the  *)
-(* level back after taking the guest's (so changes that cross settle on    *)
-(* one), and a start names its level. Switching between duel and team      *)
+(* level back after taking the guest's, the guest numbers its changes and   *)
+(* ignores a level the host named before it had the latest (so changes     *)
+(* that cross settle on one), and a start names its level. Switching between duel and team      *)
 (* battle goes by the same messages in the same way, so the level stands   *)
 (* for both here.                                                          *)
 (* Left out: spectators, leaving and pausing.                              *)
@@ -66,10 +67,12 @@ VARIABLES st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
           waiting, \* guest: a start that came while its tweaks were loading
           lvl,     \* each player's hazard level: 0 or 1
           levels,  \* times a player changed it
+          nth,     \* the guest's changes of it: how many it made, and the latest the host has taken
+          undone,  \* the guest's latest level was replaced by one the host named before it knew of it
           held     \* guest: the host's word on how a duel match ended, while it lacks the host's last keys
 
 cfgVars == <<hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, loading, waiting>>
-lvlVars == <<lvl, levels>>
+lvlVars == <<lvl, levels, nth, undone>>
 vars == <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
           fate, result, grace, toggles, chan, stale, cfgVars, lvlVars, held>>
 
@@ -92,7 +95,7 @@ Init ==
   /\ stale = FALSE
   /\ hcfg = 0 /\ gcfg = 0 /\ acked = 0 /\ tweaks = 0 /\ mixed = FALSE
   /\ editing = FALSE /\ saving = FALSE /\ opens = 0 /\ loading = NoCfg /\ waiting = NoStart
-  /\ lvl = [p \in Ps |-> 0] /\ levels = 0
+  /\ lvl = [p \in Ps |-> 0] /\ levels = 0 /\ nth = [p \in Ps |-> 0] /\ undone = FALSE
   /\ held = None
 
 Running(p) == st[p] = "playing"
@@ -291,7 +294,7 @@ GuestLoaded ==
                   /\ waiting' = NoStart
                   /\ held' = None
                   /\ UNCHANGED <<m, k, seen, nextMe, nextThem, wover, grace, drift, mixed, lvl>>
-  /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, levels>>
+  /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, levels, nth, undone>>
 
 (* A player leaves the result screen for the picker (Game.showMenu): it is not ready, and says so. The
    other may be, and still is. *)
@@ -309,9 +312,10 @@ ChangeLevel(p) ==
   /\ lvl' = [lvl EXCEPT ![p] = 1 - @]
   /\ ready' = [ready EXCEPT ![p] = FALSE]
   /\ seen' = [seen EXCEPT ![p].r = FALSE]
-  /\ chan' = Push(Push(chan, p, [type |-> "hazards", lvl |-> 1 - lvl[p]]), p,
+  /\ nth' = IF p = G THEN [nth EXCEPT ![G] = @ + 1] ELSE nth
+  /\ chan' = Push(Push(chan, p, [type |-> "hazards", lvl |-> 1 - lvl[p], n |-> nth'[p]]), p,
                   [type |-> "pick", ready |-> FALSE, round |-> m[p], cfg |-> IF p = H THEN hcfg ELSE gcfg, lvl |-> 1 - lvl[p]])
-  /\ UNCHANGED <<st, m, k, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale, cfgVars, held>>
+  /\ UNCHANGED <<st, m, k, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale, cfgVars, held, undone>>
 
 (* The guest shows the host's word on how its duel or match ended (duelOver, reachFinal). *)
 ShowEnding(w) ==
@@ -346,11 +350,12 @@ Receive(p) ==
                /\ UNCHANGED <<m, k, ready, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars, lvlVars>>
           [] msg.type = "start" ->   \* guest: begin, under the config the start names (or wait for it to load)
                /\ chan' = c1
-               /\ IF msg.cfg = gcfg
+               \* (Out of turn, during a match, it is ignored. The host then plays alone: a deadlock.)
+               /\ IF msg.cfg = gcfg /\ st[G] \in {"menu", "over"}
                   THEN UNCHANGED gcfg /\ GuestBegin(msg)
-                  ELSE /\ waiting' = msg
+                  ELSE /\ waiting' = IF st[G] \in {"menu", "over"} THEN msg ELSE waiting
                        /\ UNCHANGED <<st, m, k, ready, seen, wover, nextMe, nextThem, grace, drift, gcfg, mixed, lvl, held>>
-               /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, loading, levels>>
+               /\ UNCHANGED <<drifts, fate, result, toggles, stale, hcfg, acked, tweaks, editing, saving, opens, loading, levels, nth, undone>>
           [] msg.type \in {"duel", "over"} ->  \* guest: the host's word on how the duel or match ended
                /\ chan' = c1
                /\ IF st[G] = "playing" /\ msg.m = m[G] /\ (msg.type = "over" \/ msg.k = k[G])
@@ -361,14 +366,14 @@ Receive(p) ==
                /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars, lvlVars>>
           [] msg.type = "next" ->
                /\ chan' = c1
-               /\ IF st[p] = "between" /\ nextMe[p]
+               /\ IF st[p] = "between" /\ msg.k = k[p] /\ nextMe[p]
                   THEN BeginDuel(p)
-                  ELSE /\ nextThem' = [nextThem EXCEPT ![p] = TRUE]
+                  ELSE /\ nextThem' = [nextThem EXCEPT ![p] = st[p] = "between" /\ msg.k = k[p]]
                        /\ UNCHANGED <<st, k, nextMe, wover, grace, drift>>
                /\ UNCHANGED <<m, ready, seen, drifts, fate, result, toggles, stale, cfgVars, lvlVars, held>>
           [] msg.type = "tweaks" ->  \* guest: starts loading them; an older load still under way is dropped
                /\ chan' = c1
-               /\ loading' = msg.cfg
+               /\ loading' = IF st[G] \in {"menu", "over"} THEN msg.cfg ELSE loading
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                               hcfg, gcfg, acked, tweaks, mixed, editing, saving, opens, waiting, lvlVars, held>>
           [] msg.type = "hello" ->   \* host: the guest's config. If it isn't ours, our newer tweaks are already on their way (sendTweaks).
@@ -382,16 +387,22 @@ Receive(p) ==
           [] msg.type = "hazards" ->  \* the other player's level, taken in the picker or on the result screen
                \* (A guest still short of the host's last keys shows the ending first, as for a pick.)
                /\ IF p = G /\ held # None THEN ShowEnding(held) /\ held' = None ELSE UNCHANGED <<result, st, nextMe, held>>
-               /\ IF (st[p] \in {"menu", "over"} \/ (p = G /\ held # None)) /\ msg.lvl # lvl[p]
+               \* The host notes which of the guest's changes it is, during a match too. (OnlineSession.settingCounts)
+               /\ nth' = IF p = H THEN [nth EXCEPT ![H] = msg.n] ELSE nth
+               /\ IF (st[p] \in {"menu", "over"} \/ (p = G /\ held # None)) /\ msg.lvl # lvl[p] /\ (p = H \/ msg.n >= nth[G])
                   THEN /\ lvl' = [lvl EXCEPT ![p] = msg.lvl]
                        /\ ready' = [ready EXCEPT ![p] = FALSE]
                        /\ seen' = [seen EXCEPT ![p].r = FALSE]
-                       \* The host says it back, then each says it is no longer ready.
-                       /\ chan' = LET c2 == IF p = H THEN Push(c1, H, [type |-> "hazards", lvl |-> msg.lvl]) ELSE c1
+                       \* The host says it back (changed or not), then each says whether it is still ready.
+                       /\ chan' = LET c2 == IF p = H THEN Push(c1, H, [type |-> "hazards", lvl |-> msg.lvl, n |-> msg.n]) ELSE c1
                                   IN Push(c2, p, [type |-> "pick", ready |-> FALSE, round |-> m[p],
                                                   cfg |-> IF p = H THEN hcfg ELSE gcfg, lvl |-> msg.lvl])
-                  ELSE /\ chan' = c1
+                  ELSE /\ chan' = IF p = H /\ st[H] \in {"menu", "over"} 
+                                  THEN Push(Push(c1, H, [type |-> "hazards", lvl |-> lvl[H], n |-> msg.n]), H,
+                                            [type |-> "pick", ready |-> ready[H], round |-> m[H], cfg |-> hcfg, lvl |-> lvl[H]])
+                                  ELSE c1
                        /\ UNCHANGED <<lvl, ready, seen>>
+               /\ undone' = (undone \/ (p = G /\ lvl'[G] # lvl[G] /\ msg.n < nth[G]))
                /\ UNCHANGED <<m, k, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars, levels>>
 
 (* Nothing left to do: neither side is in a match and no message is on its way. *)
@@ -420,6 +431,8 @@ FreshReady == ~stale
 
 (* Both screens play every match under the same config. *)
 SameConfig == ~mixed
+(* The guest's latest change of the level is never undone by the host's word on an earlier one. *)
+LatestStands == ~undone
 (* Once nothing is on its way, both pickers show the same hazard level. *)
 LevelsAgree == Done => lvl[H] = lvl[G]
 (* Once nothing is on its way, each screen shows the other player ready or not as they are. *)

@@ -27,6 +27,11 @@ const setEditorText = (page: Page, text: string) => page.locator('#tweaks textar
   (t as HTMLTextAreaElement).value = text;
   t.dispatchEvent(new Event('input', { bubbles: true }));
 }, text);
+async function copyShip(page: Page, id: string) {
+  await page.fill('#tweaks .new-id', id);
+  await page.click('#tweaks .btn-copy');
+  await expect(page.locator('#tweaks .path')).toHaveText(`config/ships/${id}.json`);
+}
 const shipCfg = (page: Page, id: string) => page.evaluate((i) => window.kirbyMelee.shipById(i), id);
 
 async function saveAndReload(page: Page) {
@@ -172,7 +177,7 @@ async function holdConfig(page: Page): Promise<() => Promise<void>> {
 }
 const withCrew = (text: string, crew: number) => text.replace(/"crew": \d+/, `"crew": ${crew}`);
 const withMass = (text: string, mass: number) => text.replace(/"mass": [\d.]+/, `"mass": ${mass}`);
-const tweaksFile = (files: object) => ({ name: 'tweaks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: CONFIG_VERSION, files })) });
+const tweaksFile = (files: object, configVersion = CONFIG_VERSION) => ({ name: 'tweaks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion, files })) });
 
 test('two saves in quick succession are both kept', async ({ page }) => {
   await openGame(page);
@@ -468,6 +473,127 @@ test('a save keeps what another tab saved since the editor opened', async ({ pag
   expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
 });
 
+test('ships added in two tabs are both kept in the ship list', async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(page, 'mine'); // one tab's list is drafted before the other saves, and then saved after
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'theirs'))?.name).toBe('Talon Interceptor II');
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+});
+
+test('a ship deleted while its save is under way stays deleted', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => false; });
+  const release = await holdConfig(page);
+  await page.click('#tweaks .btn-save');
+  await page.click('#tweaks .btn-default'); // Delete ship
+  await release();
+  await expect(page.locator('#tweaks .status')).toHaveText(/Saved/);
+  await page.click('#tweaks .btn-save');
+  await expect.poll(() => savedTweaks(page)).toBeNull(); // nothing left that differs from the game
+});
+
+test("a ship another tab added and took away again doesn't stop this one saving", async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await page.click('#tweaks .btn-close'); // the editor reads what is saved again as it opens
+  await openEditor(page);
+  await openEditor(other, 'config/ships/theirs.json');
+  await other.click('#tweaks .btn-default');
+  await saveAndReload(other);
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  expect(await shipCfg(page, 'theirs')).toBeUndefined();
+});
+
+test("another tab's ship can be deleted here", async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await page.click('#tweaks .btn-close');
+  await openEditor(page, 'config/ships/theirs.json');
+  await page.click('#tweaks .btn-default'); // Delete ship
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  expect(await shipCfg(page, 'theirs')).toBeUndefined();
+});
+
+test('a first load that fails still lists the files to pick from', async ({ page }) => {
+  await openGame(page);
+  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#btn-tweaks');
+  await expect(page.locator('#tweaks .status')).toHaveText(/game\.json \(503\)/);
+  await selectFile(page, 'config/game.json');
+});
+
+test('a file that fails to load once is not taken for a ship of your own', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const before = await editorText(page), WEDGE = 'config/ships/dominion_wedge.json';
+  await page.route(`**/${WEDGE}`, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  const pick = page.locator(`#tweaks .files button[title^="${WEDGE}"]`);
+  await pick.click();
+  await expect(page.locator('#tweaks .status')).toHaveText(/dominion_wedge\.json \(503\).*retry/);
+  await expect(page.locator('#tweaks .path')).toHaveText(TALON);
+  expect(await editorText(page)).toBe(before);
+  await pick.click();
+  await expect(page.locator('#tweaks .path')).toHaveText(WEDGE);
+  await expect(page.locator('#tweaks .btn-default')).toHaveText('Restore default');
+  expect(await editorText(page)).toContain('"crew"');
+});
+
+test('Tab and the restore arrow do nothing while a file loads', async ({ page }) => {
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } } });
+  await openEditor(page, TALON);
+  const before = await editorText(page);
+  const release = await holdConfig(page);
+  await page.locator('#tweaks .files button[title^="config/ships/dominion_wedge.json"]').click();
+  await page.locator('#tweaks textarea').press('Tab');
+  await page.locator('#tweaks .gutter .undo').first().dispatchEvent('click');
+  expect(await editorText(page)).toBe(before);
+  await release();
+  await expect(page.locator('#tweaks .path')).toHaveText('config/ships/dominion_wedge.json');
+  await expect(page.locator('#tweaks .files button.draft')).toHaveCount(0);
+});
+
+test('a broken ship list is pointed out by Copy ship and Delete ship, which change nothing', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const mine = await editorText(page);
+  for (const [list, says] of [['', /ship list first: it has no "ships" list/], ['{}', /ship list first: it has no "ships" list/], ['{,', /ship list first: .*JSON/]] as const) {
+    await selectFile(page, 'config/ships/index.json');
+    await setEditorText(page, list);
+    await selectFile(page, 'config/ships/mine.json');
+    await page.fill('#tweaks .new-id', 'another');
+    await page.click('#tweaks .btn-copy');
+    await expect(page.locator('#tweaks .status')).toHaveText(says);
+    await page.click('#tweaks .btn-default');
+    await expect(page.locator('#tweaks .status')).toHaveText(says);
+    expect(await editorText(page)).toBe(mine);
+    await expect(page.locator('#tweaks .files button[title^="config/ships/another.json"]')).toHaveCount(0);
+  }
+});
+
 test('a save starts again from what another tab saved while it was being checked', async ({ page }) => {
   await openGame(page);
   await openEditor(page, TALON);
@@ -489,6 +615,102 @@ test('a save starts again from what another tab saved while it was being checked
   await releaseAgain();
   await expect(page.locator('#toast')).toContainText('newer version of the game');
   expect(await page.evaluate((key) => localStorage.getItem(key), TWEAKS_KEY)).toBe(newer);
+});
+
+test('tweaks from a newer version of the game are neither saved over nor imported', async ({ page }) => {
+  await openGame(page, { tweaks: { [TALON]: { crew: 20 } } });
+  const newer = tweaksFile({ [TALON]: { crew: 40 } }, CONFIG_VERSION + 1);
+  const stored = () => page.evaluate((key) => localStorage.getItem(key), TWEAKS_KEY);
+  await openEditor(page, TALON);
+  await page.setInputFiles('#tweaks .import-file', newer);
+  await expect(page.locator('#tweaks .status')).toHaveText(/made for a newer version/);
+  expect(await savedTweaks(page), 'the ones there are still saved').toEqual({ [TALON]: { crew: 20 } });
+
+  await page.evaluate(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, newer.buffer.toString()] as const);
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/come from a newer version of the game, and this would overwrite them/);
+  expect(await editorText(page)).toContain('"crew": 30');
+  await page.evaluate(() => window.kirbyMelee.editor.status('')); // so that the import's own answer is waited for
+  await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/teams.json': { budgetStep: 10 } }));
+  await expect(page.locator('#tweaks .status')).toHaveText(/this would overwrite them/);
+  await page.click('#tweaks .btn-export');
+  await expect(page.locator('#tweaks .status')).toHaveText(/only that version can export them/);
+  expect(await stored()).toBe(newer.buffer.toString());
+});
+
+test('Ctrl+S saves, but not a null, which would be read as a removed field', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const text = await editorText(page), box = page.locator('#tweaks textarea');
+  await setEditorText(page, text.replace(/"crew": \d+/, '"crew": null'));
+  await box.press('Control+s');
+  await expect(page.locator('#tweaks .status')).toHaveText(/null values can't be saved \(at crew\)/);
+  expect(await savedTweaks(page)).toBeNull();
+  await setEditorText(page, withCrew(text, 30));
+  // The keys still work after picking another file, which draws the list again.
+  await selectFile(page, 'config/teams.json');
+  await expect(page.locator('#tweaks .files button.sel')).toBeFocused();
+  const browserSaves = await page.evaluate(() => {
+    window.kirbyMelee.editor.reload = () => {};
+    const e = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true });
+    return document.activeElement!.dispatchEvent(e);
+  });
+  expect(browserSaves, "the browser's own Save dialog").toBe(false);
+  await expect.poll(() => savedTweaks(page)).toEqual({ [TALON]: { crew: 30 } });
+});
+
+test('a copied ship cannot take the place of one there is', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const copyAs = async (id: string) => { await page.fill('#tweaks .new-id', id); await page.click('#tweaks .btn-copy'); };
+  const drafts = () => page.evaluate(() => [...window.kirbyMelee.editor.drafts.keys()]);
+  await copyAs('bastion_carrier');
+  await expect(page.locator('#tweaks .status')).toHaveText('There is already a ship called "bastion_carrier".');
+  await copyAs('index'); // a file there is, though it is no ship in the list
+  await expect(page.locator('#tweaks .status')).toHaveText('There is already a ship called "index".');
+  expect(await drafts()).toEqual([]);
+
+  // Nor of one copied a moment ago and not saved yet.
+  await copyAs('my_talon');
+  await expect(page.locator('#tweaks .path')).toHaveText('config/ships/my_talon.json');
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await selectFile(page, TALON);
+  await copyAs('my_talon');
+  await expect(page.locator('#tweaks .status')).toHaveText('There is already a ship called "my_talon".');
+
+  // Nor of a saved one that has gone from the ship list. Once deleted, its id is free.
+  await selectFile(page, 'config/ships/index.json');
+  await page.evaluate(() => { window.kirbyMelee.editor.reload = () => {}; });
+  await page.click('#tweaks .btn-save');
+  await expect.poll(() => savedTweaks(page)).toMatchObject({ 'config/ships/my_talon.json': { crew: 30 } });
+  await page.click('#tweaks .btn-default');
+  await selectFile(page, TALON);
+  await copyAs('my_talon');
+  await expect(page.locator('#tweaks .status')).toHaveText('There is already a ship called "my_talon".');
+  await selectFile(page, 'config/ships/my_talon.json');
+  expect(await editorText(page)).toContain('"crew": 30');
+  await page.click('#tweaks .btn-default');
+  await selectFile(page, TALON);
+  await copyAs('my_talon');
+  await expect(page.locator('#tweaks .path')).toHaveText('config/ships/my_talon.json');
+
+  // Nor of one another tab has saved since the editor opened.
+  await page.evaluate(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/ships/theirs.json': { id: 'theirs' } }).buffer.toString()] as const);
+  await copyAs('theirs');
+  await expect(page.locator('#tweaks .status')).toHaveText('There is already a ship called "theirs".');
+});
+
+test('importing tweaks from an older version says what they lost, before playing with the rest', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await setEditorText(page, withCrew(await editorText(page), 99)); // the import takes the place of this too
+  // (Version 2 dropped roasts.minSpeed.)
+  await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/game.json': { roasts: { minSpeed: 5 } }, [TALON]: { crew: 30 } }, 1));
+  await expect(page.locator('#tweaks .status')).toHaveText(/^Imported\. These were made for an older config format: .*minSpeed.*Press Save & reload to play with them\./s);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 } });
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'talon_interceptor'))?.crew).toBe(30);
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

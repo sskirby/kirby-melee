@@ -12,7 +12,7 @@ import type { DelayTuning, TweakFiles } from './types.ts';
 import type { HazardLevel } from './hazard-level.ts';
 
 /** Bumped whenever the messages below or the rules of a fight change, so old and new builds refuse to play each other. */
-export const PROTOCOL_VERSION = 26; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view); 13: where the players' cameras look (World.sight) in snapshots, which decides when shower rocks leave; 14: keys on a channel of their own that never resends, each message repeating what the other side has not acknowledged, stamped with its duel's seed; 15: flak clouds (a zone's look, its one-off damage and which things it has hit) in snapshots; 16: the joiner asks first ('ask'), and the host answers only then; 17: secondaries repeat at a slower rate of their own; 18: long messages come in parts (message-parts.ts); 19: sines and the like worked out the same on every processor (trig.ts); 20: fight rules fixed (shields stop beams stealing crew and energy, arcs can miss, and more); 21: a pick names its mode, the host says the mode back, a snapshot says who paused, and a start says how often to compare worlds; 22: fold jumps, improbability and turned shots don't find a cloaked ship; 23: a config is checked against its schema, more crew raises crewMax, and hazards stop at 500 asteroids; 24: held abilities cut out on an empty battery, and knife missiles space themselves evenly; 25: shots and drones turned by an effector don't count towards their new owner's limit; 26: the camera, which shower rocks leave out of sight of, stays on a ship that died until the result
+export const PROTOCOL_VERSION = 29; // 2: team battles; 3: random ship; 4: the host sends its config tweaks to the guest; 5: third-wave zones and walls in snapshots; 6: shared pause; 7: spectators; 8: the host's word on how a duel ends, picks name their round; 9: the host sends new tweaks whenever it saves them, and a guest or spectator says hello again once it has loaded them; a start names its config; 10: the planet is the central body in snapshots and config; 11: each player's input delay follows the ping, tuned by the host's settings in the start; 12: the hazard level (menu, start and spectators' view); 13: where the players' cameras look (World.sight) in snapshots, which decides when shower rocks leave; 14: keys on a channel of their own that never resends, each message repeating what the other side has not acknowledged, stamped with its duel's seed; 15: flak clouds (a zone's look, its one-off damage and which things it has hit) in snapshots; 16: the joiner asks first ('ask'), and the host answers only then; 17: secondaries repeat at a slower rate of their own; 18: long messages come in parts (message-parts.ts); 19: sines and the like worked out the same on every processor (trig.ts); 20: fight rules fixed (shields stop beams stealing crew and energy, arcs can miss, and more); 21: a pick names its mode, the host says the mode back, a snapshot says who paused, and a start says how often to compare worlds; 22: fold jumps, improbability and turned shots don't find a cloaked ship; 23: a config is checked against its schema, more crew raises crewMax, and hazards stop at 500 asteroids; 24: held abilities cut out on an empty battery, and knife missiles space themselves evenly; 25: shots and drones turned by an effector don't count towards their new owner's limit; 26: the camera, which shower rocks leave out of sight of, stays on a ship that died until the result; 27: and zooms out to bring back a ship out of view; 28: the room stays open when the guest leaves: the view tells spectators so ('waiting'), one of them can ask for the seat ('sit'), the host says whether they get it ('seat'), and a host can stop waiting for a silent guest ('stopped' in the goodbye); 29: a guest numbers its changes of the mode and the hazard level, and the host's name the last one it had taken ('n'); tweaks are numbered too, and a hello says which the sender has loaded ('n')
 
 export type MatchMode = 'duel' | 'team';
 
@@ -34,27 +34,32 @@ export interface PickView { ship: string; ready: boolean; budget: number; team: 
 
 /** The session around matches (online.ts). */
 export type SessionMessage =
-  /** First thing each side says: protocol version and a hash of its game and ship config. A guest or spectator says it again after loading the host's tweaks. */
-  | { type: 'hello'; v: number; config: string }
-  /** Host: its config tweaks, for a guest or spectator whose config differs, and to everyone whenever it saves new ones. */
-  | { type: 'tweaks'; files: TweakFiles; configVersion: number; config: string }
+  /** First thing each side says: protocol version and a hash of its game and ship config. A guest or spectator says it again after loading the host's tweaks, with the number `n` they came with (0: none so far). */
+  | { type: 'hello'; v: number; config: string; n: number }
+  /** Host: its config tweaks, for a guest or spectator whose config differs, and to everyone whenever it saves new ones. `n` counts the times it sent any on this connection. */
+  | { type: 'tweaks'; files: TweakFiles; configVersion: number; config: string; n: number }
   | { type: 'ping'; ts: number }
   | { type: 'pong'; ts: number }
   /** A player's choice in the picker; `round` is how many matches the sender had begun, so a pick sent before a start is not taken as readiness for the next match, and `mode` and `hazards` those its sender saw, so a "ready" that crossed a change of either is not taken either. */
   | { type: 'pick'; ship: string; ready: boolean; budget: number; team: string[]; round: number; mode: MatchMode; hazards: HazardLevel }
   /** Host: both are ready, start this match, under the config with this hash (the guest waits for it if its tweaks are still loading). */
   | ({ type: 'start'; config: string } & StartInfo)
-  /** Either player: the menu switched between duel and team battle. The host says it back after taking the guest's, as with the hazard level. */
-  | { type: 'mode'; mode: MatchMode }
-  /** Either player: the menu's hazard level changed. The host says its level back after taking the guest's, so two changes that cross settle on one. */
-  | { type: 'hazards'; level: HazardLevel }
+  /**
+   * Either player: the menu switched between duel and team battle. `n` is how often the guest has switched it, as
+   * far as the sender knows: the guest ignores a switch the host made before it had the guest's latest, which
+   * replaces it on both screens. So two that cross settle on one. The host says the guest's back after taking it.
+   */
+  | { type: 'mode'; mode: MatchMode; n: number }
+  /** Either player: the menu's hazard level changed. `n` as for the mode, counted apart. */
+  | { type: 'hazards'; level: HazardLevel; n: number }
   /** Host, team battles: how duel k ended. */
   | { type: 'duel'; k: number; crew: number[]; energy: (number | null)[] }
   /** Host, duel matches: the match ended at tick n, and this is the world then, so every screen shows the same result. */
   | { type: 'over'; n: number; s: WorldState }
   /** Team battles: ready for the duel after duel k. */
   | { type: 'next'; k: number }
-  | { type: 'bye' }
+  /** Leaving. `stopped`: a host whose guest went silent mid-match won't wait for them any longer; the room stays open. */
+  | { type: 'bye'; stopped?: boolean }
   /** A host turning away someone when there is no room left, not even to watch. */
   | { type: 'full' }
   /**
@@ -67,10 +72,14 @@ export type SessionMessage =
   | { type: 'welcome'; role: 'play' | 'watch' }
   /** Host: how many spectators are watching. */
   | { type: 'watchers'; n: number }
+  /** Spectator: the other player left, and I want to play in their place. */
+  | { type: 'sit' }
+  /** Host to a spectator who asked for the seat, or who came to play but knocked before it was free: it is yours, so join again, or (`free` false) someone else was first. */
+  | { type: 'seat'; free: boolean }
   /** Spectator: my config matches the host's now, start showing me the game. */
   | { type: 'watch' }
-  /** Host to spectators: the picker as it stands, and whether the host is in it (not on the result screen). */
-  | { type: 'view'; mode: MatchMode; hazards: HazardLevel; menu: boolean; picks: PickView[] }
+  /** Host to spectators: the picker as it stands, whether the host is in it (not on the result screen), and whether the other player left and the host waits for someone to take their seat. */
+  | { type: 'view'; mode: MatchMode; hazards: HazardLevel; menu: boolean; waiting: boolean; picks: PickView[] }
   /**
    * Host to spectators: a match or team-battle duel is running. `start` is what
    * the guest got, `duels` the team battle's results so far, and `s` the world
@@ -99,7 +108,7 @@ export type Received = NetMessage extends infer M ? M extends NetMessage
   ? { type: M['type'] } & { [K in Exclude<keyof M, 'type'>]?: unknown }
   : never : never;
 
-const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'hazards', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over'] satisfies NetMessage['type'][]);
+const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'hazards', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over', 'sit', 'seat'] satisfies NetMessage['type'][]);
 
 /** Is this data from the other browser a message we know? */
 export function isReceived(data: unknown): data is Received {

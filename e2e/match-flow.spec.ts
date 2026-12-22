@@ -388,28 +388,28 @@ test('Random draws different ships from match to match, and stays the pick', asy
   for (const i of [0, 1]) await expect(page.locator(`#hud .p${i} .ship`)).toContainText(names[i]);
 });
 
-test('between duels the next one starts by itself, by Enter or by button, and Esc or Quit leaves', async ({ page }) => {
-  await openGame(page);
-  const toBetween = async () => {
-    await page.evaluate(() => {
-      const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
-      k.startMatch({ teams: [[ids[0], ids[1]], [ids[2], ids[3]]], humans: [true, true], seed: 1 });
-    });
+/** Start a team battle of two ships a side and play to the standings after its first duel. */
+const toBetween = async (page: Page, humans = [true, true]) => {
+  await page.evaluate((humans) => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [[ids[0], ids[1]], [ids[2], ids[3]]], humans, seed: 1 });
     // Destroyed, and only just until the duel is called: the countdown has all its time left.
-    await page.evaluate(() => {
-      const k = window.kirbyMelee, w = k.world!;
-      k.setRendering(false);
-      w.damageShip(w.ships[1], 999);
-      for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
-    });
-    expect(await state(page)).toBe('between');
-  };
+    const w = k.world!;
+    k.setRendering(false);
+    w.damageShip(w.ships[1], 999);
+    for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+  }, humans);
+  expect(await state(page)).toBe('between');
+};
+
+test('between duels the next one starts by itself, by Enter or by button, and holding Esc or Quit leaves', async ({ page }) => {
+  await openGame(page);
   const nextDuel = async (how: string) => {
     expect(await state(page), how).toBe('playing');
     expect(await page.evaluate(() => { const k = window.kirbyMelee; return k.world!.ships[1].cfg.id === k.config.ships[3].id; }), how).toBe(true);
   };
 
-  await toBetween();
+  await toBetween(page);
   const seconds = await page.evaluate(() => window.kirbyMelee.config.teams.intermissionSeconds);
   await expect(page.locator('#btn-next')).toContainText(`${seconds}s`);
   await tick(page, (seconds - 1) * 60 + 5);
@@ -418,19 +418,136 @@ test('between duels the next one starts by itself, by Enter or by button, and Es
   await tick(page, 60);
   await nextDuel('the countdown');
 
-  await toBetween();
+  await toBetween(page);
   await press(page, 'Enter');
   await nextDuel('Enter');
-  await toBetween();
+  await toBetween(page);
   await page.locator('#btn-next').click();
   await nextDuel('the button');
 
-  await toBetween();
-  await press(page, 'Escape');
+  await toBetween(page);
+  await expect(page.locator('#btn-between-quit')).toContainText('(hold Esc)');
+  await page.keyboard.down('Escape');
+  await tick(page, 30);
+  expect(await state(page), 'held for half a second').toBe('between');
+  await expect.poll(() => page.locator('#btn-between-quit').evaluate((el) => el.style.backgroundImage)).toMatch(/ (49|50|51)[.\d]*%/); // fills up
+  await tick(page, 32);
   expect(await state(page)).toBe('menu');
-  await toBetween();
+  await page.keyboard.up('Escape');
+  await toBetween(page);
   await page.locator('#btn-between-quit').click();
   expect(await state(page)).toBe('menu');
+});
+
+test('between duels a tap of Esc pauses the countdown, and another lets it go on', async ({ page }) => {
+  await openGame(page);
+  await toBetween(page);
+  const next = page.locator('#btn-next');
+  await press(page, 'Escape');
+  await tick(page, 600);
+  expect(await state(page)).toBe('between');
+  await expect(next).toContainText('paused');
+  await expect(page.locator('#between')).toContainText('Tap Esc to go on');
+  await press(page, 'Escape');
+  await expect(next).not.toContainText('paused');
+  await tick(page, 300);
+  expect(await state(page)).toBe('playing');
+
+  // The next duel doesn't start under a finger on its way to leave, and Enter starts a paused one.
+  await toBetween(page);
+  await expect(next, 'the pause was for that countdown only').not.toContainText('paused');
+  await page.evaluate(() => { window.kirbyMelee.betweenTimer = 0.1; });
+  await page.keyboard.down('Escape');
+  await tick(page, 30);
+  await page.keyboard.up('Escape');
+  await tick(page);
+  expect(await state(page)).toBe('between');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+
+  // Cmd empties the keys that are down: Esc is still held, so that is no tap. Nor is one let go in the next duel.
+  await toBetween(page);
+  await page.keyboard.down('Escape');
+  await tick(page);
+  await page.keyboard.press('Meta');
+  await tick(page);
+  await page.keyboard.up('Escape');
+  await tick(page);
+  await expect(next).not.toContainText('paused');
+  await page.keyboard.down('Escape');
+  await tick(page);
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+  await page.keyboard.up('Escape');
+  await tick(page);
+  await toBetween(page);
+  await tick(page);
+  await expect(next).not.toContainText('paused');
+});
+
+test('a local fight pauses when its window loses focus or its page is hidden, and waits to be resumed', async ({ page }) => {
+  await openGame(page);
+  const away = {
+    blur: () => page.evaluate(() => { window.dispatchEvent(new Event('blur')); }),
+    hidden: () => page.evaluate(() => {
+      const seen = (v: string) => { Object.defineProperty(document, 'visibilityState', { configurable: true, value: v }); document.dispatchEvent(new Event('visibilitychange')); };
+      seen('hidden');
+      seen('visible');
+    }),
+  };
+  const start = (humans: boolean[]) => page.evaluate((humans) => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans, seed: 1 });
+  }, humans);
+  const time = () => page.evaluate(() => window.kirbyMelee.world!.time);
+  for (const how of ['blur', 'hidden'] as const) {
+    await start([false, true]);
+    await tick(page, 5);
+    await page.keyboard.press('Escape'); // not seen by the game yet: it must not end the pause that comes first
+    await away[how]();
+    await expect(page.locator('#pause'), how).toBeVisible();
+    const at = await time();
+    await page.keyboard.press('Escape');
+    await away[how](); // once more, already paused
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
+    await tick(page, 30);
+    expect(await state(page), how).toBe('paused');
+    expect(await time(), how).toBe(at);
+    await page.locator('#btn-resume').click();
+    await tick(page, 5);
+    expect(await time(), how).toBeGreaterThan(at);
+
+    // Two computers fight on, and the menu stays the menu.
+    await start([false, false]);
+    await away[how]();
+    expect(await state(page), how).toBe('playing');
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+    await away[how]();
+    expect(await state(page), how).toBe('menu');
+
+    // Between duels the countdown waits instead, even with Esc on its way down.
+    await toBetween(page);
+    await away[how]();
+    await tick(page, 300);
+    expect(await state(page), how).toBe('between');
+    await expect(page.locator('#btn-next'), how).toContainText('paused');
+    await toBetween(page);
+    await page.keyboard.down('Escape');
+    await tick(page);
+    await away[how]();
+    await page.keyboard.up('Escape');
+    await tick(page, 600);
+    expect(await state(page), how).toBe('between');
+    await expect(page.locator('#btn-next'), how).toContainText('paused');
+    await toBetween(page, [false, false]);
+    await page.keyboard.down('Escape');
+    await tick(page);
+    await away.blur();
+    await away[how]();
+    await tick(page, 300);
+    await page.keyboard.up('Escape');
+    expect(await state(page), how).toBe('playing');
+  }
 });
 
 test('keys held as the window loses focus are let go', async ({ page }) => {
@@ -474,4 +591,17 @@ test('the HUD bars show the crew and energy each ship has left', async ({ page }
   const dead = page.locator('#hud .dead');
   await expect(dead).toHaveCount(1);
   await expect(dead).toHaveClass(/^p0 /);
+});
+
+test('a team\'s points are shown without rounding noise when scores have decimals', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.setMode('team');
+    [20.1, 21.2, 19.3].forEach((score, i) => { k.config.ships[i].score = score; });
+    k.picks[0].team = k.config.ships.slice(0, 3).map((s) => s.id);
+    k.render();
+  });
+  await expect(page.locator('#players')).toContainText('60.6 pts spent');
 });

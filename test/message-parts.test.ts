@@ -22,7 +22,7 @@ test('a short message goes as it is; a long one in parts PeerJS takes, whatever 
   const ping: NetMessage = { type: 'ping', ts: 1 };
   assert.deepEqual(inParts(ping), [ping]);
   for (const text of ['"', '\\', '\n', '\u0001', 'é', '船', '🚀', 'x🚀']) {
-    const msg: NetMessage = { type: 'tweaks', files: { 'config/game.json': { name: text.repeat(20_000) } }, configVersion: 1, config: 'abc' };
+    const msg: NetMessage = { type: 'tweaks', files: { 'config/game.json': { name: text.repeat(20_000) } }, configVersion: 1, config: 'abc', n: 1 };
     const parts = inParts(msg);
     assert.ok(parts.length > 1);
     for (const p of parts) assert.ok(bytes(p) < 16300, `${JSON.stringify(text)}: ${bytes(p)} bytes`);
@@ -31,7 +31,7 @@ test('a short message goes as it is; a long one in parts PeerJS takes, whatever 
 });
 
 test('a message just as long as a part, and one just longer, both arrive', () => {
-  const sized = (n: number): NetMessage => ({ type: 'hello', v: 1, config: 'x'.repeat(n - JSON.stringify({ type: 'hello', v: 1, config: '' }).length) });
+  const sized = (n: number): NetMessage => ({ type: 'hello', v: 1, n: 0, config: 'x'.repeat(n - JSON.stringify({ type: 'hello', v: 1, config: '', n: 0 }).length) });
   for (const [n, count] of [[PART_CHARS, 1], [PART_CHARS + 1, 2], [2 * PART_CHARS, 2], [2 * PART_CHARS + 1, 3]]) {
     const parts = inParts(sized(n));
     assert.equal(parts.length, count);
@@ -41,13 +41,13 @@ test('a message just as long as a part, and one just longer, both arrive', () =>
 
 test('the most tweaks a browser can store still arrive, so a guest that can\'t use them is told, not left waiting', () => {
   const STORAGE_CHARS = 5 * 1024 * 1024; // localStorage in Chrome, Firefox and Safari
-  const msg: NetMessage = { type: 'tweaks', files: { 'config/game.json': { name: 'x'.repeat(STORAGE_CHARS) } }, configVersion: 1, config: 'abc' };
+  const msg: NetMessage = { type: 'tweaks', files: { 'config/game.json': { name: 'x'.repeat(STORAGE_CHARS) } }, configVersion: 1, config: 'abc', n: 1 };
   assert.equal(joinAll(inParts(msg)).length, 1);
 });
 
 test('broken parts, and a message that never ends, are dropped, and the next message still arrives', () => {
   const full = 'x'.repeat(PART_CHARS);
-  const good: NetMessage = { type: 'hello', v: 1, config: 'y'.repeat(3 * PART_CHARS) };
+  const good: NetMessage = { type: 'hello', v: 1, config: 'y'.repeat(3 * PART_CHARS), n: 0 };
   const bad: Record<string, unknown[]> = {
     'not JSON': [part(full), part('', true)],
     'no text': [part(7), part('{}', true)],

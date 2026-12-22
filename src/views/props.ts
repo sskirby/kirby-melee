@@ -7,7 +7,8 @@ import { buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from '../
 import { flicker, wave } from '../curves.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
 import type { Drone, Projectile, World } from '../sim.ts';
-import type { EntityView, ViewHost } from './view.ts';
+import type { Color } from '../types.ts';
+import { launcherOf, type EntityView, type ViewHost } from './view.ts';
 
 /** A decoy: a see-through copy of the ship that launched it. */
 export class DecoyView implements EntityView<Drone> {
@@ -17,7 +18,7 @@ export class DecoyView implements EntityView<Drone> {
 
   constructor(host: ViewHost, e: Drone) {
     this.host = host;
-    const model = copyShipModel(host.modelOf(e.owner), (of) => {
+    const model = copyShipModel(host.modelOf(launcherOf(e)), (of) => {
       const mat = of.clone();
       mat.transparent = true;
       mat.opacity = Math.min(mat.opacity ?? 1, 0.55);
@@ -43,34 +44,51 @@ export class DecoyView implements EntityView<Drone> {
   }
 }
 
-/** Any other drone, or a shot: it points the way it is heading, and its moving parts move. */
+/**
+ * Any other drone, or a shot: it points the way it is heading, and its moving parts move. One turned by an
+ * effector takes its new colour, on the hull of the ship that launched it.
+ */
 export class PropView implements EntityView<Drone | Projectile> {
+  host: ViewHost;
   obj: THREE.Object3D;
+  /** The colour `obj` was made in. */
+  color: Color;
   /** The parts that spin, blink or twitch (see animateParts). */
   moving?: THREE.Object3D[];
 
   constructor(host: ViewHost, e: Drone | Projectile) {
+    this.host = host;
+    this.color = e.color;
+    this.obj = this.make(e);
+  }
+
+  /** The meshes for `e`, added to the scene. Sets `moving` to match. */
+  make(e: Drone | Projectile): THREE.Object3D {
+    const { host } = this, hull = launcherOf(e).cfg.model;
+    let made: THREE.Object3D;
     if (e.kind === 'drone') {
-      const { obj, anim } = buildDrone(e.type, e.color, e.owner.cfg.model);
+      const { obj, anim } = buildDrone(e.type, e.color, hull);
       obj.scale.setScalar(e.r);
-      this.obj = obj;
+      made = obj;
       this.moving = anim;
     } else {
       // A detailed model where the look has one, else a glowing bolt.
-      const prop = buildProjectile(e.look, e.color, e.owner.cfg.model);
+      const prop = buildProjectile(e.look, e.color, hull);
       if (prop) {
         prop.obj.scale.setScalar(e.r * (PROJECTILE_SCALE[e.look] ?? 1));
-        this.obj = prop.obj;
+        made = prop.obj;
         this.moving = prop.anim;
       } else {
-        this.obj = new THREE.Mesh(host.geo.bolt, host.material(e.color, 'glow'));
-        this.obj.scale.set(e.r * 3, e.r, e.r);
+        made = new THREE.Mesh(host.geo.bolt, host.material(e.color, 'glow'));
+        made.scale.set(e.r * 3, e.r, e.r);
       }
     }
-    host.root.add(this.obj);
+    host.root.add(made);
+    return made;
   }
 
   update(e: Drone | Projectile, world: World, frameDt: number): void {
+    if (e.color !== this.color) this.recolor(e);
     if (e.kind === 'projectile' && e.look === 'mine') {
       // A mine doesn't point anywhere: it turns slowly and throbs.
       this.obj.rotation.z += frameDt * 2;
@@ -79,6 +97,17 @@ export class PropView implements EntityView<Drone | Projectile> {
       this.obj.rotation.set(0, 0, e.angle);
     }
     if (this.moving) animateParts(this.moving, world.time, frameDt, e.id);
+  }
+
+  /** Make the meshes again in the colour `e` has now, where the old ones were. */
+  recolor(e: Drone | Projectile): void {
+    const old = this.obj;
+    this.host.root.remove(old);
+    this.color = e.color;
+    this.obj = this.make(e);
+    this.obj.position.copy(old.position);
+    this.obj.rotation.copy(old.rotation);
+    freeTree(old);
   }
 
   /** Frees nothing as things stand: a model's parts are its cached original's, and a bolt's are the renderer's. */

@@ -10,7 +10,13 @@ import type { Arena } from './arena.ts';
 import type { Point, Ship } from './entities.ts';
 import type { CameraConfig, GameConfig } from './types.ts';
 import { shareClosed } from './curves.ts';
+import { exp } from './trig.ts';
 import { clamp } from './util.ts';
+
+/** How much faster than it follows the ships the camera zooms out. */
+const ZOOM_OUT = 5 / 3;
+/** The most it grows by that, as a rate: at 1.5 the view takes just under half a second to double. */
+const MAX_ZOOM_OUT = 1.5;
 
 /** The camera's settings, with defaults for any missing from config/game.json. */
 export function cameraConfig(game: GameConfig): CameraConfig {
@@ -84,10 +90,23 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
  */
 export interface View { x: number; y: number; h: number; ways?: Point[]; shiftX?: number; shiftY?: number }
 
+/** The height a view centred here needs to hold all of these ships, with half the usual margin round them, as far as the arena allows. */
+function heightToHold(arena: Arena, centre: Point, ships: readonly Framed[], cam: CameraConfig, aspect: number): number {
+  let height = 0;
+  for (const s of ships) {
+    const reach = s.r + cam.margin / 2;
+    height = Math.max(height, 2 * (Math.abs(arena.dy(centre, s)) + reach), 2 * (Math.abs(arena.dx(centre, s)) + reach) / aspect);
+  }
+  return Math.min(height, maxViewHeight(arena, aspect));
+}
+
 /**
  * Ease a camera's view `dt` seconds toward these ships (framedShips), or, with
  * none, toward the whole arena where it is: all the way at once when `snap`.
  * The view's centre is kept inside the arena.
+ *
+ * The centre trails the ships, most of all when the short way between them flips and it has half the arena to
+ * swing across. The camera zooms out meanwhile to hold them both, then settles.
  */
 export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   if (Number.isNaN(aspect)) return; // a window of no size has nothing to show, and the view could never ease back from it
@@ -100,10 +119,13 @@ export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: 
   middle.y += arena.shortY(frame.y - middle.y) * k;
   shiftX += (frame.shiftX - shiftX) * k;
   shiftY += (frame.shiftY - shiftY) * k;
-  view.h += (frame.height - view.h) * k;
   // Keep the camera centre inside the arena so the nine copies always cover the view.
   view.x = arena.shortX(middle.x + shiftX);
   view.y = arena.shortY(middle.y + shiftY);
+  // (The same rule for every window shape, or one could see past the views of Sight.)
+  const height = snap ? frame.height : Math.max(frame.height, heightToHold(arena, view, ships, cam, aspect));
+  if (height <= view.h || snap) view.h += (height - view.h) * k;
+  else view.h = Math.max(view.h + (frame.height - view.h) * k, Math.min(view.h + (height - view.h) * shareClosed(cam.followSpeed * ZOOM_OUT, dt), view.h * exp(MAX_ZOOM_OUT * dt)));
   view.shiftX = shiftX;
   view.shiftY = shiftY;
   view.ways = frame.ways;
@@ -119,8 +141,8 @@ export function followWorld(view: View, world: { arena: Arena; ships: readonly S
 export const SQUAREST = 3 / 4;
 /** The widest window the game is played in (a 32:9 monitor). */
 export const WIDEST = 32 / 9;
-/** Room for what the camera shows past its view: shake, and the gap between the simulation's step and the screen's frame. */
-const SLACK = 100;
+/** Room for what a camera shows past these views: shake, a slow screen's longer steps, and what it zooms out over while a rock shrinks away. */
+const SLACK = 250;
 
 /**
  * Where every player's camera might be looking, followed in the simulation:
@@ -129,7 +151,8 @@ const SLACK = 100;
  * lies inside the two (its width and height are between theirs, and all of
  * them have the same centre, but for one too narrow or too low for a survivor
  * and a wreck, which shifts toward the survivor and so sees no further on that
- * side than a window that holds both).
+ * side than a window that holds both; its zoom can
+ * differ from theirs for a moment after a death, well within SLACK).
  */
 export interface Sight { wide: View; square: View }
 

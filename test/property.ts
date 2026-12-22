@@ -17,26 +17,35 @@ interface Options {
   /** How many random cases to try. */
   runs?: number;
   /**
-   * Time limit. Cutting a failing case down can take minutes: this stops there with the smallest so
-   * far. Reaching it before every case is tried fails the test.
+   * How long cutting a failing case down may take, as it can take minutes: this stops there with the
+   * smallest so far. Trying the cases has no limit, or a busy machine would fail a rule that holds.
    */
   seconds?: number;
 }
+
+/** The real time, in seconds. (test/room.ts replaces performance.now with a clock of its own.) */
+const realTime = () => Number(process.hrtime.bigint()) / 1e9;
 
 /**
  * Check that `rule` holds (throws nothing) for every case `cases` makes. Return this from the test:
  * fast-check checks asynchronously, and a test that doesn't wait for it passes whatever it finds.
  */
 export async function check<T>(cases: fc.Arbitrary<T>, rule: (x: T) => void, { runs = 100, seconds = 20 }: Options = {}): Promise<void> {
-  let tried = 0;
+  let tried = 0, stopAt = Infinity;
   await fc.assert(fc.property(cases, (x) => {
     if (PROPS_PATH && tried) return; // (fast-check goes on to others once the case at the path passes)
+    if (realTime() > stopAt) return; // (no smaller case fails, as far as fast-check knows, so it stops)
     tried++;
-    rule(x);
+    try {
+      rule(x);
+    } catch (e) {
+      // (fc.pre throws too, to skip a case)
+      if (stopAt === Infinity && !fc.PreconditionFailure.isFailure(e)) stopAt = realTime() + seconds;
+      throw e;
+    }
   }), {
     seed,
     ...PROPS_PATH ? { path: PROPS_PATH, numRuns: 1, endOnFailure: true } : { numRuns: Math.ceil(runs * times) },
-    plugins: [fc.interruptAfterTimeLimit(seconds * Math.max(1, times) * 1000, { failOnInterrupt: true })],
   });
   if (!tried) throw new Error(`PROPS_PATH=${PROPS_PATH} leads to no case`);
 }
