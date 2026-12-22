@@ -549,6 +549,11 @@ const RECONNECT_SECONDS = 2;
 export const KEYS_BUFFER_LIMIT = 4096;
 const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
 
+/** A room code as rooms are named by it, however it was typed. */
+export function normalizeCode(code: unknown): string {
+  return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 /**
  * The connection to the other player, through a PeerJS broker. The host's
  * NetLink also takes later callers as spectators (onSpectator), each on its
@@ -606,10 +611,6 @@ export class NetLink implements Channel {
     const rnd = crypto.getRandomValues(new Uint32Array(n));
     for (let i = 0; i < n; i++) code += abc[rnd[i] % abc.length];
     return code;
-  }
-
-  normalizeCode(code: unknown): string {
-    return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
 
   /** Register a room code with the broker. Resolves with the code; `onConnected` fires when the other player joins. */
@@ -693,7 +694,7 @@ export class NetLink implements Channel {
 
   /** Connect to the host with this room code. Resolves once the host says whether we play or watch. */
   async join(rawCode: unknown): Promise<{ code: string; role: 'play' | 'watch' }> {
-    const code = this.normalizeCode(rawCode);
+    const code = normalizeCode(rawCode);
     if (!code) throw new JoinError('connect', 'empty-code', 'Type the room code your friend sees.');
     const Peer = await this.load();
     this.peer = await this.openPeer(Peer);

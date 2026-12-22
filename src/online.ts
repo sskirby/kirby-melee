@@ -22,7 +22,7 @@ import { loadConfig, browserReadJson } from './config.ts';
 import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
@@ -67,6 +67,23 @@ const STAGE_TEXT: Partial<Record<JoinStage, string>> = {
 const WAITING = 'Waiting for your opponent to join...';
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
 const SLOW_CONNECT_SECONDS = 6;
+
+/** The room code of the invite link this page was opened with (?join=CODE), if it still counts. */
+export function invitedTo(): string | null {
+  return new URLSearchParams(location.search).get('join');
+}
+
+/**
+ * The room the invite link led to is gone, or the player turned away from it: take the code out of the address, so
+ * that a reload, a restored tab or a bookmark opens the menu and doesn't try a dead room. (While the room may still
+ * be there the code stays: after a network failure, or a lost connection while watching, a reload tries again.)
+ */
+export function forgetInvite(): void {
+  if (invitedTo() === null) return;
+  const url = new URL(location.href);
+  url.searchParams.delete('join');
+  history.replaceState(history.state, '', url.href);
+}
 
 /** Tell the reports how hosting or joining failed (never the room code): an error in Sentry, a count in GoatCounter. */
 export function reportJoinFailure(role: 'host' | 'join' | 'watch', e: JoinError): void {
@@ -119,6 +136,7 @@ export class OnlineLobby {
   }
 
   async host(): Promise<void> {
+    forgetInvite();
     const link = this.newLink('host');
     try {
       const code = await link.host(() => this.connected(link, 0, code));
@@ -135,6 +153,7 @@ export class OnlineLobby {
   }
 
   async join(raw: string): Promise<void> {
+    if (normalizeCode(raw) !== normalizeCode(invitedTo())) forgetInvite(); // another room than the link's
     const link = this.newLink('join');
     try {
       const { code, role } = await link.join(raw);
@@ -216,6 +235,7 @@ export class OnlineLobby {
     clearTimeout(this.slowTimer);
     Object.assign(this, { pending: null, stage: null, code: null, link: '' });
     link.close();
+    if (e.kind === 'peer-unavailable') forgetInvite(); // the only failure that says the room is gone
     if (e.kind !== 'empty-code') reportJoinFailure(this.role, e);
     this.setStatus(e.message, true);
   }
@@ -304,7 +324,7 @@ export class OnlineSession {
       if (game.online !== this) return;
       // They said no goodbye: a closed tab, a crash, or a send that failed (PeerJS closes the connection over one without a word).
       countEvent(`online/closed/${this.role}`);
-      game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' });
+      game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.', ...this.mayReturn });
     };
     if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
     // Host is always player 1 (left column), the guest player 2.
@@ -317,7 +337,7 @@ export class OnlineSession {
       const quiet = Math.max(5000, game.config.net.connectTimeoutSeconds * 500);
       if (performance.now() - this.heard > quiet) {
         countEvent(`online/dropped/${this.role}`);
-        game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Lost the connection to your opponent.' });
+        game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Lost the connection to your opponent.', ...this.mayReturn });
         return;
       }
       // Spectators ping us; one that has gone quiet has gone.
@@ -360,7 +380,7 @@ export class OnlineSession {
       console.error(err);
       if (this.game.online !== this) return false; // it left the game before it went wrong: counted then, if need be
       this.reportBadWorld(err, 'play');
-      this.game.leaveOnline({ reason: 'Something went wrong in the online game, so it ended.' });
+      this.game.leaveOnline({ reason: 'Something went wrong in the online game, so it ended.', ...this.mayReturn });
       return false;
     }
   }
@@ -382,8 +402,11 @@ export class OnlineSession {
         : 'The host\'s copy of the game is older than yours. Ask them to reload the page and host again.')
         : `You and ${them} are running different versions of the game. Both reload the page, then host and join again.`;
     reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
-    this.game.leaveOnline({ reason, reload: !theirsOlder });
+    this.game.leaveOnline({ reason, reload: !theirsOlder, ...(!theirsOlder && this.mayReturn) });
   }
+
+  /** For leaving without a goodbye: the players' game goes on without a spectator, whose invite link still works. (Without the guest the host's room closes.) */
+  get mayReturn(): { keepInvite?: boolean } { return this.watching ? { keepInvite: true } : {}; }
 
   /** This browser is only watching. */
   get watching(): boolean { return this.me === SPECTATOR; }
@@ -695,7 +718,7 @@ export class OnlineSession {
       const reason = !loaded ? `The host's config tweaks could not be used, so you left their game.`
         : `You and ${them} are running different versions of the game (or of its config files). Both reload the page, then the host hosts again and you join.`;
       reportJoinFailure(this.role, new JoinError('hello', loaded ? 'config' : 'tweaks', reason));
-      g.leaveOnline({ reason, reload: !!loaded });
+      g.leaveOnline({ reason, reload: !!loaded, ...this.mayReturn });
       return;
     }
     this.playable(() => this.playWith(loaded, hash, files, changed));
@@ -785,7 +808,7 @@ export class OnlineSession {
       } catch (err) {
         console.error(err);
         this.reportBadWorld(err, 'load-match');
-        g.leaveOnline({ reason: 'Could not load the match from the host.' });
+        g.leaveOnline({ reason: 'Could not load the match from the host.', ...this.mayReturn });
         return;
       }
     }
@@ -1054,7 +1077,7 @@ export class OnlineSession {
     } catch (err) {
       console.error(err);
       this.reportBadWorld(err, 'load-ending');
-      g.leaveOnline({ reason: 'Could not load the end of the match from the host.' });
+      g.leaveOnline({ reason: 'Could not load the end of the match from the host.', ...this.mayReturn });
       return;
     }
     g.showResult();
