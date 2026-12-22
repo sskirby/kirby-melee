@@ -24,6 +24,7 @@ import { resultCue } from './fight-cues.ts';
 import { DIALOG_GRACE_SECONDS, forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, asReported, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
+import { NO_TALLY, withResult, type Tally } from './tally.ts';
 import { Recording, Replay, type FightSetup } from './replay.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
@@ -242,6 +243,8 @@ export class Game {
   betweenTimer = 0;
   /** Each ship's crew when the result came up, boarders still flying home included. The fight goes on behind that screen, so it isn't worked out again. */
   crewLeft: number[] = [];
+  /** Who won how many matches since these two began to play each other. A match someone leaves counts for nobody. */
+  tally: Tally = NO_TALLY;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
   /** What Esc is being held for, and for how many seconds so far. */
@@ -864,9 +867,15 @@ export class Game {
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
 
+  /** The player to speak to as "you": the only one flying from this screen. Null if two do, or nobody. */
+  get you(): number | null {
+    const here = this.playersHere();
+    return here.length === 1 ? here[0] : null;
+  }
+
   playerName(p: number): string {
-    if (!this.online || this.online.watching) return `Player ${p + 1}`;
-    return p === this.online.me ? 'You' : 'Your opponent';
+    if (this.you === null) return `Player ${p + 1}`;
+    return p === this.you ? 'You' : this.online ? 'Your opponent' : 'The computer';
   }
 
   togglePause() {
@@ -993,9 +1002,11 @@ export class Game {
   showResult() {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
+    const winner = (this.teamMatch ?? this.world)?.winner ?? null;
+    if (winner !== null) this.tally = withResult(this.tally, winner, [this.picks[0].human, this.picks[1].human]);
     this.state = 'over';
     this.setOverlay('over');
-    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
+    this.sound.result(resultCue(winner, this.playersHere()));
   }
 
   // ---------------------------------------------------------------- replay
@@ -1440,6 +1451,7 @@ export class Game {
     const o = this.online;
     this.online = null;
     o?.close();
+    if (o) this.tally = NO_TALLY; // it was against them
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
     if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo
     // A guest who played with the host's config goes back to their own.

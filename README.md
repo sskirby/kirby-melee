@@ -95,7 +95,9 @@ Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
 countdown to the next one, as does tapping Esc; holding Esc for a second leaves. (Online the countdown can't be
-paused, but holding Esc leaves there too.) Enter rematches, and M toggles sound (`mute` in `controls.json`). The
+paused, but holding Esc leaves there too.) Enter rematches, and the result
+screen keeps score from match to match. The count starts again when a player switches between human and computer, and is
+kept when they change ships. M toggles sound (`mute` in `controls.json`). The
 speaker button in the corner shows a volume slider while the mouse is over it, also on the pause screen. The pause screen
 turns **Camera shake** on or off; it starts off if your system asks for reduced motion. All of these
 are remembered between visits. Some keyboards can't register many keys at once

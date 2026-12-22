@@ -1123,6 +1123,9 @@ test('a team battle online: each player hears that the other is ready, the secon
   await expect(host.page.locator('#over')).toContainText('Your team wins!');
   await expect(guest.page.locator('#over')).toContainText('Your team lost');
   await expect(spectator.page.locator('#over')).toContainText('Player 1\'s team wins!');
+  for (const [p, score] of [[host, 'You 1 – 0 Your opponent'], [guest, 'Your opponent 1 – 0 You'], [spectator, 'Player 1 1 – 0 Player 2']] as const) {
+    await expect(p.page.locator('#tally')).toHaveText(score);
+  }
 
   // The host goes back to the picker while the guest still looks at the result: the spectator follows the host.
   await host.page.keyboard.press('Escape');

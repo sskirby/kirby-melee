@@ -16,6 +16,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
+import { matchesIn } from './tally.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
@@ -136,6 +137,7 @@ function Announcer({ g }: GameProps) {
     toast: g.toastText,
     ...waitNews(g),
     screen: screenNews(g),
+    tally: g.overlay === 'over' ? tallyNews(g) : '',
     roasts: result ? roastLines(g).join(' ') : '',
     next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
     note: noteNews(g),
@@ -718,6 +720,7 @@ function Over({ g }: GameProps) {
     <Overlay id="over" bar={!!g.online}>
       <Title color={r.color}>{r.title}</Title>
       <Sub>{r.sub}</Sub>
+      <TallyLine g={g} />
       <Roasts g={g} />
       <Teams g={g} />
       {!g.parted && <Note>{rematchNote(g)}</Note>}
@@ -772,7 +775,7 @@ function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
-  const title = !g.online || g.spectating ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
+  const title = g.you === null ? `Player ${w + 1} wins!` : w === g.you ? 'You win!' : 'You lose';
   return { title, color: g.colors[w], sub: `${world.ships[w].cfg.name} with ${g.crewLeft[w]} crew left` };
 }
 
@@ -781,11 +784,29 @@ function teamResult(g: Game): Result | null {
   const w = tm?.winner;
   if (!tm || w == null) return null;
   if (w < 0) return { title: 'Both teams destroyed', sub: 'The last two ships took each other out.' };
-  const title = !g.online || g.spectating ? `Player ${w + 1}'s team wins!` : w === g.online.me ? 'Your team wins!' : 'Your team lost';
+  const title = g.you === null ? `Player ${w + 1}'s team wins!` : w === g.you ? 'Your team wins!' : 'Your team lost';
   const left = tm.teams[w].filter((e) => !e.lost);
   const lead = left[0], more = left.length - 1, n = tm.duels.length;
   const sub = `${g.ship(lead.id).name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${n} duel${n === 1 ? '' : 's'}.`;
   return { title, color: g.colors[w], sub };
+}
+
+/** How many matches were drawn, as the end of a running score. */
+const drawsNote = (draws: number): string => (!draws ? '' : `, ${draws} draw${draws === 1 ? '' : 's'}`);
+
+/** The running score over rematches, for a screen reader. */
+const tallyNews = (g: Game): string => (matchesIn(g.tally)
+  ? `Score: ${g.playerName(0)} ${g.tally.wins[0]}, ${g.playerName(1)} ${g.tally.wins[1]}${drawsNote(g.tally.draws)}.` : '');
+
+/** The running score over rematches. Nothing if there is none: someone else has taken the seat across. */
+function TallyLine({ g }: GameProps) {
+  const { tally } = g;
+  if (!matchesIn(tally)) return null;
+  const side = (i: number) => <span style={{ color: g.colors[i] }}>{g.playerName(i)}</span>;
+  return (
+    <p id="tally" className="m-0 text-lg tabular-nums">
+      {side(0)} <b>{tally.wins[0]} – {tally.wins[1]}</b> {side(1)}<span className="opacity-60">{drawsNote(tally.draws)}</span>
+    </p>);
 }
 
 /** How the last duel of a team battle ended. */
@@ -857,7 +878,7 @@ function Teams({ g }: GameProps) {
     <div className="teams flex gap-[18px]">
       {tm.teams.map((team, p) => (
         <Panel key={p} color={g.colors[p]} className="side min-w-[230px] px-3 py-2">
-          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.online && !g.spectating ? (p === g.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`} · {tm.remaining(p)} left</h3>
+          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.you === null ? `Player ${p + 1}` : p === g.you ? 'Your team' : g.online ? 'Their team' : 'The computer\'s team'} · {tm.remaining(p)} left</h3>
           <ol className="m-0 list-decimal pl-5 text-sm leading-[1.6]">
             {team.map((e, i) => {
               const s = g.ship(e.id);
