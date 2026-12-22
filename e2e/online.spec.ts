@@ -1628,16 +1628,18 @@ test('losing the focus pauses nothing online, and Esc held between duels leaves,
 });
 
 test('an online pause that lands in the middle of a frame leaves the ships clear and still', async ({ browser }) => {
-  const host = await player(browser, undefined, { pixels: false }), guest = await player(browser, undefined, { pixels: false });
+  // A fixed delay: the two long frames below are as long as it makes them.
+  const host = await player(browser, undefined, { pixels: false, adaptiveDelay: false }), guest = await player(browser, undefined, { pixels: false });
   await connect(host, guest);
   for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 20);
   await host.page.evaluate(() => {
     const k = window.kirbyMelee, lock = k.online!.lock!;
     k.setRendering(true);
-    lock.retune = () => {}; // (the delay stays as it is)
     Object.assign(k.world!.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
     Object.assign(k.world!.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
+    // The ships have jumped, and two short frames aren't enough for the camera to follow.
+    k.renderer.updateCamera(k.world, 0, true);
     // The guest's keys are all here, so that the host can play long frames.
     for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
     k.acc = 0;
