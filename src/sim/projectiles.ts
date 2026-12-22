@@ -8,7 +8,7 @@ import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
-import { cos, sin } from '../trig.ts';
+import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
@@ -33,7 +33,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     const o = p.owner;
     if (!o.alive) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); return; }
     const tx = world.arena.dx(p, o), ty = world.arena.dy(p, o);
-    const d = Math.hypot(tx, ty);
+    const d = hypot(tx, ty);
     if (d < o.r + p.r + 4) {
       p.alive = false;
       o.energy = Math.min(o.cfg.energy.max, o.energy + (p.returns!.refund ?? 0));
@@ -129,16 +129,28 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
 /**
  * Where round the ship a new knife missile goes: the first empty one of maxActive evenly
  * spaced places, counted from the oldest knife still circling, or behind the ship if none is.
+ * Knives from both slots that keep to the same circle share its places, once both have some out.
  */
 function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
-  const circling = world.projectiles.filter((p) => p.alive && p.owner === s && p.ability === ab && !p.launched);
+  const circling = world.projectiles.filter((p) => p.alive && p.owner === s && !p.launched
+    && p.orbit?.radius === ab.orbit!.radius && p.orbit.degPerSecond === ab.orbit!.degPerSecond);
   if (!circling.length) return turned(s.angle, HALF_TURN);
-  const places = ab.maxActive || 6, gap = times(FULL_TURN, 1 / places);
+  const sharing = new Set([ab, ...circling.map((p) => p.ability)]);
+  let places = 0;
+  for (const from of sharing) places += from?.maxActive || 6;
+  const gap = times(FULL_TURN, 1 / places);
   const place = (n: number) => turned(circling[0].theta, times(gap, n));
   for (let n = 1; n < places; n++) {
     if (!circling.some((p) => within(normAngle(p.theta - place(n)), gap / 2))) return place(n);
   }
-  return place(circling.length); // every place is taken: with no maxActive, they double up
+  if (circling.length >= places) return place(circling.length); // every place is taken: with no maxActive, they double up
+  // Knives thrown before the other slot's came out are between places, and can be in the way of two: into the widest gap.
+  let widest = 0, middle = turned(s.angle, HALF_TURN);
+  for (const p of circling) {
+    const toNext = Math.min(FULL_TURN, ...circling.map((q) => normAngle(q.theta - p.theta - HALF_TURN) + HALF_TURN).filter((by) => by > 1e-9));
+    if (toNext > widest) { widest = toNext; middle = turned(p.theta, radians(toNext / 2)); }
+  }
+  return middle;
 }
 
 export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1): void {
@@ -241,7 +253,7 @@ export function detonate(world: World, p: Projectile): void {
     const inBlast = (e: Body) => world.arena.distance(at, e) < b.radius + e.r;
     const shove = (e: Body, k = 1) => {
       if (!ex.push) return;
-      const dx = world.arena.dx(at, e), dy = world.arena.dy(at, e), d = Math.hypot(dx, dy) || 1;
+      const dx = world.arena.dx(at, e), dy = world.arena.dy(at, e), d = hypot(dx, dy) || 1;
       const f = ex.push * k * Math.max(0, 1 - d / (b.radius + e.r));
       kick(e, dx / d, dy / d, f);
     };
@@ -339,7 +351,7 @@ export function endShot(world: World, p: Projectile): void {
 /** Bounce a shot off a round body (central body or rock), mirror-like. */
 export function ricochet(world: World, p: Projectile, body: Body | CentralBody): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);
-  const d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
+  const d = hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const away = speedAlong(p, body, nx, ny); // negative while it is still heading in
   if (away < 0) kick(p, nx, ny, -2 * away);
   const out = body.r + p.r + 1 - d;

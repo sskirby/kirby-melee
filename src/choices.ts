@@ -2,6 +2,7 @@
 // mode and each player's ship, budget, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
+// Also whether an iPhone player has closed the hint about the home screen.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
 // everything read is checked, and whatever doesn't fit is left out.
@@ -12,6 +13,7 @@ import type { Mode, PlayerPick } from './main.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
+const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 
 /** What is remembered of one player's column of the menu. */
 export type PlayerChoice = Pick<PlayerPick, 'ship' | 'human' | 'skill' | 'budget'>;
@@ -33,6 +35,11 @@ export function loadHazardLevel(): HazardLevel {
 }
 
 export function saveHazardLevel(level: HazardLevel): void { write(HAZARD_KEY, level); }
+
+/** Has this browser's player closed the "Add to Home Screen" hint? */
+export const homeHintClosed = (): boolean => read(HOME_HINT_KEY) === 'closed';
+
+export function saveHomeHintClosed(): void { write(HOME_HINT_KEY, 'closed'); }
 
 /** The local choices as this browser last had them; whatever is missing or makes no sense is left out. */
 export const loadLocalChoices = (): LocalChoices => parseLocalChoices(read(LOCAL_KEY));

@@ -23,6 +23,7 @@ import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { updateShip, updateTether } from './sim/ships.ts';
+import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
 import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
 
@@ -198,7 +199,7 @@ export class World {
     if (this.game.match.startOrbiting) {
       // Start on a circular counter-clockwise orbit so nobody falls straight in.
       const dx = ship.x - this.centralBody.x, dy = ship.y - this.centralBody.y;
-      const r = Math.hypot(dx, dy);
+      const r = hypot(dx, dy);
       if (r > 0) {
         const v = Math.sqrt(this.GM / r);
         ship.vx = (-dy / r) * v;
