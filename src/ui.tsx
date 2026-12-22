@@ -11,7 +11,7 @@
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
 import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { teamScore } from './teams.ts';
@@ -37,22 +37,39 @@ type PlayerProps = { g: Game; i: number };
 /** The duel picker's "Random" choice: a different ship is drawn at the start of every fight. */
 export const RANDOM_SHIP = 'random';
 
+/** What draws into the page's #ui now: the game's UI, or the "could not start" screen in its place. */
+let mounted: Root | null = null;
+
 /** Draw the UI for this game into `container`. Call render() after any change to the game's state. */
 export function mountUi(container: HTMLElement, game: Game): Ui {
-  const root = createRoot(container);
+  // React hands an error thrown while drawing to `onUncaughtError`, after taking the UI down, rather than throwing it
+  // on to whoever asked for the drawing. render() does that instead, so that an error at startup is seen as one.
+  let drawing = false;
+  let thrown: { err: unknown } | null = null;
+  const root = mounted = createRoot(container, { onUncaughtError: (err) => { if (drawing) thrown ??= { err }; else reportError(err); } });
+  const draw = () => {
+    drawing = true;
+    try { flushSync(() => root.render(<App g={game} />)); } finally { drawing = false; }
+    if (thrown) { const { err } = thrown; thrown = null; throw err; }
+  };
   // Enter on a focused button would also fire its click; the game's key handler owns Enter.
   container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.target as Element | null)?.closest?.('button')) e.preventDefault(); });
-  return { render: () => flushSync(() => root.render(<App g={game} />)) };
+  // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
+  return { render: () => { if (mounted === root) draw(); } };
 }
 
-/** The "could not start" screen, for when there is no game to show. */
-export function renderFatal(container: HTMLElement, { message, store, onNoTweaks, onReset }: { message: string; store: TweakStore | null; onNoTweaks: () => void; onReset: () => void }): void {
+/** The "could not start" screen (or "the game stopped"), for when there is no game to show. It takes the place of a menu that is already up. */
+export function renderFatal(container: HTMLElement, { title, message, store, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; onNoTweaks: () => void; onReset: () => void }): void {
   const fileHint = location.protocol === 'file:'
     ? '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.'
     : '';
-  flushSync(() => createRoot(container).render((
+  // The game's keys mean nothing here, and would keep Enter from pressing a button.
+  for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => e.stopImmediatePropagation(), { capture: true });
+  mounted?.unmount();
+  const root = mounted = createRoot(container);
+  flushSync(() => root.render((
     <Overlay id="fatal">
-      <Title>Could not start</Title>
+      <Title>{title}</Title>
       <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}{fileHint}</pre>
       {store && (
         <div className="flex flex-col items-center gap-2">

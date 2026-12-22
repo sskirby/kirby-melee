@@ -1,5 +1,5 @@
 // The Tweak config editor: editing, saving, highlighting, restoring, export/import and recovery.
-import { test, expect, openGame, waitForGame, savedTweaks } from './fixtures.ts';
+import { test, expect, openGame, waitForGame, savedTweaks, TWEAKS_KEY } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { Page } from '@playwright/test';
@@ -281,6 +281,177 @@ test('a tweak that breaks startup offers a way out', async ({ page }) => {
   await Promise.all([page.waitForEvent('load'), page.click('#btn-fatal-reset')]);
   await waitForGame(page);
   expect(await savedTweaks(page)).toBeNull();
+});
+
+for (const section of ['match', 'arena', 'centralBody', 'render']) {
+  test(`saved tweaks without the ${section} section offer a way out`, async ({ page }) => {
+    await openGame(page, { tweaks: { 'config/game.json': { [section]: null } }, wait: false });
+    await expect(page.locator('#fatal pre')).toHaveText(`config/game.json: the game needs a "${section}" section`);
+    await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
+  });
+}
+
+test('saving or importing a config without a section the game needs is refused', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, 'config/game.json');
+  await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/game.json': { render: null } }));
+  await expect(page.locator('#tweaks .status')).toHaveText(/needs a "render" section/);
+  const game = JSON.parse(await editorText(page));
+  delete game.match;
+  await setEditorText(page, JSON.stringify(game));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/needs a "match" section/);
+  expect(await savedTweaks(page)).toBeNull();
+});
+
+test('an error after the menu is up offers a way out in its place, which the keyboard can press', async ({ page }) => {
+  // boot() waits for a frame with the menu showing, then starts the game: make that throw, the first time the page loads.
+  await page.addInitScript(() => {
+    if (location.search.includes('notweaks')) return;
+    window.requestAnimationFrame = () => { throw new Error('startup test error'); };
+  });
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText('startup test error');
+  await expect(page.locator('#menu')).toHaveCount(0);
+  // The menu's game hears of a touch and would draw itself again, but its UI is gone. (An error here fails the test.)
+  await page.locator('#fatal').dispatchEvent('pointerdown', { pointerType: 'touch' });
+  await expect(page.locator('#fatal')).toBeVisible();
+  await page.locator('#btn-fatal-notweaks').focus();
+  await Promise.all([page.waitForEvent('load'), page.keyboard.press('Enter')]);
+  await waitForGame(page);
+  expect(page.url()).toContain('notweaks');
+});
+
+test.describe('an error in a frame', () => {
+  test.use({ allowedErrors: /Invalid typed array length/ });
+
+  test('says the game stopped and offers a way out', async ({ page }) => {
+    // Not with openGame, which stops the loop before its first frame.
+    await page.addInitScript(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/game.json': { render: { starCount: -1 } } }).buffer.toString()] as const);
+    await page.goto('/');
+    await expect(page.locator('#fatal')).toContainText('The game stopped', { timeout: 30_000 });
+    await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
+  });
+});
+
+test.describe('an error in a later frame', () => {
+  test.use({ allowedErrors: /later test error/ });
+
+  /** Let the loop run, without drawing, into a step that throws. */
+  const breakLoop = (page: Page) => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.world!.step = () => { throw new Error('later test error'); };
+    k.setManual(false);
+  });
+
+  test('waits for the config editor to close, whose keys still work', async ({ page }) => {
+    await openGame(page);
+    await openEditor(page, TALON);
+    const thrown = page.waitForEvent('pageerror');
+    await breakLoop(page);
+    await thrown;
+    await expect(page.locator('#fatal')).toHaveCount(0);
+    await page.locator('#tweaks textarea').press('Escape');
+    await expect(page.locator('#tweaks')).toBeHidden();
+    await expect(page.locator('#fatal')).toContainText('later test error');
+  });
+
+  test("does not blame a guest's own tweaks while it plays with the host's", async ({ page }) => {
+    await openGame(page, { tweaks: { [TALON]: { crew: 30 } } });
+    await page.evaluate(() => { const k = window.kirbyMelee; k.useGameConfig({ ...k.ownConfig, game: structuredClone(k.ownConfig.game) }); k.startDemo(); });
+    await breakLoop(page);
+    await expect(page.locator('#fatal')).toContainText('later test error');
+    await expect(page.locator('#fatal button')).toHaveCount(0);
+  });
+});
+
+test('a config with only one render quality draws with that one', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { render: { quality: { high: null } } } } });
+  expect(await page.evaluate(() => window.kirbyMelee.renderer.gl.getPixelRatio())).toBe(1);
+});
+
+test('an error in drawing the menu shows the way out, not a blank page', async ({ page }) => {
+  // The menu names Player 1's keys with String.replace: make that throw. React keeps such errors to itself unless told otherwise.
+  await page.addInitScript(() => {
+    const replace = String.prototype.replace;
+    String.prototype.replace = function (this: string, ...args: Parameters<typeof replace>) {
+      if (String(this) === 'KeyW') throw new Error('drawing test error');
+      return replace.apply(this, args);
+    } as typeof replace;
+  });
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText('drawing test error');
+  await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
+});
+
+test('a message says what an update of old saved tweaks had to drop', async ({ page }) => {
+  await openGame(page, { tweaks: { [TALON]: { primary: { cooldown: 3 } } } }); // (saved as version 1)
+  await expect(page.locator('#toast')).toContainText(/cooldown/i);
+});
+
+test('a browser without WebGL is told so, and its tweaks are not blamed', async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext as (this: HTMLCanvasElement, type: string, ...rest: unknown[]) => unknown;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return type.startsWith('webgl') ? null : getContext.call(this, type, ...rest);
+    } as typeof HTMLCanvasElement.prototype.getContext;
+  });
+  await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
+  await expect(page.locator('#fatal pre')).toHaveText(/can't show 3D graphics.*hardware acceleration.*another browser/);
+  await expect(page.locator('#fatal button')).toHaveCount(0);
+});
+
+test('a browser that blocks saved data still starts the game, and saving tweaks says why it cannot', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('Access is denied for this document.', 'SecurityError'); } });
+  });
+  await openGame(page);
+  await expect(page.locator('#menu')).toBeVisible();
+  await openEditor(page, TALON);
+  const edited = withCrew(await editorText(page), 30);
+  await setEditorText(page, edited);
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/block saved data/);
+  expect(await editorText(page)).toBe(edited);
+  await expect(page.locator(`#tweaks .files button.draft[title^="${TALON}"]`)).toBeVisible(); // still there to save
+});
+
+test('a save keeps what another tab saved since the editor opened', async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, 'config/teams.json');
+  await setEditorText(other, (await editorText(other)).replace(/"defaultBudget": \d+/, '"defaultBudget": 41'));
+  await saveAndReload(other);
+
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await saveAndReload(page);
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
+});
+
+test('a save starts again from what another tab saved while it was being checked', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await page.evaluate(() => { window.kirbyMelee.editor.reload = () => {}; });
+  const release = await holdConfig(page);
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await page.click('#tweaks .btn-save');
+  await page.evaluate(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/teams.json': { defaultBudget: 41 } }).buffer.toString()] as const);
+  await release();
+  expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 }, 'config/teams.json': { defaultBudget: 41 } });
+
+  // Nor does it write over tweaks a newer version of the game has saved, and it says so though the editor has closed.
+  const releaseAgain = await holdConfig(page);
+  await setEditorText(page, withCrew(await editorText(page), 31));
+  await page.click('#tweaks .btn-save');
+  const newer = JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: CONFIG_VERSION + 1, files: { 'config/game.json': {} } });
+  await page.evaluate(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, newer] as const);
+  await page.click('#tweaks .btn-close');
+  await releaseAgain();
+  await expect(page.locator('#toast')).toContainText('newer version of the game');
+  expect(await page.evaluate((key) => localStorage.getItem(key), TWEAKS_KEY)).toBe(newer);
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

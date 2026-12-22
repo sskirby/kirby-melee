@@ -13,7 +13,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { prepareSurfaces } from './models.ts';
+import { prepareSurfaces, type ShipModel } from './models.ts';
 import { jobsInFlight } from './texture-jobs.ts';
 import { freeMaterial, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
@@ -21,6 +21,7 @@ import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
+import { ShipYard } from './ship-yard.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView, type SolidMesh } from './views/index.ts';
 import { starView, blackHoleView, type BodyView } from './fx/bodies.ts';
 import { planetTextures, atmosphereMaterial, nebulaTexture, nebulaFullness, galaxyTexture, GALAXY_TYPES, glowSprite } from './textures.ts';
@@ -29,10 +30,25 @@ import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { cameraConfig, follow, frameShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, angularRadius, fromDegrees, times, toDegrees } from './angles.ts';
-import type { World, SimEvent } from './sim.ts';
+import type { Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
+
+/** The browser can't draw 3D graphics, whatever the config says. */
+export class NoWebGLError extends Error {}
+
+/** A WebGL context on `canvas`. Throws a NoWebGLError if the browser has none to give. */
+function openGpu(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  try {
+    // No antialiasing on the canvas itself: everything reaches it through the
+    // composer's last pass, one flat picture with no edges to smooth (the
+    // arena's edges are smoothed in the composer's buffer: quality.multisample).
+    return new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+  } catch (cause) {
+    throw new NoWebGLError('This browser can\'t show 3D graphics (WebGL 2), which the game needs. Turn on hardware acceleration in the browser\'s settings and restart it, or try another browser.', { cause });
+  }
+}
 
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
@@ -65,13 +81,14 @@ function disposeTree(obj: THREE.Object3D): void {
 /**
  * How to draw on this device: game.json render.quality.low on phones and
  * tablets, whose GPUs can't fill a high-density screen through bloom and
- * multisampling at a steady frame rate, and .high elsewhere. ?quality=low or
+ * multisampling at a steady frame rate, and .high elsewhere (or whichever one there is). ?quality=low or
  * ?quality=high in the address forces either.
  */
 function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
   const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
-  return { lowPower, ...game.render.quality[lowPower ? 'low' : 'high'] };
+  const { low, high } = game.render.quality;
+  return { lowPower, ...(lowPower ? low ?? high : high ?? low) };
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
@@ -132,6 +149,8 @@ export class Renderer {
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
   pulses: Pulses;
+  /** Ship models built ahead of the match that needs them. */
+  shipYard = new ShipYard();
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
   /** Short-lived meshes (beams, flashes). */
@@ -184,10 +203,7 @@ export class Renderer {
     this.arena = new Arena(game.arena.width, game.arena.height);
     this.canvas = canvas;
 
-    // No antialiasing on the canvas itself: everything reaches it through the
-    // composer's last pass, one flat picture with no edges to smooth (the
-    // arena's edges are smoothed in the composer's buffer: quality.multisample).
-    this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+    this.gl = gpu?.gl ?? openGpu(canvas);
     keepShadersOf(this.gl);
     const draw = drawSettings(game);
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));
@@ -774,6 +790,14 @@ export class Renderer {
     }
   }
 
+  /** The view that draws an entity, made now if this is the first time it is asked for. */
+  viewOf(e: Drawable): EntityView<Drawable> {
+    let view = this.views.get(e.id);
+    if (!view) { view = makeView(this, e); this.views.set(e.id, view); }
+    return view;
+  }
+  modelOf(ship: Ship): ShipModel { return (this.viewOf(ship) as ShipView).model; }
+
   /** What the beam effects (src/fx/beams.ts) draw with. */
   get fxHost(): FxHost {
     return this._fxHost ??= { root: this.root, sprite: this.sprite, rng: () => this.rng(), particles: (...a) => this.spawnParticles(...a), arena: this.arena };
@@ -820,8 +844,7 @@ export class Renderer {
     const live = new Set<number>();
     for (const e of drawables(world)) {
       live.add(e.id);
-      let view = this.views.get(e.id);
-      if (!view) { view = makeView(this, e); this.views.set(e.id, view); }
+      const view = this.viewOf(e);
       view.obj.position.set(e.x, e.y, 0);
       view.update(e, world, frameDt);
     }

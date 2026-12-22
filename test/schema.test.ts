@@ -44,6 +44,14 @@ test('ship ids and key codes are plain words', async () => {
   await assert.rejects(load({ 'config/controls.json': { pause: XSS } }), /controls\.json pause: must be a key code/);
 });
 
+test('a player without one of the flight keys is refused, but down is optional', async () => {
+  const { controls } = await load({});
+  const [one, two] = controls.players;
+  const { secondary: _, ...noSecondary } = one, { down: __, ...noDown } = one;
+  await assert.rejects(load({ 'config/controls.json': { players: [noSecondary, two] } }), /players\[0\]: needs a "secondary" key/);
+  await load({ 'config/controls.json': { players: [noDown, two] } });
+});
+
 test('free text stays allowed (it is escaped when shown)', async () => {
   const config = await load({ [TALON]: { name: XSS } });
   assert.equal(config.ships.find((s) => s.id === 'talon_interceptor')?.name, XSS);

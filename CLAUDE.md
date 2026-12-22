@@ -18,70 +18,126 @@ saved tweaks keep working on a built copy.
 
 ## TypeScript
 
-All code is strict TypeScript (`tsconfig.json`), checked by `mise run
-typecheck` (`tsc`, which emits nothing) and by CI. Node runs the `.ts` files
-directly and Vite bundles them, both by stripping types, so use only erasable
-syntax: no `enum`, `namespace` or constructor parameter properties, and import
-with the `.ts`/`.tsx` extension. Config file shapes are in `src/types.ts` (add
-a field there when you add one to `config/`, and describe it in `src/config-fields/<file>.ts`; a test fails on any field in the shipped file without a description, so give an optional field its default there too), except abilities: each ability type's
-shape, defaults, field descriptions and stat-card wording live together in
-`src/abilities/<type>.ts` (every field needs a description; run `mise run docs`
-after changing one, and describe new ship fields in `src/ship-fields.ts`); the simulation's ships, shots,
-drones and events are in `src/entities.ts`. Angles carry their unit in their type (`src/angles.ts`): `Radians` in the
-simulation, `Degrees` in config fields, and the checker refuses one for the
-other or a bare number. Convert with `toRadians`, and do angle arithmetic with
-the helpers there (`turned`, `times`, `turnIn`, `normAngle`, `angleOf`) rather than `as Radians`; the moving-body maths (`speedOf`, `courseOf`,
-`turnToward`, `limitSpeed`...) is in `src/motion.ts`. Keep the order of
-floating-point operations when you move simulation maths into a helper, or the saved fights change. The arena's wraparound belongs to the `Arena` class (`src/arena.ts`, `world.arena`): ask it for the short way between two points (`dx`, `dy`, `distance`, `bearing`, `touching`) and to move or place one (`shift`, `place`, `pointFrom`), rather than doing sums with the arena's width and height. The computer pilot (`src/ai.ts`) works down its priorities in named steps (`avoidCentralBody`, `avoidHazards`, `avoidAsteroids`, `fight`, `cruise`) that fill in a `Situation`, which `want` then asks about each ability (`aimedWithin`, `hitTolerance`...); give a new threshold in a step a named constant at the top of that file (how far off it may aim and still fire is a setting, `ai.minimumAimToleranceDegrees` in `config/game.json`). How things change over time for the eye and ear is in `src/curves.ts` (`wave` for a pulse or flicker, `rampUp`/`rampDown` for fades, `lerp`, `clamp01`, `approach` for smooth following, `drain`): use those rather than a bare `Math.sin(t * ...)` or `Math.min(1, ...)`, and `FULL_TURN` rather than `Math.PI * 2`. The renderer (`src/render.ts`) keeps one view per thing in the world, and each kind of thing has its view class in `src/views/` (`ShipView`, `AsteroidView`, `WellView`, `PropView`...), which builds the meshes, poses them each frame in `update` and frees them in `dispose` (with `freeTree` from `src/dispose.ts`, which skips whatever was marked with `markShared`: mark any shape or material that more than one thing uses; free a lone material with `freeMaterial` rather than `dispose()`, which keeps its compiled shader for the next match); a new kind of entity gets a class there and a line in `src/views/index.ts`. Many small short-lived things drawn as one batch (sparks, exhaust, smoke) go through a `ParticlePool` (`src/particle-pool.ts`), which draws and uploads only the live ones; the arena is drawn once per wraparound copy in view each frame (`drawScenes`), so give anything new a true bounding shape rather than `frustumCulled = false`, or every copy pays for it (`e2e/draw-cost.spec.ts` counts). Whatever the arena and the sky (`drawScenes`) draw with a new material is built by the `ShaderGate` (`src/shader-gate.ts`) before the frame and kept out of sight until the browser has built it in the background, so a new effect needs no warming up by hand (without `KHR_parallel_shader_compile` the frame still waits for the build). The composer's own passes and the sky bake are built on the menu's first frames, outside the gate. A beam or any other straight path is a `Ray` (`src/ray.ts`): ask it how far `along` or `aside` something is and where it makes its `entry`. The `World` class (`src/sim.ts`)
-holds the state and the order of a step; what happens in a step is in
-`src/sim/<topic>.ts` as plain functions taking the world first
-(`updateProjectile(world, p)`), so add simulation code to the file for its topic. A ship's
-mesh is built by its hull type's file in `src/hulls/` (register a new one in
-`src/hulls/index.ts`), using the toolkit from `models.ts`. Simulation tests are
-grouped by feature (`test/weapons.test.ts`, `beams`, `fields`, `drones`,
-`movement`, `firing`, `world`); set up worlds with `duel`, `run` and `hold` from
-`test/arena.ts`, and use `ability(cfg, slot, type)` from `test/helpers.ts` to get
-an ability as its exact type.
+All code is strict TypeScript that Node and Vite run by stripping the types.
+Use only erasable syntax (no `enum`, `namespace` or constructor parameter
+properties) and import with the `.ts`/`.tsx` extension.
+
+The comment at the top of each file in `src/` says what it is for. Read it before
+adding to that file or writing a helper of your own.
+
+### Where new code goes
+
+- **Simulation step:** a plain function taking the world first
+  (`updateProjectile(world, p)`), in `src/sim/<topic>.ts`. The `World` class
+  (`src/sim.ts`) holds the state, the order of a step and what every body shares
+  (gravity, movement). Types of ships, shots, drones and events:
+  `src/entities.ts`.
+- **Computer pilot:** `src/ai.ts`. Give a new threshold a named constant at the
+  top of the file.
+- **New kind of thing in the world:** a view class in `src/views/`, added to
+  `Drawable`, `drawables` and `build` in `src/views/index.ts`. A new list on
+  `World` also goes in `STATE_KEYS` and `hashWorld` (`src/netstate.ts`). Nothing
+  fails if you forget: it isn't drawn, or online play loses it.
+- **Ability type:** the steps at the top of `src/abilities/index.ts`, and a case
+  in `want` (`src/ai.ts`), or the computer pilot never uses it.
+- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts`,
+  using the toolkit from `src/models.ts`, the parts in `src/hulls/parts.ts` and
+  the curved shapes in `src/hulls/shapes.ts`. Look at it in
+  `/tools/ship-gallery.html?only=<ship id>` (dev server).
+- **Simulation test:** the `test/<feature>.test.ts` it belongs to. Set up worlds
+  with `duel`, `run` and `hold` from `test/arena.ts`, and get an ability as its
+  exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
+
+### Config fields
+
+Every field needs a type and a description. Run `mise run docs` after changing
+either.
+
+- **Ships:** type in `src/types.ts`, description in `src/ship-fields.ts`.
+- **Abilities:** all in `src/abilities/<type>.ts`, with defaults and stat-card
+  wording.
+- **Other files:** type in `src/types.ts`, description in
+  `src/config-fields/<file>.ts`. Put an optional field in the shipped JSON too,
+  set to its default: a test compares the descriptions with that file.
+
+### Use these instead of writing the maths out
+
+- **Angles** (`src/angles.ts`): `Radians` in the simulation, `Degrees` in config.
+  Convert with `toRadians`, and do arithmetic with the helpers (`turned`,
+  `times`, `turnIn`...), never `as Radians`. `FULL_TURN`, not `Math.PI * 2`.
+- **Moving bodies** (`src/motion.ts`): `speedOf`, `courseOf`, `turnToward`,
+  `kick`...
+- **Distances and positions** (`world.arena`, `src/arena.ts`): the arena wraps
+  around, so never subtract coordinates or use its width and height yourself.
+- **Beams and other straight paths:** `Ray` (`src/ray.ts`).
+- **Fades, pulses and smooth following** (`src/curves.ts`): `wave`, `rampUp`,
+  `approach`..., not a bare `Math.sin(t * ...)` or `Math.min(1, ...)`.
+
+When you move simulation maths into a helper, keep the order of its
+floating-point operations, or the saved fights change.
+
+### Drawing (three.js)
+
+- Free meshes with `freeTree` and a lone material with `freeMaterial`
+  (`src/dispose.ts`), never `material.dispose()`, which can throw away a compiled
+  shader the next match needs. Mark any shape or material that several things
+  share with `markShared`.
+- A hull's still parts are joined into one mesh per material, so another part is
+  nearly free and another material costs a draw call. Wrap whatever its `update`
+  moves, scales or hides in `k.moving(...)`, and any material it changes in
+  `k.live(...)`.
+- Draw many small short-lived things as one batch with a `ParticlePool`
+  (`src/particle-pool.ts`).
+- Give anything new a true bounding shape, not `frustumCulled = false`: the arena
+  is drawn once per wraparound copy in view, and each copy would pay for it.
+- Don't warm up shaders by hand. `src/shader-gate.ts` does it for whatever
+  `drawScenes` draws. The composer's passes and the sky bake are outside it, and
+  are built on the menu's first frames: add a new pass there, not mid-match.
 
 ## Tests
 
-- Every bug you fix, whoever found it, needs a test that fails without the fix. Changing an
-  existing test is fine as long as it still covers what it did.
-- `mise run test`: unit tests (`test/*.test.ts`, plain `node --test`).
-- `mise run e2e`: browser UI tests (`e2e/*.spec.ts`, Playwright Test). First
-  time: `npx playwright install chromium`. They build the game and serve
-  `dist/` on port 8790 (`node tools/serve.ts --built 8790`), so they test
-  what ships. No network access is needed. Set `E2E_PORT` to run them in two
-  checkouts at once; on the same port, one tests the other's build.
-- `mise run typecheck`: `tsc` over everything (no output files).
-- Every matchup is replayed and its end state compared with the fingerprints
-  in `test/golden/replays.json` (`test/net.test.ts`), so a refactor that
-  changes any fight fails. When a change is meant to change how fights go (a
-  rule, the AI, a ship's stats), run `mise run record-replays` and commit the
-  new file with it.
-- `mise run tla`: model-checks the online protocol. `tla/Lockstep.tla` is a
-  TLA+ model of the lockstep in `src/net.ts` and the spectator feed in
-  `src/online.ts`; `tla/Match.tla` of how a match ends and the next starts
-  (`OnlineSession` in `src/online.ts`). Each `tla/<Module>.<name>.cfg` is one
-  model to check (under a minute in all). When you change how those messages are sent, received or acted on,
-  change the model to match and run it; a failure prints the steps that lead
-  there. The task installs Java through mise.
-- GitHub Actions runs all four on every PR (`.github/workflows/test.yml`). When you
-  change UI behaviour, add or update a spec in `e2e/` rather than checking by
-  hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
-  `openGame` stops it before the first frame, so nothing is drawn (no
-  textures or ship models built) until a test ticks with rendering on; turn
-  rendering off (`setRendering(false)`) when a test only checks state.
-- Stand-ins for what tests can't use for real (PeerJS, a GPU that builds shaders in the
-  background, the link between two pages) each live in a file of their own: `e2e/fakes/` for
-  the browser tests, `test/fakes/` for the unit tests. A fake that runs in the page goes there
-  as its classes' source text (see `e2e/fakes/peerjs.ts`), so it imports nothing but
-  `e2e/fakes/emitter.ts` and has no static fields.
-- Keep the whole wait short (the goal is under two minutes). The saved-world
-  test in `test/net.test.ts` spreads its matchups over one worker per core
-  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side, and splits the UI tests over
-  four machines that each run one test at a time. Its log lists how long each test took: keep one that draws
-  under about 30 seconds there, half the limit, so that a slow machine can't run it out of time.
+Every bug you fix, whoever found it, needs a test that fails without the fix.
+Changing an existing test is fine as long as it still covers what it did.
+
+CI runs these on every PR. In a new checkout, run `mise run install` first.
+
+- `mise run typecheck`
+- `mise run test`: unit tests (`test/*.test.ts`).
+- `mise run e2e`: browser tests (`e2e/*.spec.ts`, Playwright) on a build of
+  their own. Run `npx playwright install chromium` once first. A server already on
+  their port is tested instead, whatever it built, so set `E2E_PORT` to run them
+  in two checkouts at once.
+- `mise run tla`: checks the models of online play (`tla/README.md`).
+
+Keep the whole wait on CI under two minutes.
+
+### When a change needs more than a test
+
+- **Fights go differently** (a rule, the AI, a ship's stats): run
+  `mise run record-replays` and commit `test/golden/replays.json`. If you
+  meant to change no fight, the replay test failing means a bug, unless you added
+  a ship or changed `hashWorld`. Record on Linux x64, as CI does: on ARM (newer
+  Macs), about 250 fights fail on an untouched `main`.
+- **Online messages** are sent, received or acted on differently (`src/net.ts`,
+  `src/online.ts`): if `tla/README.md` says a model covers them, change the model
+  to match and run it.
+- **Messages, world snapshots or the simulation's rules** change: raise
+  `PROTOCOL_VERSION` (`src/protocol.ts`), or old and new builds play each other
+  and disagree. No test notices.
+- **UI behaviour:** add or update a spec in `e2e/`.
+
+### Writing browser tests
+
+- `openGame` stops the game's clock before the first frame. Step it with
+  `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
+  a second, however much you ask for. Call `setRendering(false)` when a test only
+  checks state.
+- Keep a test that draws under about 30 seconds on CI (its log lists each one),
+  half the limit, so that a slow machine can't run it out of time.
+- Stand-ins for what tests can't use for real, such as PeerJS, each have a file in
+  `e2e/fakes/` (`test/fakes/` for unit tests). One that runs in the page is
+  passed as source text, so it imports nothing but `e2e/fakes/emitter.ts` and has
+  no static fields.
 
 ## Reviewing a change
 
