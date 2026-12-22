@@ -215,6 +215,7 @@ export class ConfigEditor {
   async renderFiles(): Promise<void> {
     const nav = $(this.root, '.files');
     const list = await this.fileList();
+    const focused = nav.contains(document.activeElement);
     nav.innerHTML = '';
     list.forEach(([path, label, unlisted], i) => {
       if (i === FIXED_FILES.length) nav.insertAdjacentHTML('beforeend', '<h3>Ships</h3>');
@@ -230,6 +231,8 @@ export class ConfigEditor {
       b.addEventListener('click', () => this.select(path));
       nav.appendChild(b);
     });
+    // The button that was clicked is gone, and with nothing in the editor focused its keys (Ctrl+S, Esc) wouldn't work.
+    if (focused) nav.querySelector<HTMLElement>('.sel')?.focus({ preventScroll: true });
   }
 
   async serverFile(path: string): Promise<Json> {
@@ -475,7 +478,9 @@ export class ConfigEditor {
       ship = JSON.parse(this.text.value);
       index = await this.draftValue(INDEX);
     } catch (e) { this.status(`Fix this file first: ${(e as Error).message}`, true); return; }
-    if (index.ships.includes(id) || (await this.serverFile(shipPath(id))) !== null) { this.status(`There is already a ship called "${id}".`, true); return; }
+    // A ship of the player's own may be missing from the list, or saved by another tab. (One just deleted has an empty draft.)
+    const draft = this.drafts.get(shipPath(id)), own = draft === undefined ? shipPath(id) in this.store.load() : !!draft.trim();
+    if (own || index.ships.includes(id) || (await this.serverFile(shipPath(id))) !== null) { this.status(`There is already a ship called "${id}".`, true); return; }
     ship.id = id;
     ship.name = `${ship.name ?? id} II`;
     this.setDraft(shipPath(id), ship);
@@ -554,7 +559,7 @@ export class ConfigEditor {
   /** The tweaks saved in this browser at this moment, to save others on top of. Throws if that would lose some. */
   stored(): TweakFiles {
     const files = this.store.load();
-    if (this.store.newer) throw new Error('Your saved tweaks come from a newer version of the game; saving here would overwrite them.');
+    if (this.store.newer) throw new Error('Your saved tweaks come from a newer version of the game, and this would overwrite them. To do without them, copy any edits you want to keep, then use Reset all tweaks.');
     return files;
   }
 
@@ -607,6 +612,7 @@ export class ConfigEditor {
 
   exportFile(): void {
     const files = this.store.load();
+    if (this.store.newer) { this.status('Your saved tweaks come from a newer version of the game, so only that version can export them.', true); return; }
     if (!Object.keys(files).length) { this.status('You have no saved tweaks to export yet.', true); return; }
     const blob = new Blob([`${JSON.stringify(exportTweaks(files), null, 2)}\n`], { type: 'application/json' });
     const a = document.createElement('a');
@@ -633,6 +639,7 @@ export class ConfigEditor {
       if (parsed.warnings.length) notes.push(`These were made for an older config format: ${parsed.warnings.join(' ')}`);
       const harmless = await this.check(files);
       if (harmless.length) notes.push(`Something in them is not right: ${describeProblems(harmless)}`);
+      this.stored(); // the saved ones are replaced, but not if they come from a newer version
       this.store.save(files);
     } catch (e) {
       this.failed(e as Error);

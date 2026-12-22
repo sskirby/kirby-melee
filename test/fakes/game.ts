@@ -127,7 +127,7 @@ export class FakeGame implements Shared {
     if (this.teamMatch!.over) { this.showResult(); return; }
     this.state = 'between';
     this.overlay = 'between';
-    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+    if (this.online) this.online.next = null;
   }
 
   showResult(): void {
