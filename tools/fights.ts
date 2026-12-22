@@ -12,11 +12,9 @@ export const loadRoster = () => loadConfig(async (path) => JSON.parse(await read
 
 /** A fight nobody has won by now is a draw. */
 const MAX_SECONDS = 180;
-/** Seeds kept apart for each pairing: more fights than this in one pairing would share seeds with the next one. */
-const SEEDS_PER_PAIRING = 100_000;
 
-/** What killed a ship: flying into the central body or an asteroid, or anything the other ship did. */
-export type Killer = 'centralBody' | 'asteroid' | 'enemy';
+/** What killed a ship: flying into the central body or an asteroid, or the fighting (shots, its own included, and ramming). */
+export type Killer = 'centralBody' | 'asteroid' | 'combat';
 
 /** One ship's side of a fight. */
 export interface Side {
@@ -35,12 +33,22 @@ export interface Fight {
 }
 
 /**
- * The seed of a pairing's `k`th fight. Each pairing has seeds of its own, so that a ship's
- * fights are not the same few central bodies and asteroid fields over and over, and they
- * stay the same whatever else is played, so that runs before and after a change compare.
+ * The seed of the `k`th fight between two ships, whichever is named first. It is made from
+ * their names, so a pairing's fights stay the same whatever else is played and whichever
+ * ships are added, and no other pairing or `base` plays the same few central bodies and
+ * asteroid fields.
  */
-export function fightSeed(base: number, i: number, j: number, rosterSize: number, k: number): number {
-  return base + (i * rosterSize + j) * SEEDS_PER_PAIRING + k;
+export function fightSeed(base: number, a: string, b: string, k: number): number {
+  let hash = 0x811c9dc5; // FNV-1a
+  for (const char of [base, ...[a, b].sort()].join(' ')) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return (hash + k) >>> 0;
+}
+
+/** Fly fights number `from` up to `to` between two ships. They take turns at each side, so that where a ship starts doesn't favour it. */
+export function flyPairing(game: GameConfig, a: ShipConfig, b: ShipConfig, seed: number, from: number, to: number): Fight[] {
+  const flown: Fight[] = [];
+  for (let k = from; k < to; k++) flown.push(fly(game, ...(k % 2 ? [b, a] as const : [a, b] as const), fightSeed(seed, a.id, b.id, k)));
+  return flown;
 }
 
 /** Fly one fight to its end. */
@@ -49,7 +57,8 @@ export function fly(game: GameConfig, a: ShipConfig, b: ShipConfig, seed: number
   const pilots = world.ships.map((s) => new AIPilot(world, s));
   const usedSpecial = [false, false];
   const steps = Math.round(MAX_SECONDS / world.dt);
-  for (let i = 0; i < steps && !world.over; i++) {
+  // The world is over a moment after a ship dies, so a kill at the last moment gets to finish.
+  for (let i = 0; !world.over && (i < steps || world.ships.some((s) => !s.alive)); i++) {
     world.step(pilots.map((p) => p.update()));
     for (const e of world.events) {
       if (e.type === 'ability' && e.slot === 'secondary') usedSpecial[world.ships.findIndex((s) => s.id === e.id)] = true;
@@ -60,7 +69,7 @@ export function fly(game: GameConfig, a: ShipConfig, b: ShipConfig, seed: number
   }
   const side = (n: number): Side => {
     const s = world.ships[n];
-    return { ship: s.cfg.id, won: world.over && world.winner === n, killer: s.alive ? null : s.crashedInto?.what ?? 'enemy', usedSpecial: usedSpecial[n] };
+    return { ship: s.cfg.id, won: world.over && world.winner === n, killer: s.alive ? null : s.crashedInto?.what ?? 'combat', usedSpecial: usedSpecial[n] };
   };
   return { sides: [side(0), side(1)], body: world.theme.centralBody.kind, seconds: world.time };
 }
@@ -70,7 +79,7 @@ export interface ShipRecord {
   ship: string;
   fights: number;
   winRate: number;
-  /** One standard error of the win rate: another run lands within this of it about two times in three. */
+  /** One standard error of the win rate: the true rate is within this of it about two times in three. Two runs differ by about 1.4 times this. */
   error: number;
   draws: number;
   killedBy: { [K in Killer]: number };
@@ -98,7 +107,7 @@ export function recordOf(ship: string, all: readonly Fight[]): ShipRecord {
     winRate: share((m) => m.me.won),
     error: standardError([...byFoe.values()].map((fights) => ({ wins: fights.filter((m) => m.me.won).length, fights: fights.length }))),
     draws: share((m) => !m.me.won && !m.foe.won),
-    killedBy: { centralBody: share((m) => m.me.killer === 'centralBody'), asteroid: share((m) => m.me.killer === 'asteroid'), enemy: share((m) => m.me.killer === 'enemy') },
+    killedBy: { centralBody: share((m) => m.me.killer === 'centralBody'), asteroid: share((m) => m.me.killer === 'asteroid'), combat: share((m) => m.me.killer === 'combat') },
     winRateAt: { planet: winRateAt('planet'), star: winRateAt('star'), blackHole: winRateAt('blackHole') },
     specialUnused: share((m) => !m.me.usedSpecial),
     seconds: mine.reduce((t, m) => t + m.fight.seconds, 0) / Math.max(1, mine.length),
@@ -107,19 +116,16 @@ export function recordOf(ship: string, all: readonly Fight[]): ShipRecord {
 
 /**
  * The standard error of a win rate over several opponents. Which opponents are easy is not
- * chance, so only the luck within each pairing counts, unless a pairing has a single fight
- * and says nothing about its luck.
+ * chance, so only the luck within each pairing counts. A win and a loss are added to each
+ * pairing when judging its luck, or a few fights that all went one way would look certain.
  */
 export function standardError(pairings: readonly { wins: number; fights: number }[]): number {
   const total = pairings.reduce((n, p) => n + p.fights, 0);
-  if (!total) return 0;
-  if (pairings.some((p) => p.fights < 2)) {
-    const rate = pairings.reduce((n, p) => n + p.wins, 0) / total;
-    return Math.sqrt((rate * (1 - rate)) / total);
-  }
-  // Each pairing's fights * its variance, estimated from its own fights (hence the - 1).
-  const variance = pairings.reduce((v, { wins, fights }) => v + (fights * wins * (fights - wins)) / (fights * (fights - 1)), 0);
-  return Math.sqrt(variance) / total;
+  const variance = pairings.reduce((v, { wins, fights }) => {
+    const rate = (wins + 1) / (fights + 2);
+    return v + fights * rate * (1 - rate);
+  }, 0);
+  return Math.sqrt(variance) / Math.max(1, total);
 }
 
 /** score = base + perWin * win rate */

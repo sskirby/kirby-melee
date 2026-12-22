@@ -1,21 +1,15 @@
 // Flies the balance tool's fights on a thread of its own (started by tools/simulate.ts). It is
-// sent one pairing at a time, and answers with that pairing's fights.
+// sent one batch at a time, and answers with that batch's fights.
 import { parentPort, workerData } from 'node:worker_threads';
-import { fightSeed, fly, loadRoster, type Fight } from './fights.ts';
+import { flyPairing, loadRoster } from './fights.ts';
 
-export interface Orders { fights: number; seed: number }
-/** Places in the roster of the two ships. */
-export type Pairing = [number, number];
+export interface Orders { seed: number }
+/** Some of the fights between two ships (their places in the roster): number `from` up to `to`. */
+export interface Batch { pairing: [number, number]; from: number; to: number }
 
-const { fights, seed } = workerData as Orders;
+const { seed } = workerData as Orders;
 const { game, ships } = await loadRoster();
 
-parentPort!.on('message', ([i, j]: Pairing) => {
-  const flown: Fight[] = [];
-  for (let k = 0; k < fights; k++) {
-    // Take turns at each side, so that where a ship starts doesn't favour it.
-    const [a, b] = k % 2 ? [ships[j], ships[i]] : [ships[i], ships[j]];
-    flown.push(fly(game, a, b, fightSeed(seed, i, j, ships.length, k)));
-  }
-  parentPort!.postMessage(flown);
+parentPort!.on('message', ({ pairing: [i, j], from, to }: Batch) => {
+  parentPort!.postMessage(flyPairing(game, ships[i], ships[j], seed, from, to));
 });

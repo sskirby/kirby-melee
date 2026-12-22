@@ -321,8 +321,9 @@ node tools/simulate.ts 40 stasis_warden                    # one ship against al
 node tools/simulate.ts talon_interceptor bastion_carrier   # these ships against each other
 ```
 
-`--against-all` flies several ships each against the whole roster, `--seed 5000` plays other fights,
-and `--threads 2` leaves cores free. The same seed always plays the same fights, so to see what a change
+`--against-all` flies several ships each against the whole roster, `--pairings` lists every pairing when
+the whole roster flies, `--seed 5000` plays other fights, and `--threads 2` leaves cores free. (npm needs
+`--` before them: `npm run simulate -- --seed 5000`.) The same seed always plays the same fights, so to see what a change
 to a ship does, run the same command before and after it.
 
 `node tools/record-reel.ts reel.mp4` records real AI-vs-AI matches from the game

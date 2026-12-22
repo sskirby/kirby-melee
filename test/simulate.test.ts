@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { fightSeed, fitScores, recordOf, scoreAt, standardError, type Killer, type Side } from '../tools/fights.ts';
+import { calm, byId, ships, still } from './arena.ts';
+import { degrees } from '../src/angles.ts';
+import { fightSeed, fitScores, fly, flyPairing, recordOf, scoreAt, standardError, type Killer, type Side } from '../tools/fights.ts';
+import type { ShipConfig } from '../src/types.ts';
 
 const simulate = (...args: string[]) => spawnSync(process.execPath, [fileURLToPath(new URL('../tools/simulate.ts', import.meta.url)), ...args], { encoding: 'utf8' });
 
@@ -32,8 +35,15 @@ test('simulate given one ship flies it against every other, the same fights on a
   const [one, three] = ['1', '3'].map((threads) => simulate('1', 'fold_navigator', '--threads', threads));
   assert.equal(one.status, 0, one.stderr);
   assert.equal(one.stdout, three.stdout);
-  assert.equal(one.stdout.match(/^fold_navigator vs /gm)?.length, 35);
+  assert.equal(one.stdout.match(/^fold_navigator vs /gm)?.length, ships.length - 1);
   assert.equal(one.stdout.match(/^fold_navigator  /gm)?.length, 1, 'one row in the table');
+});
+
+test('simulate --against-all flies each ship against every other', () => {
+  const r = simulate('1', '--against-all', 'iron_swarm', 'chrome_raider');
+  assert.equal(r.status, 0, r.stderr);
+  // Each against the other 34, and each other once.
+  assert.equal(r.stdout.match(/ vs /g)?.length, 2 * (ships.length - 2) + 1);
 });
 
 test('simulate flies other fights with another seed', () => {
@@ -46,6 +56,7 @@ for (const [args, complaint] of [
   [['1', 'iron_swarm', '--threads', '0'], /--threads must be a whole number, 1 or more/],
   [['1', 'iron_swarm', '--seed', 'x'], /--seed must be a whole number, 0 or more/],
   [['1', 'iron_swarm', '--sead', '2'], /--sead/],
+  [['1', 'iron_swarm', 'iron_swarm'], /Named twice: iron_swarm/],
 ] as const) test(`simulate turns down "${args.join(' ')}"`, () => {
   const r = simulate(...args);
   assert.equal(r.status, 1);
@@ -59,26 +70,25 @@ const won = (ship: string): Side => ({ ...side(ship, null), won: true });
 
 test('a ship record counts wins, draws, what killed it, and where', () => {
   const r = recordOf('a', [
-    { sides: [won('a'), side('b', 'enemy')], body: 'planet', seconds: 10 },
+    { sides: [won('a'), side('b', 'combat')], body: 'planet', seconds: 10 },
     { sides: [won('b'), side('a', 'centralBody', false)], body: 'planet', seconds: 20 },
     { sides: [side('a', 'asteroid'), won('c')], body: 'star', seconds: 30 },
     { sides: [side('a', null), side('c', null)], body: 'star', seconds: 180 },
-    { sides: [won('b'), side('c', 'enemy')], body: 'blackHole', seconds: 1000 },
+    { sides: [won('b'), side('c', 'combat')], body: 'blackHole', seconds: 1000 },
   ]);
   assert.deepEqual(r, {
     ship: 'a', fights: 4, winRate: 0.25, error: r.error, draws: 0.25,
-    killedBy: { centralBody: 0.25, asteroid: 0.25, enemy: 0 },
+    killedBy: { centralBody: 0.25, asteroid: 0.25, combat: 0 },
     winRateAt: { planet: 0.5, star: 0, blackHole: null },
     specialUnused: 0.25, seconds: 60,
   });
 });
 
 test('the error of a win rate counts luck within a pairing, not that some opponents are easier', () => {
-  assert.equal(standardError([{ wins: 10, fights: 10 }, { wins: 0, fights: 10 }]), 0);
-  // 5 of 10 twice: each fight's variance is 0.25 * 10/9, over 20 fights.
-  assert.ok(Math.abs(standardError([{ wins: 5, fights: 10 }, { wins: 5, fights: 10 }]) - Math.sqrt(0.25 * (10 / 9) / 20)) < 1e-12);
-  // One fight a pairing can't tell luck from an easy opponent, so it counts as luck.
-  assert.equal(standardError([{ wins: 1, fights: 1 }, { wins: 0, fights: 1 }]), Math.sqrt(0.25 / 2));
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < b * 0.02, `${a} is not near ${b}`);
+  near(standardError([{ wins: 500, fights: 1000 }, { wins: 500, fights: 1000 }]), Math.sqrt(0.25 / 2000));
+  assert.ok(standardError([{ wins: 1000, fights: 1000 }, { wins: 0, fights: 1000 }]) < 0.001);
+  assert.ok(standardError([{ wins: 3, fights: 3 }]) > 0.2, 'three wins in three are not certain');
 });
 
 test('the score line goes through ships whose scores follow their win rates', () => {
@@ -88,7 +98,47 @@ test('the score line goes through ships whose scores follow their win rates', ()
   assert.equal(fitScores([{ winRate: 0.5, score: 20 }, { winRate: 0.5, score: 30 }]), null);
 });
 
-test('no two pairings share a fight seed', () => {
-  const seeds = [[0, 1], [0, 2], [1, 2], [2, 3]].flatMap(([i, j]) => [0, 1, 99_999].map((k) => fightSeed(1000, i, j, 36, k)));
+test('each pairing, and each --seed, has fights of its own', () => {
+  const seeds = [1000, 1001, 1002].flatMap((base) => [['a', 'b'], ['a', 'c'], ['b', 'c']].flatMap(([a, b]) => Array.from({ length: 100 }, (_, k) => fightSeed(base, a, b, k))));
   assert.equal(new Set(seeds).size, seeds.length);
+  assert.equal(fightSeed(1000, 'a', 'b', 3), fightSeed(1000, 'b', 'a', 3));
+});
+
+// ---------------------------------------------------------------- the fights
+
+const ship = (id: string, changes: Partial<ShipConfig>): ShipConfig => ({ ...byId(id), ...changes });
+
+test('a flown fight reports who won, from either side, and that the loser died fighting', () => {
+  const strong = ship('dawnstar_battleship', { crew: 500 }), weak = ship('iron_swarm', { crew: 1 });
+  const [first, second] = [fly(calm, strong, weak, 1), fly(calm, weak, strong, 1)];
+  for (const [f, winner] of [[first, 0], [second, 1]] as const) {
+    assert.deepEqual(f.sides.map((s) => s.won), [winner === 0, winner === 1]);
+    assert.deepEqual(f.sides.map((s) => s.killer), winner ? ['combat', null] : [null, 'combat']);
+  }
+  assert.equal(first.body, 'planet');
+});
+
+test('a flown fight reports a ship that fell into the central body', () => {
+  const adrift = ship('iron_swarm', { thrust: 0, turnRate: degrees(0), crew: 1, secondary: undefined });
+  const f = fly(still, adrift, ship('mire_leech', { crew: 500, primary: undefined, secondary: undefined }), 1);
+  assert.equal(f.sides[0].killer, 'centralBody');
+});
+
+test('a flown fight reports whether each ship used its special, held or pressed', () => {
+  for (const id of ['stasis_warden', 'fold_navigator']) {
+    const broke = ship(id, { energy: { max: 0, regenPerSecond: 0 } });
+    const foe = ship('mire_leech', { crew: 500, primary: undefined, secondary: undefined });
+    const used = (cfg: ShipConfig) => fly(calm, cfg, foe, 1).sides.map((s) => s.usedSpecial);
+    assert.deepEqual(used(byId(id)), [true, false], id);
+    assert.deepEqual(used(broke), [false, false], `${id} without energy`);
+  }
+});
+
+test('the fights of a pairing alternate sides, take their seeds from it, and come out the same in parts', () => {
+  const [a, b] = [byId('iron_swarm'), byId('talon_interceptor')];
+  const all = flyPairing(calm, a, b, 7, 0, 3);
+  assert.deepEqual(all.map((f) => f.sides[0].ship), [a.id, b.id, a.id]);
+  assert.deepEqual(all, [...flyPairing(calm, a, b, 7, 0, 2), ...flyPairing(calm, a, b, 7, 2, 3)]);
+  assert.deepEqual(all[1], fly(calm, b, a, fightSeed(7, a.id, b.id, 1)));
+  assert.notDeepEqual(all[0], all[2]);
 });

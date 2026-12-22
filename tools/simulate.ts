@@ -10,13 +10,17 @@
 //   node tools/simulate.ts --against-all talon_interceptor bastion_carrier   # each against all the others
 //
 //   --seed 5000    other fights than the usual ones. The same seed always gives the same fights.
+//   --pairings     also list every pairing when the whole roster flies
 //   --threads 2    how many fights to fly at once (default: one per core)
 
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { fitScores, loadRoster, recordOf, scoreAt, type Fight, type ScoreLine, type ShipRecord } from './fights.ts';
-import type { Orders, Pairing } from './fight-worker.ts';
+import type { Batch, Orders } from './fight-worker.ts';
+
+/** Fights handed to a thread at a time. */
+const BATCH = 10;
 
 /**
  * How scores went with win rates over the whole roster the last time the scores were set, to
@@ -31,7 +35,7 @@ const fail = (message: string): never => {
 
 function readArguments() {
   try {
-    return parseArgs({ allowPositionals: true, options: { seed: { type: 'string', default: '1000' }, threads: { type: 'string', default: String(availableParallelism()) }, 'against-all': { type: 'boolean', default: false } } });
+    return parseArgs({ allowPositionals: true, options: { seed: { type: 'string', default: '1000' }, threads: { type: 'string', default: String(availableParallelism()) }, 'against-all': { type: 'boolean', default: false }, pairings: { type: 'boolean', default: false } } });
   } catch (e) {
     return fail((e as Error).message);
   }
@@ -51,12 +55,14 @@ const threads = wholeNumber(values.threads, '--threads', 1);
 const { ships } = await loadRoster();
 const unknown = positionals.filter((id) => !ships.some((s) => s.id === id));
 if (unknown.length) fail(`No such ship: ${unknown.join(', ')}\nShips: ${ships.map((s) => s.id).join(', ')}`);
+const twice = positionals.filter((id, n) => positionals.indexOf(id) < n);
+if (twice.length) fail(`Named twice: ${twice.join(', ')}`);
 
 const chosen = positionals.length ? ships.filter((s) => positionals.includes(s.id)) : ships;
 const wholeRoster = chosen.length === ships.length;
 const againstAll = wholeRoster || values['against-all'] || chosen.length === 1;
 
-const pairings: Pairing[] = [];
+const pairings: Batch['pairing'][] = [];
 for (let i = 0; i < ships.length; i++) {
   for (let j = i + 1; j < ships.length; j++) {
     const known = [ships[i], ships[j]].filter((s) => chosen.includes(s)).length;
@@ -64,23 +70,25 @@ for (let i = 0; i < ships.length; i++) {
   }
 }
 
-/** Fly every pairing, spread over the threads; the fights come back in the pairings' order. */
+/** Fly every pairing, spread over the threads; returns each pairing's fights. */
 async function flyAll(): Promise<Fight[][]> {
+  const batches: Batch[] = pairings.flatMap((pairing) => Array.from({ length: Math.ceil(fights / BATCH) }, (_, n) => (
+    { pairing, from: n * BATCH, to: Math.min(fights, (n + 1) * BATCH) })));
   const flown: Fight[][] = [];
   let next = 0;
-  await Promise.all(Array.from({ length: Math.min(threads, pairings.length) }, () => new Promise<void>((resolve, reject) => {
-    const worker = new Worker(new URL('./fight-worker.ts', import.meta.url), { workerData: { fights, seed } satisfies Orders });
+  await Promise.all(Array.from({ length: Math.min(threads, batches.length) }, () => new Promise<void>((resolve, reject) => {
+    const worker = new Worker(new URL('./fight-worker.ts', import.meta.url), { workerData: { seed } satisfies Orders });
     let at = -1;
     const more = () => {
       at = next++;
-      if (at < pairings.length) worker.postMessage(pairings[at]);
+      if (at < batches.length) worker.postMessage(batches[at]);
       else { resolve(); void worker.terminate(); }
     };
     worker.on('message', (done: Fight[]) => { flown[at] = done; more(); });
     worker.on('error', reject);
     more();
   })));
-  return flown;
+  return pairings.map((pairing) => flown.filter((_, n) => batches[n].pairing === pairing).flat());
 }
 
 const percent = (share: number | null) => (share === null ? '-' : (share * 100).toFixed(1));
@@ -91,10 +99,13 @@ function table(rows: string[][]): string {
   return rows.map((r) => r.map((cell, c) => (c ? cell.padStart(widths[c]) : cell.padEnd(widths[c]))).join('  ').trimEnd()).join('\n');
 }
 
+// Someone who reads only the first lines (`| head`) closes the pipe: not an error.
+process.stdout.on('error', (e: NodeJS.ErrnoException) => { if (e.code !== 'EPIPE') throw e; });
+
 const flown = await flyAll();
 console.log(`${fights} fights per pairing, computer against computer, sides alternate, seed ${seed}\n`);
 
-if (!wholeRoster) {
+if (!wholeRoster || values.pairings) {
   console.log(table([['pairing', 'wins', 'wins', 'draws', 'seconds'], ...pairings.map(([i, j], n) => {
     const wins = (id: string) => flown[n].filter((f) => f.sides.some((s) => s.ship === id && s.won)).length;
     // With one ship chosen, it comes first in every row.
@@ -108,15 +119,16 @@ const records = chosen.map((s) => ({ ...recordOf(s.id, all), score: s.score })).
 const line = wholeRoster ? fitScores(records) : againstAll ? ROSTER_LINE : null;
 const row = (r: ShipRecord & { score: number }) => [
   r.ship, percent(r.winRate), percent(r.error), String(r.score), line ? scoreAt(line, r.winRate).toFixed(1) : '-', percent(r.draws),
-  percent(r.killedBy.centralBody), percent(r.killedBy.asteroid), percent(r.killedBy.enemy),
+  percent(r.killedBy.centralBody), percent(r.killedBy.asteroid), percent(r.killedBy.combat),
   percent(r.winRateAt.planet), percent(r.winRateAt.star), percent(r.winRateAt.blackHole),
   percent(r.specialUnused), r.seconds.toFixed(0),
 ];
-console.log(table([['ship', 'win %', '+-', 'score', 'fits', 'draw %', 'died: body', 'rock', 'enemy', 'win %: planet', 'star', 'black hole', 'special unused', 'seconds'], ...records.map(row)]));
+console.log(table([['ship', 'win %', '+-', 'score', 'fits', 'draw %', 'died: body', 'rock', 'combat', 'win %: planet', 'star', 'black hole', 'special unused', 'seconds'], ...records.map(row)]));
 console.log(`
-+- is one standard error of the win rate. Deaths are the % of its fights a ship lost to the
-central body, to an asteroid, and to its enemy. "special unused" is the % of its fights in
-which it never used its special.`);
++- is one standard error of the win rate. Deaths are the % of its fights in which the ship
+died, by flying into the central body or an asteroid, or in the fighting. If both ships
+die the fight is a draw. "special unused" is the % of its fights in which it never used
+its special.`);
 if (line) {
-  console.log(`"fits" is the score that goes with the win rate: ${line.base.toFixed(1)} + ${line.perWin.toFixed(1)} x win rate, ${wholeRoster ? 'fitted to this run' : "from the last run of the whole roster (ROSTER_LINE in tools/simulate.ts)"}.`);
+  console.log(`"fits" is the score that goes with the win rate: ${line.base.toFixed(1)} + ${line.perWin.toFixed(1)} x win rate, ${wholeRoster ? 'fitted to this run' : 'as when the scores were last set (ROSTER_LINE in tools/simulate.ts)'}.`);
 }
