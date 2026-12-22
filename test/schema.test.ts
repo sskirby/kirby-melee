@@ -11,6 +11,7 @@ import { AIPilot } from '../src/ai.ts';
 import { makeRng } from '../src/util.ts';
 import { configSchemas } from '../tools/config-schemas.ts';
 import { tweakedReadJson, parseTweaks, exportTweaks, checkTweakFiles } from '../src/tweaks.ts';
+import { cpuTime } from './helpers.ts';
 import type { Json, TweakFiles } from '../src/types.ts';
 
 const fsRead = async (path: string) => {
@@ -174,12 +175,13 @@ test('problems the files have without the tweaks are not put down to the tweaks'
 });
 
 test('a big file is checked quickly, and what is wrong with it is not lost', async () => {
-  const start = performance.now();
+  const start = cpuTime();
   const many = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
   await harmless({ [TALON]: { primary: Object.fromEntries(many(40_000, (i) => [`k${i}abcd`, 1])) } });
   await assert.rejects(load({ 'config/ships/index.json': { ships: many(75_000, (i) => `s${i}`) } }), /ships needs at most 300 in its list, not 75000/);
   await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: many(170_000, () => 0) } } } }), /layers\[0\] must be an object, not 0/);
-  assert.ok(performance.now() - start < 2000, `${performance.now() - start} ms`); // (10 seconds and more, before)
+  const took = cpuTime() - start;
+  assert.ok(took < 2000, `${took} ms`); // (10 seconds and more, before)
   // A serious problem still counts after a hundred harmless ones; after a hundred serious ones, it stops looking.
   const { turnRate: _, ...talon } = await fsRead(TALON);
   const found = checkFile('ship', { ...talon, ...Object.fromEntries(many(200, (i) => [`k${i}`, 1])), turnRate: 'fast' }, TALON);
