@@ -1,10 +1,11 @@
 // Ship-aura ability looks (src/fx/auras.ts): each ability builds its own effect
 // in the real renderer, the shaders compile, and one-off effects clean up after themselves.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 /** Ability name -> what should show on or around the ship shortly after it fires. */
 const CASES: [string, { layer?: string; transients?: boolean }][] = [
@@ -41,7 +42,8 @@ async function check(page: Page, name: string, want: (typeof CASES)[number][1]):
       const cfg = k.config.ships.find((s) => s.primary?.name === name || s.secondary?.name === name)!;
       const enemy = k.config.ships.find((s) => s.id !== cfg.id)!;
       k.startMatch({ ships: [cfg.id, enemy.id], humans: [true, true], seed: 2 });
-      for (let i = 0; i < 4; i++) { k.setRendering(i === 0); k.tick(1 / 10); } // a little history for a rewind
+      k.setRendering(true);
+      for (let i = 0; i < 4; i++) k.tick(1 / 10); // a little history for a rewind
       k.setRendering(true);
       const s = k.world!.ships[0];
       s.energy = s.cfg.energy.max;
@@ -81,7 +83,6 @@ for (const kind of ['invert', 'freeze', 'shutdown'] as const) {
         halo: (k.renderer.views.get(s.id) as unknown as { model: { halo: { visible: boolean } } }).model.halo.visible,
       });
       const during = look();
-      k.renderer.composer.render = () => {}; // drawn once, which is enough: the rest is only worked out
       for (let i = 0; i < 70; i++) k.tick(1 / 20); // runs out, then the look fades
       return { during, after: look() };
     }, kind);

@@ -1,10 +1,11 @@
 // Stars and black holes draw in the real renderer: their own look instead of a
 // planet's, and their hazard's warning and eruption (shaders compile, no errors).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { CentralBodyKind } from '../src/types.ts';
 
 // Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 for (const kind of ['star', 'blackHole'] as const) {
   test(`a ${kind} draws, and so does its hazard while it builds and fires`, async ({ page }) => {

@@ -4,6 +4,7 @@ import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: this counts what is built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 // Ships that launch decoys and drones and fire modelled shots, against each other.
 const FIGHTS: [string, string][] = [
@@ -13,7 +14,6 @@ const FIGHTS: [string, string][] = [
 ];
 
 test('geometries and textures stay level over many fights', async ({ page }) => {
-  await noPixels(page);
   test.setTimeout(120_000);
   await openGame(page);
   const rounds = await page.evaluate((fights) => {
@@ -56,7 +56,6 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
 });
 
 test('starting the same fight again compiles no shaders', async ({ page }) => {
-  await noPixels(page);
   // Freeing the last material that uses a shader throws the compiled shader
   // away, so the next match would compile it again: a hitch as it starts.
   await page.addInitScript(() => {
