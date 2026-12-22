@@ -9,7 +9,7 @@ import { OnlineSession } from '../../src/online.ts';
 import { RANDOM_SHIP } from '../../src/picks.ts';
 import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.ts';
 import { isHazardLevel, type HazardLevel } from '../../src/hazard-level.ts';
-import type { Game, GameState, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
+import type { Game, GameState, Leaving, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
 import type { BrokerState, Channel } from '../../src/net.ts';
 import type { Release } from '../../src/release.ts';
 import type { Config, Input, ShipConfig } from '../../src/types.ts';
@@ -51,9 +51,9 @@ export class FakeGame implements Shared {
   /** What the last toast said. */
   toastText: string | null = null;
   /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
-  left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
+  left: { reason?: string } & Leaving | null = null;
   /** Why the other side is gone, while the fight or its result stays on screen, whether their invite link still leads to the game, and whether they are offered a reload. */
-  parted: { reason: string; keepInvite?: boolean; reload?: boolean } | null = null;
+  parted: { reason: string } & Leaving | null = null;
   /** This browser's page is out of sight (see hide). */
   hidden = false;
   /** What the tab's title would have told a player looking elsewhere. */
@@ -199,7 +199,7 @@ export class FakeGame implements Shared {
     this.overlay = 'online';
   }
 
-  stayBehind(reason: string, may: { keepInvite?: boolean; reload?: boolean } = {}): void {
+  stayBehind(reason: string, may: Leaving = {}): void {
     this.parted = { reason, keepInvite: may.keepInvite, ...may };
     if (this.state === 'playing') this.state = this.overlay = 'stopped';
   }
@@ -210,7 +210,7 @@ export class FakeGame implements Shared {
     this.online?.sightChanged();
   }
 
-  leaveOnline(how: { reason?: string; reload?: boolean; keepInvite?: boolean } = {}): void {
+  leaveOnline(how: { reason?: string } & Leaving = {}): void {
     const o = this.online;
     this.online = null;
     o?.close();

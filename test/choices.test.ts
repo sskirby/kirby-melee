@@ -1,7 +1,7 @@
 // The remembered menu choices (src/choices.ts): whatever a browser hands back, only what makes sense is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLocalChoices, rememberSeat, seatToken } from '../src/choices.ts';
+import { parseLocalChoices, rememberSeat, saveRoomToReopen, seatToken, takeRoomToReopen } from '../src/choices.ts';
 
 test('local choices read back as they were saved', () => {
   const saved = { mode: 'team' as const, players: [{ ship: 'a', human: true, skill: 'normal' as const, budget: 60, sort: 'name' as const }, { ship: 'random', human: false, skill: 'easy' as const, budget: 100 }] };
@@ -30,4 +30,25 @@ test('a tab asks for its own seat again, whichever room another tab plays in, an
   assert.match(seatToken('ROOMC'), /^[0-9a-f]{32}$/);
   inTab(2);
   assert.equal(seatToken('ROOMB'), 'b');
+});
+
+test('the room to open again after a reload is asked for once, and only just after', (t) => {
+  const kept = new Map<string, string>();
+  globalThis.sessionStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); } } as Storage;
+  let now = 1e12;
+  t.mock.method(Date, 'now', () => now);
+  assert.equal(takeRoomToReopen(), null);
+  for (const room of [{ code: 'ABCDE' }, { code: 'ABCDE', token: 'x' }]) {
+    saveRoomToReopen(room);
+    now += 5000;
+    assert.deepEqual(takeRoomToReopen(), room);
+    assert.equal(takeRoomToReopen(), null);
+  }
+  saveRoomToReopen({ code: 'ABCDE' });
+  now += 61_000;
+  assert.equal(takeRoomToReopen(), null, 'a tab opened again much later');
+  for (const junk of ['[broken', 'null', '7', '{"code":5,"at":1000000000000}', '{"code":"ABCDE"}']) {
+    kept.set('kirbyMelee.room', junk);
+    assert.equal(takeRoomToReopen(), null, junk);
+  }
 });

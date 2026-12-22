@@ -26,7 +26,7 @@ import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
-import { COMING_BACK, type OnlineSession } from './online.ts';
+import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import { clock } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
@@ -183,7 +183,7 @@ function screenNews(g: Game): string {
 /** The line under it that comes and goes. */
 function noteNews(g: Game): string {
   // (A guest being taken back into a fight goes through every step of joining again and again: it is told once.)
-  if (g.overlay === 'online') return g.lobby.back && !g.lobby.error ? COMING_BACK : g.lobby.status;
+  if (g.overlay === 'online') return g.lobby.back && !g.lobby.error ? g.lobby.back.why : g.lobby.status;
   if (g.overlay === 'menu') return g.online && g.editor.saving ? LOADING_TWEAKS : g.spectating ? watchingNote(g) : '';
   if (g.overlay === 'over' || g.overlay === 'replay') return g.parted ? partedNote(g) : rematchNote(g);
   if (g.overlay === 'between') return g.parted ? partedNote(g) : betweenNote(g);
@@ -697,8 +697,9 @@ function PartedButtons({ g, why }: GameProps & { why?: boolean }) {
       {why && <Note className="text-center">{partedNote(g)}</Note>}
       <div className="flex flex-wrap items-center justify-center gap-3">
         {open && <Button id="btn-wait-next" big onClick={() => g.waitForNext()}>Wait for someone else <Shortcut g={g}>Enter</Shortcut></Button>}
+        {g.parted?.rejoin && <Button id="btn-parted-rejoin" big onClick={() => g.rejoinParted()}>Join again <Shortcut g={g}>Enter</Shortcut></Button>}
         {g.parted?.reload && <Button id="btn-parted-reload" big onClick={() => location.reload()}>Reload</Button>}
-        <Button id="btn-parted-menu" big={!open && !g.parted?.reload} onClick={() => g.leaveParted()}>Back to menu <Shortcut g={g}>{open ? 'Esc' : 'Enter'}</Shortcut></Button>
+        <Button id="btn-parted-menu" big={!open && !g.parted?.reload && !g.parted?.rejoin} onClick={() => g.leaveParted()}>Back to menu <Shortcut g={g}>{open || g.parted?.rejoin ? 'Esc' : 'Enter'}</Shortcut></Button>
       </div>
     </div>);
 }
@@ -918,8 +919,10 @@ function Online({ g }: GameProps) {
           </div>)
         : (
           <div className="flex flex-col items-center gap-2.5">
-            <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>
-            <p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>
+            {u.roomToReopen
+              ? <Button id="btn-lobby-reload" big autoFocus={g.dialogGrace <= 0} onClick={() => location.reload()}>Reload</Button>
+              : !u.back?.reload && <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>}
+            <p className="m-0 mt-1.5 opacity-70">{u.back?.reload ? 'Or join with another code' : "or join a friend's game"}</p>
             <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
               <TextInput id="join-code" ref={box} data-typing={typing || undefined} className="w-[150px] scroll-mt-2 text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
                      onChange={(e) => u.setJoinCode(e.target.value)}

@@ -67,10 +67,11 @@ test('players who loaded the page before and after an update are told to reload,
   assert.ok(r.host.online!.waiting);
   // The host's is.
   ({ r } = await meet('guest', TWO));
+  // Its reload opens the room again, which the guest waits for.
   assert.match(r.guest.left!.reason!, NEWER);
-  assert.equal(r.guest.left!.reload, false);
+  assert.deepEqual([r.guest.left!.reload, r.guest.left!.rejoin, r.guest.left!.keepInvite], [undefined, 'TEST', true]);
   assert.match(r.host.left!.reason!, OLDER);
-  assert.equal(r.host.left!.reload, true);
+  assert.deepEqual([r.host.left!.reload, r.host.left!.reopen], [true, { code: 'TEST' }]);
   // Built at the same moment, or saying nonsense: nobody knows whose is older.
   ({ r } = await meet('guest', { id: 'two', at: 1 }));
   for (const g of [r.host, r.guest]) assert.match(g.left!.reason!, /running different versions of the game\. Both reload/);
@@ -95,6 +96,7 @@ test('players on different versions of the game are told whose copy is older and
     const r = await room();
     const watcherLink = r.watch(await browser());
     r.settle();
+    r.hostLink.token = 'secret';
     const g = who === 'watcher' ? r.watchers[0] : r[who];
     g.online!.receive(hello);
     if (g.online) return { reason: g.awaiting!.reason, open: true }; // the host's room stays open
@@ -104,8 +106,8 @@ test('players on different versions of the game are told whose copy is older and
   };
   // Reloading helps only the older side.
   let left = await told('guest', older);
-  assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload/);
-  assert.equal(left.reload, false);
+  assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page, and you will rejoin automatically/);
+  assert.deepEqual([left.reload, left.rejoin], [undefined, 'TEST']);
   left = await told('guest', newer);
   assert.match(left.reason!, /^Your copy of the game is older than your opponent's\. Reload the page .* then join again/);
   assert.equal(left.reload, true);
@@ -113,18 +115,20 @@ test('players on different versions of the game are told whose copy is older and
   assert.match(left.reason!, /^Your opponent's copy of the game is older than yours\. Ask them to reload the page and join again/);
   assert.equal(left.open, true);
   left = await told('host', newer);
-  assert.match(left.reason!, /then host again/);
+  assert.match(left.reason!, /Reload the page .* which opens your room again with the same code/);
   assert.equal(left.open, false, 'the reload it needs closes the room');
   assert.equal(left.reload, true);
+  // With spectators about, for this guest first.
+  assert.deepEqual(left.reopen, { code: 'TEST', token: 'secret' });
   // A spectator is talking to the host, not an opponent.
   left = await told('watcher', newer);
   assert.match(left.reason!, /^Your copy of the game is older than the host's\. .* then join again/);
   assert.equal(left.reload, true);
-  // The host's room stays open, so the invite link still works, unless the host has to host again.
-  assert.equal(left.keepInvite, true);
-  assert.equal((await told('watcher', older)).keepInvite, undefined);
+  // The host's room stays open, or opens again, so the invite link still works.
+  assert.deepEqual([left.keepInvite, left.rejoin], [true, undefined]);
+  left = await told('watcher', older);
+  assert.deepEqual([left.keepInvite, left.rejoin], [true, 'TEST']);
   assert.equal((await told('guest', newer)).keepInvite, true);
-  assert.equal((await told('guest', older)).keepInvite, undefined);
   left = await told('guest', { type: 'hello', v: 'junk', config: 'x' });
   assert.match(left.reason!, /^You and your opponent are running different versions/);
 });
@@ -1118,10 +1122,10 @@ test('a guest who comes back to a match with a newer release plays it to its end
     r.settle();
     // Whoever was still looking at the result can.
     assert.deepEqual([r.host.state, guest.state, r.host.left, guest.left], ['over', 'over', null, null]);
-    assert.match(r.host.parted!.reason, /^Your copy of the game is older than your opponent's\. Reload the page .* then host again/);
-    assert.equal(r.host.parted!.reload, true);
-    assert.match(guest.parted!.reason, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again/);
-    assert.equal(guest.parted!.reload, false);
+    assert.match(r.host.parted!.reason, /^Your copy of the game is older than your opponent's\. Reload the page .* which opens your room again/);
+    assert.deepEqual([r.host.parted!.reload, r.host.parted!.reopen], [true, { code: 'TEST', token: 'secret' }]);
+    assert.match(guest.parted!.reason, /^The host's copy of the game is older than yours\. Ask them to reload the page, and you will rejoin/);
+    assert.deepEqual([guest.parted!.reload, guest.parted!.rejoin], [undefined, 'TEST']);
   }
 });
 

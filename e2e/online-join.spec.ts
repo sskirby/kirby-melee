@@ -556,7 +556,7 @@ test('two releases that meet are counted as a failed join, but not once the two 
     k.online!.mixed = { id: 'other', at: 0 }; // as after coming back to a match with another release
     k.online!.receive({ type: 'bye', outdated: true });
   });
-  await expect(page.locator('#toast')).toContainText('of the game');
+  await expect(page.locator('#toast, #online-status')).toContainText('of the game');
   await expect.poll(outdated).toEqual(['online/outdated/join']);
   await page.evaluate((v) => {
     const k = window.kirbyMelee;
@@ -773,6 +773,76 @@ test('a guest whose host is gone for good hears so in the end, and only a count 
   await page.waitForTimeout(2300); // (longer than the wait between two tries)
   expect(await peers()).toBe(n);
   expect(sentry.join('\n')).not.toContain('JoinError');
+});
+
+test('a host whose copy is outdated reloads, and its room opens again with the same code; the next reload opens the menu', async ({ page }) => {
+  await noPixels(page);
+  await page.routeWebSocket(/peerjs/, () => {}); // for the page once reloaded: a server that never answers
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.click('#btn-online');
+  await page.click('#btn-host');
+  const code = (await page.locator('#room-code').textContent())!;
+  await knock(page);
+  await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await page.evaluate(() => { window.kirbyMelee.release = { id: 'old', at: 1 }; });
+  await says(page, 0, { type: 'hello', v: PROTOCOL_VERSION, release: { id: 'new', at: 2 }, config: 'x', n: 0 });
+  await expect(status(page)).toHaveText('Your copy of the game is older than your opponent\'s. Reload the page for the latest version, which opens your room again with the same code.');
+  await expect(page.locator('#btn-host')).toHaveCount(0);
+  await Promise.all([page.waitForEvent('load'), page.click('#btn-lobby-reload')]);
+  await expect.poll(() => page.evaluate(() => { const l = window.kirbyMelee?.lobby; return l && [l.role, window.kirbyMelee.overlay]; })).toEqual(['host', 'online']);
+  await fakePeerJs(page);
+  await page.evaluate((code) => window.kirbyMelee.lobby.host({ code }), code);
+  await expect(page.locator('#room-code')).toHaveText(code);
+  await expect(status(page)).toHaveText(/Your room is open again, with the same code/);
+  await page.reload();
+  await expect(page.locator('#btn-online')).toBeVisible();
+  expect(await page.evaluate(() => window.kirbyMelee.overlay)).toBe('menu');
+});
+
+test('a guest waits for an outdated host to reload, trying again until the room is there, and can call it off', async ({ page }) => {
+  const { counted } = await reports(page);
+  await noPixels(page);
+  await openGame(page, { query: '?telemetry' });
+  await fakePeerJs(page);
+  await page.click('#btn-online');
+  await page.fill('#join-code', 'abcde');
+  await page.click('#online-join button[type=submit]');
+  const made = () => page.evaluate(() => window.__peers!.length);
+  const letIn = async () => {
+    await expect.poll(() => page.evaluate(() => !!window.__peers?.at(-1)?.conns[0])).toBe(true);
+    await page.evaluate(() => { const c = window.__peers!.at(-1)!.conns[0]; c.open = true; c.emit('open'); });
+    // (its keys channel opens by itself a moment later, and only then is the answer listened for)
+    await expect.poll(() => page.evaluate(() => { const l = window.kirbyMelee.lobby; return l.stage; })).toBe('answer');
+    await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('data', { type: 'welcome', role: 'play' }));
+    await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  };
+  const olderHost = () => page.evaluate((v) => {
+    window.kirbyMelee.release = { id: 'new', at: 2 };
+    window.__peers!.at(-1)!.conns[0].emit('data', { type: 'hello', v, release: { id: 'old', at: 1 }, config: 'x', n: 0 });
+  }, PROTOCOL_VERSION);
+  const WHY = 'The host\'s copy of the game is older than yours. Ask them to reload the page, and you will rejoin automatically.';
+  await letIn();
+  await olderHost();
+  await expect(status(page)).toHaveText(WHY);
+  await expect(page.locator('#btn-host')).toHaveCount(0);
+  expect(new URL(page.url()).searchParams.get('join')).toBe('ABCDE');
+  // Not there yet.
+  await expect.poll(made, { timeout: 8000 }).toBe(2);
+  await expect.poll(() => page.evaluate(() => !!window.__peers!.at(-1)!.conns[0])).toBe(true);
+  expect(await page.evaluate(() => window.kirbyMelee.lobby.pending!.net.connectTimeoutSeconds), 'a try that hangs is soon given up').toBe(8);
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'gone' }));
+  await expect(status(page)).toHaveText(WHY);
+  await expect.poll(made, { timeout: 8000 }).toBe(3);
+  await letIn();
+  await expect(page.locator('#menu')).toBeVisible();
+  // It was not updated after all. Cancel ends the wait, and is no join given up.
+  await olderHost();
+  await expect(status(page)).toHaveText(WHY);
+  await page.click('#btn-online-cancel');
+  await page.waitForTimeout(2300); // (longer than the wait between two tries)
+  expect(await made()).toBe(3);
+  expect(counted.filter((c) => /gave-up|peer-unavailable/.test(c))).toEqual([]);
 });
 
 test('a guest who loses touch mid-match gets back into the fight by itself, trying again if need be; a reload keeps its seat too', async ({ page }) => {
