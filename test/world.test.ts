@@ -10,7 +10,7 @@ import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { destroyAsteroid } from '../src/sim/damage.ts';
-import { follow, framedShips, newSight, outOfSight, screenSpots } from '../src/framing.ts';
+import { followWorld, newSight, outOfSight, screenSpots } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -416,14 +416,14 @@ function playerCameras(w: World) {
   const aspects = [3 / 4, 4 / 3, 16 / 9, 21 / 9, 32 / 9];
   const views = aspects.map((aspect) => {
     const view = { x: 0, y: 0, h: 0 };
-    follow(view, w.arena, framedShips(w), w.camera, aspect, 0, true);
+    followWorld(view, w, w.camera, aspect, 0, true);
     return { aspect, view };
   });
   const shows = ({ aspect, view }: (typeof views)[number], a: Point & { r: number }) =>
     Math.abs(w.arena.dx(view, a)) < view.h * aspect / 2 + a.r && Math.abs(w.arena.dy(view, a)) < view.h / 2 + a.r;
   return {
     /** Follow the ships for one simulation step's worth of frames. */
-    follow: () => { for (const { aspect, view } of views) follow(view, w.arena, framedShips(w), w.camera, aspect, w.dt); },
+    follow: () => { for (const { aspect, view } of views) followWorld(view, w, w.camera, aspect, w.dt); },
     /** The window shape that shows any of this rock, if one does. */
     seeing: (a: Asteroid) => views.find((v) => shows(v, a))?.aspect,
     /** The window shapes that show some of the arena the simulation takes to be out of sight. */
@@ -679,6 +679,27 @@ test('a survivor flying far from a wreck: it stays on screen, and no window show
       w.step([]);
       cameras.follow();
       assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${(i * w.dt).toFixed(2)} s after the result`);
+    }
+  }
+});
+
+test('a ship dying just as the short way between the two flips: every camera still swings the same way round', () => {
+  // `flown`: steps before the death. The short way flips in the last of them, or in the one before.
+  for (const [x, y, vx, vy] of [[0, 1347, 0, 300], [2397, 0, 300, 0]]) for (const flown of [2, 3]) {
+    const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+    const [winner, loser] = w.ships;
+    Object.assign(winner, { x, y, vx, vy });
+    Object.assign(loser, { x: 0, y: 0, vx: 0, vy: 0 });
+    w.sight = newSight(w.arena, w.ships, w.camera);
+    const cameras = playerCameras(w);
+    for (let i = 1; i < flown; i++) { w.step([]); cameras.follow(); }
+    w.step([]);
+    w.damageShip(loser, 999); // before the screen shows this step
+    cameras.follow();
+    for (let i = 0; i < 4 / w.dt; i++) {
+      w.step([]);
+      cameras.follow();
+      assert.deepEqual(cameras.beyondSight(), [], `from ${x}, ${y}, killed after ${flown} steps, ${(i * w.dt).toFixed(2)} s on`);
     }
   }
 });

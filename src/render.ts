@@ -31,7 +31,7 @@ import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { cameraConfig, follow, framedShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
+import { cameraConfig, follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, fromDegrees } from './angles.ts';
 import type { Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -314,8 +314,8 @@ export class Renderer {
 
   /** Frame the ships in play (framedShips, taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
-    const ships = world ? framedShips(world) : [];
-    follow(this.view, this.arena, ships, this.camCfg, this.aspect, dt, snap);
+    if (world) followWorld(this.view, world, this.camCfg, this.aspect, dt, snap);
+    else follow(this.view, this.arena, [], this.camCfg, this.aspect, dt, snap);
   }
 
   /**
