@@ -113,3 +113,79 @@ test('a pause or a new match silences a charge', () => {
   sound.reset();
   assert.equal(synth.sounding().length, 0);
 });
+
+/** A Sound that notes the names it is asked to play. */
+function named(events: Record<string, string>) {
+  const { sound } = fakeSound({ events });
+  const names: unknown[] = [];
+  sound.play = (name) => { names.push(name); return null; };
+  return { sound, names };
+}
+
+test('the end of a match plays the sound for how it ended, or plain "over" in a mod that has only that', () => {
+  const { sound, names } = named({ over: 'fanfare', 'over.loss': 'dirge' });
+  for (const cue of ['over', 'over.loss', 'over.draw', 'over.duel'] as const) sound.result(cue);
+  assert.deepEqual(names, ['fanfare', 'dirge', 'fanfare', 'fanfare']);
+});
+
+test('only the ships flown from this screen are heard refusing a shot or running low on crew; any shield is heard running out', () => {
+  const { w, s, t } = duel('tomb_scythe', 'tomb_scythe');
+  const { sound, names } = named({ refused: 'click', lowCrew: 'alarm', shieldDown: 'down' });
+  sound.ownShips = new Set([s.id]);
+  for (const ship of [s, t]) {
+    sound.onEvent({ type: 'refused', id: ship.id, slot: 'primary' }, w);
+    ship.shield = 1;
+  }
+  sound.update(w);
+  for (const ship of [s, t]) { ship.shield = 0; ship.crew = 1; }
+  sound.update(w);
+  assert.deepEqual(names, ['click', 'down', 'alarm', 'down']);
+});
+
+test('what happened before sound was on is not heard once it is', () => {
+  const { w, s } = duel('tomb_scythe', 'iron_swarm');
+  const { sound, names } = named({ lowCrew: 'alarm' });
+  sound.ownShips = new Set([s.id]);
+  sound.update(w);
+  const { ctx } = sound;
+  sound.ctx = null;
+  s.crew = 1;
+  sound.update(w);
+  sound.ctx = ctx;
+  sound.update(w);
+  assert.deepEqual(names, []);
+});
+
+test('a pause does not set the low crew alarm off again; a new fight starts afresh', () => {
+  const { w, s } = duel('bastion_carrier', 'iron_swarm');
+  const { sound, names } = named({ lowCrew: 'alarm' });
+  sound.newFight(new Set([s.id]));
+  const at = (share: number) => { s.crew = s.cfg.crew * share; sound.update(w); };
+  at(1); at(0.2); at(0.3);
+  sound.reset();
+  at(0.3); at(0.2);
+  assert.deepEqual(names, ['alarm']);
+  at(1);
+  sound.reset();
+  at(0.2);
+  assert.deepEqual(names, ['alarm', 'alarm'], 'crew lost as play resumes');
+  at(1);
+  sound.newFight(new Set([s.id]));
+  at(0.1);
+  assert.deepEqual(names, ['alarm', 'alarm']);
+});
+
+test('turned down to nothing, the volume from before comes back, even where nothing can be saved', () => {
+  const { sound } = named({}); // (Node has no localStorage, as a browser that blocks it)
+  sound.startVolume();
+  for (const v of [0.4, 0.2]) sound.setVolume(v);
+  sound.settleVolume();
+  // In one drag, then with a key press for each step.
+  for (const perStep of [false, true]) {
+    sound.startVolume();
+    for (const v of [0.15, 0.05, 0]) { sound.setVolume(v); if (perStep) sound.settleVolume(); }
+    if (!perStep) sound.settleVolume();
+    assert.equal(sound.toggleMute(), false);
+    assert.equal(sound.volume, 0.2);
+  }
+});

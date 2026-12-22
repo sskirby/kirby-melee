@@ -106,6 +106,13 @@ test('someone who joins after the guest watches the match live, with the host\'s
   expect(sp.ships).toEqual(h.ships);
   expect(sp.tick).toBeGreaterThan(h.tick! - 30);
   expect(sp.resyncs).toBe(0);
+  // Each screen gives cues for its own player's ship, and tells that player whether they won; a spectator has neither.
+  for (const [p, own] of [[host, [0]], [guest, [1]], [spectator, []]] as const) {
+    expect(await p.page.evaluate(() => {
+      const k = window.kirbyMelee, at = (ids: ReadonlySet<number>) => [...ids].map((id) => k.world!.ships.findIndex((s) => s.id === id));
+      return [k.playersHere(), at(k.sound.ownShips), at(k.renderer.ownShips)];
+    })).toEqual([own, own, own]);
+  }
   await expect(s.locator('#net-info')).toContainText('Watching');
   await expect(host.page.locator('#net-info')).toContainText('1 watching');
   await expect(guest.page.locator('#net-info')).toContainText('1 watching');

@@ -161,6 +161,64 @@ test('the next visit starts with the mode, ships, opponents and budgets of the l
   expect(await again()).toEqual(start);
 });
 
+test('each computer player has its own skill, which reaches its pilot and is remembered', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 650 });
+  await openGame(page);
+  const skill = (i: number) => page.locator('#players .player').nth(i).locator('.skill');
+  const pressed = (i: number) => skill(i).locator('button[aria-pressed="true"]');
+  await expect(skill(0), 'player 1 is a person').toBeHidden();
+  await expect(pressed(1)).toHaveText('Normal');
+  const lists = async () => (await page.locator('#players .ships').all()).reduce(async (all, l) => [...await all, (await l.boundingBox())!.y], Promise.resolve([] as number[]));
+  const before = await lists();
+  expect(before[0]).toBe(before[1]);
+  await page.evaluate(() => window.kirbyMelee.setHuman(0, false));
+  expect(await lists(), 'the switch takes the place of the flight keys').toEqual(before);
+  await skill(0).getByRole('button', { name: 'Hard' }).click();
+  await skill(1).getByRole('button', { name: 'Easy' }).click();
+  await page.reload();
+  await waitForGame(page);
+  await expect(pressed(0)).toHaveText('Hard');
+  await expect(pressed(1)).toHaveText('Easy');
+  const pilots = () => page.evaluate(() => window.kirbyMelee.controllers.map((c) => 'ai' in c && c.ai.skill));
+  expect(await pilots(), 'the demo behind the menu').toEqual(['normal', 'normal']);
+  await page.locator('#btn-fight').click();
+  expect(await pilots()).toEqual(['hard', 'easy']);
+  await expect(page.locator('#hud')).toContainText('(Hard)');
+  await expect(page.locator('#hud')).toContainText('(Easy)');
+  await page.evaluate(() => { const k = window.kirbyMelee; k.showMenu(); k.setMode('team'); k.startMatch(); });
+  expect(await pilots(), 'in a team battle too').toEqual(['hard', 'easy']);
+});
+
+test('online there is no computer player, so no skill to choose', async ({ page }) => {
+  await openGame(page);
+  await goOnline(page);
+  await expect(page.locator('#players .player')).toHaveCount(2);
+  await expect(page.locator('.skill')).toHaveCount(0);
+  await page.evaluate(() => window.kirbyMelee.setSkill(1, 'hard'));
+  expect(await page.evaluate(() => window.kirbyMelee.picks[1].skill)).toBe('normal');
+});
+
+test('the lists keep their least height in a very short window, with the mouse and by touch', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 420 });
+  await openGame(page);
+  for (const touch of [false, true]) {
+    await page.evaluate((on) => { const k = window.kirbyMelee; k.touchUi = on; k.render(); }, touch);
+    expect((await page.locator('#players .ships').first().boundingBox())!.height, touch ? 'touch' : 'mouse').toBeGreaterThan(178);
+  }
+});
+
+test('a ship\'s name and its pilot\'s skill fit on one line of the HUD', async ({ page }) => {
+  await openGame(page);
+  const height = (skill: 'easy' | 'normal' | 'hard') => page.evaluate((skill) => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['basilica_dreadnought', 'basilica_dreadnought'], skills: [skill, skill], seed: 1 });
+    return [...document.querySelectorAll('#hud .ship')].map((el) => el.parentElement!.offsetHeight);
+  }, skill);
+  const normal = await height('normal');
+  expect(await height('easy')).toEqual(normal);
+  expect(await height('hard')).toEqual(normal);
+});
+
 test('a bigger budget comes back with a team worth it, and one left alone follows the default', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); for (let i = 0; i < 40; i++) k.stepBudget(0, 1); });

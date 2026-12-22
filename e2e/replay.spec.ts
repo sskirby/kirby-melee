@@ -21,7 +21,7 @@ const bar = (page: Page) => page.locator('#replay');
 
 /** Two people fight, player 1 with keys held, until the result shows. Returns how long it took. */
 async function fight(page: Page): Promise<number> {
-  await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, false], seed: 5 }));
+  await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, false], skills: ['normal', 'hard'], seed: 5 }));
   await page.keyboard.down('KeyF');
   await page.keyboard.down('KeyA');
   await play(page, 40);
@@ -138,10 +138,12 @@ test('a paused replay holds the picture still, its sounds are the fight\'s witho
   await openGame(page);
   await fight(page);
   await page.evaluate(() => {
-    const k = window.kirbyMelee, w = window as unknown as { heard: string[]; moved: number[] };
-    w.heard = []; w.moved = [];
+    const k = window.kirbyMelee, w = window as unknown as { heard: string[]; moved: number[]; fresh: number };
+    w.heard = []; w.moved = []; w.fresh = 0;
     const { sound, renderer } = k, onEvent = sound.onEvent.bind(sound);
     sound.onEvent = (ev, world) => { w.heard.push(ev.type); onEvent(ev, world); };
+    const newFight = sound.newFight.bind(sound);
+    sound.newFight = (own) => { w.fresh++; newFight(own); };
     renderer.render = (_world, dt) => { w.moved.push(dt); };
     renderer.shake = 14;
   });
@@ -164,6 +166,8 @@ test('a paused replay holds the picture still, its sounds are the fight\'s witho
   const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard);
   expect(heard).toContain('explosion');
   expect(heard).not.toContain('over');
+  // The low-crew alarm compares with the last frame, which was another world's.
+  expect(await page.evaluate(() => (window as unknown as { fresh: number }).fresh), 'the replay\'s world, then the result\'s').toBe(2);
 });
 
 test('a match that starts, or rules that change, during a replay end it', async ({ page }) => {

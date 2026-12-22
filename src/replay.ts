@@ -6,6 +6,7 @@ import { AIPilot } from './ai.ts';
 import { packInput, unpackInput } from './net.ts';
 import { saveWorld, type WorldState } from './netstate.ts';
 import { World, type WorldOptions } from './sim.ts';
+import type { Skill } from './skill.ts';
 import type { GameConfig, Input, ShipConfig } from './types.ts';
 
 /** What a fight is built from, but for its seed. */
@@ -14,6 +15,8 @@ export interface FightSetup {
   ships: ShipConfig[];
   /** Which ships people fly: the computer flies the others. */
   humans: boolean[];
+  /** How well the computer flies each of those (default normal). */
+  skills?: Skill[];
   options: Omit<WorldOptions, 'seed'>;
 }
 
@@ -83,9 +86,9 @@ export class Replay {
   /** `seconds`: how much of the end to show, counted back from when the world stops waiting to show the result. */
   constructor(recording: Recording, seconds = Infinity) {
     this.recording = recording;
-    const { game, ships, humans, options } = recording.setup;
+    const { game, ships, humans, skills, options } = recording.setup;
     this.world = new World(game, ships, { ...options, seed: recording.world.seed });
-    this.pilots = this.world.ships.map((s, i) => (humans[i] ? null : new AIPilot(this.world, s)));
+    this.pilots = this.world.ships.map((s, i) => (humans[i] ? null : new AIPilot(this.world, s, skills?.[i])));
     this.from = Math.max(0, recording.steps - Math.round(seconds / this.world.dt));
   }
 

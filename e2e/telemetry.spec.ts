@@ -35,7 +35,7 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.setRendering(false);
-    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], skills: ['normal', 'easy'], seed: 1 });
     const loser = k.world!.ships[1];
     // Player 2's ship is destroyed. (Setting crew to 0 only killed it when something
     // happened to hit it soon after, which depended on where the match's asteroids were.)
@@ -51,7 +51,7 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect([attr('crew_start_1'), attr('crew_start_2')]).toEqual([100, 100]);
   expect(attr('crew_end_2')).toBe(0);
   expect(attr('winner')).toBe(a);
-  expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai', 'human']);
+  expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai-easy', 'human']);
 });
 
 test('counts online games that go over a limit, in what they ask of the page or in time, once each', async ({ page }) => {
