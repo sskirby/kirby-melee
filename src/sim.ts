@@ -227,8 +227,8 @@ export class World {
     return 1 + (z.maxSpeedMultiplier - 1) * t;
   }
 
-  /** Pull a body toward the central body and any singularity wells in reach, and push it along a firing ion jet, for one step. */
-  applyGravity(e: Moving): void {
+  /** Pull a body toward the central body and any singularity wells in reach, and push it along a firing ion jet, for one step (of `dt` seconds). */
+  applyGravity(e: Moving, dt = this.dt): void {
     const softening = this.game.physics.gravitySoftening;
     const dx = this.arena.dx(e, this.centralBody), dy = this.arena.dy(e, this.centralBody);
     const pull = pullPerDistance(this.GM, dx * dx + dy * dy, softening);
@@ -245,13 +245,14 @@ export class World {
       addJetPush(this, e, acc);
       ({ ax, ay } = acc);
     }
-    kick(e, ax, ay, this.dt);
+    kick(e, ax, ay, dt);
   }
 
-  integrate(e: Moving, gravity: boolean): void {
-    if (gravity) this.applyGravity(e);
+  /** Move a body on by one step (of `dt` seconds), under gravity or not. */
+  integrate(e: Moving, gravity: boolean, dt = this.dt): void {
+    if (gravity) this.applyGravity(e, dt);
     limitSpeed(e, this.game.physics.absoluteMaxSpeed);
-    this.arena.shift(e, e.vx * this.dt, e.vy * this.dt);
+    this.arena.shift(e, e.vx * dt, e.vy * dt);
   }
 
   /** The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking). */

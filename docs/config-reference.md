@@ -188,8 +188,8 @@ Spools up a jump drive, then jumps.
 | `color` | `"#ffffff"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `spoolTime` | `0.5` | Seconds between the key press and the jump. The ship can't use abilities meanwhile. |
-| `destination` | `"random"` | "random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy". |
-| `minDistanceFromEnemy` | `500` | With destination "random": the least distance from the enemy it lands. |
+| `destination` | `"random"` | "random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy". While the enemy is cloaked, both land anywhere. |
+| `minDistanceFromEnemy` | `500` | With destination "random": the least distance from the enemy it lands, unless the enemy is cloaked. |
 | `behindDistance` | `220` | With destination "behindEnemy": how far behind the enemy it lands. |
 
 ### `rewind`
@@ -320,10 +320,10 @@ One random effect per use, picked by weight.
 | `energyCost` | `10` | Energy each use takes. A use that would leave less than zero does nothing. |
 | `color` | `"#ffffff"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
-| `effects` | `[{"kind":"swap","weight":1},{"kind":"tea","weight":1}]` | The effects it picks from, as [{ kind, weight }]: "swap" swaps places with the enemy, "petunias" turns every enemy shot into flowers (gone), "whale" drops a whale (an asteroid) in the enemy's path, "tea" refills energy, "spin" turns the enemy round and reverses its course, "jump" jumps away. |
+| `effects` | `[{"kind":"swap","weight":1},{"kind":"tea","weight":1}]` | The effects it picks from, as [{ kind, weight }]: "swap" swaps places with the enemy, "petunias" turns every enemy shot into flowers (gone), "whale" drops a whale (an asteroid) in the enemy's path, "tea" refills energy, "spin" turns the enemy round and reverses its course, "jump" jumps away. The ones that need an enemy become "tea" while it is cloaked. |
 | `whaleRadius` | `40` | "whale": how big the whale is. |
 | `whaleDistance` | `260` | "whale": how far ahead of the enemy it appears. |
-| `jumpDistance` | `600` | "jump": the least distance from the enemy it lands. |
+| `jumpDistance` | `600` | "jump": the least distance from the enemy it lands, unless the enemy is cloaked. |
 
 ## `config/game.json`
 
@@ -440,7 +440,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `ai.aimErrorDegrees` | How far off its aim wanders, re-rolled every reactionTime seconds. |
 | `ai.reactionTime` | Seconds between its decisions: how often it re-plans and re-rolls its aim error. |
 | `ai.centralBodySafetyMargin` | How much room beyond the central body's surface it wants, multiplied by its type's densityMultiplier, so it keeps further from a star or black hole that pulls harder. |
-| `ai.lookAheadTime` | How many seconds ahead it looks for a crash into the central body. |
+| `ai.lookAheadTime` | How many seconds ahead it looks for a crash into the central body if it flew straight on. It looks for gravity pulling it in as well, further ahead for ships that turn slowly; that is not a setting. |
 | `ai.superweaponCharge` | How full the battery must be (0 to 1) before it fires a beam that drains the battery. |
 | `ai.minimumAimToleranceDegrees` | How far off its aim is always allowed to be when it fires, per kind of weapon. A big or close target already allows more, and homing shots, all-round bursts and sweeping beams have their own rules. Raise a number and it fires more loosely at small or distant targets; lower it and it holds fire until it is lined up. |
 | `ai.minimumAimToleranceDegrees.shot` | A plain shot, before any spread is added. |
