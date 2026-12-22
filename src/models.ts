@@ -102,15 +102,15 @@ function plating(kind: PlatingKind): Plating {
   return t;
 }
 
-interface Skin { map: THREE.CanvasTexture | null; normal: THREE.CanvasTexture }
+interface Skin { map: THREE.CanvasTexture; normal: THREE.CanvasTexture }
 const skinTextures: Partial<Record<SkinKind, Skin>> = {};
 /** A natural surface's maps (see skinPixels in src/surfacegen.ts), made in a worker: flat until they arrive. */
 function skin(kind: SkinKind): Skin {
   const done = skinTextures[kind];
   if (done) return done;
-  const t = { map: kind === 'rock' ? null : placeholder(SKIN_SIZE, [217, 217, 217], THREE.SRGBColorSpace), normal: placeholder(SKIN_SIZE, FLAT_NORMAL, THREE.NoColorSpace) };
+  const t = { map: placeholder(SKIN_SIZE, [217, 217, 217], THREE.SRGBColorSpace), normal: placeholder(SKIN_SIZE, FLAT_NORMAL, THREE.NoColorSpace) };
   skinTextures[kind] = t;
-  runJob({ kind: 'skin', skin: kind }).then((px) => { fill(t.normal, px.normal); if (t.map && px.map) fill(t.map, px.map); }, (err) => console.error(`Could not make the ${kind} texture`, err));
+  runJob({ kind: 'skin', skin: kind }).then((px) => { fill(t.normal, px.normal); fill(t.map, px.map); }, (err) => console.error(`Could not make the ${kind} texture`, err));
   return t;
 }
 
@@ -118,22 +118,6 @@ function skin(kind: SkinKind): Skin {
 export function prepareSurfaces(): void {
   for (const kind of PLATING_KINDS) plating(kind);
   for (const kind of SKIN_KINDS) skin(kind);
-}
-
-/** Box-projected UVs so plating has the same density on every part. */
-function boxUV(geo: THREE.BufferGeometry, sx: number, sy: number, sz: number, density: number): void {
-  const p = geo.attributes.position, n = geo.attributes.normal;
-  if (!n) return;
-  const uv = new Float32Array(p.count * 2);
-  for (let i = 0; i < p.count; i++) {
-    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
-    const x = p.getX(i) * sx, y = p.getY(i) * sy, z = p.getZ(i) * sz;
-    let u, v;
-    if (az >= ax && az >= ay) { u = x; v = y; } else if (ax >= ay) { u = y; v = z; } else { u = x; v = z; }
-    uv[i * 2] = u * density;
-    uv[i * 2 + 1] = v * density;
-  }
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
 /**
@@ -421,8 +405,8 @@ function toolkit(m: ModelConfig, seed: number) {
 
 export const MODEL_TYPES = Object.keys(HULLS);
 
-/** Shared building blocks for other procedural meshes (asteroids, drones, projectiles: see props.ts). */
-export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh, boxUV, makeNoise, mergeVertices };
+/** Shared building blocks for other procedural meshes (drones, projectiles: see props.ts). */
+export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh };
 
 /** World units covered by one repeat of the plating texture, and the fewest and most repeats across a unit of the model. */
 const PLATING_TILE = 70;

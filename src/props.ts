@@ -1,6 +1,6 @@
-// Procedural meshes for everything that isn't a ship: asteroids, drones and the
-// bigger projectiles. They share the ship models' materials and detail maps
-// (see `kit` in models.ts) so the whole battlefield has the same look.
+// Procedural meshes for drones and the bigger projectiles. They share the ship
+// models' materials and detail maps (see `kit` in models.ts) so the whole
+// battlefield has the same look. (Asteroids are in rocks.ts.)
 //
 // Drones and projectiles are built once per look and color, then cloned, since
 // some weapons fire many shots a second. Parts that move carry
@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { kit } from './models.ts';
 import { markShared } from './dispose.ts';
-import { lookUp, makeRng } from './util.ts';
+import { lookUp } from './util.ts';
 import type { Color, DroneType, ModelConfig } from './types.ts';
 import { wave } from './curves.ts';
 
@@ -25,54 +25,9 @@ export interface Prop { obj: THREE.Object3D; anim: THREE.Object3D[] }
 type DroneBuilder = (hullColor: Color, color: Color) => THREE.Object3D;
 type ProjectileBuilder = (color: Color, hullColor: Color) => THREE.Object3D;
 
-const { hull, organic, plain, dark, glass, glow, lathe, slab, mirrored, taperTube, mesh, boxUV, makeNoise } = kit;
+const { hull, organic, plain, dark, glass, glow, lathe, slab, mirrored, taperTube, mesh } = kit;
 const V3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const PI = Math.PI;
-
-// ---------------------------------------------------------------- asteroids
-
-/**
- * A unique rock for one asteroid: a noise-shaped, slightly elongated body with
- * craters (a bowl and a raised rim), patchy mineral coloring and a pitted
- * stone detail map. Sized to radius 1; the renderer scales it.
- */
-export function buildAsteroid(seed: number, color: THREE.ColorRepresentation, radius: number): THREE.Mesh {
-  const rng = makeRng(seed);
-  const noise = makeNoise(seed);
-  // Big rocks get more triangles; detail maps carry the rest.
-  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, radius >= 24 ? 4 : 3);
-  g.deleteAttribute('normal');
-  g.deleteAttribute('uv');
-  g = kit.mergeVertices(g);
-  const craters = Array.from({ length: 6 + Math.floor(rng() * 6) }, () => ({
-    dir: V3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
-    size: 0.15 + rng() * 0.35,
-    depth: 0.08 + rng() * 0.12,
-  }));
-  const p = g.attributes.position, u = new THREE.Vector3();
-  const tint = new Float32Array(p.count * 3);
-  const off = rng() * 100;
-  for (let i = 0; i < p.count; i++) {
-    u.fromBufferAttribute(p, i).normalize();
-    let d = 1 + noise.fbm(u.x * 1.4 + off, u.y * 1.4, u.z * 1.4, 4) * 0.42 + noise.fbm(u.x * 5, u.y * 5 + off, u.z * 5, 3) * 0.14 + Math.abs(noise.fbm(u.x * 11 - off, u.y * 11, u.z * 11, 2)) * -0.08;
-    let floor = 0;
-    for (const c of craters) {
-      const t = u.angleTo(c.dir) / c.size;
-      if (t < 1) { d -= c.depth * (1 - t * t); floor = Math.max(floor, 1 - t); }
-      else if (t < 1.45) d += c.depth * 0.35 * Math.sin(((t - 1) / 0.45) * PI);
-    }
-    p.setXYZ(i, u.x * d, u.y * d, u.z * d);
-    // Mineral patches, darker crater floors.
-    const m = noise.fbm(u.x * 3 + 11, u.y * 3, u.z * 3 - off, 3);
-    const k = Math.max(0.35, Math.min(1.25, 0.85 + m * 1.1 - floor * 0.35));
-    tint.set([k, k * (0.97 + m * 0.05), k * (0.94 + m * 0.08)], i * 3);
-  }
-  g.scale(1, 0.75 + rng() * 0.25, 0.6 + rng() * 0.3);
-  g.setAttribute('color', new THREE.BufferAttribute(tint, 3));
-  g.computeVertexNormals();
-  boxUV(g, 1, 1, 1, Math.max(radius / 25, 0.6));
-  return new THREE.Mesh(g, organic('rock', 1, { color, roughness: 0.95, metalness: 0, vertexColors: true }));
-}
 
 // ---------------------------------------------------------------- drones
 
