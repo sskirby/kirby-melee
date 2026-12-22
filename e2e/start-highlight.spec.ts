@@ -2,6 +2,7 @@
 // (src/fx/start-highlight.ts), so players can find their ships.
 import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { RingGeometry } from 'three';
 
 // Tiny: these tests check what is drawn when, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
@@ -17,15 +18,11 @@ async function ringsAfter(page: Page, seconds: number, setup = ''): Promise<({ v
     const steps = Math.max(1, Math.round(seconds * 60));
     for (let i = 0; i < steps; i++) k.tick(1 / 60);
     return k.world!.ships.map((s) => {
-      type Uniforms = Record<'uK' | 'uAlpha' | 'uEnd' | 'uW', { value: number }>;
-      const view = k.renderer.views.get(s.id) as unknown as {
-        highlight?: { mesh: { visible: boolean; scale: { x: number }; material: { uniforms: Uniforms } } };
-        model: { root: { scale: { x: number } }; ring: { geometry: { parameters: { innerRadius: number; outerRadius: number } } } };
-      };
+      const view = k.renderer.shipView(s.id)!;
       const h = view.highlight;
       if (!h) return null;
       const u = h.mesh.material.uniforms, size = view.model.root.scale.x, quad = h.mesh.scale.x * size; // world units per quad unit
-      const { innerRadius, outerRadius } = view.model.ring.geometry.parameters;
+      const { innerRadius, outerRadius } = (view.model.ring!.geometry as RingGeometry).parameters;
       return {
         visible: h.mesh.visible, k: u.uK.value, alpha: u.uAlpha.value,
         // Where it ends, and the plain ring it ends on, in world units.

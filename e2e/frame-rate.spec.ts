@@ -19,10 +19,10 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
       k.setRendering(true);
       k.tick(1 / fps);
       s.mode = 1; // guardian shape, so the hull starts changing
-      const view = k.renderer.views.get(s.id) as unknown as { bank: number; model: { body: unknown } };
+      const view = k.renderer.shipView(s.id)!;
       const turns = () => {
         const out: number[] = [];
-        (view.model.body as unknown as { traverse(f: (o: { rotation: { y: number } }) => void): void }).traverse((o) => out.push(o.rotation.y));
+        view.model.body.traverse((o) => out.push(o.rotation.y));
         return out;
       };
       // A tenth of a second in, the hull is part-way through changing shape, which is where
@@ -52,7 +52,7 @@ test('ships move evenly on a 90 Hz screen, and hold still while the game is paus
     const s = k.world!.ships[0];
     Object.assign(s, { x: -1500, y: 1200, vx: 400, vy: 0 });
     for (let i = 0; i < 2; i++) k.tick(1 / 90); // (the first drawn frame has no step before it to go by)
-    const at = () => k.renderer.views.get(s.id)!.obj.position.x;
+    const at = () => k.renderer.shipView(s.id)!.obj.position.x;
     const moves: number[] = [];
     for (let i = 0; i < 30; i++) { const was = at(); k.tick(1 / 90); moves.push(at() - was); }
     const was = at();
@@ -93,7 +93,7 @@ const STREAMS: Record<string, (k: typeof window.kirbyMelee, first: boolean) => v
     k.world!.ships[0].spool = { ab: jump as never, t: jump.spoolTime / 2 };
   },
   'wreckage trailing fire and smoke': (k, first) => {
-    if (first) k.renderer.explosions.ship(0, 900, 100, '#ffffff', (k.renderer.views.get(k.world!.ships[0].id) as unknown as { model: { body: never } }).model.body);
+    if (first) k.renderer.explosions.ship(0, 900, 100, '#ffffff', k.renderer.shipView(k.world!.ships[0].id)!.model.body);
   },
   'arcs of an EMP': (k, first) => { if (first) for (let i = 0; i < 10; i++) k.renderer.pulses.spawn(0, 900, 200, '#ffffff', 'emp'); },
 };

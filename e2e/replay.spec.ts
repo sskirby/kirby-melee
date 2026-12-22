@@ -2,7 +2,6 @@
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { AsteroidView } from '../src/views/asteroid.ts';
-import type { ShipView } from '../src/views/ship.ts';
 
 test.use({ viewport: { width: 1400, height: 900 } });
 
@@ -158,7 +157,7 @@ test('after a jump the picture is of that moment alone, even paused', async ({ p
     const k = window.kirbyMelee, { renderer: r } = k;
     k.seekReplay(seconds / k.replay!.length);
     do k.tick(1 / 60); while (k.replay!.jumped);
-    const ship = k.world!.ships[0], view = r.views.get(ship.id) as ShipView;
+    const ship = k.world!.ships[0], view = r.shipView(ship.id)!;
     let parts = 0;
     view.obj.traverseVisible(() => { parts++; });
     const aura = r.abilityFx.auras.get(ship.id)!;
@@ -175,7 +174,7 @@ test('after a jump the picture is of that moment alone, even paused', async ({ p
   // At the very start nothing leads up to the moment that would hide what was left.
   expect(await look(0)).toEqual(start);
   expect((await look(await page.evaluate(() => window.kirbyMelee.replay!.length - window.kirbyMelee.config.game.match.endDelay + 0.2))).blasts, 'a blast is in the picture').toBeGreaterThan(0);
-  await page.evaluate(() => { const k = window.kirbyMelee, view = k.renderer.views.get(k.world!.ships[0].id) as ShipView; view.hit(10, false); view.bank = 1; });
+  await page.evaluate(() => { const k = window.kirbyMelee, view = k.renderer.shipView(k.world!.ships[0].id)!; view.hit(10, false); view.bank = 1; });
   expect(await look(0)).toEqual(start);
 });
 
@@ -195,7 +194,7 @@ test('after a jump, a ship has its shape and a broken rock\'s pieces the look th
     if (seconds !== null) k.seekReplay(seconds / k.replay!.length);
     for (let i = 0; i < frames! || k.replay!.jumped; i++) k.tick(1 / 60);
     const ship = k.world!.ships[0], turns: number[] = [];
-    r.views.get(ship.id)!.obj.traverse((o) => { turns.push(Math.round(o.rotation.y * 1000)); });
+    r.shipView(ship.id)!.obj.traverse((o) => { turns.push(Math.round(o.rotation.y * 1000)); });
     const rocks = k.world!.asteroids.map((a) => { const v = r.views.get(a.id) as AsteroidView; return `${a.id} ${v.kind} ${v.fullColor.getHexString()}`; });
     return { mode: !!ship.mode, shape: [...new Set(turns)].join(), rocks, pieces: k.world!.asteroids.filter((a) => k.replay!.rockOrigins.has(a.id)).length };
   }, [seconds, frames]);

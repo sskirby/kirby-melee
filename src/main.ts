@@ -1329,6 +1329,7 @@ export class Game {
     const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
+    this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownShips : NO_SHIPS;
     // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
     if (passed && this.world) this.stepShare = rampUp(this.acc, this.world.dt);
     if (this.rendering) this.renderer.render(this.world, passed, dt, this.stepShare);

@@ -53,7 +53,7 @@ test('each beam, held beam and cable draws and is cleared', async ({ page }) => 
       k.setRendering(true);
       const before = k.renderer.effects.length;
       k.tick(1 / 60);
-      const rec = k.renderer.views.get(s.id) as unknown as { held: { group: { visible: boolean } }; chain: { mesh: { visible: boolean } } };
+      const rec = k.renderer.shipView(s.id)!;
       const effects = k.renderer.effects.length - before, held = rec.held.group.visible, chain = rec.chain.mesh.visible;
       input[slot] = false;
       k.renderer.updateEffects(5);

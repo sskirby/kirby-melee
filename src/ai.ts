@@ -570,6 +570,7 @@ export class AIPilot {
         if (ab.velocity === 'reverse' && !ab.rotate) return affordable && this.wantReverse(sit);
         return affordable && !!enemy && sit.aimedBeyond(FLIP_ANGLE) && distance < FLIP_DISTANCE;
       default:
+        ab satisfies never; // every type has its case above, held ones included, or this doesn't type-check
         return false;
     }
   }

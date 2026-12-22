@@ -467,6 +467,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.playerColors` | Each player's colour (#hex): their ring, their panel and their name. |
 | `render.showPlayerRings` | The coloured ring under each ship that shows whose it is. |
 | `render.showShipGauges` | Crew (green, left) and energy (blue, right) as thin arcs just outside each ship's ring, so players needn't look at the corner panels. |
+| `render.showWayOut` | An arrow by a player's ship that is too deep in the central body's pull to climb out, pointing the way to burn. It turns green once the ship points near enough that way. |
 | `render.startHighlightSeconds` | At the start of each duel the player ring starts wide and closes in onto the ship, trailing fading copies of itself, so players can find their ships: how many seconds that takes (0 turns it off). Needs showPlayerRings. |
 | `render.camera` | How the camera follows the fight. In a meteor shower, rocks that have crossed the arena leave where no camera sees them, so this can change those fights. |
 | `render.camera.minViewHeight` | The camera never zooms in closer than this much arena showing, top to bottom. |

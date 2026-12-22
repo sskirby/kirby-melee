@@ -8,7 +8,7 @@ import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
-import { still, byId, ships, withAbility } from './arena.ts';
+import { config, still, byId, duel, ships, withAbility } from './arena.ts';
 import { degrees, fromDegrees, radians } from '../src/angles.ts';
 import type { AbilityType, Input, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
@@ -418,4 +418,114 @@ test('no computer pilot falls into the central body from a slow start above it',
     if (s.crew < cfg.crew) fell.push(cfg.id);
   }
   assert.deepEqual(fell, []);
+});
+
+test('how far off the computer pilot may aim and still fire is a setting', () => {
+  /** Does Iron Swarm's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
+  const fires = (off: number, shot = config.ai.minimumAimToleranceDegrees.shot) => {
+    const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees: { ...still.ai.minimumAimToleranceDegrees, shot } };
+    const w = new World({ ...still, ai }, [byId('iron_swarm'), byId('talon_interceptor')], { seed: 2 });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = fromDegrees(off);
+    t.x = 400; t.y = 400; t.vx = t.vy = 0;
+    return new AIPilot(w, s).update().primary;
+  };
+  // The floor ships as 6 degrees.
+  assert.equal(fires(4), true);
+  assert.equal(fires(9), false);
+  assert.equal(fires(9, degrees(12)), true, 'a looser floor fires');
+  assert.equal(fires(4, degrees(2)), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
+});
+
+test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {
+  const { w, s, t } = duel('formic_breaker', 'iron_swarm'); // Iron Swarm's gun fires one plain shot
+  const pilot = new AIPilot(w, s);
+  const plain = { homing: null, drift: null, orbit: null, returns: null, explode: null, zone: null, well: null, triggerRadius: 0 };
+  /** One enemy shot 200 to our right, flying left at 400 a second: half a second away, passing `clear` beyond our hull. */
+  const threat = (clear: number, extra: Record<string, unknown> = {}) => {
+    w.projectiles.length = 0;
+    t.energy = t.cfg.energy.max;
+    t.cd.primary = 0;
+    w.useAbility(t, 'primary');
+    assert.equal(w.projectiles.length, 1);
+    Object.assign(w.projectiles[0], { x: s.x + 200, y: s.y + s.r + clear, vx: -400, vy: 0 }, plain, extra);
+    return pilot.incoming(1);
+  };
+  assert.equal(threat(-s.r), true, 'dead on');
+  assert.equal(threat(0), true, 'clipping the hull');
+  assert.equal(threat(100), false, 'a plain shot passing 100 clear');
+  assert.equal(threat(100, { vx: 400 }), false, 'flying away');
+  // Things that can hurt from further off, or can still turn in, count although they would pass 100 clear.
+  assert.equal(threat(100, { triggerRadius: 150 }), true, 'a mine with a 150 trigger');
+  assert.equal(threat(100, { explode: { radius: 150, damage: 5 } }), true, 'a bomb with a 150 blast');
+  assert.equal(threat(100, { explode: { radius: 60, damage: 5 } }), false, 'a bomb whose blast falls short');
+  assert.equal(threat(100, { zone: { radius: 150 } }), true, 'a shot that leaves a storm');
+  assert.equal(threat(100, { well: { radius: 150 } }), true, 'a shot that leaves a gravity well');
+  assert.equal(threat(100, { homing: { turnRate: 90 } }), true, 'a homing shot');
+  assert.equal(threat(100, { drift: { acceleration: 100 } }), true, 'a drifting shot');
+  assert.equal(threat(100, { orbit: { radius: 50 } }), true, 'an orbiting shot');
+  assert.equal(threat(100, { returns: { after: 1 } }), true, 'a disc that comes back');
+});
+
+test('the computer brawler reverses course when rushing into a close enemy, not when drawing away', () => {
+  const { w, s, t } = duel('starwing_brawler', 'iron_swarm');
+  const pilot = new AIPilot(w, s);
+  t.x = 180; // inside 0.6 of the brawler's preferred range
+  s.energy = s.cfg.energy.max;
+  s.vx = 300; // rushing in
+  assert.equal(pilot.think().secondary, true);
+  s.vx = -300; // drawing away
+  assert.equal(pilot.think().secondary, false);
+});
+
+test('the AI reels an enemy in with a tractor only from beyond the range it likes to fight at', () => {
+  const holds = (gap: number) => {
+    const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
+    s.y = t.y = 1100; // too far from the planet to be falling
+    t.x = s.x + gap;
+    return new AIPilot(w, s).update().secondary;
+  };
+  const preferred = byId('dominion_wedge').ai!.preferredRange!;
+  assert.equal(holds(preferred + 150), true, 'beyond it');
+  assert.equal(holds(preferred - 100), false, 'inside it');
+});
+
+test('the computer pilot does not dive or blink to somewhere close to the central body', () => {
+  const dives = (bodyAhead: number, id = 'teardrop_probe') => {
+    const { w, s, t } = duel(id, 'dominion_wedge');
+    s.y = t.y = 0;
+    s.x = -bodyAhead; t.x = s.x + 200;
+    // The Weaver blinks to dodge: give it something to dodge.
+    w.useAbility(t, 'primary');
+    const shot = w.projectiles[0];
+    Object.assign(shot, { x: s.x + s.r + 40, y: 0, vx: -400, vy: 0 });
+    return new AIPilot(w, s).think().secondary;
+  };
+  for (const id of ['teardrop_probe', 'umbral_weaver']) {
+    const jump = ability(byId(id), 'secondary', 'blink').distance;
+    assert.equal(dives(jump + 40, id), false, `${id} would land inside it, and so come out beside it`);
+    assert.equal(dives(jump + 180, id), false, `${id} would land in front of it`);
+    assert.equal(dives(jump + 800, id), true, `${id} has room to land`);
+  }
+});
+
+test('the computer pilot still blinks out of a fall when the landing is close to the central body, but further out', () => {
+  const { w, s, t } = duel('umbral_weaver', 'dominion_wedge', { aCfg: withAbility('umbral_weaver', 'secondary', { distance: 100 }) });
+  t.x = -2000;
+  s.x = w.centralBody.r + s.r + 20; s.y = 0; s.vx = -100; // falling in, nose pointing straight out
+  assert.equal(new AIPilot(w, s).think().secondary, true);
+});
+
+test('while a beam charges, the computer pilot aims that beam and not its main gun', () => {
+  const steer = (charging: boolean) => {
+    const w = new World({ ...still, ai: { ...still.ai, aimErrorDegrees: degrees(0) } }, [byId('dawnstar_battleship'), byId('iron_swarm')], { seed: 2 });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 900; s.angle = radians(0);
+    t.x = 600; t.y = 900; t.vy = 200; // straight ahead, crossing
+    if (charging) s.charging = { ab: ability(s.cfg, 'secondary', 'beam'), slot: 'secondary', t: 1 };
+    const { left, right } = new AIPilot(w, s).think();
+    return { left, right };
+  };
+  assert.deepEqual(steer(false), { left: true, right: false }, 'leads the target for its bolts');
+  assert.deepEqual(steer(true), { left: false, right: false }, 'keeps an instant beam right on it');
 });

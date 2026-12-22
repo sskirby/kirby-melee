@@ -76,7 +76,8 @@ test('the flash covers the hull but not an afterburner\'s flames, and draws noth
     k.tick(1 / 60);
     const w = k.world!, [a, b] = w.ships;
     type Cover = { meshes: { visible: boolean; parent: { geometry: { type: string } } }[] };
-    const cover = (id: number) => (r.views.get(id) as unknown as { hitFlash: { cover: Cover } }).hitFlash.cover.meshes;
+    // The cover is HitFlash's own business, so this reaches past its types.
+    const cover = (id: number) => (r.shipView(id)!.hitFlash as unknown as { cover: Cover }).cover.meshes;
     // One of them is burning when it is first hit.
     w.useAbility(a, 'secondary');
     r.render(w, 1 / 60);
@@ -103,7 +104,7 @@ test('a ship under a held beam glows until the beam is let go, then goes dark at
     const w = k.world!, [a, b] = w.ships, key = k.config.controls.players[1].secondary;
     Object.assign(a, { x: -200, y: 700, vx: 0, vy: 0, angle: 0 });
     Object.assign(b, { x: 150, y: 700, vx: 0, vy: 0, angle: Math.PI });
-    const level = () => (k.renderer.views.get(a.id) as unknown as { hitFlash: { glow: { level: number } } }).hitFlash.glow.level;
+    const level = () => k.renderer.shipView(a.id)!.hitFlash.glow.level;
     k.keys.down.add(key);
     const during: number[] = [];
     for (let i = 0; i < 60; i++) { k.tick(1 / 60); if (i >= 30) during.push(level()); }

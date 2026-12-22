@@ -50,7 +50,7 @@ async function check(page: Page, name: string, want: (typeof CASES)[number][1]):
       for (let i = 0; i < 3; i++) k.tick(1 / 20);
       const fx = k.renderer.abilityFx;
       const layers = [...(fx.auras.get(s.id)?.layers ?? [])].filter(([, l]) => l.obj.visible).map(([key]) => key);
-      return { layers, transients: fx.transients.length, halo: (k.renderer.views.get(s.id) as unknown as { model: { halo: { visible: boolean } } }).model.halo.visible };
+      return { layers, transients: fx.transients.length, halo: k.renderer.shipView(s.id)!.model.halo.visible };
     }, name);
     if (want.layer) expect(seen.layers, name).toContain(want.layer);
     if (want.transients) expect(seen.transients, name).toBeGreaterThan(0);
@@ -79,7 +79,7 @@ for (const kind of ['invert', 'freeze', 'shutdown'] as const) {
       k.tick(1 / 20);
       const look = () => ({
         drawn: !!k.renderer.abilityFx.auras.get(s.id)?.layers.get(kind)?.obj.visible,
-        halo: (k.renderer.views.get(s.id) as unknown as { model: { halo: { visible: boolean } } }).model.halo.visible,
+        halo: k.renderer.shipView(s.id)!.model.halo.visible,
       });
       const during = look();
       for (let i = 0; i < 70; i++) k.tick(1 / 20); // runs out, then the look fades
