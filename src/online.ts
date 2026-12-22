@@ -916,9 +916,9 @@ export class OnlineSession {
   /** Guest or spectator: switch to the host's config, with these of its tweaks, and say so. `changed`: we were already playing with an earlier one. */
   playWith(config: Config, hash: string, files: TweakFiles, changed: boolean): void {
     const g = this.game;
-    g.useGameConfig(config);
-    this.configHash = hash;
     this.hostTweaks = countFightFiles(files);
+    g.useGameConfig({ ...config, tweaks: this.hostTweaks });
+    this.configHash = hash;
     this.settled = true;
     this.sayHello(); // before our pick (showMenu), so the host counts it
     const waiting = this.waitingStart;

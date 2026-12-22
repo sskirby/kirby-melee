@@ -49,10 +49,15 @@ function countChanges(patch: Json): number {
 /** The most mistakes to list under the text box. */
 const MOST_PROBLEMS_LISTED = 8;
 
+/** Keys that do nothing on their own, such as those a screen reader's shortcuts start with. */
+const MODIFIERS = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock'];
+
 /** The game can be played with these drafts, but something in them is not right: the player decides. */
 class Doubts extends Error {
   readonly problems: Problem[];
-  constructor(problems: Problem[]) { super(describeProblems(problems)); this.problems = problems; }
+  /** What the player has let through already (problemText). */
+  readonly accepted: string[];
+  constructor(problems: Problem[], accepted: string[]) { super(describeProblems(problems)); this.problems = problems; this.accepted = accepted; }
 }
 
 export interface ConfigEditorOptions {
@@ -106,7 +111,7 @@ export class ConfigEditor {
   defaultText?: string;
   savedText?: string;
   hunks: Hunk[] = [];
-  /** The mistakes that Save anyway accepts (problemText): those it was offered for. */
+  /** The mistakes that Save anyway accepts (problemText): those it was offered for, and those it accepted before. */
   doubts: string[] = [];
   /** Tab was pressed outside the text box last, so if the box has the focus, it came by Tab: another Tab moves on. */
   tabbing = false;
@@ -211,7 +216,7 @@ export class ConfigEditor {
       if (this.text.readOnly) return;
       this.text.setRangeText('  ', this.text.selectionStart, this.text.selectionEnd, 'end');
       this.text.dispatchEvent(new Event('input'));
-    } else if (e.key !== 'Shift') this.tabbing = false;
+    } else if (!MODIFIERS.includes(e.key)) this.tabbing = false;
   }
 
   /** What the save button is called: online, saving applies the tweaks without reloading. */
@@ -485,7 +490,11 @@ export class ConfigEditor {
     const el = $(this.root, '.status');
     el.textContent = text;
     el.classList.toggle('error', isError);
-    $(this.root, '.btn-anyway').hidden = true; // (it goes with the message that offers it)
+    if (text) el.scrollIntoView({ block: 'nearest' }); // (a short window scrolls: styles.css)
+    // Save anyway goes with the message that offers it. If it has the focus, that must stay in the editor, or its keys (Ctrl+S) wouldn't work.
+    const anyway = $(this.root, '.btn-anyway');
+    if (document.activeElement === anyway) $(this.root, '.btn-save').focus({ preventScroll: true });
+    anyway.hidden = true;
   }
 
   /** About to draft the ship list, which reads `from` as it was saved: note its ships, unless it is drafted already. */
@@ -597,7 +606,7 @@ export class ConfigEditor {
     }
     // What the game can live with is asked about, but only in the files being saved: not for a tweak saved long ago.
     const doubts = (await this.check(files)).filter((p) => !accepted.includes(problemText(p)) && [...drafts.keys()].some((path) => p.where.startsWith(`${path}:`)));
-    if (doubts.length) throw new Doubts(doubts);
+    if (doubts.length) throw new Doubts(doubts, accepted);
     return files;
   }
 
@@ -619,8 +628,9 @@ export class ConfigEditor {
     this.status(e.message, true);
     if (e instanceof Doubts) {
       this.status(`Not saved yet. This would have no effect, or not the one you want:\n${describeProblems(e.problems, MOST_PROBLEMS_LISTED)}`, true);
-      this.doubts = e.problems.map(problemText);
+      this.doubts = [...e.accepted, ...e.problems.map(problemText)];
       $(this.root, '.btn-anyway').hidden = false;
+      $(this.root, '.btn-anyway').scrollIntoView({ block: 'nearest' });
     }
     this.onFailed?.(e.message);
   }

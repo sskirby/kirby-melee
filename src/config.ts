@@ -5,7 +5,7 @@ import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, NET_DEFAULTS, SHIP_DEFAULTS, TEAM_DEFAULTS } from './config-defaults.ts';
 import { checkFile, ConfigError, describeProblems, problemText, suggest, type ConfigFileKind, type Problem } from './schema.ts';
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
-import { isKeyName, suggestKey } from './key-names.ts';
+import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES } from './abilities/index.ts';
 import type { Ability, Config, Json, NetConfig, ReadJson, ShipConfig, ShipList, TeamsConfig } from './types.ts';
 
@@ -104,7 +104,7 @@ export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promi
 /** Keys that do nothing, as no key has that name, or that are given two things to do. */
 function uselessKeys({ players, pause, mute, mode }: Config['controls']): Problem[] {
   const keys = [
-    ...players.flatMap((keys, i) => Object.entries(keys).filter(([use]) => !use.startsWith('_')).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
+    ...players.flatMap((keys, i) => boundKeys(keys).map(([use, key]) => [`players[${i}].${use}`, key] as const)),
     ...Object.entries({ pause, mute, mode }),
   ];
   const usedBy = new Map<string, string>();
@@ -114,6 +114,7 @@ function uselessKeys({ players, pause, mute, mode }: Config['controls']): Proble
     if (!isKeyName(key)) return problem(`is "${key}", which is not the name of a key${suggestKey(key)}`);
     const other = usedBy.get(key);
     if (other !== undefined) return problem(`is "${key}", the same key as ${other}`);
+    if (key === 'Escape' && use !== 'pause') return problem('is "Escape", which always pauses too'); // (Game.pausePressed)
     usedBy.set(key, use);
     return [];
   });

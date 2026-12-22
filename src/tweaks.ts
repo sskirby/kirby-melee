@@ -78,7 +78,7 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
   };
 }
 
-/** How many of these files change the fight itself (its rules, ships or teams), not only one player's controls, sound or connection. */
+/** How many of these files are about the fight itself (its rules, ships or teams), not only one player's controls, sound or connection. */
 export const countFightFiles = (files: TweakFiles = {}): number =>
   Object.keys(files).filter((path) => /^config\/(game\.json|teams\.json|ships\/.*)$/.test(path)).length;
 

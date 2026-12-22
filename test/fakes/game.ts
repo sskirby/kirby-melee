@@ -98,7 +98,7 @@ export class FakeGame implements Shared {
     this.online!.sendPick();
   }
 
-  useGameConfig({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): void {
+  useGameConfig({ game, ships, teams }: Parameters<Game['useGameConfig']>[0]): void {
     this.config = { ...this.config, game, ships, teams };
     this.world = null;
     this.teamMatch = null;

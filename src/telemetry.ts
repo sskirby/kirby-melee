@@ -18,6 +18,8 @@
 // costs the first paint nothing; errors thrown before it arrives are kept and
 // sent once it has.
 
+import { RANDOM_SHIP } from './picks.ts';
+
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
 const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
 /** GoatCounter's number for a browser driven by a program, which it leaves out of the visitors. */
@@ -42,6 +44,13 @@ export function whoReports(hostname: string = location.hostname, automated = nav
   if (hostname !== LIVE_HOST) return 'dev';
   return automated ? 'live-check' : 'production';
 }
+
+/** The ids of the ships the game has of its own. */
+let ownShips: ReadonlySet<string> = new Set();
+export function setOwnShips(ids: string[]): void { ownShips = new Set(ids); }
+
+/** This ship's id, or 'custom' for a ship of the player's own, as its id is their words. */
+export const reportedShip = (id: string): string => (id === RANDOM_SHIP || ownShips.has(id) ? id : 'custom');
 
 const on = typeof location !== 'undefined' && telemetryOn();
 
@@ -90,9 +99,10 @@ async function loadSentry(): Promise<void> {
       tracesSampleRate: 1, // a small game: keep every page load and match
       dataCollection: { userInfo: false }, // no IP addresses: reports say what broke, not who hit it
       // Nor which game: an invite link's room code (?join=) stays out of reports.
-      beforeSend: (event) => withoutInviteCodes(event),
-      beforeSendSpan: (span) => withoutInviteCodes(span), // page loads and matches: sent span by span, not as events
-      beforeBreadcrumb: (crumb) => withoutInviteCodes(crumb),
+      // Nor what players call their own ships, which is in the addresses of the ships' files.
+      beforeSend: (event) => withoutPrivateNames(event),
+      beforeSendSpan: (span) => withoutPrivateNames(span), // page loads and matches: sent span by span, not as events
+      beforeBreadcrumb: (crumb) => withoutPrivateNames(crumb),
     });
     s.setTag('quality', deviceQuality());
     s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
@@ -112,15 +122,16 @@ export function withoutInviteCode(url: string): string {
   return url.replace(/([?&])(?:join=[^&#\s]*&?)+/g, '$1').replace(/[?&](#|$)/, '$1');
 }
 
-/** Any text with invite codes taken out: of an address, or of PeerJS's name for a room (net.json roomPrefix + CODE), which its errors quote. */
-function withoutRoom(text: string): string {
-  return (text.includes('join=') ? withoutInviteCode(text) : text).replace(/\bkirby-melee-[A-Z0-9]+\b/g, 'kirby-melee-(room)');
+/** Any text with the names of players' own ships taken out, and invite codes: of an address, or of PeerJS's name for a room (net.json roomPrefix + CODE), which its errors quote. */
+function withoutPrivate(text: string): string {
+  return (text.includes('join=') ? withoutInviteCode(text) : text).replace(/\bkirby-melee-[A-Z0-9]+\b/g, 'kirby-melee-(room)')
+    .replace(/\bconfig\/ships\/([\w-]+)\.json/g, (path, id: string) => (id === 'index' ? path : `config/ships/${reportedShip(id)}.json`));
 }
 
-/** A Sentry event, span or breadcrumb with invite codes taken out of all the text in it (page address, navigation, requests, console messages). */
-export function withoutInviteCodes<T>(value: T): T {
+/** A Sentry event, span or breadcrumb with invite codes and the names of players' own ships taken out of all the text in it (page address, navigation, requests, console messages). */
+export function withoutPrivateNames<T>(value: T): T {
   try {
-    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' ? withoutRoom(v) : v)) as T;
+    return JSON.parse(JSON.stringify(value), (_k, v: unknown) => (typeof v === 'string' ? withoutPrivate(v) : v)) as T;
   } catch {
     return value; // not plain data (nothing Sentry builds itself): leave it
   }

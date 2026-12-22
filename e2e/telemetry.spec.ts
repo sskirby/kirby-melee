@@ -56,40 +56,67 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect(attr('tweaked')).toBe('no');
 });
 
-test('says when a fight was tweaked, and does not send the names of the player\'s own ships', async ({ page }) => {
-  const bodies: string[] = [];
-  await page.route('https://*.sentry.io/**', (route) => {
-    bodies.push(route.request().postData() ?? '');
-    return route.fulfill({ status: 200, body: '{}' });
+test.describe('a player with a ship of their own', () => {
+  test.use({ allowedErrors: /test error of/ });
+
+  test('says when a fight was tweaked, and does not send the names of the player\'s own ships', async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route('https://*.sentry.io/**', (route) => {
+      bodies.push(route.request().postData() ?? '');
+      return route.fulfill({ status: 200, body: '{}' });
+    });
+    const mine = JSON.parse(await readFile('config/ships/talon_interceptor.json', 'utf8')), list = JSON.parse(await readFile('config/ships/index.json', 'utf8'));
+    const tweaks = { 'config/ships/my_secret_ship.json': { ...mine, id: 'my_secret_ship' }, 'config/ships/index.json': { ships: [...list.ships, 'my_secret_ship'] } };
+    await openGame(page, { query: '?telemetry', tweaks });
+    await page.waitForFunction(() => '__SENTRY__' in window);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      k.startMatch({ ships: ['my_secret_ship', 'talon_interceptor'], humans: [true, true], seed: 1 });
+      for (let i = 0; i < 40; i++) k.matchStats!.frame(16);
+      k.world!.damageShip(k.world!.ships[1], k.world!.ships[1].crew);
+      for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
+      k.endTracking('finished');
+    });
+    await expect.poll(() => bodies.some((x) => x.includes('duel custom vs talon_interceptor')) && bodies.some((x) => x.includes('match.fps')), { timeout: 15000 }).toBe(true);
+    const items = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes('"items"')).flatMap((l) => JSON.parse(l).items);
+    const duel = items.find((i) => i.body === 'duel custom vs talon_interceptor'), fps = items.find((i) => i.name === 'match.fps');
+    expect([duel.attributes.tweaked.value, duel.attributes.winner.value]).toEqual(['yes', 'custom']);
+    expect([fps.attributes.tweaked.value, fps.attributes.ships.value]).toEqual(['yes', 'custom vs talon_interceptor']);
+    // Nor does an error send them along with what led up to it: clicks and requests in the config editor.
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+    await page.click('#btn-tweaks');
+    await page.locator('#tweaks .files button[title^="config/ships/my_secret_ship.json"]').click();
+    await page.locator('#tweaks textarea').click();
+    await page.keyboard.type(' ');
+    await page.evaluate(() => setTimeout(() => { throw new Error('test error of config/ships/my_secret_ship.json'); }));
+    await expect.poll(() => errorsSent(bodies), { timeout: 15000 }).toContain('test error of config/ships/custom.json');
+    expect(bodies.join('\n')).toContain('aria-label');
+    expect(bodies.join('\n')).not.toContain('my_secret_ship');
   });
-  const mine = JSON.parse(await readFile('config/ships/talon_interceptor.json', 'utf8')), list = JSON.parse(await readFile('config/ships/index.json', 'utf8'));
-  const tweaks = { 'config/ships/my_secret_ship.json': { ...mine, id: 'my_secret_ship' }, 'config/ships/index.json': { ships: [...list.ships, 'my_secret_ship'] } };
-  await openGame(page, { query: '?telemetry', tweaks });
-  await page.waitForFunction(() => '__SENTRY__' in window);
-  await page.evaluate(() => {
-    const k = window.kirbyMelee;
+});
+
+test('online, the config in use says whether a fight is tweaked, whatever is saved meanwhile', async ({ page }) => {
+  await openGame(page);
+  const seen = await page.evaluate(async () => {
+    const k = window.kirbyMelee, own = { 'config/game.json': { combat: { repeatsPerSecond: 5 } } };
     k.setRendering(false);
-    k.startMatch({ ships: ['my_secret_ship', 'talon_interceptor'], humans: [true, true], seed: 1 });
-    for (let i = 0; i < 40; i++) k.matchStats!.frame(16);
-    k.world!.damageShip(k.world!.ships[1], k.world!.ships[1].crew);
-    for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
-    k.endTracking('finished');
+    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
+    const said = [k.fightTweaked];
+    // A save of the guest's own that lands now is for later.
+    await k.applyTweaks(own);
+    said.push(k.fightTweaked);
+    const notes: (string | undefined)[] = [];
+    for (const files of [own, { 'config/controls.json': { mute: 'KeyN' } }]) {
+      k.online!.playWith(structuredClone(k.config), 'hash', files, false);
+      said.push(k.fightTweaked);
+      notes.push(document.querySelector('#tweaks-note')?.textContent ?? undefined);
+    }
+    k.leaveOnline({ quiet: true });
+    return { notes, said: [...said, k.fightTweaked] };
   });
-  await expect.poll(() => bodies.some((x) => x.includes('duel custom vs talon_interceptor')) && bodies.some((x) => x.includes('match.fps')), { timeout: 15000 }).toBe(true);
-  const items = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes('"items"')).flatMap((l) => JSON.parse(l).items);
-  const duel = items.find((i) => i.body === 'duel custom vs talon_interceptor'), fps = items.find((i) => i.name === 'match.fps');
-  expect([duel.attributes.tweaked.value, duel.attributes.winner.value]).toEqual(['yes', 'custom']);
-  expect([fps.attributes.tweaked.value, fps.attributes.ships.value]).toEqual(['yes', 'custom vs talon_interceptor']);
-  expect(bodies.join('\n')).not.toContain('my_secret_ship');
-  // Online the host's config counts, not the player's own.
-  const online = (hostTweaks?: number) => page.evaluate((n) => {
-    const k = window.kirbyMelee;
-    k.online = { hostTweaks: n } as typeof k.online;
-    const said = k.fightTweaked;
-    k.online = null;
-    return said;
-  }, hostTweaks);
-  expect([await online(0), await online(2), await online()]).toEqual(['no', 'yes', 'yes']);
+  expect(seen.said).toEqual(['no', 'no', 'yes', 'no', 'yes']);
+  expect(seen.notes).toEqual(["Playing with the host's config tweaks for this game.", "Playing with the host's config (no tweaks)."]);
 });
 
 test('counts online games that go over a limit, in what they ask of the page or in time, once each', async ({ page }) => {
@@ -107,14 +134,14 @@ test('counts online games that go over a limit, in what they ask of the page or 
       k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
       k.online!.beginMatch({ seed: 1, mode: 'duel', ships, teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60, tune: { adaptiveDelay: false, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10 } });
     };
-    // Too much in the world. The guest has tweaks of its own, but the host plays without any.
+    // Too much in the world. Without tweaks, and then with.
     match();
-    k.tweaks.files = { 'config/game.json': { physics: { gravity: 1 } } };
-    k.online!.hostTweaks = 0;
+    k.tweaksInUse = 0;
     k.world!.theme.asteroidCount = 1e9;
     k.tick(1 / 60);
     // A world that takes too long to catch up from.
     match();
+    k.tweaksInUse = 1;
     const lock = k.online!.lock!;
     k.tick(1 / 60);
     const s = saved();

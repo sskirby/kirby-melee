@@ -353,6 +353,13 @@ test('mistakes the game can live with are saved only when the player says so', a
   await expect(status).toHaveText(/players\[0\]\.left is "KeyA", the same key as players\[0\]\.thrust/);
   await expect(status).not.toHaveText(/Esc/);
   expect(await savedTweaks(page)).toBeNull();
+  // Accepting that too saves both, and where the page doesn't reload the keys still work.
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => false; });
+  await anyway.focus();
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText(/^Saved\./);
+  await expect(page.locator('#tweaks .btn-save')).toBeFocused();
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => true; });
   await setEditorText(page, wrong);
   await page.click('#tweaks .btn-save');
   await Promise.all([page.waitForEvent('load'), anyway.click()]);
@@ -757,6 +764,7 @@ test('the keyboard gets out of the text box both ways, and Tab still indents in 
   // ...and through it to those after, leaving the text alone.
   await page.keyboard.press('Tab');
   await expect(box).toBeFocused();
+  await page.keyboard.press('Control');
   await page.keyboard.press('Tab');
   await expect(page.locator('#tweaks .new-id')).toBeFocused();
   expect(await editorText(page)).toBe(`  ${text}`);
@@ -766,6 +774,37 @@ test('the keyboard gets out of the text box both ways, and Tab still indents in 
   await page.keyboard.press('Tab');
   await expect(box).toBeFocused();
   expect(await editorText(page)).toBe(`    ${text}`);
+  // So is someone who clicks in it.
+  await page.keyboard.press('Shift+Tab');
+  await box.click();
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+});
+
+test('a long list of mistakes fits a short window, and leaves the text and the buttons in reach', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openGame(page);
+  await openEditor(page, 'config/controls.json');
+  await setEditorText(page, (await editorText(page)).replace(/"(Key|Arrow)(\w+)"/g, '"Wrong$1$2"'));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .btn-anyway')).toBeInViewport({ ratio: 0.95 });
+  const box = async (sel: string) => (await page.locator(`#tweaks ${sel}`).boundingBox())!;
+  const status = await box('.status'), button = await box('.btn-anyway'), footer = await box('footer');
+  expect(status.y + status.height).toBeLessThanOrEqual(button.y);
+  expect(button.y + button.height).toBeLessThanOrEqual(footer.y);
+  expect(await page.locator('#tweaks .status').evaluate((e) => getComputedStyle(e).overflowY)).toBe('auto');
+  expect((await box('.code')).height).toBeGreaterThanOrEqual(100);
+  // Any other message comes into view too.
+  await page.locator('#tweaks .path').scrollIntoViewIfNeeded();
+  await setEditorText(page, '{');
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/not valid JSON/);
+  await expect(page.locator('#tweaks .status')).toBeInViewport({ ratio: 0.95 });
+});
+
+test('a note among a player\'s keys does not take the mode key', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/controls.json': { players: [{ thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG', _old: 'KeyT' }, { thrust: 'ArrowUp', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' }] } } });
+  expect(await page.evaluate(() => window.kirbyMelee.modeKey)).toBe('KeyT');
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

@@ -2,6 +2,7 @@
 // UI Events standard (https://www.w3.org/TR/uievents-code/) and the older ones browsers still send.
 
 import { suggest } from './schema.ts';
+import type { KeyCode, PlayerKeys } from './types.ts';
 
 const numbered = (name: string, from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `${name}${from + i}`);
 const words = (text: string) => text.trim().split(/\s+/);
@@ -21,12 +22,18 @@ const KEY_NAMES = new Set([
     NumpadMemoryAdd NumpadMemoryClear NumpadMemoryRecall NumpadMemoryStore NumpadMemorySubtract
     BrowserBack BrowserFavorites BrowserForward BrowserHome BrowserRefresh BrowserSearch BrowserStop
     AudioVolumeDown AudioVolumeMute AudioVolumeUp VolumeDown VolumeMute VolumeUp BrightnessDown BrightnessUp
-    MediaPlayPause MediaSelect MediaStop MediaTrackNext MediaTrackPrevious
+    MediaPlay MediaPause MediaRecord MediaFastForward MediaRewind MediaPlayPause MediaSelect MediaStop MediaTrackNext MediaTrackPrevious
     LaunchApp1 LaunchApp2 LaunchControlPanel LaunchMail LaunchMediaPlayer LaunchScreenSaver MailForward MailReply MailSend
     Eject Power Sleep WakeUp DisplayToggleIntExt KeyboardLayoutSelect LaunchAssistant MicrophoneMuteToggle PrivacyScreenToggle
     SelectTask ShowAllWindows ZoomToggle Abort Again Copy Cut Find Open Paste Props Resume Select Suspend Turbo Undo Hyper Super
   `),
 ]);
+
+const PLAYER_KEYS = ['thrust', 'down', 'left', 'right', 'primary', 'secondary'] as const;
+
+/** What a player's keys do, and which they are. Leaves out notes and settings the game doesn't know, which may hold anything. */
+export const boundKeys = (keys: PlayerKeys): [use: string, key: KeyCode][] =>
+  PLAYER_KEYS.flatMap((use) => (keys[use] === undefined ? [] : [[use, keys[use]]]));
 
 export const isKeyName = (name: string): boolean => KEY_NAMES.has(name);
 

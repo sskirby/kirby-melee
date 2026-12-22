@@ -11,13 +11,14 @@ import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, t
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchLookAway, watchTouch } from './input.ts';
+import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
 import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
-import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
+import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
@@ -59,14 +60,11 @@ export interface PlayerPick {
 }
 
 /** Saved config tweaks in use this visit. */
-export interface TweakInfo {
-  files?: TweakFiles; tweaked?: number; tweaksOff?: boolean; saved?: number;
-  /** The ids of the ships the game has without them. */
-  shipped?: string[];
-}
+export interface TweakInfo { files?: TweakFiles; tweaked?: number; tweaksOff?: boolean; saved?: number }
 
 type Controller = { human: number } | { ai: AIPilot };
-type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'>;
+/** `tweaks`: how many tweaked files they come from (countFightFiles). */
+type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & { tweaks?: number };
 
 declare global {
   /** The running game, for console tinkering, the browser tests and the reel recorder. Set once boot() has started the game. */
@@ -84,17 +82,16 @@ async function boot() {
   let game: Game, where = 'config';
   try {
     let problems: Problem[] = [];
-    let shipped: string[] = [];
     const readJson: ReadJson = async (path) => {
       const file = await browserReadJson(path);
-      if (path === 'config/ships/index.json' && Array.isArray(file?.ships)) shipped = file.ships;
+      if (path === 'config/ships/index.json' && Array.isArray(file?.ships)) setOwnShips(file.ships);
       return file;
     };
     const config = await loadConfig(tweakedReadJson(readJson, tweaks), (found) => { problems = found; });
     if (problems.length) console.warn(`The config has mistakes the game can be played with:\n${describeProblems(problems)}`); // for whoever is editing the files
     const mine = tweaked ? await fromTweaks(problems, browserReadJson) : [];
     where = 'start';
-    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length, shipped });
+    game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
     // Saved tweaks that had to be updated for a new config format, and lost something on the way.
     const notes = [...store.warnings];
     // The game can be played with these, but the player may be wondering why a tweak does nothing.
@@ -152,6 +149,8 @@ export class Game {
   config: Config;
   tweaks: TweakInfo;
   ownConfig: GameFiles;
+  /** How many tweaked files the rules, ships and teams in use come from (online, the host's). */
+  tweaksInUse: number;
   colors: Color[];
   renderer: Renderer;
   keys: Keyboard;
@@ -211,7 +210,8 @@ export class Game {
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
     this.tweaks = tweaks;
-    this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams }; // put back after playing with the host's tweaks
+    this.tweaksInUse = countFightFiles(tweaks.files);
+    this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams, tweaks: this.tweaksInUse }; // put back after playing with the host's tweaks
     this.colors = config.game.render?.playerColors ?? DEFAULT_COLORS;
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls, () => this.fighting);
@@ -287,7 +287,7 @@ export class Game {
   /** The key that switches between duel and team battle: none if a player flies with it, as their key does something else here. */
   get modeKey(): string | undefined {
     const { mode, players } = this.config.controls;
-    return players.some((keys) => Object.values(keys).includes(mode ?? '')) ? undefined : mode;
+    return players.some((keys) => boundKeys(keys).some(([, key]) => key === mode)) ? undefined : mode;
   }
 
   /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
@@ -476,9 +476,10 @@ export class Game {
    * Switch the game rules and ships (online guests play with the host's tweaks).
    * The renderer is rebuilt because arena, central body and backdrop come from the game config; it keeps the GPU context.
    */
-  useGameConfig({ game, ships, teams }: GameFiles): void {
+  useGameConfig({ game, ships, teams, tweaks = 0 }: GameFiles): void {
     if (game === this.config.game && ships === this.config.ships && teams === this.config.teams) return;
     this.config = { ...this.config, game, ships, teams };
+    this.tweaksInUse = tweaks;
     this.colors = game.render?.playerColors ?? DEFAULT_COLORS;
     this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
     this.world = null;
@@ -512,7 +513,7 @@ export class Game {
     const loaded = await loadConfig(tweakedReadJson(savingReadJson, files));
     const n = Object.keys(files).length;
     this.tweaks = { ...this.tweaks, files, tweaked: n, tweaksOff: false, saved: n };
-    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams };
+    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams, tweaks: countFightFiles(files) };
     const hosting = this.online?.me === 0;
     if (hosting || (!this.online && this.state === 'menu')) {
       this.useGameConfig(this.ownConfig);
@@ -612,14 +613,8 @@ export class Game {
     this.beginPlaying();
   }
 
-  /** For reports: whether the rules, ships or teams played with (online, the host's) are tweaked. */
-  get fightTweaked(): 'yes' | 'no' { return (this.online?.hostTweaks ?? countFightFiles(this.tweaks.files)) ? 'yes' : 'no'; }
-
-  /** For reports: this ship's id, or 'custom' for one the game doesn't ship, whose id is the player's own words. */
-  reportedShip(id: string): string {
-    const { shipped } = this.tweaks;
-    return id === RANDOM_SHIP || !shipped || shipped.includes(id) ? id : 'custom';
-  }
+  /** For reports: whether the rules, ships or teams played with are tweaked. */
+  get fightTweaked(): 'yes' | 'no' { return this.tweaksInUse ? 'yes' : 'no'; }
 
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
@@ -633,7 +628,7 @@ export class Game {
       players: who,
       quality,
       tweaked: this.fightTweaked,
-      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => this.reportedShip(p.ship)).join(' vs ') } : {}),
+      ...(this.mode === 'duel' ? { ships: this.picks.map((p) => reportedShip(p.ship)).join(' vs ') } : {}),
     }, who === 'online' ? new NetStats() : undefined);
   }
 
@@ -642,7 +637,7 @@ export class Game {
     if (this.online && this.online.me !== 0) return;
     const { crew } = TeamMatch.resultOf(world); // crew back aboard from drones counts
     reportDuel({
-      ships: world.ships.map((s) => this.reportedShip(s.cfg.id)),
+      ships: world.ships.map((s) => reportedShip(s.cfg.id)),
       crewStart,
       crewEnd: world.ships.map((s, i) => percent(crew[i], s.cfg.crew)),
       winner: world.winner ?? -1,
