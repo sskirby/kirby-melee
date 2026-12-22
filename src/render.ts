@@ -31,7 +31,7 @@ import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
-import { cameraConfig, follow, framedShips, frameShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
+import { cameraConfig, follow, framedShips, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, fromDegrees } from './angles.ts';
 import type { Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
@@ -74,7 +74,7 @@ function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
   const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
   const { low, high } = game.render.quality;
-  return { lowPower, ...(lowPower ? low ?? high : high ?? low) };
+  return { lowPower, ...(lowPower ? low ?? high : high ?? low)! };
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
@@ -315,7 +315,7 @@ export class Renderer {
   /** Frame the ships in play (framedShips, taking the short way across the wrap), easing toward the target. */
   updateCamera(world: World | null | undefined, dt: number, snap = false): void {
     const ships = world ? framedShips(world) : [];
-    follow(this.view, frameShips(this.arena, ships, this.camCfg, this.aspect), this.arena, this.camCfg, this.aspect, dt, snap);
+    follow(this.view, this.arena, ships, this.camCfg, this.aspect, dt, snap);
   }
 
   /**

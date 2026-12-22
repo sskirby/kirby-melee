@@ -1,9 +1,9 @@
 // Blinks and dives: an instant jump straight ahead.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
-export interface BlinkAbility extends AbilityBase { type: 'blink'; distance: number; invulnerableTime: number; pathDamage: number }
+export interface BlinkAbility extends AbilityBase { type: 'blink'; distance: NonNegative; invulnerableTime: NonNegative; pathDamage: NonNegative }
 
 export const blink = defineAbility<BlinkAbility>({
   type: 'blink',

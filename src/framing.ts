@@ -10,6 +10,7 @@ import type { Arena } from './arena.ts';
 import type { Point, Ship } from './entities.ts';
 import type { CameraConfig, GameConfig } from './types.ts';
 import { shareClosed } from './curves.ts';
+import { clamp } from './util.ts';
 
 /** The camera's settings, with defaults for any missing from config/game.json. */
 export function cameraConfig(game: GameConfig): CameraConfig {
@@ -32,36 +33,53 @@ export function framedShips(world: { ships: readonly Ship[]; over: boolean }): S
   return world.ships.filter((s) => s.alive || !world.over);
 }
 
+/** A ship to frame: `alive` is false for a wreck. */
+type Framed = Point & { r: number; alive: boolean };
+
 /**
  * The view the camera aims for on a window of this shape: both ships (taking
  * the short way across the wrap) with the configured margin round them, no
  * nearer than minViewHeight and no wider than the arena. Null when there are no
  * ships to frame (the camera then shows the whole arena).
+ *
+ * A survivor flies on from a wreck, and the camera must not lose it for that: with a wreck among them,
+ * the ships are taken on the side the camera (`view`) already sees them, even once the other way round
+ * gets shorter, and where a window can't hold both, the ship still alive stays in it.
  */
-export function frameShips(arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig, aspect: number): Frame | null {
+function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, view?: Point): Frame | null {
   if (!ships.length) return null;
-  const a = ships[0];
-  let minX = 0, maxX = 0, minY = 0, maxY = 0;
+  const living = ships.filter((s) => s.alive), wreck = living.length < ships.length;
+  const from = wreck && view ? view : ships[0];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const s of ships) {
-    const dx = arena.dx(a, s), dy = arena.dy(a, s);
+    const dx = arena.dx(from, s), dy = arena.dy(from, s);
     minX = Math.min(minX, dx - s.r); maxX = Math.max(maxX, dx + s.r);
     minY = Math.min(minY, dy - s.r); maxY = Math.max(maxY, dy + s.r);
   }
   const needH = Math.max(maxY - minY + 2 * cam.margin, (maxX - minX + 2 * cam.margin) / aspect);
   const height = Math.min(maxViewHeight(arena, aspect), Math.max(cam.minViewHeight, needH));
-  return { x: a.x + (minX + maxX) / 2, y: a.y + (minY + maxY) / 2, width: height * aspect, height };
+  const width = height * aspect;
+  let x = (minX + maxX) / 2, y = (minY + maxY) / 2;
+  if (wreck) for (const s of living) {
+    const dx = arena.dx(from, s), dy = arena.dy(from, s);
+    const roomX = Math.max(0, width / 2 - cam.margin - s.r), roomY = Math.max(0, height / 2 - cam.margin - s.r);
+    x = clamp(x, dx - roomX, dx + roomX);
+    y = clamp(y, dy - roomY, dy + roomY);
+  }
+  return { x: from.x + x, y: from.y + y, width, height };
 }
 
 /** Where a camera is looking: its centre and the height of arena it shows. */
 export interface View { x: number; y: number; h: number }
 
 /**
- * Ease a camera's view `dt` seconds toward a frame (or, with none, toward the
- * whole arena where it is), the way it follows the ships: all the way at once
- * when `snap`. The view's centre is kept inside the arena.
+ * Ease a camera's view `dt` seconds toward these ships (framedShips), or, with
+ * none, toward the whole arena where it is: all the way at once when `snap`.
+ * The view's centre is kept inside the arena.
  */
-export function follow(view: View, frame: Frame | null, arena: Arena, cam: CameraConfig, aspect: number, dt: number, snap = false): void {
+export function follow(view: View, arena: Arena, ships: readonly Framed[], cam: CameraConfig, aspect: number, dt: number, snap = false): void {
   if (Number.isNaN(aspect)) return; // a window of no size has nothing to show, and the view could never ease back from it
+  const frame = frameShips(arena, ships, cam, aspect, snap ? undefined : view);
   const tx = frame?.x ?? view.x, ty = frame?.y ?? view.y, th = frame?.height ?? maxViewHeight(arena, aspect);
   const k = snap ? 1 : shareClosed(cam.followSpeed, dt);
   view.x += arena.shortX(tx - view.x) * k;
@@ -84,21 +102,23 @@ const SLACK = 100;
  * the camera on the widest window, which sees furthest sideways, and on the
  * squarest, which sees furthest up and down. Every other window shape's view
  * lies inside the two (its width and height are between theirs, and all of
- * them have the same centre).
+ * them have the same centre, but for one too narrow or too low for a survivor
+ * and a wreck, which shifts toward the survivor and so sees no further on that
+ * side than a window that holds both).
  */
 export interface Sight { wide: View; square: View }
 
 /** Views for a match that is just starting, snapped onto the ships as the camera is. */
-export function newSight(arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig): Sight {
+export function newSight(arena: Arena, ships: readonly Framed[], cam: CameraConfig): Sight {
   const sight = { wide: { x: 0, y: 0, h: 0 }, square: { x: 0, y: 0, h: 0 } };
-  followShips(sight, arena, ships, cam, 0, true);
+  followSight(sight, arena, ships, cam, 0, true);
   return sight;
 }
 
 /** Ease the views `dt` seconds toward these ships (framedShips), as the players' cameras do. */
-export function followShips(sight: Sight, arena: Arena, ships: readonly (Point & { r: number })[], cam: CameraConfig, dt: number, snap = false): void {
-  follow(sight.wide, frameShips(arena, ships, cam, WIDEST), arena, cam, WIDEST, dt, snap);
-  follow(sight.square, frameShips(arena, ships, cam, SQUAREST), arena, cam, SQUAREST, dt, snap);
+export function followSight(sight: Sight, arena: Arena, ships: readonly Framed[], cam: CameraConfig, dt: number, snap = false): void {
+  follow(sight.wide, arena, ships, cam, WIDEST, dt, snap);
+  follow(sight.square, arena, ships, cam, SQUAREST, dt, snap);
 }
 
 /** Whether something of radius r at p is out of sight on every player's screen. */

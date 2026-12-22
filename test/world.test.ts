@@ -10,7 +10,7 @@ import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { destroyAsteroid } from '../src/sim/damage.ts';
-import { follow, framedShips, frameShips, newSight, outOfSight, screenSpots } from '../src/framing.ts';
+import { follow, framedShips, newSight, outOfSight, screenSpots } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
@@ -416,14 +416,14 @@ function playerCameras(w: World) {
   const aspects = [3 / 4, 4 / 3, 16 / 9, 21 / 9, 32 / 9];
   const views = aspects.map((aspect) => {
     const view = { x: 0, y: 0, h: 0 };
-    follow(view, frameShips(w.arena, framedShips(w), w.camera, aspect), w.arena, w.camera, aspect, 0, true);
+    follow(view, w.arena, framedShips(w), w.camera, aspect, 0, true);
     return { aspect, view };
   });
   const shows = ({ aspect, view }: (typeof views)[number], a: Point & { r: number }) =>
     Math.abs(w.arena.dx(view, a)) < view.h * aspect / 2 + a.r && Math.abs(w.arena.dy(view, a)) < view.h / 2 + a.r;
   return {
     /** Follow the ships for one simulation step's worth of frames. */
-    follow: () => { for (const { aspect, view } of views) follow(view, frameShips(w.arena, framedShips(w), w.camera, aspect), w.arena, w.camera, aspect, w.dt); },
+    follow: () => { for (const { aspect, view } of views) follow(view, w.arena, framedShips(w), w.camera, aspect, w.dt); },
     /** The window shape that shows any of this rock, if one does. */
     seeing: (a: Asteroid) => views.find((v) => shows(v, a))?.aspect,
     /** The window shapes that show none of this ship. */
@@ -545,7 +545,7 @@ test('a meteor shower streaks one way, and its rocks leave only once they have w
   const heading = f.layout === 'shower' ? f.heading : radians(0);
   const offCourse = (a: { vx: number; vy: number }) => Math.abs(normAngle(angleOf(a.vx, a.vy) - heading));
   for (const a of w.asteroids) {
-    assert.ok(offCourse(a) <= toRadians(shower.spread) + 1e-9);
+    assert.ok(offCourse(a) <= toRadians(shower.spread!) + 1e-9);
     const speed = Math.hypot(a.vx, a.vy);
     assert.ok(speed >= shower.speed[0] && speed <= shower.speed[1]);
   }
@@ -568,7 +568,7 @@ test('a meteor shower streaks one way, and its rocks leave only once they have w
   assert.ok(left > 20, `only ${left} rocks left`);
   assert.ok(w.asteroids.every((a) => !first.has(a.id)), 'the first rocks have all passed through');
   // Most are still flying roughly the shower's way (the planet bends a few).
-  const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread) + 0.5).length;
+  const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread!) + 0.5).length;
   assert.ok(onCourse >= w.asteroids.length * 0.7, `only ${onCourse} of ${w.asteroids.length} on course`);
 });
 
@@ -611,26 +611,55 @@ test('no shower rock starts to leave on a player\'s screen when a ship dies and 
   assert.ok(left > 5, `only ${left} steps had rocks leave once the camera settled on the survivor`);
 });
 
-test('the place a ship died stays on every player\'s screen until the result, then the camera leaves it', () => {
-  const w = new World(still, [ships[0], ships[1]], { seed: 1 });
+/** One ship just destroyed at `wreck`, the other at `from` flying off at `vx`, `vy`, and the players' cameras on them. */
+function kill(wreck: Point, from: Point, vx: number, vy: number) {
+  const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
   const [winner, loser] = w.ships;
-  Object.assign(winner, { x: -1500, y: 900, vx: -500, vy: 0 }); // flying away from where the other dies
-  Object.assign(loser, { x: -1300, y: 900 });
+  Object.assign(winner, from, { vx, vy });
+  Object.assign(loser, wreck, { vx: 0, vy: 0 });
   w.sight = newSight(w.arena, w.ships, w.camera);
   const cameras = playerCameras(w);
   w.damageShip(loser, 999);
-  assert.ok(!loser.alive);
-  let steps = 0;
-  while (!w.over && steps++ < 10 / w.dt) {
-    w.step([]);
-    cameras.follow();
-    if (w.over) break;
-    assert.deepEqual(cameras.missing(loser), [], `${w.time.toFixed(2)} s after the death`);
-    assert.ok(!outOfSight(w.arena, w.sight, loser), 'the simulation follows the same cameras');
+  /** Play on until the result, checking after every step. */
+  const untilResult = (check: (when: string) => void) => {
+    for (let i = 0; i < 10 / w.dt; i++) {
+      w.step([]);
+      cameras.follow();
+      if (w.over) return;
+      check(`${w.time.toFixed(2)} s after the death`);
+    }
+    assert.fail('no result');
+  };
+  return { w, winner, loser, cameras, untilResult };
+}
+
+test('the place a ship died stays on screen until the result, and so does the survivor', () => {
+  // Along the arena, and up it from one side of the wreck to the other, where the short way between them flips.
+  for (const [from, vx, vy] of [[{ x: -1000, y: 1000 }, -400, 0], [{ x: -1000, y: -200 }, 0, -300]] as const) {
+    const { w, winner, loser, cameras, untilResult } = kill({ x: -1000, y: 1000 }, from, vx, vy);
+    untilResult((when) => {
+      assert.deepEqual(cameras.missing(loser).filter((a) => a < 3), [], `the wreck, ${when}`); // (a 32:9 window is too low to hold the second)
+      assert.deepEqual(cameras.missing(winner), [], `the survivor, ${when}`);
+      assert.ok(!outOfSight(w.arena, w.sight, loser), `the simulation follows the same cameras, ${when}`);
+    });
   }
-  assert.ok(w.over && winner.alive && w.arena.distance(winner, loser) > 1000, 'the winner got away from the wreck');
-  for (let i = 0; i < 3 / w.dt; i++) { w.step([]); cameras.follow(); }
-  assert.ok(cameras.missing(loser).length > 0, 'after the result the camera closes in on the winner');
+});
+
+test('once the result shows, the camera closes in on the survivor', () => {
+  const { w, winner, loser, cameras, untilResult } = kill({ x: -1000, y: 1000 }, { x: -1000, y: 1000 }, -400, 0);
+  untilResult(() => {});
+  for (let i = 0; i < 2 / w.dt; i++) { w.step([]); cameras.follow(); }
+  assert.deepEqual(cameras.missing(winner), []);
+  assert.ok(cameras.missing(loser).length === 5 && outOfSight(w.arena, w.sight, loser), 'the wreck is out of view');
+});
+
+test('where a window can\'t hold a wreck and the survivor, the survivor stays on screen', () => {
+  // Too far apart for a 3:4 window, then for a 32:9 one.
+  for (const from of [{ x: 1200, y: 500 }, { x: -1000, y: -750 }]) {
+    const { winner, cameras, untilResult } = kill({ x: -1000, y: 500 }, from, 0, 0);
+    let steps = 0;
+    untilResult((when) => { if (steps++ > 60) assert.deepEqual(cameras.missing(winner), [], when); }); // (the camera has a second to reach it: no window showed it while both lived)
+  }
 });
 
 test('in AI fights no shower rock starts to leave on any player\'s screen, however the ships fly, teleport or die', () => {
