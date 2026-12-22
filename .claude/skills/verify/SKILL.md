@@ -69,17 +69,16 @@ each file it writes to `.verify/out/`. The options are described in `tools/verif
   take a close-up still inside the clip too; it adds no frames to it.
 - Clips need `ffmpeg`. Without it, take three or four stills through the moment.
 
-**Before and after.** Run the same script against `main`, with the same seed:
+**Before and after.** One command runs the script on the game as it was before your branch and as it is
+now, and joins the pictures of the same name side by side, before on the left:
 
 ```sh
-git fetch origin main && git worktree add --detach ../verify-main origin/main
-(cd ../verify-main && npm ci && exec node tools/serve.ts --built) > /tmp/verify-main.log 2>&1 &   # takes a free port
-echo $! > /tmp/verify-main.pid
-until grep "at http" /tmp/verify-main.log; do sleep 1; done   # if it takes over a minute, read the log
-VERIFY_URL=$(grep -o 'http://localhost:[0-9]*/' /tmp/verify-main.log) VERIFY_OUT=.verify/before node .verify/flak.ts
+mise exec -- node tools/before-after.ts .verify/flak.ts   # prints the files it made, in .verify/flak/
 ```
 
-Afterwards stop your server (`kill $(cat /tmp/verify-main.pid)`) and `git worktree remove ../verify-main`.
+It also makes a sheet of each clip's frames (`flak-frames.jpg`), so you can skip the `ffmpeg` line below.
+The script has to run on both games: where it uses something only your branch has, ask
+`process.env.VERIFY_SIDE === 'after'` first.
 
 ## 3. Look
 
