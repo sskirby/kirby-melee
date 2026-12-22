@@ -300,7 +300,7 @@ export interface GameConfig {
   hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', NonNegative>>;
   collisions: { restitution: NonNegative; damagePerSpeed: NonNegative; minDamageSpeed: NonNegative; asteroidDamagePerImpulse?: NonNegative };
   roasts?: RoastsConfig;
-  combat: { friendlyFire?: boolean; projectileArmTime: NonNegative; repeatsPerSecond?: Positive; secondaryRepeatsPerSecond?: Positive };
+  combat: { friendlyFire?: boolean; projectileArmTime: NonNegative; repeatsPerSecond?: Positive; secondaryRepeatsPerSecond?: Positive; heldRestartSeconds?: NonNegative };
   match: {
     /** @minItems 2 */
     startPositions: StartPosition[];
