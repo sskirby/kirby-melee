@@ -175,17 +175,20 @@ function Menu({ g }: GameProps) {
               {/* Tweaks saved on a phone need a way back out. */}
               {g.tweaks.saved && (!g.online || g.online.me === 0) && <Button id="btn-tweaks-saved" className="ml-1.5 px-2 py-0.5 [display:none] phone:[display:inline-block]" onClick={() => g.openEditor()}>Change</Button>}
             </Note>)}
-          {g.homeHint && !g.online
-            ? <HomeScreenHint g={g} />
-            : g.spectating
-            ? <Hint className="spectating">You're watching this game. {g.online?.waiting
-              ? 'The other player left: take their place, or stay and watch whoever does.'
-              : 'The match starts when both players are ready.'}</Hint>
-            : g.online
-            ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
-            : g.touchUi
-            ? <Hint className="hint main">Tap a ship to pick it and see its stats. <span className="phone:[display:none]"><b>Tweak config</b> changes ships and rules.</span></Hint>
-            : <Hint className="hint main">Esc pauses. <span className="phone:[display:none]"><b>Tweak config</b> changes ships and rules.</span>{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}
+          {/* (A phone has room for one of the two, or the bar would grow over the lists.) */}
+          <div className={cx('contents', note && 'phone:[display:none]')}>
+            {g.homeHint && !g.online
+              ? <HomeScreenHint g={g} />
+              : g.spectating
+              ? <Hint className="spectating">You're watching this game. {g.online?.waiting
+                ? 'The other player left: take their place, or stay and watch whoever does.'
+                : 'The match starts when both players are ready.'}</Hint>
+              : g.online
+              ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
+              : g.touchUi
+              ? <Hint className="hint main">Tap a ship to pick it and see its stats. <span className="phone:[display:none]"><b>Tweak config</b> changes ships and rules.</span></Hint>
+              : <Hint className="hint main">Esc pauses. <span className="phone:[display:none]"><b>Tweak config</b> changes ships and rules.</span>{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}
+          </div>
         </div>
       </div>
     </Overlay>);
@@ -458,9 +461,9 @@ function PauseMenu({ g }: GameProps) {
       </div>
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
-      <div className="relative">
-        <Button id="btn-quit" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
-        <FullScreenButton g={g} className="absolute top-0 left-full ml-3 whitespace-nowrap">Full screen</FullScreenButton>
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
+        <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
       {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}

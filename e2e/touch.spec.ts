@@ -377,6 +377,32 @@ test('on a phone with a keyboard the menu fits too, and picking by key keeps the
   }
 });
 
+test('with tweaks saved too, the buttons on a phone stay clear of a toast and of a card picked by key', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } });
+  const box = async (sel: string) => (await page.locator(sel).boundingBox())!;
+  for (const online of [false, true]) {
+    if (online) await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+    for (const [width, height] of [[568, 320], [667, 331], [740, 343]]) {
+      const at = `${online ? 'online' : 'offline'} at ${width}x${height}`;
+      await page.setViewportSize({ width, height });
+      await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.toast('The other player left. The host is waiting for someone to join, and you are still watching.'); });
+      const toast = await box('#toast');
+      expect(toast.y + toast.height, at).toBeLessThanOrEqual((await box('#menu-bar')).y);
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('KeyS'); await tick(page); }
+      const card = await box('#players .player:first-child .ships .sel');
+      expect(card.y + card.height, at).toBeLessThanOrEqual((await box('#menu-bar')).y + 1);
+    }
+  }
+});
+
+test('on a tablet the full-screen button of the pause screen is clear of the ships\' sheets', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.startMatch({ seed: 1 }); k.tick(1 / 60); k.togglePause(); });
+  const button = (await page.locator('#pause .btn-fullscreen').boundingBox())!, sheet = (await page.locator('.pause-ship.p1').boundingBox())!;
+  expect(button.x + button.width).toBeLessThanOrEqual(sheet.x);
+});
+
 test('on a phone a toast leaves the switches free, and the invisible READY tag lets taps through', async ({ page }) => {
   await openGame(page);
   await expect(page.locator('#players .ready-tag').first()).toHaveCSS('pointer-events', 'none');
@@ -425,7 +451,6 @@ test('the config editor is offered on a tablet, not on a phone, which still says
   const hint = page.locator('#menu .hint.main');
   await expect(page.locator('#btn-tweaks')).toBeHidden();
   await expect(hint.getByText('Tweak config')).toBeHidden();
-  await expect(hint.getByText('Tap a ship')).toBeVisible();
   await expect(page.locator('#tweaks-note')).toHaveText(/Playing with your config tweaks/);
   const change = page.locator('#btn-tweaks-saved'); // the way to them, for who has some
   await expect(change).toBeVisible();
