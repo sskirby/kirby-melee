@@ -132,10 +132,10 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await expect.poll(() => s.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe('talon_interceptor');
   await expect(s.locator('#btn-fight')).toHaveCount(0);
   await expect(s.locator('.spectating')).toBeVisible();
-  // Nor is the mode switch: Tab does nothing, the buttons are off and the "Tab switches" hint is gone.
+  // Nor is the mode switch: T does nothing, the buttons are off and the "T switches" hint is gone.
   await expect(s.locator('#mode-tabs')).not.toContainText('switches');
   await expect(s.locator('#mode-tabs button').first()).toBeDisabled();
-  await s.keyboard.press('Tab');
+  await s.keyboard.press('KeyT');
   await run(host, guest, 5, spectator);
   for (const p of [s, host.page, guest.page]) expect(await p.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
 

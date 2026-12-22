@@ -59,6 +59,40 @@ test('joining a code nobody hosts shows each step, says so, and is reported', as
   expect(event, 'the room code stays out of reports').not.toContain('ABCDE');
 });
 
+test('a game can be hosted, and a code joined, from the keyboard alone', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await fakePeerJs(page);
+  const step = () => page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+  const focused = () => page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName);
+  for (let i = 0; i < 40 && await focused() !== 'btn-online'; i++) { await page.keyboard.press('Tab'); await step(); }
+  // Held down, Enter opens the dialog and goes no further.
+  for (let i = 0; i < 3; i++) { await page.keyboard.down('Enter'); await step(); }
+  await page.keyboard.up('Enter');
+  await expect(page.locator('#online')).toBeVisible();
+  expect(await focused()).toBe('btn-host');
+  expect(await page.evaluate(() => window.kirbyMelee.lobby.pending)).toBeNull();
+
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('abcde');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter'); // on Join
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer kirby-melee-ABCDE' }));
+  await expect(status(page)).toHaveText(/^No game with that code/);
+
+  for (let i = 0; i < 2; i++) await page.keyboard.press('Shift+Tab');
+  expect(await focused()).toBe('btn-host');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#room-code')).toBeVisible();
+  expect(await focused()).toBe('btn-copy-link');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter'); // on Cancel
+  await step();
+  await expect(page.locator('#menu')).toBeVisible();
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('menu');
+});
+
 test('a failed join from an invite link: the room code in the address stays out of the report', async ({ page }) => {
   const { sentry } = await reports(page);
   await openGame(page, { query: '?telemetry' });
@@ -260,7 +294,7 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   expect((await sentTypes(page, 1)).at(-1), 'the spectator is told').toBe('bye');
 });
 
-test('an Esc meant for the match as the guest leaves does not close the room; one a moment later does', async ({ page }) => {
+test('an Esc or Enter meant for the match as the guest leaves does nothing to the room; an Esc a moment later closes it', async ({ page }) => {
   await noPixels(page);
   await openGame(page);
   await fakePeerJs(page);
@@ -275,7 +309,10 @@ test('an Esc meant for the match as the guest leaves does not close the room; on
   await says(page, 0, { type: 'bye' });
   await tick(0.1);
   await page.keyboard.press('Escape'); // ...and just after
+  await page.evaluate(() => document.querySelector('#btn-copy-link')!.addEventListener('click', () => { document.title = 'copied'; }));
+  await page.keyboard.press('Enter');
   await tick(0.1);
+  expect(await page.title(), 'Enter did not press Copy').not.toBe('copied');
   await expect(page.locator('#room-code')).toBeVisible();
   await tick(1);
   await expect(page.locator('#room-code'), 'an Esc is not kept for later').toBeVisible();

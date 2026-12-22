@@ -83,7 +83,9 @@ In the ship picker each player uses their own keys: thrust (W / ↑) or left mov
 the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
 ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 The match starts when every human player is ready (Enter also starts it).
-Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
+T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
+Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
+The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget and human or computer.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
@@ -246,7 +248,7 @@ Every `config/sound.json` setting outside the recipes, including every event nam
 
 ## Team battles
 
-Pick **Team battle** at the top of the menu (or press Tab). Each player sets a
+Pick **Team battle** at the top of the menu (or press T). Each player sets a
 **budget** and gets a random team of ships whose balance scores add up to no more than
 it. There is no set team size: it follows from the budget, about one ship per 20 points
 (scores run 12 to 27), so 100 points gives 4 to 6 ships. A team can hold the same ship
@@ -345,6 +347,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/views/` | How each thing in the arena is drawn: one view class per kind of thing, plus the sky (`sky.ts`) and the central body (`central-body.ts`) |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
 | `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
+| `src/choices.ts` | The menu choices this browser remembers between visits |
 | `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/ship-fields.ts`, `src/config-fields/`, `src/config-docs.ts`, `src/jsonpath.ts` | What each config field does (ships, then every other file); the field help in the config editor and `docs/config-reference.md` |
