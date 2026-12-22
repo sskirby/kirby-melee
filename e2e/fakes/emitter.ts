@@ -27,3 +27,14 @@ export class Emitter {
     for (const f of this.handlers.get(ev) ?? []) f(arg);
   }
 }
+
+/** What PeerJS's 'json' connections do with a message, whatever carries it. */
+export class JsonConnection extends Emitter {
+  /** The message's JSON; or null if PeerJS refuses it as too big: it says so in an 'error' and sends nothing. */
+  encode(m: unknown): string | null {
+    const json = JSON.stringify(m);
+    if (new TextEncoder().encode(json).byteLength < 16300) return json;
+    this.emit('error', { type: 'message-too-big', message: 'Message too big for JSON channel' });
+    return null;
+  }
+}

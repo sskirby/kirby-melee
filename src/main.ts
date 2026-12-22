@@ -135,6 +135,8 @@ export class Game {
   controllers: Controller[];
   acc: number;
   picks: PlayerPick[];
+  /** The ship each player gets next if they picked Random, drawn ahead so that it can be built ahead too. */
+  drawn: string[];
   mode: Mode;
   /** How many hazards the arena has (picked on the menu, remembered in this browser; online, both players share one). */
   hazardLevel: HazardLevel = loadHazardLevel();
@@ -184,6 +186,7 @@ export class Game {
       { ship: config.ships[0].id, human: true, budget, team: [] },
       { ship: (config.ships[1] ?? config.ships[0]).id, human: false, budget, team: [] },
     ];
+    this.drawn = this.picks.map(() => this.randomShip());
     this.mode = 'duel';
     this.teamMatch = null;
     for (const p of this.picks) this.rollTeam(p);
@@ -196,7 +199,27 @@ export class Game {
   }
 
   /** Redraw the menus, overlays and HUD frame from the game's state (see ui.tsx). */
-  render() { this.ui.render(); }
+  render() {
+    this.ui.render();
+    this.orderShips();
+  }
+
+  /** Have the next match's ships built while a menu is up, so that it starts without a wait. */
+  orderShips(): void {
+    const { shipYard } = this.renderer;
+    if (this.state === 'playing' || this.state === 'paused') { shipYard.stop(); return; }
+    if (!this.world || this.manual || !this.rendering) return; // (the demo comes first)
+    shipYard.order(this.nextShips());
+  }
+
+  /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
+  nextShips(): ShipConfig[] {
+    if (this.state === 'between') return this.teamMatch!.nextDuel().ids.map((id) => this.ship(id));
+    if (this.mode === 'team') return this.picks.flatMap((p) => p.team.slice(0, 1).map((id) => this.ship(id)));
+    // Online the host draws for Random, so nobody else knows what it will be.
+    const known = this.picks.map((p, i) => (p.ship !== RANDOM_SHIP || !this.online || this.online.me === 0 ? this.upcoming(i) : null));
+    return known.filter((id) => id !== null).map((id) => this.ship(id));
+  }
 
   start() {
     this.startDemo();
@@ -421,11 +444,25 @@ export class Game {
   /** The duel picker's choices, top to bottom: Random, then every ship. */
   duelChoices(): string[] { return [RANDOM_SHIP, ...this.config.ships.map((s) => s.id)]; }
 
-  /** A duel pick as a real ship id: Random draws a ship anew each time it is asked. */
-  resolveShip(id: string): string {
-    if (id !== RANDOM_SHIP) return id;
+  randomShip(): string {
     const ships = this.config.ships;
     return ships[Math.floor(Math.random() * ships.length)].id;
+  }
+
+  /** The ship player `i` will fly in the next duel. */
+  upcoming(i: number): string {
+    const { ship } = this.picks[i];
+    if (ship !== RANDOM_SHIP) return ship;
+    // (Changed tweaks may have taken away the ship that was drawn.)
+    if (!this.shipById(this.drawn[i])) this.drawn[i] = this.randomShip();
+    return this.drawn[i];
+  }
+
+  /** The duel picks as real ship ids, for a match that starts now: Random draws a ship anew for each match. */
+  resolveShips(): string[] {
+    const ids = this.picks.map((_, i) => this.upcoming(i));
+    this.drawn = this.picks.map(() => this.randomShip());
+    return ids;
   }
 
   newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
@@ -448,9 +485,8 @@ export class Game {
   /** AI vs AI battle playing behind the menu. */
   startDemo() {
     this.state = 'menu';
-    const ships = this.config.ships;
-    const pick = () => ships[Math.floor(Math.random() * ships.length)];
-    this.newWorld([pick(), pick()], [false, false]);
+    this.newWorld([this.ship(this.randomShip()), this.ship(this.randomShip())], [false, false]);
+    this.orderShips();
   }
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
@@ -469,7 +505,7 @@ export class Game {
       return;
     }
     this.teamMatch = null;
-    this.newWorld(this.picks.map((p) => this.ship(this.resolveShip(p.ship))), this.picks.map((p) => p.human), seed);
+    this.newWorld(this.resolveShips().map((id) => this.ship(id)), this.picks.map((p) => p.human), seed);
     this.beginPlaying();
   }
 

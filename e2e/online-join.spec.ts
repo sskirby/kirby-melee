@@ -4,6 +4,8 @@
 import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { Peer as PeerType } from 'peerjs';
+import type { Channel, NetLink } from '../src/net.ts';
+import { fakeLink } from './fakes/relay-link.ts';
 import { scriptedPeerJsScript } from './fakes/scripted-peerjs.ts';
 
 /** Every NetLink the dialog makes loads the scripted stand-in for PeerJS (e2e/fakes/scripted-peerjs.ts). */
@@ -186,4 +188,28 @@ test('a second knock while the first has not opened takes the seat: the joiner w
   await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
   expect(await page.evaluate(() => (window as unknown as { __knocks: { sent: unknown[] }[] }).__knocks.map((k) => k.sent[0])))
     .toEqual([undefined, { type: 'welcome', role: 'play' }]);
+});
+
+test('an error on a connection in use is reported, once for each kind, with who had it', async ({ page }) => {
+  const { sentry } = await reports(page);
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
+  await page.exposeFunction('__relay', () => {}); // nobody at the other end
+  await fakeLink(page, '__link', '__relay');
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.connectOnline(window.__link as unknown as NetLink, 0, 'ABCDE');
+    const link = window.__link as unknown as Channel;
+    const spec: Channel = { send() {}, close() {}, onMessage: () => {}, onClose() {} };
+    k.online!.addSpectator(spec);
+    for (let i = 0; i < 3; i++) link.onError!('message-too-big');
+    spec.onError!('message-too-big');
+    link.onError!('connection-closed');
+  });
+  const events = () => sentry.filter((b) => b.includes('"type":"LinkError"'));
+  await expect.poll(() => events().length, { timeout: 15000 }).toBe(3);
+  const tags = (b: string) => ['role', 'to', 'kind'].map((t) => new RegExp(`"${t}":"([^"]*)"`).exec(b.slice(b.indexOf('"tags"')))?.[1]);
+  expect(events().map(tags)).toEqual([['host', 'player', 'message-too-big'], ['host', 'spectator', 'message-too-big'], ['host', 'player', 'connection-closed']]);
+  expect(events().join(), 'the room code stays out of reports').not.toContain('ABCDE');
 });
