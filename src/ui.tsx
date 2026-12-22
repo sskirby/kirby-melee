@@ -149,6 +149,7 @@ function Announcer({ g }: GameProps) {
 /** Player i's column of the menu, in a few words. An online opponent's pick only once they are ready, not every ship they scroll past. */
 function pickNews(g: Game, i: number): string {
   const pick = g.picks[i], o = g.online, theirs = !!o && (o.watching || i !== o.me);
+  if (theirs && o.waiting && i === 1) return 'Player 2: nobody yet.'; // the guest left
   const picked = g.mode === 'team' ? `${pick.budget} points, ${pick.team.map((id) => g.ship(id).name).join(', ')}` : pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name;
   return `Player ${i + 1}: ${[
     theirs && !pick.ready ? 'choosing' : picked,
@@ -162,10 +163,10 @@ function pickNews(g: Game, i: number): string {
 function waitNews(g: Game): { wait: string; end: string; box: string } {
   const o = g.online, lost = whoIsLost(g);
   const waiting = g.netWaiting() && !!o && (o.longStalled || !!lost);
-  const said = g.onlinePaused && !lost && !!whoIsAway(g); // by the pause's own words
+  const said = g.onlinePaused && !lost && pauseNote(g).startsWith(waitReason(g)); // by the pause's own words
   return {
     wait: waiting && !said ? waitReason(g) : '',
-    end: waiting && o.givesUpIn != null ? 'The match ends if this takes too long.' : '',
+    end: waiting && o.givesUpIn != null ? g.spectating ? 'You leave the game if this takes too long.' : 'The match ends if this takes too long.' : '',
     box: g.waitMenu ? 'Keep waiting, or leave the online game?' : '',
   };
 }
@@ -816,7 +817,7 @@ function betweenNote(g: Game): string {
 const nextShips = (g: Game): string[] => g.teamMatch?.nextDuel().ids.map((id) => g.ship(id).name) ?? [];
 
 /** Between duels online: that Esc, just tapped, has to be held. */
-const leaveHintNote = (g: Game): string => (g.online && g.leaveHint && !g.online.mayStopWaiting ? 'Hold Esc to leave.' : '');
+const leaveHintNote = (g: Game): string => (g.online && g.leaveHint && !g.parted && !g.online.mayStopWaiting ? 'Hold Esc to leave.' : '');
 
 /** Between two duels of a team battle: how the last one ended and who fights next. */
 function Between({ g }: GameProps) {

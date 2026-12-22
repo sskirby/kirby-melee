@@ -182,6 +182,7 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
   const body = await page.evaluate(() => window.kirbyMelee.world!.theme.centralBody.name);
   await expect(page.locator('#over .roast')).toHaveCount(1);
   const roast = await page.locator('#over .roast').textContent();
+  await expect(page.locator('#announcer')).toContainText(roast!);
   expect(roast).not.toMatch(/[{}]/);
   expect(roast!.includes(name) || roast!.includes(body)).toBe(true);
 

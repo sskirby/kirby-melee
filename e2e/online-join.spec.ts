@@ -282,6 +282,7 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   await expect(page.locator('#room-code')).toHaveText(code!);
   await expect(page.locator('#invite-link')).toHaveValue(link);
   await expect(page.locator('#room-watchers')).toHaveText('1 person is still watching.');
+  await expect(page.locator('#announcer')).toContainText('1 person is still watching.');
   await expect(page.locator('#net-info')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __guests: { sent: { type: string; picks: { ready: boolean }[] }[] }[] }).__guests[1].sent.at(-1)), 'the spectator sees nobody ready')
     .toMatchObject({ type: 'view', waiting: true, picks: [{ ready: false }, { ready: false }] });

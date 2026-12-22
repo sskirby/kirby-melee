@@ -167,3 +167,26 @@ test('online, a screen reader hears the room code, how joining goes and what the
   await page.evaluate(() => window.kirbyMelee.leaveOnline({ reason: 'Someone left.' }));
   await expect(heard(page)).toContainText('Someone left.');
 });
+
+test('a spectator hears who switched away, and that only they leave if it lasts', async ({ page }) => {
+  await openGame(page);
+  const said = (watching: boolean) => page.evaluate((watching) => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    if (!k.online) k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'QXZT');
+    // A match that has stood still for a while, paused by player 1, with player 2 looking elsewhere.
+    const o = k.online!;
+    for (const [name, value] of Object.entries({ watching, longStalled: true, givesUpIn: 5, lock: { pausedBy: 0, watching: true } })) Object.defineProperty(o, name, { value, configurable: true });
+    for (const [name, value] of Object.entries({ onlinePaused: true, netWaiting: () => true, spectating: watching })) Object.defineProperty(k, name, { value, configurable: true });
+    o.away = [false, true];
+    k.setOverlay(null);
+    return document.querySelector('#announcer')!.textContent;
+  }, watching);
+  const spectator = await said(true);
+  expect(spectator).toContain('Player 1 paused the game.');
+  expect(spectator).toContain('Player 2 switched away');
+  expect(spectator).toContain('You leave the game if this takes too long.');
+  const player = await said(false);
+  expect(player!.match(/switched away/g)).toHaveLength(1);
+  expect(player).toContain('The match ends if this takes too long.');
+});

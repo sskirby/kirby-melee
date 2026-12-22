@@ -178,6 +178,8 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
   await expect(s.locator('#toast')).toHaveText(/The other player left/);
   await expect(s.locator('#menu .spectating')).toHaveText(/The other player left: take their place/);
+  await expect(s.locator('#announcer')).toContainText('You\'re watching this game. The other player left: take their place');
+  await expect(s.locator('#announcer')).toContainText('Player 2: nobody yet.');
   await host.page.evaluate(() => window.kirbyMelee.leaveOnline());
   await expect(s.locator('#toast')).toHaveText(/The host left/, CONFIG_SWITCH);
   expect(await s.evaluate(() => window.kirbyMelee.online)).toBeNull();
@@ -834,9 +836,14 @@ test('a player who switches away pauses the match, and the other is told why and
   await playOne(host, 2);
   expect((await h.locator('#announcer').textContent())!.match(/switched away/g), 'read out once').toHaveLength(1);
   // Lost as well now, so nobody can resume.
-  await h.evaluate(() => { const k = window.kirbyMelee, o = k.online!; o.absence = 'gone'; o.away = [false, false]; k.render(); });
-  await expect(h.locator('#announcer')).toContainText('Your opponent lost connection.');
-  await expect(h.locator('#announcer')).not.toContainText('can resume');
+  const lost = await h.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    Object.assign(o, { absence: 'gone', heldUntil: performance.now() + 60_000, away: [false, false] });
+    k.render();
+    return document.querySelector('#announcer')!.textContent;
+  });
+  expect(lost).toContain('Your opponent lost connection.');
+  expect(lost).not.toContain('can resume');
   await h.evaluate(() => { const k = window.kirbyMelee, o = k.online!; o.absence = null; o.away = [false, true]; k.render(); });
   for (const key of ['Enter', 'Escape']) await h.keyboard.press(key);
   await playOne(host, 0.1);
@@ -1087,6 +1094,14 @@ test('a team battle online: each player hears that the other is ready, the secon
   await run(host, guest, 2, spectator);
   await expect(between(host)).toContainText('Hold Esc to leave.');
   await expect(host.page.locator('#announcer')).toContainText('Hold Esc to leave.');
+  const parted = await host.page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.parted = { reason: 'Gone.' }; k.render();
+    const said = document.querySelector('#announcer')!.textContent;
+    k.parted = null; k.render();
+    return said;
+  });
+  expect(parted, 'a tap leaves once the other player is gone').not.toContain('Hold Esc');
   await expect(between(guest)).not.toContainText('Hold Esc to leave.');
   for (const p of [host, guest]) await expect(between(p)).not.toContainText('paused');
   await host.page.keyboard.press('Enter');
