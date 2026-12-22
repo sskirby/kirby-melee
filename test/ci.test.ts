@@ -70,6 +70,13 @@ test('the "CI passed" job always runs, and passes only if all the others did', (
   for (const job of ['unit', 'changes', 'ui']) assert.notEqual(exit({ [job]: 'skipped' }), 0, `${job} skipped`);
 });
 
-test('no workflow uses pull_request_target, which GitHub refuses to start', () => {
-  for (const f of readdirSync(new URL('.github/workflows/', root))) assert.doesNotMatch(read(`.github/workflows/${f}`), /^\s*(- )?pull_request_target\b|^on:.*pull_request_target/m, f);
+/** A workflow without its comments. */
+const code = (file: string) => read(`.github/workflows/${file}`).replace(/(^|\s)#.*$/gm, '');
+
+test('no workflow uses pull_request_target, which GitHub blocks in public repositories by default', () => {
+  for (const f of readdirSync(new URL('.github/workflows/', root))) assert.doesNotMatch(code(f), /pull_request_target/, f);
+});
+
+test('a PR is judged by main\'s copy of the stamps tool', () => {
+  assert.match(code('stamps.yml'), /uses: actions\/checkout@\S+\s+with:\s+ref: main\s/);
 });
