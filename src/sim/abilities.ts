@@ -49,9 +49,27 @@ function refuse(world: World, s: Ship, slot: Slot): void {
   if (!s.prev[slot] && !s.heldOver?.[slot]) world.emit({ type: 'refused', id: s.id, slot });
 }
 
+/** Is there the energy to use this ability now? For a held one, enough to run for a moment (TOO_SHORT). */
+function hasEnergyFor(s: Ship, ab: Ability): boolean {
+  return s.energy >= (ab.type === 'channel' ? ab.drainPerSecond * TOO_SHORT : ab.energyCost);
+}
+
+/**
+ * Whether an ability answers its key as far as energy goes: it is running (which may take the battery down to
+ * nothing), a held shot is out there to burst on release, or there is the energy to use it. One cut out for want of
+ * energy doesn't, for as long as its key is still held.
+ */
+export function isPowered(world: World, s: Ship, slot: Slot): boolean {
+  const ab = s.cfg[slot];
+  if (!ab || s.channel === ab || s.holdCharge?.slot === slot) return true;
+  if (ab.type === 'projectile' && ab.burstOnRelease && s.heldShot[slot] && countActive(world, s, ab)) return true;
+  if (s.prev[slot] && s.ranDry[slot]) return false;
+  return hasEnergyFor(s, ab);
+}
+
 /** Pay for an ability. False if it can't be used yet, or there isn't the energy. */
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
-  if (s.energy < ab.energyCost) { refuse(world, s, slot); return false; }
+  if (!hasEnergyFor(s, ab)) { refuse(world, s, slot); return false; }
   if (s.cd[slot] > 0) return false;
   world.useEnergy(s, ab.energyCost);
   // A transformation flips once per press, so it needs no slower rate to keep one press from
@@ -189,7 +207,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (running) { s.channel = null; s.tractorTarget = null; }
   const cost = ab.drainPerSecond * world.dt;
   const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
-  if (pressed && s.energy < ab.drainPerSecond * TOO_SHORT) refuse(world, s, slot);
+  if (pressed && !hasEnergyFor(s, ab)) refuse(world, s, slot);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) return;

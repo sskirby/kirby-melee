@@ -15,7 +15,9 @@ import { Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
+import { circleMeetsBox } from './ui-layout.ts';
 import { statMultiplier } from './sim/ships.ts';
+import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
@@ -982,6 +984,7 @@ export class Game {
   updateHud() {
     if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
+    this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
       if (!p) return;
@@ -999,6 +1002,21 @@ export class Game {
       const at = clock(position * length);
       document.getElementById('replay-time')!.textContent = at;
       timeline.ariaValueText = `${at} of ${clock(length)}`;
+    }
+  }
+
+  /** Dim each on-screen ability button there isn't the energy for, and hide the resting stick from over a ship (see touch-ui.tsx). */
+  updateTouchControls() {
+    const world = this.world, s = world?.ships[this.playersHere()[0]];
+    if (!world || !s) return;
+    const rest = document.getElementById('touch-rest');
+    if (rest) {
+      const box = rest.getBoundingClientRect();
+      // (Your own cloaked ship counts, anyone else's would be given away.)
+      rest.toggleAttribute('data-over-ship', this.renderer.shipSpots(world, new Set([s.id])).some((spot) => circleMeetsBox(spot, box)));
+    }
+    for (const slot of ['primary', 'secondary'] as const) {
+      document.getElementById(`touch-${slot}`)?.setAttribute('aria-disabled', String(!isPowered(world, s, slot)));
     }
   }
 
@@ -1212,7 +1230,7 @@ export class Game {
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
+    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

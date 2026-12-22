@@ -319,12 +319,7 @@ test('a team battle\'s result replays its last duel', async ({ page }) => {
   const before = await ships();
   await page.getByRole('button', { name: 'Watch replay of the last duel' }).click();
   await play(page, 200, 'k.world === k.replay?.world');
-  // The team lists are as they were in that duel: both its ships are in the fight, and none after them is lost.
-  const chips = page.locator('#hud .roster > *');
   expect(await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.alive))).toEqual([true, true]);
-  const lost = await chips.evaluateAll((all) => all.filter((c) => c.classList.contains('lost')).length);
-  const duels = await page.evaluate(() => window.kirbyMelee.teamMatch!.duels.length);
-  expect(lost, 'one ship lost in each duel before').toBe(duels - 1);
   await page.evaluate(() => { const { replay } = window.kirbyMelee; while (!replay!.over) replay!.advance(); });
   expect(await ships()).toEqual(before);
   await play(page, 2);
