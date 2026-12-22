@@ -7,27 +7,48 @@
 // It puts everything where it should be drawn, has the frame made, and puts it
 // all back exactly, so the simulation never sees it.
 
-import { normAngle, radians, type Radians } from './angles.ts';
+import { normAngle, times, turned, type Radians } from './angles.ts';
 import { lerp } from './curves.ts';
 import { drawables } from './views/index.ts';
 import type { World } from './sim.ts';
 
-/** Whatever of a thing is drawn part-way: its place, the way it points, a flare's front and a held beam's length. */
-interface Pose { x: number; y: number; angle?: Radians; front?: number; channelLength?: number }
-interface Move { thing: Pose; before: Pose; now: Pose }
-
-/** What goes further in one step than this many times the top speed has jumped (a blink, a new beam's length), and is drawn where it is now. */
-const JUMP = 2;
-/** The same for turning, in radians a step: a flip or a bounce, not steering. */
+/** How far something can be pushed or carried in one step on top of its own speed, in arena units. What goes further has jumped (a blink), and is drawn where it is now. */
+const PUSH = 15;
+/** The same for turning, in radians a step: past this it is a flip or a bounce, not steering. */
 const FLIP = 0.5;
 
-const copyPose = (to: Pose, { x, y, angle, front, channelLength }: Pose) => { to.x = x; to.y = y; to.angle = angle; to.front = front; to.channelLength = channelLength; };
-const restore = (thing: Pose, { x, y, angle, front, channelLength }: Pose) => {
-  thing.x = x; thing.y = y;
-  if (angle !== undefined) thing.angle = angle;
-  if (front !== undefined) thing.front = front;
-  if (channelLength !== undefined) thing.channelLength = channelLength;
+/** Every other number that moves something drawn a little each step, and whether going from `was` to `is` is a fresh start, not to be drawn part-way. */
+const JUMPED = {
+  /** How far a flare's front has got. */
+  front: (was: number, is: number) => is < was,
+  /** The time a hazard, a cloud, a well or a wall has left. */
+  t: (was: number, is: number) => is > was,
+  /** How far a held beam reaches: it may meet something else. */
+  channelLength: (was: number, is: number) => Math.abs(is - was) > PUSH,
+  /** A klaw's chain. */
+  length: (was: number, is: number) => Math.abs(is - was) > PUSH,
+  /** How much of a rock is there. */
+  presence: () => false,
 };
+type Amount = keyof typeof JUMPED;
+const AMOUNTS = Object.keys(JUMPED) as Amount[];
+
+/** Whatever of a thing is drawn part-way. (A chain has only a length.) */
+interface Pose extends Partial<Record<Amount, number>> { x?: number; y?: number; angle?: Radians }
+interface Thing extends Pose { id?: number; vx?: number; vy?: number }
+interface Move { thing: Thing; before: Pose; now: Pose }
+
+function copyPose(to: Pose, from: Pose): void {
+  to.x = from.x; to.y = from.y; to.angle = from.angle;
+  for (const k of AMOUNTS) to[k] = from[k];
+}
+
+/** Put a thing back as it was, without giving it anything it doesn't have. */
+function restore(thing: Thing, now: Pose): void {
+  if (now.x !== undefined) { thing.x = now.x; thing.y = now.y; }
+  if (now.angle !== undefined) thing.angle = now.angle;
+  for (const k of AMOUNTS) if (now[k] !== undefined) thing[k] = now[k];
+}
 
 export class BetweenSteps {
   world: World;
@@ -36,6 +57,8 @@ export class BetweenSteps {
   count = 0;
   /** The world's `loads` then: after another, these are not what came before what it holds now. */
   loads = 0;
+  /** The world's `nextId` then: whatever has this id or a later one appeared during the step. */
+  nextId = 0;
 
   constructor(world: World) {
     this.world = world;
@@ -43,40 +66,57 @@ export class BetweenSteps {
   }
 
   remember(): void {
+    const { world } = this;
     this.count = 0;
-    this.loads = this.world.loads;
-    for (const thing of drawables(this.world) as Pose[]) {
-      const move = this.moves[this.count++] ??= { thing, before: { x: 0, y: 0 }, now: { x: 0, y: 0 } };
-      move.thing = thing;
-      copyPose(move.before, thing);
-    }
+    this.loads = world.loads;
+    this.nextId = world.nextId;
+    for (const thing of drawables(world)) this.add(thing);
+    for (const s of world.ships) if (s.tether) this.add(s.tether);
+  }
+
+  add(thing: Thing): Move {
+    const move = this.moves[this.count++] ??= { thing, before: {}, now: {} };
+    move.thing = thing;
+    copyPose(move.before, thing);
+    return move;
   }
 
   /** Call `draw` with the world as it was a `share` (0 to 1) of the way from the step before the last to the last. */
   draw(share: number, draw: () => void): void {
     const { world, moves } = this;
     if (share >= 1 || !this.count || this.loads !== world.loads) { draw(); return; }
-    const count = this.count, { time } = world, furthest = JUMP * world.game.physics.absoluteMaxSpeed * world.dt;
-    for (let i = 0; i < count; i++) { copyPose(moves[i].now, moves[i].thing); this.pose(moves[i], share, furthest); }
-    world.time = time - (1 - share) * world.dt;
+    const known = this.count, { time, dt } = world;
+    // What appeared during the step (a shot) came from a step's flight behind where it is, at the ship that is drawn there.
+    for (const thing of drawables(world) as Thing[]) {
+      if (thing.id! < this.nextId || !(thing.vx || thing.vy)) continue;
+      const { before } = this.add(thing);
+      before.x = thing.x! - thing.vx! * dt; before.y = thing.y! - thing.vy! * dt;
+    }
+    const count = this.count;
+    this.count = known;
+    for (let i = 0; i < count; i++) { copyPose(moves[i].now, moves[i].thing); this.pose(moves[i], share); }
+    world.time = time - (1 - share) * dt;
     try { draw(); } finally {
       world.time = time;
       for (let i = 0; i < count; i++) restore(moves[i].thing, moves[i].now);
     }
   }
 
-  pose({ thing, before, now }: Move, share: number, furthest: number): void {
-    const { arena } = this.world, dx = arena.dx(before, now), dy = arena.dy(before, now);
-    // (Something that has jumped is not where it was in any other way either.)
-    if (Math.hypot(dx, dy) > furthest) return;
-    if (dx || dy) arena.place(thing, before.x + dx * share, before.y + dy * share);
+  pose({ thing, before, now }: Move, share: number): void {
+    if (now.x !== undefined) {
+      const { arena, dt } = this.world, from = before as { x: number; y: number }, to = now as { x: number; y: number };
+      const dx = arena.dx(from, to), dy = arena.dy(from, to);
+      // (Something that has jumped is not where it was in any other way either.)
+      if (Math.hypot(dx, dy) > PUSH + Math.hypot(thing.vx ?? 0, thing.vy ?? 0) * dt) return;
+      if (dx || dy) arena.place(thing as typeof to, from.x + dx * share, from.y + dy * share);
+    }
     if (now.angle !== undefined && before.angle !== undefined) {
       const turn = normAngle(now.angle - before.angle);
-      if (turn && Math.abs(turn) <= FLIP) thing.angle = radians(before.angle + turn * share);
+      if (turn && Math.abs(turn) <= FLIP) thing.angle = turned(before.angle, times(turn, share));
     }
-    for (const length of ['front', 'channelLength'] as const) {
-      const was = before[length], is = now[length];
-      if (was !== undefined && is !== undefined && Math.abs(is - was) <= furthest) thing[length] = lerp(was, is, share);
+    for (const k of AMOUNTS) {
+      const was = before[k], is = now[k];
+      if (was !== undefined && is !== undefined && was !== is && !JUMPED[k](was, is)) thing[k] = lerp(was, is, share);
     }
   }
 }

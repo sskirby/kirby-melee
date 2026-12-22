@@ -35,18 +35,27 @@ test('a fast ship moves as far in every frame on screens of any speed', () => {
   }
 });
 
-test('a turn is drawn part-way, the short way round, and so are a flare and a held beam', () => {
-  const { w, s, between } = setup();
+test('a turn is drawn part-way, the short way round, and so are a flare, a held beam and a chain', () => {
+  const { w, s, t, between } = setup();
   w.hazards.push({ id: 900, kind: 'hazard', type: 'flare', phase: 'firing', x: 0, y: 0, t: 1, duration: 1, angle: radians(0), front: 100, caught: [], color: '#ffffff', alive: true });
   s.angle = radians(Math.PI - 0.01);
   s.channelLength = 200;
+  s.tether = { target: t, t: 1, reel: 0, minLength: 0, length: 80 };
   between.remember();
   s.angle = radians(-Math.PI + 0.01);
   s.channelLength = 204;
+  s.tether.length = 78;
   w.hazards[0].front = 102;
+  w.hazards[0].t = 0.5;
   assert.ok(Math.abs(Math.cos(drawn(between, 0.5, () => s.angle)) + 1) < 1e-9);
   assert.equal(drawn(between, 0.5, () => s.channelLength), 202);
-  assert.equal(drawn(between, 0.5, () => w.hazards[0].front), 101);
+  assert.equal(drawn(between, 0.5, () => s.tether!.length), 79);
+  assert.deepEqual(drawn(between, 0.5, () => [w.hazards[0].front, w.hazards[0].t]), [101, 0.75]);
+  // However fast the config has a flare go. The next one starts afresh.
+  w.hazards[0].front = 500;
+  assert.equal(drawn(between, 0.5, () => w.hazards[0].front), 300);
+  Object.assign(w.hazards[0], { front: 0, t: 8 });
+  assert.deepEqual(drawn(between, 0.5, () => [w.hazards[0].front, w.hazards[0].t]), [0, 8]);
 });
 
 test('a ship crossing the edge is drawn at the edge, not half the arena away', () => {
@@ -58,7 +67,8 @@ test('a ship crossing the edge is drawn at the edge, not half the arena away', (
 });
 
 test('what jumps is drawn where it went, never in between', () => {
-  const { s, between } = setup();
+  const { w, s, between } = setup();
+  w.game = { ...w.game, physics: { ...w.game.physics, absoluteMaxSpeed: 20_000 } }; // (whatever the config's top speed)
   between.remember();
   const from = s.x;
   s.x = from + 300; s.angle = radians(Math.PI * 0.9); s.channelLength = 400;
@@ -84,10 +94,24 @@ test('a world replaced by a saved one is drawn as it is, until its next step', (
   s.vx = 500;
   w.step();
   const saved = saveWorld(w);
-  w.step();
+  w.step(); w.step(); // (so what came before the last step isn't what is loaded)
   loadWorld(w, saved);
   const x = w.ships[0].x;
   assert.equal(drawn(between, 0, () => w.ships[0].x), x);
   w.step();
   assert.equal(drawn(between, 0, () => w.ships[0].x), x);
+});
+
+test('a new shot is drawn as far behind as the ship that fired it, and flies on from there', () => {
+  const { w, s, between } = setup();
+  w.step();
+  while (!w.projectiles.length) w.step([{ primary: true }]);
+  const [shot] = w.projectiles, step = Math.hypot(shot.vx, shot.vy) * w.dt, live = shot.x;
+  const at = (share: number) => drawn(between, share, () => shot.x);
+  assert.ok(Math.abs(live - at(0.25) - 0.75 * step) < 1e-9, `${live - at(0.25)} of ${step}`);
+  assert.equal(shot.x, live);
+  const last = at(0.9);
+  w.step();
+  assert.ok(Math.abs(at(0.1) - last - 0.2 * step) < 0.01, `${at(0.1) - last}`);
+  assert.ok(s.alive);
 });

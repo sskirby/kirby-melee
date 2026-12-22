@@ -721,11 +721,10 @@ export class Renderer {
    * draw the world from the step before its last (0) to its last (1): see src/between-steps.ts.
    */
   render(world: World | null | undefined, frameDt: number, realDt = frameDt, share = 1): void {
+    preparePuffs(this.gl); // first: they are quick, and an explosion has no fire without them
     this.prepare();
     this.buildTheme();
-    // (After the sky and central body, which show first.)
-    this.rocks ??= prepareRocks(this.gl);
-    preparePuffs(this.gl);
+    this.rocks ??= prepareRocks(this.gl); // (after the sky and central body, which show first)
     if (world) {
       this.handleEvents(world.drainEvents(), world);
       if (this.betweenSteps?.world !== world) this.betweenSteps = new BetweenSteps(world);

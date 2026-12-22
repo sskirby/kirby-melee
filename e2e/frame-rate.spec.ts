@@ -45,7 +45,7 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
 
 test('ships move evenly on a 90 Hz screen, and hold still while the game is paused', async ({ page }) => {
   await openGame(page);
-  const { moves, paused } = await page.evaluate(() => {
+  const { moves, paused, spots } = await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, true], seed: 3 });
     k.setRendering(true);
@@ -58,11 +58,15 @@ test('ships move evenly on a 90 Hz screen, and hold still while the game is paus
     const was = at();
     k.togglePause();
     for (let i = 0; i < 5; i++) k.tick(1 / 90);
-    return { moves, paused: at() - was };
+    const paused = at() - was, spot = () => k.renderer.shipSpots(k.world!)[0].x, spots = [spot()];
+    s.x += 200; // (not drawn there)
+    spots.push(spot());
+    return { moves, paused, spots };
   });
   // (One step more or less a frame would be 3.3 of these 4.4 units; the planet's pull changes the speed only a little.)
   expect(Math.max(...moves) - Math.min(...moves), moves.join()).toBeLessThan(0.5);
   expect(paused).toBe(0);
+  expect(spots[1], 'the pause screen leaves clear where the ship is drawn').toBe(spots[0]);
 });
 
 /**
