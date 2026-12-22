@@ -1,9 +1,11 @@
 // Things that leave the arena give back what they held on the GPU: fight after
 // fight, the renderer's count of geometries and textures stays where it was.
-import { test, expect, openGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: this counts what is built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 // Ships that launch decoys and drones and fire modelled shots, against each other.
 const FIGHTS: [string, string][] = [
@@ -80,4 +82,88 @@ test('starting the same fight again compiles no shaders', async ({ page }) => {
   }, FIGHTS[0]);
   expect(compiles.first, 'the first fight compiled its shaders').toBeGreaterThan(0);
   expect(compiles.again).toBe(0);
+});
+
+/** Seeds whose matches have a planet, a star and a black hole in the middle, each with a sky of its own. */
+const lookSeeds = (page: Page) => page.evaluate(() => {
+  const k = window.kirbyMelee;
+  return (['planet', 'star', 'blackHole'] as const).map((kind) => {
+    for (let seed = 1; seed < 500; seed++) {
+      k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+      if (k.world!.theme.centralBody.kind === kind) return seed;
+    }
+    throw new Error(`no seed under 500 has a ${kind}`);
+  });
+});
+
+/** Start a match and draw it, wait for its sky and planet to come from the workers, draw them too, and count what the GPU holds. */
+async function drawnMatch(page: Page, seed: number): Promise<{ geometries: number; textures: number }> {
+  await page.evaluate((seed) => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+    k.setRendering(true);
+    k.tick(1 / 60);
+  }, seed);
+  await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 40_000 });
+  return page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.tick(1 / 60);
+    const { geometries, textures } = k.renderer.gl.info.memory;
+    return { geometries, textures };
+  });
+}
+
+test('a new sky and central body take the place of the last ones on the GPU', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openGame(page);
+  const seeds = await lookSeeds(page);
+  const rounds: Awaited<ReturnType<typeof drawnMatch>>[][] = [];
+  for (let round = 0; round < 2; round++) {
+    rounds.push([]);
+    for (const seed of seeds) rounds[round].push(await drawnMatch(page, seed));
+  }
+  // (The very first match also brings what is kept for good.)
+  expect(rounds[1].slice(1), JSON.stringify(rounds)).toEqual(rounds[0].slice(1));
+});
+
+test('a renderer that hands its canvas on leaves nothing of its own on the GPU', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openGame(page);
+  const [seed] = await lookSeeds(page);
+  const counts = [];
+  for (let i = 0; i < 3; i++) {
+    counts.push(await drawnMatch(page, seed));
+    // (What an online match with the host's own settings does.)
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, old = k.renderer;
+      old.flash(0, 0, 100, '#ffffff', 5); // (its simple shapes reach the GPU only once something is drawn with them)
+      old.explosions.fireball(0, 0, 40, 12, 0, 0, 0);
+      old.explosions.wave(0, 0, 100, '#ffffff', 5);
+      for (let i = 0; i < 10; i++) { // (the puffs appear a moment apart, each with one of a few pictures)
+        old.explosions.sparkBurst(0, 0, 20, 50, 0, 0);
+        old.explosions.smokeAt(0, 0, 0, 0);
+        k.tick(1 / 60);
+      }
+      k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
+      if (k.renderer === old) throw new Error('the renderer was not replaced');
+    });
+  }
+  expect(counts[2], JSON.stringify(counts)).toEqual(counts[1]);
+});
+
+test('a planet whose picture arrives after the next match has begun is never shown', async ({ page }) => {
+  await openGame(page);
+  const [planet, star] = await lookSeeds(page);
+  const late = await page.evaluateHandle(([planet, star]) => {
+    const k = window.kirbyMelee;
+    k.setRendering(true);
+    const begin = (seed: number) => { k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed }); k.tick(1 / 60); };
+    begin(planet);
+    const { sky, centralBody } = k.renderer;
+    begin(star);
+    return { sky: sky!, body: centralBody! };
+  }, [planet, star]);
+  await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 40_000 });
+  expect(await late.evaluate(({ sky, body }) => ({ clouds: sky.nebulas.filter((m) => m.visible).length, fading: sky.fadeIns.length, planet: body.spin.visible })))
+    .toEqual({ clouds: 0, fading: 0, planet: false });
 });

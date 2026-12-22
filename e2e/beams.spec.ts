@@ -1,9 +1,10 @@
 // A beam's afterglow stays attached to the ship that fired it, even when the ship slides sideways.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Radians } from '../src/angles.ts';
 
 // Tiny: these tests check what gets built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 test('a beam moves with the ship that fired it', async ({ page }) => {
   await openGame(page);
