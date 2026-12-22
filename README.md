@@ -310,8 +310,21 @@ the room code, to the error reports (see `src/telemetry.ts`).
 
 ## Balancing
 
-`npm run simulate` (or `node tools/simulate.ts 100 talon_interceptor bastion_carrier`) runs headless
-AI-vs-AI matches with the real simulation and prints win rates per pairing.
+`npm run simulate` flies computer-against-computer fights with the real simulation and no graphics.
+For each ship it prints the win rate and its error, the score that goes with it (a straight line
+fitted through the whole roster), how the ship dies, how it does round planets, stars and black holes,
+and how often it never uses its special.
+
+```sh
+node tools/simulate.ts                                     # every pair of ships, 20 fights each
+node tools/simulate.ts 40 stasis_warden                    # one ship against all the others, 40 fights each
+node tools/simulate.ts talon_interceptor bastion_carrier   # these ships against each other
+```
+
+`--against-all` flies several ships each against the whole roster, `--pairings` lists every pairing when
+the whole roster flies, `--seed 5000` plays other fights, and `--threads 2` leaves cores free. (npm needs
+`--` before them: `npm run simulate -- --seed 5000`.) The same seed always plays the same fights, so to see what a change
+to a ship does, run the same command before and after it.
 
 `node tools/record-reel.ts reel.mp4` records real AI-vs-AI matches from the game
 page into a video (needs Playwright and ffmpeg).
@@ -337,7 +350,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/message-parts.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; big messages sent in parts; world fingerprint and save/restore |
 | `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
 | `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |
-| `tools/simulate.ts` | Balance simulator |
+| `tools/simulate.ts`, `tools/fights.ts`, `tools/fight-worker.ts` | Balance simulator: its command line, the fights and their sums, and the threads that fly them |
 | `src/schema.ts`, `src/config-defaults.ts`, `schemas/` | The check every config file goes through; what the game fills in for settings a file leaves out; the JSON schemas, made from the types |
 | `tools/write-docs.ts`, `tools/config-schemas.ts` | Write `docs/config-reference.md` and `schemas/` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
