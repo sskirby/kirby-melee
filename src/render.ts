@@ -24,7 +24,7 @@ import { RockChunks } from './fx/rock-chunks.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
-import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type GlowMesh, type ShipView } from './views/index.ts';
+import { builtFrom, drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type GlowMesh, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
@@ -131,6 +131,10 @@ export class Renderer {
   shipYard = new ShipYard();
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
+  /** Entity id -> what a thing its view fits is like (builtFrom, src/views/index.ts). */
+  viewsBuiltFrom = new Map<number, string>();
+  /** The world's `loads` when its views were last checked against it (refitViews). */
+  loadsSeen = 0;
   rockPieces = new Map<number, RockLook>();
   rocks?: Rock[];
   /** Short-lived meshes (beams, flashes). */
@@ -512,6 +516,7 @@ export class Renderer {
           this.shakeAtLeast(1.5);
           break;
         case 'subvert':
+          this.keepCapturedLooks(world);
           this.spawnParticles(e.x, e.y, 14, e.color, 90, 0.4);
           this.flash(e.x, e.y, 18, e.color, 0.2);
           break;
@@ -554,7 +559,7 @@ export class Renderer {
   /** The view that draws an entity, made now if this is the first time it is asked for. */
   viewOf(e: Drawable): EntityView<Drawable> {
     let view = this.views.get(e.id);
-    if (!view) { view = makeView(this, e); this.views.set(e.id, view); }
+    if (!view) { view = makeView(this, e); this.views.set(e.id, view); this.viewsBuiltFrom.set(e.id, builtFrom(e)); }
     return view;
   }
   modelOf(ship: Ship): ShipModel { return (this.viewOf(ship) as ShipView).model; }
@@ -602,6 +607,7 @@ export class Renderer {
    * for this frame, and the views of things that are gone taken away.
    */
   sync(world: World, frameDt: number): void {
+    if (world.loads !== this.loadsSeen) { this.loadsSeen = world.loads; this.refitViews(world); }
     const live = new Set<number>();
     for (const e of drawables(world)) {
       live.add(e.id);
@@ -611,13 +617,32 @@ export class Renderer {
     }
     this.rockPieces.clear();
     for (const [id, view] of this.views) {
-      if (!live.has(id)) { this.dropView(view); this.views.delete(id); }
+      if (!live.has(id)) this.dropView(id, view);
     }
   }
 
-  dropView(view: EntityView<Drawable>): void {
+  /**
+   * The world was replaced by a saved one (online, the host's), in which an id can belong to something else: a shot
+   * where there was a rock. Drop the views that no longer fit, to be made afresh; the others carry on undisturbed.
+   */
+  refitViews(world: World): void {
+    for (const e of drawables(world)) {
+      const view = this.views.get(e.id);
+      if (view && this.viewsBuiltFrom.get(e.id) !== builtFrom(e)) this.dropView(e.id, view);
+    }
+  }
+
+  /** A captured shot or drone has a new owner and colour, but keeps the look it was launched with: from here on, that look is right for it. */
+  keepCapturedLooks(world: World): void {
+    if (world.loads !== this.loadsSeen) return; // refitViews has yet to compare
+    for (const e of drawables(world)) if (this.views.has(e.id)) this.viewsBuiltFrom.set(e.id, builtFrom(e));
+  }
+
+  dropView(id: number, view: EntityView<Drawable>): void {
     this.root.remove(view.obj);
     view.dispose();
+    this.views.delete(id);
+    this.viewsBuiltFrom.delete(id);
   }
 
   updateParticles(dt: number): void {
@@ -657,8 +682,7 @@ export class Renderer {
 
   /** Remove everything that belongs to a match (call before starting a new one). */
   reset(): void {
-    for (const view of this.views.values()) this.dropView(view);
-    this.views.clear();
+    for (const [id, view] of this.views) this.dropView(id, view);
     for (const fx of this.effects) this.dropEffect(fx);
     this.effects = [];
     this.explosions.clear();

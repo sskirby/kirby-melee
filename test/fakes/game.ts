@@ -43,8 +43,8 @@ export class FakeGame implements Shared {
   keys = { player: (i: number): Input => (i === 0 ? this.held : NO_KEYS) };
   /** What the last toast said. */
   toastText: string | null = null;
-  /** How the session last asked to leave: what the player is told, and whether they are offered a reload. */
-  left: { reason?: string; reload?: boolean } | null = null;
+  /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
+  left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
   /** The world as each match ended, when its result came up. */
   endings: { winner: number | null; crew: number[] }[] = [];
 
@@ -143,7 +143,7 @@ export class FakeGame implements Shared {
     this.showMenu();
   }
 
-  leaveOnline(how: { reason?: string; reload?: boolean } = {}): void {
+  leaveOnline(how: { reason?: string; reload?: boolean; keepInvite?: boolean } = {}): void {
     const o = this.online;
     this.online = null;
     o?.close();
