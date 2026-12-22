@@ -372,20 +372,22 @@ test('the guest\'s latest mode and hazard level stand, and so does its "ready", 
   }
 });
 
-test('a change of mode that reaches the host once the match has begun does not deafen the guest to the host\'s next', async () => {
+test('a change of mode or hazard level that reaches the host once the match has begun does not deafen the guest to the host\'s next', async () => {
   const r = await room();
   r.guest.online!.setReady();
   r.settle();
   r.host.online!.setReady(); // the match begins, and the guest changes its mind before it hears
   r.guest.setMode('team');
+  r.guest.setHazardLevel('high');
   r.settle();
-  assert.deepEqual([states(r), r.guest.mode], [['playing', 'playing'], 'duel']);
+  assert.deepEqual([states(r), r.guest.mode, r.guest.hazardLevel], [['playing', 'playing'], 'duel', 'normal']);
   r.host.showMenu(); // (as after the match)
   r.guest.showMenu();
   r.settle();
   r.host.setMode('team');
+  r.host.setHazardLevel('high');
   r.settle();
-  assert.equal(r.guest.mode, 'team');
+  assert.deepEqual([r.guest.mode, r.guest.hazardLevel], ['team', 'high']);
 });
 
 test('spectators see the picker as the players do, and what they send changes nothing', async () => {

@@ -579,7 +579,7 @@ export class NetLink implements Channel {
   conn: DataConnection | null = null;
   /** The players' keys, alongside `conn` (KEYS_CHANNEL). */
   keys: RTCDataChannel | null = null;
-  /** Host: those who knocked while the seat was open and have yet to get through. */
+  /** Host: those on their way to the open seat, who have yet to get through. */
   knocks = new Set<DataConnection>();
   /** Host: those who got through while the seat was being taken: each asks again (NetLink.attach) once we know whether it was. */
   #late: (() => void)[] = [];
@@ -657,17 +657,17 @@ export class NetLink implements Channel {
         // is over, and it must not keep the second one out.
         this.knocks.add(conn);
         this.attach(conn, false).then((role) => {
-          this.knocks.delete(conn);
           if (role === 'watch') return;
           this.joined = true;
+          this.knocks.clear(); // the others may still get in, to watch, but most likely one is this joiner's own first try
           onConnected();
           this.askAgain();
         }, (err) => {
-          this.knocks.delete(conn);
+          const awaited = this.knocks.delete(conn);
           if (this.conn === conn) this.conn = this.keys = null; // free for the next
           try { conn.close(); } catch { /* already gone */ }
           this.askAgain();
-          if (!this.conn && !this.knocks.size) this.onKnockFailed(joinError('connect', err));
+          if (awaited && !this.conn && !this.knocks.size) this.onKnockFailed(joinError('connect', err));
         });
       });
       return code;

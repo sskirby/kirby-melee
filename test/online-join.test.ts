@@ -272,6 +272,27 @@ test('two who join at the same moment both get in: the first to get through play
   link.close();
 });
 
+test('a first try that never gets through does not keep the seat once its joiner, in on the second, has left', async () => {
+  const link = new TestLink(IMPATIENT);
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  FakePeer.made = [];
+  await link.host(() => {});
+  const peer = FakePeer.made.at(-1)!;
+  peer.emit('connection', new FakeConn());
+  assert.equal(link.seatFree, false);
+  const second = new FakeConn();
+  peer.emit('connection', second);
+  second.opens();
+  second.emit('data', { type: 'ask' });
+  await tick();
+  link.freeSeat();
+  assert.equal(link.seatFree, true);
+  await sleep(100); // the first try runs out of time
+  assert.deepEqual(failed, [], 'nobody new failed to get in');
+  link.close();
+});
+
 test('someone who asked while another was taking the seat gets it if that one goes', async () => {
   const link = new TestLink();
   const failed: JoinError[] = [];

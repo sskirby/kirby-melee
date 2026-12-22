@@ -953,12 +953,13 @@ export class Game {
   /** Draw the world, play its sounds and bring the HUD up to date. `running`: time passes in this state. */
   show(dt: number, running: boolean): void {
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
-    // so the ships stay where the pause screen leaves them clear. So does one waiting for an opponent gone quiet.
+    // so the ships stay where the pause screen leaves them clear. One waiting for an opponent gone quiet
+    // moves only as far as the match does.
     const standstill = this.onlinePaused || this.netWaiting();
-    const still = !running || standstill;
-    if (still) this.renderer.shake = 0;
+    const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
+    if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt, dt);
+    if (this.rendering) this.renderer.render(this.world, passed, dt);
     this.sound.setAmbient(this.state === 'menu');
     if (standstill) this.sound.reset();
     else if (running) {

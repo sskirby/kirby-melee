@@ -303,6 +303,8 @@ export class OnlineSession {
    * not one after another, or the engines and the notice would come and go with each.
    */
   waitShown = 0;
+  /** Seconds of the match played in the last frame. */
+  played = 0;
   /** Hash of the game, ship and team config in use: both sides must match. */
   configHash: string;
   /** Host: the config the guest last said it plays with (its hello); a match starts only once it is ours. */
@@ -1256,6 +1258,7 @@ export class OnlineSession {
     if (!played) return;
     lock.flush();
     this.flushFeed();
+    this.played = steps * world.dt;
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
     const notice = g.config.net.waitingNoticeSeconds;
     if (this.stalled > notice) this.waitShown = Math.max(notice, dt);
