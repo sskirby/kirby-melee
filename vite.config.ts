@@ -34,7 +34,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
-    chunkSizeWarningLimit: 1500, // three.js alone is ~700 kB minified
+    chunkSizeWarningLimit: 2000, // the game and three.js are ~1500 kB minified
   },
   server: {
     // The editor's save-and-reload rereads config/ through fetch; never serve it from cache.

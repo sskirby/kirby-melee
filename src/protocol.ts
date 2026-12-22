@@ -108,7 +108,13 @@ export type Received = NetMessage extends infer M ? M extends NetMessage
   ? { type: M['type'] } & { [K in Exclude<keyof M, 'type'>]?: unknown }
   : never : never;
 
-const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'hazards', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over', 'sit', 'seat'] satisfies NetMessage['type'][]);
+// Every type above, or it is a type error: one missing here would be dropped without a word. ('ask' is
+// left out on purpose: NetLink takes it before this is asked.)
+const TYPES = new Set<string>(Object.keys({
+  in: 1, hash: 1, resync: 1, snap: 1, hello: 1, tweaks: 1, ping: 1, pong: 1, pick: 1, start: 1,
+  mode: 1, hazards: 1, duel: 1, next: 1, bye: 1, full: 1, feed: 1, welcome: 1, watchers: 1,
+  watch: 1, view: 1, match: 1, over: 1, sit: 1, seat: 1,
+} satisfies Record<Exclude<NetMessage['type'], 'ask'>, 1>));
 
 /** Is this data from the other browser a message we know? */
 export function isReceived(data: unknown): data is Received {
