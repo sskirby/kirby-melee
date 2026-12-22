@@ -10,6 +10,7 @@ import { statMultiplier, applyStatus, decloak } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
+import { cos, exp, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
@@ -95,7 +96,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     case 'projectile': fireProjectiles(world, s, ab, mult); break;
     case 'beam':
       if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
-      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set() };
+      else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult };
       else if (aim) fireBeam(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
       else fireBeam(world, s, ab, s.angle, { mult });
       break;
@@ -123,7 +124,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       if (ab.velocity === 'stop') { s.vx = 0; s.vy = 0; }
       else if (ab.velocity === 'reverse') { s.vx = -s.vx; s.vy = -s.vy; }
       else if (ab.velocity === 'rotate') {
-        const c = Math.cos(turn), sn = Math.sin(turn);
+        const c = cos(turn), sn = sin(turn);
         [s.vx, s.vy] = [s.vx * c - s.vy * sn, s.vx * sn + s.vy * c];
       }
       world.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
@@ -197,7 +198,7 @@ function tractor(world: World, s: Ship, ab: ChannelAbility): void {
   s.tractorTarget = t;
   if (ab.drag) {
     // Stasis web: the target loses speed as if it flew through syrup.
-    const k = Math.exp(-ab.drag * world.dt);
+    const k = exp(-ab.drag * world.dt);
     t.vx *= k; t.vy *= k;
   }
   if (!ab.pullForce) return;
@@ -224,7 +225,8 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
   switch (kind) {
     case 'swap': {
       const from = { x: s.x, y: s.y };
-      [s.x, s.y, s.vx, s.vy, t!.x, t!.y, t!.vx, t!.vy] = [t!.x, t!.y, t!.vx, t!.vy, s.x, s.y, s.vx, s.vy];
+      jumpTo(s, t!); jumpTo(t!, from);
+      [s.vx, s.vy, t!.vx, t!.vy] = [t!.vx, t!.vy, s.vx, s.vy];
       world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
       world.emit({ type: 'blink', id: t!.id, fromX: s.x, fromY: s.y, x: t!.x, y: t!.y, color: ab.color, by: ab });
       break;
@@ -240,7 +242,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
       const at = world.arena.pointFrom(t!, dir, d);
       if (world.arena.distance(at, world.centralBody) < world.centralBody.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
-      world.spawnAsteroid({ ...at, r, vx: t!.vx - Math.cos(dir) * 120, vy: t!.vy - Math.sin(dir) * 120 });
+      world.spawnAsteroid({ ...at, r, vx: t!.vx - cos(dir) * 120, vy: t!.vy - sin(dir) * 120 });
       break;
     }
     case 'spin':
@@ -274,6 +276,12 @@ export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
   s.wallLast = [sx, sy];
 }
 
+/** Put a ship somewhere else at once. A light wall it is laying starts afresh there, rather than stretching across the jump. */
+function jumpTo(s: Ship, to: Point): void {
+  s.x = to.x; s.y = to.y;
+  s.wallLast = null;
+}
+
 export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   const from = { x: s.x, y: s.y };
   // Never land inside the central body: keep going until clear of it.
@@ -284,7 +292,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
     else d += 40;
   }
   if (ab.pathDamage) dive(world, s, ab, landing ? d : 0);
-  if (landing) { s.x = landing.x; s.y = landing.y; }
+  if (landing) jumpTo(s, landing);
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
@@ -319,7 +327,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | 
     const back = ab.behindDistance ?? 220;
     const c = world.arena.pointFrom(enemy, enemy.angle, -back);
     if (world.arena.distance(c, world.centralBody) > world.centralBody.r + s.r + 30) {
-      s.x = c.x; s.y = c.y;
+      jumpTo(s, c);
       s.vx = enemy.vx; s.vy = enemy.vy;
       s.angle = enemy.angle;
       world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by });
@@ -337,7 +345,7 @@ export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | 
     if (score > bestScore) { bestScore = score; best = c; }
     if (ok) break;
   }
-  if (best) { s.x = best.x; s.y = best.y; }
+  if (best) jumpTo(s, best);
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by });
 }
 
@@ -347,7 +355,9 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   const back = Math.round(ab.seconds / TRAIL_STEP);
   const idx = Math.max(0, s.trail.length - 1 - back);
   const from = { x: s.x, y: s.y };
-  [s.x, s.y, s.vx, s.vy, s.angle] = s.trail[idx];
+  const [x, y, vx, vy, angle] = s.trail[idx];
+  jumpTo(s, { x, y });
+  s.vx = vx; s.vy = vy; s.angle = angle;
   s.trail.length = idx; // that stretch of history never happened
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
@@ -368,7 +378,7 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
     if (ab.drone === 'decoy') {
       // A decoy looks just like the ship and flies off ahead of it.
       Object.assign(d, { x: s.x, y: s.y, angle: s.angle, r: s.r, mass: s.mass,
-        vx: s.vx + Math.cos(s.angle) * ab.speed, vy: s.vy + Math.sin(s.angle) * ab.speed });
+        vx: s.vx + cos(s.angle) * ab.speed, vy: s.vy + sin(s.angle) * ab.speed });
     }
     world.drones.push(d);
   }
@@ -411,7 +421,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   const t = world.enemyOf(s, p);
   const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
   const a = t ? world.arena.bearing(p, t) : turned(courseOf(p), HALF_TURN);
-  p.vx = s.vx + Math.cos(a) * sp; p.vy = s.vy + Math.sin(a) * sp;
+  p.vx = s.vx + cos(a) * sp; p.vy = s.vy + sin(a) * sp;
   p.angle = a;
   p.color = ab.color;
   p.age = Math.min(p.age, p.lifetime * 0.5); // fresh legs for the trip back

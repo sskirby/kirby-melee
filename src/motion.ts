@@ -17,6 +17,7 @@
 
 import { clamp } from './util.ts';
 import { angleOf, normAngle, radians, type Radians } from './angles.ts';
+import { cos, sin } from './trig.ts';
 import type { Arena } from './arena.ts';
 import type { Moving } from './entities.ts';
 
@@ -28,8 +29,8 @@ export function courseOf(e: Moving): Radians { return angleOf(e.vx, e.vy); }
 
 /** Send a body off in `heading` at `speed`, replacing whatever velocity it had. */
 export function setCourse(e: Moving, heading: Radians, speed: number): void {
-  e.vx = Math.cos(heading) * speed;
-  e.vy = Math.sin(heading) * speed;
+  e.vx = cos(heading) * speed;
+  e.vy = sin(heading) * speed;
 }
 
 /** Slow a body down to `cap` if it is going faster, keeping its direction. */

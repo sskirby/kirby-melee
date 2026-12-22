@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { still, byId, duel, run, withAbility } from './arena.ts';
+import { still, byId, duel, run, hold, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
+import type { Ability, Input } from '../src/types.ts';
 import { radians, degrees, toRadians } from '../src/angles.ts';
 
 test('tractor beam pulls the enemy closer', () => {
@@ -187,4 +188,121 @@ test('a beam hit is marked as a beam, so it can sound like one', () => {
   w.onEvent = (e: SimEvent) => { if (e.type === 'hit') by = e.by; };
   w.step([{ primary: true }]);
   assert.deepEqual(by, { look: 'beam', kinetic: false });
+});
+
+test('a shield or invulnerability stops a beam stealing crew or draining energy', () => {
+  for (const guard of ['shield', 'invuln', null] as const) {
+    const { w, s, t } = duel('mire_leech', 'tomb_scythe');
+    t.x = 120; s.crew = 10;
+    if (guard) t[guard] = 2;
+    w.step([{ primary: true }]);
+    assert.equal(s.crew > 10, !guard, `crew stolen, ${guard}`);
+
+    const { w: w2, t: prey } = duel('tomb_scythe', 'dominion_wedge');
+    prey.x = 120; prey.energy = 10;
+    if (guard) prey[guard] = 2;
+    w2.step([{ primary: true }]);
+    assert.equal(prey.energy < 10, !guard, `energy drained, ${guard}`);
+  }
+});
+
+test('the hit that destroys a ship still steals its crew', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge');
+  s.crew = 10; t.crew = 1;
+  w.step([{ primary: true }]);
+  assert.equal(t.alive, false);
+  assert.equal(s.crew, 11);
+});
+
+test('a holo-field lets psionic arcs pass too, and they leap on from there', () => {
+  let hits = 0, rockHits = 0;
+  const tries = 200;
+  for (let seed = 0; seed < tries; seed++) {
+    const w = new World(still, [byId('psion_arbiter'), byId('wraithsong_corsair')], { seed });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 600; s.vx = s.vy = 0; s.angle = radians(0);
+    t.x = 200; t.y = 720; t.vx = t.vy = 0; // off the beam's line
+    t.buff = { ab: ability(t.cfg, 'secondary', 'buff'), t: 3 };
+    w.spawnAsteroid({ r: 15, x: 200, y: 600, vx: 0, vy: 0 }); // what the beam hits
+    const beyond = w.spawnAsteroid({ r: 15, x: 200, y: 830, vx: 0, vy: 0 }); // nearer to the ship than to the first rock
+    const hp = beyond.hp;
+    w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    if (t.crew < t.cfg.crew) hits++;
+    if (!beyond.alive || beyond.hp < hp) rockHits++;
+  }
+  // evadeChance is 0.6, so about 80 of 200 get through.
+  assert.ok(hits > 50 && hits < 110, `${hits} of ${tries} hit`);
+  assert.equal(rockHits, tries);
+});
+
+test('a ship that dodges a psionic beam is not hit by the arc of the same beam', () => {
+  let dodged = 0;
+  for (let seed = 0; seed < 50; seed++) {
+    const w = new World(still, [byId('psion_arbiter'), byId('wraithsong_corsair')], { seed });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 600; s.vx = s.vy = 0; s.angle = radians(0);
+    t.x = 200; t.y = 600; t.vx = t.vy = 0;
+    t.buff = { ab: ability(t.cfg, 'secondary', 'buff'), t: 3 };
+    w.spawnAsteroid({ r: 15, x: 280, y: 600, vx: 0, vy: 0 }); // right behind it, for the arc to leap back from
+    let phased = false;
+    w.onEvent = (e: SimEvent) => { if (e.type === 'phase') phased = true; };
+    w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    if (!phased) continue;
+    dodged++;
+    assert.equal(t.crew, t.cfg.crew, `seed ${seed}`);
+  }
+  assert.ok(dodged > 10, `${dodged} dodged`);
+});
+
+test('a sweeping beam keeps the damage bonus it was fired with', () => {
+  const lost = (cloaked: boolean) => {
+    const cfg = { ...byId('umbral_weaver'), secondary: byId('kharr_raptor').secondary };
+    const { w, s, t } = duel('umbral_weaver', 'dominion_wedge', { aCfg: cfg });
+    t.x = 200;
+    if (cloaked) s.cloak = 5;
+    w.step([{ primary: true }]);
+    hold(w, 0.6, [{}], s, t);
+    return t.cfg.crew - t.crew;
+  };
+  const plain = lost(false);
+  assert.ok(plain > 0);
+  assert.equal(lost(true), plain * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier);
+});
+
+test('a ship that jumps while laying a light wall starts a new one where it lands', () => {
+  /** The longest stretch of wall seen while the Lightjet lays one and `jump` moves it. */
+  const longest = (w: World, input: (step: number) => Partial<Input>[]) => {
+    let most = 0;
+    for (let i = 0; i < 1 / w.dt; i++) {
+      w.step(input(i));
+      for (const wall of w.walls) most = Math.max(most, Math.hypot(wall.dx, wall.dy));
+    }
+    assert.ok(w.walls.length > 0);
+    return most;
+  };
+  const swapper = withAbility('golden_improbability', 'secondary', { effects: [{ kind: 'swap', weight: 1 }] });
+  const { w, s, t } = duel('golden_improbability', 'grid_lightjet', { aCfg: swapper });
+  s.x = -600; t.x = 600; t.vx = 200;
+  const wall = longest(w, (i) => [{ secondary: i === 30 }, { secondary: true, thrust: true }]);
+  assert.ok(t.x < 0, 'they swapped');
+  assert.ok(wall < 30, `swapped: ${wall}`);
+
+  // Modded Lightjets that can blink, fold in behind the enemy, jump away at random or go back in time.
+  const fold = byId('fold_navigator').secondary as object;
+  const jumps: Record<string, object> = {
+    blink: byId('umbral_weaver').secondary!,
+    fold: { ...fold, spoolTime: 0 },
+    'random jump': { ...fold, spoolTime: 0, destination: 'random' },
+    rewind: { ...byId('paradox_box').secondary!, seconds: 0.4 },
+  };
+  for (const [name, primary] of Object.entries(jumps)) {
+    const { w: w2, s: jet, t: other } = duel('grid_lightjet', 'dominion_wedge', { aCfg: { ...byId('grid_lightjet'), primary: primary as Ability } });
+    jet.y = 900; jet.vx = 300; other.x = -900; other.y = 900;
+    other.angle = radians(Math.PI / 2); // facing across, so a wall stretched to behind it wouldn't be used up by hitting it
+    let blinks = 0;
+    w2.onEvent = (e: SimEvent) => { if (e.type === 'blink') blinks++; };
+    const blinked = longest(w2, (i) => [{ primary: i === 60, secondary: true }]);
+    assert.equal(blinks, 1, name);
+    assert.ok(blinked < 30, `${name}: ${blinked}`);
+  }
 });

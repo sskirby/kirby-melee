@@ -45,7 +45,7 @@ export const summon = defineAbility<SummonAbility>({
     speed: { doc: 'Drone flying speed (a decoy\'s launch speed).' },
     turnRate: { doc: 'Drone turn rate, in degrees per second.' },
     fireCooldown: { doc: 'Fighters: seconds between shots.' },
-    drainPerSecond: { doc: 'Leeches: energy drained per second while latched on.' },
+    drainPerSecond: { doc: 'Leeches: energy drained per second while latched on, even through a shield.' },
     drainTime: { doc: 'Leeches: seconds they stay latched on.' },
     boardTime: { doc: 'Boarders: seconds they stay latched on.' },
   },

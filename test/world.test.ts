@@ -13,7 +13,7 @@ import { follow, frameShips, newSight, outOfSight, screenSpots } from '../src/fr
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
-import { config, ships, game, calm, still, byId, duel, run } from './arena.ts';
+import { config, ships, game, calm, still, byId, duel, run, withAbility } from './arena.ts';
 import type { Asteroid, Projectile } from '../src/sim.ts';
 import type { CentralBodyType } from '../src/types.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
@@ -815,4 +815,44 @@ test('the AI reels an enemy in with a tractor only from beyond the range it like
   const preferred = byId('dominion_wedge').ai!.preferredRange!;
   assert.equal(holds(preferred + 150), true, 'beyond it');
   assert.equal(holds(preferred - 100), false, 'inside it');
+});
+
+test('the computer pilot does not dive or blink to somewhere close to the central body', () => {
+  const dives = (bodyAhead: number, id = 'teardrop_probe') => {
+    const { w, s, t } = duel(id, 'dominion_wedge');
+    s.y = t.y = 0;
+    s.x = -bodyAhead; t.x = s.x + 200;
+    // The Weaver blinks to dodge: give it something to dodge.
+    w.useAbility(t, 'primary');
+    const shot = w.projectiles[0];
+    Object.assign(shot, { x: s.x + s.r + 40, y: 0, vx: -400, vy: 0 });
+    return new AIPilot(w, s).think().secondary;
+  };
+  for (const id of ['teardrop_probe', 'umbral_weaver']) {
+    const jump = ability(byId(id), 'secondary', 'blink').distance;
+    assert.equal(dives(jump + 40, id), false, `${id} would land inside it, and so come out beside it`);
+    assert.equal(dives(jump + 180, id), false, `${id} would land in front of it`);
+    assert.equal(dives(jump + 800, id), true, `${id} has room to land`);
+  }
+});
+
+test('the computer pilot still blinks out of a fall when the landing is close to the central body, but further out', () => {
+  const { w, s, t } = duel('umbral_weaver', 'dominion_wedge', { aCfg: withAbility('umbral_weaver', 'secondary', { distance: 100 }) });
+  t.x = -2000;
+  s.x = w.centralBody.r + s.r + 20; s.y = 0; s.vx = -100; // falling in, nose pointing straight out
+  assert.equal(new AIPilot(w, s).think().secondary, true);
+});
+
+test('while a beam charges, the computer pilot aims that beam and not its main gun', () => {
+  const steer = (charging: boolean) => {
+    const w = new World({ ...still, ai: { ...still.ai, aimErrorDegrees: degrees(0) } }, [byId('dawnstar_battleship'), byId('iron_swarm')], { seed: 2 });
+    const [s, t] = w.ships;
+    s.x = 0; s.y = 900; s.angle = radians(0);
+    t.x = 600; t.y = 900; t.vy = 200; // straight ahead, crossing
+    if (charging) s.charging = { ab: ability(s.cfg, 'secondary', 'beam'), slot: 'secondary', t: 1 };
+    const { left, right } = new AIPilot(w, s).think();
+    return { left, right };
+  };
+  assert.deepEqual(steer(false), { left: true, right: false }, 'leads the target for its bolts');
+  assert.deepEqual(steer(true), { left: false, right: false }, 'keeps an instant beam right on it');
 });

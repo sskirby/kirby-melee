@@ -3,7 +3,7 @@
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { LATCHING } from './common.ts';
 import { attachTether } from './ships.ts';
-import { shootDown, detonate, burstFlak, openZone, openWell, afflict, stopShot, ricochet, push } from './projectiles.ts';
+import { shootDown, detonate, burstFlak, endShot, afflict, stopShot, ricochet, push } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy } from './damage.ts';
@@ -210,9 +210,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       if (p.tether && s.alive && s !== p.owner) attachTether(world, p.owner, s, p.tether);
       if (p.pierces) { p.hits!.add(s.id); continue; }
       if (p.returns) { p.returning = true; p.hitId = s.id; break; }
-      p.alive = false;
-      if (p.well) openWell(world, p);
-      else if (p.zone) openZone(world, p);
+      endShot(world, p);
       break;
     }
   }
@@ -225,8 +223,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));
       if (p.pierces) { p.hits!.add(d.id); continue; }
       if (p.returns) { p.returning = true; break; }
-      p.alive = false;
-      if (p.zone) openZone(world, p);
+      endShot(world, p);
       break;
     }
   }
@@ -241,9 +238,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
       world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
       damageAsteroid(world, a, p.damage);
       if (p.pierces) { p.hits!.add(a.id); continue; }
-      p.alive = false;
-      if (p.well) openWell(world, p);
-      else if (p.zone) openZone(world, p);
+      endShot(world, p);
       break;
     }
   }

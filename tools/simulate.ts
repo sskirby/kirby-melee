@@ -4,7 +4,8 @@
 //
 //   node tools/simulate.ts            # 20 matches per pairing
 //   node tools/simulate.ts 100        # 100 matches per pairing
-//   node tools/simulate.ts 50 lancer bastion
+//   node tools/simulate.ts talon_interceptor bastion_carrier
+//   node tools/simulate.ts 50 talon_interceptor bastion_carrier
 
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -17,11 +18,18 @@ import type { ReadJson, ShipConfig } from '../src/types.ts';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson: ReadJson = async (p) => JSON.parse(await readFile(path.join(root, p), 'utf8'));
 
-const [nArg, ...only] = process.argv.slice(2);
-const N = Number(nArg) || 20;
+const args = process.argv.slice(2);
+// The number of matches comes first and may be left out; everything else is a ship.
+const N = /^\d+$/.test(args[0] ?? '') ? Number(args.shift()) || 20 : 20;
+const only = args;
 const MAX_SECONDS = 180;
 
 const { game, ships } = await loadConfig(readJson);
+const unknown = only.filter((id) => !ships.some((s) => s.id === id));
+if (unknown.length) {
+  console.error(`No such ship: ${unknown.join(', ')}\nShips: ${ships.map((s) => s.id).join(', ')}`);
+  process.exit(1);
+}
 const roster = only.length ? ships.filter((s) => only.includes(s.id)) : ships;
 
 export function runMatch(a: ShipConfig, b: ShipConfig, seed: number) {

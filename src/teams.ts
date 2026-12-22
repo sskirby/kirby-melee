@@ -11,10 +11,13 @@ import type { TeamsConfig } from './types.ts';
 /** What team drawing needs to know about a ship. */
 export interface Scored { id: string; score: number }
 
+/** The most ships a team can have: what the other player accepts online (checkTeam). */
+export const MAX_TEAM_SHIPS = 64;
+
 /**
  * A random team whose scores add up to at most `budget`.
  * Ships are drawn one at a time, at random from those that still fit, until
- * none fits (with `allowDuplicates`, a repeat must be more than `duplicateGap`
+ * none fits or there are MAX_TEAM_SHIPS (with `allowDuplicates`, a repeat must be more than `duplicateGap`
  * places after the last copy of that ship). `rules.drawAttempts` teams are drawn and the one that uses the
  * most of the budget is kept, so a budget is rarely left half spent.
  * The order of the result is the order the ships fight in.
@@ -26,15 +29,15 @@ export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsCo
   for (let a = 0; a < attempts; a++) {
     let pool = ships.slice();
     const team: string[] = [];
-    let left = budget, total = 0;
-    for (;;) {
+    let total = 0;
+    while (team.length < MAX_TEAM_SHIPS) {
       // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought.
       const recent = new Set(team.slice(Math.max(0, team.length - (rules.duplicateGap ?? 0))));
-      const fits = pool.filter((s) => s.score <= left && !recent.has(s.id));
+      // Added up in the same order as teamFits does it: scores in tenths round differently any other way.
+      const fits = pool.filter((s) => total + s.score <= budget && !recent.has(s.id));
       if (!fits.length) break;
       const s = fits[Math.floor(rng() * fits.length)];
       team.push(s.id);
-      left -= s.score;
       total += s.score;
       if (!rules.allowDuplicates) pool = pool.filter((x) => x !== s);
     }
@@ -133,7 +136,7 @@ export class TeamMatch {
 // known-good values, or null to ignore the message, before the game uses them.
 
 /** A team sent by the other player: 1 to `maxShips` known ship ids. */
-export function checkTeam(team: unknown, isShip: (id: string) => boolean, maxShips = 64): string[] | null {
+export function checkTeam(team: unknown, isShip: (id: string) => boolean, maxShips = MAX_TEAM_SHIPS): string[] | null {
   if (!Array.isArray(team) || !team.length || team.length > maxShips) return null;
   return team.every((id) => typeof id === 'string' && isShip(id)) ? team.slice() : null;
 }

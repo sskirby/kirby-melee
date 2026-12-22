@@ -10,6 +10,7 @@
 
 import { angleOf, type Radians } from './angles.ts';
 import { clamp } from './util.ts';
+import { cos, sin } from './trig.ts';
 import type { Point } from './entities.ts';
 
 /** Anything round: a point with a radius. */
@@ -73,8 +74,8 @@ export class Arena {
 
   /** Put a point `distance` away from `from` in the direction `angle`. `p` may be `from` itself. */
   placeFrom(p: Point, from: Point, angle: Radians, distance: number): void {
-    const x = this.wrapX(from.x + Math.cos(angle) * distance);
-    p.y = this.wrapY(from.y + Math.sin(angle) * distance);
+    const x = this.wrapX(from.x + cos(angle) * distance);
+    p.y = this.wrapY(from.y + sin(angle) * distance);
     p.x = x;
   }
 
@@ -104,7 +105,7 @@ export class Arena {
 
   /** How far it is from `from` (inside the arena) to the arena's edge in the direction `angle`. */
   toEdge(from: Point, angle: Radians): number {
-    const c = Math.cos(angle), s = Math.sin(angle);
+    const c = cos(angle), s = sin(angle);
     const toX = c > 0 ? (this.width / 2 - from.x) / c : c < 0 ? (-this.width / 2 - from.x) / c : Infinity;
     const toY = s > 0 ? (this.height / 2 - from.y) / s : s < 0 ? (-this.height / 2 - from.y) / s : Infinity;
     return Math.min(toX, toY);
@@ -112,7 +113,7 @@ export class Arena {
 
   /** The point `distance` away from `from` in the direction `angle` (behind it when negative). */
   pointFrom(from: Point, angle: Radians, distance: number): Point {
-    return { x: this.wrapX(from.x + Math.cos(angle) * distance), y: this.wrapY(from.y + Math.sin(angle) * distance) };
+    return { x: this.wrapX(from.x + cos(angle) * distance), y: this.wrapY(from.y + sin(angle) * distance) };
   }
 }
 

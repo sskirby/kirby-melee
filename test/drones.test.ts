@@ -100,3 +100,38 @@ test('boarders latch on, kill crew, then fly home with whoever is left', () => {
   assert.equal(w.drones.length, 0);
   assert.equal(s.crew, s.cfg.crew, 'everyone came home');
 });
+
+test('a boarder whose time runs out while latched on lets go, so the planet can stop it on the way home', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge');
+  t.x = 400;
+  w.step([{ secondary: true }]);
+  hold(w, 1.5, [{}], s, t);
+  const d = w.drones[0];
+  assert.equal(d.attached, t);
+  d.life = 0.1;
+  hold(w, 0.2, [{}], s, t);
+  assert.equal(d.attached, null);
+  assert.equal(d.returning, true);
+  assert.ok(d.alive && !w.arena.touching(d, t), 'clear of the hull');
+  d.x = w.centralBody.x + w.centralBody.r; d.y = w.centralBody.y;
+  w.collide();
+  assert.equal(d.alive, false);
+});
+
+test('a latched leech drains energy through a shield', () => {
+  /** Energy a latched leech takes in half a second. */
+  const drained = (shield: number) => {
+    const { w, s, t } = duel('shard_lattice', 'tomb_scythe');
+    w.useAbility(s, 'secondary');
+    const d = w.drones[0];
+    d.x = t.x - t.r; d.y = t.y;
+    w.collide();
+    assert.equal(d.attached, t);
+    t.shield = shield; t.energy = 10;
+    hold(w, 0.5, [{}], s, t);
+    return 10 + t.cfg.energy.regenPerSecond * 0.5 - t.energy;
+  };
+  const rate = ability(byId('shard_lattice'), 'secondary', 'summon').drainPerSecond;
+  assert.ok(Math.abs(drained(2) - rate * 0.5) < 0.1, `drained ${drained(2)}`);
+  assert.equal(drained(2), drained(0));
+});

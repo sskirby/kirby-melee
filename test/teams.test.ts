@@ -45,6 +45,12 @@ test('a budget below every ship still gets the cheapest one', () => {
   assert.equal(byId(team[0]).score, Math.min(...ships.map((s) => s.score)));
 });
 
+test('however far a budget goes, the team drawn is one the other player takes online', () => {
+  const cheap = [{ id: 'a', score: 1 }, { id: 'b', score: 1 }];
+  const team = drawTeam(cheap, 500, { ...rules, allowDuplicates: true, duplicateGap: 0 }, makeRng(1));
+  assert.deepEqual(checkTeam(team, () => true), team);
+});
+
 test('duplicates only when allowed, and spaced out by duplicateGap', () => {
   const two = [ships[0], ships[1]];
   const budget = (ships[0].score + ships[1].score) * 3;
@@ -201,4 +207,15 @@ test('online: a duel result must be whole crew and energy within each ship\'s li
     { crew: [5, 0], energy: [31, 0] },
     { crew: [5, 0], energy: [Infinity, 0] },
   ]) assert.equal(checkDuelResult(bad, limits), null, JSON.stringify(bad));
+});
+
+test('every drawn team fits its budget when scores are in tenths', () => {
+  const rng = makeRng(5);
+  const tenths = ships.map((s, i) => ({ id: s.id, score: s.score + (i % 10) / 10 }));
+  for (const budget of [60, 75, 100, 150]) {
+    for (let k = 0; k < 200; k++) {
+      const team = drawTeam(tenths, budget, rules, rng);
+      assert.ok(teamFits(team, budget, tenths, rules), `${team} for ${budget}`);
+    }
+  }
 });
