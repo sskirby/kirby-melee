@@ -351,6 +351,15 @@ export function reportOverLimit(limit: 'things' | 'time', info: Record<string, s
   sentry.metrics.count('match.online.over_limit', 1, { attributes: { ...info, ...where, limit } });
 }
 
+/**
+ * The other browser sent a message that makes no sense where the online game stands (OnlineSession.outOfTurn): a
+ * warning in Sentry's logs, "online message out of turn: <type>", with who got it (`role`) and what their game was doing.
+ */
+export function reportOutOfTurn(type: string, where: { role: string; state: string; mode: string }): void {
+  // (It may come before Sentry has loaded, and is reported once.)
+  void loadErrorReporting().then(() => sentry?.logger.warn(`online message out of turn: ${type}`, { message_type: type, ...where }));
+}
+
 const ONLINE_UNITS: Record<string, string> = {
   wait_share: 'ratio', high_delay_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
   ping_ms: 'millisecond', worst_ping_ms: 'millisecond', delay_ms: 'millisecond', worst_delay_ms: 'millisecond',

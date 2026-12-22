@@ -633,7 +633,7 @@ export class Game {
     if (tm.over) { this.showResult(); return; }
     this.state = 'between';
     this.betweenTimer = this.config.teams.intermissionSeconds;
-    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+    if (this.online) this.online.next = null;
     this.setOverlay('between');
   }
 
