@@ -447,7 +447,9 @@ test('the online status bar covers nothing in the picker or the match\'s screens
   for (const [width, height] of [[1280, 720], [1400, 900], [844, 390]]) {
     await guest.page.setViewportSize({ width, height });
     for (const mode of ['duel', 'team'] as const) {
-      await guest.page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+      // The host picks: it says a guest's choice back, and a late answer to an earlier one would undo this one.
+      await host.page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+      await expect.poll(async () => (await state(guest)).mode).toBe(mode);
       const { hint, bar, scrolls } = await guest.page.evaluate(() => {
         const menu = document.querySelector('#menu')!;
         const scrolls = menu.scrollHeight > menu.clientHeight;
