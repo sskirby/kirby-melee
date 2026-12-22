@@ -879,7 +879,7 @@ export class Game {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
       if (this.pausePressed()) this.leaveOnline();
-      if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
+      if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
     if (this.pausePressed()) {
@@ -896,7 +896,7 @@ export class Game {
     this.holdToLeave(dt);
     if (this.state === 'between') this.countDown(dt);
     const muteKey = this.config.controls.mute;
-    if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
+    if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
     if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 

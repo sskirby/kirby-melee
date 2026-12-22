@@ -55,6 +55,9 @@ export function teamScore(team: string[], shipById: (id: string) => Scored | und
   return team.reduce((sum, id) => sum + (shipById(id)?.score ?? 0), 0);
 }
 
+/** A sum of scores, as shown: decimal scores add up with rounding noise (20.1 + 21.2 + 19.3 is 60.599999999999994). */
+export const scoreText = (score: number): string => String(Number(score.toPrecision(12)));
+
 /** One ship of a team. `crew`/`energy`: null = fresh and full; otherwise what it carries into its next duel. */
 export interface TeamEntry { id: string; crew: number | null; energy: number | null; lost: boolean }
 

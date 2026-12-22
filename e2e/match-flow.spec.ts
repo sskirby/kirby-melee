@@ -592,3 +592,16 @@ test('the HUD bars show the crew and energy each ship has left', async ({ page }
   await expect(dead).toHaveCount(1);
   await expect(dead).toHaveClass(/^p0 /);
 });
+
+test('a team\'s points are shown without rounding noise when scores have decimals', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.setMode('team');
+    [20.1, 21.2, 19.3].forEach((score, i) => { k.config.ships[i].score = score; });
+    k.picks[0].team = k.config.ships.slice(0, 3).map((s) => s.id);
+    k.render();
+  });
+  await expect(page.locator('#players')).toContainText('60.6 pts spent');
+});

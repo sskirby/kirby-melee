@@ -212,6 +212,61 @@ test('the pause button works while a thumb is on the stick or a button, and a ta
   expect(await state()).toBe('paused');
 });
 
+test('Resume and Quit can be tapped while a thumb still rests where the stick was, and a tap on its own counts once', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 });
+    const w = window as unknown as { __toggles: number };
+    w.__toggles = 0;
+    const toggle = k.togglePause;
+    k.togglePause = () => { w.__toggles++; toggle.call(k); };
+  });
+  await tick(page);
+  const cdp = await page.context().newCDPSession(page);
+  const state = () => page.evaluate(() => window.kirbyMelee.state);
+  const toggles = () => page.evaluate(() => (window as unknown as { __toggles: number }).__toggles);
+  const thumb = { ...await centre(page, '#touch-stick'), id: 1 };
+  /** Pause with a second finger, leaving the thumb down, and return where `sel` is on the pause screen. */
+  const pauseUnderThumb = async (sel: string) => {
+    const pause = { ...await centre(page, '#touch-pause'), id: 2 };
+    await touch(cdp, 'touchStart', [thumb]);
+    await touch(cdp, 'touchStart', [thumb, pause]);
+    await touch(cdp, 'touchEnd', [pause]);
+    await expect.poll(state).toBe('paused');
+    return { ...await centre(page, sel), id: 3 };
+  };
+
+  // A second finger that drags away, even back onto the button, is no tap.
+  const resume = await pauseUnderThumb('#btn-resume');
+  await touch(cdp, 'touchStart', [thumb, resume]);
+  await touch(cdp, 'touchMove', [thumb, { ...resume, x: resume.x + 30 }]);
+  await touch(cdp, 'touchEnd', [{ ...resume, x: resume.x + 30 }]);
+  expect(await state()).toBe('paused');
+
+  const before = await toggles();
+  await touch(cdp, 'touchStart', [thumb, resume]);
+  await touch(cdp, 'touchEnd', [resume]);
+  await expect.poll(state).toBe('playing');
+  expect(await toggles()).toBe(before + 1);
+  await touch(cdp, 'touchEnd', []);
+
+  const quit = await pauseUnderThumb('#btn-quit');
+  await touch(cdp, 'touchStart', [thumb, quit]);
+  await touch(cdp, 'touchEnd', [quit]);
+  await expect.poll(state).toBe('menu');
+  await touch(cdp, 'touchEnd', []);
+
+  // With no other finger down it is the browser's click, once.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 }); k.togglePause(); });
+  const alone = await toggles();
+  await page.locator('#btn-resume').tap();
+  await expect.poll(state).toBe('playing');
+  await page.waitForTimeout(400); // a click after a tap comes within 300 ms
+  expect(await toggles()).toBe(alone + 1);
+});
+
 test('the menu opens at its top, and picking a ship scrolls only the list', async ({ page }) => {
   await openGame(page);
   const menu = page.locator('#menu');

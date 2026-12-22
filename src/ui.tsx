@@ -14,7 +14,7 @@ import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
-import { teamScore } from './teams.ts';
+import { scoreText, teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
@@ -303,7 +303,7 @@ function TeamPick({ g, i }: PlayerProps) {
         <Button className="min-w-[34px]" title="Smaller budget" onClick={() => g.stepBudget(i, -1)}>−</Button>
         <span className="val min-w-14 text-center text-3xl font-extrabold text-(--pc)">{pick.budget}</span>
         <Button className="min-w-[34px]" title="Bigger budget" onClick={() => g.stepBudget(i, 1)}>+</Button>
-        <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{teamScore(pick.team, (id) => g.shipById(id))} pts spent<br />{n} ship{n === 1 ? '' : 's'}</span>
+        <span className="h-8 flex-1 overflow-hidden text-xs leading-4 whitespace-nowrap opacity-70">{scoreText(teamScore(pick.team, (id) => g.shipById(id)))} pts spent<br />{n} ship{n === 1 ? '' : 's'}</span>
         <Button title="Draw a new random team" onClick={() => g.reroll(i)}>New team</Button>
       </div>
       <CardList className="team-list min-h-0 flex-1">
@@ -670,6 +670,9 @@ function VolumeSlider({ g }: GameProps) {
     </span>);
 }
 
+/** Milliseconds to wait for the click of a press that has lifted. */
+const CLICK_WAIT = 400;
+
 /**
  * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it
  * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
@@ -678,7 +681,22 @@ function VolumeSlider({ g }: GameProps) {
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
   const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
-  const label = st === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
+  // A press on the speaker can let sound start before it lifts. The label, and so the button's size, stays until the
+  // press is over, or the click lands on whatever is behind where the button was.
+  const [pressed, setPressed] = useState(false);
+  const shown = pressed && st === 'on' ? 'locked' : st;
+  const label = shown === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
+  const press = () => {
+    unlocking.current = st === 'locked';
+    if (st !== 'locked') return;
+    setPressed(true);
+    // The click comes just after the finger lifts, if it comes at all.
+    const lifted = () => {
+      for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, lifted);
+      setTimeout(() => setPressed(false), CLICK_WAIT);
+    };
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, lifted);
+  };
   const box = useRef<HTMLDivElement>(null);
   const [tapped, setTapped] = useState(false);
   const inFight = () => g.touchPlayer() !== null && !g.onlinePaused, fighting = inFight();
@@ -694,6 +712,7 @@ function SoundToggle({ g }: GameProps) {
   const click = (e: ReactMouseEvent<HTMLButtonElement>) => {
     const byKey = e.detail === 0;
     g.sound.unlock();
+    setPressed(false);
     if (unlocking.current) { if (!byKey) unlocking.current = false; return; } // (a held key clicks again and again)
     if (g.touchUi && !tapped && !inFight()) { setTapped(true); return; }
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
@@ -703,7 +722,7 @@ function SoundToggle({ g }: GameProps) {
       <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
               className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                             st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
-              onPointerDown={() => { unlocking.current = st === 'locked'; }} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
+              onPointerDown={press} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
         <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
           <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
           {st === 'muted'
