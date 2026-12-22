@@ -343,7 +343,7 @@ test('a team battle\'s result replays its last duel', async ({ page }) => {
   expect(await ships()).toEqual(before);
 });
 
-test('R on the result screen watches the replay, unless a player flies with it', async ({ page }) => {
+test('R on the result screen watches the replay, unless it has another use', async ({ page }) => {
   await openGame(page);
   await press(page, 'KeyR'); // nothing to watch yet
   await fight(page);
@@ -356,10 +356,18 @@ test('R on the result screen watches the replay, unless a player flies with it',
   expect(await page.evaluate((r) => window.kirbyMelee.replay === r, started)).toBe(true);
   await press(page, 'Escape');
   await expect(result(page)).toBeVisible();
-  await page.evaluate(() => { window.kirbyMelee.config.controls.players[1].primary = 'KeyR'; window.kirbyMelee.render(); });
-  await expect(page.locator('#btn-replay')).toHaveText('Watch replay');
-  await press(page, 'KeyR');
-  expect(await page.evaluate(() => window.kirbyMelee.replay)).toBeNull();
+  // (Also where tweaks saved before this key was one give R to something else.)
+  for (const use of ['mute', 'primary'] as const) {
+    await page.evaluate((use) => {
+      const k = window.kirbyMelee, { controls } = k.config;
+      if (use === 'mute') controls.mute = 'KeyR';
+      else { controls.mute = 'KeyM'; controls.players[1].primary = 'KeyR'; }
+      k.render();
+    }, use);
+    await expect(page.locator('#btn-replay'), use).toHaveText('Watch replay');
+    await press(page, 'KeyR');
+    expect(await page.evaluate(() => window.kirbyMelee.replay), use).toBeNull();
+  }
 });
 
 test('until it shows, a replay is not started over by another click, nor paused by its keys', async ({ page }) => {
