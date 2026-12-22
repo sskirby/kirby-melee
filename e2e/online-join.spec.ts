@@ -164,6 +164,19 @@ test('an invite link\'s code leaves the address once its room is gone or the pla
     await expect(page.locator('#toast')).toContainText(told);
     expect(await address(), 'cut off').toBe('/?join=QWXYZ&notelemetry=1');
   }
+  // With the fight still on screen too, also if they leave the page from there and come Back.
+  await openInvite();
+  await fakeLink(page, '__link', '__relay');
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.lobby.connected(window.__link as unknown as NetLink, 1, 'QWXYZ');
+    k.state = 'playing';
+    window.__link.onClose!();
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+  });
+  expect(await page.evaluate(() => [window.kirbyMelee.online, window.kirbyMelee.state])).toEqual([null, 'menu']);
+  expect(await address(), 'cut off mid-fight').toBe('/?join=QWXYZ&notelemetry=1');
 });
 
 test('a direct connection that cannot be made fails at once with what to try', async ({ page }) => {

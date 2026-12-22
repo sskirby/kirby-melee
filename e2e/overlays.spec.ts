@@ -226,7 +226,9 @@ test('a team battle shows the standings between duels', async ({ page }) => {
   await expect(page.locator('#btn-next')).toContainText(/\d+s\)/);
   await page.locator('#btn-next').click();
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
-  await expect(page.locator('#hud .p1 .roster span.lost')).toHaveCount(1);
+  // That screen has the teams: the fight's panels name only the ships in it.
+  const fighting = await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.name));
+  for (const i of [0, 1]) await expect(page.locator(`#hud .p${i}`)).toHaveText(new RegExp(`^P${i + 1} ${fighting[i]} \\(CPU\\)Crew \\d+Energy \\d+$`));
 });
 
 test('every ship\'s stat card is written out in words', async ({ page }) => {

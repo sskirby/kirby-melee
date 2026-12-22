@@ -300,13 +300,13 @@ export class Renderer {
 
   /**
    * Where each live ship, with its player ring and gauges, is on the screen as last drawn (the pause screen's dimming
-   * leaves these clear). A cloaked ship has none unless it is drawn in full (`revealCloaked`): a clear circle would
+   * leaves these clear). A cloaked ship has none unless it is among the `revealed` (by default those drawn in full, `revealCloaked`): a clear circle would
    * show where it hides.
    */
-  shipSpots(world: World): Spot[] {
+  shipSpots(world: World, revealed = this.revealCloaked): Spot[] {
     const ships = world.ships.flatMap((s) => {
       const view = this.shipView(s.id);
-      const seen = s.cloak <= 0 || this.revealCloaked.has(s.id);
+      const seen = s.cloak <= 0 || revealed.has(s.id);
       return s.alive && seen && view ? [{ x: view.obj.position.x, y: view.obj.position.y, r: view.reach }] : [];
     });
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);

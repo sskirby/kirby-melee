@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { resultCue, ShipWatch } from '../src/fight-cues.ts';
 import { HitGlow } from '../src/fx/hit-flash.ts';
+import { isPowered } from '../src/sim/abilities.ts';
 import { duel, run } from './arena.ts';
 import type { Input, Slot } from '../src/types.ts';
 
@@ -170,4 +171,41 @@ test('a shot that hits while a held beam misses is one short flash', () => {
 test('a hard hit still flashes above the steady glow', () => {
   const levels = glowOver(1, { 0: 1, 12: 1, 24: 6 }, 60);
   assert.ok(levels[24] === 1 && levels[23] < 0.5 && levels[36] < 0.5 && levels[36] > 0.3);
+});
+
+// isPowered: whether a phone's button for the ability is lit or dimmed.
+test('an ability is powered with the energy for it, and a held one until it cuts out and again once it is back or let go', () => {
+  for (const id of ['zealot_lantern', 'grid_lightjet']) {
+    const { w, s, play } = refusals(id), ab = s.cfg.secondary!;
+    assert.ok(ab.type === 'channel');
+    s.energy = ab.drainPerSecond / 10;
+    assert.equal(isPowered(w, s, 'secondary'), false, `${id}: only a flicker's worth`);
+    s.energy = ab.drainPerSecond;
+    assert.equal(isPowered(w, s, 'secondary'), true, id);
+    play(w.dt, { secondary: true });
+    s.energy = ab.drainPerSecond / 10;
+    play(w.dt, { secondary: true });
+    assert.equal(isPowered(w, s, 'secondary'), true, `${id}: runs on its last drops`);
+    s.energy = 0;
+    play(w.dt, { secondary: true });
+    s.energy = ab.drainPerSecond * 0.6;
+    play(w.dt, { secondary: true });
+    assert.equal(s.channel, null);
+    assert.equal(isPowered(w, s, 'secondary'), false, `${id}: still held, still cut out`);
+    play(w.dt);
+    assert.equal(isPowered(w, s, 'secondary'), true, `${id}: a new press would work`);
+  }
+});
+
+test('a charging shot, and one out there to burst on release, stay powered on an empty battery', () => {
+  for (const id of ['red_marlin', 'shard_lattice']) {
+    const { w, s, play } = refusals(id);
+    s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
+    s.energy = s.cfg.primary!.energyCost;
+    play(0.2, { primary: true });
+    assert.ok(s.energy < s.cfg.primary!.energyCost);
+    assert.equal(isPowered(w, s, 'primary'), true, `${id}: held`);
+    play(0.1);
+    assert.equal(isPowered(w, s, 'primary'), false, `${id}: let go`);
+  }
 });
