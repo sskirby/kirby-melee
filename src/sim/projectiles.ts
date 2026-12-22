@@ -9,6 +9,7 @@ import { countActive } from './abilities.ts';
 import { lureOf } from './drones.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
+import { cos, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
@@ -88,15 +89,15 @@ export function orbitProjectile(world: World, p: Projectile): void {
   p.theta = normAngle(p.theta + turnIn(ob.degPerSecond, world.dt));
   const w = toRadians(ob.degPerSecond);
   world.arena.placeFrom(p, o, p.theta, ob.radius);
-  p.vx = o.vx - Math.sin(p.theta) * ob.radius * w;
-  p.vy = o.vy + Math.cos(p.theta) * ob.radius * w;
+  p.vx = o.vx - sin(p.theta) * ob.radius * w;
+  p.vy = o.vy + cos(p.theta) * ob.radius * w;
   p.angle = angleOf(p.vx - o.vx, p.vy - o.vy);
   const t = lureOf(world, o, p);
   if (!t || isCloaked(t) || world.arena.distance(p, t) > ob.strikeRange) return;
   p.launched = true;
   if (ob.strikeTime) p.age = Math.max(0, p.lifetime - ob.strikeTime); // it has world long to find its mark
   const a = world.arena.bearing(p, t);
-  p.vx = o.vx + Math.cos(a) * p.speed; p.vy = o.vy + Math.sin(a) * p.speed;
+  p.vx = o.vx + cos(a) * p.speed; p.vy = o.vy + sin(a) * p.speed;
   p.angle = a;
   world.emit({ type: 'launch', id: o.id, x: p.x, y: p.y, color: p.color });
 }
@@ -106,8 +107,8 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
   const p: Projectile = {
     id: world.nextId++, kind: 'projectile', owner, ability: o.ability ?? null,
     x: world.arena.wrapX(o.x), y: world.arena.wrapY(o.y),
-    vx: Math.cos(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vx ?? 0),
-    vy: Math.sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
+    vx: cos(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vx ?? 0),
+    vy: sin(o.angle) * (o.speed ?? ab.speed ?? 0) + (o.vy ?? 0),
     angle: o.angle, r: ab.radius * (o.size ?? 1), mass: ab.mass ?? 0, damage: (o.damage ?? ab.damage) * (o.mult ?? 1),
     age: 0, lifetime: ab.lifetime, gravity: !!ab.gravity, homing: ab.homing ?? null, drift: ab.drift ?? null,
     shootable: !!ab.shootable, destroysProjectiles: !!ab.destroysProjectiles,
@@ -134,14 +135,14 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
     spawnProjectile(world, s, { x: s.x, y: s.y, angle: s.angle, vx: s.vx, vy: s.vy, ab, ability: ab, mult, theta: radians(s.angle + Math.PI + (n * FULL_TURN) / (ab.maxActive || 6)) });
     return;
   }
-  const cos = Math.cos(s.angle), sin = Math.sin(s.angle);
+  const noseX = cos(s.angle), noseY = sin(s.angle);
   const count = ab.count ?? 1;
   const spread = toRadians(ab.spread ?? degrees(0));
   const ring = spread >= FULL_TURN - 1e-6;
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
   for (const sideDegrees of ab.sides?.length ? ab.sides : [degrees(0)]) {
-    const side = toRadians(sideDegrees), fc = Math.cos(side), fs = Math.sin(side);
+    const side = toRadians(sideDegrees), fc = cos(side), fs = sin(side);
     let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r * fc, y: s.r * fs }];
     if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
     for (const m of muzzles) {
@@ -158,12 +159,12 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
         const a = radians(s.angle + side + off);
         const startR = ring ? s.r + ab.radius + 2 : 0;
         spawnProjectile(world, s, {
-          x: s.x + mx * cos - my * sin + Math.cos(a) * startR,
-          y: s.y + mx * sin + my * cos + Math.sin(a) * startR,
+          x: s.x + mx * noseX - my * noseY + cos(a) * startR,
+          y: s.y + mx * noseY + my * noseX + sin(a) * startR,
           angle: a, vx: ab.inheritVelocity ? s.vx * (ab.inheritFraction ?? 1) : 0, vy: ab.inheritVelocity ? s.vy * (ab.inheritFraction ?? 1) : 0,
           ab, ability: ab, mult, size,
         });
-        kickX += Math.cos(a); kickY += Math.sin(a);
+        kickX += cos(a); kickY += sin(a);
       }
     }
   }
@@ -203,7 +204,7 @@ export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: numbe
   const a = radians(world.rng() * FULL_TURN);
   const off = t.r + ab.radius + (ab.spawnOffset ?? 10);
   const p = spawnProjectile(world, s, {
-    x: t.x + Math.cos(a) * off, y: t.y + Math.sin(a) * off, angle: a, speed: 0,
+    x: t.x + cos(a) * off, y: t.y + sin(a) * off, angle: a, speed: 0,
     vx: t.vx, vy: t.vy, ab, ability: ab, mult, noFriendly: true,
   });
   world.emit({ type: 'blink', id: s.id, fromX: s.x, fromY: s.y, x: p.x, y: p.y, color: ab.color, by: ab });

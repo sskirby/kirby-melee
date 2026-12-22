@@ -69,6 +69,8 @@ either.
   `kick`...
 - **Distances and positions** (`world.arena`, `src/arena.ts`): the arena wraps
   around, so never subtract coordinates or use its width and height yourself.
+- **`sin`, `cos`, `atan2` and `exp` in the simulation and the computer pilot**
+  (`src/trig.ts`): `Math`'s round differently on ARM and x64, which changes fights.
 - **Beams and other straight paths:** `Ray` (`src/ray.ts`).
 - **Fades, pulses and smooth following** (`src/curves.ts`): `wave`, `rampUp`,
   `approach`..., not a bare `Math.sin(t * ...)` or `Math.min(1, ...)`.
@@ -116,8 +118,7 @@ Keep the whole wait on CI under two minutes.
 - **Fights go differently** (a rule, the AI, a ship's stats): run
   `mise run record-replays` and commit `test/golden/replays.json`. If you
   meant to change no fight, the replay test failing means a bug, unless you added
-  a ship or changed `hashWorld`. Record on Linux x64, as CI does: on ARM (newer
-  Macs), about 250 fights fail on an untouched `main`.
+  a ship or changed `hashWorld`.
 - **Online messages** are sent, received or acted on differently (`src/net.ts`,
   `src/online.ts`): if `tla/README.md` says a model covers them, change the model
   to match and run it.
