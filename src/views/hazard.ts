@@ -110,7 +110,8 @@ const JETS = /* glsl */ `
   ${COUNTDOWN}
   void main() {
     float x = abs(vP.x), y = abs(vP.y);
-    if (x < inner || x > 1.0 || y > halfWidth + line * 6.0) discard; // nothing is drawn beside the jets
+    // The jets start on the body's round edge, all the way across, and nothing is drawn beside them.
+    if (length(vP) < inner || x > 1.0 || y > halfWidth + line * 6.0) discard;
     float taper = 1.0 - x;
     float axis = exp(-sq(y / line));
     vec3 c;
@@ -125,8 +126,9 @@ const JETS = /* glsl */ `
       float edges = exp(-sq((y - halfWidth) / line)) * step(0.5, fract(x * 22.0 - time * 2.0)) * (0.15 + 0.6 * k);
       float band = 1.0 - smoothstep(0.0, line, y - halfWidth);
       float end = (1.0 - x) / line;
+      float base = sqrt(max(0.0, inner * inner - halfWidth * halfWidth)); // where the band's edges meet the body: the fill starts there
       float far = exp(-end * end) * (0.2 + 0.5 * k);
-      c = color * ((axis * (0.25 + 1.6 * k) * pulse + sparks * 1.5 * k + edges) * taper + band * (countdown(x, k, inner, line, pulse) + far));
+      c = color * ((axis * (0.25 + 1.6 * k) * pulse + sparks * 1.5 * k + edges) * taper + band * (countdown(x, k, base, line, pulse) + far));
     } else {
       // Firing: two beams of plasma flowing outward, a white-hot core, fading in and out.
       float body = 1.0 - smoothstep(halfWidth * 0.55, halfWidth, y);
