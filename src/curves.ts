@@ -26,6 +26,16 @@ export function rampDown(t: number, over: number): number { return Math.max(0, 1
 export function wave(time: number, rate: number, phase = 0): number { return Math.sin(time * rate + phase); }
 
 /**
+ * A flame's or a spark's restless jumping: a value from 0 up to 1 that changes
+ * 60 times a second of `time`, whatever the frame rate, and stands still when
+ * `time` does (a paused picture). Things given different phases don't jump together.
+ */
+export function flicker(time: number, phase = 0): number {
+  const v = Math.sin(Math.floor(time * 60) * 12.9898 + phase * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+/**
  * How far into its beat (radians, for `Math.cos` or a shader) a pulse is that
  * quickens from `from` to `to` beats a second over `over` seconds, `elapsed`
  * seconds after it began at the start of a beat. Use this for any pulse whose

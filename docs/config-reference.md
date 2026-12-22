@@ -552,7 +552,7 @@ Online play: two browsers, peer to peer over WebRTC. Only key presses cross the 
 | `delayMarginMs` | Added to half the round trip, for the frame a message waits to be sent and read, and for jitter. |
 | `delayWindowSeconds` | How far back, in seconds, the slowest round trip counts. |
 | `hashCheckSeconds` | How often the two sides compare a fingerprint of the world. If they disagree, the host's world is copied to the guest. |
-| `waitingNoticeSeconds` | Show "Waiting for opponent..." after the game has stalled this long. |
+| `waitingNoticeSeconds` | Show "Waiting for opponent...", and silence the ships, after the game has stalled this long. |
 | `connectTimeoutSeconds` | Give up connecting after this long. |
 | `pingSeconds` | How often to measure the round trip (shown at the bottom of the screen, and setting the delay). |
 | `maxSpectators` | How many people can watch a game. Each one costs the host a little upload. |

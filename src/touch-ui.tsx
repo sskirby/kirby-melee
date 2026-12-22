@@ -4,7 +4,7 @@
 // the simulation, the AI and online play can't tell a thumb from a key.
 
 import { useEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import { dragStick, pressStick, readStick, STICK } from './touch.ts';
 import type { Point, Stick, StickPosition } from './touch.ts';
 import { cx, playerColor } from './ui-kit.tsx';
@@ -36,10 +36,20 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
         <FireButton id="touch-secondary" size="size-[72px]" on={!!held.secondary} set={(on) => hold({ secondary: on })}>{name('secondary')}</FireButton>
         <FireButton id="touch-primary" size="size-[92px] mb-10" on={!!held.primary} set={(on) => hold({ primary: on })}>{name('primary')}</FireButton>
       </div>
+      {/* A finger pauses as it lifts: browsers send no click for a tap while another finger (the one on the stick) is down.
+          preventDefault stops the click that a tap on its own would add. */}
       <button id="touch-pause" type="button" aria-label="Pause"
               className="pointer-events-auto absolute top-2.5 left-1/2 size-11 -translate-x-1/2 rounded-full border border-edge bg-space/60 text-lg font-bold"
+              onTouchEnd={(e) => { e.preventDefault(); if (endedOn(e)) g.togglePause(); }}
               onClick={() => g.togglePause()}>II</button>
     </div>);
+}
+
+/** Did the finger lift over what it pressed, rather than slide off it first? */
+function endedOn(e: ReactTouchEvent): boolean {
+  const { clientX: x, clientY: y } = e.changedTouches[0];
+  const r = e.currentTarget.getBoundingClientRect();
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 
 /**

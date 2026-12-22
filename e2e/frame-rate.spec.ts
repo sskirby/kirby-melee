@@ -41,3 +41,154 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
   expect(seen.at60.swing, 'and has not finished').toBeLessThan(1);
   expect(seen.at120.swing / seen.at60.swing, 'shape change').toBeCloseTo(1, 1);
 });
+
+/**
+ * Everything that gives off sparks, smoke or arcs steadily: what keeps it going, called before every frame.
+ * (These run in the page, from their source text.)
+ */
+const STREAMS: Record<string, (k: typeof window.kirbyMelee, first: boolean) => void> = {
+  'engine exhaust': (k) => { k.world!.ships[0].thrusting = true; },
+  'a shut-down ship\'s sparks': (k) => { k.world!.ships[0].status.shutdown = 1; },
+  'ice dust off a frozen ship': (k) => { k.world!.ships[0].status.freeze = 1; },
+  'matter falling into a gravity well': (k, first) => {
+    if (first) k.world!.wells.push({ id: 9999, kind: 'well', owner: k.world!.ships[0], GM: 0, x: 900, y: 900, vx: 0, vy: 0, radius: 300, softening: 50, t: 0, duration: 99, color: '#ffffff', alive: true });
+  },
+  'a burning beam': (k) => {
+    const burner = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'channel' && a.damagePerSecond > 0);
+    k.world!.ships[0].channel = burner as NonNullable<typeof k.world>['ships'][0]['channel'];
+  },
+  'a ramming prow': (k) => {
+    const ram = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'buff' && a.ramDamage)!;
+    k.world!.ships[0].buff = { ab: ram as never, t: 9 };
+  },
+  'a jump spooling up': (k) => {
+    const jump = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'teleport')! as { spoolTime: number };
+    k.world!.ships[0].spool = { ab: jump as never, t: jump.spoolTime / 2 };
+  },
+  'wreckage trailing fire and smoke': (k, first) => {
+    if (first) k.renderer.explosions.ship(0, 900, 100, '#ffffff', (k.renderer.views.get(k.world!.ships[0].id) as unknown as { model: { body: never } }).model.body);
+  },
+  'arcs of an EMP': (k, first) => { if (first) for (let i = 0; i < 10; i++) k.renderer.pulses.spawn(0, 900, 200, '#ffffff', 'emp'); },
+};
+
+test('exhaust, sparks and smoke come as thick at 60 as at 144 frames a second, and stop while the game is paused', async ({ page }) => {
+  await openGame(page);
+  // The scene is worked out in full, but not sent to the (software) GPU.
+  await page.evaluate(() => { window.kirbyMelee.renderer.composer.render = () => {}; });
+  for (const [name, keepGoing] of Object.entries(STREAMS)) {
+    await test.step(name, async () => {
+      const seen = await page.evaluate((source) => {
+        const k = window.kirbyMelee, r = k.renderer;
+        const keepGoing = new Function(`return ${source}`)() as (g: typeof k, first: boolean) => void;
+        const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
+        k.keys.player = () => none;
+        k.setRendering(true);
+        const run = (fps: number) => {
+          k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
+          k.tick(1 / fps);
+          // Nothing else that sparks: no rocks to bump into, the other ship out of the way, and no simulation to undo what is set here.
+          k.world!.asteroids.length = 0;
+          k.world!.step = () => {};
+          let made = 0;
+          const count = <F extends (...a: never[]) => unknown>(f: F) => ((...a: Parameters<F>) => { made++; return f(...a); }) as F;
+          const spark = r.pool.add, smoke = r.explosions.smoke.add, arc = r.pulses.arc;
+          keepGoing(k, true);
+          r.pool.add = count(r.pool.add.bind(r.pool));
+          r.explosions.smoke.add = count(r.explosions.smoke.add.bind(r.explosions.smoke));
+          r.pulses.arc = count(r.pulses.arc.bind(r.pulses));
+          for (let i = 0; i < fps * 2; i++) { keepGoing(k, false); k.tick(1 / fps); }
+          const flying = made;
+          // Paused, and drawn 300 times more.
+          keepGoing(k, true);
+          k.tick(1 / fps);
+          k.togglePause();
+          made = 0;
+          for (let i = 0; i < 300; i++) k.tick(1 / fps);
+          const paused = made;
+          k.togglePause();
+          r.pool.add = spark; r.explosions.smoke.add = smoke; r.pulses.arc = arc;
+          return { flying, paused };
+        };
+        return { at60: run(60), at144: run(144) };
+      }, keepGoing.toString());
+      expect(seen.at60.flying, 'it gives something off').toBeGreaterThan(10);
+      expect(Math.abs(seen.at144.flying / seen.at60.flying - 1), `${seen.at60.flying} at 60, ${seen.at144.flying} at 144`).toBeLessThan(0.15);
+      expect([seen.at60.paused, seen.at144.paused], 'while paused').toEqual([0, 0]);
+    });
+  }
+});
+
+/** Things that flicker or shimmer, set going in a running match. (These run in the page, from their source text.) */
+const FLICKERING: Record<string, (k: typeof window.kirbyMelee) => void> = {
+  'engine flames': (k) => { k.world!.ships[0].thrusting = true; },
+  'a decoy\'s engine flames': (k) => { k.world!.useAbility(k.world!.ships[0], 'secondary'); },
+  'the tip of a burning beam': (k) => {
+    const burner = k.config.ships.flatMap((s) => [s.primary, s.secondary]).find((a) => a?.type === 'channel' && a.damagePerSecond > 0);
+    k.world!.ships[0].channel = burner as NonNullable<typeof k.world>['ships'][0]['channel'];
+  },
+  'the glow where a beam hits': (k) => {
+    k.world!.emit({ type: 'beam', x: 0, y: 900, angle: 0 as never, length: 300, color: '#ffffff', width: 6, duration: 1, owner: 1 });
+  },
+  'lightning in a psionic storm': (k) => {
+    if (!k.world!.zones.length) k.world!.zones.push({ id: 9998, kind: 'zone', look: 'storm', owner: k.world!.ships[1], x: 900, y: 900, vx: 0, vy: 0, radius: 200, dps: 0, damage: 0, shredsShots: false, t: 9, duration: 9, acc: {}, hit: {}, color: '#ffffff', alive: true });
+  },
+};
+
+test('nothing flickers in a paused picture', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => { window.kirbyMelee.renderer.composer.render = () => {}; });
+  for (const [name, start] of Object.entries(FLICKERING)) {
+    await test.step(name, async () => {
+      const seen = await page.evaluate((source) => {
+        const k = window.kirbyMelee, r = k.renderer;
+        const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
+        k.keys.player = () => none;
+        k.setRendering(true);
+        k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
+        k.tick(1 / 60);
+        /** Every size, place, turn and opacity in the arena. */
+        const look = () => {
+          const out: number[] = [];
+          r.root.traverse((o) => {
+            const m = (o as unknown as { material?: { opacity?: number } }).material;
+            out.push(...o.scale.toArray(), ...o.position.toArray(), o.rotation.x, o.rotation.y, o.rotation.z, Number(o.visible), m?.opacity ?? 1);
+          });
+          return out;
+        };
+        (new Function(`return ${source}`)() as (g: typeof k) => void)(k);
+        for (let i = 0; i < 6; i++) k.tick(1 / 60);
+        (new Function(`return ${source}`)() as (g: typeof k) => void)(k);
+        // (Lightning strikes many times a second, but not every frame.)
+        const storm = k.world!.zones.map((z) => r.views.get(z.id)!.obj);
+        for (let i = 0; i < 300 && storm.some((s) => s.children.length < 2); i++) k.tick(1 / 60);
+        if (storm.some((s) => s.children.length < 2)) throw new Error('no lightning struck');
+        k.togglePause();
+        k.tick(1 / 60);
+        const first = look();
+        const changed: number[] = [];
+        for (let i = 0; i < 5; i++) { k.tick(1 / 60); const now = look(); changed.push(now.length === first.length ? now.filter((v, j) => v !== first[j]).length : -1); }
+        k.togglePause();
+        return { changed, state: k.state };
+      }, start.toString());
+      expect(seen).toEqual({ changed: [0, 0, 0, 0, 0], state: 'playing' });
+    });
+  }
+});
+
+test('a cloud whose picture arrives while the game is paused still fades into the sky', async ({ page }) => {
+  await openGame(page);
+  const opacity = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer;
+    r.composer.render = () => {};
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
+    k.setRendering(true);
+    k.tick(1 / 60);
+    k.togglePause();
+    const material = r.nebulas[0].material as (typeof r.fadeIns)[number]['material'];
+    r.fadeIns = [{ material, opacity: 0.8, t: 0 }];
+    material.opacity = 0;
+    for (let i = 0; i < 60; i++) k.tick(1 / 60);
+    return material.opacity;
+  });
+  expect(opacity).toBeCloseTo(0.8, 5);
+});

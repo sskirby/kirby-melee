@@ -151,7 +151,7 @@ export function updateOngoing(world: World, s: Ship): void {
     if (s.spool.t <= 0) {
       const ab = s.spool.ab;
       s.spool = null;
-      jump(world, s, ab);
+      jump(world, s, ab, ab);
     }
   }
 }

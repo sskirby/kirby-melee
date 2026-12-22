@@ -206,7 +206,7 @@ export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: numbe
     x: t.x + Math.cos(a) * off, y: t.y + Math.sin(a) * off, angle: a, speed: 0,
     vx: t.vx, vy: t.vy, ab, ability: ab, mult, noFriendly: true,
   });
-  world.emit({ type: 'blink', id: s.id, fromX: s.x, fromY: s.y, x: p.x, y: p.y, color: ab.color });
+  world.emit({ type: 'blink', id: s.id, fromX: s.x, fromY: s.y, x: p.x, y: p.y, color: ab.color, by: ab });
 }
 
 /**
