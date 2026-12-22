@@ -423,7 +423,7 @@
      "type": "object",
      "properties": {
       "count": {
-       "$ref": "#/definitions/Count"
+       "$ref": "#/definitions/WholeNumber"
       },
       "every": {
        "$ref": "#/definitions/Duration"
@@ -432,7 +432,10 @@
        "$ref": "#/definitions/Share"
       },
       "decay": {
-       "$ref": "#/definitions/Amount"
+       "type": "number",
+       "description": "How loud each repeat is next to the one before. (Much more than 2 gets too loud for a number.)",
+       "minimum": 0,
+       "maximum": 2
       },
       "detune": {
        "$ref": "#/definitions/Amount"
@@ -520,11 +523,10 @@
    "type": "number",
    "minimum": 0
   },
-  "Count": {
+  "WholeNumber": {
    "type": "integer",
-   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
-   "minimum": 0,
-   "maximum": 500
+   "description": "How many times, where a big number costs nothing.",
+   "minimum": 0
   },
   "Share": {
    "type": "number",
@@ -878,7 +880,7 @@
      "type": "object",
      "properties": {
       "count": {
-       "$ref": "#/definitions/Count"
+       "$ref": "#/definitions/WholeNumber"
       },
       "every": {
        "$ref": "#/definitions/Duration"
@@ -887,7 +889,10 @@
        "$ref": "#/definitions/Share"
       },
       "decay": {
-       "$ref": "#/definitions/Amount"
+       "type": "number",
+       "description": "How loud each repeat is next to the one before. (Much more than 2 gets too loud for a number.)",
+       "minimum": 0,
+       "maximum": 2
       },
       "detune": {
        "$ref": "#/definitions/Amount"
@@ -922,7 +927,7 @@
      "$ref": "#/definitions/Share"
     },
     "volume": {
-     "$ref": "#/definitions/Share"
+     "$ref": "#/definitions/NonNegative"
     }
    },
    "additionalProperties": false,

@@ -97,7 +97,7 @@ test('a number the game cannot work with is refused', async () => {
 });
 
 test('a big number that costs nothing is fine, and so is an arena without a planet', async () => {
-  await load({ [TALON]: { primary: { bounces: 9999 } }, 'config/teams.json': { duplicateGap: 9999, drawAttempts: 1000, minBudget: 0, defaultBudget: 0 }, [GAME]: { centralBody: { radius: 0, mass: 0 }, render: { explosion: { sparks: 1500 } } } });
+  await load({ [TALON]: { primary: { bounces: 9999 } }, 'config/teams.json': { duplicateGap: 9999, drawAttempts: 1000, minBudget: 0, defaultBudget: 0 }, [GAME]: { centralBody: { radius: 0, mass: 0 }, render: { explosion: { sparks: 2000 } } } });
 });
 
 test('a colour set too short to draw with is refused', async () => {
@@ -120,8 +120,18 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.equal(await harmless({ [GAME]: { asteroids: { minRadius: 50, count: [9, 3] } } }), `${GAME}: asteroids.minRadius (50) must not be more than asteroids.maxRadius (34)\n${GAME}: asteroids.count[0] (9) must not be more than asteroids.count[1] (3)`);
   assert.match(await harmless({ 'config/net.json': { minInputDelayMs: 400 } }), /minInputDelayMs \(400\) must not be more than maxInputDelayMs \(300\)/);
   assert.match(await harmless({ [GAME]: { centralBody: { solarFlares: { interval: [9, 2] } } } }), /solarFlares\.interval\[0\] \(9\) must not be more than/);
+  assert.equal(await harmless({ [GAME]: { hazardMultipliers: { _why: 0 } } }), '');
   assert.match(await harmless({ [GAME]: { hazardMultipliers: { low: 0 } } }), /hazardMultipliers\.low is 0, which the game takes as the default/);
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
+});
+
+test('a broken file is an error, even one the game can do without', async () => {
+  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json']) {
+    const without = (message: string) => loadConfig(async (path) => { if (path === file) throw new Error(message); return fsRead(path); });
+    await assert.rejects(without(`${file} is not valid JSON: oops`), /not valid JSON/);
+    await without(`Could not load ${file} (404)`);
+  }
+  await assert.rejects(loadConfig(async (path) => (path === TALON ? null : fsRead(path))), /talon_interceptor\.json: must be an object|talon_interceptor\.json must be an object/);
 });
 
 test('two ships cannot share an id', async () => {
@@ -140,6 +150,12 @@ test('what a file leaves out is filled in, and more crew brings room for them', 
 
 test('a sound the browser cannot play is refused', async () => {
   const blaster = (patch: object) => load({ 'config/sound.json': { sounds: { blaster: patch } } });
+  await assert.rejects(blaster({ repeat: { count: 64, decay: 5 } }), /repeat\.decay must be at most 2/);
+  await blaster({ repeat: { count: 600 }, vary: { volume: 1.5 } });
+  // A note isn't checked, so it can't be played either.
+  const { sound } = await load({ 'config/sound.json': { sounds: { _boom: { wave: 'custom' } }, events: { hit: '_boom' } } });
+  assert.equal(sound.sounds?._boom, undefined);
+  assert.ok(sound.sounds?.blaster);
   await assert.rejects(blaster({ wave: 'custom' }), /blaster\.wave must be "sine", .*, not "custom"/);
   await assert.rejects(blaster({ vary: { pitch: 1 } }), /vary\.pitch must be less than 1, not 1/);
   for (const field of ['attack', 'step', 'fade']) await assert.rejects(blaster({ [field]: -1 }), new RegExp(`${field} must be at least 0`));
@@ -163,8 +179,11 @@ test('a big file is checked quickly, and what is wrong with it is not lost', asy
   await assert.rejects(load({ 'config/ships/index.json': { ships: many(75_000, (i) => `s${i}`) } }), /ships needs at most 500 in its list, not 75000/);
   await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: many(170_000, () => 0) } } } }), /layers\[0\] must be an object, not 0/);
   assert.ok(performance.now() - start < 2000, `${performance.now() - start} ms`); // (10 seconds and more, before)
-  // A serious problem still counts after a hundred harmless ones.
-  await assert.rejects(load({ [TALON]: { ...Object.fromEntries(many(200, (i) => [`k${i}`, 1])), turnRate: 'fast' } }), /turnRate must be a number/);
+  // A serious problem still counts after a hundred harmless ones; after a hundred serious ones, it stops looking.
+  const { turnRate: _, ...talon } = await fsRead(TALON);
+  const found = checkFile('ship', { ...talon, ...Object.fromEntries(many(200, (i) => [`k${i}`, 1])), turnRate: 'fast' }, TALON);
+  assert.match(describeProblems(found.filter((p) => !p.harmless)), /turnRate must be a number/);
+  assert.equal(checkFile('shipList', { ships: many(300, () => 0) }, 'x.json').length, 100);
 });
 
 test('a long list of problems is cut short', () => {

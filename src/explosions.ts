@@ -29,7 +29,7 @@ export interface ExplosionConfig {
   /**
    * @asType integer
    * @minimum 0
-   * @maximum 1500
+   * @maximum 10000
    */
   sparks: number;
   smoke: boolean;

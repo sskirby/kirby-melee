@@ -194,6 +194,15 @@ test('drawing a team ends even if its ships cost nothing', () => {
   assert.ok(checkTeam(team, () => true), `${team.length} ships`);
 });
 
+test('online: the other player accepts the result of a ship with an odd battery or crew', () => {
+  const odd = { ...ships[0], crew: 0.5, crewMax: 0.5, energy: { ...ships[0].energy, max: 16.666, start: 16.666 } };
+  const w = new World(quiet, [odd, ships[1]], { seed: 1 });
+  w.ships[0].energy = 16.666;
+  const result = TeamMatch.resultOf(w);
+  assert.deepEqual([result.crew[0], result.energy[0]], [0.5, 16.666]);
+  assert.ok(checkDuelResult(result, w.ships.map((s) => ({ crewMax: s.crewMax, energyMax: s.cfg.energy.max }))));
+});
+
 test('online: a duel result must be crew and energy within each ship\'s limits', () => {
   const limits = [{ crewMax: 20, energyMax: 30 }, { crewMax: 12, energyMax: 16 }];
   assert.deepEqual(checkDuelResult({ crew: [5, 0], energy: [3.5, 0] }, limits), { crew: [5, 0], energy: [3.5, 0] });

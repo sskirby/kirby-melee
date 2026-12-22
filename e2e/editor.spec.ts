@@ -424,8 +424,9 @@ test('an error in drawing the menu shows the way out, not a blank page', async (
 });
 
 test('a message says what an update of old saved tweaks had to drop', async ({ page }) => {
-  await openGame(page, { tweaks: { [TALON]: { primary: { cooldown: 3 } } } }); // (saved as version 1)
+  await openGame(page, { tweaks: { [TALON]: { primary: { cooldown: 3 }, thurst: 3 } } }); // (saved as version 1)
   await expect(page.locator('#toast')).toContainText(/cooldown/i);
+  await expect(page.locator('#toast')).toContainText('thurst is not a setting'); // what is wrong with the rest is said too
 });
 
 test('a browser without WebGL is told so, and its tweaks are not blamed', async ({ page }) => {

@@ -62,12 +62,19 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   ]);
   refuse(); // before the ship ids go into file paths
   const raw = await Promise.all(index.ships.map((id) => read<unknown>('ship', `config/ships/${id}.json`)));
+  refuse();
   problems.push(...sharedIds(index.ships, raw));
   refuse();
-  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound, net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
+  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
   problems.push(...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
+}
+
+/** Notes (names that start with _) are never checked, so no event may play one as a sound. */
+function withoutNotes(sound: Config['sound']): Config['sound'] {
+  const strip = <T>(named: Record<string, T>) => Object.fromEntries(Object.entries(named).filter(([name]) => !name.startsWith('_')));
+  return { ...sound, ...(sound.sounds && { sounds: strip(sound.sounds) }), ...(sound.events && { events: strip(sound.events) }) };
 }
 
 /** Every ship is looked up by the id in its file, so no two can have the same one. */
@@ -111,7 +118,7 @@ function contradictions({ game, net, teams }: Config): Problem[] {
       ['variety.centralBodyRadiusMultiplier', variety?.centralBodyRadiusMultiplier],
     ] as const).map(([field, range]): [string, string, string, typeof range] => ['config/game.json', `${field}[0]`, `${field}[1]`, range]),
   ];
-  const unused = Object.entries(game.hazardMultipliers ?? {}).filter(([, m]) => m === 0)
+  const unused = Object.entries(game.hazardMultipliers ?? {}).filter(([level, m]) => m === 0 && !level.startsWith('_'))
     .map(([level]) => ({ where: `config/game.json: hazardMultipliers.${level}`, message: 'is 0, which the game takes as the default. For next to no hazards, use a small number such as 0.01', harmless: true }));
   return [...unused, ...pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
     ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []))];

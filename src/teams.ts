@@ -106,9 +106,9 @@ export class TeamMatch {
       if (!s.alive) return 0;
       let c = s.crew;
       for (const d of world.drones) if (d.alive && d.owner === s && d.ab.crewFromShip) c += Math.max(0, Math.round(d.crew));
-      return Math.max(1, Math.min(s.crewMax, c));
+      return Math.min(s.crewMax, Math.max(1, c)); // (crewMax last: the other player refuses more than that, see checkDuelResult)
     });
-    return { crew, energy: world.ships.map((s) => (s.alive ? Math.round(s.energy * 100) / 100 : 0)) };
+    return { crew, energy: world.ships.map((s) => (s.alive ? Math.min(s.cfg.energy.max, Math.round(s.energy * 100) / 100) : 0)) };
   }
 
   /**

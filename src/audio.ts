@@ -6,7 +6,7 @@
 
 import type { World, Ship, SimEvent } from './sim.ts';
 import type { HitBy } from './entities.ts';
-import type { Ability, Count, NonNegative, SoundConfig } from './types.ts';
+import type { Ability, NonNegative, WholeNumber, SoundConfig } from './types.ts';
 import type { Arena } from './arena.ts';
 import { FULL_TURN } from './angles.ts';
 import { clamp01 } from './curves.ts';
@@ -73,7 +73,7 @@ export interface Voice {
   /** Stereo offset of this layer, -1 (left) to 1 (right). */
   pan?: Amount;
   /** Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off. */
-  repeat?: { count?: Count; every?: Duration; jitter?: Share; decay?: Amount; detune?: Amount };
+  repeat?: { count?: WholeNumber; every?: Duration; jitter?: Share; decay?: Decay; detune?: Amount };
   /** Looped sounds: fade in and out over this long. */
   fade?: Duration;
 }
@@ -99,6 +99,13 @@ export interface Recipe extends Voice {
   sizePitch?: Amount;
 }
 
+/**
+ * How loud each repeat is next to the one before. (Much more than 2 gets too loud for a number.)
+ * @minimum 0
+ * @maximum 2
+ */
+type Decay = number;
+
 /** Each play picks a factor within ± these fractions: 0.08 = ±8%. */
 export interface Vary {
   /**
@@ -107,7 +114,7 @@ export interface Vary {
    */
   pitch?: number;
   filter?: Share;
-  volume?: Share;
+  volume?: NonNegative;
 }
 
 /** config/sound.json with defaults filled in. */
@@ -658,7 +665,7 @@ export class Sound {
         let x: number | undefined = ev.x;
         if (x === undefined && ev.type !== 'impact') x = world.ships.find((s) => s.id === ev.id)?.x;
         const shot = ev.type === 'hit' && ev.by && ev.by.look !== 'beam';
-        const k = shot ? Math.min(1, this.cfg.hitMinVolume + (1 - this.cfg.hitMinVolume) * ev.amount / this.cfg.hitMaxVolumeDamage) : 1;
+        const k = shot && this.cfg.hitMaxVolumeDamage > 0 ? Math.min(1, this.cfg.hitMinVolume + (1 - this.cfg.hitMinVolume) * ev.amount / this.cfg.hitMaxVolumeDamage) : 1;
         this.play(this.weaponSound(ev.type, ev.by), x, { intensity: k });
         return;
       }
