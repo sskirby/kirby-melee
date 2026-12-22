@@ -1,7 +1,7 @@
 // What a frame costs to draw, counted rather than timed (the test machines
 // have no GPU): how often the arena and the sky are sent to it, and how much
 // of the particle batches. Slow phones and laptops pay for each of these.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: this counts what is drawn, not how it looks, and software GL pays per pixel.
@@ -25,6 +25,7 @@ async function startFight(page: Page): Promise<void> {
 }
 
 test('copies of the arena that are out of view cost no draw calls, even with sparks flying', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const passes = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
@@ -59,6 +60,7 @@ test('copies of the arena that are out of view cost no draw calls, even with spa
 });
 
 test('a ship wrapping across the edge still shows on both sides', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const calls = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
@@ -80,6 +82,7 @@ test('a ship wrapping across the edge still shows on both sides', async ({ page 
 });
 
 test('only the live particles are drawn and sent to the GPU', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
@@ -112,12 +115,15 @@ test('only the live particles are drawn and sent to the GPU', async ({ page }) =
 
 /** Wait until the sky's pictures have come from the workers and faded in. */
 const skyReady = (page: Page) => expect.poll(() => page.evaluate(() => {
-  const k = window.kirbyMelee, sky = k.renderer.sky!;
+  const k = window.kirbyMelee, { composer } = k.renderer, sky = k.renderer.sky!, compose = composer.render;
+  composer.render = () => {}; // these frames are not looked at, and drawing them holds up the workers
   k.tick(1 / 10);
+  composer.render = compose;
   return k.renderer.texturesPending === 0 && sky.picture.visible && !sky.fadeIns.length;
 }), { timeout: 40_000 }).toBe(true); // (every other test running is also keeping the workers busy)
 
 test('the nebulas are one sheet, which fills the view in a window of any shape wherever the camera drifts', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   await skyReady(page);
   for (const [width, height] of [[320, 200], [500, 200], [200, 320]]) {
@@ -167,6 +173,7 @@ test('the nebulas are one sheet, which fills the view in a window of any shape w
 });
 
 test('stars reach every part of the widest window, and the sky stays put when the camera wraps around the arena', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   await resizeTo(page, 640, 180);
   const seen = await page.evaluate(() => {
@@ -198,6 +205,7 @@ test('stars reach every part of the widest window, and the sky stays put when th
 });
 
 test('the big galaxies stay clear of each other in a window taller than wide', async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   await resizeTo(page, 200, 320);
   const overlaps = await page.evaluate(() => {
@@ -217,6 +225,7 @@ test('the big galaxies stay clear of each other in a window taller than wide', a
 });
 
 test("the central body's pictures are asked for before the sky's", async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   const asked = await page.evaluate(() => {
     const k = window.kirbyMelee, kinds: string[] = [], post = Worker.prototype.postMessage;
@@ -274,6 +283,7 @@ test('dust hides the galaxies and stars behind it, not the stars in front, and i
 });
 
 test('the canvas has no antialiasing of its own, and the slingshot ring is one shape', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const seen = await page.evaluate(() => {
     const r = window.kirbyMelee.renderer;
@@ -347,6 +357,7 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
 });
 
 test('the arena is drawn at the screen\'s own sharpness when that changes, with or without a resize', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
   const size = () => page.evaluate(() => {
@@ -408,6 +419,7 @@ test('the stars are smaller in a low window, such as a phone\'s, so they don\'t 
 });
 
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
   await page.evaluate(() => {

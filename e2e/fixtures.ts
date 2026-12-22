@@ -43,6 +43,19 @@ export async function openGame(page: Page, { tweaks, query = '', wait = true }: 
   if (wait) await waitForGame(page);
 }
 
+/**
+ * Before `openGame`, in a test that counts or measures what is drawn and never looks at a pixel: three.js
+ * does all its work (shapes and shaders sent, draw calls made and counted), but the draw calls stop there.
+ * The software GPU works through them later, on the time of whichever test runs next.
+ */
+export async function noPixels(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    for (const draw of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'] as const) {
+      WebGL2RenderingContext.prototype[draw] = () => {};
+    }
+  });
+}
+
 export async function waitForGame(page: Page): Promise<void> {
   await page.waitForFunction(() => window.kirbyMelee);
   await page.evaluate(() => window.kirbyMelee.setManual(true));

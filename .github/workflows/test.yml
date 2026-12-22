@@ -24,21 +24,40 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # The online protocol's TLA+ model (tla/), checked by TLC.
+  # Whether a pull request (or a push to main) changes anything the TLA+ models are checked with.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      models: ${{ steps.diff.outputs.models }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff # (test/ci.test.ts checks this list)
+        env: # For a pull request HEAD merges it into main, so its first parent is main without it. A push can be several commits.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^' }}
+        run: git diff --quiet "$BEFORE" -- tla tools/tla.ts mise.toml .github/workflows/test.yml || echo models=true >> "$GITHUB_OUTPUT"
+
+  # The TLA+ models of online play (tla/), checked by TLC. The answer depends on nothing but the files above,
+  # so without a change to them there is nothing to check.
   tla:
+    needs: changes
+    if: needs.changes.outputs.models
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        module: [Lockstep, Match] # every tla/*.tla (test/ci.test.ts checks)
+        # Shared out so that each machine takes about as long. Every tla/*.cfg is in one of them (test/ci.test.ts checks).
+        models: [Lockstep.Players, Lockstep.Resync Lockstep.Retune Lockstep.Spectator, Match]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node from mise.toml; the tla task adds Java
       - name: Model-check the online protocol
-        run: mise run tla ${{ matrix.module }}
+        run: mise run tla ${{ matrix.models }}
 
-  # Four machines, each running a quarter of the tests one at a time: software GL uses every core,
+  # Eight machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest
@@ -46,16 +65,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - run: npm ci
       - name: Install Chromium for Playwright
-        run: npx playwright install chromium # (without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
+        run: npx playwright install chromium --only-shell # (the headless browser is all the tests use; without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
-        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1
+        run: node tools/e2e-part.ts ${{ matrix.part }} ${{ strategy.job-total }}
       # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
       - name: Run the failed tests again, recording traces (the job still fails)
         if: failure() && steps.ui.conclusion == 'failure'

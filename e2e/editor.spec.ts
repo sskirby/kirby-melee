@@ -168,7 +168,7 @@ async function holdConfig(page: Page): Promise<() => Promise<void>> {
   let release!: () => void;
   const released = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/config/**', async (route) => { await released; await route.continue(); });
-  return async () => { release(); await expect.poll(() => page.evaluate(() => window.kirbyMelee?.editor.saving)).toBe(false); };
+  return async () => { release(); await page.waitForFunction(() => window.kirbyMelee?.editor.saving === false); }; // (which, unlike evaluate, outlives the page: a save can load it afresh)
 }
 const withCrew = (text: string, crew: number) => text.replace(/"crew": \d+/, `"crew": ${crew}`);
 const withMass = (text: string, mass: number) => text.replace(/"mass": [\d.]+/, `"mass": ${mass}`);
