@@ -36,7 +36,7 @@ async function reports(page: Page) {
   return { sentry, counted };
 }
 
-const status = (page: Page) => page.locator('#online p').last();
+const status = (page: Page) => page.locator('#online-status');
 
 test('joining a code nobody hosts shows each step, says so, and is reported', async ({ page }) => {
   const { sentry, counted } = await reports(page);
@@ -122,12 +122,14 @@ test('an invite link\'s code leaves the address once its room is gone or the pla
   await expect(page.locator('#toast')).toContainText('Your opponent left the game.');
   expect(await address(), 'the game is over').toBe('/?notelemetry=1');
 
-  // A spectator who loses the connection gets back in by reloading: the players' game goes on.
-  await openInvite();
-  await fakeLink(page, '__link', '__relay');
-  await page.evaluate(() => { window.kirbyMelee.lobby.connected(window.__link as unknown as NetLink, 2, 'QWXYZ'); window.__link.onClose!(); });
-  await expect(page.locator('#toast')).toContainText('Lost the connection to the host.');
-  expect(await address(), 'watching, and cut off').toBe('/?join=QWXYZ&notelemetry=1');
+  // A guest or a spectator who loses the connection gets back in by reloading: the host's room stays open.
+  for (const [me, told] of [[1, 'Your opponent left the game.'], [2, 'Lost the connection to the host.']] as const) {
+    await openInvite();
+    await fakeLink(page, '__link', '__relay');
+    await page.evaluate((me) => { window.kirbyMelee.lobby.connected(window.__link as unknown as NetLink, me, 'QWXYZ'); window.__link.onClose!(); }, me);
+    await expect(page.locator('#toast')).toContainText(told);
+    expect(await address(), 'cut off').toBe('/?join=QWXYZ&notelemetry=1');
+  }
 });
 
 test('a direct connection that cannot be made fails at once with what to try', async ({ page }) => {
@@ -183,6 +185,95 @@ test('a host that loses the matchmaking server says nobody can join, then that i
   await expect(page.locator('#room-code')).toHaveCount(0);
   await expect(page.locator('#btn-host'), 'free to host again').toBeVisible();
   await expect.poll(() => counted).toContain('online/failed/host/server/lost');
+});
+
+/** Someone joins the room this page hosts, through the scripted PeerJS; they are window.__guests' newest. */
+const knock = (page: Page) => page.evaluate(() => {
+  const c = new window.ScriptedConnection();
+  ((window as unknown as { __guests?: unknown[] }).__guests ??= []).push(c);
+  window.__peers!.at(-1)!.emit('connection', c);
+  c.open = true;
+  c.emit('open');
+  c.emit('data', { type: 'ask' });
+});
+/** A message from the `i`th to join. */
+const says = (page: Page, i: number, m: object) => page.evaluate(([i, m]) => {
+  (window as unknown as { __guests: { emit(ev: string, m: object): void }[] }).__guests[i].emit('data', m);
+}, [i, m] as const);
+const sentTypes = (page: Page, i: number) => page.evaluate((i) => (window as unknown as { __guests: { sent: { type: string }[] }[] }).__guests[i].sent.map((m) => m.type), i);
+
+test('when the guest leaves, the host waits in the dialog with the same code, and whoever joins next plays; a dead code is noticed', async ({ page }) => {
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.click('#btn-online');
+  await page.click('#btn-host');
+  const code = await page.locator('#room-code').textContent();
+  const link = await page.locator('#invite-link').inputValue();
+  const online = () => page.evaluate(() => { const o = window.kirbyMelee.online; return o && (o.waiting ? 'waiting' : 'playing'); });
+  await knock(page);
+  await expect.poll(online).toBe('playing');
+  await expect(page.locator('#menu')).toBeVisible();
+  // A spectator too, playing by the host's config.
+  await knock(page);
+  await page.evaluate(() => {
+    const o = window.kirbyMelee.online!, [sp] = o.spectators;
+    o.fromSpectator(sp, { type: 'hello', v: 0, config: o.configHash });
+  });
+  await says(page, 1, { type: 'watch' });
+  expect(await page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
+
+  await says(page, 0, { type: 'bye' });
+  await expect(status(page)).toHaveText('Your opponent left the game. Your room is still open: waiting for someone to join with the same code...');
+  await expect(page.locator('#room-code')).toHaveText(code!);
+  await expect(page.locator('#invite-link')).toHaveValue(link);
+  await expect(page.locator('#room-watchers')).toHaveText('1 person is still watching.');
+  await expect(page.locator('#net-info')).toHaveCount(0);
+  expect((await sentTypes(page, 1)).at(-1)).toBe('view');
+
+  // The next guest gets the seat.
+  await knock(page);
+  await expect.poll(online).toBe('playing');
+  await expect(page.locator('#menu')).toBeVisible();
+  expect((await sentTypes(page, 2)).slice(0, 2)).toEqual(['welcome', 'hello']);
+
+  // The matchmaking server goes during the game, so nobody can join once this guest has left too.
+  await page.evaluate(() => { const p = window.__peers!.at(-1)!; p.disconnected = true; p.emit('disconnected'); });
+  await says(page, 2, { type: 'bye' });
+  await expect(status(page)).toHaveText(/^Your opponent left the game\. Lost touch with the matchmaking server, so nobody can join right now/);
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('open'));
+  await expect(status(page)).toHaveText('Waiting for your opponent to join...');
+  await page.evaluate(() => {
+    const p = window.__peers!.at(-1)!;
+    p.emit('disconnected');
+    p.emit('error', { type: 'unavailable-id', message: 'taken' });
+  });
+  await expect(status(page)).toHaveText(/your room code stopped working/);
+  await expect(page.locator('#btn-host'), 'free to host again').toBeVisible();
+  expect(await online()).toBe(null);
+  expect((await sentTypes(page, 1)).at(-1), 'the spectator is told').toBe('bye');
+});
+
+test('Cancel closes a room that was waiting for its next guest, saying goodbye to the spectators first', async ({ page }) => {
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.click('#btn-online');
+  await page.click('#btn-host');
+  await expect(page.locator('#room-code')).toBeVisible();
+  await knock(page);
+  await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await knock(page);
+  await says(page, 0, { type: 'bye' });
+  await expect(page.locator('#room-code')).toBeVisible();
+  const destroyed = () => page.evaluate(() => window.__peers!.at(-1)!.destroyed);
+  expect(await page.evaluate(() => {
+    document.querySelector<HTMLElement>('#btn-online-cancel')!.click();
+    return window.__peers!.at(-1)!.destroyed;
+  }), 'open until the goodbye has had time to arrive').toBe(false);
+  expect((await sentTypes(page, 1)).at(-1)).toBe('bye');
+  await expect(page.locator('#menu')).toBeVisible();
+  await knock(page); // too late
+  await expect.poll(destroyed).toBe(true);
+  expect(await page.evaluate(() => window.kirbyMelee.online)).toBe(null);
 });
 
 test('a host hears when someone could not get through, and keeps waiting (counted, not reported as an error)', async ({ page }) => {

@@ -277,6 +277,53 @@ test('the host answers only once the joiner asks: Chromium can lose what it says
   link.close();
 });
 
+test('a host whose guest has gone gives the seat to the next to join, on the same code, and passes on nothing of the first', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  let joins = 0;
+  FakePeer.made = [];
+  await link.host(() => joins++);
+  const peer = FakePeer.made.at(-1)!;
+  /** Someone joins, and the host's session (if any) has yet to begin. */
+  const knock = async () => {
+    const conn = new FakeConn();
+    peer.emit('connection', conn);
+    conn.opens();
+    link.send({ type: 'watchers', n: 1 }); // (the host's room has spectators): not before the welcome, which the joiner waits for
+    conn.emit('data', { type: 'ask' });
+    await tick();
+    return conn;
+  };
+  const got: string[] = [], soFar = () => got.slice();
+  const first = await knock();
+  link.onMessage = (m) => got.push(`first ${m.type}`);
+  link.onClose = () => got.push('first closed');
+  assert.equal(link.freeSeat(), 'back');
+  first.emit('data', { type: 'ping', ts: 1 }); // still on its way
+
+  const second = await knock();
+  assert.equal(joins, 2);
+  assert.deepEqual(second.sent, [{ type: 'welcome', role: 'play' }]);
+  second.emit('data', { type: 'hello', v: 1, config: '' });
+  await sleep(250);
+  assert.equal(first.open, false, 'hung up on, once what it was told had time to arrive');
+  assert.equal(link.conn, second as unknown);
+  assert.deepEqual(soFar(), []);
+  link.onMessage = (m) => got.push(`second ${m.type}`);
+  link.onClose = () => got.push('second closed');
+  assert.deepEqual(soFar(), ['second hello'], 'what came before its session began was kept for it');
+
+  // A guest whose connection closes; and the matchmaking server lost during a game.
+  peer.drop();
+  second.close();
+  assert.deepEqual(soFar(), ['second hello', 'second closed']);
+  assert.equal(link.freeSeat(), 'lost');
+  peer.emit('open');
+  assert.equal(link.broker, 'back');
+  await knock();
+  assert.equal(joins, 3);
+  link.close();
+});
+
 test('a joiner who leaves while the host waits for them to ask frees the seat at once, and says they left', async () => {
   const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
   const failed: JoinError[] = [];

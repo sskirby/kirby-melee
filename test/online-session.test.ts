@@ -43,10 +43,10 @@ test('players on different versions of the game are told whose copy is older and
     r.settle();
     const g = who === 'watcher' ? r.watchers[0] : r[who];
     g.online!.receive(hello);
-    assert.equal(g.online, null);
+    if (g.online) return { reason: g.awaiting!.reason, open: true }; // the host's room stays open
     // The other side hangs up too: that must not replace what we were told.
     ({ host: r.hostLink, guest: r.guestLink, watcher: watcherLink })[who].onClose();
-    return g.left!;
+    return { ...g.left!, open: false };
   };
   // Reloading helps only the older side.
   let left = await told('guest', older);
@@ -56,19 +56,21 @@ test('players on different versions of the game are told whose copy is older and
   assert.match(left.reason!, /^Your copy of the game is older than your opponent's\. Reload the page .* then join again/);
   assert.equal(left.reload, true);
   left = await told('host', older);
-  assert.match(left.reason!, /^Your opponent's copy of the game is older than yours\. Ask them to reload the page, then host again and send them the new code/);
-  assert.equal(left.reload, false);
+  assert.match(left.reason!, /^Your opponent's copy of the game is older than yours\. Ask them to reload the page and join again/);
+  assert.equal(left.open, true);
   left = await told('host', newer);
   assert.match(left.reason!, /then host again/);
+  assert.equal(left.open, false, 'the reload it needs closes the room');
   assert.equal(left.reload, true);
   // A spectator is talking to the host, not an opponent.
   left = await told('watcher', newer);
   assert.match(left.reason!, /^Your copy of the game is older than the host's\. .* then join again/);
   assert.equal(left.reload, true);
-  // The players' game goes on without a spectator, whose invite link still works, unless the host has to host again.
+  // The host's room stays open, so the invite link still works, unless the host has to host again.
   assert.equal(left.keepInvite, true);
   assert.equal((await told('watcher', older)).keepInvite, undefined);
-  assert.equal((await told('guest', newer)).keepInvite, undefined, 'the host\'s room closes without its guest');
+  assert.equal((await told('guest', newer)).keepInvite, true);
+  assert.equal((await told('guest', older)).keepInvite, undefined);
   left = await told('guest', { type: 'hello', v: 'junk', config: 'x' });
   assert.match(left.reason!, /^You and your opponent are running different versions/);
 });
@@ -112,8 +114,8 @@ test('the guest and spectators play by the host\'s tweaks, and get their own bac
 
   // Joining again gets them again, and the first connection closing after its goodbye doesn't end the second.
   r.settle();
-  assert.equal(r.host.online, null);
-  r.connect();
+  assert.ok(r.host.online!.waiting);
+  r.join(guest);
   await r.until(() => guest.online!.settled, 'the guest has the host\'s config again');
   r.pass(1);
   assert.equal(guest.config.game.arena.width, 3000);
@@ -163,7 +165,7 @@ test('tweaks that cannot be used, or that give another config than the host\'s, 
   assert.match(guest.reason!, /^You and your opponent are running different versions of the game \(or of its config files\)/);
   assert.match(watcher.reason!, /^You and the host are running different versions of the game \(or of its config files\)/);
   assert.deepEqual([guest.reload, watcher.reload], [true, true]);
-  assert.deepEqual([guest.keepInvite, watcher.keepInvite], [undefined, true], 'the players\' game goes on without a spectator');
+  assert.deepEqual([guest.keepInvite, watcher.keepInvite], [true, true], 'the host\'s room stays open');
 });
 
 test('a guest stays ready when the host changes its tweaks and puts them back before the guest has loaded them', async () => {
@@ -658,12 +660,16 @@ test('someone who arrives in the second duel of a team battle gets its standings
 
 // ---------------------------------------------------------------- losing the other side
 
-test('the other player\'s connection closing mid-match ends the game, and says so', async () => {
-  for (const who of ['host', 'guest'] as const) {
-    const r = await duelUnderway();
-    r[`${who}Link`].drop();
-    for (const g of [r.host, r.guest]) assert.deepEqual([g.online, g.state, g.left], [null, 'menu', { reason: 'Your opponent left the game.' }]);
-  }
+/** The host's room is open, waiting for another player, for this reason. */
+function waitsForGuest(host: FakeGame, reason: string) {
+  assert.deepEqual([host.online?.waiting, host.state, host.overlay, host.left, host.awaiting], [true, 'menu', 'online', null, { reason, broker: 'back' }]);
+}
+
+test('the other player\'s connection closing mid-match ends the game, and says so: the host waits for another player, and the guest may come back', async () => {
+  const r = await duelUnderway();
+  r.hostLink.drop();
+  waitsForGuest(r.host, 'Your opponent left the game.');
+  assert.deepEqual([r.guest.online, r.guest.state, r.guest.left], [null, 'menu', { reason: 'Your opponent left the game.', keepInvite: true }]);
 });
 
 test('the other player gone silent mid-match ends the game once it has lasted past the limit, and says so', async () => {
@@ -676,7 +682,11 @@ test('the other player gone silent mid-match ends the game once it has lasted pa
   r.pass(limit);
   assert.equal(r.host.state, 'playing');
   r.pass(1);
-  assert.deepEqual([r.host.online, r.host.state, r.host.left], [null, 'menu', { reason: 'Lost the connection to your opponent.' }]);
+  waitsForGuest(r.host, 'Lost the connection to your opponent.');
+  r.pass(1);
+  assert.deepEqual([r.guest.online, r.guest.left], [null, { reason: 'Your opponent left the game.', keepInvite: true }], 'hung up on, but it may come back');
+  r.pass(3 * limit);
+  assert.ok(r.host.online!.waiting, 'nobody to have gone quiet while it waits');
 });
 
 test('a spectator whose host is gone is told, whether the connection closed or went silent, and the match goes on without them', async () => {
@@ -698,35 +708,118 @@ test('a spectator whose host is gone is told, whether the connection closed or w
   }
 });
 
-test('a spectator whose game breaks can use the invite link again, and a guest cannot', async () => {
+test('a spectator or a guest whose game breaks can use the invite link again', async () => {
   const r = await room();
   const watcher = await browser();
   r.watch(watcher);
   r.settle();
   for (const g of [watcher, r.guest]) g.online!.playable(() => { throw new Error('a broken world'); });
   const reason = 'Something went wrong in the online game, so it ended.';
-  assert.deepEqual([watcher.left, r.guest.left], [{ reason, keepInvite: true }, { reason }]);
+  assert.deepEqual([watcher.left, r.guest.left], [{ reason, keepInvite: true }, { reason, keepInvite: true }]);
 });
 
-test('when a player leaves, the other player and the spectators are told, and the connection closing after that changes nothing', async () => {
-  for (const who of ['host', 'guest'] as const) {
-    const r = await room();
-    r.watch(await browser());
-    r.settle();
-    r.ready();
-    const other = who === 'host' ? r.guest : r.host;
-    r[who].leaveOnline();
-    r.settle();
-    assert.ok(r.links.every((l) => !l.closed), 'open until the goodbye has had time to arrive');
-    assert.deepEqual(r[who].left, {}, 'nothing to tell who left');
-    assert.deepEqual([other.online, other.left], [null, { reason: 'Your opponent left the game.' }]);
-    assert.deepEqual([r.watchers[0].online, r.watchers[0].left], [null, { reason: 'The players left, so the game is over.' }]);
-    // Those who left play on their own when the connection, kept open for the goodbye, closes.
-    r.all((g) => { g.left = null; g.state = 'playing'; });
-    r.pass(1);
-    assert.ok(r.links.every((l) => l.closed));
-    assert.deepEqual(r.all((g) => [g.left, g.state]), r.all(() => [null, 'playing']));
-  }
+test('when the host leaves, the guest and the spectators are told, and the connection closing after that changes nothing', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.settle();
+  r.ready();
+  r.host.leaveOnline();
+  r.settle();
+  assert.ok(r.links.every((l) => !l.closed), 'open until the goodbye has had time to arrive');
+  assert.deepEqual(r.host.left, {}, 'nothing to tell who left');
+  assert.deepEqual([r.guest.online, r.guest.left], [null, { reason: 'Your opponent left the game.' }]);
+  assert.deepEqual([r.watchers[0].online, r.watchers[0].left], [null, { reason: 'The host left, so the game is over.' }]);
+  // Those who left play on their own when the connection, kept open for the goodbye, closes.
+  r.all((g) => { g.left = null; g.state = 'playing'; });
+  r.pass(1);
+  assert.ok(r.links.every((l) => l.closed));
+  assert.deepEqual(r.all((g) => [g.left, g.state]), r.all(() => [null, 'playing']));
+});
+
+test('when the guest leaves mid-match the room stays open: the next one to join plays, and the spectators watch on', async () => {
+  // The first guest has other config than the host, the next has not: nothing of one is taken for the other's.
+  const r = await room({ host: width(3000), guest: {} });
+  r.watch(await browser());
+  await r.until(() => r.host.online!.watcherCount === 1, 'the spectator watches');
+  const [watcher] = r.watchers, first = r.guest;
+  r.ready();
+  r.run(30);
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+
+  first.leaveOnline();
+  r.settle();
+  assert.deepEqual([first.online, first.left], [null, {}]);
+  waitsForGuest(r.host, 'Your opponent left the game.');
+  assert.deepEqual([watcher.state, watcher.online!.waiting, watcher.online!.lock, r.host.online!.watcherCount], ['menu', true, null, 1]);
+  assert.match(watcher.toastText!, /The other player left/);
+  r.host.online!.setReady(); // (it can't from the dialog)
+  assert.equal(r.host.state, 'menu', 'nobody to play');
+  const patience = r.host.config.net.connectTimeoutSeconds;
+  r.pass(patience); // the old connection closes meanwhile, and the spectator's pings are answered
+  assert.deepEqual([r.host.online!.waiting, watcher.online!.waiting], [true, true]);
+
+  // Someone else arrives to watch while the seat is free, and the host saves new tweaks.
+  r.watch(await browser());
+  await r.until(() => r.host.online!.watcherCount === 2, 'the second spectator watches');
+  assert.ok(r.watchers[1].online!.waiting);
+
+  const next = await browser();
+  r.join(next);
+  await r.until(() => next.online?.settled === true && r.host.online!.guestConfig === r.host.online!.configHash, 'the next guest has the host\'s config');
+  assert.equal(next.config.game.arena.width, 3000);
+  assert.deepEqual(r.all((g) => g.online!.waiting), [false, false, false, false]);
+  assert.deepEqual(r.all((g) => g.online!.watcherCount), [2, 2, 2, 2]);
+  assert.deepEqual(r.all((g) => g.state), ['menu', 'menu', 'menu', 'menu']);
+  r.host.pick({ ship: r.host.config.ships[4].id });
+  r.settle();
+  r.ready();
+  r.run(60);
+  inStep(r);
+  assert.equal(first.online, null);
+
+  // And again: the room outlasts any number of guests.
+  next.leaveOnline();
+  r.settle();
+  waitsForGuest(r.host, 'Your opponent left the game.');
+  r.host.leaveOnline();
+  r.settle();
+  assert.deepEqual(r.watchers.map((w) => w.left), Array(2).fill({ reason: 'The host left, so the game is over.' }));
+});
+
+test('tweaks the host saves while it waits for another player reach the spectators at once, and the next guest', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.settle();
+  r.guest.leaveOnline();
+  r.settle();
+  r.host.tweaks = { files: width(3000) };
+  r.host.useGameConfig((await browser(width(3000))).config);
+  r.host.online!.configChanged();
+  await r.until(() => r.host.online!.watcherCount === 1, 'the spectator has the tweaks');
+  assert.equal(r.watchers[0].config.game.arena.width, 3000);
+  const next = await browser();
+  r.join(next);
+  await r.until(() => next.config.game.arena.width === 3000 && next.online!.settled, 'the next guest has them');
+});
+
+test('a spectator still loading the host\'s tweaks as the guest leaves gets to watch', async () => {
+  const r = await room({ host: width(3000) });
+  r.watch(await browser());
+  r.guest.leaveOnline();
+  await r.until(() => r.host.online!.watcherCount === 1, 'the spectator watches');
+  assert.ok(r.watchers[0].online!.waiting);
+});
+
+test('a host whose room code has stopped working by the time the guest leaves is told to host again, and everyone leaves', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.settle();
+  r.hostLink.broker = 'gone';
+  r.guest.leaveOnline();
+  r.settle();
+  assert.equal(r.host.online, null);
+  assert.match(r.host.left!.reason!, /^Your opponent left the game\. Your room code has stopped working too, so host again/);
+  assert.match(r.watchers[0].left!.reason!, /The host left/);
 });
 
 test('a big message still arriving counts as hearing from the other side, however slow the link', async () => {
@@ -744,7 +837,7 @@ test('a big message still arriving counts as hearing from the other side, howeve
   for (let i = 0; i <= limit; i++) { r.hostLink.onPart!(); r.pass(1); }
   assert.deepEqual([r.host.online, o.spectators.length], [o, 0], 'the spectator has gone quiet');
   r.pass(limit + 1);
-  assert.equal(r.host.online, null);
+  waitsForGuest(r.host, 'Lost the connection to your opponent.');
 });
 
 test('one that has to leave as the picker comes up, as its demo fight cannot be played, takes nothing more from the host', async () => {

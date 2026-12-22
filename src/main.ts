@@ -19,7 +19,7 @@ import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
-import type { Channel } from './net.ts';
+import type { BrokerState, Channel, NetLink } from './net.ts';
 import type { DuelResult } from './teams.ts';
 import type { Color, Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
@@ -863,9 +863,19 @@ export class Game {
 
   /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. `me` is 0 host, 1 guest, 2 spectator. */
   connectOnline(link: Channel, me: number, code: string): void {
-    this.online = new OnlineSession(this, link, me, code);
+    // (A host whose last guest left has a session waiting for this one, with the spectators.)
+    if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this, link, me, code);
     this.online.begin();
     this.showMenu();
+  }
+
+  /** Host: the other player has gone (`reason`). Wait for the next in the online dialog, with the same code: `room` is the session for them. */
+  keepRoom(room: OnlineSession, reason: string, broker: BrokerState): void {
+    this.online = room;
+    this.hazardLevel = loadHazardLevel(); // as on leaving
+    this.world = null;
+    this.showMenu(); // on the spectators' screens too
+    if (this.online === room) this.lobby.reopen(room.link as NetLink, room.code, reason, broker); // (else the demo behind the menu could not be played, and we left)
   }
 
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */

@@ -93,7 +93,7 @@ function App({ g }: GameProps) {
       {ov === 'over' && <Over g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
-      {g.online && <NetInfo g={g} />}
+      {g.online && ov !== 'online' && <NetInfo g={g} />}
       {g.netWaiting() && <NetWait g={g} />}
       {g.toastText && (
         <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
@@ -150,7 +150,9 @@ function Menu({ g }: GameProps) {
       </div>
       {note && <Note id="tweaks-note" className="opacity-90">{note}</Note>}
       {g.spectating
-        ? <Hint className="spectating">You're watching this game. The match starts when both players are ready.</Hint>
+        ? <Hint className="spectating">You're watching this game. {g.online?.waiting
+          ? 'The host is waiting for another player. To play yourself, leave and join again with the same code.'
+          : 'The match starts when both players are ready.'}</Hint>
         : g.online
         ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
         : g.touchUi
@@ -486,7 +488,7 @@ function Teams({ g }: GameProps) {
 
 /** Host a game or join one by its room code. */
 function Online({ g }: GameProps) {
-  const u = g.lobby;
+  const u = g.lobby, watching = g.online?.watcherCount;
   const copy = async () => {
     try { await navigator.clipboard.writeText(u.link); u.setStatus('Link copied.'); }
     catch { document.querySelector<HTMLInputElement>('#invite-link')?.select(); }
@@ -516,7 +518,9 @@ function Online({ g }: GameProps) {
               <Button type="submit">Join</Button>
             </form>
           </div>)}
-      <p className={cx('m-0 min-h-5 max-w-[520px] text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
+      <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
+      {/* A room whose last guest left keeps its spectators. */}
+      {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>
     </Overlay>);
 }

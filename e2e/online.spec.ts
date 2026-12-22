@@ -167,9 +167,12 @@ test('someone who joins after the guest watches the match live, with the host\'s
   expect(await teams(spectator)).toEqual(await teams(host));
   expect(await state(spectator)).toMatchObject({ mode: 'team', state: 'playing', ships: (await state(host)).ships, resyncs: 0 });
 
-  // When a player leaves, the game is over for the spectator.
+  // When the guest leaves, the spectator waits in the picker with the host for the next one; when the host leaves, the game is over.
   await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
-  await expect(s.locator('#toast')).toHaveText(/players left/, CONFIG_SWITCH);
+  await expect(s.locator('#toast')).toHaveText(/The other player left/);
+  await expect(s.locator('#menu .spectating')).toHaveText(/waiting for another player.*leave and join again/);
+  await host.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(s.locator('#toast')).toHaveText(/The host left/, CONFIG_SWITCH);
   expect(await s.evaluate(() => window.kirbyMelee.online)).toBeNull();
 
   for (const p of [host, guest, spectator]) {
@@ -250,7 +253,7 @@ test('players on different game versions are turned away', async ({ browser }) =
   await guest.page.evaluate(() => window.__link.onClose!());
   await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours/);
 
-  // The guest's build is older: it is offered a reload, which drops the old invite code.
+  // The guest's build is older: it is offered a reload, which joins the host's room again (it stays open).
   await connect(host, guest);
   await guest.page.evaluate(() => history.replaceState(null, '', '/?join=ABCDE&notelemetry'));
   await guest.page.evaluate((v) => window.kirbyMelee.online!.receive({ type: 'hello', v, config: 'x' }), PROTOCOL_VERSION + 1);
@@ -259,7 +262,7 @@ test('players on different game versions are turned away', async ({ browser }) =
   await guest.page.click('#btn-toast-action');
   await reloaded;
   const params = new URL(guest.page.url()).searchParams;
-  expect([params.has('join'), params.has('notelemetry')], 'the invite code goes, the rest stays').toEqual([false, true]);
+  expect([params.has('join'), params.has('notelemetry')], 'the invite code stays').toEqual([true, true]);
   await host.context.close();
   await guest.context.close();
 });
@@ -417,8 +420,7 @@ test('closing the tab tells the other side at once: the host when the guest goes
   // The guest's browser keeps its page to show again on Back: that page has left the game too.
   await play();
   expect(await closeTab(guest, true)).toBe(false);
-  await expect(host.page.locator('#toast')).toHaveText('Your opponent left the game.');
-  expect(await online(host)).toBe(false);
+  await expect(host.page.locator('#online-status')).toHaveText(/^Your opponent left the game\. Your room is still open/);
   await expect(guest.page.locator('#menu')).toBeVisible();
 
   // The host goes for good, with someone watching.
@@ -427,7 +429,7 @@ test('closing the tab tells the other side at once: the host when the guest goes
   await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
   await closeTab(host);
   await expect(guest.page.locator('#toast')).toHaveText('Your opponent left the game.');
-  await expect(spectator.page.locator('#toast')).toHaveText(/players left/);
+  await expect(spectator.page.locator('#toast')).toHaveText(/The host left/);
   expect([await online(guest), await online(spectator)]).toEqual([false, false]);
 
   // A page kept for Back while playing offline goes on with its match.
@@ -888,7 +890,7 @@ test('a page that sends messages without end is hung up on: the other player, an
   });
   await spectator.page.evaluate(() => { for (let i = 0; i < 200; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
   await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.spectators.length)).toBe(0);
-  await expect(spectator.page.locator('#toast')).toContainText('The players left');
+  await expect(spectator.page.locator('#toast')).toContainText('The host left');
   expect((await state(host)).state, 'the players play on').toBe('playing');
   const times = () => host.page.evaluate(() => Object.fromEntries((window as unknown as { log: [string, number][] }).log) as Record<string, number>);
   await expect.poll(async () => (await times()).closed).toBeDefined();
