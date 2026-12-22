@@ -595,6 +595,10 @@ test('every screen can replay a duel that stayed in step to its end, and only th
     r.ready();
     r.host.held = { ...r.host.held, thrust: true, left: true };
     r.run(60);
+    r.host.online!.lock!.request = 'pause'; // paused steps are no part of the fight
+    r.run(40);
+    r.host.online!.lock!.request = 'resume';
+    r.run(40);
     if (mishap === 'drift') r.guest.world!.ships[0].x += 1e-6;
     if (mishap === 'drift at the end') {
       checksOff(r);
@@ -609,11 +613,42 @@ test('every screen can replay a duel that stayed in step to its end, and only th
       if (!own.complete) continue;
       assert.equal(own.steps, recording!.steps);
       const replays = [new Replay(own), new Replay(recording!)];
-      for (const p of replays) while (!p.over) p.advance();
+      for (const p of replays) while (!p.over) {
+        assert.equal(p.world.over, false, 'every step of the replay is one of the fight');
+        p.advance();
+      }
       assert.equal(hashWorld(replays[0].world), hashWorld(replays[1].world));
       assert.equal(replays[0].world.winner, r.host.world!.winner);
       assert.equal(replays[0].world.over, true);
     }
+  }
+});
+
+test('a team battle\'s last duel can only be replayed where it went as the host says, and to its end', async () => {
+  const battle = async () => {
+    const r = await teamBattle(1);
+    checksOff(r);
+    return r;
+  };
+  let r = await battle();
+  for (const g of r.all((g) => g)) destroy(g, 1, 10);
+  r.runUntil(() => states(r).every((s) => s === 'over'), 'the battle is over for everyone');
+  assert.deepEqual(r.all((g) => !!g.recording?.complete), [true, true, true]);
+
+  // The others' copies drifted: there the other ship died.
+  r = await battle();
+  destroy(r.host, 1, 10);
+  for (const g of [r.guest, ...r.watchers]) destroy(g, 0, 10);
+  r.runUntil(() => states(r).every((s) => s === 'over'), 'the battle is over for everyone');
+  assert.deepEqual(r.all((g) => !!g.recording?.complete), [true, false, false]);
+
+  // They had yet to see it end. A ship that dies behind the result screen makes no fight of it.
+  r = await battle();
+  destroy(r.host, 1, 10);
+  r.runUntil(() => states(r).every((s) => s === 'over'), 'the battle is over for everyone');
+  for (const g of [r.guest, ...r.watchers]) {
+    destroy(g, 1, 10);
+    assert.equal(!!g.recording?.complete, false);
   }
 });
 
@@ -705,14 +740,14 @@ test('a "ready" the guest sent before the match began does not start the rematch
 // ---------------------------------------------------------------- team battles
 
 /** A team battle with two ships on each side, its first duel under way, and someone watching. */
-async function teamBattle(): Promise<Room> {
+async function teamBattle(size = 2): Promise<Room> {
   const r = await room();
   r.watch(await browser());
   r.host.setMode('team');
   r.settle();
   const ids = r.host.config.ships.slice().sort((a, b) => a.score - b.score).map((s) => s.id);
-  r.host.pick({ team: ids.slice(0, 2) });
-  r.guest.pick({ team: ids.slice(2, 4) });
+  r.host.pick({ team: ids.slice(0, size) });
+  r.guest.pick({ team: ids.slice(2, 2 + size) });
   r.settle();
   r.ready();
   r.run(30);

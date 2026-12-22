@@ -445,19 +445,18 @@ function Over({ g }: GameProps) {
 function ReplayBar({ g }: GameProps) {
   const r = g.replay;
   if (!r) return null;
-  // A clicked button gives up the focus, or Space would press it again instead of pausing.
-  const press = (act: () => void) => (e: ReactMouseEvent<HTMLButtonElement>) => { if (e.detail) e.currentTarget.blur(); act(); };
   const note = rematchNote(g);
   return (
     // (Above the online status line, and the sound button in the corner if the window is too narrow for both.)
     <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[700px]:bottom-3')}>
       {note && <Note>{note}</Note>}
-      <div className="flex items-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2">
+      <div className="flex max-w-full flex-wrap items-center justify-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2">
         <span className="mr-1 font-bold tracking-wide text-gold uppercase">Replay</span>
-        <Button id="btn-replay-pause" onClick={press(() => g.pauseReplay())}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
-        <Button id="btn-replay-slow" aria-pressed={r.slow} selected={r.slow} onClick={press(() => g.slowReplay())}>Half speed <Shortcut g={g}>H</Shortcut></Button>
-        {r.from > 0 && <Button id="btn-replay-whole" onClick={press(() => g.watchReplay({ whole: true }))}>Whole fight</Button>}
-        <Button id="btn-replay-back" onClick={press(() => g.endReplay())}>Back <Shortcut g={g}>Esc</Shortcut></Button>
+        <Button id="btn-replay-pause" onClick={() => g.pauseReplay()}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
+        <Button id="btn-replay-slow" aria-pressed={r.slow} selected={r.slow} onClick={() => g.slowReplay()}>Half speed <Shortcut g={g}>H</Shortcut></Button>
+        {/* (Stays when there is no more to show, or the others would move under the pointer.) */}
+        <Button id="btn-replay-whole" className="disabled:opacity-50" disabled={r.from === 0} onClick={() => g.watchReplay({ whole: true })}>Whole fight</Button>
+        <Button id="btn-replay-back" onClick={() => g.endReplay()}>Back <Shortcut g={g}>Esc</Shortcut></Button>
       </div>
     </div>);
 }
@@ -625,6 +624,8 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const tag = ship ? playerTag(g, i) : '';
+        // The ship in the fight on screen: a replay's is the last duel's, whose loser the match has moved on from.
+        const current = tm && tm.next[i] - (g.overlay === 'replay' && tm.duels.at(-1)?.crew[i] === 0 ? 1 : 0);
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
             <div><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
@@ -633,7 +634,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
             <div className={cx('roster mt-1 flex flex-wrap gap-[3px] text-2xs empty:hidden', i > 0 && 'justify-end')}>
               {tm?.teams[i].map((e, j) => {
                 const name = g.ship(e.id).name;
-                return <RosterChip key={j} state={e.lost ? 'lost' : j === tm.next[i] ? 'current' : 'waiting'} title={name}>{shortName(name)}</RosterChip>;
+                return <RosterChip key={j} state={j === current ? 'current' : e.lost ? 'lost' : 'waiting'} title={name}>{shortName(name)}</RosterChip>;
               })}
             </div>
           </HudPanel>);

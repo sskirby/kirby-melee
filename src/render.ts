@@ -691,6 +691,7 @@ export class Renderer {
     this.rockChunks.clear();
     this.rockPieces.clear();
     this.pool.clear();
+    this.shake = 0;
   }
 
   // ---------------------------------------------------------------- draw

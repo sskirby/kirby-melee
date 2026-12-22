@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { still, byId } from './arena.ts';
-import { hashWorld } from '../src/netstate.ts';
+import { hashWorld, loadWorld, saveWorld, type WorldState } from '../src/netstate.ts';
 import { Recording, Replay } from '../src/replay.ts';
 import { World } from '../src/sim.ts';
 
@@ -50,4 +50,19 @@ test('steps after the end are not part of the fight, and a fight nobody has lost
   assert.equal(recording.steps, steps);
   world.loads++; // another world was loaded over it
   assert.equal(recording.complete, false);
+});
+
+test('the host\'s ending confirms a recording if ours went the same way, even if we played on past it', () => {
+  for (const [late, off] of [[0, 0], [8, 0], [8, 1e-6]]) {
+    const { recording, world, step } = fight(1);
+    world.damageShip(world.ships[1], 999);
+    while (!world.over) step();
+    step(); // the host may play a step or two past the end itself
+    const ending = JSON.parse(JSON.stringify(saveWorld(world))) as WorldState;
+    ending.ships[0].x += off;
+    for (let i = 0; i < late; i++) step();
+    recording.hostEnding(ending);
+    loadWorld(world, ending);
+    assert.equal(recording.complete, off === 0, `${late} steps late, ${off} off`);
+  }
 });

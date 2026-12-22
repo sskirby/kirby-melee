@@ -1116,6 +1116,9 @@ export class OnlineSession {
   duelOver(result: DuelResult): void {
     this.results.push(result);
     this.lock = null; // this duel's lockstep is done; ships drift until the next one
+    const { recording, world } = this.game;
+    // Our copy may have gone another way since worlds were last compared, or not have got to the end.
+    if (!recording?.complete || TeamMatch.resultOf(world!).crew.join() !== result.crew.join()) this.game.recording = null;
     this.game.endDuel(result);
   }
 

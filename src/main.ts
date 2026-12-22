@@ -795,7 +795,7 @@ export class Game {
 
   /** Watch the end of the fight again, or all of it. It starts within a few frames (playReplay). */
   watchReplay({ whole = false } = {}): void {
-    if (!this.canReplay) return;
+    if (!this.canReplay || (this.replay && !whole)) return; // (it may be getting ready)
     if (!this.replay) countEvent('replay');
     const { match } = this.config.game;
     const slow = this.replay?.slow ?? false;
@@ -945,6 +945,13 @@ export class Game {
       if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
       this.keys.clearPressed();
     }
+    // Before the keys of controls.json, which may be the same: the replay's buttons name these.
+    if (this.replay) {
+      const shown = this.overlay === 'replay'; // (not still getting ready)
+      if (this.keys.consume('Space') && shown) this.pauseReplay();
+      if (this.keys.consume('KeyH') && shown) this.slowReplay();
+      this.keys.consume('Enter'); // not a rematch, from here
+    }
     if (this.pausePressed()) {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.replay) this.endReplay();
@@ -952,11 +959,6 @@ export class Game {
       else if (this.state === 'between') this.leaveHold = 0;
     }
     if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
-    if (this.replay) {
-      if (this.keys.consume('Space')) this.pauseReplay();
-      if (this.keys.consume('KeyH')) this.slowReplay();
-      this.keys.consume('Enter'); // not a rematch, from here
-    }
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();

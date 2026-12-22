@@ -688,6 +688,8 @@ async function endWithoutLastKeys(host: Player, guest: Player) {
 test('a guest that lost the host\'s last keys still plays to the end: the host sends them again after its match is over', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
   await endWithoutLastKeys(host, guest);
+  await host.page.evaluate(() => { const k = window.kirbyMelee; k.watchReplay(); k.pauseReplay(); }); // looking at a replay stops nothing
+  expect(await host.page.evaluate(() => !!window.kirbyMelee.replay)).toBe(true);
   await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
   await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }, { timeout: 30_000 }).toBe('over');
   expect(await ending(guest)).toEqual(await ending(host));

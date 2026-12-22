@@ -78,10 +78,15 @@ test('a replay can show the whole fight, and Esc and a rematch leave it', async 
   await page.locator('#btn-replay').click();
   await play(page, 200, 'k.world === k.replay?.world');
   await page.locator('#btn-replay-slow').click();
-  await page.locator('#btn-replay-whole').click();
+  // A double click there presses nothing else: the buttons stay where they are.
+  const box = (await page.locator('#btn-replay-whole').boundingBox())!;
+  await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
   await play(page, 200, 'k.world === k.replay?.world');
   expect(await time(page)).toBeLessThan(0.1);
-  await expect(page.locator('#btn-replay-whole')).toBeHidden();
+  await page.mouse.click(box.x + box.width - 5, box.y + box.height / 2);
+  await play(page, 2);
+  await expect(bar(page)).toBeVisible();
+  await expect(page.locator('#btn-replay-whole')).toBeDisabled();
   await expect(page.locator('#btn-replay-slow')).toHaveAttribute('aria-pressed', 'true');
   // Looking away pauses it.
   await page.evaluate(() => { for (let i = 0; i < 2; i++) window.dispatchEvent(new Event('blur')); });
@@ -105,9 +110,91 @@ test('a team battle\'s result replays its last duel', async ({ page }) => {
   const before = await ships();
   await page.getByRole('button', { name: 'Watch replay of the last duel' }).click();
   await play(page, 200, 'k.world === k.replay?.world');
+  // The team lists are as they were in that duel: both its ships are in the fight, and none after them is lost.
+  const chips = page.locator('#hud .roster > *');
+  expect(await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.alive))).toEqual([true, true]);
+  const lost = await chips.evaluateAll((all) => all.filter((c) => c.classList.contains('lost')).length);
+  const duels = await page.evaluate(() => window.kirbyMelee.teamMatch!.duels.length);
+  expect(lost, 'one ship lost in each duel before').toBe(duels - 1);
   await page.evaluate(() => { const { replay } = window.kirbyMelee; while (!replay!.over) replay!.advance(); });
   expect(await ships()).toEqual(before);
   await play(page, 2);
   await expect(result(page)).toBeVisible();
   expect(await ships()).toEqual(before);
+});
+
+test('until it shows, a replay is not started over by another click, nor paused by its keys', async ({ page }) => {
+  await openGame(page);
+  await fight(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.watchReplay(); k.replay!.catchUp = () => {}; }); // as on a slow machine
+  const first = await page.evaluateHandle(() => window.kirbyMelee.replay);
+  await page.locator('#btn-replay').click();
+  await press(page, 'Space');
+  await press(page, 'KeyH');
+  expect(await page.evaluate((r) => { const { replay } = window.kirbyMelee; return [replay === r, replay!.paused, replay!.slow]; }, first)).toEqual([true, false, false]);
+});
+
+test('a paused replay holds the picture still, its sounds are the fight\'s without the end of the match, and no shake is carried over', async ({ page }) => {
+  await openGame(page);
+  await fight(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, w = window as unknown as { heard: string[]; moved: number[] };
+    w.heard = []; w.moved = [];
+    const { sound, renderer } = k, onEvent = sound.onEvent.bind(sound);
+    sound.onEvent = (ev, world) => { w.heard.push(ev.type); onEvent(ev, world); };
+    renderer.render = (_world, dt) => { w.moved.push(dt); };
+    renderer.shake = 14;
+  });
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  expect(await page.evaluate(() => window.kirbyMelee.renderer.shake)).toBe(0);
+  const moved = () => page.evaluate(() => {
+    const k = window.kirbyMelee, w = window as unknown as { moved: number[] };
+    w.moved = [];
+    k.setRendering(true); k.tick(1 / 60); k.setRendering(false);
+    return w.moved[0] * 60;
+  });
+  expect(await moved()).toBeCloseTo(1);
+  await press(page, 'KeyH');
+  expect(await moved()).toBeCloseTo(0.5);
+  await press(page, 'Space');
+  expect(await moved()).toBe(0);
+  await press(page, 'Space');
+  await play(page, 60 * 40, '!k.replay');
+  const heard = await page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+  expect(heard).toContain('explosion');
+  expect(heard).not.toContain('over');
+});
+
+test('a match that starts, or rules that change, during a replay end it', async ({ page }) => {
+  await openGame(page);
+  for (const what of ['match', 'rules'] as const) {
+    await fight(page);
+    await page.locator('#btn-replay').click();
+    await play(page, 200, 'k.world === k.replay?.world');
+    // Online, the other player's "ready" or the host's tweaks do these.
+    const after = await page.evaluate((what) => {
+      const k = window.kirbyMelee, old = k.world;
+      if (what === 'match') k.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], seed: 5 });
+      else k.useGameConfig({ ...k.config, game: { ...k.config.game } });
+      return [k.replay, k.resultWorld, k.world === old, !!k.recording?.complete];
+    }, what);
+    expect(after, what).toEqual([null, null, false, false]);
+    if (what === 'rules') break;
+    await expect(bar(page)).toBeHidden();
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+  }
+});
+
+test('the replay keys do as its buttons say, whatever pauses a fight', async ({ page }) => {
+  const players = [{ thrust: 'KeyW', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG' }, { thrust: 'KeyI', left: 'KeyJ', right: 'KeyL', primary: 'KeyO', secondary: 'KeyP' }];
+  await page.route('**/config/controls.json', (route) => route.fulfill({ json: { players, pause: 'Space', mute: 'KeyM' } }));
+  await openGame(page);
+  await fight(page);
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  await press(page, 'Space');
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
+  await press(page, 'Escape');
+  await expect(result(page)).toBeVisible();
 });
