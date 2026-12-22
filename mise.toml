@@ -27,6 +27,11 @@ description = "Run the simulation tests"
 depends = ["install"]
 run = "node --test test/*.test.ts"
 
+[tasks.explore]
+description = "Try the random-case tests (test/property.ts) on new cases, 50 times as many as `test` does"
+depends = ["install"]
+run = "PROPS_SEED=${PROPS_SEED:-random} PROPS_TIMES=${PROPS_TIMES:-50} node --test test/*-property.test.ts"
+
 [tasks.typecheck]
 description = "Type-check everything with TypeScript (no output files; Node and Vite run the .ts directly)"
 depends = ["install"]

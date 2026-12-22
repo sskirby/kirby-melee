@@ -16,7 +16,8 @@ import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
-import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
+import { mountUi, renderFatal, netInfoText } from './ui.tsx';
+import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
 import type { DuelResult } from './teams.ts';
@@ -370,9 +371,10 @@ export class Game {
     this.teamMatch = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
-    if (this.online) { this.online.lock = null; this.online.sendPick(); }
+    if (this.online) this.online.lock = null;
     this.setOverlay('menu');
     this.startDemo();
+    this.online?.sendPick(); // last: it tells spectators which screen the host is on
   }
 
   setOverlay(name: Overlay): void {

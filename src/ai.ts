@@ -11,6 +11,7 @@ import type { Ability, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, In
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { inHazardPath } from './sim/hazards.ts';
+import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
@@ -23,6 +24,21 @@ const CLOAK_SPOTTING_RANGE = 160;
  */
 export const DEFAULT_MINIMUM_AIM_TOLERANCE = { shot: degrees(6), chargedShot: degrees(4), beam: degrees(5), burn: degrees(5), dive: degrees(5) };
 
+/**
+ * How far ahead to look for gravity pulling us into the central body: this
+ * long, and the time it takes us to turn this far, so a ship that turns
+ * slowly starts to get clear sooner.
+ */
+const FALL_LOOK_AHEAD = 2;
+const FALL_TURN = degrees(108);
+/** ...but never further than this, however slowly it turns (a modded ship may not turn at all). */
+const FALL_LOOK_AHEAD_MAX = 6;
+/** Count it as a fall if we'd come this close to the central body's surface. */
+const FALL_CLEARANCE = 30;
+/** Step of that forecast: coarser than the simulation's own, which would be slow. */
+const FALL_FORECAST_STEP = 0.1;
+/** Don't burn toward an enemy if keeping it up for this long would make us fall. */
+const PURSUIT_BURN = 1;
 /** Leaving the central body: this far to the side of straight away from it. */
 const ESCAPE_ANGLE = fromDegrees(50);
 /** Room to leave beyond the edge of a solar flare's wedge or an ion jet. */
@@ -42,10 +58,6 @@ const DEFAULT_PREFERRED_RANGE = 250;
 /** Close in only while pointing this near the aim, and slower than this share of top speed. */
 const CLOSE_IN_AIM = fromDegrees(40);
 const CLOSE_IN_SPEED = 0.7;
-/** Too close, nearly stopped and facing away: thrust off to make room. */
-const BREAK_AWAY_RANGE = 0.5;
-const BREAK_AWAY_SPEED = 0.3;
-const BREAK_AWAY_AIM = fromDegrees(120);
 /** Reverse course (a flip that keeps the nose) when closing faster than this share of top speed... */
 const REVERSE_SPEED = 0.6;
 /** ...while already nearer than this share of our preferred range... */
@@ -194,13 +206,15 @@ export class AIPilot {
     out.primary = out.primary || this.want('primary', sit);
     out.secondary = this.want('secondary', sit);
     if (sit.thrustOverride) steer.thrust = true;
-    if (sit.ramming && enemy) steer.heading = w.arena.bearing(s, enemy); // point the prow at them
+    if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
     if (steer.heading !== null) {
       const turn = normAngle(steer.heading - s.angle);
       if (turn > STEERING_DEAD_ZONE) out.left = true;
       else if (turn < -STEERING_DEAD_ZONE) out.right = true;
       out.thrust = steer.thrust && within(turn, THRUST_CONE);
+      // Don't burn our own way into a fall that a slow turn or a weak engine couldn't get us out of.
+      if (out.thrust && !sit.danger && !sit.thrustOverride && this.fallsIn(PURSUIT_BURN)) out.thrust = false;
     }
     return out;
   }
@@ -219,13 +233,32 @@ export class AIPilot {
     const { bodyDx, bodyDy, bodyDistance, bodySafeDistance } = sit;
     const approach = speedToward(s.vx, s.vy, bodyDx, bodyDy, bodyDistance);
     const timeToSurface = approach > 0 ? (bodyDistance - bodySafeDistance) / approach : Infinity;
-    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime)) return;
+    if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime || this.fallsIn())) return;
     sit.danger = true;
     // Leave at a slant, on whichever side we're already drifting toward.
     const away = angleOf(-bodyDx, -bodyDy);
     const driftingLeft = bodyDx * s.vy - bodyDy * s.vx > 0;
     steer.heading = turned(away, times(ESCAPE_ANGLE, driftingLeft ? -1 : 1));
     steer.thrust = true;
+  }
+
+  /**
+   * Will gravity pull us into the central body (or as good as) if we burn the
+   * engine along our nose for `burnFor` seconds, and otherwise coast? (Counts a
+   * singularity well or ion jet as staying as it is now: they seldom matter here.)
+   */
+  fallsIn(burnFor = 0): boolean {
+    const w = this.world, s = this.ship;
+    const tooClose = w.centralBody.r + s.r + FALL_CLEARANCE;
+    const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(w, s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
+    const ghost = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
+    for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
+      if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
+      if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
+      const weightless = !!s.buff?.ab.ignoreGravity && t < s.buff.t;
+      w.integrate(ghost, !weightless, FALL_FORECAST_STEP);
+    }
+    return false;
   }
 
   /**
@@ -311,9 +344,7 @@ export class AIPilot {
     if (sit.danger) return;
 
     steer.heading = aim;
-    const speed = speedOf(s);
     if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
-    if (distance < preferred * BREAK_AWAY_RANGE && speed < c.maxSpeed * BREAK_AWAY_SPEED && sit.aimedBeyond(BREAK_AWAY_AIM)) steer.thrust = true;
   }
 
   /** Nobody to fight (or they're cloaked): cruise in a loose orbit round the central body. */
@@ -488,7 +519,9 @@ export class AIPilot {
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
+    if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
+    if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
     return distance < ab.range && distance > Math.max(s.r + enemy.r + 60, sit.preferredRange);

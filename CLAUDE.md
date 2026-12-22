@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
+`preview`, `test`, `explore`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -47,6 +47,9 @@ adding to that file or writing a helper of your own.
 - **Simulation test:** the `test/<feature>.test.ts` it belongs to. Set up worlds
   with `duel`, `run` and `hold` from `test/arena.ts`, and get an ability as its
   exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
+- **Online session test** (`src/online.ts`): `test/online-session.test.ts`, with a
+  `room` of players from `test/room.ts`. Only what needs the page (screens, keys,
+  sound, the config editor) goes in `e2e/online.spec.ts`.
 
 ### Config fields
 
@@ -137,6 +140,14 @@ Keep the whole wait on CI under two minutes.
   and disagree. No test notices.
 - **UI behaviour:** add or update a spec in `e2e/`.
 
+### Random-case tests
+
+A rule that must hold for any input (a round trip, both players ending in the same fight) can be a
+property: `test/<feature>-property.test.ts`, with `check` from `test/property.ts` (fast-check). They
+run with the unit tests, on the same cases every time. After changing what one covers, also run
+`mise run explore`, which tries 50 times as many new ones. Keep a case it finds as an ordinary test.
+A rule about one situation is better as one from the start.
+
 ### Writing browser tests
 
 - `openGame` stops the game's clock before the first frame. Step it with
@@ -174,8 +185,9 @@ A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its
 
 An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
 has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
-skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then.
-Never stamp a commit for work that wasn't done on it. Squash, and name the commit you checked, so that
+skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then (missing, if the PR is in conflict with `main`).
+If the PR changes `.github/workflows/`, it can change its own checks: read that change first, and run
+`mise exec -- node tools/stamp.ts check <number>` from `main`. Never stamp a commit for work that wasn't done on it. Squash, and name the commit you checked, so that
 a later push isn't merged unseen:
 `gh api -X PUT repos/sskirby/kirby-melee/pulls/<number>/merge -f merge_method=squash -f sha=<commit>`
 

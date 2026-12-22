@@ -20,6 +20,7 @@ import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { placeShipTip, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
+import { RANDOM_SHIP } from './picks.ts';
 import type { Game } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
@@ -33,9 +34,6 @@ export interface Ui { render(): void }
 
 type GameProps = { g: Game };
 type PlayerProps = { g: Game; i: number };
-
-/** The duel picker's "Random" choice: a different ship is drawn at the start of every fight. */
-export const RANDOM_SHIP = 'random';
 
 /** What draws into the page's #ui now: the game's UI, or the "could not start" screen in its place. */
 let mounted: Root | null = null;
