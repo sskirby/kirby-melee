@@ -182,14 +182,28 @@ test('browser shortcuts with a game key in them are left to the browser, unless 
     expect(await shortcut(page, modifier, key), `${modifier} ${key}`).toEqual({ title: 'prevented: false', state: 'menu', ship, right: false });
   }
 
-  // Player 1 has moved thrust to Ctrl: it must not switch their other keys off.
-  const own = await browser.newPage();
+  // A flight key still down when Ctrl comes up flies from then on. On a Mac nobody says that a key came up while Cmd was down.
+  const right = () => page.evaluate(() => window.kirbyMelee.keys.player(0).right);
+  await page.keyboard.down('Control');
+  await page.keyboard.down('KeyD');
+  expect(await right()).toBe(false);
+  await page.keyboard.up('Control');
+  expect(await right(), 'Ctrl let go').toBe(true);
+  await page.keyboard.down('Meta');
+  await page.keyboard.up('Meta');
+  expect(await right(), 'Cmd let go').toBe(false);
+  await page.keyboard.up('KeyD');
+
+  // Player 1 has moved thrust to Ctrl, or Cmd: it must not switch their other keys off.
   const { players: [one, two], ...rest } = JSON.parse(await readFile(new URL('../config/controls.json', import.meta.url), 'utf8'));
-  await own.route('**/config/controls.json', (route) => route.fulfill({ json: { ...rest, players: [{ ...one, thrust: 'ControlLeft' }, two] } }));
-  await openGame(own);
-  await own.evaluate(() => window.kirbyMelee.setRendering(false));
-  expect(await shortcut(own, 'ControlLeft', 'KeyD')).toMatchObject({ title: 'prevented: true', right: true });
-  await own.close();
+  for (const thrust of ['ControlLeft', 'MetaLeft']) {
+    const own = await browser.newPage();
+    await own.route('**/config/controls.json', (route) => route.fulfill({ json: { ...rest, players: [{ ...one, thrust }, two] } }));
+    await openGame(own);
+    await own.evaluate(() => window.kirbyMelee.setRendering(false));
+    expect(await shortcut(own, thrust, 'KeyD'), thrust).toMatchObject({ title: 'prevented: true', right: true });
+    await own.close();
+  }
 });
 
 test('Enter and the buttons start a match, a rematch, and go back to the picker', async ({ page }) => {

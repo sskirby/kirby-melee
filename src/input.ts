@@ -8,6 +8,8 @@ export class Keyboard {
   down = new Set<string>();
   /** Held keys that don't count as held until they are let go: see `ignoreUntilReleased`. */
   private ignored = new Set<string>();
+  /** Keys pressed while Ctrl made them the browser's, and not let go yet. */
+  private shortcutKeys = new Set<string>();
   /** Keys pressed since last poll (for menus/pause). */
   pressed = new Set<string>();
   /** Keys pressed or auto-repeated by the OS (held down) since last poll, for menu lists. */
@@ -28,14 +30,23 @@ export class Keyboard {
     const ctrlIsShortcut = !binds('Control'), metaIsShortcut = !binds('Meta');
     window.addEventListener('keydown', (e) => {
       // Ctrl+F or Cmd+D is for the browser, not a press of F or D (unless a player flies with Ctrl or Cmd itself).
-      if ((e.ctrlKey && ctrlIsShortcut) || (e.metaKey && metaIsShortcut)) return;
+      if ((e.ctrlKey && ctrlIsShortcut) || (e.metaKey && metaIsShortcut)) {
+        if (!e.metaKey) this.shortcutKeys.add(e.code);
+        return;
+      }
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
       if (!e.repeat) { this.pressed.add(e.code); this.ignored.delete(e.code); }
       this.typed.add(e.code);
       this.down.add(e.code);
     });
-    window.addEventListener('keyup', (e) => { this.down.delete(e.code); this.ignored.delete(e.code); });
-    window.addEventListener('blur', () => { this.down.clear(); this.touch = []; });
+    window.addEventListener('keyup', (e) => {
+      for (const keys of [this.down, this.ignored, this.shortcutKeys]) keys.delete(e.code);
+      // Ctrl comes up with a flight key still down: from now on it flies.
+      if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
+      // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
+      if (e.code.startsWith('Meta') && metaIsShortcut) this.down.clear();
+    });
+    window.addEventListener('blur', () => { this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
   }
 
   /** The input object the simulation expects, for player `i`. */

@@ -127,7 +127,7 @@ export class Renderer {
   shipYard = new ShipYard();
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
-  /** Entity id -> what its view was built from (builtFrom, src/views/index.ts). */
+  /** Entity id -> what a thing its view fits is like (builtFrom, src/views/index.ts). */
   viewsBuiltFrom = new Map<number, string>();
   /** The world's `loads` when its views were last checked against it (refitViews). */
   loadsSeen = 0;
@@ -497,6 +497,7 @@ export class Renderer {
           this.shakeAtLeast(1.5);
           break;
         case 'subvert':
+          this.keepCapturedLooks(world);
           this.spawnParticles(e.x, e.y, 14, e.color, 90, 0.4);
           this.flash(e.x, e.y, 18, e.color, 0.2);
           break;
@@ -609,6 +610,12 @@ export class Renderer {
       const view = this.views.get(e.id);
       if (view && this.viewsBuiltFrom.get(e.id) !== builtFrom(e)) this.dropView(e.id, view);
     }
+  }
+
+  /** A captured shot or drone has a new owner and colour, but keeps the look it was launched with: from here on, that look is right for it. */
+  keepCapturedLooks(world: World): void {
+    if (world.loads !== this.loadsSeen) return; // refitViews has yet to compare
+    for (const e of drawables(world)) if (this.views.has(e.id)) this.viewsBuiltFrom.set(e.id, builtFrom(e));
   }
 
   dropView(id: number, view: EntityView<Drawable>): void {

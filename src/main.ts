@@ -16,7 +16,8 @@ import { Sound } from './audio.ts';
 import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
-import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
+import { mountUi, renderFatal, netInfoText } from './ui.tsx';
+import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
 import type { DuelResult } from './teams.ts';
@@ -90,6 +91,7 @@ async function boot() {
   // A shared link (?join=CODE) drops straight into that online game.
   const join = invitedTo();
   if (join) game.lobby.open(join);
+  else forgetInvite(); // (an empty one)
 }
 
 const HAZARD_STORAGE_KEY = 'kirbyMelee.hazards';
@@ -365,9 +367,10 @@ export class Game {
     this.teamMatch = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
-    if (this.online) { this.online.lock = null; this.online.sendPick(); }
+    if (this.online) this.online.lock = null;
     this.setOverlay('menu');
     this.startDemo();
+    this.online?.sendPick(); // last: it tells spectators which screen the host is on
   }
 
   setOverlay(name: Overlay): void {
@@ -848,10 +851,10 @@ export class Game {
     this.showMenu();
   }
 
-  /** Close the connection and go back to local play. `reason` is shown if the other side caused it. */
-  leaveOnline({ reason, quiet, reload }: { reason?: string; quiet?: boolean; reload?: boolean } = {}): void {
+  /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */
+  leaveOnline({ reason, quiet, reload, keepInvite }: { reason?: string; quiet?: boolean; reload?: boolean; keepInvite?: boolean } = {}): void {
     this.lobby.cancel();
-    forgetInvite();
+    if (!keepInvite) forgetInvite();
     const o = this.online;
     this.online = null;
     o?.close();

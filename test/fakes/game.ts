@@ -1,0 +1,162 @@
+// A stand-in for the Game (src/main.ts) that an OnlineSession runs in, for its unit tests: the
+// picker's state, the world and which screen is up, with nothing drawn or heard. The real one
+// needs a browser. What the session asks of it (Pick<Game, ...> below) does here what it does
+// there, cut down to what other browsers can notice; the real Game's own side of online play
+// (its keys, screens and config editor) is tested in e2e/online.spec.ts.
+import { World } from '../../src/sim.ts';
+import { OnlineSession } from '../../src/online.ts';
+import { RANDOM_SHIP } from '../../src/picks.ts';
+import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.ts';
+import { isHazardLevel, type HazardLevel } from '../../src/hazard-level.ts';
+import type { Game, GameState, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
+import type { Channel } from '../../src/net.ts';
+import type { Config, Input, ShipConfig } from '../../src/types.ts';
+
+/** What the session uses as it is in the Game. (Of the sound, keys and editor it uses only a little, below.) */
+type Shared = Pick<Game, 'config' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
+  | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
+  | 'duelChoices' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
+  | 'leaveOnline' | 'toast'>;
+
+const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
+
+export class FakeGame implements Shared {
+  config: Config;
+  /** This browser's own config, back in use once it leaves a host whose tweaks it played with. */
+  ownConfig: Config;
+  tweaks: TweakInfo;
+  state: GameState = 'menu';
+  world: World | null = null;
+  acc = 0;
+  picks: PlayerPick[];
+  mode: Mode = 'duel';
+  hazardLevel: HazardLevel = 'normal';
+  teamMatch: TeamMatch | null = null;
+  overlay: Overlay = 'menu';
+  online: OnlineSession | null = null;
+  pauseChoice = 0;
+  matchStats = null;
+  sound = { reset() {} };
+  editor = { saving: false };
+  /** The keys held down here. */
+  held: Input = NO_KEYS;
+  keys = { player: (i: number): Input => (i === 0 ? this.held : NO_KEYS) };
+  /** What the last toast said. */
+  toastText: string | null = null;
+  /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
+  left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
+  /** The world as each match ended, when its result came up. */
+  endings: { winner: number | null; crew: number[] }[] = [];
+
+  constructor(config: Config, tweaks: TweakInfo = {}) {
+    this.config = this.ownConfig = config;
+    this.tweaks = tweaks;
+    const { defaultBudget, minBudget, maxBudget } = config.teams;
+    const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget));
+    this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, budget, team: drawTeam(config.ships, budget, config.teams) }));
+  }
+
+  render(): void {}
+  trackMatch(): void {}
+  toast(text: string): void { this.toastText = text; }
+  humanInput(_i: number, keys: Input = NO_KEYS): Input { return keys; }
+
+  shipById(id: string): ShipConfig | undefined { return this.config.ships.find((s) => s.id === id); }
+  ship(id: string): ShipConfig {
+    const cfg = this.shipById(id);
+    if (!cfg) throw new Error(`no ship "${id}"`);
+    return cfg;
+  }
+  duelChoices(): string[] { return [RANDOM_SHIP, ...this.config.ships.map((s) => s.id)]; }
+  /** Random is always the last ship here. */
+  resolveShips(): string[] { return this.picks.map((p) => (p.ship === RANDOM_SHIP ? this.config.ships.at(-1)!.id : p.ship)); }
+
+  setMode(mode: unknown, { fromNet = false } = {}): void {
+    if ((mode !== 'duel' && mode !== 'team') || mode === this.mode || (this.online?.watching && !fromNet)) return;
+    this.mode = mode;
+    for (const p of this.picks) p.ready = false;
+    if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+  }
+
+  setHazardLevel(level: unknown, { fromNet = false } = {}): void {
+    if (!isHazardLevel(level) || level === this.hazardLevel || (this.online?.watching && !fromNet)) return;
+    this.hazardLevel = level;
+    for (const p of this.picks) p.ready = false;
+    if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
+  }
+
+  /** A player changed their own pick in the picker. */
+  pick(change: Partial<PlayerPick>): void {
+    Object.assign(this.picks[this.online!.me], { ready: false }, change);
+    this.online!.sendPick();
+  }
+
+  useGameConfig({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): void {
+    this.config = { ...this.config, game, ships, teams };
+    this.world = null;
+    this.teamMatch = null;
+    for (const p of this.picks) {
+      if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
+      const budget = Math.max(teams.minBudget, Math.min(teams.maxBudget, p.budget));
+      if (budget !== p.budget || !teamFits(p.team, budget, ships, teams)) Object.assign(p, { budget, team: drawTeam(ships, budget, teams) });
+    }
+  }
+
+  /** (The menu's demo is left out.) */
+  showMenu(): void {
+    this.teamMatch = null;
+    this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
+    if (this.online) this.online.lock = null;
+    this.state = 'menu';
+    this.overlay = 'menu';
+    this.online?.sendPick();
+  }
+
+  newWorld(ships: ShipConfig[], _humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
+    this.world = new World(this.config.game, ships, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel });
+    this.acc = 0;
+  }
+
+  beginPlaying(): void {
+    this.state = 'playing';
+    this.overlay = null;
+  }
+
+  endDuel(result: DuelResult): void {
+    this.teamMatch!.record(result);
+    if (this.teamMatch!.over) { this.showResult(); return; }
+    this.state = 'between';
+    this.overlay = 'between';
+    if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
+  }
+
+  showResult(): void {
+    this.state = 'over';
+    this.overlay = 'over';
+    this.endings.push({ winner: this.world!.winner, crew: this.world!.ships.map((s) => s.crew) });
+  }
+
+  connectOnline(link: Channel, me: number, code: string): void {
+    this.left = null;
+    this.online = new OnlineSession(this as unknown as Game, link, me, code);
+    this.online.begin();
+    this.showMenu();
+  }
+
+  leaveOnline(how: { reason?: string; reload?: boolean; keepInvite?: boolean } = {}): void {
+    const o = this.online;
+    this.online = null;
+    o?.close();
+    this.left = how;
+    this.hazardLevel = 'normal';
+    if (this.config.game !== this.ownConfig.game) this.useGameConfig(this.ownConfig);
+    this.showMenu();
+  }
+
+  /** One frame, as the real loop plays an online match. */
+  tick(dt: number): void {
+    const lock = this.online?.lock;
+    if (lock && this.state === 'over') lock.flush();
+    if (lock && this.state === 'playing') this.online!.step(lock, dt);
+  }
+}
