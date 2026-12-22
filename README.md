@@ -347,7 +347,7 @@ two sides compare a fingerprint of the world; if they disagree (different browse
 can round floating-point maths differently) the host's world is copied to the guest.
 Both players need the same release of the game and the same config files, or the game refuses to start and
 offers whoever has the older copy a reload. (A guest who comes back to a match with a newer copy
-still plays that one to its end, unless the update changed the config files.)
+still plays that one to its end, unless the update changed the config files or the rules of a fight.)
 
 Every `config/net.json` setting is in [docs/config-reference.md](docs/config-reference.md#confignetjson).
 

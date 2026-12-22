@@ -1177,6 +1177,32 @@ test('a guest who comes back with a release whose config files changed is told w
   assert.equal(r.host.parted!.reload, true);
 });
 
+test('a guest who comes back with another release and then can\'t download the config is told of that', async () => {
+  const r = await withToken();
+  r.guest.online!.close(true);
+  r.settle();
+  const guest = await browser(width(3100));
+  guest.release = TWO;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
+  try {
+    r.rejoin(guest);
+    await r.until(() => { wait(500); return guest.left !== null; }, 'the guest gave up'); // (it tries a few times)
+  } finally { globalThis.fetch = real; }
+  assert.match(guest.left!.reason!, /Check your internet connection, then reload the page/);
+  assert.equal(guest.left!.reload, true);
+});
+
+test('between matches, even the guest\'s own browser can\'t watch with another release', async () => {
+  const r = await withToken();
+  finish(r);
+  const tab = await browser();
+  tab.release = TWO;
+  r.watch(tab, { token: 'secret' });
+  r.settle();
+  assert.match(tab.left!.reason!, /^The host's copy of the game is older/);
+});
+
 test('a guest who comes back with an older release that can\'t read the host\'s tweaks is offered a reload', async () => {
   const r = await withToken();
   r.guest.online!.close(true);

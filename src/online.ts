@@ -36,8 +36,8 @@
 //
 // Releases: two copies of the game from before and after an update don't play each other, and the
 // older side is offered a reload (versionsDiffer). Only a guest who comes back to a match with a newer copy
-// plays it to its end, as a reload of the host's would lose it: the host's snapshots put right whatever goes
-// differently. Whoever is ready for another match is told then.
+// plays it to its end, if protocol and config are the same, as a reload of the host's would lose it: the host's
+// snapshots put right whatever goes differently. Whoever is ready for another match is told then.
 
 import { loadConfig, browserReadJson, DownloadError } from './config.ts';
 import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';

@@ -4,6 +4,7 @@
 import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { Peer as PeerType } from 'peerjs';
+import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import type { Channel, NetLink } from '../src/net.ts';
 import { fakeLink } from './fakes/relay-link.ts';
 import { scriptedPeerJsScript } from './fakes/scripted-peerjs.ts';
@@ -545,6 +546,25 @@ test('a connection that closes with no goodbye is counted; one after a goodbye i
   });
   await expect(page.locator('#toast')).toHaveText('Lost the connection to your opponent.');
   await expect.poll(() => counted.filter((c) => c.startsWith('online/closed'))).toEqual(['online/closed/join']);
+});
+
+test('two releases that meet are counted as a failed join, but not once the two have played', async ({ page }) => {
+  const { counted } = await alone(page, 1);
+  const outdated = () => counted.filter((c) => /outdated|failed/.test(c));
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.online!.mixed = { id: 'other', at: 0 }; // as after coming back to a match with another release
+    k.online!.receive({ type: 'bye', outdated: true });
+  });
+  await expect(page.locator('#toast')).toContainText('of the game');
+  await expect.poll(outdated).toEqual(['online/outdated/join']);
+  await page.evaluate((v) => {
+    const k = window.kirbyMelee;
+    k.release = { id: 'this', at: 1 };
+    k.connectOnline(window.__link as unknown as NetLink, 1, 'ABCDE');
+    k.online!.receive({ type: 'hello', v, release: { id: 'other', at: 2 }, config: 'x' });
+  }, PROTOCOL_VERSION);
+  await expect.poll(outdated).toEqual(['online/outdated/join', 'online/failed/join/hello/older']);
 });
 
 test('a world from the host that cannot be loaded is reported, for a spectator arriving and at the end of a duel', async ({ page }) => {
