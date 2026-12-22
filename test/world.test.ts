@@ -261,6 +261,11 @@ test('healthMultiplier scales the hit points of every rock, the pieces of a brok
   assert.deepEqual(pieces(0), [1, 1, 1], 'at least 1');
 });
 
+test('a player\'s own hpPerRadius gives rocks just those hit points, not scaled by what the game ships', () => {
+  const w = new World({ ...game, asteroids: { ...game.asteroids, hpPerRadius: 0.3 } }, [ships[0], ships[1]], { seed: 1 });
+  assert.equal(w.spawnAsteroid({ x: 800, y: 800, vx: 0, vy: 0, r: 34 }).hp, 11);
+});
+
 test('rocks that bump into each other bounce, and say so for the sound', () => {
   const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
   const a = w.spawnAsteroid({ x: 800, y: 800, vx: 100, vy: 0, r: 20 });
