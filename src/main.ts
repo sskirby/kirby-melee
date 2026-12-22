@@ -358,9 +358,16 @@ export class Game {
   }
 
   /** The key that switches between duel and team battle: none if a player flies with it, as their key does something else here. */
-  get modeKey(): string | undefined {
-    const { mode, players } = this.config.controls;
-    return players.some((keys) => boundKeys(keys).some(([, key]) => key === mode)) ? undefined : mode;
+  get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode); }
+
+  /** The key that starts the result screen's replay: none if a player flies with it, as they may still be pressing it when the fight ends, or if tweaks from before it came gave it another use. */
+  get replayKey(): string | undefined {
+    const { replay, pause, mute, mode } = this.config.controls;
+    return [pause, mute, mode].includes(replay) ? undefined : this.unlessFlown(replay);
+  }
+
+  private unlessFlown(key: string | undefined): string | undefined {
+    return this.config.controls.players.some((keys) => boundKeys(keys).some(([, flown]) => flown === key)) ? undefined : key;
   }
 
   closeHomeHint(): void {
@@ -1270,6 +1277,7 @@ export class Game {
       else if (this.state === 'between') this.nextDuelPressed();
     }
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
+    if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     this.holdEsc(dt);
     if (this.state === 'between' && !this.parted) this.countDown(dt);
     const muteKey = this.config.controls.mute;

@@ -31,6 +31,7 @@ export class Keyboard {
     if (controls.pause) gameKeys.add(controls.pause);
     if (controls.mute) gameKeys.add(controls.mute);
     if (controls.mode) gameKeys.add(controls.mode);
+    if (controls.replay) gameKeys.add(controls.replay);
     const binds = (key: 'Control' | 'Meta') => gameKeys.has(`${key}Left`) || gameKeys.has(`${key}Right`);
     const ctrlIsShortcut = !binds('Control'), metaIsShortcut = !binds('Meta');
     window.addEventListener('keydown', (e) => {
