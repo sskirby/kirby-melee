@@ -18,13 +18,28 @@ your reason to its challenger and let them decide.
 
 If you were asked to review a PR, and not to finish or fix it, stop after step 4, whoever opened it.
 
+## How much review a change gets
+
+Agents are the largest cost of a PR, so use these and no more:
+
+| The change | Reviewers |
+|---|---|
+| Docs, tests only, or a small fix: one cause, a few lines of code | One: Sonnet, with your briefing |
+| Everything else, and **anything** that touches online play or how fights go (`src/net*.ts`, `src/online.ts`, `src/protocol.ts`, `src/sim*`, `src/abilities/`, `src/ai.ts`, ship stats) | Two: Sonnet and Opus |
+
+- If you can't tell which row a change is in, take the second.
+- Challengers (step 3) are Sonnet: one for up to 5 findings, two for up to 10, three for more.
+- Whoever checks the fixes (step 5) is one Sonnet agent.
+- Set the model and the effort of every agent you start, or it gets yours. The effort is `high`, never above.
+  If you can't choose, use what you have and say so in the review.
+
 ## 1. Set up
 
 The PR has to exist, because the findings go on it. Push everything, then:
 
 - Note the PR number and the commit you're reviewing
   (`gh api repos/sskirby/kirby-melee/pulls/<number> --jq .head.sha`).
-- Write the briefing for the second reviewer: what the change is for, how it works, what must stay true,
+- Write the briefing for the reviewer that gets one: what the change is for, how it works, what must stay true,
   and where you'd attack it (the orders of events, ships, screen sizes or slow networks it may not have
   thought of). Give facts and places to look, not your belief that something is fine.
 
@@ -39,6 +54,9 @@ E2E_PORT=<port> npx playwright test <spec>   # browser tests, on the agent's own
 git worktree remove --force /tmp/review-<number>-<name>   # when it's done, run from your own checkout
 ```
 
+Tell each agent to run only the tests it needs, since CI runs them all, to send long output to a file and read
+the part that matters, and to answer with its findings alone: no summary of the change, no list of what was fine.
+
 Give each agent its name and its own port: 20000 + 10 × the PR number, plus 1, 2, 3... (21141 is the first agent
 on PR 114). On the same port, one agent's tests can run against another's build, or another review's.
 
@@ -48,18 +66,20 @@ included, since that runs install scripts from the PR. Look hardest at `package.
 
 ## 2. Find
 
-Run two reviewers, without showing either the other's findings:
+A full review has these two, neither shown the other's findings:
 
-1. **A fresh agent running the built-in `code-review` skill** in its checkout, at high effort, on the PR by number:
+1. **Sonnet, a fresh agent running the built-in `code-review` skill** in its checkout, at high effort, on the PR by number:
    `/code-review high <number> --include-pre-existing --include-nits --max-findings all`. (If the agent can't
    use skills, run it yourself. `--max-findings` sticks, so your next review in that session needs
    `--max-findings default`.) Always give the number: without one it may review a different PR. Leave out `--comment` and `--fix`, since nothing has been challenged yet.
    If you don't have that skill, give a fresh agent the PR number and ask it for bugs and broken
    `CLAUDE.md` rules in the diff and the code it touches, with no briefing.
-2. **A fresh agent with your briefing**, told to break the change: run it, try the cases in the
+2. **Opus, a fresh agent with your briefing**, told to break the change: run it, try the cases in the
    briefing and others it thinks of, and check that each new test fails when the code it covers is undone.
 
-A PR with no code gets the same two, but the second one *uses* what was written: follows the skill or
+A small one has only the second, on Sonnet.
+
+If the PR has no code, the reviewer with your briefing *uses* what was written: follows the skill or
 the instructions cold, and checks each command and claim against the repository.
 
 Ask each for: the file and line, what goes wrong, the exact steps or inputs that cause it, and whether
@@ -68,10 +88,11 @@ Ask them to report everything they believe is real and leave the weeding to step
 
 ## 3. Challenge
 
-Merge duplicates, then give every finding to a **new agent that didn't find it and didn't write the
-change**. One agent may take a few findings about the same code. Give it the claim, the place and the
-steps, and any objection of yours, marked as yours. Ask it to try to prove the finding wrong, by running it where that's possible, and
-to answer with one of:
+Merge duplicates, then give the findings to **new agents (Sonnet) that found none of them and didn't write the
+change**. For more than 5, start two or three at the same time and share the findings out by the code they are about, so
+that they read as few of the same files as they can. For each finding give the claim, the place and the steps, and any objection of yours, marked
+as yours. Ask each agent to take its findings one at a time, try to prove each wrong, by running it where that's possible, and
+answer each with one of:
 
 - **Stands**: it reproduced the problem, or followed the code from cause to effect and found nothing
   that prevents it. It says which.
@@ -132,12 +153,12 @@ For each finding that stands:
   left. Link the issue in the reply.
 - If you leave any other finding unfixed, say why in the reply.
 
-Then have one fresh agent read the fixes and try to break them, as in step 3. Fix what it proves; go round
+Then have one fresh agent (Sonnet) read the fixes and try to break them, as in step 3. Fix what it proves; go round
 again only if that took more than a few lines.
 
 ## 6. Finish
 
-Push the fixes and wait for CI. When the fixes have been checked too and no finding is left without a
+Push the fixes and wait for CI with `mise exec -- node tools/pr.ts ci <number>`, which shows what failed. When the fixes have been checked too and no finding is left without a
 fix or a reply, stamp the PR's last commit as reviewed. This writes a "Reviewed" line in the PR's
 description (plain `node` where mise is missing):
 
@@ -147,7 +168,7 @@ mise exec -- node tools/stamp.ts review <number> "7 findings, 4 stood, all fixed
 
 Then run `/verify` last, so its pictures show the code that will be merged.
 
-A stamp belongs to one commit, so the next push needs a new one. Before giving it, have a fresh agent read what
+A stamp belongs to one commit, so the next push needs a new one. Before giving it, have a fresh agent (Sonnet) read what
 was pushed, as in step 5. If the push only merged `main` in, read how the two changes meet yourself instead.
 
 In the report that says the PR is ready, give one line on the review: how many findings survived,
