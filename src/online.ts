@@ -730,7 +730,7 @@ export class OnlineSession {
     const start: StartInfo = {
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
       mode: g.mode,
-      ships: g.picks.map((p) => g.resolveShip(p.ship)), // the host draws Random picks for both
+      ships: g.resolveShips(), // the host draws Random picks for both
       teams: g.mode === 'team' ? g.picks.map((p) => p.team) : null,
       hazards: g.hazardLevel,
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.

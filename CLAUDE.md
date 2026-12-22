@@ -41,7 +41,9 @@ adding to that file or writing a helper of your own.
 - **Ability type:** the steps at the top of `src/abilities/index.ts`, and a case
   in `want` (`src/ai.ts`), or the computer pilot never uses it.
 - **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts`,
-  using the toolkit from `src/models.ts`.
+  using the toolkit from `src/models.ts`, the parts in `src/hulls/parts.ts` and
+  the curved shapes in `src/hulls/shapes.ts`. Look at it in
+  `/tools/ship-gallery.html?only=<ship id>` (dev server).
 - **Simulation test:** the `test/<feature>.test.ts` it belongs to. Set up worlds
   with `duel`, `run` and `hold` from `test/arena.ts`, and get an ability as its
   exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
@@ -80,6 +82,10 @@ floating-point operations, or the saved fights change.
   (`src/dispose.ts`), never `material.dispose()`, which can throw away a compiled
   shader the next match needs. Mark any shape or material that several things
   share with `markShared`.
+- A hull's still parts are joined into one mesh per material, so another part is
+  nearly free and another material costs a draw call. Wrap whatever its `update`
+  moves, scales or hides in `k.moving(...)`, and any material it changes in
+  `k.live(...)`.
 - Draw many small short-lived things as one batch with a `ParticlePool`
   (`src/particle-pool.ts`).
 - Give anything new a true bounding shape, not `frustumCulled = false`: the arena

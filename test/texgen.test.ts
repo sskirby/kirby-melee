@@ -28,16 +28,17 @@ test('nebula pixels depend only on their seed', () => {
 });
 
 test('surface textures are full, opaque and the same every time', async () => {
-  const { platingPixels, skinPixels, PLATING_SIZE, SKIN_SIZE, SKIN_KINDS } = await import('../src/surfacegen.ts');
-  const opaque = (px: Uint8ClampedArray) => px.every((v, i) => i % 4 !== 3 || v === 255);
-  const p = platingPixels();
-  assert.equal(p.map.length, PLATING_SIZE * PLATING_SIZE * 4);
-  assert.equal(p.normal.length, PLATING_SIZE * PLATING_SIZE * 4);
-  assert.ok(opaque(p.map) && opaque(p.normal));
-  for (const kind of SKIN_KINDS) {
-    const a = skinPixels(kind);
-    assert.equal(a.length, SKIN_SIZE * SKIN_SIZE * 4);
-    assert.ok(opaque(a), `${kind} has holes`);
-    assert.ok(Buffer.from(a).equals(Buffer.from(skinPixels(kind))), `${kind} changes between runs`);
-  }
+  const { skinPixels, SKIN_SIZE, SKIN_KINDS } = await import('../src/surfacegen.ts');
+  const { platingPixels, PLATING_SIZE, PLATING_KINDS } = await import('../src/plating.ts');
+  const check = (name: string, size: number, make: () => object) => {
+    const again = make() as Record<string, Uint8ClampedArray | null>;
+    for (const [layer, px] of Object.entries(make()) as [string, Uint8ClampedArray | null][]) {
+      if (!px) { assert.equal(name, 'rock', `${name} has no ${layer}`); continue; }
+      assert.equal(px.length, size * size * 4);
+      assert.ok(px.every((v, i) => i % 4 !== 3 || v === 255), `${name} ${layer} has holes`);
+      assert.ok(Buffer.from(px).equals(Buffer.from(again[layer]!)), `${name} ${layer} changes between runs`);
+    }
+  };
+  for (const kind of PLATING_KINDS) check(kind, PLATING_SIZE, () => platingPixels(kind));
+  for (const kind of SKIN_KINDS) check(kind, SKIN_SIZE, () => skinPixels(kind));
 });

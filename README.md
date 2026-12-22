@@ -311,7 +311,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/sim.ts`, `src/sim/` | Simulation, no DOM, runs in Node. `sim.ts` is the World (state, gravity, the order of a step); `src/sim/` holds what happens in a step, one file per topic: `ships`, `abilities`, `projectiles`, `beams`, `drones`, `fields`, `damage`, `collisions`, `hazards` (stars' flares, black holes' jets) |
 | `src/theme.ts` | Each match's look (central body type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
-| `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts` and one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`); asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts`, one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`), plating textures in `src/plating.ts`, and `src/hull-merge.ts`, which joins a hull into a few meshes; asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
 | `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
 | `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
@@ -327,6 +327,6 @@ page into a video (needs Playwright and ffmpeg).
 | `tools/write-docs.ts` | Writes `docs/config-reference.md` (`mise run docs`) |
 | `tools/record-reel.ts` | Demo reel recorder |
 | `tools/verify-kit.ts` | Plays the built game in a headless browser and takes stills and clips, for checking a change by eye (the `/verify` skill) |
-| `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only); `?props` shows asteroids, drones and projectiles |
+| `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only). Click one to see it alone, then left and right go to the previous and next; `?props` shows asteroids, drones and projectiles |
 | `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |
 | `test/` | `npm test`. Simulation tests are grouped by what they test (`world`, `firing`, `weapons`, `beams`, `fields`, `drones`, `movement`); `test/arena.ts` sets up their worlds |

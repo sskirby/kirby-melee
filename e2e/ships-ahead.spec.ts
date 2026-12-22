@@ -1,0 +1,68 @@
+// Ship models are built while the menu is up, so that a match starts without a wait (src/ship-yard.ts).
+import { test, expect, openGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
+
+test.use({ viewport: { width: 320, height: 200 } });
+
+/** Let the real-time loop run without drawing the menu's demo: only the building ahead is of interest. */
+async function openMenu(page: Page): Promise<void> {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.renderer.render = () => {};
+    k.setRendering(true);
+    k.setManual(false);
+    k.render();
+  });
+}
+const waitForShips = (page: Page, n: number) => page.waitForFunction((want) => window.kirbyMelee.renderer.shipYard.ready.length === want, n);
+
+test('the picked ships are built while the menu is up, and the match draws those', async ({ page }) => {
+  await openMenu(page);
+  await waitForShips(page, 2);
+  const same = await page.evaluate(() => {
+    const k = window.kirbyMelee, { shipYard } = k.renderer, ready = shipYard.ready.map((r) => r.model);
+    k.setManual(true);
+    k.startMatch();
+    return { same: k.world!.ships.map((s, i) => k.renderer.modelOf(s) === ready[i]), left: shipYard.ready.length };
+  });
+  expect(same).toEqual({ same: [true, true], left: 0 });
+});
+
+test('Random is drawn ahead, so its ship is ready too, and drawn anew for the next match', async ({ page }) => {
+  await openMenu(page);
+  await page.evaluate(() => { window.kirbyMelee.choose(0, 'random'); window.kirbyMelee.choose(1, 'random'); });
+  await page.waitForFunction(() => {
+    const k = window.kirbyMelee, { ready, waiting } = k.renderer.shipYard;
+    return ready.length === 2 && !waiting.length;
+  });
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee, ready = k.renderer.shipYard.ready.map((r) => r.model), drawn = k.drawn.slice();
+    k.setManual(true);
+    let next = 0;
+    k.randomShip = () => k.config.ships[next++].id;
+    k.startMatch();
+    return { drawn, flown: k.world!.ships.map((s) => s.cfg.id), same: k.world!.ships.map((s, i) => k.renderer.modelOf(s) === ready[i]), next: k.drawn, first: k.config.ships.slice(0, 2).map((s) => s.id) };
+  });
+  expect(seen.flown).toEqual(seen.drawn);
+  expect(seen.same).toEqual([true, true]);
+  expect(seen.next).toEqual(seen.first);
+});
+
+test('the next duel of a team battle is built during the break before it', async ({ page }) => {
+  await openMenu(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, [a, b, c] = k.config.ships.map((s) => s.id);
+    k.config.teams = { ...k.config.teams, intermissionSeconds: 1000 };
+    k.startMatch({ teams: [[a, b], [c, a]], humans: [false, false], seed: 3 });
+    k.endDuel({ crew: [0, 5], energy: [null, null] });
+  });
+  await waitForShips(page, 2);
+  const ids = await page.evaluate(() => {
+    const k = window.kirbyMelee, ready = k.renderer.shipYard.ready.map((r) => r.model);
+    k.setManual(true);
+    k.nextDuelPressed();
+    return k.world!.ships.map((s, i) => k.renderer.modelOf(s) === ready[i]);
+  });
+  expect(ids).toEqual([true, true]);
+});

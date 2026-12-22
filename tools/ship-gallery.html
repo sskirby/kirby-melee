@@ -8,13 +8,15 @@
        ?view=top looks straight down like the game; ?spin=0 stops the turntable;
        ?only=dominion_wedge,iron_swarm shows just those ships, bigger;
        ?props shows asteroids, drones and projectiles instead.
-       Click a ship to show it alone (?only=its id); drag to turn and tilt the ships. -->
+       Click a ship to show it alone (?only=its id), then press
+       left or right for the previous or next one; drag to turn and tilt the ships. -->
   <style>
     html, body { margin: 0; height: 100%; background: #020309; color: #cfd8ea; font: 13px system-ui, sans-serif; overflow: hidden; }
     canvas { display: block; }
     #labels div { position: absolute; transform: translateX(-50%); white-space: nowrap; opacity: 0.8; pointer-events: none; }
     #back { position: absolute; top: 12px; left: 14px; color: #cfd8ea; opacity: 0.8; text-decoration: none; }
     #back:hover { opacity: 1; }
+    #keys { position: absolute; top: 12px; right: 14px; opacity: 0.6; }
   </style>
 </head>
 <body>
@@ -28,13 +30,16 @@
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     import { buildShipModel } from '../src/models.ts';
     import { buildAsteroid, buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.ts';
+    import { freeTree } from '../src/dispose.ts';
 
     const params = new URLSearchParams(location.search);
     const top = params.get('view') === 'top';
     const spin = Number(params.get('spin') ?? 0.4);
     const index = await (await fetch('../config/ships/index.json')).json();
+    const allIds = index.ships;
     if (params.get('only')) index.ships = params.get('only').split(',');
-    const ships = await Promise.all(index.ships.map(async (id) => (await fetch(`../config/ships/${id}.json`)).json()));
+    const loadShip = async (id) => (await fetch(`../config/ships/${id}.json`)).json();
+    const ships = await Promise.all(index.ships.map(loadShip));
     const game = await (await fetch('../config/game.json')).json();
 
     const gl = new THREE.WebGLRenderer({ antialias: true });
@@ -78,12 +83,13 @@
       ];
       for (const it of items) it.root.scale.setScalar(SIZE * 0.8);
     } else {
-      items = ships.map((cfg) => {
-        // Same size for every ship so details are comparable; true sizes are in the game.
-        const model = buildShipModel({ ...cfg, radius: SIZE });
-        for (const f of model.flames) f.scale.set(1, 0.45, 1);
-        return { id: cfg.id, name: cfg.name, root: model.root, update: (t) => model.update(t) };
-      });
+      items = ships.map(shipItem);
+    }
+    function shipItem(cfg) {
+      // Same size for every ship so details are comparable; true sizes are in the game.
+      const model = buildShipModel({ ...cfg, radius: SIZE });
+      for (const f of model.flames) f.scale.set(1, 0.45, 1);
+      return { id: cfg.id, name: cfg.name, root: model.root, update: (t) => model.update(t) };
     }
 
     const COLS = Math.min(4, items.length), CELL = 190;
@@ -175,6 +181,34 @@
       back.href = `?${q}`;
       back.textContent = '← All ships';
       document.body.appendChild(back);
+    }
+
+    // One ship alone: left and right swap in the previous or next one, still
+    // turned and tilted the same way. (Swapped in place, not by loading the
+    // page again, which would make every texture afresh.)
+    if (models.length === 1 && models[0].item.id) {
+      const hint = document.createElement('div');
+      hint.id = 'keys';
+      hint.textContent = '← → previous / next ship';
+      document.body.appendChild(hint);
+      const m = models[0];
+      let wanted = m.item.id;
+      addEventListener('keydown', async (e) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (!step || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; // (Alt or Cmd with an arrow is the browser's Back)
+        e.preventDefault();
+        const id = wanted = allIds[(allIds.indexOf(wanted) + step + allIds.length) % allIds.length];
+        const cfg = await loadShip(id);
+        if (id !== wanted) return; // another press came first
+        m.holder.remove(m.item.root);
+        freeTree(m.item.root);
+        m.item = shipItem(cfg);
+        m.holder.add(m.item.root);
+        m.label.textContent = m.item.name;
+        const q = new URLSearchParams(location.search);
+        q.set('only', id);
+        history.replaceState(null, '', `?${q}`);
+      });
     }
 
     const v = new THREE.Vector3();

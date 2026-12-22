@@ -8,7 +8,8 @@ import { Color } from 'three';
 import { makeRng } from './util.ts';
 import type { Theme } from './theme.ts';
 import type { Color as ColorString } from './types.ts';
-import { platingPixels, skinPixels, type PlatingPixels, type SkinKind } from './surfacegen.ts';
+import { skinPixels, type SkinKind, type SkinPixels } from './surfacegen.ts';
+import { platingPixels, type PlatingKind, type PlatingPixels } from './plating.ts';
 import { FULL_TURN } from './angles.ts';
 import { clamp01 } from './curves.ts';
 
@@ -260,12 +261,12 @@ export function nebulaPixels(palette: ColorString[], seed = 3, size = 512): Uint
 export type TextureJob =
   | { kind: 'planet'; spec: Partial<Theme['centralBody']>; seed: number; y0: number; y1: number }
   | { kind: 'nebula'; palette: ColorString[]; seed: number; size: number }
-  | { kind: 'plating' }
+  | { kind: 'plating'; plating: PlatingKind }
   | { kind: 'skin'; skin: SkinKind };
 
-/** What a job makes: a planet's rows, plating's color and normal maps, or one texture's pixels. */
-export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : Uint8ClampedArray;
-type AnyResult = PlanetPixels | PlatingPixels | Uint8ClampedArray;
+/** What a job makes: a planet's rows, a hull surface's maps, or one texture's pixels. */
+export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : J extends { kind: 'skin' } ? SkinPixels : Uint8ClampedArray;
+type AnyResult = PlanetPixels | PlatingPixels | SkinPixels | Uint8ClampedArray;
 
 /** Messages to and from src/texture-worker.ts. */
 export interface JobRequest { id: number; job: TextureJob }
@@ -276,7 +277,7 @@ export function runHere(job: TextureJob): AnyResult {
   switch (job.kind) {
     case 'planet': return planetPixels(job.spec, job.seed, job.y0, job.y1);
     case 'nebula': return nebulaPixels(job.palette, job.seed, job.size);
-    case 'plating': return platingPixels();
+    case 'plating': return platingPixels(job.plating);
     case 'skin': return skinPixels(job.skin);
   }
 }
