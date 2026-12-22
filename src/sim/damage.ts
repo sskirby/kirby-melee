@@ -1,6 +1,7 @@
 // Hurting things: crew loss, shields and evasion, asteroids breaking up (where new ones come from is in asteroids.ts).
 
 import { FULL_TURN, radians } from '../angles.ts';
+import { isCloaked } from './common.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
@@ -41,7 +42,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   if (blocksHit(world, s)) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
-  afterTurns(world, () => decloak(world, s));
+  if (world.turns ? world.turns.cloaked.has(s) : isCloaked(s)) afterTurns(world, () => decloak(world, s));
   if (s.crew > 0) return;
   if (world.turns) world.turns.dying.add(s);
   else destroyShip(world, s, crash);

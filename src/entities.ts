@@ -177,6 +177,8 @@ export interface Projectile extends Body {
 export interface Turns {
   /** The ships whose shield or invulnerability was up before the first turn: only those stop a hit. */
   guarded: Set<Ship>;
+  /** The ships cloaked before the first turn: a hit takes only those cloaks off, not one put on in the same step. */
+  cloaked: Set<Ship>;
   /** The ships out of crew, which fight on until then. */
   dying: Set<Ship>;
   /** What else their hits do: crew and energy taken, status effects, cloaks coming off. */

@@ -135,6 +135,13 @@ test('a hit that drains, shuts down or uncloaks a ship leaves it its turn in tha
   }
 });
 
+test('a cloak put on in the step of a hit stays on, whichever player is first', () => {
+  const raptor = byId('kharr_raptor');
+  const cloaks = (foe: string, ready?: (a: Ship, b: Ship, w: World) => void) => bothWays(raptor, byId(foe), [{ secondary: true }, foe === 'iron_swarm' ? {} : FIRE], (s) => s.cloak > 0, ready).map((r) => r.a);
+  assert.deepEqual(cloaks('nova_ascendant'), [true, true], 'hit by a laser that aims itself');
+  assert.deepEqual(cloaks('iron_swarm', (s, _, w) => s.dots.push({ damage: 1, left: 1, interval: 1, next: w.dt / 2, color: '#fff' })), [true, true], 'by corrosion');
+});
+
 test('a ship that a storm destroys at the start of a step does not get a turn in it, nor lose crew to a beam', () => {
   const seen = bothWays(byId('mire_leech'), byId('mire_leech'), [FIRE, FIRE], crewOf, (a, b, w) => {
     oneCrewEach(a, b);

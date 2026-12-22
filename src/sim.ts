@@ -11,7 +11,7 @@ import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { withHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
+import { EMPTY_INPUT, TRAIL_STEP, isCloaked, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
@@ -340,9 +340,9 @@ export class World {
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
-    // What a turn does to the other ship, bar damage and pushes, waits for its turn too, or player 1's ship would have the better of it.
-    // (Its moves don't: the ships that come later aim at where it is by then.)
-    this.turns = { guarded: new Set(this.ships.filter(isGuarded)), dying: new Set(), after: [] };
+    // The ships take their turns in order, so what a hit does besides damage waits until all have had theirs, or player 1's would
+    // have the better of it. (Player 1 still moves, pushes and raises a holo-field first.)
+    this.turns = { guarded: new Set(this.ships.filter(isGuarded)), cloaked: new Set(this.ships.filter(isCloaked)), dying: new Set(), after: [] };
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
     settleTurns(this);
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
