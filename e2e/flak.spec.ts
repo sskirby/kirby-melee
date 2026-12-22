@@ -29,7 +29,8 @@ test('a flak shell bursts into a cloud that is drawn while it hangs and freed wh
       w.useAbility(s, 'primary');
       for (let i = 0; i < 40 && !w.zones.length; i++) k.tick(1 / 60);
       k.tick(1 / 60);
-      return w.zones.map((z) => ({ id: z.id, look: z.look, age: z.duration - z.t, parts: partsOf(z.id).map((c) => ({ order: c.renderOrder, type: c.material.type, time: c.material.uniforms?.time?.value })) }));
+      return w.zones.map((z) => ({ id: z.id, look: z.look, age: z.duration - z.t - (1 - k.stepShare) * w.dt, // (as drawn, between the last two steps)
+        parts: partsOf(z.id).map((c) => ({ order: c.renderOrder, type: c.material.type, time: c.material.uniforms?.time?.value })) }));
     };
     // Only the frames that matter are drawn (software GL is slow on CI): the
     // clouds hang undrawn, then one drawn frame takes away what has gone.
