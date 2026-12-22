@@ -1196,6 +1196,16 @@ test('a host page that was asleep waits for a lost guest for as long as was left
   assert.ok(r.host.online!.givesUpIn! >= 19, `${r.host.online!.givesUpIn} s left`);
   r.pass(21);
   assert.equal(r.host.online!.waiting, true);
+
+  // Lost while it slept, but heard of only as it woke: the wait begins then.
+  const s = await withToken();
+  sleepThrough(60_000);
+  s.hostLink.drop();
+  s.pass(1);
+  assert.equal(s.host.online!.givesUpIn, 29);
+  // A tab that gets to look only once a minute still gives up.
+  for (let i = 0; i < 3; i++) { sleepThrough(60_000); s.pass(1); }
+  assert.equal(s.host.online!.waiting, true);
 });
 
 test('spectators hear that the guest is lost, also those who come during the wait, and that it is back', async () => {
@@ -1207,10 +1217,12 @@ test('spectators hear that the guest is lost, also those who come during the wai
   assert.deepEqual(r.watchers.map((w) => w.online!.absent), [true, true]);
   await backAgain(r);
   r.run(20);
-  assert.deepEqual(r.watchers.map((w) => [w.online!.absent, w.online!.resumed, w.online!.lock!.paused]), [[false, true, true], [false, true, true]]);
+  r.watch(await browser()); // and one who comes only now
+  r.settle();
+  assert.deepEqual(r.watchers.map((w) => [w.online!.absent, w.online!.resumed, w.online!.lock!.paused]), Array(3).fill([false, true, true]));
   r.host.online!.lock!.request = 'resume';
   r.run(30);
-  assert.deepEqual(r.watchers.map((w) => w.online!.resumed), [false, false]);
+  assert.deepEqual(r.watchers.map((w) => w.online!.resumed), [false, false, false]);
 });
 
 test('a guest who comes back once the host\'s input delay has grown plays by that delay', async () => {

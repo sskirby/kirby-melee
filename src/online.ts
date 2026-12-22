@@ -441,6 +441,8 @@ export class OnlineSession {
   absence: 'gone' | 'back' | null = null;
   /** Host: performance.now() until which their seat is kept. */
   heldUntil = 0;
+  /** Host: ...and since when, until the time that this page slept has been added to that. */
+  heldAt: number | null = null;
   /** Spectator: the host waits for a guest who was lost. */
   absent = false;
   /** The match goes on after a guest was lost, and nobody has resumed it yet. */
@@ -592,7 +594,9 @@ export class OnlineSession {
       // Our own page was asleep: what the others said meanwhile is still to be read.
       if (now - this.lastBeat > ASLEEP_PINGS * game.config.net.pingSeconds * 1000) {
         for (const from of [this, ...this.spectators]) from.heard = now;
-        this.heldUntil += now - this.lastBeat; // (nobody could get in either)
+        // Nobody could get in either. (Added once: a tab long out of sight may only get to look once a minute.)
+        if (this.heldAt !== null) this.heldUntil += now - Math.max(this.lastBeat, this.heldAt);
+        this.heldAt = null;
       }
       this.lastBeat = now;
       // Out of sight no frames are played, so what was lost of our last keys, the pause among them, goes again from here.
@@ -658,7 +662,8 @@ export class OnlineSession {
     const seconds = net.rejoinSeconds && Math.max(net.rejoinSeconds, this.theirAway ? net.awaySeconds : 0);
     if (!seconds || !this.inMatch || !link.token || !link.holdSeat || link.holdSeat() === 'gone') return false;
     countEvent('online/held');
-    this.heldUntil = performance.now() + seconds * 1000;
+    this.heldAt = performance.now();
+    this.heldUntil = this.heldAt + seconds * 1000;
     this.absence = 'gone';
     this.resumed = false;
     if (this.next) this.next.them = false;
@@ -900,7 +905,7 @@ export class OnlineSession {
         sp.ch.send(this.view());
         if (this.lock && g.state === 'playing' && this.start) sp.ch.send(this.matchMessage(true));
         else this.sendEnded(sp.ch);
-        if (this.absence) sp.ch.send({ type: 'absent', absent: true });
+        if (this.absence || this.resumed) sp.ch.send({ type: 'absent', absent: !!this.absence });
         // (Both, away or not: they may have missed one coming back while they loaded our tweaks.)
         this.away.forEach((away, who) => sp.ch.send({ type: 'away', who, away }));
         this.sendWatchers();
@@ -1066,7 +1071,7 @@ export class OnlineSession {
         break;
       case 'absent':
         if (!this.watching) break;
-        if (this.absent && msg.absent === false && g.state === 'playing') this.resumed = true;
+        if (msg.absent === false && g.state === 'playing') this.resumed = true;
         this.absent = msg.absent === true;
         g.render();
         break;
