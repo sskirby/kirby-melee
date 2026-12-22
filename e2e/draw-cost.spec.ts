@@ -308,8 +308,8 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
       return copy;
     };
     const mean = (d: Uint8ClampedArray) => { const sum = [0, 0, 0]; d.forEach((v, i) => { if (i % 4 < 3) sum[i % 4] += v; }); return sum.map((v) => v / (d.length / 4)); };
-    const spot = r.shipSpots(k.world!)[1], scale = r.canvas.width / innerWidth, half = Math.max(4, Math.round((spot.r * scale) / 3));
-    const ship = mean(draw().getImageData(Math.round(spot.x * scale) - half, Math.round(spot.y * scale) - half, 2 * half, 2 * half).data);
+    const picture = draw(), spot = r.shipSpots(k.world!)[1], scale = r.canvas.width / innerWidth, half = Math.max(4, Math.round((spot.r * scale) / 3));
+    const ship = mean(picture.getImageData(Math.round(spot.x * scale) - half, Math.round(spot.y * scale) - half, 2 * half, 2 * half).data);
     r.scene.visible = r.bgScene.visible = false;
     const empty = mean(draw().getImageData(0, 0, r.canvas.width, r.canvas.height).data);
     r.scene.visible = r.bgScene.visible = true;

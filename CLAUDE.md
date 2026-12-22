@@ -90,6 +90,8 @@ floating-point operations, or the saved fights change.
 
 ### Drawing (three.js)
 
+- A frame shows the world between its last two steps (`src/between-steps.ts`): places and `angle`s are taken care
+  of. Add any other number that moves a drawn thing a little every step to `Pose` there, or it stutters on a 144 Hz screen.
 - Free meshes with `freeTree` and a lone material with `freeMaterial`
   (`src/dispose.ts`), never `material.dispose()`, which can throw away a compiled
   shader the next match needs. Mark any shape or material that several things

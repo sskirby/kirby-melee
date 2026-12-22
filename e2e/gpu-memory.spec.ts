@@ -182,3 +182,20 @@ test('a planet whose picture arrives after the next match has begun is never sho
   expect(await late.evaluate(({ sky, body }) => ({ pictures: [sky.picture, ...sky.galaxies].filter((m) => m.visible).length, fading: sky.fadeIns.length, planet: body.planet!.obj.visible })))
     .toEqual({ pictures: 0, fading: 0, planet: false });
 });
+
+test('the pictures of explosions are made once, and the next renderer goes on with them', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const drawn = () => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(true); k.tick(1 / 60); });
+  await drawn();
+  await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 40_000 });
+  const first = await page.evaluateHandle(() => window.kirbyMelee.renderer.explosions.pictures);
+  const look = () => first.evaluate((p) => [...p.puffs, p.ring].map((t) => t.version));
+  const made = await look();
+  // Each puff has been blank and then given its picture, which is not see-through all over.
+  expect(await first.evaluate((p) => p.puffs.map((t) => t.version > 1 && (t.image.data as Uint8ClampedArray).some((v) => v > 100)))).toEqual([true, true, true]);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) }); k.newWorld(k.config.ships.slice(0, 2), [false, false], 1); });
+  await drawn();
+  expect(await first.evaluate((p) => window.kirbyMelee.renderer.explosions.pictures === p)).toBe(true);
+  expect(await look()).toEqual(made);
+});

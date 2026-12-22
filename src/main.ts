@@ -150,6 +150,8 @@ export class Game {
   world: World | null;
   controllers: Controller[];
   acc: number;
+  /** How far between the world's last two steps the picture shows it: 0 to 1 (Renderer.render). It holds still when the game does. */
+  stepShare = 1;
   picks: PlayerPick[];
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
@@ -959,7 +961,9 @@ export class Game {
     const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, passed, dt);
+    // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
+    if (passed && this.world) this.stepShare = Math.min(1, this.acc / this.world.dt);
+    if (this.rendering) this.renderer.render(this.world, passed, dt, this.stepShare);
     this.sound.setAmbient(this.state === 'menu');
     if (standstill) this.sound.reset();
     else if (running) {

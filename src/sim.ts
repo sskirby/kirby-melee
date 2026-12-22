@@ -108,6 +108,8 @@ export class World {
   loads = 0;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
+  /** Called as each step begins (the renderer remembers where everything was: src/between-steps.ts). */
+  beforeStep?: () => void;
 
   /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
   constructor(game: GameConfig, ships: ShipConfig[], opts: WorldOptions = {}) {
@@ -322,6 +324,7 @@ export class World {
 
   /** Advance one fixed timestep. `inputs[i]` controls ships[i]. */
   step(inputs: (Partial<Input> | undefined)[] = []): void {
+    this.beforeStep?.();
     this.time += this.dt;
 
     for (const w of this.wells) {

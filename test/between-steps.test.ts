@@ -1,0 +1,93 @@
+// What is drawn between two steps of the simulation (src/between-steps.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { duel, run, weightless } from './arena.ts';
+import { BetweenSteps } from '../src/between-steps.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
+import { radians } from '../src/angles.ts';
+import type { World } from '../src/sim.ts';
+
+/** What `read` says of the world as it is drawn a `share` of the way through its last step. */
+function drawn<T>(between: BetweenSteps, share: number, read: () => T): T {
+  let seen: T | undefined;
+  between.draw(share, () => { seen = read(); });
+  return seen!;
+}
+
+const setup = () => { const d = duel('talon_interceptor', 'bastion_carrier', { rules: weightless }); return { ...d, between: new BetweenSteps(d.w) }; };
+
+test('a fast ship moves as far in every frame on screens of any speed', () => {
+  for (const hz of [60, 75, 90, 144, 165]) {
+    const { w, s, between } = setup();
+    s.y = 900; s.vx = 500; // (clear of the other ship)
+    w.step();
+    const places: number[] = [], times: number[] = [];
+    let left = 0;
+    for (let frame = 0; frame < 60; frame++) {
+      for (left += 1 / hz; left >= w.dt; left -= w.dt) w.step();
+      places.push(drawn(between, left / w.dt, () => s.x));
+      times.push(drawn(between, left / w.dt, () => w.time));
+    }
+    for (let i = 1; i < places.length; i++) {
+      assert.ok(Math.abs(places[i] - places[i - 1] - 500 / hz) < 1e-6, `${hz} Hz, frame ${i}: ${places[i] - places[i - 1]}`);
+      assert.ok(Math.abs(times[i] - times[i - 1] - 1 / hz) < 1e-9, `${hz} Hz, frame ${i}: the clock`);
+    }
+  }
+});
+
+test('a turn is drawn part-way, the short way round, and so are a flare and a held beam', () => {
+  const { w, s, between } = setup();
+  w.hazards.push({ id: 900, kind: 'hazard', type: 'flare', phase: 'firing', x: 0, y: 0, t: 1, duration: 1, angle: radians(0), front: 100, caught: [], color: '#ffffff', alive: true });
+  s.angle = radians(Math.PI - 0.01);
+  s.channelLength = 200;
+  between.remember();
+  s.angle = radians(-Math.PI + 0.01);
+  s.channelLength = 204;
+  w.hazards[0].front = 102;
+  assert.ok(Math.abs(Math.cos(drawn(between, 0.5, () => s.angle)) + 1) < 1e-9);
+  assert.equal(drawn(between, 0.5, () => s.channelLength), 202);
+  assert.equal(drawn(between, 0.5, () => w.hazards[0].front), 101);
+});
+
+test('a ship crossing the edge is drawn at the edge, not half the arena away', () => {
+  const { w, s, between } = setup();
+  s.x = w.arena.width / 2 - 1; s.vx = 480;
+  w.step();
+  assert.ok(s.x < 0, 'it came in at the other side');
+  assert.ok(Math.abs(Math.abs(drawn(between, 0.5, () => s.x)) - w.arena.width / 2) < 2);
+});
+
+test('what jumps is drawn where it went, never in between', () => {
+  const { s, between } = setup();
+  between.remember();
+  const from = s.x;
+  s.x = from + 300; s.angle = radians(Math.PI * 0.9); s.channelLength = 400;
+  for (const share of [0, 0.5]) assert.deepEqual(drawn(between, share, () => [s.x, s.angle, s.channelLength]), [from + 300, Math.PI * 0.9, 400]);
+  // A flip on the spot too, and a beam's new length.
+  s.x = from;
+  assert.deepEqual(drawn(between, 0.5, () => [s.angle, s.channelLength]), [Math.PI * 0.9, 400]);
+});
+
+test('drawing between steps leaves the world exactly as it was, even when it fails', () => {
+  const { w, between } = setup();
+  const state = (w: World) => JSON.stringify(saveWorld(w));
+  run(w, 0.5, [{ thrust: true, left: true, primary: true }, { right: true }]);
+  const before = state(w), hash = hashWorld(w);
+  between.draw(0.3, () => assert.notEqual(state(w), before));
+  assert.throws(() => between.draw(0.3, () => { throw new Error('lost the GPU'); }), /lost the GPU/);
+  assert.equal(state(w), before);
+  assert.equal(hashWorld(w), hash);
+});
+
+test('a world replaced by a saved one is drawn as it is, until its next step', () => {
+  const { w, s, between } = setup();
+  s.vx = 500;
+  w.step();
+  const saved = saveWorld(w);
+  w.step();
+  loadWorld(w, saved);
+  const x = w.ships[0].x;
+  assert.equal(drawn(between, 0, () => w.ships[0].x), x);
+  w.step();
+  assert.equal(drawn(between, 0, () => w.ships[0].x), x);
+});

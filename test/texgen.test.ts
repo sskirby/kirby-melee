@@ -97,3 +97,13 @@ test('surface textures are full, opaque and the same every time', async () => {
   for (const kind of PLATING_KINDS) check(kind, PLATING_SIZE, () => platingPixels(kind));
   for (const kind of SKIN_KINDS) check(kind, SKIN_SIZE, () => skinPixels(kind));
 });
+
+test('a puff of smoke is thick in the middle and gone before its picture’s edge', async () => {
+  const { puffPixels, PUFF_SIZE: N, PUFFS } = await import('../src/puffgen.ts');
+  for (let which = 0; which < PUFFS; which++) {
+    const px = puffPixels(which), alpha = (x: number, y: number) => px[(y * N + x) * 4 + 3];
+    assert.equal(px.length, N * N * 4);
+    for (let i = 0; i < N; i++) for (const [x, y] of [[i, 0], [i, N - 1], [0, i], [N - 1, i]]) assert.ok(alpha(x, y) < 8, `edge ${x},${y}: ${alpha(x, y)}`);
+    assert.ok(alpha(N / 2, N / 2) > 100, `middle ${alpha(N / 2, N / 2)}`);
+  }
+});
