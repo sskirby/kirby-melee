@@ -45,6 +45,15 @@ description = "Build, then run the browser UI tests on the build (needs `npx pla
 depends = ["install"]
 run = "npx playwright test"
 
+[tasks.live]
+description = "Check the live site: its version, a match, and that Sentry and GoatCounter take its reports"
+depends = ["install"]
+run = "npx playwright test --config playwright.live.config.ts"
+
+[tasks.stamp]
+description = "Mark a pull request's last commit as reviewed or verified, or check that it is (tools/stamp.ts)"
+run = "node tools/stamp.ts"
+
 [tasks.tla]
 description = "Model-check the online protocol (tla/Lockstep.tla) with TLC, the TLA+ model checker"
 tools = { java = "temurin-21" } # only this task needs Java
@@ -52,7 +61,7 @@ run = "node tools/tla.ts"
 
 [tasks.record-replays]
 description = "Re-record test/golden/replays.json after a change that is meant to change how fights play out"
-run = "RECORD_REPLAYS=1 node --test test/net.test.ts"
+run = "RECORD_REPLAYS=1 node --test test/replays.test.ts"
 
 [tasks.docs]
 description = "Regenerate docs/config-reference.md and schemas/ from the config field descriptions and types in src/"

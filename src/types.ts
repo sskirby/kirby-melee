@@ -17,8 +17,6 @@ export type Color = string;
  * @minItems 4
  */
 export type BodyPalette = Color[];
-/** @minItems 1 */
-export type NebulaPalette = Color[];
 /**
  * A KeyboardEvent.code value.
  * @pattern ^[A-Za-z0-9]{1,32}$
@@ -351,8 +349,8 @@ export interface GameConfig {
     quality: { high?: QualityConfig; low?: QualityConfig };
     galaxyCount?: Count;
     distantGalaxyCount?: Count;
-    /** @minItems 1 */
-    nebulaPalettes?: NebulaPalette[];
+    /** None, or none with a colour in it: a sky without a nebula. */
+    nebulaPalettes?: Color[][];
     explosion?: Partial<ExplosionConfig>;
   };
 }

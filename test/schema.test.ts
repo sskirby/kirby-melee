@@ -104,7 +104,7 @@ test('a colour set too short to draw with is refused', async () => {
   const { game } = await load({});
   const [star] = game.variety!.centralBodyTypes!.filter((t) => t.kind === 'star');
   await assert.rejects(load({ [GAME]: { variety: { centralBodyTypes: [{ ...star, palettes: [['#ffffff', '#ff0000']] }] } } }), /palettes\[0\] needs at least 4 in its list, not 2/);
-  await assert.rejects(load({ [GAME]: { render: { nebulaPalettes: [] } } }), /nebulaPalettes needs at least 1 in its list, not 0/);
+  for (const nebulaPalettes of [[], [[]], [['#ff0000']]]) await load({ [GAME]: { render: { nebulaPalettes } } }); // (a sky without a nebula, or with one colour)
 });
 
 test('a setting the game does not know is pointed out, but can be played with', async () => {

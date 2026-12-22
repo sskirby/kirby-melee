@@ -1,10 +1,11 @@
 // The player ring closing in onto each ship at the start of a duel
 // (src/fx/start-highlight.ts), so players can find their ships.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: these tests check what is drawn when, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 /** Each ship's start ring after `seconds` of a fresh duel: whether it shows, and how far through it is. */
 async function ringsAfter(page: Page, seconds: number, setup = ''): Promise<({ visible: boolean; k: number; alpha: number; end: number; width: number; plain: [number, number] } | null)[]> {

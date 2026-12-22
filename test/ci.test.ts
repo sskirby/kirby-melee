@@ -1,10 +1,71 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
+import { checkFound, deal } from '../tools/e2e-part.ts';
 
-test('CI model-checks every TLA+ module', () => {
-  const root = new URL('../', import.meta.url);
-  const modules = readdirSync(new URL('tla/', root)).filter((f) => f.endsWith('.tla')).map((f) => f.slice(0, -4)).sort();
-  const listed = /module: \[(.*?)\]/.exec(readFileSync(new URL('.github/workflows/test.yml', root), 'utf8'));
-  assert.deepEqual(listed?.[1].split(', ').sort(), modules);
+const root = new URL('../', import.meta.url);
+const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
+const workflow = read('.github/workflows/test.yml');
+
+test('CI checks every TLA+ model, each on one machine', () => {
+  const files = readdirSync(new URL('tla/', root));
+  const models = files.filter((f) => f.endsWith('.cfg')).map((f) => f.slice(0, -4)).sort();
+  const machines = /models: \[(.*?)\]/.exec(workflow)![1].split(', ').map((names) => names.split(' '));
+  // A name is one model or all of a module's, as in tools/tla.ts.
+  const checked = machines.flatMap((names) => models.filter((m) => names.some((n) => m === n || m.startsWith(`${n}.`))));
+  assert.deepEqual(checked.sort(), models);
+  const modules = files.filter((f) => f.endsWith('.tla')).map((f) => f.slice(0, -4));
+  assert.deepEqual(modules.filter((m) => !models.some((model) => model.startsWith(`${m}.`))), [], 'modules with no model to check');
+});
+
+test('CI checks the TLA+ models again whenever something they are checked with changes', () => {
+  assert.deepEqual(/git diff --quiet "\$BEFORE" -- (.*?) \|\|/.exec(workflow)![1].split(' '), ['tla', 'tools/tla.ts', 'mise.toml', '.github/workflows/test.yml']);
+  // The tool stands alone: a file of ours it imported would have to be on the list too.
+  const imports = [...read('tools/tla.ts').matchAll(/\bfrom\s+['"](.+?)['"]|\bimport\s*\(?\s*['"](.+?)['"]/g)].map((m) => m[1] ?? m[2]);
+  assert.ok(imports.length > 3);
+  assert.deepEqual(imports.filter((i) => !i.startsWith('node:')), []);
+});
+
+const LISTING = `Listing tests:
+  [chromium] › a.spec.ts:1:1 › one
+  [chromium] › a.spec.ts:2:1 › two
+  [chromium] › b.spec.ts:1:1 › group › three
+Total: 3 tests in 2 files
+`;
+
+test('the browser tests are dealt out to the machines, each test to one', () => {
+  assert.deepEqual(deal(LISTING, 1, 2), ['[chromium] › a.spec.ts:1:1 › one', '[chromium] › b.spec.ts:1:1 › group › three']);
+  assert.deepEqual(deal(LISTING, 2, 2), ['[chromium] › a.spec.ts:2:1 › two']);
+});
+
+test('a list of browser tests that cannot be read, or tests playwright does not find again, stop CI', () => {
+  assert.throws(() => deal(LISTING.replaceAll('›', '>'), 1, 2), /Read 0 tests from a list of 3/);
+  assert.throws(() => deal(LISTING.replace('chromium] › ', 'chromium] ').replace('ts:1:1 › one', 'ts:1:1 one'), 1, 2), /Read 2 tests from a list of 3/);
+  assert.throws(() => deal('Listing tests:\nTotal: 0 tests in 0 files\n', 1, 2), /Read 0 tests/);
+  assert.doesNotThrow(() => checkFound(deal(LISTING, 2, 2), 'Total: 1 test in 1 file\n'));
+  assert.throws(() => checkFound(deal(LISTING, 1, 2), 'Total: 1 test in 1 file\n'), /found 1 of these 2 tests/);
+});
+
+const jobs = workflow.split(/^jobs:\n/m)[1];
+const passed = jobs.slice(jobs.search(/^  passed:/m));
+
+test('the "CI passed" job waits for every other job of the tests', () => {
+  const names = [...jobs.matchAll(/^  ([\w-]+):\s*(#.*)?$/gm)].map((m) => m[1]).filter((n) => n !== 'passed');
+  assert.deepEqual(/^    needs: \[(.*?)\]/m.exec(passed)?.[1].split(', ').sort(), names.sort());
+});
+
+test('the "CI passed" job always runs, and passes only if all the others did', () => {
+  assert.match(passed, /^    if: always\(\)/m); // GitHub counts a skipped check as passed
+  const script = /^        run: \|\n((?:          .*\n)+)/m.exec(passed)![1];
+  const exit = (results: Record<string, string>, models?: string) => {
+    const needs = Object.fromEntries(Object.entries({ unit: 'success', changes: 'success', tla: 'success', ui: 'success', ...results }).map(([job, result]) => [job, { result, outputs: job === 'changes' ? { models } : {} }]));
+    return spawnSync('bash', ['-e', '-c', script], { env: { ...process.env, NEEDS: JSON.stringify(needs) } }).status;
+  };
+  assert.equal(exit({}), 0);
+  assert.equal(exit({ tla: 'skipped' }), 0, 'no model changed');
+  assert.notEqual(exit({ tla: 'skipped' }, 'true'), 0, 'a model changed');
+  assert.notEqual(exit({ changes: 'failure', tla: 'skipped' }), 0, 'nobody knows whether a model changed');
+  for (const job of ['unit', 'changes', 'tla', 'ui']) for (const bad of ['failure', 'cancelled']) assert.notEqual(exit({ [job]: bad }), 0, `${job} ${bad}`);
+  for (const job of ['unit', 'changes', 'ui']) assert.notEqual(exit({ [job]: 'skipped' }), 0, `${job} skipped`);
 });

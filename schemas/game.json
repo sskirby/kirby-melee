@@ -473,9 +473,12 @@
     "nebulaPalettes": {
      "type": "array",
      "items": {
-      "$ref": "#/definitions/NebulaPalette"
+      "type": "array",
+      "items": {
+       "$ref": "#/definitions/Color"
+      }
      },
-     "minItems": 1
+     "description": "None, or none with a colour in it: a sky without a nebula."
     },
     "explosion": {
      "type": "object",
@@ -915,13 +918,6 @@
    "patternProperties": {
     "^_": {}
    }
-  },
-  "NebulaPalette": {
-   "type": "array",
-   "items": {
-    "$ref": "#/definitions/Color"
-   },
-   "minItems": 1
   },
   "Range": {
    "type": "array",

@@ -457,7 +457,7 @@
   },
   "render": {
     "cameraFov": 32,
-    "starCount": 1500,
+    "starCount": 2400,
     "showGravityRings": true,
     "playerColors": [
       "#4fd1ff",

@@ -1,0 +1,53 @@
+// Every matchup, played out and compared with the recorded fights (golden/replays.json) and with a copy
+// saved and loaded halfway. In a file of its own because it takes most of a minute of every core.
+import { test } from 'node:test';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
+import assert from 'node:assert/strict';
+import { readFile, writeFile } from 'node:fs/promises';
+import { loadConfig } from '../src/config.ts';
+import { readJson } from './helpers.ts';
+import type { ReplayResult } from './replay-worker.ts';
+
+const GOLDEN = new URL('./golden/replays.json', import.meta.url);
+
+const { ships } = await loadConfig(readJson);
+
+/** Every matchup replayed once, shared by the two tests below (see replay-worker.ts). */
+const replays = (async (): Promise<ReplayResult> => {
+  // Every ordered pair of ships with random keys, plus each ship AI vs AI against the next,
+  // dealt out to one worker per core.
+  const workers = Math.max(1, Math.min(availableParallelism(), 16));
+  const shares = Array.from({ length: workers }, () => ({ pairs: [] as [number, number][], aiPairs: [] as [number, number][] }));
+  let n = 0;
+  for (let i = 0; i < ships.length; i++) for (let j = 0; j < ships.length; j++) shares[n++ % workers].pairs.push([i, j]);
+  for (let i = 0; i < ships.length; i++) shares[n++ % workers].aiPairs.push([i, (i + 1) % ships.length]);
+  const run = (share: (typeof shares)[number]) => new Promise<ReplayResult>((resolve, reject) => {
+    const w = new Worker(new URL('./replay-worker.ts', import.meta.url), { workerData: share });
+    w.once('message', resolve);
+    w.once('error', reject);
+    w.once('exit', (code) => reject(new Error(`replay worker exited with code ${code}`)));
+  });
+  const results = await Promise.all(shares.map(run));
+  return { failures: results.flatMap((r) => r.failures), hashes: Object.assign({}, ...results.map((r) => r.hashes)) };
+})();
+replays.catch(() => {}); // reported by the tests that await it
+
+test('a saved world continues exactly like the original, for every matchup', async () => {
+  assert.deepEqual((await replays).failures, []);
+});
+
+test('every matchup plays out exactly as recorded', async () => {
+  // A refactor must not change a single step of any fight. When a change to the
+  // rules, the AI or a ship is meant to change how fights go, record the new
+  // fights with `mise run record-replays` and commit test/golden/replays.json.
+  const { hashes } = await replays;
+  const sorted = Object.fromEntries(Object.entries(hashes).sort(([a], [b]) => a.localeCompare(b)));
+  if (process.env.RECORD_REPLAYS) {
+    await writeFile(GOLDEN, JSON.stringify(sorted, null, 1) + '\n');
+    return;
+  }
+  const recorded = JSON.parse(await readFile(GOLDEN, 'utf8')) as Record<string, number>;
+  const changed = Object.keys({ ...recorded, ...sorted }).filter((k) => recorded[k] !== sorted[k]);
+  assert.deepEqual(changed, [], `${changed.length} fights no longer play out as recorded. If that is intended, run \`mise run record-replays\`.`);
+});

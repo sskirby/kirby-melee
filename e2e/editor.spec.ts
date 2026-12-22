@@ -168,7 +168,7 @@ async function holdConfig(page: Page): Promise<() => Promise<void>> {
   let release!: () => void;
   const released = new Promise<void>((resolve) => { release = resolve; });
   await page.route('**/config/**', async (route) => { await released; await route.continue(); });
-  return async () => { release(); await expect.poll(() => page.evaluate(() => window.kirbyMelee?.editor.saving)).toBe(false); };
+  return async () => { release(); await page.waitForFunction(() => window.kirbyMelee?.editor.saving === false); }; // (which, unlike evaluate, outlives the page: a save can load it afresh)
 }
 const withCrew = (text: string, crew: number) => text.replace(/"crew": \d+/, `"crew": ${crew}`);
 const withMass = (text: string, mass: number) => text.replace(/"mass": [\d.]+/, `"mass": ${mass}`);
@@ -358,14 +358,12 @@ test('an error after the menu is up offers a way out in its place, which the key
 });
 
 test.describe('an error in a frame', () => {
-  test.use({ allowedErrors: /drawing test error/ });
+  test.use({ allowedErrors: /first frame test error/ });
 
   test('says the game stopped and offers a way out', async ({ page }) => {
     // Not with openGame, which stops the loop before its first frame.
-    await page.addInitScript(([key, tweaks]) => {
-      localStorage.setItem(key, tweaks);
-      WebGL2RenderingContext.prototype.drawElements = () => { throw new Error('drawing test error'); };
-    }, [TWEAKS_KEY, tweaksFile({ [TALON]: { crew: 30 } }).buffer.toString()] as const);
+    await page.addInitScript(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/game.json': { render: { starCount: 100 } } }).buffer.toString()] as const);
+    await page.addInitScript(() => { WebGL2RenderingContext.prototype.clear = () => { throw new Error('first frame test error'); }; });
     await page.goto('/');
     await expect(page.locator('#fatal')).toContainText('The game stopped', { timeout: 30_000 });
     await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
