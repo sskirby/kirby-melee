@@ -29,7 +29,7 @@ import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
-import { RANDOM_SHIP } from './ui.tsx';
+import { RANDOM_SHIP } from './picks.ts';
 import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
