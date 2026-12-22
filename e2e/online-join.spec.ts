@@ -655,9 +655,101 @@ test('a host whose guest is lost mid-match sees how long it waits, and goes on, 
   await says(page, 2, { type: 'bye', closing: true });
   await play(page, 0.1);
   await expect(page.locator('#btn-resume')).toBeDisabled();
-  await expect(wait).toContainText('Your opponent lost connection.');
+  await expect(wait).toContainText('Your opponent lost connection');
+  for (const [width, height] of [[667, 375], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    await play(page, 0.1);
+    const box = (await wait.boundingBox())!;
+    expect(box.y, `on a phone of ${width}x${height}`).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('#btn-resume').boundingBox())!.y);
+  }
   await page.click('#btn-stop-waiting');
   await expect(status(page)).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
+});
+
+test('between two duels a host whose guest is lost can stop waiting, by button or by holding Esc, and keeps the room', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.exposeFunction('__relay', () => {});
+  const lostBetween = async () => {
+    await fakeLink(page, '__link', '__relay');
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+      k.connectOnline(Object.assign(window.__link, { token: 'secret', holdSeat: () => 'back' }) as unknown as NetLink, 0, 'ABCDE');
+      const o = k.online!, { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } = k.config.net;
+      o.beginMatch({
+        seed: 1, mode: 'team', ships: [ids[0], ids[2]], teams: [[ids[0], ids[1]], [ids[2], ids[3]]], hazards: 'normal', delayTicks: 6, hashEvery: 60,
+        tune: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds },
+      });
+      o.duelOver({ winner: 0, crew: [5, 0], energy: [5, 0] } as Parameters<typeof o.duelOver>[0]);
+    });
+    await play(page, 0.1);
+    expect(await overlay(page)).toEqual(['between', 'between']);
+    await expect(page.locator('#btn-stop-waiting')).toHaveCount(0);
+    await page.evaluate(() => window.__link.deliver({ type: 'bye', closing: true }));
+    await play(page, 0.1);
+    await expect(page.locator('#between')).toContainText('Your opponent lost connection. Waiting for them to come back...');
+    await expect(page.locator('#btn-stop-waiting')).toContainText('(hold Esc)');
+    await expect(page.locator('#btn-between-quit')).toHaveText('Leave online game');
+  };
+  const stopped = async () => {
+    await expect(status(page)).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
+    expect(await page.evaluate(() => window.kirbyMelee.online!.waiting)).toBe(true);
+    await page.evaluate(() => window.kirbyMelee.leaveOnline());
+  };
+  await lostBetween();
+  await page.keyboard.press('Escape'); // a tap does nothing
+  await play(page, 0.1);
+  expect(await overlay(page)).toEqual(['between', 'between']);
+  await expect(page.locator('#between')).not.toContainText('Hold Esc to leave');
+  await page.keyboard.down('Escape');
+  await play(page, 0.5);
+  await expect.poll(() => page.locator('#btn-stop-waiting').evaluate((el) => el.style.backgroundImage)).toMatch(/ (49|50|51)[.\d]*%/); // fills up
+  await play(page, 0.6);
+  await page.keyboard.up('Escape');
+  await stopped();
+  await lostBetween();
+  await page.click('#btn-stop-waiting');
+  await stopped();
+});
+
+test('a guest whose host is gone for good hears so in the end, and only a count of it is reported', async ({ page }) => {
+  const { sentry, counted } = await reports(page);
+  await noPixels(page);
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  await fakePeerJs(page);
+  const peers = () => page.evaluate(() => window.__peers?.length ?? 0);
+  const comeBack = (seconds: number) => page.evaluate((s) => { window.kirbyMelee.config.net.rejoinSeconds = s; window.kirbyMelee.lobby.comeBack('ABCDE'); }, seconds);
+  const fails = async (type: string) => {
+    await expect(status(page)).toHaveText(/Connecting to the host/);
+    await page.evaluate((type) => window.__peers!.at(-1)!.emit('error', { type, message: 'gone' }), type);
+  };
+  await comeBack(3);
+  // Turned away as the host has yet to notice that our seat is free: it may be let in a moment later.
+  await expect(status(page)).toHaveText(/Connecting to the host/);
+  await page.evaluate(() => { const c = window.__peers!.at(-1)!.conns[0]; c.open = true; c.emit('open'); });
+  await expect(status(page)).toHaveText(/Waiting for the host to answer/);
+  await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('data', { type: 'full' }));
+  await expect(status(page)).toHaveText(/trying again/);
+  // The next try goes to the same room, whatever is in the box by then.
+  await page.fill('#join-code', 'zzzzz');
+  await fails('peer-unavailable');
+  expect(await page.evaluate(() => window.__peers!.at(-1)!.conns[0].to)).toMatch(/ABCDE$/);
+  await expect(status(page)).toHaveText('Could not get back into the fight. The host\'s game is gone.');
+  await expect.poll(() => counted).toContain('online/not-back/join');
+  expect(counted.filter((c) => c.includes('online/failed'))).toEqual([]);
+
+  // Closing the dialog ends the tries.
+  await comeBack(30);
+  await fails('peer-unavailable');
+  await expect(status(page)).toHaveText(/trying again/);
+  const n = await peers();
+  await page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await page.waitForTimeout(2300); // (longer than the wait between two tries)
+  expect(await peers()).toBe(n);
+  expect(sentry.join('\n')).not.toContain('JoinError');
 });
 
 test('a guest who loses touch mid-match gets back into the fight by itself, trying again if need be; a reload keeps its seat too', async ({ page }) => {
@@ -679,7 +771,7 @@ test('a guest who loses touch mid-match gets back into the fight by itself, tryi
       return (c.sent[0] as { token?: string }).token;
     });
     await expect(status(page)).toContainText('Waiting for the host to answer');
-    await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('data', { type: 'welcome', role: 'play' }));
+    await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('data', { type: 'welcome', role: 'play', back: true }));
     await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
     return token;
   };
@@ -700,13 +792,18 @@ test('a guest who loses touch mid-match gets back into the fight by itself, tryi
   await play(page, 0.2);
 
   await page.evaluate(() => { const c = window.__peers!.at(-1)!.conns[0]; c.open = false; c.emit('close'); });
+  // Keys meant for the fight don't reach the dialog.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await play(page, 0.1);
+  expect((await overlay(page))[1]).toBe('online');
   await expect(status(page)).toHaveText('Lost the connection, so getting you back into the fight. Connecting to the host...');
   await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'gone' }));
   await expect(status(page)).toHaveText('Lost the connection, so getting you back into the fight. Could not reach the host yet, trying again...');
   await expect(status(page)).toHaveText(/Connecting to the host/);
   expect(await letIn()).toBe(token);
   await hello();
-  await host({ type: 'match', start, duels: [], n: 0, p: false, by: -1, ended: false, round: 1 });
+  await host({ type: 'match', start, duels: [], n: 0, p: false, by: -1, ended: false, round: 1, budgets: [100, 100] });
   expect(await overlay(page)).toEqual(['playing', null]);
   await play(page, 0.1);
   await expect(page.locator('#pause')).toContainText('You are back in the fight. Either of you can resume.');

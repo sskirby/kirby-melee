@@ -168,7 +168,8 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
   const g = player();
   const sent: NetMessage[] = [];
   const channel = (): Channel => ({ send: (m) => { sent.push(m); }, close() {}, onMessage() {}, onClose() {} });
-  const link = Object.assign(channel(), { onSpectator: null as ((ch: Channel) => boolean) | null });
+  // (A guest who is back in a match it was lost from: a 'match' means nothing to any other.)
+  const link = Object.assign(channel(), { onSpectator: null as ((ch: Channel) => boolean) | null, back: way === 'host to guest' });
   const me = way === 'host to guest' ? 1 : way === 'host to spectator' ? SPECTATOR : 0;
   g.connectOnline(link, me, 'TEST');
   const hear = (m: Msg) => link.onMessage(m as Received);
@@ -298,7 +299,7 @@ for (const way of WAYS) {
       if (began) {
         assert.ok(STARTS[way].includes(m.type), `${m.type} started a match`);
         if (way === 'host to guest' && m.type === 'start') assert.ok(state === 'menu' || state === 'over', `a match started while ${state}`);
-        if (way === 'host to guest' && m.type === 'match') assert.deepEqual([state, matches, session.matches], ['menu', 0, m.round], 'back in a match it was never lost from');
+        if (way === 'host to guest' && m.type === 'match') assert.deepEqual([state, matches, session.matches], ['menu', 0, m.round], 'back in a match while in another');
         if (m.type === 'next') assert.deepEqual([state, m.k], ['between', duels], 'ready for another duel');
         if (m.type === 'match') assert.equal(session.lock!.tick, m.n, 'not where the host is');
         if (m.type === 'match' && g.teamMatch) assert.equal(g.teamMatch.duels.length, (m.duels as unknown[]).length, 'duels left out');

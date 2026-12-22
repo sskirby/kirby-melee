@@ -420,7 +420,7 @@ test('a seat kept for a guest lost mid-match goes only to who brings its token; 
     return conn;
   };
   const first = await knock('mine');
-  assert.deepEqual([joins, link.token], [1, 'mine']);
+  assert.deepEqual([joins, link.token, first.sent], [1, 'mine', [{ type: 'welcome', role: 'play' }]]);
   await knock('mine'); // (another tab of the same browser)
   await knock('other');
   assert.deepEqual([joins, watching], [1, ['mine', 'other']]);
@@ -430,7 +430,7 @@ test('a seat kept for a guest lost mid-match goes only to who brings its token; 
   for (const token of ['other', undefined, 5, '', 'x'.repeat(65)]) await knock(token);
   assert.deepEqual([joins, watching.length], [1, 7]);
   const back = await knock('mine');
-  assert.deepEqual([joins, back.sent, link.conn, link.kept, link.seatFree], [2, [{ type: 'welcome', role: 'play' }], back, false, false]);
+  assert.deepEqual([joins, back.sent, link.conn, link.kept, link.seatFree], [2, [{ type: 'welcome', role: 'play', back: true }], back, false, false]);
   await sleep(250);
   assert.deepEqual([first.open, back.open], [false, true]);
 

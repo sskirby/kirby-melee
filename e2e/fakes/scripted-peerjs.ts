@@ -20,6 +20,8 @@ class OpeningChannel extends EventTarget {
 /** PeerJS's DataConnection: it opens (and says so) only when the test emits 'open'. */
 class ScriptedConnection extends JsonConnection {
   open = false;
+  /** The peer it leads to. */
+  to = '';
   /** Every message sent on it. */
   sent: unknown[] = [];
   peerConnection = { createDataChannel: () => new OpeningChannel() };
@@ -41,8 +43,9 @@ class ScriptedPeer extends Emitter {
     (window.__peers ??= []).push(this);
     setTimeout(() => this.emit('open'));
   }
-  connect() {
+  connect(to: string) {
     const c = new ScriptedConnection();
+    c.to = to;
     this.conns.push(c);
     return c;
   }

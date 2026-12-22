@@ -490,6 +490,8 @@ export interface Channel {
   readonly seatFree?: boolean;
   /** What the guest asks for its seat with: a secret between its browser and the host. Whoever brings it again is the same guest. */
   readonly token?: string;
+  /** Guest: the host kept our seat, in a match we were lost from. It sends us that next. */
+  readonly back?: boolean;
   /** Host: the guest is lost in the middle of a match, so hang up, but give the seat to nobody but them (their token). Else as freeSeat. */
   holdSeat?: () => BrokerState;
   /** Host: the guest asks for its seat again though it still has it. Say whether it was lost, unnoticed until now, and the seat is held for it (holdSeat). */
@@ -662,6 +664,7 @@ export class NetLink implements Channel {
   token = '';
   /** Host: the seat is kept for the guest with that token. */
   kept = false;
+  back = false;
   onReturn: () => boolean = () => false;
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator: ((ch: Channel) => boolean) | null = null;
@@ -928,7 +931,7 @@ export class NetLink implements Channel {
           if (this.conn) { this.#late.push(() => ask(token)); return; } // someone is taking the seat: soon we know whether they did
           this.conn = conn;
           this.token = token;
-          conn.send({ type: 'welcome', role: 'play' });
+          conn.send({ type: 'welcome', role: 'play', ...(back && { back }) });
           ready();
         };
         whenAsked(conn, ask);
@@ -967,7 +970,10 @@ export class NetLink implements Channel {
         const w = this.#welcome;
         if (w) {
           this.#welcome = null;
-          if (data.type === 'welcome') w.resolve(data.role === 'watch' ? 'watch' : 'play');
+          if (data.type === 'welcome') {
+            this.back = data.back === true;
+            w.resolve(data.role === 'watch' ? 'watch' : 'play');
+          }
           else if (data.type === 'full') w.reject(new JoinError('answer', 'full', 'That game is full.'));
           else w.reject(new JoinError('answer', 'version', 'You and the host are running different versions of the game. Both reload the page, then host and join again.'));
           return;

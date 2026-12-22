@@ -21,7 +21,7 @@ import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
-import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
+import { DIALOG_GRACE_SECONDS, forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, asReported, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
@@ -138,9 +138,6 @@ async function boot() {
   if (join) game.lobby.open(join);
   else forgetInvite(); // (an empty one)
 }
-
-/** How long Esc does nothing after the online dialog comes up in the middle of something else. */
-const DIALOG_GRACE_SECONDS = 1;
 
 /** `n` out of `max`, as a whole percentage. */
 const percent = (n: number, max: number): number => Math.round((100 * n) / max);
@@ -1060,7 +1057,7 @@ export class Game {
     this.hold = null;
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
     if (action === 'stopWaiting') {
-      this.pauseOrWait();
+      if (this.state !== 'between') this.pauseOrWait();
       return;
     }
     if (this.state !== 'between') return;
@@ -1166,7 +1163,7 @@ export class Game {
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
+    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint, this.holdProgress('leave'), this.holdProgress('stopWaiting')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

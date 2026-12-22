@@ -14,6 +14,7 @@ import type { Mode, PlayerPick } from './main.ts';
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
+/** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
 const SEAT_KEY = 'kirbyMelee.seat';
 
 /** What is remembered of one player's column of the menu. */
@@ -65,18 +66,22 @@ export function parseLocalChoices(text: string | null): LocalChoices {
 /** The online seat this page last had, for when nothing can be saved. */
 let seat: { code: string; token: string } | null = null;
 
-/** What to ask for the guest's seat in this room with: the token this browser last had it with, or a new one. */
+/** What to ask for the guest's seat in this room with: the token this tab, or else this browser, last had it with, or a new one. */
 export function seatToken(code: string): string {
   if (seat?.code === code) return seat.token;
-  try {
-    const saved = JSON.parse(read(SEAT_KEY) ?? 'null') as { code?: unknown; token?: unknown } | null;
-    if (saved?.code === code && typeof saved.token === 'string' && saved.token) return saved.token;
-  } catch { /* not ours: a new one */ }
+  for (const store of [() => sessionStorage, () => localStorage]) {
+    try {
+      const saved = JSON.parse(store().getItem(SEAT_KEY) ?? 'null') as { code?: unknown; token?: unknown } | null;
+      if (saved?.code === code && typeof saved.token === 'string' && saved.token) return saved.token;
+    } catch { /* blocked, or not ours */ }
+  }
   return [...crypto.getRandomValues(new Uint32Array(4))].map((n) => n.toString(16).padStart(8, '0')).join('');
 }
 
 /** We have the guest's seat in this room, with this token: a reloaded page gets it back with it. */
 export function rememberSeat(code: string, token: string): void {
   seat = { code, token };
-  write(SEAT_KEY, JSON.stringify(seat));
+  const saved = JSON.stringify(seat);
+  write(SEAT_KEY, saved);
+  try { sessionStorage.setItem(SEAT_KEY, saved); } catch { /* as in write */ }
 }

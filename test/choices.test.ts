@@ -1,7 +1,7 @@
 // The remembered menu choices (src/choices.ts): whatever a browser hands back, only what makes sense is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLocalChoices } from '../src/choices.ts';
+import { parseLocalChoices, rememberSeat, seatToken } from '../src/choices.ts';
 
 test('local choices read back as they were saved', () => {
   const saved = { mode: 'team' as const, players: [{ ship: 'a', human: true, skill: 'normal' as const, budget: 60 }, { ship: 'random', human: false, skill: 'easy' as const, budget: 100 }] };
@@ -12,4 +12,22 @@ test('saved choices that make no sense are left out, and the rest kept', () => {
   for (const text of [null, '', '[broken', 'null', '7', '"duel"', '[]', '{"mode":"race","players":{}}']) assert.deepEqual(parseLocalChoices(text), { players: [] }, String(text));
   assert.deepEqual(parseLocalChoices('{"mode":"duel","players":[null,{"ship":5,"human":"no","skill":"godlike","budget":"60"},{"ship":"b","budget":1e999}]}'),
     { mode: 'duel', players: [{}, {}, { ship: 'b' }] });
+});
+
+test('a tab asks for its own seat again, whichever room another tab plays in, and a new tab for the browser\'s last', () => {
+  const store = (kept: Map<string, string>) => ({ getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } }) as Storage;
+  const browser = new Map<string, string>(), tabs = [new Map<string, string>(), new Map<string, string>(), new Map<string, string>()];
+  const inTab = (i: number) => { globalThis.localStorage = store(browser); globalThis.sessionStorage = store(tabs[i]); };
+  /** What a page that was reloaded no longer has in memory. */
+  const forget = () => { const s = store(new Map()), { localStorage, sessionStorage } = globalThis; globalThis.localStorage = globalThis.sessionStorage = s; rememberSeat('OTHER', 'x'); Object.assign(globalThis, { localStorage, sessionStorage }); };
+  inTab(0);
+  rememberSeat('ROOMA', 'a');
+  inTab(1);
+  rememberSeat('ROOMB', 'b');
+  forget();
+  inTab(0);
+  assert.equal(seatToken('ROOMA'), 'a');
+  assert.match(seatToken('ROOMC'), /^[0-9a-f]{32}$/);
+  inTab(2);
+  assert.equal(seatToken('ROOMB'), 'b');
 });

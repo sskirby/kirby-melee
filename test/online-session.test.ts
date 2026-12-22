@@ -4,7 +4,7 @@
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { room, browser, shipped, wait, Room } from './room.ts';
+import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { GameState } from '../src/main.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
@@ -1084,9 +1084,7 @@ test('the guest\'s seat is given back before the host has noticed only if nothin
   r.guestLink.loses = () => true;
   wait(500);
   const early = await browser();
-  r.watch(early);
-  r.hostLink.token = 'secret';
-  for (const sp of r.host.online!.spectators) (sp.ch as { token?: string }).token = 'secret';
+  r.watch(early, { token: 'secret' });
   r.pass(11);
   assert.deepEqual([r.host.online!.absence, early.joining, r.watchers[0].joining], ['gone', 'TEST', null]);
 });
@@ -1097,8 +1095,138 @@ test('a match sent to a guest who has begun one, or without saying how many had 
   r.guest.online!.receive(JSON.parse(JSON.stringify(r.host.online!.matchMessage(true))) as Received);
   assert.equal(r.guest.online!.lock, lock);
   const s = await room();
-  s.guest.online!.receive({ ...JSON.parse(JSON.stringify(r.host.online!.matchMessage(true))) as Received, round: 'x' } as Received);
+  const match = (change: object = {}) => s.guest.online!.receive({ ...JSON.parse(JSON.stringify(r.host.online!.matchMessage(true))) as Received, ...change } as Received);
+  match();
+  assert.equal(s.guest.state, 'menu', 'it was lost from none');
+  s.guestLink.back = true;
+  for (const odd of [{ round: 'x' }, { round: 0 }, { budgets: undefined }, { budgets: [100] }, { budgets: [100, '100'] }]) match(odd);
   assert.equal(s.guest.state, 'menu');
+  match();
+  assert.equal(s.guest.state, 'playing');
+});
+
+test('a guest back in a team battle takes both budgets from the host, so that a rematch with the same teams can begin', async () => {
+  const r = await withToken(async () => {
+    const r = await room();
+    r.host.setMode('team');
+    r.settle();
+    // More than a page asks for at first.
+    const team: string[] = [];
+    let budget = 0;
+    for (const s of r.guest.config.ships) if (budget <= r.guest.config.teams.defaultBudget) { team.push(s.id); budget += s.score; }
+    for (const g of [r.host, r.guest]) g.pick({ budget, team });
+    r.settle();
+    r.ready();
+    return r;
+  });
+  assert.equal(r.host.state, 'playing');
+  const { budget } = r.host.picks[1];
+  r.hostLink.drop();
+  const back = await backAgain(r);
+  assert.deepEqual(back.picks.map((p) => p.budget), [budget, budget]);
+  back.online!.lock!.request = 'resume';
+  while (states(r)[0] !== 'over') {
+    finishDuel(r, 1, 2);
+    if (states(r)[0] === 'between') for (const g of [r.host, back]) g.online!.sendNextReady();
+    r.settle();
+  }
+  r.ready();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+});
+
+test('a guest who reloads again, or loses touch again, before it has the match is still waited for', async () => {
+  const r = await withToken();
+  r.hostLink.drop();
+  const half = await browser();
+  r.rejoin(half);
+  assert.equal(half.online!.inMatch, true); // so its page says goodbye as one that may be back (e2e/online-join.spec.ts)
+  r.guestLink.drop();
+  assert.deepEqual([half.joining, half.left, r.host.online!.absence], ['TEST', { keepInvite: true }, 'gone']);
+  assert.equal((await backAgain(r)).state, 'playing');
+
+  // One who has only just joined has nothing to come back to.
+  const s = await room();
+  assert.equal(s.guest.online!.inMatch, false);
+});
+
+test('between two duels the host can stop waiting for a guest who was lost', async () => {
+  const r = await withToken(teamBattle);
+  finishDuel(r, 1, 2);
+  assert.equal(r.host.online!.mayStopWaiting, false);
+  r.hostLink.drop();
+  assert.equal(r.host.online!.mayStopWaiting, true);
+  r.host.online!.stopWaiting();
+  waitsForGuest(r.host, 'You stopped waiting for your opponent.');
+});
+
+test('the duel after a return counts as any other: a pause in it is nobody\'s return', async () => {
+  const r = await withToken(teamBattle);
+  finishDuel(r, 1, 2);
+  r.hostLink.drop();
+  const back = await backAgain(r);
+  assert.deepEqual(r.all((g) => g.online!.resumed), [false, false, false], 'there is nothing to resume between duels');
+  for (const g of [r.host, back]) g.online!.sendNextReady();
+  r.settle();
+  r.host.online!.lock!.request = 'pause';
+  r.runUntil(() => r.all((g) => g.online!.lock!.paused).every(Boolean), 'all paused');
+  assert.deepEqual(r.all((g) => g.online!.resumed), [false, false, false]);
+});
+
+test('the seat of a guest who is given up on is offered to nobody who came to watch meanwhile', async () => {
+  const r = await withToken();
+  r.hostLink.drop();
+  r.pass(1);
+  const stranger = await browser();
+  r.watch(stranger, { token: 'other' });
+  r.settle();
+  r.host.online!.stopWaiting();
+  r.settle();
+  waitsForGuest(r.host, 'You stopped waiting for your opponent.');
+  assert.deepEqual([stranger.joining, stranger.online!.watching], [null, true]);
+});
+
+test('a host page that was asleep waits for a lost guest for as long as was left when it fell asleep', async () => {
+  const r = await withToken();
+  r.hostLink.drop();
+  r.pass(10);
+  // (Asleep, its timers don't run: the next is this much late.)
+  sleepThrough(60_000);
+  r.pass(1);
+  assert.equal(r.host.online!.absence, 'gone');
+  assert.ok(r.host.online!.givesUpIn! >= 19, `${r.host.online!.givesUpIn} s left`);
+  r.pass(21);
+  assert.equal(r.host.online!.waiting, true);
+});
+
+test('spectators hear that the guest is lost, also those who come during the wait, and that it is back', async () => {
+  const r = await withToken();
+  r.hostLink.drop();
+  const late = await browser();
+  r.watch(late);
+  r.settle();
+  assert.deepEqual(r.watchers.map((w) => w.online!.absent), [true, true]);
+  await backAgain(r);
+  r.run(20);
+  assert.deepEqual(r.watchers.map((w) => [w.online!.absent, w.online!.resumed, w.online!.lock!.paused]), [[false, true, true], [false, true, true]]);
+  r.host.online!.lock!.request = 'resume';
+  r.run(30);
+  assert.deepEqual(r.watchers.map((w) => w.online!.resumed), [false, false]);
+});
+
+test('a guest who comes back once the host\'s input delay has grown plays by that delay', async () => {
+  const r = await withToken();
+  const { lock } = r.host.online!;
+  const first = lock!.delayTicks;
+  lock!.retune(first + 10);
+  r.run(5);
+  assert.ok(lock!.delayTicks > first);
+  r.hostLink.drop();
+  const back = await backAgain(r);
+  assert.equal(back.online!.start!.delayTicks, lock!.delayTicks);
+  back.online!.lock!.request = 'resume';
+  r.run(120);
+  assert.ok(r.host.online!.lock!.tick > lock!.delayTicks * 2);
+  inStep(r);
 });
 
 // ---------------------------------------------------------------- losing the other side
