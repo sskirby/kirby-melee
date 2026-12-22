@@ -4,18 +4,11 @@ import { test, expect, openGame, noPixels } from './fixtures.ts';
 test.use({ viewport: { width: 640, height: 400 } });
 
 test('a hit lights up the hull of the ship that took it, and leaves a decloak or transform flash alone', async ({ page }) => {
-  const t0 = Date.now();
-  page.on('console', (m) => { if (m.text().startsWith('TIME')) console.log(m.text()); });
   await openGame(page);
-  console.log('TIME openGame', Date.now() - t0);
   const seen = await page.evaluate(() => {
-    let last = performance.now();
-    const mark = (s: string) => { const t = performance.now(); console.log(`TIME ${s} ${Math.round(t - last)}`); last = t; };
     const k = window.kirbyMelee, r = k.renderer;
     k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, true], seed: 5 });
-    mark('startMatch');
     k.tick(1 / 60);
-    mark('tick');
     const w = k.world!;
     w.ships.forEach((s, i) => { s.x = i ? 150 : -150; s.y = 700; s.vx = s.vy = 0; });
     const canvas = r.gl.domElement, W = canvas.width, H = canvas.height;
@@ -26,10 +19,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
       r.shake = 0;
       r.updateCamera(w, 0, true);
       r.render(w, dt);
-      mark('look render');
       ctx.drawImage(canvas, 0, 0); // read in the same task as the draw, before the browser clears it
-      ctx.getImageData(0, 0, 1, 1);
-      mark('look read');
       return r.shipSpots(w).map(({ x, y }) => {
         const k = W / window.innerWidth, d = ctx.getImageData(Math.round(x * k) - 8, Math.round(y * k) - 8, 16, 16).data;
         let sum = 0;
@@ -39,19 +29,17 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
     };
     // Frames that only let time pass are not put on the screen: the software GPU takes so long over
     // them that a CI machine nearly ran out of the test's limit. three.js still does all its own work.
-    const draws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'] as const;
+    const draws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'clear', 'blitFramebuffer'] as const;
     const passTime = (frames: number) => {
       const gl = r.gl.getContext() as WebGL2RenderingContext;
       for (const d of draws) gl[d] = () => {};
-      mark('before pass');
       for (let i = 0; i < frames; i++) r.render(w, 1 / 60);
-      mark(`pass ${frames}`);
       for (const d of draws) delete (gl as Partial<WebGL2RenderingContext>)[d];
     };
     // Once to have the shader built (a new one shows a frame or a few late).
     const [a] = w.ships;
     w.damageShip(a, 1);
-    for (let i = 0; i < 12; i++) { r.render(w, 1 / 60); mark(`warm ${i}`); }
+    for (let i = 0; i < 12; i++) r.render(w, 1 / 60);
     const before = look(0);
     const [light, hard] = [1, 6].map((damage) => {
       w.damageShip(a, damage);

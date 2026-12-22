@@ -77,11 +77,6 @@ jobs:
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
         run: node tools/e2e-part.ts ${{ matrix.part }} ${{ strategy.job-total }}
-      - name: TEMPORARY timing of the hull flash test alone, and after gpu-memory
-        if: matrix.part == 1
-        run: |
-          TIMING=1 npx playwright test e2e/hit-flash.spec.ts:6 --repeat-each=2 --workers 1 --reporter list
-          TIMING=1 npx playwright test e2e/gpu-memory.spec.ts:17 e2e/hit-flash.spec.ts:6 --workers 1 --reporter list
       # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
       - name: Run the failed tests again, recording traces (the job still fails)
         if: failure() && steps.ui.conclusion == 'failure'
