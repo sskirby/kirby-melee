@@ -52,10 +52,14 @@ function cubeTexture(faces: Uint8ClampedArray[], size: number, format: THREE.Pix
   return t;
 }
 
-/** A planet's textures, its faces shared out among the workers, `size` pixels along each. Null if they stopped being `wanted` on the way. */
-export async function planetTextures(p: Theme['centralBody'], size: number, wanted: () => boolean): Promise<PlanetTextures | null> {
+/**
+ * A planet's textures, its faces shared out among the workers, `size` pixels along each. They are all asked for at once,
+ * or, given `wanted`, a few at a time while it says so: null once it doesn't.
+ */
+export async function planetTextures(p: Theme['centralBody'], size: number, wanted?: () => boolean): Promise<PlanetTextures | null> {
   const { look, colors, clouds, land, iceCaps, seed } = p, spec = { look, colors, clouds, land, iceCaps };
-  const faces = await runWhileWanted(PLANET_FACES, (face) => ({ kind: 'planet', spec, seed, face, size }), wanted);
+  const job = (face: number) => ({ kind: 'planet', spec, seed, face, size }) as const;
+  const faces = await (wanted ? runWhileWanted(PLANET_FACES, job, wanted) : Promise.all(Array.from({ length: PLANET_FACES }, (_, face) => runJob(job(face)))));
   if (!faces) return null;
   return {
     surface: cubeTexture(faces.map((f) => f.surface), size, THREE.RGBAFormat, THREE.SRGBColorSpace),

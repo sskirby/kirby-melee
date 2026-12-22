@@ -240,12 +240,12 @@ export class PlanetLook {
     this.paint(p, lowPower ? FACE_SIZE.low : FACE_SIZE.high).catch((err) => console.error('Could not make the planet textures', err));
   }
 
-  /** Have the pictures made: a quick sketch, then (once the workers have been asked for the sky too) the full ones. */
+  /** Have the pictures made: a quick sketch, all of it asked for before the sky, then the full ones. */
   private async paint(p: Theme['centralBody'], size: number): Promise<void> {
     for (const sketch of [true, false]) {
       // (Without workers the page stands still meanwhile, so it makes do with less.)
       const full = workersRun() ? size : FACE_SIZE.low;
-      const made = await planetTextures(p, sketch ? full * SKETCH : full, () => !this.disposed);
+      const made = await (sketch ? planetTextures(p, full * SKETCH) : planetTextures(p, full, () => !this.disposed));
       if (!made) return;
       if (this.disposed) { freeAll(made); return; } // a newer body replaced this one
       const u = this.spin.material.uniforms, last = this.pictures;

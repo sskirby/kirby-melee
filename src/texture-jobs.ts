@@ -74,8 +74,8 @@ function startJob<J extends TextureJob>(job: J): Promise<JobResult<J>> {
 export const workersRun = (): boolean => !broken;
 
 /**
- * Run `count` jobs, handing each worker its next only when one is done, and stop once they are no longer `wanted`
- * (null): so what is asked for meanwhile, such as the next match's pictures, waits for one job at most, not for all of them.
+ * Run `count` jobs, only as many at once as there are workers, and stop once they are no longer `wanted` (null):
+ * so what is asked for meanwhile, such as the next match's pictures, waits for a job or two, not for all of them.
  */
 export async function runWhileWanted<J extends TextureJob>(count: number, job: (i: number) => J, wanted: () => boolean): Promise<JobResult<J>[] | null> {
   const results: JobResult<J>[] = [];
