@@ -17,6 +17,7 @@ import { Sound } from './audio.ts';
 import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
+import { Recording, Replay, type FightSetup } from './replay.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
@@ -35,8 +36,13 @@ const DEFAULT_COLORS: Color[] = ['#4fd1ff', '#ff7a59'];
 /** No ships, for `Renderer.revealCloaked` outside a local pause. */
 const NO_SHIPS: ReadonlySet<number> = new Set();
 
+/** How long a frame may spend getting a replay to the part it shows, in milliseconds. */
+const REPLAY_CATCH_UP_MS = 40;
+/** How fast a replay in slow motion plays. */
+const SLOW_MOTION = 0.5;
+
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over';
-export type Overlay = 'menu' | 'pause' | 'over' | 'between' | 'online' | 'tweaks' | null;
+export type Overlay = 'menu' | 'pause' | 'over' | 'replay' | 'between' | 'online' | 'tweaks' | null;
 export type Mode = 'duel' | 'team';
 
 /** One player's column of the menu. */
@@ -176,6 +182,12 @@ export class Game {
   fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
   /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
   matchStats: MatchStats | null = null;
+  /** What is being pressed in this world's fight, to watch it again. */
+  recording: Recording | null = null;
+  /** The result screen's replay, while it is watched or getting ready. The state stays 'over', so online play goes on as on that screen. */
+  replay: Replay | null = null;
+  /** The world the result screen is about, while a replay's is shown. */
+  resultWorld: World | null = null;
 
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = config;
@@ -216,7 +228,7 @@ export class Game {
   /** Have the next match's ships built while a menu is up, so that it starts without a wait. */
   orderShips(): void {
     const { shipYard } = this.renderer;
-    if (this.state === 'playing' || this.state === 'paused') { shipYard.stop(); return; }
+    if (this.state === 'playing' || this.state === 'paused' || this.replay) { shipYard.stop(); return; }
     if (!this.world || this.manual || !this.rendering) return; // (the demo comes first)
     shipYard.order(this.nextShips());
   }
@@ -443,6 +455,7 @@ export class Game {
     this.colors = game.render?.playerColors ?? DEFAULT_COLORS;
     this.renderer = new Renderer(this.renderer.canvas, game, this.renderer.handOver());
     this.world = null;
+    this.recording = this.replay = this.resultWorld = null;
     this.teamMatch = null; // its ships may not exist in this config
     for (const p of this.picks) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
@@ -525,8 +538,14 @@ export class Game {
 
   newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
     this.renderer.reset();
-    const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
+    const setup: FightSetup = {
+      game: this.config.game, ships: shipCfgs, humans,
+      options: { crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
+    };
+    const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
+    this.recording = new Recording(setup, world);
+    this.replay = this.resultWorld = null;
     this.renderer.setTheme(world.theme);
     this.sound.reset();
     const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
@@ -744,6 +763,68 @@ export class Game {
     this.setOverlay('over');
   }
 
+  // ---------------------------------------------------------------- replay
+
+  /** The result screen can show the fight again. */
+  get canReplay(): boolean { return this.state === 'over' && !!this.recording?.complete; }
+
+  /** Watch the end of the fight again, or all of it. It starts within a few frames (playReplay). */
+  watchReplay({ whole = false } = {}): void {
+    if (!this.canReplay) return;
+    if (!this.replay) countEvent('replay');
+    const { match } = this.config.game;
+    const slow = this.replay?.slow ?? false;
+    this.replay = new Replay(this.recording!, whole ? undefined : (match.replaySeconds ?? 10) + match.endDelay);
+    this.replay.slow = slow;
+  }
+
+  /** Back to the result screen, as it was. */
+  endReplay(): void {
+    const result = this.resultWorld;
+    this.replay = this.resultWorld = null;
+    if (result) this.switchWorld(result);
+    this.setOverlay('over');
+  }
+
+  /** Show another world of the same match. */
+  switchWorld(world: World): void {
+    this.world = world;
+    this.acc = 0;
+    this.renderer.reset();
+    this.renderer.updateCamera(world, 0, true);
+    this.sound.reset();
+  }
+
+  pauseReplay(): void {
+    if (!this.replay) return;
+    this.replay.paused = !this.replay.paused;
+    this.sound.reset();
+    this.render();
+  }
+
+  slowReplay(): void {
+    if (!this.replay) return;
+    this.replay.slow = !this.replay.slow;
+    this.render();
+  }
+
+  /** `dt` seconds of the replay. */
+  playReplay(replay: Replay, dt: number): void {
+    const { world } = replay;
+    if (this.world !== world) {
+      replay.catchUp(REPLAY_CATCH_UP_MS);
+      if (!replay.ready) return; // the screen stays as it is until then
+      world.onEvent = (ev, w) => { if (ev.type !== 'over') this.sound.onEvent(ev, w); };
+      this.resultWorld ??= this.world;
+      this.switchWorld(world);
+      this.setOverlay('replay');
+      return;
+    }
+    if (replay.paused) return;
+    for (this.acc += dt; this.acc >= world.dt && !replay.over; this.acc -= world.dt) replay.advance();
+    if (replay.over) this.endReplay();
+  }
+
   // ---------------------------------------------------------------- HUD
 
   updateHud() {
@@ -814,10 +895,16 @@ export class Game {
     }
     if (this.pausePressed()) {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
+      else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between') this.quitMatch();
     }
     if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
+    if (this.replay) {
+      if (this.keys.consume('Space')) this.pauseReplay();
+      if (this.keys.consume('KeyH')) this.slowReplay();
+      this.keys.consume('Enter'); // not a rematch, from here
+    }
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
@@ -832,13 +919,16 @@ export class Game {
     if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 
-    const running = this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between';
+    if (this.replay?.slow) dt *= SLOW_MOTION;
+    const running = !this.replay?.paused && (this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between');
     const lock = this.online?.lock;
     // The match is over here, but the other side may have lost our last keys and still be
     // playing towards the end: keep sending them until it says it has them.
     if (lock && this.state === 'over') lock.flush();
     if (lock && this.state === 'playing') {
       this.online!.step(lock, dt);
+    } else if (this.replay) {
+      this.playReplay(this.replay, dt);
     } else if (running && this.world) {
       const world = this.world;
       const play = () => {
@@ -847,6 +937,7 @@ export class Game {
         while (this.acc >= world.dt && steps++ < 30) {
           // After an online match ends the ships just drift; nobody steers them any more.
           const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
+          if (this.state === 'playing') this.recording?.addInputs(inputs);
           world.step(inputs);
           this.acc -= world.dt;
           this.online?.work.check();

@@ -1005,13 +1005,15 @@ export class OnlineSession {
       },
     });
     this.lock.onPause = () => { g.pauseChoice = 0; g.sound.reset(); g.render(); };
+    const { lock } = this, { recording } = g;
+    lock.onTick = (t, a, b) => {
+      if (!lock.paused) recording?.add([a, b]);
+      if (this.me !== 0 || !this.spectators.some((sp) => sp.ready)) return;
+      if (!this.feed.length) this.feedStart = t;
+      this.feed.push(a, b);
+    };
     if (this.me === 0) {
       this.feed = [];
-      this.lock.onTick = (t, a, b) => {
-        if (!this.spectators.some((sp) => sp.ready)) return;
-        if (!this.feed.length) this.feedStart = t;
-        this.feed.push(a, b);
-      };
       this.broadcast(this.matchMessage());
     }
     this.stalled = 0;
@@ -1100,6 +1102,7 @@ export class OnlineSession {
     if (!f || !this.lock || (!now && this.lock.tick < f.n)) return;
     this.final = null;
     try {
+      g.recording?.hostEnding(f.s as Parameters<typeof loadWorld>[1]);
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
     } catch (err) {
       console.error(err);

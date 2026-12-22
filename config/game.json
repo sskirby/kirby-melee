@@ -446,7 +446,8 @@
       }
     ],
     "startOrbiting": true,
-    "endDelay": 2.5
+    "endDelay": 2.5,
+    "replaySeconds": 10
   },
   "ai": {
     "aimErrorDegrees": 6,

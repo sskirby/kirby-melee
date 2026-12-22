@@ -156,7 +156,7 @@ export class Lockstep {
   skipped = false;
   /** Called (not during a resync replay) when the match pauses or resumes. */
   onPause: () => void = () => {};
-  /** Host: called with both players' packed inputs as each tick is played, for spectators. */
+  /** Called with both players' packed inputs as each tick is played (not during a resync replay), once it is known whether the match is paused. */
   onTick?: (t: number, p1: number, p2: number) => void;
   /** Spectator: the tick after the last one the host has fed us. */
   fed = 0;

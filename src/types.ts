@@ -306,6 +306,7 @@ export interface GameConfig {
     startPositions: StartPosition[];
     startOrbiting?: boolean;
     endDelay: NonNegative;
+    replaySeconds?: Positive;
   };
   ai: {
     aimErrorDegrees: Degrees;

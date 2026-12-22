@@ -90,6 +90,11 @@ Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit
 and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
+**Watch replay** on the result screen shows the last seconds of the fight again (`match.replaySeconds` in
+`config/game.json`, 10 to start with), and from there the whole fight. Space pauses it, H plays it at half speed
+and Esc goes back. After a team battle it shows the last duel. Online each player can watch on their own, but not if their
+copy of the fight had to be corrected from the host's on the way, or if they arrived in the middle of it.
+
 ### Touch screens
 
 On a phone or tablet, your left thumb flies with an aiming stick and your

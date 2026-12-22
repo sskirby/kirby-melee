@@ -96,6 +96,7 @@ function App({ g }: GameProps) {
       {ov === 'menu' && <Menu g={g} />}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
+      {ov === 'replay' && <ReplayBar g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
       {g.online && <NetInfo g={g} />}
@@ -414,25 +415,51 @@ function PauseKeys({ g }: GameProps) {
     </div>);
 }
 
+/** Online, after a match: whom the next one waits for. */
+function rematchNote(g: Game): string {
+  const o = g.online;
+  return !o ? '' : o.watching ? 'Waiting for the players to start the next match...'
+    : g.picks[o.me].ready ? 'Waiting for your opponent...' : g.picks[1 - o.me].ready ? 'Your opponent wants a rematch.' : '';
+}
+
 function Over({ g }: GameProps) {
   const r = g.teamMatch ? teamResult(g) : duelResult(g);
   if (!r) return null;
-  const o = g.online;
-  const net = !o ? '' : o.watching ? 'Waiting for the players to start the next match...'
-    : g.picks[o.me].ready ? 'Waiting for your opponent...' : g.picks[1 - o.me].ready ? 'Your opponent wants a rematch.' : '';
   return (
     <Overlay id="over" bar={!!g.online}>
       <Title color={r.color}>{r.title}</Title>
       <Sub>{r.sub}</Sub>
       <Roasts g={g} />
       <Teams g={g} />
-      <Note>{net}</Note>
+      <Note>{rematchNote(g)}</Note>
       {!g.spectating && (
         <>
           <Button id="btn-rematch" big onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>
           <Button id="btn-menu" onClick={() => g.showMenu()}>{g.mode === 'team' ? 'Change teams' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
         </>)}
+      {g.canReplay && <Button id="btn-replay" onClick={() => g.watchReplay()}>Watch replay{g.teamMatch && ' of the last duel'}</Button>}
     </Overlay>);
+}
+
+/** The controls of a replay, along the bottom of the screen. */
+function ReplayBar({ g }: GameProps) {
+  const r = g.replay;
+  if (!r) return null;
+  // A clicked button gives up the focus, or Space would press it again instead of pausing.
+  const press = (act: () => void) => (e: ReactMouseEvent<HTMLButtonElement>) => { if (e.detail) e.currentTarget.blur(); act(); };
+  const note = rematchNote(g);
+  return (
+    // (Above the online status line, and the sound button in the corner if the window is too narrow for both.)
+    <div id="replay" className={cx('absolute inset-x-0 flex flex-col items-center gap-1.5', g.online ? 'bottom-14' : 'bottom-12 min-[700px]:bottom-3')}>
+      {note && <Note>{note}</Note>}
+      <div className="flex items-center gap-2 rounded-md border border-line bg-space/65 px-3 py-2">
+        <span className="mr-1 font-bold tracking-wide text-gold uppercase">Replay</span>
+        <Button id="btn-replay-pause" onClick={press(() => g.pauseReplay())}>{r.paused ? 'Play' : 'Pause'} <Shortcut g={g}>Space</Shortcut></Button>
+        <Button id="btn-replay-slow" aria-pressed={r.slow} selected={r.slow} onClick={press(() => g.slowReplay())}>Half speed <Shortcut g={g}>H</Shortcut></Button>
+        {r.from > 0 && <Button id="btn-replay-whole" onClick={press(() => g.watchReplay({ whole: true }))}>Whole fight</Button>}
+        <Button id="btn-replay-back" onClick={press(() => g.endReplay())}>Back <Shortcut g={g}>Esc</Shortcut></Button>
+      </div>
+    </div>);
 }
 
 /** The result screen's headline. */
