@@ -331,7 +331,8 @@ test('changing the hazards or the mode takes back both players\' "ready" on both
 });
 
 test('either player pauses an online match for both, and either resumes it', async ({ browser }) => {
-  const host = await player(browser);
+  // A fixed input delay: one slow ping (the test's drawing below holds the pages up) could put the resume further ahead than the test plays.
+  const host = await player(browser, undefined, { adaptiveDelay: false });
   const guest = await player(browser);
   await connect(host, guest);
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
