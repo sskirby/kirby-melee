@@ -10,7 +10,7 @@ import { fireBeam } from './beams.ts';
 import { damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
-import type { Ship, Target } from '../entities.ts';
+import type { Moving, Ship, Target } from '../entities.ts';
 import { rampUp } from '../curves.ts';
 import { cos, sin } from '../trig.ts';
 
@@ -51,19 +51,7 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   s.angle = normAngle(s.angle + turnIn(times(times(c.turnRate, turn), mult('turnMultiplier')), dt));
 
   s.thrusting = !!input.thrust;
-  if (s.thrusting) {
-    const thrust = c.thrust * mult('thrustMultiplier');
-    const maxSpeed = c.maxSpeed * mult('maxSpeedMultiplier');
-    const before = speedOf(s);
-    kick(s, cos(s.angle), sin(s.angle), thrust * dt);
-    // Thrust alone can't push past maxSpeed, but it can still steer.
-    // Gravity (below) is free to sling you faster than that, and so is
-    // thrust inside the central body's slingshot zone, so even a slow ship can
-    // dive, burn and climb out of a heavy body's pull.
-    let limit = Math.max(Math.min(before, c.maxSpeed * 2.5), maxSpeed);
-    limit = Math.max(limit, maxSpeed * world.slingshotMultiplier(s));
-    limitSpeed(s, limit);
-  }
+  if (s.thrusting) burnEngine(world, s, s, dt);
   world.integrate(s, !buff?.ignoreGravity);
   if (s.trail) {
     s.trailTimer -= dt;
@@ -95,6 +83,24 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   const heldOver = (slot: Slot) => !!keys[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
   s.heldOver = s.status.shutdown > 0 ? { primary: heldOver('primary'), secondary: heldOver('secondary') } : null;
   s.prev = { ...input };
+}
+
+/**
+ * What `s`'s engine, burning along its nose for `dt` seconds, does to `body`:
+ * the ship itself, or a copy of it that the computer pilot tries a move out on.
+ */
+export function burnEngine(world: World, s: Ship, body: Moving, dt: number): void {
+  const thrust = s.cfg.thrust * statMultiplier(world, s, 'thrustMultiplier');
+  const maxSpeed = s.cfg.maxSpeed * statMultiplier(world, s, 'maxSpeedMultiplier');
+  const before = speedOf(body);
+  kick(body, cos(s.angle), sin(s.angle), thrust * dt);
+  // Thrust alone can't push past maxSpeed, but it can still steer.
+  // Gravity is free to sling you faster than that, and so is
+  // thrust inside the central body's slingshot zone, so even a slow ship can
+  // dive, burn and climb out of a heavy body's pull.
+  let limit = Math.max(Math.min(before, s.cfg.maxSpeed * 2.5), maxSpeed);
+  limit = Math.max(limit, maxSpeed * world.slingshotMultiplier(body));
+  limitSpeed(body, limit);
 }
 
 /** Buffs and a transformed mode multiply a ship's thrust, top speed, turning and damage. */
