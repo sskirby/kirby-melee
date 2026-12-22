@@ -37,7 +37,7 @@ test('only things whose id means something else are drawn afresh: a captured dec
     load();
     const kept = { decoy: views.get(decoy.id) === launched, rock: views.get(w.asteroids[0].id) === rock };
 
-    // Another decoy of the same kind and size, but the captor's own, and the captured one swap ids.
+    // Another decoy, made the captor's own by hand (it launches none), and the captured one swap ids.
     captor.x += 1000;
     use(marlin, 'summon');
     const other = w.drones.find((d) => d.owner === marlin)!;
