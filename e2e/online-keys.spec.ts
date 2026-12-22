@@ -76,3 +76,23 @@ test('the host says nothing until the joiner asks, so what Chromium loses before
   await openGame(page);
   expect(await page.evaluate(hostAndJoin)).toEqual(['play', 'watch']);
 });
+
+test('messages too big for PeerJS to send whole arrive, in order, between players and from a spectator', async ({ page }) => {
+  await page.addInitScript(fakePeerJsScript);
+  await openGame(page);
+  await page.evaluate(hostAndJoin);
+  const size = await page.evaluate(() => {
+    const { host, guest, spectator } = window.__links;
+    // (The size of a big fight's saved world. The message is only carried here, so its contents don't matter.)
+    const big: NetMessage = { type: 'over', n: 9, s: { ships: Array.from({ length: 800 }, (_, i) => ({ id: i, name: 'Paradox "Box" 船', x: i / 7 })) } };
+    host.send(big);
+    host.send({ type: 'hash', t: 60, h: 5 });
+    guest.send(big);
+    spectator.send(big);
+    return JSON.stringify(big).length;
+  });
+  expect(size).toBeGreaterThan(16300);
+  await expect.poll(() => page.evaluate(() => window.__links.got.guest.map((m) => m.type))).toEqual(['over', 'hash']);
+  await expect.poll(() => page.evaluate(() => window.__links.got.host.map((m) => m.type))).toEqual(['over', 'over']);
+  expect(await page.evaluate(() => (window.__links.got.guest[0] as Extract<NetMessage, { type: 'over' }>).s.ships.length)).toBe(800);
+});

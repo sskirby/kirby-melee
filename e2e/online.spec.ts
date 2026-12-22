@@ -3,7 +3,7 @@
 import { test, expect, openGame } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
-import type { NetLink } from '../src/net.ts';
+import type { Channel, NetLink } from '../src/net.ts';
 import { PROTOCOL_VERSION, type NetMessage } from '../src/protocol.ts';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { TweakFiles } from '../src/types.ts';
@@ -234,6 +234,9 @@ test('players on different game versions are turned away', async ({ browser }) =
   await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours. Ask them to reload/);
   await expect(guest.page.locator('#btn-toast-action')).toHaveCount(0);
   expect(await guest.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  // The host hangs up too, before our side of the link has closed: that must not replace what we were told.
+  await guest.page.evaluate(() => window.__link.onClose!());
+  await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours/);
 
   // The guest's build is older: it is offered a reload, which drops the old invite code.
   await connect(host, guest);
@@ -257,6 +260,46 @@ test('a spectator who heard the host\'s hello before its own session began still
   await spectate(host, spectator, '', { heardFirst: 2 }); // welcome and hello
   await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
   for (const p of [host, guest, spectator]) await p.context.close();
+});
+
+test('the host sends its tweaks once for each config, however often it is told of another', async ({ browser }) => {
+  const host = await player(browser, { [TALON]: { crew: 21 } });
+  const guest = await player(browser);
+  await connect(host, guest);
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.online?.settled), CONFIG_SWITCH).toBe(true);
+  const sent = await host.page.evaluate((v) => {
+    const g = window.kirbyMelee, counts = { guest: 0, spectator: 0 };
+    const send = window.__link.send;
+    window.__link.send = (m) => { if (m.type === 'tweaks') counts.guest++; send(m); };
+    // A spectator's end of a connection, talking for itself.
+    const spec: Channel = { send: (m) => { if (m.type === 'tweaks') counts.spectator++; }, close() {}, onMessage: () => {}, onClose() {} };
+    g.online!.addSpectator(spec);
+    for (let i = 0; i < 20; i++) {
+      g.online!.receive({ type: 'hello', v, config: `other ${i}` });
+      spec.onMessage({ type: 'hello', v, config: `other ${i}` });
+    }
+    window.__link.send = send;
+    return counts;
+  }, PROTOCOL_VERSION);
+  expect(sent, 'the guest already has them; the spectator gets them once').toEqual({ guest: 0, spectator: 1 });
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a big message still arriving counts as hearing from the other side, however slow the link', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  const heard = await host.page.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    const spec: Channel = { send() {}, close() {}, onMessage: () => {}, onClose() {} };
+    o.addSpectator(spec);
+    o.heard = o.spectators[0].heard = 0;
+    (window.__link as unknown as Channel).onPart!();
+    spec.onPart!();
+    return [o.heard, o.spectators[0].heard].map((t) => t > 0);
+  });
+  expect(heard, 'from the other player, and from a spectator').toEqual([true, true]);
+  for (const p of [host, guest]) await p.context.close();
 });
 
 test('the host, and a spectator, are told whose copy is older and what to do', async ({ browser }) => {
