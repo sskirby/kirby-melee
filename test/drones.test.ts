@@ -4,9 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { ships, still, byId, duel, run, hold, weightless } from './arena.ts';
+import { ships, still, byId, duel, run, hold, weightless, withAbility } from './arena.ts';
 import type { Drone } from '../src/sim.ts';
-import { radians } from '../src/angles.ts';
+import { angleOf, normAngle, QUARTER_TURN, radians, within } from '../src/angles.ts';
+import { aimAgainstDrift } from '../src/motion.ts';
+import { cos, sin } from '../src/trig.ts';
 
 test('summoned fighters appear and respect maxActive', () => {
   const { w, s } = duel('bastion_carrier', 'iron_swarm');
@@ -26,6 +28,24 @@ test('a launch with room for only some of its drones sends those, for the usual 
   assert.equal(s.energy, 99 - ab.energyCost);
   assert.equal(s.crew, 1);
   assert.equal(launch(), false);
+});
+
+test('a maxActive of 0 is no limit', () => {
+  const { w, s } = duel('bastion_carrier', 'iron_swarm', { aCfg: withAbility('bastion_carrier', 'secondary', { maxActive: 0, crewFromShip: false }) });
+  for (let i = 0; i < 5; i++) { s.energy = 99; s.cd.secondary = 0; assert.ok(w.useAbility(s, 'secondary')); }
+  assert.equal(w.drones.length, 5 * ability(s.cfg, 'secondary', 'summon').count);
+});
+
+test('a drone sent to replace a lost one goes to its side', () => {
+  const { w, s } = duel('bastion_carrier', 'iron_swarm');
+  const launch = () => { s.energy = 99; s.cd.secondary = 0; s.crew = s.crewMax; assert.ok(w.useAbility(s, 'secondary')); };
+  const sides = () => w.drones.map((d) => d.side).sort();
+  launch(); launch();
+  for (const lost of [-1, -1, 1]) {
+    w.drones.splice(w.drones.findIndex((d) => d.side === lost), 1);
+    launch();
+    assert.deepEqual(sides(), [-1, -1, 1, 1]);
+  }
 });
 
 test('spore swarmers fly into the enemy and burst', () => {
@@ -201,6 +221,17 @@ test('fighters hit an enemy that stays put, though they shoot while circling it'
     assert.ok(shots.size > 20, `${shots.size} shots at ${enemy}`);
     assert.equal(hits, shots.size - w.projectiles.length, enemy);
   }
+});
+
+test('a shot aimed against the drift flies where it is meant to, or square on against a drift too fast to cancel', () => {
+  for (const [dx, dy] of [[300, 0], [-200, 100], [50, -250], [-10, -90]]) {
+    for (const [vx, vy] of [[0, 0], [260, 0], [-150, 200], [30, -400]]) {
+      const a = aimAgainstDrift(dx, dy, vx, vy, 600);
+      const flies = angleOf(cos(a) * 600 + vx, sin(a) * 600 + vy);
+      assert.ok(within(normAngle(flies - angleOf(dx, dy)), 1e-9), `${[dx, dy]} from ${[vx, vy]}`);
+    }
+  }
+  assert.ok(within(normAngle(aimAgainstDrift(100, 0, 0, 700, 600) + QUARTER_TURN), 1e-9));
 });
 
 test('fighters circle the enemy and shoot at it rather than ramming it', () => {
