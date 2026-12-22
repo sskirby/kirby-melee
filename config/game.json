@@ -51,6 +51,7 @@
     "maxRadius": 34,
     "density": 0.02,
     "hpPerRadius": 0.15,
+    "healthMultiplier": 0.5,
     "splitMinRadius": 20,
     "fragments": 2,
     "respawnDelay": 4,

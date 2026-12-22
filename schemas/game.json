@@ -141,6 +141,9 @@
     "hpPerRadius": {
      "$ref": "#/definitions/NonNegative"
     },
+    "healthMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
     "splitMinRadius": {
      "type": "number",
      "description": "(Much smaller, and every rock turns into a cloud of crumbs too many to move.)",
@@ -183,6 +186,7 @@
     "maxRadius",
     "density",
     "hpPerRadius",
+    "healthMultiplier",
     "splitMinRadius",
     "fragments",
     "respawnDelay",

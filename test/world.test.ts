@@ -245,6 +245,21 @@ test('a shot rock breaks into smaller ones flying apart, a pebble and one that h
   assert.equal(w.asteroids.length, 0);
 });
 
+test('healthMultiplier scales the hit points of every rock, the pieces of a broken one included', () => {
+  const pieces = (healthMultiplier: number) => {
+    const w = new World({ ...weightless, asteroids: { ...weightless.asteroids, hpPerRadius: 0.5, healthMultiplier, fragments: 2 } }, [ships[0], ships[1]], { seed: 1 });
+    const rock = w.spawnAsteroid({ x: 800, y: 800, vx: 0, vy: 0, r: 40 }), hp = rock.hp;
+    assert.equal(rock.maxHp, hp);
+    w.damageAsteroid(rock, hp);
+    w.step([]);
+    return [hp, ...w.asteroids.map((a) => a.hp)];
+  };
+  assert.deepEqual(pieces(1), [20, 13, 13]);
+  assert.deepEqual(pieces(0.5), [10, 7, 7]);
+  assert.deepEqual(pieces(2), [40, 26, 26]);
+  assert.deepEqual(pieces(0), [1, 1, 1], 'at least 1');
+});
+
 test('rocks that bump into each other bounce, and say so for the sound', () => {
   const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
   const a = w.spawnAsteroid({ x: 800, y: 800, vx: 100, vy: 0, r: 20 });
@@ -1089,6 +1104,7 @@ test('a rock growing in or shrinking away is drawn smaller, so nothing touches i
   const s = w.ships[0];
   s.x = 600; s.y = 0; s.vx = 300; s.vy = 0;
   const rock = w.spawnAsteroid({ x: 600 + s.r + 30, y: 0, vx: 0, vy: 0, r: 34 });
+  rock.hp = 100; // enough to outlast the crash once it is whole
   rock.presence = 0.5;
   assert.ok(!w.solidAsteroids().includes(rock));
   const crew = s.crew, hp = rock.hp;

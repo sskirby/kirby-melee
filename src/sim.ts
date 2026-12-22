@@ -219,12 +219,13 @@ export class World {
     const a = this.game.asteroids;
     const r = at?.r ?? this.rng.range(a.minRadius, a.maxRadius);
     const { x, y, vx, vy } = at ?? placeAsteroid(this, r, when);
+    const hp = Math.max(1, Math.ceil(r * a.hpPerRadius * a.healthMultiplier));
     const ast: Asteroid = {
       id: this.nextId++, kind: 'asteroid',
       x, y, vx, vy, r,
       mass: a.density * r * r,
-      hp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
-      maxHp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
+      hp,
+      maxHp: hp,
       alive: true,
     };
     this.add(this.asteroids, ast);
