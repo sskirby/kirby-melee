@@ -1,71 +1,122 @@
 #!/usr/bin/env node
-// Headless AI-vs-AI tournament for balancing. Runs the real simulation with no
-// graphics and prints how often each ship beats each other ship.
+// Headless computer-vs-computer tournament for balancing. Runs the real simulation with
+// no graphics, and prints how often each ship wins, how sure that number is, the score
+// it suggests, and how the ship dies.
 //
-//   node tools/simulate.ts            # 20 matches per pairing
-//   node tools/simulate.ts 100        # 100 matches per pairing
-//   node tools/simulate.ts talon_interceptor bastion_carrier
-//   node tools/simulate.ts 50 talon_interceptor bastion_carrier
+//   node tools/simulate.ts                                       # every pair of ships, 20 fights each
+//   node tools/simulate.ts 100                                   # 100 fights each
+//   node tools/simulate.ts 40 stasis_warden                      # one ship against all the others
+//   node tools/simulate.ts talon_interceptor bastion_carrier     # these ships against each other
+//   node tools/simulate.ts --against-all talon_interceptor bastion_carrier   # each against all the others
+//
+//   --seed 5000    other fights than the usual ones. The same seed always gives the same fights.
+//   --threads 2    how many fights to fly at once (default: one per core)
 
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import { loadConfig } from '../src/config.ts';
-import { World } from '../src/sim.ts';
-import { AIPilot } from '../src/ai.ts';
-import type { ReadJson, ShipConfig } from '../src/types.ts';
+import { availableParallelism } from 'node:os';
+import { parseArgs } from 'node:util';
+import { Worker } from 'node:worker_threads';
+import { fitScores, loadRoster, recordOf, scoreAt, type Fight, type ScoreLine, type ShipRecord } from './fights.ts';
+import type { Orders, Pairing } from './fight-worker.ts';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const readJson: ReadJson = async (p) => JSON.parse(await readFile(path.join(root, p), 'utf8'));
+/**
+ * How scores went with win rates over the whole roster the last time the scores were set, to
+ * suggest a score for ships that fly on their own. A run of the whole roster prints a new one.
+ */
+const ROSTER_LINE: ScoreLine = { base: 12.1, perWin: 20.5 };
 
-const args = process.argv.slice(2);
-// The number of matches comes first and may be left out; everything else is a ship.
-const N = /^\d+$/.test(args[0] ?? '') ? Number(args.shift()) || 20 : 20;
-const only = args;
-const MAX_SECONDS = 180;
-
-const { game, ships } = await loadConfig(readJson);
-const unknown = only.filter((id) => !ships.some((s) => s.id === id));
-if (unknown.length) {
-  console.error(`No such ship: ${unknown.join(', ')}\nShips: ${ships.map((s) => s.id).join(', ')}`);
+const fail = (message: string): never => {
+  console.error(message);
   process.exit(1);
-}
-const roster = only.length ? ships.filter((s) => only.includes(s.id)) : ships;
+};
 
-export function runMatch(a: ShipConfig, b: ShipConfig, seed: number) {
-  // Alternate sides so start position doesn't bias results.
-  const world = new World(game, [a, b], { seed });
-  const pilots = world.ships.map((s) => new AIPilot(world, s));
-  const maxSteps = Math.round(MAX_SECONDS / world.dt);
-  for (let i = 0; i < maxSteps && !world.over; i++) {
-    world.step(pilots.map((p) => p.update()));
-    world.events.length = 0;
-  }
-  return { winner: world.over ? world.winner ?? -1 : -1, time: world.time, crew: world.ships.map((s) => s.crew) };
-}
-
-const wins: Record<string, number> = {};
-const rows: string[] = [];
-for (let i = 0; i < roster.length; i++) {
-  for (let j = i + 1; j < roster.length; j++) {
-    const a = roster[i], b = roster[j];
-    let aw = 0, bw = 0, draws = 0, totalTime = 0;
-    for (let k = 0; k < N; k++) {
-      const swap = k % 2 === 1;
-      const r = runMatch(swap ? b : a, swap ? a : b, 1000 + k);
-      totalTime += r.time;
-      const winnerId = r.winner < 0 ? null : (r.winner === 0) !== swap ? a.id : b.id;
-      if (winnerId === a.id) aw++;
-      else if (winnerId === b.id) bw++;
-      else draws++;
-    }
-    wins[a.id] = (wins[a.id] ?? 0) + aw;
-    wins[b.id] = (wins[b.id] ?? 0) + bw;
-    rows.push(`${a.id.padEnd(12)} vs ${b.id.padEnd(12)}  ${String(aw).padStart(4)} - ${String(bw).padEnd(4)} draws ${draws}  avg ${(totalTime / N).toFixed(1)}s`);
+function readArguments() {
+  try {
+    return parseArgs({ allowPositionals: true, options: { seed: { type: 'string', default: '1000' }, threads: { type: 'string', default: String(availableParallelism()) }, 'against-all': { type: 'boolean', default: false } } });
+  } catch (e) {
+    return fail((e as Error).message);
   }
 }
+const { values, positionals } = readArguments();
 
-console.log(`${N} matches per pairing (AI vs AI, sides alternate)\n`);
-console.log(rows.join('\n'));
-console.log('\nTotal wins (score in brackets):');
-for (const s of roster) console.log(`  ${s.id.padEnd(12)} ${String(wins[s.id] ?? 0).padStart(5)}   [score ${s.score}]`);
+function wholeNumber(text: string, what: string, least: number): number {
+  const n = Number(text);
+  return /^\d+$/.test(text) && Number.isSafeInteger(n) && n >= least ? n : fail(`${what} must be a whole number, ${least} or more, not "${text}"`);
+}
+
+// The number of fights comes first and may be left out; everything else is a ship.
+const fights = /^\d+$/.test(positionals[0] ?? '') ? wholeNumber(positionals.shift()!, 'The number of fights', 1) : 20;
+const seed = wholeNumber(values.seed, '--seed', 0);
+const threads = wholeNumber(values.threads, '--threads', 1);
+
+const { ships } = await loadRoster();
+const unknown = positionals.filter((id) => !ships.some((s) => s.id === id));
+if (unknown.length) fail(`No such ship: ${unknown.join(', ')}\nShips: ${ships.map((s) => s.id).join(', ')}`);
+
+const chosen = positionals.length ? ships.filter((s) => positionals.includes(s.id)) : ships;
+const wholeRoster = chosen.length === ships.length;
+const againstAll = wholeRoster || values['against-all'] || chosen.length === 1;
+
+const pairings: Pairing[] = [];
+for (let i = 0; i < ships.length; i++) {
+  for (let j = i + 1; j < ships.length; j++) {
+    const known = [ships[i], ships[j]].filter((s) => chosen.includes(s)).length;
+    if (known === 2 || (againstAll && known === 1)) pairings.push([i, j]);
+  }
+}
+
+/** Fly every pairing, spread over the threads; the fights come back in the pairings' order. */
+async function flyAll(): Promise<Fight[][]> {
+  const flown: Fight[][] = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(threads, pairings.length) }, () => new Promise<void>((resolve, reject) => {
+    const worker = new Worker(new URL('./fight-worker.ts', import.meta.url), { workerData: { fights, seed } satisfies Orders });
+    let at = -1;
+    const more = () => {
+      at = next++;
+      if (at < pairings.length) worker.postMessage(pairings[at]);
+      else { resolve(); void worker.terminate(); }
+    };
+    worker.on('message', (done: Fight[]) => { flown[at] = done; more(); });
+    worker.on('error', reject);
+    more();
+  })));
+  return flown;
+}
+
+const percent = (share: number | null) => (share === null ? '-' : (share * 100).toFixed(1));
+
+/** Lay out rows under their headings: the first column to the left, numbers to the right. */
+function table(rows: string[][]): string {
+  const widths = rows[0].map((_, c) => Math.max(...rows.map((r) => r[c].length)));
+  return rows.map((r) => r.map((cell, c) => (c ? cell.padStart(widths[c]) : cell.padEnd(widths[c]))).join('  ').trimEnd()).join('\n');
+}
+
+const flown = await flyAll();
+console.log(`${fights} fights per pairing, computer against computer, sides alternate, seed ${seed}\n`);
+
+if (!wholeRoster) {
+  console.log(table([['pairing', 'wins', 'wins', 'draws', 'seconds'], ...pairings.map(([i, j], n) => {
+    const wins = (id: string) => flown[n].filter((f) => f.sides.some((s) => s.ship === id && s.won)).length;
+    // With one ship chosen, it comes first in every row.
+    const [a, b] = (chosen.includes(ships[i]) ? [ships[i], ships[j]] : [ships[j], ships[i]]).map((s) => s.id);
+    return [`${a} vs ${b}`, String(wins(a)), String(wins(b)), String(fights - wins(a) - wins(b)), (flown[n].reduce((t, f) => t + f.seconds, 0) / fights).toFixed(1)];
+  })]) + '\n');
+}
+
+const all = flown.flat();
+const records = chosen.map((s) => ({ ...recordOf(s.id, all), score: s.score })).sort((a, b) => b.winRate - a.winRate);
+const line = wholeRoster ? fitScores(records) : againstAll ? ROSTER_LINE : null;
+const row = (r: ShipRecord & { score: number }) => [
+  r.ship, percent(r.winRate), percent(r.error), String(r.score), line ? scoreAt(line, r.winRate).toFixed(1) : '-', percent(r.draws),
+  percent(r.killedBy.centralBody), percent(r.killedBy.asteroid), percent(r.killedBy.enemy),
+  percent(r.winRateAt.planet), percent(r.winRateAt.star), percent(r.winRateAt.blackHole),
+  percent(r.specialUnused), r.seconds.toFixed(0),
+];
+console.log(table([['ship', 'win %', '+-', 'score', 'fits', 'draw %', 'died: body', 'rock', 'enemy', 'win %: planet', 'star', 'black hole', 'special unused', 'seconds'], ...records.map(row)]));
+console.log(`
++- is one standard error of the win rate. Deaths are the % of its fights a ship lost to the
+central body, to an asteroid, and to its enemy. "special unused" is the % of its fights in
+which it never used its special.`);
+if (line) {
+  console.log(`"fits" is the score that goes with the win rate: ${line.base.toFixed(1)} + ${line.perWin.toFixed(1)} x win rate, ${wholeRoster ? 'fitted to this run' : "from the last run of the whole roster (ROSTER_LINE in tools/simulate.ts)"}.`);
+}
