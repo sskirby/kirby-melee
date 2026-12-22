@@ -12,7 +12,7 @@ import type { World } from '../sim.ts';
 import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Moving, Ship, Target } from '../entities.ts';
 import { rampUp } from '../curves.ts';
-import { cos, sin } from '../trig.ts';
+import { cos, hypot, sin } from '../trig.ts';
 
 export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>>): void {
   const dt = world.dt;
@@ -68,7 +68,9 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     if (!ab) continue;
     const held = !!input[slot], was = !!s.prev[slot], pressed = held && !was && !s.heldOver?.[slot];
     if (ab.type === 'channel') {
-      channel(world, s, ab, slot, held, pressed);
+      // One held ability at a time: while both keys are down, the primary's.
+      const waits = slot === 'secondary' && c.primary?.type === 'channel' && !!input.primary;
+      channel(world, s, ab, slot, held && !waits, pressed);
     } else if (ab.type === 'projectile' && ab.holdCharge) {
       chargeShot(world, s, ab, slot, held);
     } else if (held && !s.heldShot[slot]) {
@@ -184,7 +186,7 @@ export function updateTether(world: World, s: Ship): void {
   }
   T.length = Math.max(T.minLength, T.length - T.reel * world.dt);
   const dx = world.arena.dx(s, t), dy = world.arena.dy(s, t);
-  const d = Math.hypot(dx, dy);
+  const d = hypot(dx, dy);
   if (d <= T.length || d === 0) return;
   const nx = dx / d, ny = dy / d;
   const ia = inverseMass(s), ib = inverseMass(t), tot = ia + ib;

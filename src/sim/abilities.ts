@@ -10,7 +10,7 @@ import { statMultiplier, applyStatus, decloak } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
-import { cos, exp, sin } from '../trig.ts';
+import { cos, exp, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
@@ -182,19 +182,21 @@ const TOO_SHORT = 0.25;
  * out. A key still held brings it back once there is combat.heldRestartSeconds of
  * drain in the battery (or it is full), so it doesn't flicker on every drop of
  * regen; a fresh press (`pressed`: the key went down on this step) brings it back on
- * whatever there is.
+ * whatever there is. A ship with one in each slot runs one at a time (see updateShip).
  */
 export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean, pressed: boolean): void {
-  s.channel = null;
-  s.tractorTarget = null;
+  const running = s.channel === ab; // rather than the other slot's
+  if (running) { s.channel = null; s.tractorTarget = null; }
   const cost = ab.drainPerSecond * world.dt;
   const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
   if (pressed && s.energy < ab.drainPerSecond * TOO_SHORT) refuse(world, s, slot);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
-  if (!held || s.ranDry[slot]) { if (ab.trail) s.wallLast = null; return; }
+  if (!held || s.ranDry[slot]) return;
   world.useEnergy(s, cost);
+  if (!running) s.wallLast = null; // a wall starts afresh
   s.channel = ab;
+  s.tractorTarget = null;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);
   else tractor(world, s, ab);
@@ -223,7 +225,7 @@ function tractor(world: World, s: Ship, ab: ChannelAbility): void {
   const t = enemyToSeek(world, s);
   if (!t) return;
   const dx = world.arena.dx(t, s), dy = world.arena.dy(t, s);
-  const d = Math.hypot(dx, dy);
+  const d = hypot(dx, dy);
   if (d > ab.range || d < s.r + t.r + 5) return;
   s.tractorTarget = t;
   if (ab.drag) {
@@ -268,7 +270,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       }
       break;
     case 'whale': {
-      const sp = Math.hypot(t!.vx, t!.vy);
+      const sp = hypot(t!.vx, t!.vy);
       const dir = sp > 30 ? courseOf(t!) : t!.angle;
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
       const at = world.arena.pointFrom(t!, dir, d);
@@ -302,7 +304,7 @@ export function layWall(world: World, s: Ship, ab: ChannelAbility): void {
   if (!s.wallLast) { s.wallLast = [sx, sy]; return; }
   const [lx, ly] = s.wallLast;
   const dx = world.arena.shortX(sx - lx), dy = world.arena.shortY(sy - ly);
-  if (Math.hypot(dx, dy) < (tr.spacing ?? 14)) return;
+  if (hypot(dx, dy) < (tr.spacing ?? 14)) return;
   world.add(world.walls, { id: world.nextId++, kind: 'wall', owner: s, x: lx, y: ly, dx, dy, t: tr.duration, duration: tr.duration, damage: tr.damage, color: ab.color, alive: true });
   s.wallLast = [sx, sy];
 }
@@ -431,7 +433,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   world.emit({ type: 'pulse', x: s.x, y: s.y, radius: ab.radius, color: ab.color, look });
   const push = (e: Body, k = 1) => {
     const dx = world.arena.dx(s, e), dy = world.arena.dy(s, e);
-    const d = Math.hypot(dx, dy);
+    const d = hypot(dx, dy);
     if (d === 0 || d > ab.radius + e.r) return false;
     kick(e, dx / d, dy / d, ab.push * k);
     return true;
@@ -439,7 +441,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   for (const t of world.ships) if (t !== s && t.alive && push(t) && t.player !== s.player) applyStatus(world, t, ab.status, ab.color);
   for (const d of world.drones) {
     if (d.owner.player === s.player) continue;
-    if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d); continue; }
+    if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d, ab); continue; }
     push(d);
   }
   for (const a of world.solidAsteroids()) push(a, 0.5);
@@ -461,7 +463,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   if (p.orbit && !p.launched) p.launched = true;
   p.returning = false; p.returns = null;
   const t = enemyToSeek(world, s, p);
-  const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
+  const sp = Math.max(hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
   const a = t ? world.arena.bearing(p, t) : turned(courseOf(p), HALF_TURN);
   p.vx = s.vx + cos(a) * sp; p.vy = s.vy + sin(a) * sp;
   p.angle = a;
@@ -471,10 +473,10 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
 }
 
 /** Effector: an enemy drone defects. A crewed one docks its crew with its new side. */
-export function subvertDrone(world: World, s: Ship, d: Drone): void {
+export function subvertDrone(world: World, s: Ship, d: Drone, ab: AreaAbility): void {
   d.launcher ??= d.owner;
   d.owner = s;
   d.attached = null;
-  d.color = s.cfg.secondary?.color ?? d.color;
+  d.color = ab.color;
   world.emit({ type: 'subvert', x: d.x, y: d.y, color: d.color });
 }
