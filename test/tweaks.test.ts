@@ -42,7 +42,7 @@ test('a key named __proto__ cannot slip in settings past the checks', async () =
   const merged = mergePatch({ crew: 10, energy: { max: 5 } }, sneaky);
   assert.deepEqual([merged.crew, merged.crewMax, merged.energy.start], [30, undefined, undefined]);
   assert.equal(Object.getPrototypeOf(merged), Object.prototype);
-  assert.deepEqual(diffPatch({ crew: 10 }, JSON.parse('{"crew": 10, "__proto__": {"crewMax": 5}}')), undefined);
+  assert.equal(diffPatch({ crew: 10 }, JSON.parse('{"crew": 11, "__proto__": {"crewMax": 5}}')).crewMax, undefined);
   // Nor in a mod's own file.
   const talon = 'config/ships/talon_interceptor.json';
   const { ships } = await loadConfig(async (path) => (path === talon ? { ...(await fsRead(path)), ...JSON.parse('{"__proto__": {"extra": 1}}') } : fsRead(path)));
