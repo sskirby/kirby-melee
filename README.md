@@ -85,7 +85,9 @@ ready. Holding an up or down key repeats it, at your system's key-repeat delay a
 The match starts when every human player is ready (Enter also starts it).
 Tab switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
-and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
+and Enter confirms. A local match also pauses by itself when you switch to another window or tab, or turn
+a phone upright. Between the duels of a team battle, tapping Esc pauses the countdown and holding it for a
+second leaves (online, where the countdown can't be paused, holding it leaves too). Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
 ### Touch screens

@@ -259,3 +259,23 @@ test('typing a room code is not switching to a keyboard', async ({ page }) => {
   await page.keyboard.press('KeyW'); // outside a text box, a key is a key
   expect(await page.evaluate(() => window.kirbyMelee.touchUi)).toBe(false);
 });
+
+test('turning the phone upright pauses a local fight, which waits to be resumed once it is sideways again', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+  });
+  await tick(page, 5);
+  const state = () => page.evaluate(() => window.kirbyMelee.state);
+  expect(await state()).toBe('playing');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('#rotate-note')).toBeVisible();
+  await expect.poll(state).toBe('paused');
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator('#rotate-note')).toBeHidden();
+  await tick(page, 5);
+  expect(await state()).toBe('paused');
+  await page.locator('#btn-resume').tap();
+  expect(await state()).toBe('playing');
+});

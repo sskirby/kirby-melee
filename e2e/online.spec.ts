@@ -720,9 +720,15 @@ test('a team battle online: each player hears that the other is ready, the secon
   await expect(between(host)).toContainText('You won the duel');
   await expect(between(guest)).toContainText('Your opponent won the duel');
   await expect(between(spectator)).toContainText('Player 1 won the duel');
+  // Losing the focus stops nothing here, and a tap of Esc only says to hold it.
+  for (const p of [host, guest]) await p.page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await host.page.keyboard.press('Escape');
+  await run(host, guest, 2, spectator);
+  await expect(between(host)).toContainText('Hold Esc to leave.');
+  await expect(between(guest)).not.toContainText('Hold Esc to leave.');
   await host.page.keyboard.press('Enter');
   await run(host, guest, 2, spectator);
-  await expect(between(host)).toContainText('Waiting for your opponent...');
+  await expect(between(host)).toContainText('Waiting for your opponent... Hold Esc to leave.');
   await expect(between(guest)).toContainText('Your opponent is ready.');
   await expect(between(spectator)).toContainText('Waiting for the players...');
   expect(await screens()).toEqual(['between', 'between', 'between']);

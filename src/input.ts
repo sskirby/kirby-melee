@@ -68,6 +68,9 @@ export class Keyboard {
     if (this.down.has(code)) this.ignored.add(code);
   }
 
+  /** Is this key down now? An unbound key (undefined) never is. */
+  isDown(code: string | undefined): boolean { return code !== undefined && this.down.has(code); }
+
   /** Was this key pressed since the last clearPressed()? Takes the press, so only one caller sees it. An unbound key (undefined) never is. */
   consume(code: string | undefined): boolean {
     if (code === undefined) return false;
@@ -104,6 +107,17 @@ export function keyLabel(code: string): string {
     .replace('Semicolon', ';')
     .replace('Minus', '-')
     .replace('Equal', '=');
+}
+
+/**
+ * Calls `onAway` when whoever is playing here can't be any more: the page is hidden, its window loses
+ * the focus, or a touch screen turns upright (where RotateNote covers the game). One of these often comes
+ * with another, so it may be called twice.
+ */
+export function watchLookAway(onAway: () => void): void {
+  window.addEventListener('blur', onAway);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') onAway(); });
+  window.matchMedia('(orientation: portrait) and (pointer: coarse)').addEventListener('change', (e) => { if (e.matches) onAway(); });
 }
 
 const isTextBox = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;

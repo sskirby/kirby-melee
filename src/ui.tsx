@@ -434,7 +434,8 @@ function Between({ g }: GameProps) {
   const w = duel.winner;
   const next = tm.nextDuel().ids.map((id) => g.ship(id).name);
   const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
-  const left = Math.max(0, Math.ceil(g.betweenTimer));
+  const left = g.countdownPaused ? 'paused' : `${Math.max(0, Math.ceil(g.betweenTimer))}s`;
+  const pausedNote = !g.countdownPaused ? '' : g.touchUi ? 'Countdown paused.' : 'Countdown paused. Tap Esc to go on.';
   return (
     <Overlay id="between" bar={!!g.online}>
       {w < 0
@@ -447,11 +448,12 @@ function Between({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>
-      <Note>{!o ? '' : o.watching ? 'Waiting for the players...' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</Note>
+      <Note>{!o ? pausedNote : o.watching ? 'Waiting for the players...' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}
+        {o && g.leaveHint && ' Hold Esc to leave.'}</Note>
       {!o?.watching && <Button id="btn-next" big onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
-        ? !o?.next?.me && <small>({left}s)</small>
-        : <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small>}</Button>}
-      <Button id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <Shortcut g={g}>Esc</Shortcut></Button>
+        ? !o?.next?.me && <small>({left})</small>
+        : <small>(Enter{o?.next?.me ? '' : `, ${left}`})</small>}</Button>}
+      <Button id="btn-between-quit" filled={g.leaveProgress} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <Shortcut g={g}>hold Esc</Shortcut></Button>
     </Overlay>);
 }
 
