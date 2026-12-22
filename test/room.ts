@@ -119,12 +119,13 @@ export class Room {
     return theirs;
   }
 
-  /** Deliver everything on its way, and the answers to it. */
+  /** Deliver everything on its way, and the answers to it. Spectators show the picker as it is by then. */
   settle(): void {
     for (let moved = true; moved;) {
       moved = false;
       for (const l of this.links) while (l.deliver()) moved = true;
     }
+    for (const w of this.watchers) w.online?.showNewestView(); // (a moment later in a browser: OnlineSession.viewCame)
   }
 
   /** Settle until `done`, for what takes time besides messages: loading the host's tweaks. */

@@ -23,6 +23,7 @@
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
 import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
 import type { World } from './sim.ts';
+import { TooSlowError } from './flood.ts';
 import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
 import type { DelayTuning, Input, NetConfig } from './types.ts';
@@ -41,6 +42,11 @@ const HISTORY_TICKS = 1200;
  * (tla/Lockstep.tla checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
+/**
+ * How long resyncs may keep the page busy, in milliseconds: at most this much at once, and then this
+ * share of the time. One usually takes a few: more means worlds made to be slow, or sent without end.
+ */
+const RESYNC_MS = 2000, RESYNC_SHARE = 0.25;
 
 const BITS: Record<keyof Input, number> = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
@@ -131,6 +137,9 @@ export class Lockstep {
   awaitingSnapshot = false;
   pendingSnapshot: Snapshot | null = null;
   resyncs = 0;
+  /** Milliseconds resyncs may still take, as of the end of the last one (`resyncedAt`). */
+  resyncLeft = RESYNC_MS;
+  resyncedAt = 0;
   lastRemoteTick = 0;
   replaying = false;
   /**
@@ -373,6 +382,7 @@ export class Lockstep {
   /**
    * Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently.
    * A spectator also jumps forward this way, to a tick it hasn't reached yet.
+   * Throws if that world can't be played, or takes too long (RESYNC_MS).
    */
   applySnapshot({ n, s, p, by }: Snapshot): void {
     this.pendingSnapshot = null;
@@ -381,6 +391,9 @@ export class Lockstep {
     this.resyncs++;
     const now = this.tick;
     const w = this.world;
+    const began = performance.now();
+    this.resyncLeft = Math.min(RESYNC_MS, this.resyncLeft + (began - this.resyncedAt) * RESYNC_SHARE);
+    const spend = () => { if (performance.now() - began > this.resyncLeft) throw new TooSlowError('worlds that take too long to catch up from'); };
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
     loadWorld(w, s);
@@ -394,8 +407,10 @@ export class Lockstep {
       for (const m of this.inputs) for (const k of m.keys()) if (k < n) m.delete(k);
     }
     this.replaying = true;
-    while (this.tick < now) this.stepOnce();
+    while (this.tick < now) { this.stepOnce(); spend(); }
     this.replaying = false;
+    this.resyncedAt = performance.now();
+    this.resyncLeft -= this.resyncedAt - began;
     w.events.length = events;
     w.onEvent = onEvent;
     if (this.paused !== wasPaused || (this.paused && this.pausedBy !== wasBy)) this.onPause();

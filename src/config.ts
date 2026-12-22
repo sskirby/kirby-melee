@@ -9,6 +9,9 @@ import type { Ability, AbilityType, Config, Json, NetConfig, ReadJson, ShipConfi
 /** For optional files: a missing one gets `fallback`, but a broken or refused one is still an error. */
 const optional = <T>(fallback: T) => (e: Error): Promise<T> | T => (e instanceof ConfigError || /not valid JSON/.test(e.message) ? Promise.reject(e) : fallback);
 
+/** The most ships the picker has room for. */
+const MAX_SHIPS = 300;
+
 export const SHIP_DEFAULTS = {
   score: 10,
   crew: 12,
@@ -90,6 +93,7 @@ export async function loadConfig(readJson: ReadJson): Promise<Config> {
     readJson('config/teams.json').catch(optional({})),
   ]);
   const ids = checkShipIndex(index);
+  if (ids.length > MAX_SHIPS) throw new ConfigError(`config/ships/index.json: lists ${ids.length} ships, more than the ${MAX_SHIPS} the game takes`);
   const ships = await Promise.all(ids.map(async (id) => normalizeShip(await readJson(`config/ships/${id}.json`))));
   const config: Config = { game, controls, ships, sound, net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
   checkConfig(config, { ship: SHIP_DEFAULTS, abilities: ABILITY_DEFAULTS, net: NET_DEFAULTS, teams: TEAM_DEFAULTS });

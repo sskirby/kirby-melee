@@ -80,7 +80,11 @@ export class ParticlePool<P extends Particle> {
       a.addUpdateRange(0, this.live * vertices * a.itemSize);
       a.needsUpdate = true;
     }
-    const sphere = geo.boundingSphere ??= new THREE.Sphere();
+    this.bound(geo.boundingSphere ??= new THREE.Sphere(), reach);
+  }
+
+  /** Set `sphere` round the live particles as of the last `step`, each reaching up to `reach` from its position. */
+  bound(sphere: THREE.Sphere, reach: number): void {
     sphere.center.set((this.minX + this.maxX) / 2, (this.minY + this.maxY) / 2, 0);
     sphere.radius = Math.hypot(this.maxX - this.minX, this.maxY - this.minY) / 2 + reach;
   }

@@ -39,6 +39,26 @@ export interface WorldOptions {
   crew?: (number | null | undefined)[];
   /** Per-player starting energy (null or missing = full). */
   energy?: (number | null | undefined)[];
+  /** The most things there may be in it: creating more throws (default: no limit). */
+  maxBodies?: number;
+}
+
+/**
+ * The most things in a world whose rules or state come from another browser (WorldOptions.maxBodies):
+ * more would freeze the page. The busiest fight between the game's own ships has under 300.
+ */
+export const MAX_BODIES = 1000;
+
+/** More was put in a world than it may hold (WorldOptions.maxBodies). */
+export class WorldFullError extends Error {}
+
+/** A light wall takes so little of a step that this many count as one thing: a long-lasting trail is made of thousands. */
+const WALLS_PER_BODY = 10;
+
+/** How many things there are in a world, or a saved one. */
+export function bodiesIn(w: Record<'ships' | 'projectiles' | 'drones' | 'asteroids' | 'wells' | 'zones' | 'walls' | 'hazards' | 'asteroidRespawnTimers', unknown[]>): number {
+  return w.ships.length + w.projectiles.length + w.drones.length + w.asteroids.length + w.wells.length + w.zones.length
+    + w.walls.length / WALLS_PER_BODY + w.hazards.length + w.asteroidRespawnTimers.length;
 }
 
 export class World {
@@ -55,6 +75,7 @@ export class World {
   rng: Rng;
   theme: Theme;
   time = 0;
+  readonly maxBodies: number;
   nextId = 1;
   events: SimEvent[] = [];
   ships: Ship[] = [];
@@ -86,6 +107,7 @@ export class World {
 
   /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
   constructor(game: GameConfig, ships: ShipConfig[], opts: WorldOptions = {}) {
+    this.maxBodies = opts.maxBodies ?? Infinity;
     game = withHazardLevel(game, opts.hazardLevel ?? 'normal');
     this.game = game;
     this.arena = new Arena(game.arena.width, game.arena.height);
@@ -106,7 +128,7 @@ export class World {
     this.centralBody = { kind: 'centralBody', x: p.x, y: p.y, vx: 0, vy: 0, r: tp.radius, mass: tp.mass };
     this.GM = game.physics.gravitationalConstant * tp.mass;
     const hazard = makeHazard(this);
-    if (hazard) this.hazards.push(hazard);
+    if (hazard) this.add(this.hazards, hazard);
 
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
@@ -115,7 +137,7 @@ export class World {
       const crew = opts.crew?.[i], energy = opts.energy?.[i];
       if (crew != null) s.crew = Math.max(1, Math.min(s.crewMax, crew));
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
-      this.ships.push(s);
+      this.add(this.ships, s);
     });
     this.camera = cameraConfig(game);
     this.sight = newSight(this.arena, this.ships, this.camera);
@@ -123,6 +145,15 @@ export class World {
   }
 
   // ---------------------------------------------------------------- spawning
+
+  /** How many things there are in the world, as `maxBodies` counts them. */
+  bodies(): number { return bodiesIn(this); }
+
+  /** Put something new in one of the world's lists. Always add through here, so that nothing gets past `maxBodies`. */
+  add<T>(list: T[], thing: T): void {
+    if (this.bodies() >= this.maxBodies) throw new WorldFullError(`the world has over ${this.maxBodies} things in it`);
+    list.push(thing);
+  }
 
   makeShip(cfg: ShipConfig, player: number, biggestHull = cfg.radius): Ship {
     const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
@@ -182,7 +213,7 @@ export class World {
       maxHp: Math.max(1, Math.ceil(r * a.hpPerRadius)),
       alive: true,
     };
-    this.asteroids.push(ast);
+    this.add(this.asteroids, ast);
     return ast;
   }
 

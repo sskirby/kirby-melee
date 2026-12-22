@@ -23,10 +23,12 @@ import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
-import { countEvent, reportError } from './telemetry.ts';
+import { countEvent, reportError, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
+import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
+import { MAX_BODIES, WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { RANDOM_SHIP } from './picks.ts';
@@ -43,7 +45,17 @@ interface Spectator {
   config: string;
   /** performance.now() of their last message. */
   heard: number;
+  flood: FloodGuard;
 }
+
+/** How long a connection stays open after our last words, or they would never arrive. */
+const GOODBYE_MS = 200;
+
+/** A spectator redraws the host's picker at most this often, however fast it changes. */
+const VIEW_MS = 50;
+
+/** Messages that don't touch the picker, so a view of it still to be drawn can wait past them. */
+const BESIDE_PICKER: readonly NetMessage['type'][] = ['view', 'in', 'feed', 'hash', 'snap', 'ping', 'pong'];
 
 /** What the dialog says while each step of hosting or joining is under way. */
 const STAGE_TEXT: Partial<Record<JoinStage, string>> = {
@@ -245,6 +257,13 @@ export class OnlineSession {
   rtts: number[] = [];
   /** performance.now() of the last message. */
   heard = performance.now();
+  /** How many more messages the other side may send for now. */
+  flood = new FloodGuard();
+  /** The time its messages, rules and world may still take up. */
+  work = new WorkBudget();
+  /** Spectator: the host's picker as last sent, if it is still to be drawn, and the wait until the next may be. */
+  newestView: Extract<Received, { type: 'view' }> | null = null;
+  viewTimer: ReturnType<typeof setTimeout> | undefined;
   /** Seconds spent waiting on the other side mid-match. */
   stalled = 0;
   /** Hash of the game, ship and team config in use: both sides must match. */
@@ -336,9 +355,34 @@ export class OnlineSession {
     };
   }
 
-  /** A world the host sent could not be loaded, so we are leaving its game. */
-  reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending'): void {
+  /** A world the host sent could not be loaded, or something that came of it went wrong, so we are leaving. */
+  reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending' | 'play'): void {
     reportError(err, { where: 'online', role: this.role, kind });
+    this.countOverLimit(err, kind);
+  }
+
+  /** If this error is a limit the game went over, count it: too many would mean that honest matches meet it. */
+  countOverLimit(err: unknown, kind: string, tweaked: unknown = this.hostTweaks ?? this.game.tweaks.tweaked): void {
+    const limit = err instanceof WorldFullError ? 'things' : err instanceof TooSlowError ? 'time' : null;
+    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? { mode: this.game.mode }, { role: this.role, kind, tweaked: tweaked ? 'yes' : 'no' });
+  }
+
+  /**
+   * Run something that works on what the other browser sent. Its rules or its world may be broken, or
+   * too much for the page: then this player leaves with a message, where the error would have stopped
+   * the whole game. Returns whether it went well.
+   */
+  playable(part: () => void): boolean {
+    try {
+      part();
+      return true;
+    } catch (err) {
+      console.error(err);
+      if (this.game.online !== this) return false; // it left the game before it went wrong: counted then, if need be
+      this.reportBadWorld(err, 'play');
+      this.game.leaveOnline({ reason: 'Something went wrong in the online game, so it ended.', ...this.mayReturn });
+      return false;
+    }
   }
 
   /** Who we are, as the reports name it. */
@@ -377,7 +421,7 @@ export class OnlineSession {
     for (const sp of this.spectators) sp.ch.send({ type: 'bye' });
     const all = [this.link, ...this.spectators.map((sp) => sp.ch)];
     this.spectators = [];
-    setTimeout(() => all.forEach((ch) => ch.close()), 200);
+    setTimeout(() => all.forEach((ch) => ch.close()), GOODBYE_MS);
   }
 
   // ------------------------------------------------------------ host: spectators
@@ -385,7 +429,7 @@ export class OnlineSession {
   /** Host: someone joined after the other player. False turns them away (the room is full). */
   addSpectator(ch: Channel): boolean {
     if (this.game.online !== this || this.spectators.length >= this.game.config.net.maxSpectators) return false;
-    const sp: Spectator = { ch, ready: false, config: '', heard: performance.now() };
+    const sp: Spectator = { ch, ready: false, config: '', heard: performance.now(), flood: new FloodGuard() };
     this.spectators.push(sp);
     ch.onMessage = (msg) => this.fromSpectator(sp, msg);
     ch.onPart = () => { sp.heard = performance.now(); };
@@ -408,6 +452,13 @@ export class OnlineSession {
     const g = this.game;
     if (g.online !== this || !this.spectators.includes(sp)) return;
     sp.heard = performance.now();
+    if (!sp.flood.allows(msg.type, performance.now())) {
+      countEvent('online/flooded/watch');
+      sp.ch.send({ type: 'bye' });
+      setTimeout(() => sp.ch.close(), GOODBYE_MS);
+      this.dropSpectator(sp);
+      return;
+    }
     switch (msg.type) {
       case 'hello':
         // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
@@ -504,6 +555,19 @@ export class OnlineSession {
     const g = this.game;
     if (g.online !== this) return; // a session we already left
     this.heard = performance.now();
+    if (!this.flood.allows(msg.type, performance.now())) {
+      countEvent(`online/flooded/${this.role}`);
+      g.leaveOnline({ reason: `${this.watching ? 'The host' : 'Your opponent'}'s game sent far too many messages, so you left it.` });
+      return;
+    }
+    this.playable(() => this.work.run(() => this.take(msg)));
+  }
+
+  /** Act on a message from the other browser. */
+  take(msg: Received): void {
+    const g = this.game;
+    if (!BESIDE_PICKER.includes(msg.type)) this.showNewestView();
+    if (g.online !== this) return; // as in playWith
     if (this.lock?.receive(msg)) return;
     const them = 1 - this.me;
     switch (msg.type) {
@@ -527,7 +591,7 @@ export class OnlineSession {
         break;
       case 'tweaks': if (this.me !== 0) this.useHostTweaks(msg); break;
       case 'watchers': if (this.me !== 0 && isInt(msg.n) && msg.n >= 0) { this.watchers = msg.n; g.render(); } break;
-      case 'view': if (this.watching) this.showView(msg); break;
+      case 'view': if (this.watching) this.viewCame(msg); break;
       case 'match': if (this.watching) this.watchMatch(msg); break;
       case 'ping': if (isNum(msg.ts)) this.link.send({ type: 'pong', ts: msg.ts }); break;
       case 'pong': if (isNum(msg.ts)) this.measured(performance.now() - msg.ts); break;
@@ -632,10 +696,12 @@ export class OnlineSession {
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
       const config = await loadConfig(tweakedReadJson(browserReadJson, files));
-      if (Object.keys(files).length) checkPlayable(config);
+      if (g.online !== this || n !== this.tweaksSeen) return; // as below, before the trial fights
+      if (Object.keys(files).length) this.work.run(() => checkPlayable(config, MAX_BODIES));
       loaded = config;
     } catch (err) {
       console.error(err);
+      this.countOverLimit((err as Error).cause ?? err, 'tweaks', true);
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
@@ -655,7 +721,13 @@ export class OnlineSession {
       g.leaveOnline({ reason, reload: !!loaded, ...this.mayReturn });
       return;
     }
-    g.useGameConfig(loaded);
+    this.playable(() => this.playWith(loaded, hash, files, changed));
+  }
+
+  /** Guest or spectator: switch to the host's config, with these of its tweaks, and say so. `changed`: we were already playing with an earlier one. */
+  playWith(config: Config, hash: string, files: TweakFiles, changed: boolean): void {
+    const g = this.game;
+    g.useGameConfig(config);
     this.configHash = hash;
     this.hostTweaks = Object.keys(files).length;
     this.settled = true;
@@ -664,11 +736,26 @@ export class OnlineSession {
     this.waitingStart = null;
     if (waiting?.config === hash) { this.beginMatch(waiting.start); return; }
     g.showMenu();
+    if (g.online !== this) return; // its demo fight could not be played, so we left
     if (this.watching) this.link.send({ type: 'watch' });
     if (changed) g.toast('The host changed the config tweaks.');
   }
 
   // ------------------------------------------------------------ spectator
+
+  /** Spectator: the host's picker changed. Drawn at once, or a moment later if one was only just drawn. */
+  viewCame(msg: Extract<Received, { type: 'view' }>): void {
+    this.newestView = msg;
+    if (this.viewTimer) return;
+    this.showNewestView();
+    this.viewTimer = setTimeout(() => { this.viewTimer = undefined; this.playable(() => this.showNewestView()); }, VIEW_MS);
+  }
+
+  showNewestView(): void {
+    const msg = this.newestView;
+    this.newestView = null;
+    if (msg && this.game.online === this) this.showView(msg);
+  }
 
   /** Spectator: the host's picker. Only shown, so it is checked only enough to draw. */
   showView(msg: Extract<Received, { type: 'view' }>): void {
@@ -676,6 +763,7 @@ export class OnlineSession {
     if (!Array.isArray(msg.picks) || msg.picks.length !== 2) return;
     // The host went back to the picker (after a match; the host is never in it during one).
     if (msg.menu === true && g.state !== 'menu') g.showMenu();
+    if (g.online !== this) return; // as in playWith
     if (g.state !== 'menu' && g.state !== 'over') return;
     g.setMode(msg.mode, { fromNet: true });
     g.setHazardLevel(msg.hazards, { fromNet: true });
@@ -817,7 +905,7 @@ export class OnlineSession {
       hashEvery: Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep))),
     };
     this.link.send({ type: 'start', ...start, config: this.configHash });
-    this.beginMatch(start);
+    this.playable(() => this.beginMatch(start));
   }
 
   /** Guest: the host's start message, checked; null to ignore it. */
@@ -923,11 +1011,15 @@ export class OnlineSession {
     // A spectator plays the ticks it's fed in real time, but catches up faster when it falls behind
     // (arriving mid-match, or a hiccup on the way): it keeps no more than the input delay in hand.
     const behind = () => lock.watching && lock.backlog > 2 * lock.delayTicks;
-    while ((g.acc >= world.dt || behind()) && steps < 30) {
-      if (!lock.advance(this.localInput())) { waiting = true; break; }
-      g.acc = Math.max(0, g.acc - world.dt);
-      steps++;
-    }
+    const played = this.playable(() => this.work.run(() => {
+      while ((g.acc >= world.dt || behind()) && steps < 30) {
+        if (!lock.advance(this.localInput())) { waiting = true; break; }
+        g.acc = Math.max(0, g.acc - world.dt);
+        steps++;
+        this.work.check();
+      }
+    }));
+    if (!played) return;
     lock.flush();
     this.flushFeed();
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
@@ -936,7 +1028,7 @@ export class OnlineSession {
     if (!g.teamMatch) {
       // Duel: the host says how it ended. The others' worlds could be a hair off (a drift in the
       // last second, too late for a resync), and would show another winner or never end at all.
-      if (this.me !== 0) { this.reachFinal(); return; }
+      if (this.me !== 0) { this.playable(() => this.reachFinal()); return; }
       if (!world.over) return;
       this.link.send({ type: 'over', n: lock.tick, s: saveWorld(world) });
       this.flushFeed(); // spectators play every tick up to the end first
@@ -1009,7 +1101,7 @@ export class OnlineSession {
 
   maybeNextDuel(): void {
     if (this.game.state !== 'between' || !this.next?.me || !this.next.them) return;
-    this.beginDuel();
+    this.playable(() => this.beginDuel());
   }
 }
 

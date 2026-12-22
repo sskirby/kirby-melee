@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkPlayable } from '../src/playable.ts';
 import { loadConfig } from '../src/config.ts';
+import { MAX_BODIES } from '../src/sim.ts';
 import { readJson } from './helpers.ts';
 import type { GameConfig } from '../src/types.ts';
 
@@ -54,4 +55,20 @@ test('a missing number that leaves the fight without positions or time is refuse
   for (const [section, field] of missing) {
     assert.throws(() => checkPlayable(withGame((game) => { delete (game[section] as Record<string, unknown>)[field]; })), /trial fight.*missing/, `${section}.${field}`);
   }
+});
+
+test('only the asteroid layouts the game has get a trial fight, however many the config makes up', () => {
+  const layouts = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`made-up-${i}`, {}]));
+  const began = performance.now();
+  checkPlayable(withGame((game) => { Object.assign(game.asteroids.layouts!, layouts); }));
+  assert.ok(performance.now() - began < 3000);
+});
+
+test('rules from another player that ask for too much are refused; the same rules at home are not', () => {
+  const crowded = withGame((game) => { game.asteroids.count = [1200, 1200]; });
+  assert.throws(() => checkPlayable(crowded, MAX_BODIES), /things in it/);
+  // Also when only the highest hazard level, and the top of the range, go over.
+  assert.throws(() => checkPlayable(withGame((game) => { game.asteroids.count = [1, 600]; }), MAX_BODIES), /things in it/);
+  checkPlayable(crowded);
+  checkPlayable(config, MAX_BODIES);
 });
