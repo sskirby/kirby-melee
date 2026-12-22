@@ -6,7 +6,7 @@ import { defineAbility, STATUS_FIELD, type CardRow } from './kind.ts';
 import type { AbilityBase, Count, NonNegative, Positive, StatusConfig, WholeNumber } from '../types.ts';
 
 export interface BurstConfig { count: Count; damage: number; speed: number; lifetime: NonNegative }
-export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative }
+export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative; shellScale?: Positive }
 export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative }
 
 export interface ProjectileAbility extends AbilityBase {
@@ -99,7 +99,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     },
     status: STATUS_FIELD,
     flak: {
-      doc: 'Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s) }. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it.',
+      doc: 'Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot\'s `radius` (1 if left out); what it hits doesn\'t change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it.',
       card: (f) => [['Bursts into flak', `${f.damage} dmg, ${f.radius} wide for ${f.duration}s`]],
     },
     corrode: {

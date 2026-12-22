@@ -44,6 +44,9 @@ export class DecoyView implements EntityView<Drone> {
   }
 }
 
+/** The size a shot is drawn at: a flak shell may be smaller than it hits, as its cloud is what matters. */
+export const shotSize = (p: Projectile): number => p.r * (p.flak?.shellScale ?? 1);
+
 /**
  * Any other drone, or a shot: it points the way it is heading, and its moving parts move. One turned by an
  * effector takes its new colour, on the hull of the ship that launched it.
@@ -73,14 +76,15 @@ export class PropView implements EntityView<Drone | Projectile> {
       this.moving = anim;
     } else {
       // A detailed model where the look has one, else a glowing bolt.
+      const size = shotSize(e);
       const prop = buildProjectile(e.look, e.color, hull);
       if (prop) {
-        prop.obj.scale.setScalar(e.r * (PROJECTILE_SCALE[e.look] ?? 1));
+        prop.obj.scale.setScalar(size * (PROJECTILE_SCALE[e.look] ?? 1));
         made = prop.obj;
         this.moving = prop.anim;
       } else {
         made = new THREE.Mesh(host.geo.bolt, host.material(e.color, 'glow'));
-        made.scale.set(e.r * 3, e.r, e.r);
+        made.scale.set(size * 3, size, size);
       }
     }
     host.root.add(made);
@@ -92,7 +96,7 @@ export class PropView implements EntityView<Drone | Projectile> {
     if (e.kind === 'projectile' && e.look === 'mine') {
       // A mine doesn't point anywhere: it turns slowly and throbs.
       this.obj.rotation.z += frameDt * 2;
-      this.obj.scale.setScalar(e.r * (1 + 0.15 * wave(world.time, 8, e.id)));
+      this.obj.scale.setScalar(shotSize(e) * (1 + 0.15 * wave(world.time, 8, e.id)));
     } else {
       this.obj.rotation.set(0, 0, e.angle);
     }

@@ -4,7 +4,7 @@ import type { Asteroid, Drone, Hazard, Projectile, Ship, Wall, Well, World, Zone
 import { AsteroidView } from './asteroid.ts';
 import { FlakView, StormView, WallView, WellView } from './fields.ts';
 import { HazardView } from './hazard.ts';
-import { DecoyView, PropView } from './props.ts';
+import { DecoyView, PropView, shotSize } from './props.ts';
 import { ShipView } from './ship.ts';
 import { launcherOf, type EntityView, type ViewHost } from './view.ts';
 
@@ -41,7 +41,7 @@ export function builtFrom(e: Drawable): string {
     case 'wall': return [e.kind, e.color, e.dx, e.dy].join();
     case 'hazard': return [e.kind, e.type].join();
     case 'drone': return [e.kind, e.type, e.r, launcherOf(e).id].join();
-    case 'projectile': return [e.kind, e.look, e.r, launcherOf(e).id].join();
+    case 'projectile': return [e.kind, e.look, shotSize(e), launcherOf(e).id].join();
   }
 }
 

@@ -29,7 +29,8 @@ test('a flak shell bursts into a cloud that is drawn while it hangs and freed wh
       w.useAbility(s, 'primary');
       for (let i = 0; i < 40 && !w.zones.length; i++) k.tick(1 / 60);
       k.tick(1 / 60);
-      return w.zones.map((z) => ({ id: z.id, look: z.look, age: z.duration - z.t, parts: partsOf(z.id).map((c) => ({ order: c.renderOrder, type: c.material.type, time: c.material.uniforms?.time?.value })) }));
+      return w.zones.map((z) => ({ id: z.id, look: z.look, age: z.duration - z.t - (1 - k.stepShare) * w.dt, // (as drawn, between the last two steps)
+        parts: partsOf(z.id).map((c) => ({ order: c.renderOrder, type: c.material.type, time: c.material.uniforms?.time?.value })) }));
     };
     // Only the frames that matter are drawn (software GL is slow on CI): the
     // clouds hang undrawn, then one drawn frame takes away what has gone.
@@ -68,4 +69,50 @@ test('a flak shell bursts into a cloud that is drawn while it hangs and freed wh
   expect(seen.views, 'and their views go with them').toBe(0);
   expect(seen.leaked, 'their shapes are freed').toBe(0);
   expect(errors, 'no errors drawing them').toEqual([]);
+});
+
+test('a flak shell is drawn at half the size it hits at', async ({ page }) => {
+  await openGame(page);
+  const shells = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'red_marlin'], humans: [true, true], seed: 2 });
+    k.setRendering(true);
+    const w = k.world!;
+    w.useAbility(w.ships[0], 'primary');
+    k.tick(1 / 60);
+    return w.projectiles.map((p) => ({
+      hits: p.r,
+      drawn: (k.renderer.views.get(p.id) as unknown as { obj: { scale: { x: number } } }).obj.scale.x,
+    }));
+  });
+  expect(shells.length).toBe(6);
+  for (const s of shells) expect(s).toEqual({ hits: 14, drawn: 7 });
+});
+
+test('a modded flak shell that looks like a mine is shrunk too, and a full-size shot gets a view of its own', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'red_marlin'], humans: [true, true], seed: 2 });
+    k.setRendering(true);
+    const w = k.world!;
+    const primary = w.ships[0].cfg.primary!;
+    if (primary.type === 'projectile') primary.look = 'mine';
+    w.useAbility(w.ships[0], 'primary');
+    k.tick(1 / 60);
+    const shell = w.projectiles[0];
+    const drawn = () => (k.renderer.views.get(shell.id) as unknown as { obj: { scale: { x: number } } }).obj.scale.x;
+    const small = drawn(), before = k.renderer.views.get(shell.id);
+    // As after an online resync: the same id is now a shot that isn't a flak shell.
+    shell.flak = null;
+    w.loads++;
+    k.renderer.render(w, 0);
+    return { small, full: drawn(), rebuilt: k.renderer.views.get(shell.id) !== before };
+  });
+  // A mine throbs by 15% around its size: 7 for the shell, 14 for the full shot.
+  expect(seen.small).toBeGreaterThan(5.9);
+  expect(seen.small).toBeLessThan(8.1);
+  expect(seen.full).toBeGreaterThan(11.8);
+  expect(seen.rebuilt).toBe(true); // a mine resizes itself, so ask for the new view too
 });
