@@ -61,6 +61,8 @@ export class FakeGame implements Shared {
     this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams) }));
   }
 
+  readonly fightTweaked = 'no';
+
   render(): void {}
   trackMatch(): void {}
   toast(text: string): void { this.toastText = text; }
@@ -96,7 +98,7 @@ export class FakeGame implements Shared {
     this.online!.sendPick();
   }
 
-  useGameConfig({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): void {
+  useGameConfig({ game, ships, teams }: Parameters<Game['useGameConfig']>[0]): void {
     this.config = { ...this.config, game, ships, teams };
     this.world = null;
     this.teamMatch = null;

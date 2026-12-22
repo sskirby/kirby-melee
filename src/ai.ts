@@ -302,7 +302,7 @@ export class AIPilot {
   fallsIn(burnFor = 0): boolean {
     const w = this.world, s = this.ship;
     const tooClose = w.centralBody.r + s.r + FALL_CLEARANCE;
-    const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(w, s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
+    const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
     const ghost = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
