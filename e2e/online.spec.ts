@@ -25,10 +25,10 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.url), 'utf8'));
 
-async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false } = {}): Promise<Player> {
+async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 }, hasTouch: phone, isMobile: phone });
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
-  await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, connectTimeoutSeconds: 1e6 } }));
+  await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, adaptiveDelay, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -331,7 +331,8 @@ test('changing the hazards or the mode takes back both players\' "ready" on both
 });
 
 test('either player pauses an online match for both, and either resumes it', async ({ browser }) => {
-  const host = await player(browser);
+  // A fixed input delay: one slow ping (the test's drawing below holds the pages up) could put the resume further ahead than the test plays.
+  const host = await player(browser, undefined, { adaptiveDelay: false });
   const guest = await player(browser);
   await connect(host, guest);
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
@@ -355,7 +356,10 @@ test('either player pauses an online match for both, and either resumes it', asy
   await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
   await expect(guest.page.locator('#pause')).toContainText(/You paused/);
   // The ships stand still, so nothing drones on, though the key is still down.
-  for (const p of [host, guest]) expect(await loops(p)).toEqual([]);
+  for (const p of [host, guest]) {
+    await p.page.waitForFunction(() => window.kirbyMelee.sound.ctx!.state === 'suspended');
+    expect((await loops(p)).filter((l) => l.startsWith('thrust')), 'held, to go on with the fight').toHaveLength(1);
+  }
   await host.page.keyboard.up('KeyW');
   // Each sees the keys for their own ship only: either set flies it online.
   await expect(guest.page.locator('#pause-keys .p1')).toContainText('W or ↑Thrust');
@@ -391,6 +395,7 @@ test('either player pauses an online match for both, and either resumes it', asy
   await expect(host.page.locator('#pause')).toHaveCount(0);
   await expect(guest.page.locator('#pause')).toHaveCount(0);
   await run(host, guest, 10);
+  for (const p of [host, guest]) await p.page.waitForFunction(() => window.kirbyMelee.sound.ctx!.state === 'running');
   expect(await shipX(host)).not.toEqual(frozen);
   expect((await state(guest)).resyncs).toBe(0);
 
@@ -519,7 +524,8 @@ test('the online status bar covers nothing in the picker or the match\'s screens
 });
 
 test('while the other player\'s game has gone quiet, the ships standing still make no sound or exhaust', async ({ browser }) => {
-  const host = await player(browser);
+  // A fixed input delay: how far a once-a-second opponent gets depends on it, and a ping (sent by the real clock) would cut it mid-test.
+  const host = await player(browser, undefined, { adaptiveDelay: false });
   const guest = await player(browser);
   await connect(host, guest);
   await host.page.keyboard.press('Shift'); // browsers only start audio after a key press or click

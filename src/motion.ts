@@ -7,7 +7,7 @@
 // and y parts of one arrow:
 //   vx, vy    velocity: how far a body moves each second.
 //   dx, dy    "delta": the arrow from one thing to another, the short way round
-//             the arena. Its length (Math.hypot(dx, dy)) is the distance, d.
+//             the arena. Its length (hypot(dx, dy)) is the distance, d.
 //   nx, ny    "normal": a direction, an arrow exactly one unit long, usually
 //             dx / d and dy / d. In a collision it lies along the line between
 //             the two centres, which is the line they bounce along.
@@ -17,12 +17,12 @@
 
 import { clamp } from './util.ts';
 import { angleOf, normAngle, radians, type Radians } from './angles.ts';
-import { cos, sin } from './trig.ts';
+import { cos, hypot, sin } from './trig.ts';
 import type { Arena } from './arena.ts';
 import type { Moving } from './entities.ts';
 
 /** How fast a body is going. */
-export function speedOf(e: Moving): number { return Math.hypot(e.vx, e.vy); }
+export function speedOf(e: Moving): number { return hypot(e.vx, e.vy); }
 
 /** The direction a body is travelling in (not where its nose points). */
 export function courseOf(e: Moving): Radians { return angleOf(e.vx, e.vy); }
@@ -102,7 +102,7 @@ export function speedToward(vx: number, vy: number, dx: number, dy: number, dist
  * the shot leaves, it can't be cancelled, and this is square on against it.
  */
 export function aimAgainstDrift(dx: number, dy: number, vx: number, vy: number, speed: number): Radians {
-  const distance = Math.hypot(dx, dy);
+  const distance = hypot(dx, dy);
   if (distance === 0) return angleOf(dx, dy);
   const nx = dx / distance, ny = dy / distance;
   const across = clamp((vx * ny - vy * nx) / speed, -1, 1); // the part of the shot's own speed spent on it, to the left
@@ -124,5 +124,5 @@ export function timeOfClosestApproach(dx: number, dy: number, rvx: number, rvy: 
 
 /** How far apart those two things will be `seconds` from now. */
 export function separationAfter(dx: number, dy: number, rvx: number, rvy: number, seconds: number): number {
-  return Math.hypot(dx + rvx * seconds, dy + rvy * seconds);
+  return hypot(dx + rvx * seconds, dy + rvy * seconds);
 }

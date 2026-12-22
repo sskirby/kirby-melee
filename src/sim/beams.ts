@@ -7,7 +7,7 @@ import { shootDown } from './projectiles.ts';
 import { evades, damage, damageAsteroid, BEAM } from './damage.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
-import { cos, sin } from '../trig.ts';
+import { cos, hypot, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { BeamAbility } from '../types.ts';
 import type { Asteroid, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
@@ -104,7 +104,7 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     done.add(next.id);
     hitSet?.add(next.id);
     const dx = world.arena.dx(last, next), dy = world.arena.dy(last, next);
-    world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: Math.hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
+    world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
     if (next.kind === 'projectile') shootDown(world, next, next.x, next.y);
     else if (next.kind === 'asteroid') damageAsteroid(world, next, dmg);
     // An arc can miss a ship behind a holo-field too, and leaps on from there all the same.

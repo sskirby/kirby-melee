@@ -12,6 +12,7 @@
 // Nothing in here touches the DOM, so it also runs under Node for the tests.
 
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
+import { DownloadError } from './config.ts';
 import type { Migration } from './migrations.ts';
 import type { Json, ReadJson, TweakFiles } from './types.ts';
 
@@ -71,12 +72,16 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
     try {
       base = await readJson(path);
     } catch (e) {
-      if (/not valid JSON/.test((e as Error).message)) throw e;
+      if (e instanceof DownloadError || /not valid JSON/.test((e as Error).message)) throw e;
       base = {}; // a file that only exists as a tweak, e.g. a new ship
     }
     return mergePatch(base, patch); // (loadConfig checks the result)
   };
 }
+
+/** How many of these files are about the fight itself (its rules, ships or teams), not only one player's controls, sound or connection. */
+export const countFightFiles = (files: TweakFiles = {}): number =>
+  Object.keys(files).filter((path) => /^config\/(game\.json|teams\.json|ships\/.*)$/.test(path)).length;
 
 export const MAX_TWEAKS_BYTES = 512 * 1024;
 /** Each file is fetched and checked on its own: more than this is no real mod, only a long wait. */

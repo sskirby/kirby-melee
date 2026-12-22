@@ -10,7 +10,7 @@ import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
 import { outOfSight } from '../framing.ts';
-import { cos, sin } from '../trig.ts';
+import { cos, hypot, sin } from '../trig.ts';
 
 /** Keep a new rock at least this far from a ship's hull. */
 const SHIP_CLEARANCE = 160;
@@ -47,7 +47,7 @@ export function placeAsteroid(world: World, r: number, when: 'start' | 'later'):
   }
   // On a near-circular orbit, all the same way round.
   const dx = x - world.centralBody.x, dy = y - world.centralBody.y;
-  const d = Math.hypot(dx, dy);
+  const d = hypot(dx, dy);
   const v = Math.sqrt(world.GM / d) * rng.range(belt.orbitalFraction[0], belt.orbitalFraction[1]);
   return { x, y, vx: (-dy / d) * v * field.turn, vy: (dx / d) * v * field.turn };
 }

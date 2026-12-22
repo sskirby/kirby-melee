@@ -309,7 +309,16 @@ test('saving or importing a config without a section the game needs is refused',
   expect(await savedTweaks(page)).toBeNull();
 });
 
-test('a misspelt setting is refused on save, pointed out on import, and does not stop the game', async ({ page }) => {
+test('saving numbers too big to fight with is refused', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await setEditorText(page, JSON.stringify({ ...JSON.parse(await editorText(page)), radius: 1e308 }));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/radius is too big a number for the game/);
+  expect(await savedTweaks(page)).toBeNull();
+});
+
+test('a misspelt setting is asked about on save, pointed out on import, and does not stop the game', async ({ page }) => {
   const misspelt = { [TALON]: { thurst: 300 } }, says = /talon_interceptor\.json: thurst is not a setting the game knows \(did you mean "thrust"\?\)/;
   await openGame(page);
   await openEditor(page, TALON);
@@ -329,6 +338,42 @@ test('a misspelt setting is refused on save, pointed out on import, and does not
   await setEditorText(page, (await editorText(page)).replace('"budgetStep": 5', '"budgetStep": 10'));
   await saveAndReload(page);
   expect(await savedTweaks(page)).toEqual({ ...misspelt, 'config/teams.json': { budgetStep: 10 } });
+});
+
+test('mistakes the game can live with are saved only when the player says so', async ({ page }) => {
+  const CONTROLS = 'config/controls.json', status = page.locator('#tweaks .status'), anyway = page.locator('#tweaks .btn-anyway');
+  await openGame(page);
+  await openEditor(page, CONTROLS);
+  await expect(anyway).toBeHidden();
+  const text = await editorText(page), wrong = text.replace('"Escape"', '"Esc"');
+  await setEditorText(page, wrong);
+  await page.click('#tweaks .btn-save');
+  await expect(status).toHaveText(/pause is "Esc", which is not the name of a key \(did you mean "Escape"\?\)/);
+  await expect(anyway).toBeVisible();
+  // Another edit takes the offer back, as it was made for the text as it was.
+  await setEditorText(page, wrong.replace('"KeyM"', '"KeyT"'));
+  await expect(anyway).toBeHidden();
+  await page.click('#tweaks .btn-save');
+  await expect(status).toHaveText(/pause is "Esc"[^]*mode is "KeyT", the same key as mute/);
+  expect(await savedTweaks(page)).toBeNull();
+  // One more mistake, made while the offer stands without the box saying so, is not covered by it.
+  await page.evaluate(([path, text]) => { window.kirbyMelee.editor.drafts.set(path, text); }, [CONTROLS, wrong.replace('"KeyM"', '"KeyT"').replace('"KeyW"', '"KeyA"')]);
+  await anyway.click();
+  await expect(status).toHaveText(/players\[0\]\.left is "KeyA", the same key as players\[0\]\.thrust/);
+  await expect(status).not.toHaveText(/Esc/);
+  expect(await savedTweaks(page)).toBeNull();
+  // Accepting that too saves both, and where the page doesn't reload the keys still work.
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => false; });
+  await anyway.focus();
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText(/^Saved\./);
+  await expect(page.locator('#tweaks .btn-save')).toBeFocused();
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => true; });
+  await setEditorText(page, wrong);
+  await page.click('#tweaks .btn-save');
+  await Promise.all([page.waitForEvent('load'), anyway.click()]);
+  await waitForGame(page);
+  expect(await savedTweaks(page)).toEqual({ [CONTROLS]: { pause: 'Esc' } });
 });
 
 test("a mistake in a mod's own file is not put down to the player's tweaks", async ({ page }) => {
@@ -389,9 +434,8 @@ test.describe('an error in a later frame', () => {
   test('waits for the config editor to close, whose keys still work', async ({ page }) => {
     await openGame(page);
     await openEditor(page, TALON);
-    const thrown = page.waitForEvent('pageerror');
     await breakLoop(page);
-    await thrown;
+    await page.waitForFunction(() => window.kirbyMelee.stoppedBehindEditor); // (after several frames)
     await expect(page.locator('#fatal')).toHaveCount(0);
     await page.locator('#tweaks textarea').press('Escape');
     await expect(page.locator('#tweaks')).toBeHidden();
@@ -403,7 +447,7 @@ test.describe('an error in a later frame', () => {
     await page.evaluate(() => { const k = window.kirbyMelee; k.useGameConfig({ ...k.ownConfig, game: structuredClone(k.ownConfig.game) }); k.startDemo(); });
     await breakLoop(page);
     await expect(page.locator('#fatal')).toContainText('later test error');
-    await expect(page.locator('#fatal button')).toHaveCount(0);
+    await expect(page.locator('#fatal button')).toHaveText(['Reload']);
   });
 });
 
@@ -441,7 +485,7 @@ test('a browser without WebGL is told so, and its tweaks are not blamed', async 
   });
   await openGame(page, { tweaks: { [TALON]: { crew: 30 } }, wait: false });
   await expect(page.locator('#fatal pre')).toHaveText(/can't show 3D graphics.*hardware acceleration.*another browser/);
-  await expect(page.locator('#fatal button')).toHaveCount(0);
+  await expect(page.locator('#fatal button')).toHaveText(['Reload']);
 });
 
 test('a browser that blocks saved data still starts the game, and saving tweaks says why it cannot', async ({ page }) => {
@@ -539,7 +583,7 @@ test("another tab's ship can be deleted here", async ({ page, context }) => {
 
 test('a first load that fails still lists the files to pick from', async ({ page }) => {
   await openGame(page);
-  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 3 });
   await page.click('#btn-tweaks');
   await expect(page.locator('#tweaks .status')).toHaveText(/game\.json \(503\)/);
   await selectFile(page, 'config/game.json');
@@ -549,7 +593,7 @@ test('a file that fails to load once is not taken for a ship of your own', async
   await openGame(page);
   await openEditor(page, TALON);
   const before = await editorText(page), WEDGE = 'config/ships/dominion_wedge.json';
-  await page.route(`**/${WEDGE}`, (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route(`**/${WEDGE}`, (route) => route.fulfill({ status: 503 }), { times: 3 });
   const pick = page.locator(`#tweaks .files button[title^="${WEDGE}"]`);
   await pick.click();
   await expect(page.locator('#tweaks .status')).toHaveText(/dominion_wedge\.json \(503\).*retry/);
@@ -711,6 +755,70 @@ test('importing tweaks from an older version says what they lost, before playing
   expect(await savedTweaks(page)).toEqual({ [TALON]: { crew: 30 } });
   await saveAndReload(page);
   expect((await shipCfg(page, 'talon_interceptor'))?.crew).toBe(30);
+});
+
+test('the keyboard gets out of the text box both ways, and Tab still indents in it', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  const box = page.getByRole('textbox', { name: `Text of ${TALON}` }), text = await editorText(page);
+  await box.click();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  expect(await editorText(page)).toBe(`  ${text}`);
+  // Back to the buttons before it...
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.locator('#tweaks .btn-default')).toBeFocused();
+  // ...and through it to those after, leaving the text alone.
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  await page.keyboard.press('Control');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#tweaks .new-id')).toBeFocused();
+  expect(await editorText(page)).toBe(`  ${text}`);
+  // Someone who came by keyboard and moves the cursor is there to edit.
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  expect(await editorText(page)).toBe(`    ${text}`);
+  // So is someone who clicks in it.
+  await page.keyboard.press('Shift+Tab');
+  await box.click();
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+});
+
+test('a long list of mistakes fits a short window, and leaves the text and the buttons in reach', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openGame(page);
+  await openEditor(page, 'config/controls.json');
+  await setEditorText(page, (await editorText(page)).replace(/"(Key|Arrow)(\w+)"/g, '"Wrong$1$2"'));
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .btn-anyway')).toBeInViewport({ ratio: 0.95 });
+  const box = async (sel: string) => (await page.locator(`#tweaks ${sel}`).boundingBox())!;
+  const status = await box('.status'), button = await box('.btn-anyway'), footer = await box('footer');
+  expect(status.height).toBeGreaterThanOrEqual(80);
+  expect(status.y + status.height).toBeLessThanOrEqual(button.y);
+  expect(button.y + button.height).toBeLessThanOrEqual(footer.y);
+  expect(await page.locator('#tweaks .status').evaluate((e) => getComputedStyle(e).overflowY)).toBe('auto');
+  expect((await box('.code')).height).toBeGreaterThanOrEqual(100);
+  // Any other message comes into view too.
+  await page.locator('#tweaks .path').scrollIntoViewIfNeeded();
+  await setEditorText(page, '{');
+  await page.click('#tweaks .btn-save');
+  await expect(page.locator('#tweaks .status')).toHaveText(/not valid JSON/);
+  await expect(page.locator('#tweaks .status')).toBeInViewport({ ratio: 0.95 });
+  // Another file starts at its top, and good news doesn't scroll it away.
+  await selectFile(page, TALON);
+  await page.click('#tweaks .btn-default');
+  await expect(page.locator('#tweaks .status')).toHaveText(/Back to the default/);
+  expect(await page.locator('#tweaks .file').evaluate((e) => e.scrollTop)).toBe(0);
+});
+
+test('a note among a player\'s keys does not take the mode key', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/controls.json': { players: [{ thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyF', secondary: 'KeyG', _old: 'KeyT' }, { thrust: 'ArrowUp', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' }] } } });
+  expect(await page.evaluate(() => window.kirbyMelee.modeKey)).toBe('KeyT');
 });
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {

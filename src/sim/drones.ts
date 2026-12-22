@@ -5,6 +5,7 @@ import { aimAgainstDrift, courseOf, setCourse, speedOf, turnToward } from '../mo
 import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip } from './damage.ts';
+import { hypot } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Drone, Point, Ship, Target } from '../entities.ts';
 
@@ -96,7 +97,7 @@ function fly(world: World, d: Drone): void {
     let tx = world.arena.dx(d, target), ty = world.arena.dy(d, target);
     if (d.type === 'fighter') {
       // Circle the target at a short distance rather than ramming it.
-      const dist = Math.hypot(tx, ty);
+      const dist = hypot(tx, ty);
       const orbit = 110 + target.r;
       if (dist < orbit * 1.5) { const s = d.side; const nx = -ty * s, ny = tx * s; tx = nx; ty = ny; }
     }
@@ -105,7 +106,7 @@ function fly(world: World, d: Drone): void {
     if (d.type === 'fighter') {
       d.fireCd -= dt;
       const ax = world.arena.dx(d, target), ay = world.arena.dy(d, target);
-      if (d.fireCd <= 0 && Math.hypot(ax, ay) < 320) {
+      if (d.fireCd <= 0 && hypot(ax, ay) < 320) {
         d.fireCd = d.ab.fireCooldown;
         spawnProjectile(world, d.owner, {
           x: d.x, y: d.y, angle: aimAgainstDrift(ax, ay, d.vx, d.vy, FIGHTER_BOLT_SPEED), speed: FIGHTER_BOLT_SPEED, vx: d.vx, vy: d.vy,
@@ -124,7 +125,7 @@ function fly(world: World, d: Drone): void {
 export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
   const tx = world.arena.dx(d, home), ty = world.arena.dy(d, home);
-  if (Math.hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
+  if (hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
   const heading = turnToward(courseOf(d), angleOf(tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
   setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * 1.3));

@@ -77,6 +77,19 @@ test('the effector turns enemy missiles and drones on their owner', () => {
   assert.equal(s.crew, s.cfg.crew);
 });
 
+test('a turned shot or drone takes the colour of the effector, in whichever slot it is', () => {
+  const polite = byId('polite_disagreement');
+  for (const [cfg, slot] of [[polite, 'secondary'], [{ ...polite, primary: polite.secondary, secondary: polite.primary }, 'primary']] as const) {
+    const { w, s, t } = duel('polite_disagreement', 'bastion_carrier', { aCfg: cfg });
+    w.useAbility(t, 'primary'); w.useAbility(t, 'secondary');
+    const things = [...w.projectiles, ...w.drones];
+    for (const e of things) { e.x = s.x + 60; e.y = s.y; }
+    w.useAbility(s, slot);
+    assert.ok(w.drones.length && w.projectiles.length);
+    for (const e of things) { assert.equal(e.owner, s); assert.equal(e.color, polite.secondary!.color, `${e.kind}, ${slot}`); }
+  }
+});
+
 test('shots and drones turned by the effector do not use up the limit of a ship of the same kind, unless it launched them', () => {
   const launches = (cfg: ShipConfig, steal: 'nobody' | 'thief' | 'and back') => {
     const { w, s, t } = duel(cfg.id, cfg.id, { aCfg: cfg, bCfg: cfg, rules: weightless });
