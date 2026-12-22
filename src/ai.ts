@@ -57,7 +57,7 @@ const ASTEROID_SHOT_ANGLE = fromDegrees(15);
 const NEAR_MISS_MARGIN = 12;
 /** A pilot that uses only a share of its energy (an easy one) holds its fire after spending this much of a full battery more than that share. */
 const BURST_ENERGY = 0.5;
-/** What it may use even then, to get out of danger. */
+/** What it may use even then, to get away from the central body, its flares and jets, or an asteroid. Not against enemy fire: that it doesn't defend itself is part of being easy. */
 const ESCAPES: ReadonlySet<AbilityType | undefined> = new Set<AbilityType>(['shield', 'blink', 'teleport', 'rewind', 'buff', 'maneuver']);
 /** Fighting distance for a ship whose config doesn't give one. */
 const DEFAULT_PREFERRED_RANGE = 250;
@@ -173,10 +173,10 @@ export class AIPilot {
   skill: Skill;
   /** What that skill does to the config's settings. */
   level: Required<SkillLevel>;
-  /** For a pilot that uses only a share of its energy: is it holding its fire, what has it spent beyond that share, and the energy it had a step ago. */
+  /** For a pilot that uses only a share of its energy: is it holding its fire, what has it spent beyond that share, and all it had used a step ago (world.energyUsed). */
   holdingFire = false;
   spent = 0;
-  lastEnergy: number;
+  lastUsed: number;
 
   constructor(world: World, ship: Ship, skill: Skill = 'normal') {
     this.world = world;
@@ -184,7 +184,7 @@ export class AIPilot {
     this.cfg = world.game.ai;
     this.skill = skill;
     this.level = skillLevel(world.game, skill);
-    this.lastEnergy = ship.energy;
+    this.lastUsed = world.energyUsed[ship.player] ?? 0;
     const least = { ...DEFAULT_MINIMUM_AIM_TOLERANCE, ...this.cfg.minimumAimToleranceDegrees };
     this.minimumAim = { shot: toRadians(least.shot), chargedShot: toRadians(least.chargedShot), beam: toRadians(least.beam), burn: toRadians(least.burn), dive: toRadians(least.dive) };
     this.rng = world.rng;
@@ -211,18 +211,23 @@ export class AIPilot {
    * homing shots or drones then spends as much as ever, as its battery fills up in the pauses.)
    */
   countEnergy(): void {
-    if (this.level.energyShare >= 1) return;
-    const { energy, cfg: { energy: { max, regenPerSecond } } } = this.ship, charge = regenPerSecond * this.world.dt;
-    this.spent += Math.max(0, Math.min(max, this.lastEnergy + charge) - energy) - charge * this.level.energyShare;
-    this.lastEnergy = energy;
+    const { max, regenPerSecond } = this.ship.cfg.energy;
+    if (this.level.energyShare >= 1 || regenPerSecond <= 0) return; // (without regen nothing would ever pay for a burst)
+    const used = this.world.energyUsed[this.ship.player] ?? 0;
+    // No more than a full battery to pay off, or what it does while it holds its fire could keep it quiet for a minute.
+    this.spent = Math.min(max, this.spent + used - this.lastUsed - regenPerSecond * this.world.dt * this.level.energyShare);
+    this.lastUsed = used;
     if (this.spent <= 0) { this.spent = 0; this.holdingFire = false; }
     else if (this.spent >= max * BURST_ENERGY) this.holdingFire = true;
   }
 
-  /** May it press this button now? While holding its fire only to get out of danger, or to see through a shot it is already holding (letting go would fire it). */
+  /**
+   * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
+   * through what it has begun: a shot it holds (letting go would fire it) or a ram (want() steers it).
+   */
   mayUse(slot: Slot, sit: Situation): boolean {
-    const s = this.ship;
-    return !this.holdingFire || (sit.danger && ESCAPES.has(s.cfg[slot]?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot;
+    const s = this.ship, ab = s.cfg[slot];
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (!!ab && s.buff?.ab === ab);
   }
 
   think(): Input {

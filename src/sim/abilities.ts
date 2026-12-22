@@ -26,7 +26,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     if (held) {
       const step = Math.min(world.dt, hc.maxTime - ch.t);
       const cost = (hc.drainPerSecond ?? 0) * step;
-      if (step > 0 && s.energy >= cost) { s.energy -= cost; ch.t += step; }
+      if (step > 0 && s.energy >= cost) { world.useEnergy(s, cost); ch.t += step; }
       return;
     }
     s.holdCharge = null;
@@ -46,7 +46,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
 
 export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
   if (s.cd[slot] > 0 || s.energy < ab.energyCost) return false;
-  s.energy -= ab.energyCost;
+  world.useEnergy(s, ab.energyCost);
   // A transformation flips once per press, so it needs no slower rate to keep one press from
   // using it twice, and a quick second press to flip back should count.
   s.cd[slot] = world.repeatInterval[ab.type === 'transform' ? 'primary' : slot];
@@ -89,7 +89,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'beam' && ab.scalesWithEnergy) {
     // Pours the whole battery in: damage grows with the energy spent.
     mult *= (ab.energyCost + s.energy) / Math.max(1e-6, ab.energyCost);
-    s.energy = 0;
+    world.useEnergy(s, s.energy);
   }
 
   switch (ab.type) {
@@ -179,7 +179,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
-  s.energy -= cost;
+  world.useEnergy(s, cost);
   s.channel = ab;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);

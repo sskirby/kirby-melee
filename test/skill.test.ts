@@ -80,7 +80,54 @@ test('a pilot that spares its energy attacks in bursts, and spends about its sha
   assert.ok(none.share < 0.1, `${none.share}`);
 });
 
-test('while it holds its fire, a pilot still gets out of danger, and keeps hold of a charging shot', () => {
+test('energy the enemy drains does not count as spent, nor does a team battle starting on a low battery', () => {
+  const w = new World(still, [byId('talon_interceptor'), byId('dominion_wedge')], { seed: 2, energy: [2, null] });
+  const [s, t] = w.ships, pilot = new AIPilot(w, s, 'easy');
+  pilot.update();
+  assert.equal(pilot.spent, 0);
+  for (let i = 0; i < 10 / w.dt; i++) {
+    Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, crew: s.crewMax });
+    Object.assign(t, { x: 2000, y: 1100, vx: 0, vy: 0 });
+    pilot.update();
+    w.step([]);
+    if (i % 30 === 0) s.energy = Math.max(0, s.energy - 2);
+  }
+  assert.deepEqual([pilot.spent, pilot.holdingFire], [0, false]);
+});
+
+test('every way to use energy counts, and an easy pilot is never quiet for longer than a full battery takes to pay off', () => {
+  /** What a ship uses with these buttons down for a second. */
+  const used = (id: string, input: object, seconds = 1) => {
+    const w = new World(still, [byId(id), byId('dominion_wedge')], { seed: 2 });
+    Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+    const full = w.ships[0].energy;
+    let regen = 0;
+    for (let i = 0; i < seconds / w.dt; i++) { const before = w.ships[0].energy, u = w.energyUsed[0] ?? 0; w.step([input]); regen += w.ships[0].energy - before + (w.energyUsed[0] ?? 0) - u; }
+    assert.ok(Math.abs(full + regen - w.energyUsed[0] - w.ships[0].energy) < 1e-6);
+    assert.ok(regen > -1e-9 && regen <= w.ships[0].cfg.energy.regenPerSecond * seconds + 1e-6, `${id}: ${regen} came back`);
+    return w.energyUsed[0];
+  };
+  assert.ok(used('iron_swarm', { primary: true }) > 0, 'a plain shot');
+  assert.ok(used('red_marlin', { primary: true }) > byId('red_marlin').primary!.energyCost, 'a shot charged by holding it');
+  assert.ok(used('stasis_warden', { secondary: true }) > 4, 'a held beam');
+  assert.ok(used('dawnstar_battleship', { primary: true, secondary: true }, 4) > 20, 'a beam that takes the whole battery');
+
+  const w = new World(still, [byId('iron_swarm'), byId('dominion_wedge')], { seed: 2 }), pilot = new AIPilot(w, w.ships[0], 'easy');
+  w.energyUsed[0] = 1000;
+  pilot.update();
+  assert.equal(pilot.spent, w.ships[0].cfg.energy.max);
+});
+
+test('an easy ship with no regen uses up its battery, as nothing would ever pay for a burst', () => {
+  const cfg = byId('iron_swarm');
+  const w = new World(still, [{ ...cfg, energy: { ...cfg.energy, regenPerSecond: 0 } }, byId('dominion_wedge')], { seed: 2 });
+  const pilot = new AIPilot(w, w.ships[0], 'easy');
+  w.energyUsed[0] = 1000;
+  pilot.update();
+  assert.equal(pilot.holdingFire, false);
+});
+
+test('while it holds its fire, a pilot still gets clear of the central body, and sees through a shot or a ram it has begun', () => {
   const holding = (id: string, place: (w: World) => void) => {
     const w = new World(still, [byId(id), byId('dominion_wedge')], { seed: 2 });
     Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
@@ -97,4 +144,13 @@ test('while it holds its fire, a pilot still gets out of danger, and keeps hold 
   // The Red Marlin charges its shot: letting go would fire it.
   const charging = holding('red_marlin', (w) => { w.step([{ primary: true }]); Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0 }); });
   assert.deepEqual(charging.map((d) => d.primary), [true, true]);
+  // The Shard Lattice holds its crystal until it is near the enemy: letting go bursts it.
+  const crystal = holding('shard_lattice', (w) => { w.step([{ primary: true }]); Object.assign(w.ships[1], { x: 450 }); });
+  assert.deepEqual(crystal.map((d) => d.primary), [true, true]);
+  // The Basilica keeps its prow on the enemy, and its engine on.
+  const ram = holding('basilica_dreadnought', (w) => { Object.assign(w.ships[1], { x: 300, y: 1200 }); w.step([{ secondary: true }]); });
+  assert.deepEqual(ram.map((d) => [d.thrust, d.left, d.right]), [[true, true, false], [true, true, false]]);
+  // But any other special waits.
+  const web = holding('stasis_warden', () => {});
+  assert.deepEqual(web.map((d) => d.secondary), [true, false]);
 });
