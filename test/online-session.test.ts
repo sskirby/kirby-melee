@@ -875,6 +875,232 @@ test('someone who arrives in the second duel of a team battle gets its standings
   assert.deepEqual(crews(late), crews(r.host));
 });
 
+// ---------------------------------------------------------------- a guest lost in the middle of a match, and back
+
+/** A match under way with a guest who has a token, so that it can come back, and a spectator. */
+async function withToken(begin: () => Promise<Room> = duelUnderway): Promise<Room> {
+  const r = await begin();
+  r.hostLink.token = r.guestLink.token = 'secret';
+  if (!r.watchers.length) { r.watch(await browser()); r.settle(); }
+  return r;
+}
+/** The guest is back, from a page of its own, and has what the host sent it. */
+async function backAgain(r: Room, files: TweakFiles = {}): Promise<FakeGame> {
+  const guest = await browser(files);
+  r.rejoin(guest);
+  await r.until(() => r.host.online!.absence === null, 'the guest has the match');
+  r.settle();
+  return guest;
+}
+/** What everyone shows of the fight. */
+const worlds = (r: Room) => r.all((g) => [g.online!.lock!.tick, g.world!.time, crews(g), g.world!.ships.map((s) => [s.x, s.y, s.energy])]);
+
+test('a guest whose page reloads in the middle of a match gets it back where it stood, paused, and the fight goes on in step', async () => {
+  const r = await withToken();
+  r.host.world!.ships[1].crew = r.guest.world!.ships[1].crew = r.watchers[0].world!.ships[1].crew = 3;
+  r.run(30);
+  const host = r.host.online!, [watcher] = r.watchers;
+  r.guest.online!.close(true); // the page is closing
+  r.settle();
+  assert.deepEqual([r.host.state, host.absence, host.givesUpIn, host.mayStopWaiting], ['playing', 'gone', 30, true]);
+  assert.equal(r.hostLink.seatFree, false);
+  assert.equal(watcher.online!.absent, true);
+  const { time } = r.host.world!;
+  for (let i = 0; i < 60; i++) { r.host.tick(1 / 60); r.settle(); }
+  assert.equal(r.host.world!.time, time, 'it stands still');
+  r.pass(20);
+  assert.equal(host.givesUpIn, 10);
+  assert.equal(r.host.online, host, 'nobody to have gone quiet while it waits');
+
+  const back = await backAgain(r);
+  assert.deepEqual([back.state, back.online!.matches, back.tracked, back.online!.resumed, host.resumed, watcher.online!.absent], ['playing', 1, 0, true, true, false]);
+  assert.equal(back.world!.time, time);
+  r.run(30);
+  assert.ok(r.all((g) => g.online!.lock!.paused).every(Boolean), 'paused on every screen');
+  assert.equal(r.host.world!.time, time);
+  back.online!.lock!.request = 'resume';
+  back.held = { ...back.held, thrust: true };
+  r.run(240);
+  assert.ok(r.host.world!.time > time + 3);
+  assert.equal(host.resumed, false);
+  inStep(r);
+  r.host.online!.lock!.request = 'pause';
+  back.held = { ...back.held, thrust: false };
+  r.runUntil(() => r.all((g) => g.online!.lock!.paused).every(Boolean), 'all paused');
+  r.run(30);
+  const [a, b, c] = worlds(r).map((w) => JSON.stringify(w.slice(1)));
+  assert.deepEqual([b, c], [a, a], 'the same fight on every screen');
+
+  // It can end, and a rematch begin: both count the same matches.
+  r.host.online!.lock!.request = 'resume';
+  r.run(30);
+  finish(r);
+  r.ready();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+  r.run(60);
+  inStep(r);
+});
+
+test('a guest whose own config differs gets back into the match under the host\'s, though it says ready in the picker meanwhile', async () => {
+  const r = await withToken(async () => { const r = await room({ host: width(3000) }); r.ready(); r.run(30); return r; });
+  r.hostLink.drop();
+  assert.equal(r.host.online!.absence, 'gone');
+  const guest = await browser();
+  r.rejoin(guest);
+  guest.online!.setReady();
+  guest.setHazardLevel('low');
+  await r.until(() => r.host.online!.absence === null, 'the guest has the match');
+  r.settle();
+  assert.deepEqual([guest.state, guest.config.game.arena.width, guest.hazardLevel], ['playing', 3000, 'normal']);
+  guest.online!.lock!.request = 'resume';
+  r.run(120);
+  inStep(r);
+});
+
+test('a guest lost several times, or at the very start of a match, or while it is paused, still gets it back', async () => {
+  const r = await withToken(async () => { const r = await room(); r.ready(); return r; });
+  assert.equal(r.host.online!.lock!.tick, 0);
+  r.hostLink.drop();
+  await backAgain(r);
+  r.run(20);
+  assert.equal(r.host.online!.lock!.paused, true);
+  r.hostLink.drop();
+  const half = await browser();
+  r.rejoin(half); // and lost again before it has the match
+  assert.equal(r.host.online!.absence, 'back');
+  r.hostLink.drop();
+  assert.equal(r.host.online!.absence, 'gone');
+  const back = await backAgain(r);
+  r.run(20);
+  assert.ok(r.all((g) => g.online!.lock!.paused).every(Boolean));
+  back.online!.lock!.request = 'resume';
+  r.run(120);
+  inStep(r);
+});
+
+test('a page out of sight as its player comes back, or as the other\'s is lost, keeps the match paused until both are there', async () => {
+  const r = await withToken();
+  r.host.hide();
+  r.settle();
+  r.hostLink.drop();
+  const guest = await browser();
+  guest.hidden = true;
+  r.rejoin(guest);
+  await r.until(() => r.host.online!.absence === null, 'the guest has the match');
+  assert.deepEqual([r.host.online!.away, guest.online!.away], [[true, true], [true, true]]);
+  assert.deepEqual(r.host.notices.at(-1), 'Your opponent is back');
+  r.host.hide(false);
+  guest.hide(false);
+  r.run(60);
+  assert.deepEqual([r.host.online!.away, guest.online!.away], [[false, false], [false, false]]);
+  assert.ok(r.all((g) => g.online!.lock!.paused).every(Boolean));
+  r.host.online!.lock!.request = 'resume';
+  r.run(60);
+  inStep(r);
+});
+
+test('a guest lost between two duels of a team battle gets the standings back, and hears that the host is ready for the next', async () => {
+  const r = await withToken(teamBattle);
+  finishDuel(r, 1, 2);
+  r.guest.online!.sendNextReady();
+  r.settle();
+  assert.equal(r.host.online!.next!.them, true);
+  r.hostLink.drop();
+  assert.deepEqual([r.host.state, r.host.online!.absence, r.host.online!.next!.them], ['between', 'gone', false], 'its ready went with it');
+  r.host.online!.sendNextReady();
+  assert.equal(r.host.state, 'between');
+  const back = await backAgain(r);
+  assert.deepEqual([back.state, back.teamMatch!.duels, back.online!.next], ['between', r.host.teamMatch!.duels, { me: false, them: true }]);
+  back.online!.sendNextReady();
+  r.settle();
+  r.run(60);
+  inStep(r);
+  // And in the middle of the second.
+  r.hostLink.drop();
+  const again = await backAgain(r);
+  assert.deepEqual([again.teamMatch!.duels, crews(again)], [r.host.teamMatch!.duels, crews(r.host)]);
+  again.online!.lock!.request = 'resume';
+  r.run(60);
+  inStep(r);
+});
+
+test('a guest who does not come back in time is given up on, and the room is open again; one who leaves is not waited for, nor one the host stops waiting for', async () => {
+  const lost = 'Your opponent lost the connection and did not come back.';
+  let r = await withToken();
+  r.hostLink.drop();
+  r.pass(29);
+  assert.equal(r.host.online!.absence, 'gone');
+  r.pass(1);
+  standsStill(r.host, lost, { waiting: true });
+  assert.deepEqual([r.watchers[0].state, r.watchers[0].online!.waiting, r.watchers[0].online!.absent], ['menu', true, false]);
+
+  r = await withToken();
+  r.guest.leaveOnline();
+  r.settle();
+  standsStill(r.host, 'Your opponent left the game.', { waiting: true });
+
+  r = await withToken();
+  r.hostLink.drop();
+  r.host.online!.stopWaiting();
+  waitsForGuest(r.host, 'You stopped waiting for your opponent.');
+
+  // In the picker there is nothing to come back to.
+  r = await room();
+  r.hostLink.token = r.guestLink.token = 'secret';
+  r.hostLink.drop();
+  waitsForGuest(r.host, 'Your opponent left the game.');
+  assert.equal(r.guest.joining, null);
+});
+
+test('a player who had switched away when the connection was lost is waited for as long as one who is still there', async () => {
+  const r = await withToken();
+  r.guest.hide();
+  r.settle();
+  r.hostLink.drop();
+  assert.equal(r.host.online!.givesUpIn, r.host.config.net.awaySeconds);
+});
+
+test('a guest who loses touch in the middle of a match joins again by itself, unless the host\'s ending is here already', async () => {
+  const r = await withToken();
+  r.guestLink.loses = r.hostLink.loses = () => true; // (either way, and nobody is told)
+  r.pass(11);
+  assert.deepEqual([r.guest.joining, r.guest.left, r.host.online!.absence], ['TEST', { keepInvite: true }, 'gone']);
+
+  const q = await withToken(endWithoutLastKeys);
+  q.guestLink.drop();
+  assert.deepEqual([q.guest.joining, q.guest.state, q.guest.parted!.keepInvite], [null, 'over', true]);
+});
+
+test('the guest\'s seat is given back before the host has noticed only if nothing came from the guest lately', async () => {
+  const r = await withToken();
+  assert.equal(r.hostLink.onReturn(), false, 'it is still there: this is another tab of its browser');
+  r.guestLink.loses = () => true;
+  r.pass(3);
+  assert.equal(r.host.online!.absence, null);
+  const back = await backAgain(r);
+  assert.equal(back.state, 'playing');
+
+  // Let in to watch a moment too soon, it is sent to its seat once the host has noticed.
+  r.guestLink.loses = () => true;
+  wait(500);
+  const early = await browser();
+  r.watch(early);
+  r.hostLink.token = 'secret';
+  for (const sp of r.host.online!.spectators) (sp.ch as { token?: string }).token = 'secret';
+  r.pass(11);
+  assert.deepEqual([r.host.online!.absence, early.joining, r.watchers[0].joining], ['gone', 'TEST', null]);
+});
+
+test('a match sent to a guest who has begun one, or without saying how many had begun, is not taken', async () => {
+  const r = await withToken();
+  const { lock } = r.guest.online!;
+  r.guest.online!.receive(JSON.parse(JSON.stringify(r.host.online!.matchMessage(true))) as Received);
+  assert.equal(r.guest.online!.lock, lock);
+  const s = await room();
+  s.guest.online!.receive({ ...JSON.parse(JSON.stringify(r.host.online!.matchMessage(true))) as Received, round: 'x' } as Received);
+  assert.equal(s.guest.state, 'menu');
+});
+
 // ---------------------------------------------------------------- losing the other side
 
 /** The host's room is open, waiting for another player, for this reason. */

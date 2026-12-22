@@ -36,6 +36,14 @@
 (* at any moment (it follows the ping in the code): longer at once, the    *)
 (* gap filled with the input held last; shorter a tick at a time.          *)
 (*                                                                         *)
+(* The guest's page may reload, or its connection may be lost, at any     *)
+(* moment (action Drop): what is on its way between the players is lost,  *)
+(* and so is all the guest knew. Once the host notices (Hold) its match   *)
+(* stands still and its lockstep starts afresh from the tick it is at: no *)
+(* key or acknowledgement from before counts any more. Back in its seat   *)
+(* (Return), the guest gets the host's world and starts from there too,   *)
+(* with a pause as the first input both sides take for granted.           *)
+(*                                                                         *)
 (* Names follow the code: tick, inputs (inp), myHashes (myH), hostHashes   *)
 (* (hostH), awaitingSnapshot (awaiting), pendingSnapshot (pending), fed.   *)
 (***************************************************************************)
@@ -52,6 +60,7 @@ CONSTANTS
   MaxPresses,  \* pause / resume key presses, and pages going out of sight, in all
   MaxDrift,    \* times a copy may drift, in all
   Spectating,  \* whether a spectator joins
+  MaxDrops,    \* times the guest's page is lost and comes back, in all
   Drifters     \* the copies that may drift: a subset of {G, S} (fewer keeps a check quick)
 
 H == 0
@@ -76,9 +85,12 @@ VARIABLES
   retunes,   \* delay changes so far
   feedHigh,  \* host: one past the last tick fed to the spectator
   presses,   \* pause / resume presses so far
-  drifts     \* drifts so far
+  drifts,    \* drifts so far
+  link,      \* between the players: "up", "down" (the guest is gone, unnoticed) or "held" (the host waits for it)
+  drops      \* times the guest was lost so far
 
-vars == <<node, chan, specReady, joined, sent, delay, retunes, feedHigh, presses, drifts>>
+linkVars == <<link, drops>>
+vars == <<node, chan, specReady, joined, sent, delay, retunes, feedHigh, presses, drifts, linkVars>>
 
 Empty == [t \in TickRange |-> None]
 NoSnap == [on |-> FALSE, n |-> 0, p |-> FALSE]
@@ -94,7 +106,7 @@ InitNode(n) ==
     hostH    |-> {},           \* ticks with a host fingerprint, not yet compared
     awaiting |-> FALSE,
     pending  |-> NoSnap,       \* [on, n, p]: a snapshot that arrived for a tick still ahead
-    started  |-> n # S,        \* spectator: has a match to watch (startAt)
+    started  |-> n # S,        \* spectator, or a guest who was lost: has a match (startAt)
     fed      |-> 0,
     played   |-> [t \in TickRange |-> <<>>], \* tick -> <<input 1, input 2, paused after>>, for checking
     broken   |-> FALSE ]       \* a resync replay found an input missing
@@ -110,6 +122,8 @@ Init ==
   /\ feedHigh = 0
   /\ presses = 0
   /\ drifts = 0
+  /\ link = "up"
+  /\ drops = 0
 
 (* Append a sequence of <<queue, message>> pairs to the queues. *)
 Send(c, out) ==
@@ -179,6 +193,7 @@ FullStep(s, n) ==
 (* A player presses pause (or resume): Game.togglePause. *)
 Press(p) ==
   /\ presses < MaxPresses
+  /\ node[p].started /\ link # "held"
   /\ node[p].tick < MaxTick
   /\ node' = [node EXCEPT ![p].req = IF node[p].paused THEN "R" ELSE "P"]
   /\ presses' = presses + 1
@@ -191,6 +206,7 @@ LookAway(p) ==
       t   == s.tick + delay[p]
       from == sent[p]
   IN /\ presses < MaxPresses
+     /\ s.started
      /\ s.tick < MaxTick
      /\ IF from <= t
           THEN /\ node' = [node EXCEPT ![p].req = "N",
@@ -219,6 +235,7 @@ Advance(p) ==
       can == s1.inp[Other(p)][s.tick] # None
       r   == IF can THEN FullStep(s1, p) ELSE [s |-> s1, out |-> <<>>]
   IN /\ s.tick < MaxTick
+     /\ s.started /\ link # "held"
      /\ new \/ can
      /\ node' = [node EXCEPT ![p] = r.s]
      /\ chan' = Send(chan, r.out)
@@ -229,6 +246,7 @@ Advance(p) ==
 (* Lockstep.retune, to a longer delay: at once. *)
 Lengthen(p) ==
   /\ retunes < MaxRetunes
+  /\ node[p].started /\ link # "held"
   /\ node[p].tick < MaxTick
   /\ \E d \in (delay[p] + 1) .. MaxDelay : delay' = [delay EXCEPT ![p] = d]
   /\ retunes' = retunes + 1
@@ -239,6 +257,7 @@ Lengthen(p) ==
    model allows more than the code does.) *)
 Shorten(p) ==
   /\ retunes < MaxRetunes
+  /\ node[p].started /\ link # "held"
   /\ node[p].tick < MaxTick
   /\ delay[p] > 1
   /\ sent[p] <= node[p].tick + delay[p]
@@ -285,7 +304,8 @@ Deliver(c, m, s2, out, sr) ==
 RecvKey(p, t) ==
   LET me == Other(p)
       s  == node[me]
-  IN /\ t < sent[p]
+  IN /\ link = "up" /\ node[G].started   \* (a guest still without the match drops them; they come again)
+     /\ t < sent[p]
      /\ s.inp[p][t] = None
      /\ t >= s.tick
      /\ t + 1 <= s.tick + 2 * MaxDelay + History
@@ -333,8 +353,43 @@ RecvMatch(m) ==
                           !.myH = Empty, !.hostH = {}, !.awaiting = FALSE, !.pending = NoSnap],
           <<>>, specReady)
 
+(* The guest's page or its connection is gone. What it had played is forgotten with it: the host's
+   match is the one that goes on. *)
+Drop ==
+  /\ link = "up" /\ drops < MaxDrops /\ node[H].tick < MaxTick
+  /\ link' = "down" /\ drops' = drops + 1
+  /\ node' = [node EXCEPT ![G] = [InitNode(G) EXCEPT !.started = FALSE, !.inp = [q \in {0, 1} |-> Empty]]]
+  /\ chan' = [chan EXCEPT !["HG"] = <<>>, !["GH"] = <<>>]
+  /\ UNCHANGED <<specReady, joined, sent, delay, retunes, feedHigh, presses, drifts>>
+
+(* The inputs both players take for granted from tick n on, with an input delay of d: a pause as it starts. *)
+Restart(n, d) ==
+  [q \in {0, 1} |-> [t \in TickRange |-> IF t < n \/ t >= n + d THEN None ELSE IF q = G /\ t = n THEN "P" ELSE "N"]]
+
+(* The host notices (OnlineSession.hold): its lockstep starts afresh from where it stands (Lockstep.startAt). *)
+Hold ==
+  /\ link = "down" /\ node[H].tick < MaxTick
+  /\ link' = "held"
+  /\ node' = [node EXCEPT ![H].inp = Restart(node[H].tick, delay[H]), ![H].req = "N"]
+  /\ sent' = [sent EXCEPT ![H] = node[H].tick + delay[H]]
+  /\ UNCHANGED <<chan, specReady, joined, delay, retunes, feedHigh, presses, drifts, drops>>
+
+(* The guest is back in its seat, and gets the match as it stands (OnlineSession.sendGame). *)
+Return ==
+  /\ link = "held" /\ link' = "up"
+  /\ chan' = [chan EXCEPT !["HG"] = <<[type |-> "match", n |-> node[H].tick, p |-> node[H].paused, d |-> delay[H]]>>,
+                          !["GH"] = <<>>]
+  /\ delay' = [delay EXCEPT ![G] = delay[H]]
+  /\ sent' = [sent EXCEPT ![G] = node[H].tick + delay[H]]
+  /\ UNCHANGED <<node, specReady, joined, retunes, feedHigh, presses, drifts, drops>>
+
+(* 'match' at the returning guest (OnlineSession.watchMatch, then Lockstep.startAt). *)
+RecvBack(m) ==
+  Deliver("HG", m, [InitNode(G) EXCEPT !.tick = m.n, !.paused = m.p, !.inp = Restart(m.n, m.d)], <<>>, specReady)
+
 Receive(c) ==
   /\ chan[c] # <<>>
+  /\ c \in {"HG", "GH"} => link = "up"   \* (what the host still says to a guest who is gone goes nowhere)
   /\ LET m == Head(chan[c]) IN
        CASE c \in {"HG", "HS"} /\ m.type = "hash" -> RecvHash(c, IF c = "HG" THEN G ELSE S, m)
          [] c \in {"HG", "HS"} /\ m.type = "snap" -> RecvSnap(c, IF c = "HG" THEN G ELSE S, m)
@@ -347,19 +402,24 @@ Receive(c) ==
               /\ Deliver(c, m, node[H], << <<"HS", [type |-> "match", n |-> node[H].tick, p |-> node[H].paused]>> >>, TRUE)
          [] c = "HS" /\ m.type = "feed"   -> RecvFeed(m)
          [] c = "HS" /\ m.type = "match"  -> RecvMatch(m)
+         [] c = "HG" /\ m.type = "match"  -> RecvBack(m)
 
 (* Everyone has played the whole match and every queue is empty. *)
 Done ==
-  /\ \A n \in {H, G} : node[n].tick = MaxTick
-  /\ \A c \in Chans : chan[c] = <<>>
+  /\ node[H].tick = MaxTick
+  \* (A guest lost so late that the host, with the keys it had, still played to the end has no match to come back to.)
+  /\ node[G].tick = MaxTick \/ link = "down"
+  /\ \A c \in Chans : chan[c] = <<>> \/ (link = "down" /\ c = "HG")
   /\ ~joined \/ node[S].tick = MaxTick
 
 Next ==
-  \/ \E p \in {H, G} : Press(p) \/ LookAway(p) \/ Advance(p) \/ Lengthen(p) \/ Shorten(p)
-  \/ \E p \in {H, G}, t \in TickRange : RecvKey(p, t)
-  \/ Watch \/ Join
-  \/ \E n \in Copies : Drift(n)
-  \/ \E c \in Chans : Receive(c)
+  \/ /\ \/ \E p \in {H, G} : Press(p) \/ LookAway(p) \/ Advance(p) \/ Lengthen(p) \/ Shorten(p)
+        \/ \E p \in {H, G}, t \in TickRange : RecvKey(p, t)
+        \/ Watch \/ Join
+        \/ \E n \in Copies : Drift(n)
+        \/ \E c \in Chans : Receive(c)
+     /\ UNCHANGED linkVars
+  \/ Drop \/ Hold \/ Return
   \/ Done /\ UNCHANGED vars
 
 Spec == Init /\ [][Next]_vars
@@ -372,13 +432,16 @@ InputsAgree ==
   \A a, b \in Nodes, t \in TickRange :
     node[a].played[t] # <<>> /\ node[b].played[t] # <<>> => node[a].played[t] = node[b].played[t]
 
+(* Both players are in the match, and neither has just been lost. *)
+Together == link = "up" /\ node[G].started
+
 (* Neither player gets ahead of the other by more than the other's input delay (plus the tick being played). *)
-LeadBound ==
+LeadBound == Together =>
   /\ node[H].tick <= node[G].tick + delay[G] + 1
   /\ node[G].tick <= node[H].tick + delay[H] + 1
 
 (* A player never schedules input further ahead than its delay (plus the tick being played). *)
-ScheduledWithinDelay == \A p \in {H, G} : sent[p] <= node[p].tick + delay[p] + 1
+ScheduledWithinDelay == \A p \in {H, G} : node[p].started => sent[p] <= node[p].tick + delay[p] + 1
 
 (* A resync's replay always finds the inputs it needs. *)
 ReplayComplete == \A n \in Nodes : ~node[n].broken
@@ -400,12 +463,13 @@ HasInput(n, q, t) == node[n].inp[q][t] # None
 (* Every input a player still has to play is either here or still kept by the other player, who sends
    it again every frame until it is acknowledged. Otherwise it waits forever. (A spectator that waits
    forever shows up as a deadlock: it never reaches Done.) *)
-NoLostInputs ==
+NoLostInputs == Together =>
   /\ \A t \in node[G].tick .. (sent[H] - 1) : HasInput(G, 0, t) \/ HasInput(H, 0, t)
   /\ \A t \in node[H].tick .. (sent[G] - 1) : HasInput(H, 1, t) \/ HasInput(G, 1, t)
 
 TypeOK ==
   /\ \A n \in Nodes : node[n].tick \in 0 .. MaxTick
   /\ \A p \in {H, G} : delay[p] \in 1 .. MaxDelay
+  /\ link \in {"up", "down", "held"}
   /\ presses \in 0 .. MaxPresses /\ drifts \in 0 .. MaxDrift
 =============================================================================

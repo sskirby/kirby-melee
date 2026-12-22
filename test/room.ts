@@ -66,8 +66,20 @@ export class RoomLink implements Channel {
   /** The host's link to the matchmaking server, which its room code lives on. */
   broker: BrokerState = 'back';
   seatFree = false;
+  /** What the guest asked for the seat with (NetLink.token). Without one, as here at first, nobody comes back to a match. */
+  token = '';
+  onReturn: () => boolean = () => false;
+  /** Host: the seat is kept, for Room.rejoin. */
+  kept = false;
+  holdSeat(): BrokerState {
+    const state = this.freeSeat();
+    this.seatFree = false;
+    this.kept = true;
+    return state;
+  }
   /** Host: the seat is free, for Room.join. What was sent before still arrives. */
   freeSeat(): BrokerState {
+    this.kept = false;
     while (this.deliver());
     const last = new RoomLink(); // takes over this end of the connection, to hang up a moment later as a NetLink does
     last.other = this.other;
@@ -142,6 +154,20 @@ export class Room {
     this.hostLink.closed = this.hostLink.seatFree = false;
     this.links.push(this.guestLink);
     this.host.connectOnline(this.hostLink, 0, 'TEST');
+    guest.connectOnline(this.guestLink, 1, 'TEST');
+  }
+
+  /** The guest, lost in the middle of a match, takes its seat again: from a page of its own, `guest`. */
+  rejoin(guest: FakeGame): void {
+    assert.ok(this.hostLink.kept || this.hostLink.onReturn(), 'the seat is kept for them');
+    this.guest = guest;
+    this.guestLink = new RoomLink();
+    this.guestLink.token = this.hostLink.token;
+    this.guestLink.other = this.hostLink;
+    this.hostLink.other = this.guestLink;
+    this.hostLink.closed = this.hostLink.kept = false;
+    this.links.push(this.guestLink);
+    this.host.online!.guestBack();
     guest.connectOnline(this.guestLink, 1, 'TEST');
   }
 

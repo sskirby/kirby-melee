@@ -15,7 +15,7 @@ import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   inputDelayMs: 100, adaptiveDelay: true, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10,
-  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, awaySeconds: 60, maxSpectators: 8,
+  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, awaySeconds: 60, rejoinSeconds: 30, maxSpectators: 8,
 };
 /** For a test that waits for the timeout. The rest keep a long one, or a busy machine could time them out. */
 const IMPATIENT: NetConfig = { ...NET, connectTimeoutSeconds: 0.05 };
@@ -401,6 +401,51 @@ test('a host whose guest has gone gives the seat to the next to join, on the sam
   assert.equal(link.broker, 'back');
   await knock();
   assert.equal(joins, 3);
+  link.close();
+});
+
+test('a seat kept for a guest lost mid-match goes only to who brings its token; others watch, also while the guest is still there', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  let joins = 0;
+  const watching: (string | undefined)[] = [];
+  FakePeer.made = [];
+  await link.host(() => { joins++; });
+  link.onSpectator = (ch) => { watching.push(ch.token); return true; };
+  const knock = async (token?: unknown) => {
+    const conn = new FakeConn();
+    FakePeer.made.at(-1)!.emit('connection', conn);
+    conn.opens();
+    conn.emit('data', { type: 'ask', token });
+    await tick();
+    return conn;
+  };
+  const first = await knock('mine');
+  assert.deepEqual([joins, link.token], [1, 'mine']);
+  await knock('mine'); // (another tab of the same browser)
+  await knock('other');
+  assert.deepEqual([joins, watching], [1, ['mine', 'other']]);
+
+  assert.equal(link.holdSeat(), 'back');
+  assert.equal(link.seatFree, false);
+  for (const token of ['other', undefined, 5, '', 'x'.repeat(65)]) await knock(token);
+  assert.deepEqual([joins, watching.length], [1, 7]);
+  const back = await knock('mine');
+  assert.deepEqual([joins, back.sent, link.conn, link.kept, link.seatFree], [2, [{ type: 'welcome', role: 'play' }], back, false, false]);
+  await sleep(250);
+  assert.deepEqual([first.open, back.open], [false, true]);
+
+  // Lost, but not noticed until it knocks.
+  link.onReturn = () => { link.holdSeat(); return true; };
+  await knock('mine');
+  assert.equal(joins, 3);
+
+  // Given up on: the seat is anyone's, though strangers knocked meanwhile, and the token worth nothing more.
+  link.holdSeat();
+  await knock('other');
+  link.freeSeat();
+  assert.deepEqual([link.seatFree, link.token], [true, '']);
+  await knock();
+  assert.equal(joins, 4);
   link.close();
 });
 

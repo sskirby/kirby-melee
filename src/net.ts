@@ -181,11 +181,26 @@ export class Lockstep {
 
   get watching(): boolean { return this.me === SPECTATOR; }
 
-  /** Spectator joining a match already under way: the world is at tick `n` (already loaded), paused or not (and `by` whom, as sent). */
+  /**
+   * Go on from a match already under way: the world is at tick `n` (already loaded), paused or not (and `by` whom, as
+   * sent). For a spectator who joins it, and for both players when the guest was lost and is back: whatever keys and
+   * acknowledgements they had count no more. It goes on with a pause, as the guest's first input, which both sides
+   * take for granted like the empty ones after it, and spectators are fed like any other.
+   */
   startAt(n: number, paused: boolean, by: unknown): void {
     this.tick = this.fed = n;
     this.paused = paused;
     this.pausedBy = isPlayer(by) ? by : -1;
+    if (this.watching) return;
+    for (const m of this.inputs) {
+      m.clear();
+      for (let t = n; t < n + this.delayTicks; t++) m.set(t, 0);
+    }
+    this.inputs[1].set(n, PAUSE_BIT);
+    this.scheduledTo = this.acked = this.theirsTo = n + this.delayTicks;
+    this.lastRemoteTick = n;
+    this.owesAck = this.skipped = false;
+    this.request = null;
   }
 
   /** Spectator: ticks the host has fed us that we haven't played yet. */
@@ -471,25 +486,39 @@ export interface Channel {
    * they can: the state of our link to the matchmaking server, which the room code lives on.
    */
   freeSeat?: () => BrokerState;
-  /** Host: nobody has the seat, or is on their way to it. */
+  /** Host: nobody has the seat, or is on their way to it, and it is not kept for anyone. */
   readonly seatFree?: boolean;
+  /** What the guest asks for its seat with: a secret between its browser and the host. Whoever brings it again is the same guest. */
+  readonly token?: string;
+  /** Host: the guest is lost in the middle of a match, so hang up, but give the seat to nobody but them (their token). Else as freeSeat. */
+  holdSeat?: () => BrokerState;
+  /** Host: the guest asks for its seat again though it still has it. Say whether it was lost, unnoticed until now, and the seat is held for it (holdSeat). */
+  onReturn?: () => boolean;
 }
+
+/** The longest token the host takes. */
+const MAX_TOKEN = 64;
 
 /**
  * Host: answer whoever is on `conn` once they ask. Chromium now and then never sends what the
  * host says on a connection the joiner has just opened, though it is open: everything sent in
  * that moment is lost (about one join in a hundred with the page busy), while nothing is once the
- * joiner's first message has come.
+ * joiner's first message has come. The answer is told the token they asked with, if any.
  */
-export function whenAsked(conn: DataConnection, answer: () => void): void {
-  let opened = false, asked = false, done = false;
+export function whenAsked(conn: DataConnection, answer: (token: string) => void): void {
+  let opened = false, asked = false, done = false, token = '';
   const go = () => {
     if (done || !opened || !asked || !conn.open) return;
     done = true;
     conn.off('data', onData);
-    answer();
+    answer(token);
   };
-  const onData = () => { asked = true; go(); };
+  const onData = (raw: unknown) => {
+    const t = (raw as { token?: unknown } | null)?.token;
+    if (!asked && typeof t === 'string' && t.length <= MAX_TOKEN) token = t;
+    asked = true;
+    go();
+  };
   conn.on('data', onData);
   conn.on('open', () => { opened = true; go(); });
   conn.on('close', () => { done = true; conn.off('data', onData); });
@@ -498,14 +527,16 @@ export function whenAsked(conn: DataConnection, answer: () => void): void {
 /** Host: the connection to one spectator. */
 export class PeerChannel implements Channel {
   conn: DataConnection;
+  token: string;
   closed = false;
   onMessage: (msg: Received) => void = () => {};
   onPart: () => void = () => {};
   onError: (kind: string) => void = () => {};
   onClose: () => void = () => {};
 
-  constructor(conn: DataConnection) {
+  constructor(conn: DataConnection, token = '') {
     this.conn = conn;
+    this.token = token;
     const joiner = new PartJoiner();
     conn.on('data', (raw) => {
       if (this.closed) return;
@@ -627,6 +658,11 @@ export class NetLink implements Channel {
   joined = false;
   /** Host: the link to the matchmaking server, as onBroker last said. */
   broker: BrokerState = 'back';
+  /** Guest: ours. Host: that of whoever last took the seat. */
+  token = '';
+  /** Host: the seat is kept for the guest with that token. */
+  kept = false;
+  onReturn: () => boolean = () => false;
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator: ((ch: Channel) => boolean) | null = null;
   onClose: () => void = () => {};
@@ -686,19 +722,15 @@ export class NetLink implements Channel {
       }
       this.keepRoom(this.peer);
       this.peer.on('connection', (conn: DataConnection) => {
-        if (this.joined) {
-          // They can't know yet that they will only watch, so they wait for the keys channel too.
-          try { conn.peerConnection.createDataChannel('keys', KEYS_CHANNEL); } catch { /* their join times out, as for any broken connection */ }
-          whenAsked(conn, () => this.admitSpectator(conn));
-          return;
-        }
         // The first whose connection gets through, and who asks, has the seat; the others watch. Not
         // the first to knock: a joiner who gave up and tried again sends no word that the first try
         // is over, and it must not keep the second one out.
-        this.knocks.add(conn);
+        // (With the seat taken, this is a spectator, or the guest coming back: what they ask with tells.)
+        if (!this.joined) this.knocks.add(conn);
         this.attach(conn, false).then((role) => {
-          if (role === 'watch') return;
+          if (role === 'watch') { this.knocks.delete(conn); return; }
           this.joined = true;
+          this.kept = false;
           this.knocks.clear(); // the others may still get in, to watch, but most likely one is this joiner's own first try
           onConnected();
           this.askAgain();
@@ -721,15 +753,27 @@ export class NetLink implements Channel {
   }
 
   /** Host: someone who asks to join while another has the seat. */
-  admitSpectator(conn: DataConnection): void {
-    if (this.onSpectator?.(new PeerChannel(conn))) return;
+  admitSpectator(conn: DataConnection, token = ''): void {
+    if (this.onSpectator?.(new PeerChannel(conn, token))) return;
     conn.send({ type: 'full' });
     setTimeout(() => conn.close(), 500);
   }
 
-  get seatFree(): boolean { return !this.conn && !this.knocks.size; }
+  get seatFree(): boolean { return !this.conn && !this.kept && !this.knocks.size; }
 
   freeSeat(): BrokerState {
+    this.kept = false;
+    this.token = '';
+    return this.#hangUp();
+  }
+
+  holdSeat(): BrokerState {
+    this.kept = true;
+    return this.#hangUp();
+  }
+
+  /** Host: nothing more to or from the guest, whose seat is empty. */
+  #hangUp(): BrokerState {
     const conn = this.conn;
     this.conn = null; // nothing more from this one is passed on
     this.keys = null;
@@ -780,9 +824,10 @@ export class NetLink implements Channel {
     });
   }
 
-  /** Connect to the host with this room code. Resolves once the host says whether we play or watch. */
-  async join(rawCode: unknown): Promise<{ code: string; role: 'play' | 'watch' }> {
+  /** Connect to the host with this room code. Resolves once the host says whether we play or watch. `token`: what we ask with (Channel.token). */
+  async join(rawCode: unknown, token = ''): Promise<{ code: string; role: 'play' | 'watch' }> {
     const code = normalizeCode(rawCode);
+    this.token = token;
     if (!code) throw new JoinError('connect', 'empty-code', 'Type the room code your friend sees.');
     const Peer = await this.load();
     this.peer = await this.openPeer(Peer);
@@ -864,11 +909,13 @@ export class NetLink implements Channel {
         done();
       };
       if (!guest) {
-        const ask = () => {
+        const ask = (token: string) => {
           if (settled || !conn.open) return;
-          if (this.joined) { done(undefined, 'watch'); this.admitSpectator(conn); return; }
-          if (this.conn) { this.#late.push(ask); return; } // someone is taking the seat: soon we know whether they did
+          const back = !!token && token === this.token && (this.kept || (this.joined && this.onReturn()));
+          if (!back && (this.joined || this.kept)) { done(undefined, 'watch'); this.admitSpectator(conn, token); return; }
+          if (this.conn) { this.#late.push(() => ask(token)); return; } // someone is taking the seat: soon we know whether they did
           this.conn = conn;
+          this.token = token;
           conn.send({ type: 'welcome', role: 'play' });
           ready();
         };
@@ -877,7 +924,7 @@ export class NetLink implements Channel {
       conn.on('open', () => {
         if (settled || !guest) return;
         this.conn = conn;
-        conn.send({ type: 'ask' } satisfies NetMessage); // the host answers once it hears from us (whenAsked)
+        conn.send({ type: 'ask', ...(this.token && { token: this.token }) } satisfies NetMessage); // the host answers once it hears from us (whenAsked)
         ready();
       });
       keys.addEventListener('open', () => { keysOpen = true; ready(); });
@@ -952,7 +999,7 @@ export class NetLink implements Channel {
     const peer = this.peer;
     this.conn = null; // a deliberate close is not reported through onClose
     this.keys = null;
-    this.joined = false;
+    this.joined = this.kept = false;
     this.peer = null; // ...nor through onBroker
     this.onSpectator = null;
     this.#late = [];

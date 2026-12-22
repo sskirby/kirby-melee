@@ -237,9 +237,9 @@ test('a host that loses the matchmaking server says nobody can join, then that i
 /**
  * Someone joins the room this page hosts, through the scripted PeerJS; they are window.__guests'
  * newest. `press` is clicked first, in the same turn of the page, so no timer the click starts can
- * run before the knock. Returns whether the peer was destroyed by then.
+ * run before the knock. `token` is what they ask for the seat with. Returns whether the peer was destroyed by then.
  */
-const knock = (page: Page, press?: string) => page.evaluate((press) => {
+const knock = (page: Page, press?: string, token?: string) => page.evaluate(([press, token]) => {
   if (press) document.querySelector<HTMLElement>(press)!.click();
   const destroyed = window.__peers!.at(-1)!.destroyed;
   const c = new window.ScriptedConnection();
@@ -247,9 +247,9 @@ const knock = (page: Page, press?: string) => page.evaluate((press) => {
   window.__peers!.at(-1)!.emit('connection', c);
   c.open = true;
   c.emit('open');
-  c.emit('data', { type: 'ask' });
+  c.emit('data', { type: 'ask', token });
   return destroyed;
-}, press);
+}, [press, token]);
 /** A message from the `i`th to join. */
 const says = (page: Page, i: number, m: object) => page.evaluate(([i, m]) => {
   (window as unknown as { __guests: { emit(ev: string, m: object): void }[] }).__guests[i].emit('data', m);
@@ -593,4 +593,132 @@ test('an invite link pasted in the code box leaves its code there, and a code of
   await expect(page.locator('#join-code')).toHaveValue('QWXYZ');
   await page.click('#online-join button[type=submit]');
   await expect(status(page)).toHaveText('Connecting to the host...');
+});
+
+/** Play this many seconds, on the page's stopped clock. */
+const play = (page: Page, seconds: number) => page.evaluate((s) => { for (let t = 0; t < s; t += 1 / 60) window.kirbyMelee.tick(1 / 60); }, seconds);
+const overlay = (page: Page) => page.evaluate(() => [window.kirbyMelee.state, window.kirbyMelee.overlay]);
+
+test('a host whose guest is lost mid-match sees how long it waits, and goes on, paused, once they are back', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.click('#btn-online');
+  await page.click('#btn-host');
+  await expect(page.locator('#room-code')).toBeVisible();
+  const config = await page.evaluate(() => {
+    const { kirbyMelee } = window;
+    return new Promise<string>((done) => {
+      const connect = kirbyMelee.connectOnline.bind(kirbyMelee);
+      kirbyMelee.connectOnline = (...args) => { connect(...args); done(kirbyMelee.online!.configHash); };
+      const c = new window.ScriptedConnection();
+      (window as unknown as { __guests: unknown[] }).__guests = [c];
+      window.__peers!.at(-1)!.emit('connection', c);
+      c.open = true;
+      c.emit('open');
+      c.emit('data', { type: 'ask', token: 'secret' });
+    });
+  });
+  const hello = async (i: number) => says(page, i, { type: 'hello', v: await page.evaluate(() => (window as unknown as { __guests: { sent: { type: string; v: number }[] }[] }).__guests[0].sent.find((m) => m.type === 'hello')!.v), config, n: 0 });
+  await hello(0);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.picks[1].ready = true;
+    k.online!.setReady();
+  });
+  expect(await overlay(page)).toEqual(['playing', null]);
+  await play(page, 0.5);
+
+  await says(page, 0, { type: 'bye', closing: true });
+  await play(page, 0.1);
+  const wait = page.locator('#net-wait');
+  await expect(wait).toContainText('Your opponent lost connection. Waiting for them to come back...');
+  await expect(page.locator('#net-wait-left')).toHaveText(/^Ending the match in (30|2\d)$/);
+  await expect(page.locator('#btn-stop-waiting')).toBeVisible();
+  // A stranger only gets to watch.
+  await knock(page, undefined, 'other');
+  await expect.poll(() => sentTypes(page, 1)).toContain('welcome');
+  await play(page, 0.1);
+  expect(await page.evaluate(() => window.kirbyMelee.online!.absence)).toBe('gone');
+
+  await knock(page, undefined, 'secret');
+  await expect.poll(() => page.evaluate(() => window.kirbyMelee.online!.absence)).toBe('back');
+  await hello(2);
+  expect((await sentTypes(page, 2)).slice(0, 3)).toEqual(['welcome', 'hello', 'part']); // (the match, with the world in it)
+  await play(page, 0.1);
+  await expect(wait).toHaveCount(0);
+  await expect(page.locator('#pause')).toContainText('Your opponent is back. Either of you can resume.');
+  await expect(page.locator('#btn-resume')).toBeEnabled();
+
+  // Lost again while it is paused: Resume does nothing until they are back, and the host can stop waiting.
+  await says(page, 2, { type: 'bye', closing: true });
+  await play(page, 0.1);
+  await expect(page.locator('#btn-resume')).toBeDisabled();
+  await expect(wait).toContainText('Your opponent lost connection.');
+  await page.click('#btn-stop-waiting');
+  await expect(status(page)).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
+});
+
+test('a guest who loses touch mid-match gets back into the fight by itself, trying again if need be; a reload keeps its seat too', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.click('#btn-online');
+  await page.fill('#join-code', 'abcde');
+  await page.click('#online-join button[type=submit]');
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  /** The host of the room lets this page in, to play; returns what it asked with. */
+  const letIn = async () => {
+    await expect.poll(() => page.evaluate(() => !!window.__peers?.at(-1)?.conns[0])).toBe(true);
+    const token = await page.evaluate(() => {
+      const c = window.__peers!.at(-1)!.conns[0];
+      c.open = true;
+      c.emit('open');
+      return (c.sent[0] as { token?: string }).token;
+    });
+    await expect(status(page)).toContainText('Waiting for the host to answer');
+    await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('data', { type: 'welcome', role: 'play' }));
+    await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+    return token;
+  };
+  const token = await letIn();
+  expect(token).toMatch(/^[0-9a-f]{32}$/);
+  expect(new URL(page.url()).searchParams.get('join'), 'a reload leads back here').toBe('ABCDE');
+  const start = await page.evaluate(() => {
+    const { ships, net: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds } } = window.kirbyMelee.config;
+    return {
+      seed: 1, mode: 'duel', ships: ships.slice(0, 2).map((s) => s.id), teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60,
+      tune: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds },
+    };
+  });
+  const host = (m: object) => page.evaluate((m) => window.__peers!.at(-1)!.conns[0].emit('data', m), m);
+  const hello = () => page.evaluate(() => { const o = window.kirbyMelee.online!; o.settled = true; return o.configHash; });
+  await host({ type: 'start', ...start, config: await hello() });
+  expect(await overlay(page)).toEqual(['playing', null]);
+  await play(page, 0.2);
+
+  await page.evaluate(() => { const c = window.__peers!.at(-1)!.conns[0]; c.open = false; c.emit('close'); });
+  await expect(status(page)).toHaveText('Lost the connection, so getting you back into the fight. Connecting to the host...');
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'gone' }));
+  await expect(status(page)).toHaveText('Lost the connection, so getting you back into the fight. Could not reach the host yet, trying again...');
+  await expect(status(page)).toHaveText(/Connecting to the host/);
+  expect(await letIn()).toBe(token);
+  await hello();
+  await host({ type: 'match', start, duels: [], n: 0, p: false, by: -1, ended: false, round: 1 });
+  expect(await overlay(page)).toEqual(['playing', null]);
+  await play(page, 0.1);
+  await expect(page.locator('#pause')).toContainText('You are back in the fight. Either of you can resume.');
+
+  // The page closes, which may be a reload: the host is told to keep the seat.
+  expect(await page.evaluate(() => {
+    const { sent } = window.__peers!.at(-1)!.conns[0];
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    return sent.at(-1);
+  })).toEqual({ type: 'bye', closing: true });
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.evaluate(() => window.kirbyMelee.lobby.open('ABCDE'));
+  expect(await letIn()).toBe(token);
 });

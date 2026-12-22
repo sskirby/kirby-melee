@@ -120,8 +120,17 @@ function App({ g }: GameProps) {
 /** Who else has the game out of sight, if anyone, as the start of a sentence. */
 function whoIsAway(g: Game): string | null {
   const o = g.online;
+  if (o?.absent || o?.absence) return null; // worse than that: whoIsLost
   if (!o?.watching) return o?.theirAway ? 'Your opponent' : null;
   return o.away.includes(true) ? `Player ${o.away.indexOf(true) + 1}` : null;
+}
+
+/** What to say of a guest who was lost in the middle of the match, if they are still awaited. */
+function whoIsLost(g: Game): string | null {
+  const o = g.online;
+  if (o?.absent) return 'Player 2 lost connection. Waiting for them to come back...';
+  if (o?.absence === 'back') return 'Your opponent is coming back...';
+  return o?.absence ? 'Your opponent lost connection. Waiting for them to come back...' : null;
 }
 
 /**
@@ -132,7 +141,7 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
   <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
                                    g.waitMenu && 'rounded-md border border-edge bg-space/90 px-6 py-4', className)}>
     {/* (Paused, this stands where the pause's own note was, so it also says why Resume is off.) */}
-    {whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
+    {whoIsLost(g) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...')}
     {row && g.online?.theirAway && !g.spectating && <div className="text-base font-normal">You can go on once they are back.</div>}
     <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
       {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
@@ -465,6 +474,7 @@ function pauseNote(g: Game): string {
   const what = o.wentAway[by] ? 'switched away, so the game is paused.' : 'paused the game.';
   if (o.watching) return `Player ${by + 1} ${what}`;
   if (o.theirAway) return 'Your opponent switched away. You can go on once they are back.';
+  if (o.resumed) return `${o.me === 0 ? 'Your opponent is back.' : 'You are back in the fight.'} Either of you can resume.`;
   return `${by === o.me ? 'You' : 'Your opponent'} ${what} Either of you can resume.`;
 }
 
@@ -492,7 +502,7 @@ function PauseMenu({ g }: GameProps) {
         </div>
         {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
       </div>
-      {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
+      {!g.spectating && <Button id="btn-resume" big className="disabled:opacity-50" disabled={g.online?.theirAway || !!g.online?.absence /* not until they are back */} selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       {/* The full-screen button goes once pressed, and must not bring Quit under the finger. */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
         <Button id="btn-quit" className="col-start-2" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
@@ -647,7 +657,7 @@ function Between({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
-      {!g.parted && <Note>{!o ? pausedNote : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
+      {!g.parted && <Note>{!o ? pausedNote : whoIsLost(g) ? `${whoIsLost(g)}${o.absence === 'gone' ? ` ${o.givesUpIn}` : ''}` : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
         {o && g.leaveHint && ' Hold Esc to leave.'}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}
       {!o?.watching && !g.parted && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi

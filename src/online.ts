@@ -21,6 +21,11 @@
 // A fight or its result stays on screen when the other side goes (Game.stayBehind), until the player moves
 // on. The host's room is open again meanwhile: whoever joins finds it in the picker, or on the result screen.
 //
+// A guest whose page reloads, or whose connection is lost, in the middle of a match gets the match back. The host
+// stops where it is and keeps their seat for a while (hold); their page joins again, by the invite link in its address
+// or by itself (OnlineLobby.comeBack), with the token it first had the seat with (choices.ts); and once it plays with the host's
+// config it gets the match as it stands (sendGame), just as a spectator would, and both go on from there, paused.
+//
 // A player whose page goes out of sight says so ('away'), and the match pauses until both are back and one of them resumes.
 //
 // Config: the host's tweaks are the session's. Whoever's config differs gets
@@ -41,6 +46,7 @@ import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
 import { WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
+import { seatToken, rememberSeat } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
@@ -86,6 +92,11 @@ const WAITING = 'Waiting for your opponent to join...';
 const SERVER_LOST = 'Lost touch with the matchmaking server, so nobody can join right now. Reconnecting...';
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
 const SLOW_CONNECT_SECONDS = 6;
+const COMING_BACK = 'Lost the connection, so getting you back into the fight.';
+/** The wait before the next try to get back into a match. */
+const RETRY_MS = 2000;
+/** Failures that trying again a moment later won't mend. */
+const FINAL_KINDS = ['full', 'version', 'load', 'browser-incompatible'];
 
 /** The room code of the invite link this page was opened with (?join=CODE), if it still counts. */
 export function invitedTo(): string | null {
@@ -101,6 +112,14 @@ export function forgetInvite(): void {
   if (invitedTo() === null) return;
   const url = new URL(location.href);
   url.searchParams.delete('join');
+  history.replaceState(history.state, '', url.href);
+}
+
+/** We play in this room: a reload leads back to it, also if its code was typed. */
+function rememberInvite(code: string): void {
+  if (normalizeCode(invitedTo()) === code) return;
+  const url = new URL(location.href);
+  url.searchParams.set('join', code);
   history.replaceState(history.state, '', url.href);
 }
 
@@ -138,6 +157,9 @@ export class OnlineLobby {
   /** The step `pending` is on. */
   stage: JoinStage | null = null;
   slowTimer?: ReturnType<typeof setTimeout>;
+  /** performance.now() until which to go on trying to get back into the match we were lost from; 0 for any other join. */
+  backUntil = 0;
+  retryTimer?: ReturnType<typeof setTimeout>;
 
   constructor(game: Game) { this.game = game; }
 
@@ -179,7 +201,11 @@ export class OnlineLobby {
     forgetInvite();
     const link = this.newLink('host');
     try {
-      const code = await link.host(() => { if (this.pending === link) this.connected(link, 0, code); }); // (not if the host closed the room as they came in)
+      const code = await link.host(() => {
+        const { online } = this.game;
+        if (online?.link === link && online.absence) online.guestBack();
+        else if (this.pending === link) this.connected(link, 0, code); // (not if the host closed the room as they came in)
+      });
       if (this.pending !== link) return;
       this.showCode(code);
       this.setStatus(WAITING);
@@ -208,12 +234,21 @@ export class OnlineLobby {
     else this.setStatus(`${reason} Your room is still open: waiting for someone to join with the same code...`);
   }
 
-  async join(raw: string): Promise<void> {
+  /** Guest: we were lost from a match in this room. Try to get back into it, for as long as the host keeps our seat. */
+  comeBack(code: string): void {
+    this.open();
+    this.joinCode = this.linked = normalizeCode(code);
+    void this.join(code, performance.now() + this.game.config.net.rejoinSeconds * 1000);
+  }
+
+  async join(raw: string, backUntil = 0): Promise<void> {
     if (normalizeCode(raw) !== normalizeCode(invitedTo())) forgetInvite(); // another room than the link's
     const link = this.newLink('join');
+    this.backUntil = backUntil;
     try {
-      const { code, role } = await link.join(raw);
+      const { code, role } = await link.join(raw, seatToken(normalizeCode(raw)));
       if (this.pending !== link) return;
+      if (role === 'play') { rememberSeat(code, link.token); rememberInvite(code); }
       this.connected(link, role === 'watch' ? SPECTATOR : 1, code);
     } catch (err) {
       this.failed(link, err);
@@ -225,6 +260,8 @@ export class OnlineLobby {
    * was still trying, which is a join that didn't work: count it (not as an error, they chose to).
    */
   cancel(gaveUp = true): void {
+    clearTimeout(this.retryTimer);
+    this.backUntil = 0;
     const link = this.pending;
     if (!link) return;
     if (gaveUp && this.role === 'join' && this.stage) countEvent(`online/gave-up/join/${this.stage}`);
@@ -250,7 +287,7 @@ export class OnlineLobby {
     if (this.pending !== link) return;
     this.stage = stage;
     clearTimeout(this.slowTimer);
-    this.setStatus(STAGE_TEXT[stage] ?? '');
+    this.setStatus(`${this.backUntil ? `${COMING_BACK} ` : ''}${STAGE_TEXT[stage] ?? ''}`);
     if (stage !== 'connect') return;
     this.slowTimer = setTimeout(() => {
       if (this.pending !== link || this.stage !== 'connect') return;
@@ -291,7 +328,14 @@ export class OnlineLobby {
     console.error(err);
     const e = joinError(this.stage ?? 'library', err);
     clearTimeout(this.slowTimer);
+    const { backUntil } = this;
     Object.assign(this, { pending: null, stage: null, code: null, link: '' });
+    if (performance.now() + RETRY_MS < backUntil && !FINAL_KINDS.includes(e.kind)) {
+      link.close();
+      this.setStatus(`${COMING_BACK} Could not reach the host yet, trying again...`);
+      this.retryTimer = setTimeout(() => void this.join(this.joinCode, backUntil), RETRY_MS);
+      return;
+    }
     if (this.game.online?.link !== link) link.close();
     // It was waiting for its next guest: tell the spectators, then close it.
     else if (this.game.parted) this.game.roomLost('Your room code has stopped working.');
@@ -380,6 +424,14 @@ export class OnlineSession {
   away: [boolean, boolean] = [false, false];
   /** Whether each player's page has been out of sight since the match last ran. */
   wentAway: [boolean, boolean] = [false, false];
+  /** Host: the guest was lost in the middle of the match, which waits for them: 'gone', or 'back' in their seat but without the match yet. */
+  absence: 'gone' | 'back' | null = null;
+  /** Host: performance.now() until which their seat is kept. */
+  heldUntil = 0;
+  /** Spectator: the host waits for a guest who was lost. */
+  absent = false;
+  /** The match goes on after a guest was lost, and nobody has resumed it yet. */
+  resumed = false;
   /** performance.now() when keepInTouch last looked. */
   lastBeat = performance.now();
   /** Host: the other player came while this page was out of sight, as it still is. */
@@ -421,29 +473,14 @@ export class OnlineSession {
   /** The other side of a spectator's or a guest's connection is the host, the host's is the guest. */
   get theirAway(): boolean { return this.away[this.me === 0 ? 1 : 0]; }
 
+  /** A match is under way: a guest lost now has something to come back to. */
+  get inMatch(): boolean { return !!this.start && (this.game.state === 'playing' || this.game.state === 'between'); }
+
   /** Both browsers are connected: start listening and say hello. Call once game.online is this session. */
   begin(): void {
-    const { game, link, me } = this;
+    const { game, me } = this;
     this.waiting = false;
-    this.heard = this.lastBeat = performance.now();
-    this.away = [false, false];
-    this.tweaksSent.delete(link); // (any we saved while waiting went to nobody)
-    // Hello first: what the other side said before we listened is taken in as soon as we do, and
-    // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
-    this.sayHello();
-    link.onMessage = (msg) => this.receive(msg);
-    if (this.gone) return; // that was their goodbye
-    link.onPart = () => { this.heard = performance.now(); };
-    this.reportErrors(link, this.watching ? 'host' : 'player');
-    // (Not once we have left: the link stays open a moment longer, and the other side closing it then
-    // must not replace what we told the player.)
-    link.onClose = () => {
-      if (this.gone) return;
-      // They said no goodbye: a closed tab, a crash, or a send that failed (PeerJS closes the connection over one without a word).
-      countEvent(`online/closed/${this.role}`);
-      this.lost(this.watching ? 'Lost the connection to the host.' : this.me === 1 ? 'Lost the connection to your opponent.' /* (they may have given up on us) */ : 'Your opponent left the game.');
-    };
-    if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
+    if (!this.listen()) return;
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
     // Both sides start in the host's mode.
@@ -455,20 +492,47 @@ export class OnlineSession {
     this.keepInTouch();
   }
 
+  /** Someone is at the other end of the link: listen to them, and say hello. False if they have left already. */
+  listen(): boolean {
+    const { link } = this;
+    this.heard = this.lastBeat = performance.now();
+    this.away = [false, false];
+    this.tweaksSent.delete(link); // (any we saved while waiting went to nobody)
+    // Hello first: what the other side said before we listened is taken in as soon as we do, and
+    // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
+    this.sayHello();
+    link.onMessage = (msg) => this.receive(msg);
+    if (this.gone) return false; // that was their goodbye
+    link.onPart = () => { this.heard = performance.now(); };
+    this.reportErrors(link, this.watching ? 'host' : 'player');
+    // (Not once we have left: the link stays open a moment longer, and the other side closing it then
+    // must not replace what we told the player.)
+    link.onClose = () => {
+      if (this.gone) return;
+      // They said no goodbye: a closed tab, a crash, or a send that failed (PeerJS closes the connection over one without a word).
+      countEvent(`online/closed/${this.role}`);
+      this.lost(this.watching ? 'Lost the connection to the host.' : this.me === 1 ? 'Lost the connection to your opponent.' /* (they may have given up on us) */ : 'Your opponent left the game.');
+    };
+    if (this.me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
+    if (this.me === 0) link.onReturn = () => !this.gone && performance.now() - this.heard >= SILENT_SECONDS * 1000 && this.hold();
+    return true;
+  }
+
   /** Milliseconds of silence after which someone is taken to be gone. */
   get patience(): number { return Math.max(this.usualPatience, this.theirAway ? this.game.config.net.awaySeconds * 1000 : 0); }
 
   /** ...unless we know that their page is out of sight. */
   get usualPatience(): number { return Math.max(5000, this.game.config.net.connectTimeoutSeconds * 500); }
 
-  /** Seconds until we take the other side to be gone; null while we hear from them. */
+  /** Seconds until we take the other side to be gone, or the host gives up on a guest who is; null while we hear from them. */
   get givesUpIn(): number | null {
+    if (this.absence === 'gone') return Math.max(1, Math.ceil((this.heldUntil - performance.now()) / 1000));
     const silent = performance.now() - this.heard;
     return silent < SILENT_SECONDS * 1000 ? null : Math.max(1, Math.ceil((this.patience - silent) / 1000));
   }
 
   /** Host, with the match standing still for want of the other player: long enough to offer not to wait for them. */
-  get mayStopWaiting(): boolean { return this.me === 0 && this.longStalled; }
+  get mayStopWaiting(): boolean { return this.me === 0 && (this.longStalled || (!!this.absence && this.game.state === 'playing')); }
 
   /** The match has stood still for want of the other player for longer than a hiccup. */
   get longStalled(): boolean { return this.game.state === 'playing' && this.stalled >= SILENT_SECONDS; }
@@ -512,7 +576,9 @@ export class OnlineSession {
       this.lastBeat = now;
       // Out of sight no frames are played, so what was lost of our last keys, the pause among them, goes again from here.
       if (this.game.hidden) this.lock?.flush();
-      if (this.watching || !this.waiting) {
+      if (this.absence === 'gone') {
+        if (now >= this.heldUntil) { countEvent('online/not-back'); this.guestLeft('Your opponent lost the connection and did not come back.'); return; }
+      } else if (this.watching || !this.waiting) {
         const ts = performance.now();
         this.pings.add(ts);
         link.send({ type: 'ping', ts });
@@ -527,9 +593,24 @@ export class OnlineSession {
     }, game.config.net.pingSeconds * 1000);
   }
 
-  /** The other side is gone without a goodbye (or the host won't wait to be sure of it): the host keeps its room open, anyone else leaves (and may come back to it). */
+  /**
+   * The other side is gone without a goodbye (or the host won't wait to be sure of it, with `stay` false): in the
+   * middle of a match the host waits for the guest to come back, and the guest tries to. Else the host keeps
+   * its room open, and anyone else leaves (and may come back to it).
+   */
   lost(reason: string, { stay = true } = {}): void {
-    if (this.me !== 0) { this.endHere(reason, this.mayReturn); return; }
+    if (this.me !== 0) {
+      if (!this.hostMovedOn()) return; // (the ending may be here already: then there is no match to go back to)
+      if (this.me === 1 && this.inMatch && this.link.token && this.game.config.net.rejoinSeconds) this.comeBack();
+      else this.endHere(reason, this.mayReturn);
+      return;
+    }
+    if (stay && this.hold()) {
+      // They may be here already, let in to watch as we had yet to notice. (The latest: a try before it may have died too.)
+      const back = this.spectators.filter((sp) => sp.came > this.heard && sp.ch.token === this.link.token).at(-1);
+      if (back) this.offerSeat(back);
+      return;
+    }
     // Whoever came after we last heard from the guest is most likely that same guest (their browser
     // crashed, and they opened the link again). Of several, the latest: the ones before may be tries
     // that died too. Only one, as the seat goes to one of those who knock at once (NetLink.host).
@@ -537,6 +618,72 @@ export class OnlineSession {
     this.guestLeft(reason, { stay });
     const room = this.game.online;
     if (back && room?.maySit) room.offerSeat(back);
+  }
+
+  /** Guest: join again by ourselves, to get back into the match. */
+  comeBack(): void {
+    const g = this.game;
+    countEvent('online/coming-back');
+    this.close(true);
+    g.leaveOnline({ keepInvite: true });
+    g.lobby.comeBack(this.code);
+  }
+
+  /**
+   * Host: the guest was lost in the middle of a match. Stop it here and keep their seat for a while. False if there is
+   * nothing to keep it for, or they can't come back: then their game with us is over.
+   */
+  hold(): boolean {
+    const { link, lock } = this, net = this.game.config.net;
+    const seconds = net.rejoinSeconds && Math.max(net.rejoinSeconds, this.theirAway ? net.awaySeconds : 0);
+    if (!seconds || !this.inMatch || !link.token || !link.holdSeat || link.holdSeat() === 'gone') return false;
+    countEvent('online/held');
+    this.heldUntil = performance.now() + seconds * 1000;
+    this.absence = 'gone';
+    this.resumed = false;
+    if (this.next) this.next.them = false;
+    if (lock) {
+      this.flushFeed(); // what was played so far; it goes on from here
+      lock.startAt(lock.tick, lock.paused, lock.pausedBy);
+      this.start = { ...this.start!, delayTicks: lock.delayTicks };
+    }
+    this.setAway(1, false); // (nobody knows)
+    this.broadcast({ type: 'absent', absent: true });
+    this.game.render();
+    return true;
+  }
+
+  /** Host: the guest who was lost has the seat again (called by OnlineLobby.host). They get the match once their hello says that they have our config. */
+  guestBack(): void {
+    this.absence = 'back';
+    this.guestConfig = '';
+    this.guestChanges = { mode: 0, hazards: 0 };
+    this.rtt = null;
+    this.rtts = [];
+    this.pings.clear();
+    this.flood = new FloodGuard();
+    if (!this.listen()) return;
+    this.sightChanged();
+    if (this.watcherCount) this.sendWatchers();
+    this.game.render();
+  }
+
+  /** Host: the guest is back, with our config: send the match as it stands, and go on with it, paused. Between two duels, how the last one ended. */
+  sendGame(): void {
+    const g = this.game;
+    countEvent('online/rejoined');
+    this.absence = null;
+    this.stalled = this.waitShown = 0;
+    if (this.lock && g.state === 'playing') {
+      this.resumed = true;
+      this.link.send(this.matchMessage(true));
+    } else {
+      this.sendEnded(this.link);
+      if (this.next?.me) this.link.send({ type: 'next', k: g.teamMatch!.duels.length });
+    }
+    this.broadcast({ type: 'absent', absent: false });
+    g.notify('Your opponent is back');
+    g.render();
   }
 
   /** The game is over and no room is left. A fight or its result stays on screen. */
@@ -650,14 +797,14 @@ export class OnlineSession {
   /** How many people are watching the match. */
   get watcherCount(): number { return this.me === 0 ? this.spectators.filter((sp) => sp.ready).length : this.watchers; }
 
-  /** Say goodbye and hang up (on the spectators too). */
-  close(): void {
+  /** Say goodbye and hang up (on the spectators too). `closing`: a guest who may be back in a moment, for the match. */
+  close(closing = false): void {
     if (this.closed) return;
     this.closed = true;
     this.waiting = false;
     this.lock = null;
     clearInterval(this.pingTimer);
-    this.link.send({ type: 'bye' });
+    this.link.send({ type: 'bye', ...(closing && { closing }) });
     for (const sp of this.spectators) sp.ch.send({ type: 'bye' });
     const all = [this.link, ...this.spectators.map((sp) => sp.ch)];
     this.spectators = [];
@@ -733,7 +880,8 @@ export class OnlineSession {
         sp.ready = true;
         sp.ch.send(this.view());
         if (this.lock && g.state === 'playing' && this.start) sp.ch.send(this.matchMessage(true));
-        else this.sendEnded(sp);
+        else this.sendEnded(sp.ch);
+        if (this.absence) sp.ch.send({ type: 'absent', absent: true });
         // (Both, away or not: they may have missed one coming back while they loaded our tweaks.)
         this.away.forEach((away, who) => sp.ch.send({ type: 'away', who, away }));
         this.sendWatchers();
@@ -810,17 +958,17 @@ export class OnlineSession {
   matchMessage(now = false): NetMessage {
     const lock = this.lock!;
     const mid = now && lock.tick > 0;
-    return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, ended: false };
+    return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy, ended: false, round: this.matches };
   }
 
-  /** Host: for a spectator who comes between two duels, or on the result screen: the fight that ended last, and how. */
-  sendEnded(sp: Spectator): void {
+  /** Host: for a spectator who comes between two duels, or on the result screen, or a guest who is back between two duels: the fight that ended last, and how. */
+  sendEnded(ch: Channel): void {
     const g = this.game, { start, results } = this;
     if (!start || !g.world || (g.state !== 'between' && g.state !== 'over')) return;
     const n = this.lock?.tick ?? 1, s = saveWorld(g.world); // (any tick but 0 will do: nothing more is played of it)
     const last = results.at(-1);
-    sp.ch.send({ type: 'match', start, duels: results.slice(0, -1), n, s, p: false, by: -1, ended: true });
-    sp.ch.send(last ? { type: 'duel', k: results.length - 1, crew: last.crew, energy: last.energy } : { type: 'over', n, s });
+    ch.send({ type: 'match', start, duels: results.slice(0, -1), n, s, p: false, by: -1, ended: true, round: this.matches });
+    ch.send(last ? { type: 'duel', k: results.length - 1, crew: last.crew, energy: last.energy } : { type: 'over', n, s });
   }
 
   /** Host: pass the inputs played since last time to the spectators. */
@@ -880,6 +1028,7 @@ export class OnlineSession {
           // Host: our pick again. The guest checked the one before by the config it had then, which may
           // not know our ship or may cost our team differently.
           if (this.me === 0 && this.betweenMatches) this.sendPick();
+          if (this.absence === 'back') this.sendGame();
         }
         break;
       case 'tweaks':
@@ -889,7 +1038,12 @@ export class OnlineSession {
         break;
       case 'watchers': if (this.me !== 0 && isInt(msg.n) && msg.n >= 0) { this.watchers = msg.n; g.render(); } break;
       case 'view': if (this.watching) this.viewCame(msg); break;
-      case 'match': if (this.watching) this.watchMatch(msg); break;
+      case 'match':
+        // (To a guest it only comes as they are back from being lost: they have begun none.)
+        if (this.watching || (this.me === 1 && this.settled && !this.matches && g.state === 'menu')) this.watchMatch(msg);
+        else this.outOfTurn(msg);
+        break;
+      case 'absent': if (this.watching) { this.absent = msg.absent === true; g.render(); } break;
       case 'ping': if (isNum(msg.ts)) this.link.send({ type: 'pong', ts: msg.ts }); break;
       case 'pong':
         if (!isNum(msg.ts) || !this.pings.delete(msg.ts)) { this.outOfTurn(msg); break; } // no ping of ours
@@ -993,7 +1147,8 @@ export class OnlineSession {
         break;
       case 'over': if (this.me !== 0 && !g.teamMatch) this.hostEnded(msg); break;
       case 'bye':
-        if (this.me === 0) this.guestLeft('Your opponent left the game.');
+        if (this.me === 0 && msg.closing === true) this.lost('Your opponent left the game.'); // perhaps a reload
+        else if (this.me === 0) this.guestLeft('Your opponent left the game.');
         else if (this.me === 1 && msg.stopped === true) this.endHere('The host stopped waiting for you. Join again with the same code to play on.', this.mayReturn);
         else this.endHere(this.watching ? 'The host left, so the game is over.' : 'Your opponent left the game.');
         break;
@@ -1095,6 +1250,7 @@ export class OnlineSession {
     if (this.gone) return; // as in playWith
     if (msg.waiting === true && !this.waiting && g.state !== 'over') g.toast('The other player left. The host is waiting for someone else to join.');
     this.waiting = msg.waiting === true;
+    this.absent = false;
     if (this.waiting) this.away[1] = false; // whoever comes next is another
     if (!this.betweenMatches) return;
     g.setMode(msg.mode, { fromNet: true });
@@ -1111,12 +1267,13 @@ export class OnlineSession {
     g.render();
   }
 
-  /** Spectator: a match or duel is running. Build it the way the players did, then catch up to where the host is. */
+  /** Spectator, or a guest who was lost and is back: a match or duel is running. Build it the way the players did, then go on from where the host is. */
   watchMatch(msg: Extract<Received, { type: 'match' }>): void {
     const g = this.game;
     const sent = msg.start as Extract<Received, { type: 'start' }> | null;
     const start = sent && typeof sent === 'object' ? this.checkStart(sent) : null;
-    const { n, s } = msg;
+    const { n, s, round } = msg, back = !this.watching;
+    if (back && (!isInt(round) || round < 1)) return;
     if (!start || !isInt(n) || n < 0 || !Array.isArray(msg.duels)) return;
     if (n > 0 && (!s || typeof s !== 'object')) return; // under way, but not how it stands
     let results: DuelResult[] = [];
@@ -1133,7 +1290,8 @@ export class OnlineSession {
       }
       if (tm.over) return;
     }
-    this.beginMatch(start, results, msg.ended === true);
+    this.beginMatch(start, results, { ended: msg.ended === true, back });
+    if (back) { this.matches = round as number; this.resumed = true; }
     if (n > 0) {
       try {
         loadWorld(g.world!, s as Parameters<typeof loadWorld>[1]);
@@ -1306,8 +1464,8 @@ export class OnlineSession {
     return { seed, mode, ships, teams, hazards, delayTicks, tune, hashEvery };
   }
 
-  /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle), and `ended` says that this one has been too. */
-  beginMatch(start: StartInfo, results: DuelResult[] = [], ended = false): void {
+  /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle), `ended` says that this one has been too, and `back` that we go on with one we were lost from. */
+  beginMatch(start: StartInfo, results: DuelResult[] = [], { ended = false, back = false } = {}): void {
     const { seed, mode, ships, teams } = start;
     const g = this.game;
     g.hazardLevel = start.hazards; // the host's, for this match (and the team battle's duels)
@@ -1320,32 +1478,34 @@ export class OnlineSession {
     this.results = results.slice();
     g.mode = mode === 'team' && teams ? 'team' : 'duel';
     this.themInPicker = false;
-    if (!results.length && !ended) g.trackMatch();
+    this.resumed = false;
+    if (!results.length && !ended && !back) g.trackMatch();
     if (g.mode === 'team' && teams) {
       teams.forEach((t, i) => { g.picks[i].team = t.slice(); });
       g.teamMatch = new TeamMatch(teams, g.config.teams);
       for (const r of results) g.teamMatch.record(r);
       this.terms = this.termsNow();
-      this.beginDuel();
+      this.beginDuel(back);
       return;
     }
     g.teamMatch = null;
     this.terms = this.termsNow();
     g.newWorld(ships.map((id) => g.ship(id)), [true, true], seed);
-    this.beginLockstep();
+    this.beginLockstep(back);
   }
 
   /** Team battle: the next duel, from the shared seed, on both screens. */
-  beginDuel(): void {
+  beginDuel(back = false): void {
     const g = this.game, tm = g.teamMatch!;
     const { ids, crew, energy } = tm.nextDuel();
     this.next = null;
     this.duelSent = false;
     g.newWorld(ids.map((id) => g.ship(id)), [true, true], (this.start!.seed + tm.duels.length * 7919) >>> 0, { crew, energy });
-    this.beginLockstep();
+    this.beginLockstep(back);
   }
 
-  beginLockstep(): void {
+  /** `back`: we go on with a match we were lost from, so nothing is to be sent before Lockstep.startAt. */
+  beginLockstep(back = false): void {
     const g = this.game, world = g.world!;
     this.lock = new Lockstep({
       world,
@@ -1359,7 +1519,7 @@ export class OnlineSession {
     });
     this.wentAway = [...this.away];
     this.lock.onPause = () => {
-      if (!this.lock?.paused) this.wentAway = [...this.away];
+      if (!this.lock?.paused) { this.wentAway = [...this.away]; this.resumed = false; }
       g.pauseChoice = 0; g.holdSound(); g.render();
     };
     if (this.me === 0) {
@@ -1373,7 +1533,7 @@ export class OnlineSession {
     }
     this.stalled = this.waitShown = 0;
     g.beginPlaying();
-    if (isPlayer(this.me) && this.away[this.me]) this.lock.pauseNow(); // it began while we were looking elsewhere
+    if (!back && isPlayer(this.me) && this.away[this.me]) this.lock.pauseNow(); // it began while we were looking elsewhere
   }
 
   /** Online: either set of keys flies your ship. */
@@ -1389,6 +1549,12 @@ export class OnlineSession {
   /** Run the match for one frame: as many ticks as both players' inputs allow. */
   step(lock: Lockstep, dt: number): void {
     const g = this.game, world = g.world!;
+    if (this.absence) { // the match waits for the guest, wherever it stands
+      this.stalled += dt;
+      this.waitShown = Math.max(g.config.net.waitingNoticeSeconds, dt);
+      this.played = 0;
+      return;
+    }
     // Don't bank more than a quarter second while waiting, or we'd fast-forward in a burst.
     g.acc = Math.min(g.acc + dt, 0.25);
     let steps = 0, waiting = false;
@@ -1490,7 +1656,7 @@ export class OnlineSession {
     const tm = this.game.teamMatch;
     if (!tm || this.next?.me || this.watching) return;
     this.next = { me: true, them: this.next?.them ?? false };
-    this.link.send({ type: 'next', k: tm.duels.length });
+    if (!this.absence) this.link.send({ type: 'next', k: tm.duels.length }); // (a guest who is back is told: sendGame)
     this.game.render();
     this.maybeNextDuel();
   }

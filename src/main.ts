@@ -811,7 +811,7 @@ export class Game {
       if (this.online.watching) return; // spectators can't pause
       // Both players stop on the same tick: the request goes out with this player's input (see Lockstep).
       const lock = this.online.lock;
-      if (lock?.paused && this.online.theirAway) return; // not until they are back
+      if (this.online.absence || (lock?.paused && this.online.theirAway)) return; // not until they are back
       if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
       return;
     }
@@ -1163,7 +1163,7 @@ export class Game {
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
+    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 
@@ -1274,9 +1274,15 @@ export class Game {
   /**
    * The tab is closing or going to another page: say goodbye now, as the other side can't tell that from a
    * bad connection. A page the browser keeps (`kept`), to show again on Back, leaves the online game properly.
+   * A guest in the middle of a match may only be reloading: the host is told so, and the invite leads back to it.
    */
   pageClosing(kept: boolean): void {
     if (!this.online) return;
+    if (this.online.me === 1 && this.online.inMatch) {
+      this.online.close(true);
+      if (kept) this.leaveOnline({ keepInvite: true });
+      return;
+    }
     if (kept) this.leaveParted(); // (with the invite, if it still leads to a room we lost touch with)
     else this.online.close();
   }

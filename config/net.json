@@ -14,5 +14,6 @@
   "connectTimeoutSeconds": 20,
   "pingSeconds": 1,
   "awaySeconds": 60,
+  "rejoinSeconds": 30,
   "maxSpectators": 8
 }

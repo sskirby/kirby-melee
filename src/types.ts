@@ -431,6 +431,7 @@ export interface NetConfig {
   connectTimeoutSeconds: Positive;
   pingSeconds: Positive;
   awaySeconds: NonNegative;
+  rejoinSeconds: NonNegative;
   maxSpectators: Count;
 }
 
