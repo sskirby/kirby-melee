@@ -100,7 +100,7 @@ function App({ g }: GameProps) {
       {ov === 'online' && <Online g={g} />}
       {g.online && ov !== 'online' && <NetInfo g={g} />}
       {/* (While paused it has its place in the pause menu.) */}
-      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none absolute top-[40%] left-1/2 z-20 w-max max-w-[96vw] -translate-x-1/2" />}
+      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
       {g.toastText && (
         <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
           <span className="whitespace-pre-line">{g.toastText}</span>
@@ -115,12 +115,14 @@ function App({ g }: GameProps) {
   );
 }
 
-/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. */
-const NetWait = ({ g, className }: GameProps & { className?: string }) => (
-  <div id="net-wait" className={cx('flex flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]', className)}>
+/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. `row`: the last two side by side. */
+const NetWait = ({ g, className, row }: GameProps & { className: string; row?: boolean }) => (
+  <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]', className)}>
     {g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
-    {g.online?.givesUpIn != null && <div id="net-wait-left" className="text-lg">{g.spectating ? 'Leaving' : 'Ending the match'} in {g.online.givesUpIn}</div>}
-    {g.online?.mayStopWaiting && <Button id="btn-stop-waiting" className="pointer-events-auto text-base font-normal" onClick={() => g.online?.stopWaiting()}>Stop waiting</Button>}
+    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && 'flex-col')}>
+      {g.online?.givesUpIn != null && <div id="net-wait-left" className="text-lg">{g.spectating ? 'Leaving' : 'Ending the match'} in {g.online.givesUpIn}</div>}
+      {g.online?.mayStopWaiting && <Button id="btn-stop-waiting" className="pointer-events-auto text-base font-normal" onClick={() => g.online?.stopWaiting()}>Stop waiting</Button>}
+    </div>
   </div>);
 
 /** Leave online play, or go back to the menu offline: what Quit means on every screen. */
@@ -377,11 +379,16 @@ function PauseMenu({ g }: GameProps) {
   }, [players]);
   return (
     <>
-      <Title>Paused</Title>
-      {g.online?.lock && (g.spectating
-        ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
-        : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
-      {g.netWaiting() && <NetWait g={g} />}
+      {/* A stalled match says so in place of these: it comes and goes, and must not move the buttons under anyone's finger. */}
+      <div className="relative">
+        <div className={cx('flex flex-col items-center gap-3.5', g.netWaiting() && 'invisible')}>
+          <Title>Paused</Title>
+          {g.online?.lock && (g.spectating
+            ? <Sub>Player {g.online.lock.pausedBy + 1} paused the game.</Sub>
+            : <Sub>{g.online.lock.pausedBy === g.online.me ? 'You paused the game.' : 'Your opponent paused the game.'} Either of you can resume.</Sub>)}
+        </div>
+        {g.netWaiting() && <NetWait g={g} row className="bottom-0" />}
+      </div>
       {!g.spectating && <Button id="btn-resume" big selected={g.pauseChoice === 0} onFocus={() => choose(0)} onClick={() => g.togglePause()}>Resume <Shortcut g={g}>Esc</Shortcut></Button>}
       <Button id="btn-quit" selected={g.pauseChoice === 1} onFocus={() => choose(1)} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</Button>
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
@@ -476,7 +483,8 @@ function Between({ g }: GameProps) {
   const w = duel.winner;
   const next = tm.nextDuel().ids.map((id) => g.ship(id).name);
   const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
-  const left = Math.max(0, Math.ceil(g.betweenTimer));
+  const left = g.countdownPaused ? 'paused' : `${Math.max(0, Math.ceil(g.betweenTimer))}s`;
+  const pausedNote = !g.countdownPaused ? '' : g.touchUi ? 'Countdown paused.' : 'Countdown paused. Tap Esc to go on.';
   return (
     <Overlay id="between" bar={!!g.online}>
       {w < 0
@@ -489,11 +497,13 @@ function Between({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>
-      <Note>{!o ? '' : o.watching ? 'Waiting for the players...' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}</Note>
-      {!o?.watching && <Button id="btn-next" big onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
-        ? !o?.next?.me && <small>({left}s)</small>
-        : <small>(Enter{o?.next?.me ? '' : `, ${left}s`})</small>}</Button>}
-      <Button id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <Shortcut g={g}>Esc</Shortcut></Button>
+      <Note>{!o ? pausedNote : o.watching ? 'Waiting for the players...' : o.next?.me ? 'Waiting for your opponent...' : o.next?.them ? 'Your opponent is ready.' : ''}
+        {o && g.leaveHint && ' Hold Esc to leave.'}</Note>
+      {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}
+      {!o?.watching && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
+        ? !o?.next?.me && <small>({left})</small>
+        : <small>(Enter{o?.next?.me ? '' : `, ${left}`})</small>}</Button>}
+      <Button id="btn-between-quit" filled={g.leaveProgress} onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')} <Shortcut g={g}>hold Esc</Shortcut></Button>
     </Overlay>);
 }
 

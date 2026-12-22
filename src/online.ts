@@ -321,7 +321,7 @@ export class OnlineSession {
   waiting = false;
   /** Host: performance.now() when the free seat was last offered to a spectator. */
   seatOffered = -Infinity;
-  /** Spectator: we asked for the free seat. */
+  /** Spectator: we asked for the free seat, and have no answer yet. */
   askedForSeat = false;
   /** Guest and spectators: how many are watching, as the host last said. */
   watchers = 0;
@@ -993,6 +993,7 @@ export class OnlineSession {
 
   /** Spectator: play in the place of the player who left, if nobody was quicker. */
   askForSeat(): void {
+    if (this.askedForSeat) return; // the answer is on its way
     this.askedForSeat = true;
     this.link.send({ type: 'sit' });
   }

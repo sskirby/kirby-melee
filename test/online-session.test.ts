@@ -983,10 +983,11 @@ test('a spectator who asks for the free seat gets it; one who asks a moment late
   r.settle();
   first.online!.askForSeat();
   second.online!.askForSeat();
+  second.online!.askForSeat(); // (a double press)
   r.settle();
   assert.deepEqual([first.online, first.joining, first.left], [null, 'TEST', { keepInvite: true }]);
   assert.doesNotMatch(first.toastText!, /you are joining/, 'they asked, so they know');
-  assert.deepEqual([second.online!.waiting, second.joining], [true, null]);
+  assert.deepEqual([second.online!.waiting, second.joining, [...second.online!.odd]], [true, null, []]);
   assert.match(second.toastText!, refused);
   // Nor is a newcomer who knocked before the guest left sent to it meanwhile.
   r.watch(late);
@@ -1024,6 +1025,8 @@ test('a host whose guest has gone silent mid-match sees how long is left, and ca
   r.host.tick(3); // (one step that finds none of the guest's keys)
   r.host.tick(3);
   assert.ok(s.mayStopWaiting);
+  r.guest.online!.stalled = s.stalled;
+  assert.equal(r.guest.online!.mayStopWaiting, false, 'only the host has a room to go back to');
   s.stopWaiting();
   assert.deepEqual([r.host.online!.waiting, r.host.awaiting], [true, { reason: 'You stopped waiting for your opponent.', broker: 'back' }]);
   r.settle();

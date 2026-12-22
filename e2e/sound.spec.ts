@@ -140,6 +140,7 @@ test('an engine falls silent when the page goes to the background, in a match an
     expect(await thrust(), where).toBe(1);
     expect(await show('hidden'), where).toBe(0);
     expect(await show('visible'), where).toBe(0);
+    if (where === 'playing') await page.locator('#btn-resume').click(); // hiding the page paused the fight
     expect(await thrust(), `${where}, back again`).toBe(1);
   }
 });
