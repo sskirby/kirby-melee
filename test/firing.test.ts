@@ -251,6 +251,18 @@ test('short presses of a held beam burn as much for their energy as one long one
   assert.ok(Math.abs(crewPerEnergy(0.1) - crewPerEnergy(1.5)) < 0.1, `${crewPerEnergy(0.1)} and ${crewPerEnergy(1.5)} crew per energy`);
 });
 
+test('a held beam that cuts out keeps what it had built up for when it comes back', () => {
+  const { w, s, t, ab, step } = holding('zealot_lantern', 0);
+  t.crew = 100;
+  // Bursts of 0.1 s, each worth half a crew, and each ended by the battery running dry.
+  for (let burst = 0; burst < 4; burst++) {
+    step(false);
+    s.energy = ab.drainPerSecond * 0.1;
+    while (step(true)) { /* until it cuts out */ }
+  }
+  assert.ok(t.crew < 100 && w.time < 1, `${t.crew} crew`);
+});
+
 test('a held ability that empties the battery cuts out, and comes back once there is a second of its drain', () => {
   for (const id of HELD) {
     const { w, s, ab, step, regen } = holding(id, 0);

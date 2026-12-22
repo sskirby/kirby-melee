@@ -69,9 +69,7 @@ const REVERSE_FALL_SHARE = 0.8;
 const HOLD_START_ENERGY = 4;
 /** Web an enemy only while its nose is turned this far from us: slowing one that faces us only steadies its aim. */
 const WEB_FACING_AWAY = fromDegrees(70);
-/** ...and further off than this: a close one is easy to hit as it is. */
-const WEB_NEAREST = 250;
-/** Don't fold in behind an enemy until this long after the start: a hit in the first second can't be seen coming. */
+/** Don't fold in behind an enemy until this long after the start, to give a person time to look up before the first hit. */
 const FOLD_HOLD_BACK = 3;
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
@@ -330,9 +328,9 @@ export class AIPilot {
     const dx = w.arena.dx(s, target), dy = w.arena.dy(s, target);
     const distance = Math.hypot(dx, dy);
     // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
-    // A held beam goes straight ahead, and burns only what it touches: with the enemy in its range, aim that.
+    // A held beam goes straight ahead, and burns only what it touches: with the enemy in its range (and the energy for it), aim that.
     const burn = [c.primary, c.secondary].find((a): a is ChannelAbility => a?.type === 'channel' && a.damagePerSecond > 0);
-    const weapon = s.charging?.ab ?? (burn && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
+    const weapon = s.charging?.ab ?? (burn && this.canHold(burn) && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
 
     let aimX = dx, aimY = dy;
     if (weapon?.type === 'projectile' && weapon.speed > 0) {
@@ -524,16 +522,19 @@ export class AIPilot {
     return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);
   }
 
+  /** Is there the energy to start holding this ability, or are we holding it already? */
+  canHold(ab: ChannelAbility): boolean { return this.ship.channel === ab || this.ship.energy > HOLD_START_ENERGY; }
+
   /** Hold a channelled ability (light wall, burn, web or tractor)? */
   wantChannel(ab: ChannelAbility, sit: Situation): boolean {
     const s = this.ship;
     const { enemy, distance } = sit;
-    if (!enemy || (s.channel !== ab && s.energy <= HOLD_START_ENERGY)) return false;
+    if (!enemy || !this.canHold(ab)) return false;
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
-    if (!ab.pullForce) return distance < ab.range && distance > WEB_NEAREST && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY); // a web
+    if (!ab.pullForce) return this.world.arena.distance(s, enemy) < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY); // a web grips the enemy itself, never a decoy
     if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
@@ -620,7 +621,8 @@ function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbilit
 
 /**
  * A special that saves us (an effector turning shots around, a dead stop before a crash), so it is worth more
- * than keeping back a shot. Doing the same for Hex Bloom's shutdown field and Basilica's ram lost them fights.
+ * than keeping back a shot. Doing the same for Basilica's ram lost it fights, and for Hex Bloom's shutdown field
+ * it made no difference.
  */
 function isDefence(ab: Ability): boolean {
   return (ab.type === 'area' && !!ab.subvert) || (ab.type === 'buff' && !!ab.zeroVelocity);
