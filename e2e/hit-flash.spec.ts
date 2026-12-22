@@ -27,6 +27,15 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
         return sum / (d.length / 4) / 3;
       });
     };
+    // Frames that only let time pass are not put on the screen: the software GPU takes so long over
+    // them that a CI machine nearly ran out of the test's limit. three.js still does all its own work.
+    const draws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'clear', 'blitFramebuffer'] as const;
+    const passTime = (frames: number) => {
+      const gl = r.gl.getContext() as WebGL2RenderingContext;
+      for (const d of draws) gl[d] = () => {};
+      for (let i = 0; i < frames; i++) r.render(w, 1 / 60);
+      for (const d of draws) delete (gl as Partial<WebGL2RenderingContext>)[d];
+    };
     // Once to have the shader built (a new one shows a frame or a few late).
     const [a] = w.ships;
     w.damageShip(a, 1);
@@ -36,7 +45,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
       w.damageShip(a, damage);
       w.events = w.events.filter((e) => e.type === 'hit' && ((e.x = 0), (e.y = 0), true)); // its sparks elsewhere
       const lit = look(1 / 600);
-      for (let i = 0; i < 12; i++) r.render(w, 1 / 60);
+      passTime(12);
       return lit;
     });
     // A decloak flash is under way on the ship that is about to be hit.
@@ -47,7 +56,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
     w.events = w.events.filter((e) => e.type === 'hit' && ((e.x = 0), (e.y = 0), true));
     const hit = look(1 / 600);
     const kept = !!shell && r.abilityFx.auras.get(a.id)!.shell === shell;
-    for (let i = 0; i < 45; i++) r.render(w, 1 / 60);
+    passTime(45);
     return { before, light, hard, hit, after: look(0), kept };
   });
   expect(seen.hit[0] - seen.before[0], 'the ship that was hit').toBeGreaterThan(60);

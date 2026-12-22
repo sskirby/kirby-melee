@@ -62,10 +62,35 @@ export interface Problem {
   message: string;
   /** The game can be played all the same: a setting it doesn't know, which it ignores, or a key that does two things. */
   harmless?: boolean;
+  /** The part of `message` that quotes text someone typed: left out of error reports. */
+  typed?: string;
+  /** A name in `where` that someone made up, such as a sound's: left out of error reports too. */
+  named?: string;
 }
 
 /** A config value the game refuses (as opposed to a file that's simply missing). */
-export class ConfigError extends Error {}
+export class ConfigError extends Error {
+  /** The message without the text people typed, for error reports. */
+  readonly report: string;
+  constructor(message: string, report = message) {
+    super(message);
+    this.report = report;
+  }
+}
+
+/** A problem as error reports tell it: what was typed is left out. */
+export function withoutTyped(p: Problem): Problem {
+  let { where, message } = p;
+  if (p.typed !== undefined) {
+    const at = message.lastIndexOf(p.typed); // the value comes last, after words that it could match
+    message = `${message.slice(0, at)}(typed text)${message.slice(at + p.typed.length)}`;
+  }
+  if (p.named !== undefined) {
+    const at = where.indexOf(': '); // past the file's path, which has dots of its own
+    where = where.slice(0, at) + where.slice(at).replace(`.${p.named}`, () => '.(name)');
+  }
+  return { ...p, where, message };
+}
 
 /** 'config/game.json: arena.width must be a number, not "wide"' */
 export const problemText = ({ where, message }: Problem): string => `${where} ${message}`;
@@ -111,11 +136,14 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
   const problems: Problem[] = [];
   /** How many of each kind there are: enough is enough. */
   const found = { serious: 0, harmless: 0 };
+  /** The made-up name we are inside, if any (additionalProperties). */
+  let named: string | undefined;
 
   const visit = (v: unknown, from: Schema, at: string): void => {
     if (found.serious >= MOST_FOUND) return;
-    const add = (message: string, harmless = false, where = at) => {
-      if (found[harmless ? 'harmless' : 'serious']++ < MOST_FOUND) problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }) });
+    /** `quoted`: a value `message` shows, which reports leave out if it is text. */
+    const add = (message: string, harmless = false, where = at, quoted?: unknown) => {
+      if (found[harmless ? 'harmless' : 'serious']++ < MOST_FOUND) problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }), ...(typeof quoted === 'string' && { typed: show(quoted) }), ...(named !== undefined && { named }) });
     };
     const { schema: s, name } = resolve(from, root);
 
@@ -123,12 +151,12 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
       const choice = pick(v, s.anyOf, root);
       const types = s.anyOf.map((c) => typeOf(c, root));
       if (choice) visit(v, choice, at);
-      else if (isObj(v) && !types.includes(undefined)) add(v.type === undefined ? 'is missing, and the game needs it' : `must be ${oneOf(types.map(show))}, not ${show(v.type)}`, false, `${at}.type`);
-      else add(`must be ${oneOf(s.anyOf.map((c) => expected(c, root)))}, not ${show(v)}`);
+      else if (isObj(v) && !types.includes(undefined)) add(v.type === undefined ? 'is missing, and the game needs it' : `must be ${oneOf(types.map(show))}, not ${show(v.type)}`, false, `${at}.type`, v.type);
+      else add(`must be ${oneOf(s.anyOf.map((c) => expected(c, root)))}, not ${show(v)}`, false, at, v);
       return;
     }
     if (s.const !== undefined ? v !== s.const : s.enum ? !s.enum.includes(v) : s.type && !TYPES[s.type].is(v)) {
-      add(`must be ${expected(s, root)}, not ${show(v)}`);
+      add(`must be ${expected(s, root)}, not ${show(v)}`, false, at, v);
       return;
     }
 
@@ -140,13 +168,13 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
       if (s.exclusiveMaximum !== undefined && v >= s.exclusiveMaximum) add(`must be less than ${s.exclusiveMaximum}, not ${v}`);
     } else if (typeof v === 'string') {
       if (v.length > MAX_STRING) add(`is too long (${MAX_STRING} characters at most)`);
-      if (s.pattern && !new RegExp(s.pattern).test(v)) add(`must be ${(name && LOOKS_LIKE[name]) ?? `text that matches ${s.pattern}`}, not ${show(v)}`);
+      if (s.pattern && !new RegExp(s.pattern).test(v)) add(`must be ${(name && LOOKS_LIKE[name]) ?? `text that matches ${s.pattern}`}, not ${show(v)}`, false, at, v);
     } else if (Array.isArray(v)) {
       const { minItems: least = 0, maxItems: most = Infinity } = s;
       if (v.length < least || v.length > most) add(`needs ${least === most ? '' : v.length < least ? 'at least ' : 'at most '}${v.length < least ? least : most} in its list, not ${v.length}`);
       if (s.uniqueItems) {
         const seen = new Set<unknown>();
-        v.forEach((x, i) => { if (seen.has(x)) add(`is in the list twice: ${show(x)}`, false, `${at}[${i}]`); seen.add(x); });
+        v.forEach((x, i) => { if (seen.has(x)) add(`is in the list twice: ${show(x)}`, false, `${at}[${i}]`, x); seen.add(x); });
       }
       if (s.items) v.forEach((x, i) => visit(x, s.items!, `${at}[${i}]`));
     } else if (isObj(v) && s.type === 'object') {
@@ -158,8 +186,16 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
       for (const [key, x] of Object.entries(v)) {
         const pattern = patterns.find((p) => p.matches.test(key));
         if (Object.hasOwn(known, key)) visit(x, known[key], inside(key));
-        else if (pattern) visit(x, pattern.schema, inside(key));
-        else if (s.additionalProperties) visit(x, s.additionalProperties, inside(key));
+        else if (pattern) {
+          named = short(key); // a note, `_` and whatever its writer called it
+          visit(x, pattern.schema, inside(key));
+          named = undefined;
+        }
+        else if (s.additionalProperties) {
+          named = short(key);
+          visit(x, s.additionalProperties, inside(key));
+          named = undefined;
+        }
         else if (s.additionalProperties === false && found.harmless < MOST_FOUND) add(`is not a setting the game knows${suggest(key, Object.keys(known))}`, true, inside(key));
       }
     }

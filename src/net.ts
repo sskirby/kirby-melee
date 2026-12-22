@@ -674,6 +674,8 @@ export class NetLink implements Channel {
   onBroker: (state: BrokerState) => void = () => {};
   /** Host: someone knocked to take the seat but their connection never opened. */
   onKnockFailed: (err: JoinError) => void = () => {};
+  /** close() was called: hosting or joining still on the way must go no further. */
+  #closed = false;
   #onMessage: ((msg: Received) => void) | null = null;
   /** Messages that arrived before anyone listened (between joining and the session starting). */
   #queue: Received[] = [];
@@ -715,7 +717,7 @@ export class NetLink implements Channel {
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = this.newCode();
       try {
-        this.peer = await this.openPeer(Peer, this.net.roomPrefix + code);
+        this.peer = await this.openWhileWanted(Peer, this.net.roomPrefix + code);
       } catch (err) {
         if ((err as PeerError<string>)?.type === 'unavailable-id') continue; // someone else has that code: roll again
         throw err;
@@ -830,7 +832,7 @@ export class NetLink implements Channel {
     this.token = token;
     if (!code) throw new JoinError('connect', 'empty-code', 'Type the room code your friend sees.');
     const Peer = await this.load();
-    this.peer = await this.openPeer(Peer);
+    this.peer = await this.openWhileWanted(Peer);
     // Listening from the start: the host's answer can come the moment the connection opens.
     const welcome = new Promise<'play' | 'watch'>((resolve, reject) => { this.#welcome = { resolve, reject }; });
     welcome.catch(() => {}); // reported below, unless connecting fails first
@@ -847,6 +849,16 @@ export class NetLink implements Channel {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** openPeer, unless the link was closed before it or while the server was answering: close() had no peer to destroy then. */
+  async openWhileWanted(Peer: typeof PeerType, id?: string): Promise<PeerType> {
+    const closed = () => new JoinError('server', 'closed', 'Cancelled.');
+    if (this.#closed) throw closed();
+    const peer = await this.openPeer(Peer, id);
+    if (!this.#closed) return peer;
+    peer.destroy();
+    throw closed();
   }
 
   openPeer(Peer: typeof PeerType, id?: string): Promise<PeerType> {
@@ -1001,6 +1013,7 @@ export class NetLink implements Channel {
     this.keys = null;
     this.joined = this.kept = false;
     this.peer = null; // ...nor through onBroker
+    this.#closed = true;
     this.onSpectator = null;
     this.#late = [];
     try { conn?.close(); } catch { /* already gone */ }

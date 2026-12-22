@@ -7,7 +7,7 @@
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Projectile } from './sim.ts';
-import type { Ability, AbilityType, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, SkillLevel, Slot } from './types.ts';
+import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -78,8 +78,115 @@ const HOLD_START_ENERGY = 4;
 const WEB_FACING_AWAY = fromDegrees(70);
 /** Don't fold in behind an enemy until this long after the start, to give a person time to look up before the first hit. */
 const FOLD_HOLD_BACK = 3;
+/** Jump to an enemy only from beyond this distance: nearer, we may as well fly. */
+const FOLD_MIN_DISTANCE = 500;
+/** ...and with energy left over for this many shots of the main weapon once there. */
+const FOLD_SHOTS_TO_SPARE = 2;
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
+/** How many shots an enemy drone near us is worth, to an effector or any other area that clears the space around us: it keeps coming back. */
+const DRONE_THREAT = 2;
+/** Set such an area off when at least this many threats are inside the area. */
+const AREA_THREATS = 2;
+/** Set off an area that disables the enemy's ship once it is inside this share of the radius, so that it doesn't slip out... */
+const AREA_STATUS_REACH = 0.9;
+/** ...and one that pushes the enemy away only from nearer still, where the push is worth its energy. */
+const AREA_PUSH_REACH = 0.8;
+/** A second ability leaves energy for this many shots of the main weapon. */
+const RESERVE_SHOTS = 1.5;
+/** Defend ourselves when a shot is this many seconds from hitting: a shield or a stroke of improbability first... */
+const SHIELD_WARNING = 0.3;
+/** ...a jump out of its way (or back in time) at the last moment, which is all it needs... */
+const JUMP_WARNING = 0.2;
+/** ...and an evasive buff sooner, since a shot may still get through it. */
+const EVADE_WARNING = 0.4;
+/** The enemy's beam is a threat when its nose is this near to pointing at us... */
+const BEAM_THREAT_AIM = fromDegrees(10);
+/** ...and, unless the beam is a held one or already charging, either of its abilities is ready within this many seconds. */
+const BEAM_THREAT_TIME = 0.05;
+/** Dive through an enemy only when dead on for this share of its radius, not just its edge. */
+const DIVE_TARGET_SHARE = 0.8;
+/** Blink away from the central body when pointing this near to straight away from it. */
+const BLINK_ESCAPE_CONE = fromDegrees(60);
+/** Blink to close in when the enemy is this much further off than the jump, so that we don't land on top of it... */
+const BLINK_CLOSE_IN_ROOM = 120;
+/** ...and we are pointing this near the aim. */
+const BLINK_CLOSE_IN_AIM = fromDegrees(10);
+/** Teleport away once inside this share of the central body's safe distance: later than turning away, which may still work and is free... */
+const TELEPORT_FALL_SHARE = 0.7;
+/** ...or when down to this share of our crew with the enemy this close. */
+const TELEPORT_LOW_CREW = 0.35;
+const TELEPORT_ENEMY_DISTANCE = 320;
+/** Rewind out of a fall inside this share of the safe distance. */
+const REWIND_FALL_SHARE = 0.8;
+/** Launch drones at an enemy within this distance: further off, they'd spend their lives getting there. */
+const DRONE_LAUNCH_DISTANCE = 1000;
+/** Drop a decoy when the enemy is this close, whether or not anything hunts us... */
+const DECOY_ENEMY_DISTANCE = 280;
+/** ...or when a homing or orbiting shot is within this distance... */
+const DECOY_SHOT_DISTANCE = 500;
+/** ...or a drone within this one. */
+const DECOY_DRONE_DISTANCE = 450;
+/** Change to the dogfighting form within this many times the distance we like to fight at. */
+const DOGFIGHT_RANGES = 1.5;
+/** Roll the dice of improbability at an enemy within this distance... */
+const IMPROBABILITY_DISTANCE = 650;
+/** ...only with this share of the battery full, so that there is energy left for whatever comes of it. */
+const IMPROBABILITY_ENERGY = 0.85;
+/** Ram an enemy within this distance: from further off the charge runs out first. */
+const RAM_DISTANCE = 520;
+/** Line up the prow for a ram only with this much more energy than it costs... */
+const RAM_SPARE_ENERGY = 4;
+/** ...and charge once it is this near to pointing at them. */
+const RAM_AIM = fromDegrees(12);
+/** Use a boost to catch an enemy further off than this... */
+const BOOST_DISTANCE = 600;
+/** ...when pointing this near the aim. */
+const BOOST_AIM = fromDegrees(20);
+/** Cloak only beyond this distance: nearer, the guns do more good. */
+const CLOAK_DISTANCE = 380;
+/** Flip round (a turn on the spot) to face an enemy at least this far behind our aim... */
+const FLIP_ANGLE = fromDegrees(140);
+/** ...and within this distance: with more room there is time to turn. */
+const FLIP_DISTANCE = 450;
+
+/** Let go of a shot that charges while held at this share of its full charge, once lined up. */
+const CHARGED_ENOUGH = 0.6;
+/** Start charging it a little out of range and well off the aim (we close in and turn meanwhile): this many times its range... */
+const CHARGE_START_RANGES = 1.3;
+/** ...and within this angle. */
+const CHARGE_START_AIM = fromDegrees(60);
+/** Launch shots that orbit us with an enemy within this distance. */
+const ORBIT_SHOT_DISTANCE = 1100;
+/** Don't throw a bomb that hurts its owner at an enemy less than this beyond where its blast reaches us. */
+const OWN_BLAST_ROOM = 60;
+/** Burst a crystal when it is this close to the enemy's hull... */
+const BURST_DISTANCE = 90;
+/** ...or this long before it would expire. */
+const BURST_BEFORE_END = 0.05;
+/** Lay a mine with an enemy within this distance. */
+const MINE_DISTANCE = 450;
+/** Fire a shot that spreads this many degrees or more without aiming it (at 360 it goes all round). */
+const WIDE_SPREAD = 180;
+/** Fire such a shot at an enemy's shot or drone up to this far beyond its range: they are on their way in. */
+const WIDE_SHOT_MARGIN = 40;
+/** A homing shot finds its own way when fired within this angle of the aim. */
+const HOMING_AIM = fromDegrees(50);
+/** How much of a shot's spread to count as extra room for our aim. */
+const SPREAD_TOLERANCE_SHARE = 0.4;
+/** Fire a beam that takes the whole battery only when it is this full, unless config/game.json's ai.superweaponCharge says otherwise. */
+const DEFAULT_SUPERWEAPON_CHARGE = 0.8;
+/** Put a light wall up behind us when an enemy within this distance... */
+const TRAIL_DISTANCE = 650;
+/** ...is this far round from our nose. */
+const TRAIL_ANGLE = fromDegrees(100);
+/** Stop reeling an enemy in when the gap between our hulls is this small, however near we like to fight. */
+const TRACTOR_HULL_GAP = 60;
+/** How much of the way a plain shot could fly in its lifetime we count as its range: at the very end a target has had time to move. */
+const SHOT_RANGE_SHARE = 0.85;
+/** A homing or returning shot is worth firing from this many times as far as it flies (a returning one, before it turns back). */
+const LONG_SHOT_RANGES = 1.3;
+
 /** Don't blink to within this much of the central body's safe distance: the jump leaves no time to turn away. */
 const BLINK_LANDING_ROOM = 60;
 /** With nobody to fight, cruise at this share of the speed of a circular orbit. */
@@ -419,7 +526,7 @@ export class AIPilot {
     const { enemy, distance, danger } = sit;
     const other = s.cfg[slot === 'primary' ? 'secondary' : 'primary'];
     // A second ability leaves enough energy for a shot and a half of the main weapon, unless it is there to save us.
-    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) ? other.energyCost * 1.5 : 0;
+    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) ? other.energyCost * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
 
     switch (ab.type) {
@@ -432,64 +539,89 @@ export class AIPilot {
       case 'shield':
         if (affordable && sit.flareArriving) return true;
         if (!affordable || !enemy) return false;
-        return this.incoming(0.3) || this.beamOnMe(enemy, distance);
+        return this.incoming(SHIELD_WARNING) || this.beamOnMe(enemy, distance);
       case 'blink':
-        if (!affordable || !this.safeLanding(ab, sit)) return false;
-        // A damaging dive goes straight through an enemy dead ahead.
-        if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * 0.8))) return true;
-        // In danger from the central body: jump if we are pointing roughly away from it.
-        if (sit.fromCentralBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), fromDegrees(60));
-        if (!enemy) return false;
-        if (this.incoming(0.2)) return true;
-        return distance > ab.distance + 120 && sit.aimedWithin(fromDegrees(10)) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
+        return affordable && this.wantBlink(ab, sit, other);
       case 'teleport':
-        if (!affordable) return false;
-        if (ab.destination === 'behindEnemy') return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
-        if (sit.bodyDistance < sit.bodySafeDistance * 0.7) return true;
-        return !!enemy && s.crew < s.crewMax * 0.35 && distance < 320;
+        return affordable && this.wantTeleport(ab, sit, other);
       case 'summon':
-        if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < 280));
-        return affordable && !!enemy && distance < 1000;
+        if (ab.drone === 'decoy') return affordable && (this.beingSought() || (!!enemy && distance < DECOY_ENEMY_DISTANCE));
+        return affordable && !!enemy && distance < DRONE_LAUNCH_DISTANCE;
       case 'transform': {
         // Guardian mode to dogfight up close, fighter mode to get there.
-        const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * 1.5 ? 1 : 0;
+        const want = enemy && !danger && distance < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * DOGFIGHT_RANGES ? 1 : 0;
         return affordable && s.mode !== want;
       }
       case 'improbability':
         if (!affordable || !enemy) return false;
-        return this.incoming(0.3) || (distance < 650 && s.energy >= s.cfg.energy.max * 0.85);
+        return this.incoming(SHIELD_WARNING) || (distance < IMPROBABILITY_DISTANCE && s.energy >= s.cfg.energy.max * IMPROBABILITY_ENERGY);
       case 'rewind':
         if (!affordable) return false;
-        return this.incoming(0.2) || sit.fallingIntoCentralBody(0.8);
+        return this.incoming(JUMP_WARNING) || sit.fallingIntoCentralBody(REWIND_FALL_SHARE);
       case 'buff':
-        // Already charging: keep the prow on the enemy, whether or not another charge is ready.
-        if (ab.ramDamage && s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
-        if (!affordable) return false;
-        if (ab.ramDamage) {
-          // Line up the prow first (only when there's energy to spare), then charge.
-          if (!enemy || danger || distance > 520) return false;
-          if (s.energy >= ab.energyCost + 4) sit.ramming = true;
-          return sit.noseWithin(fromDegrees(12));
-        }
-        if (ab.evadeChance) return this.incoming(0.4) || this.beamOnMe(enemy, distance);
-        if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
-        if (danger) { sit.thrustOverride = true; return true; }
-        return !!enemy && distance > 600 && sit.aimedWithin(fromDegrees(20));
-      case 'area': {
-        if (!affordable) return false;
-        if (ab.status) return !!enemy && distance < ab.radius * 0.9 + enemy.r;
-        const threats = this.threatsWithin(ab.radius);
-        if (ab.subvert) return threats >= 2 || (threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY);
-        return threats >= 2 || (!!enemy && distance < ab.radius * 0.8 + enemy.r);
-      }
+        return this.wantBuff(ab, sit, affordable);
+      case 'area':
+        return affordable && this.wantArea(ab, sit);
       case 'cloak':
-        return s.cloak <= 0 && affordable && !!enemy && distance > 380;
+        return s.cloak <= 0 && affordable && !!enemy && distance > CLOAK_DISTANCE;
       case 'maneuver':
         if (ab.velocity === 'reverse' && !ab.rotate) return affordable && this.wantReverse(sit);
-        return affordable && !!enemy && sit.aimedBeyond(fromDegrees(140)) && distance < 450;
+        return affordable && !!enemy && sit.aimedBeyond(FLIP_ANGLE) && distance < FLIP_DISTANCE;
       default:
         return false;
     }
+  }
+
+  /** Jump ahead, with the energy for it: through an enemy, out of trouble or to close in? `other` is our other ability. */
+  wantBlink(ab: BlinkAbility, sit: Situation, other: Ability | undefined): boolean {
+    const s = this.ship;
+    const { enemy, distance, danger } = sit;
+    if (!this.safeLanding(ab, sit)) return false;
+    // A damaging dive goes straight through an enemy dead ahead.
+    if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * DIVE_TARGET_SHARE))) return true;
+    // In danger from the central body: jump if we are pointing roughly away from it.
+    if (sit.fromCentralBody()) return within(normAngle(angleOf(-sit.bodyDx, -sit.bodyDy) - s.angle), BLINK_ESCAPE_CONE);
+    if (!enemy) return false;
+    if (this.incoming(JUMP_WARNING)) return true;
+    return distance > ab.distance + BLINK_CLOSE_IN_ROOM && sit.aimedWithin(BLINK_CLOSE_IN_AIM) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
+  }
+
+  /** Teleport, with the energy for it: in behind a distant enemy, or away from trouble? `other` is our other ability. */
+  wantTeleport(ab: TeleportAbility, sit: Situation, other: Ability | undefined): boolean {
+    const s = this.ship;
+    const { enemy, distance, danger } = sit;
+    if (ab.destination === 'behindEnemy') return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > FOLD_MIN_DISTANCE && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE;
+    if (sit.bodyDistance < sit.bodySafeDistance * TELEPORT_FALL_SHARE) return true;
+    return !!enemy && s.crew < s.crewMax * TELEPORT_LOW_CREW && distance < TELEPORT_ENEMY_DISTANCE;
+  }
+
+  /** Start a buff (a ram, an evasive field, a dead stop or a boost)? Also steers a ram, through `sit`. */
+  wantBuff(ab: BuffAbility, sit: Situation, affordable: boolean): boolean {
+    const s = this.ship;
+    const { enemy, distance, danger } = sit;
+    // Already charging: keep the prow on the enemy, whether or not another charge is ready.
+    if (ab.ramDamage && s.buff?.ab === ab) { sit.thrustOverride = sit.ramming = true; return false; }
+    if (!affordable) return false;
+    if (ab.ramDamage) {
+      // Line up the prow first (only when there's energy to spare), then charge.
+      if (!enemy || danger || distance > RAM_DISTANCE) return false;
+      if (s.energy >= ab.energyCost + RAM_SPARE_ENERGY) sit.ramming = true;
+      return sit.noseWithin(RAM_AIM);
+    }
+    if (ab.evadeChance) return this.incoming(EVADE_WARNING) || this.beamOnMe(enemy, distance);
+    if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
+    if (danger) { sit.thrustOverride = true; return true; }
+    return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
+  }
+
+  /** Set off a field around us, with the energy for it? */
+  wantArea(ab: AreaAbility, sit: Situation): boolean {
+    const s = this.ship;
+    const { enemy, distance } = sit;
+    if (ab.status) return !!enemy && distance < ab.radius * AREA_STATUS_REACH + enemy.r;
+    const threats = this.threatsWithin(ab.radius);
+    if (ab.subvert) return threats >= AREA_THREATS || (threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY);
+    return threats >= AREA_THREATS || (!!enemy && distance < ab.radius * AREA_PUSH_REACH + enemy.r);
   }
 
   /**
@@ -528,29 +660,29 @@ export class AIPilot {
         // Keep charging until it's worth it, then let go once lined up.
         if (!enemy) return false;
         const charged = charge.t / ab.holdCharge.maxTime;
-        return !(charged >= 0.6 && sit.aimedWithin(sit.hitTolerance(this.minimumAim.chargedShot, enemy.r)) && distance < range);
+        return !(charged >= CHARGED_ENOUGH && sit.aimedWithin(sit.hitTolerance(this.minimumAim.chargedShot, enemy.r)) && distance < range);
       }
       if (s.heldShot[slot]) return false;
-      return affordable && !!enemy && distance < range * 1.3 && sit.aimedWithin(fromDegrees(60));
+      return affordable && !!enemy && distance < range * CHARGE_START_RANGES && sit.aimedWithin(CHARGE_START_AIM);
     }
     if (ab.spawnAt === 'enemy') return affordable && !!enemy && distance < (ab.range ?? 0);
-    if (ab.orbit) return affordable && !!enemy && distance < 1100;
-    if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + 60) return false; // too close to throw a nova
+    if (ab.orbit) return affordable && !!enemy && distance < ORBIT_SHOT_DISTANCE;
+    if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + OWN_BLAST_ROOM) return false; // too close to throw a nova
     if (ab.burstOnRelease) {
       // Hold while our crystal flies; let go when it is next to the enemy.
       const mine = w.projectiles.find((p) => isOwn(p, s, ab));
-      if (mine) return !!enemy && w.arena.distance(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
+      if (mine) return !!enemy && w.arena.distance(mine, enemy) > BURST_DISTANCE + enemy.r && mine.age < ab.lifetime - BURST_BEFORE_END;
       // Our crystal is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;
     }
     if (!enemy || !affordable) return false;
     if (ab.tether && s.tether) return false; // already hooked: save the energy
-    if (ab.triggerRadius) return distance < 450;
-    if ((ab.spread ?? 0) >= 180) {
-      // An all-round burst: fire when anything hostile is inside it.
-      return this.hostileWithin(range + 40) || distance < range + enemy.r;
+    if (ab.triggerRadius) return distance < MINE_DISTANCE;
+    if ((ab.spread ?? 0) >= WIDE_SPREAD) {
+      // A wide burst: fire when anything hostile is in its range.
+      return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
-    const tolerance = ab.homing ? fromDegrees(50) : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * 0.4;
+    const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
     return distance < range && sit.aimedWithin(tolerance);
   }
 
@@ -561,7 +693,7 @@ export class AIPilot {
     if (ab.autoAim) return affordable && !!w.autoTarget(s, ab);
     if (!enemy || !affordable) return false;
     // A battery-draining superweapon waits for a full-ish battery.
-    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? 0.8)) return false;
+    if (ab.scalesWithEnergy && s.energy < s.cfg.energy.max * (this.cfg.superweaponCharge ?? DEFAULT_SUPERWEAPON_CHARGE)) return false;
     const reach = beamReach(ab.look, ab.width ?? 3, distance - s.r, ab.range); // a tendril's writhing band is wider than its line
     const tolerance = ab.sweepArc ? toRadians(degrees(ab.sweepArc / 2)) : sit.hitTolerance(this.minimumAim.beam, enemy.r + reach);
     return distance < abilityRange(ab) + enemy.r && sit.aimedWithin(tolerance);
@@ -576,7 +708,7 @@ export class AIPilot {
     const { enemy, distance } = sit;
     if (!enemy || !this.canHold(ab)) return false;
     // A light wall goes up when the enemy is behind us.
-    if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
+    if (ab.trail) return distance < TRAIL_DISTANCE && sit.noseBeyond(TRAIL_ANGLE);
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     // Both grip the enemy itself, never the decoy we may be aiming at.
@@ -585,7 +717,7 @@ export class AIPilot {
     if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
-    return gap < ab.range && gap > Math.max(s.r + enemy.r + 60, sit.preferredRange);
+    return gap < ab.range && gap > Math.max(s.r + enemy.r + TRACTOR_HULL_GAP, sit.preferredRange);
   }
 
   /** Is any enemy shot or drone within `range` of us? */
@@ -598,16 +730,16 @@ export class AIPilot {
   /** Is something that hunts us (a homing or orbiting shot, or a drone) close enough for a decoy to help? */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.arena.distance(s, p) < 500)
-      || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.arena.distance(s, d) < 450);
+    return w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
+      || w.drones.some((d) => d.owner.player !== s.player && d.type !== 'decoy' && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
-  /** How much is coming at us within `radius`: one for each enemy shot, two for each drone. */
+  /** How much is coming at us within `radius`: one for each enemy shot, DRONE_THREAT for each drone. */
   threatsWithin(radius: number): number {
     const w = this.world, s = this.ship;
     let threats = 0;
     for (const p of w.projectiles) if (p.owner.player !== s.player && w.arena.distance(s, p) < radius) threats++;
-    for (const d of w.drones) if (d.owner.player !== s.player && w.arena.distance(s, d) < radius) threats += 2;
+    for (const d of w.drones) if (d.owner.player !== s.player && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
   }
 
@@ -618,11 +750,11 @@ export class AIPilot {
     const bears = [enemy.cfg.primary, enemy.cfg.secondary].some((beam) => {
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
       if (dist > beam.range + s.r) return false;
-      return beam.type === 'channel' || !!enemy.charging || enemy.cd.primary <= 0.05 || enemy.cd.secondary <= 0.05;
+      return beam.type === 'channel' || !!enemy.charging || enemy.cd.primary <= BEAM_THREAT_TIME || enemy.cd.secondary <= BEAM_THREAT_TIME;
     });
     if (!bears) return false;
     const toMe = w.arena.bearing(enemy, s);
-    return within(normAngle(toMe - enemy.angle), fromDegrees(10));
+    return within(normAngle(toMe - enemy.angle), BEAM_THREAT_AIM);
   }
 
   /**
@@ -686,9 +818,9 @@ function abilityRange(ab: Ability | undefined): number {
   if (!ab) return 0;
   if (ab.type === 'beam') return ab.range;
   if (ab.type === 'projectile') {
-    if (ab.returns) return ab.speed * ab.returns.after * 1.3;
+    if (ab.returns) return ab.speed * ab.returns.after * LONG_SHOT_RANGES;
     // A flak shell's cloud reaches past where the shell bursts.
-    return ab.speed * ab.lifetime * (ab.homing ? 1.3 : 0.85) + (ab.flak?.radius ?? 0);
+    return ab.speed * ab.lifetime * (ab.homing ? LONG_SHOT_RANGES : SHOT_RANGE_SHARE) + (ab.flak?.radius ?? 0);
   }
   return 0;
 }

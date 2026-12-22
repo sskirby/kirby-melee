@@ -605,3 +605,30 @@ test('Join on a code of the wrong length drops the connection still being made',
   submit('abc');
   assert.deepEqual([closed, lobby.pending], [true, null]);
 });
+
+test('a link closed while the matchmaking server has yet to answer never calls the host or keeps a room', async () => {
+  for (const go of [(l: TestLink) => l.join('ABCDE'), (l: TestLink) => l.host(() => {})]) {
+    FakePeer.made = [];
+    FakePeer.server = () => {}; // the answer comes later
+    const link = new TestLink();
+    const result = go(link);
+    result.catch(() => {});
+    await tick(); await tick();
+    const peer = FakePeer.made.at(-1)!;
+    link.close();
+    peer.emit('open');
+    await failure(result);
+    assert.ok(peer.destroyed);
+    assert.deepEqual(peer.called, []);
+  }
+  FakePeer.server = (peer) => peer.emit('open');
+});
+
+test('a link closed while PeerJS is still loading makes no peer at all', async () => {
+  FakePeer.made = [];
+  const link = new TestLink();
+  const result = link.join('ABCDE');
+  link.close();
+  await failure(result);
+  assert.equal(FakePeer.made.length, 0);
+});
