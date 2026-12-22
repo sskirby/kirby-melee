@@ -294,4 +294,3 @@ export type SimEvent =
   | { type: 'hit'; id: number; x: number; y: number; amount: number; by?: HitBy }
   | { type: 'bump'; x: number; y: number; speed: number; rocks?: boolean }
   | { type: 'over'; winner: number | null };
-
