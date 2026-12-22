@@ -807,6 +807,22 @@ test('a toast keeps clear of the room code box while it is typed in', async ({ p
   await page.locator('#join-code').tap();
   const toast = (await page.locator('#toast').boundingBox())!, box = (await page.locator('#join-code').boundingBox())!;
   expect(toast.y).toBeGreaterThan(box.y + box.height);
+  await page.locator('#join-code').fill('ab');
+  await page.locator('#online-join button').tap(); // the toast must not come back up over Join before the tap is over
+  await expect(page.locator('#online-status')).not.toBeEmpty();
+});
+
+test('a room code box that went while typed in leaves nothing behind', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.lobby.open());
+  const resting = (await page.locator('#join-code').boundingBox())!;
+  await page.locator('#join-code').tap();
+  await page.evaluate(() => { const { lobby } = window.kirbyMelee; lobby.code = 'ABCDE'; lobby.setStatus(''); }); // the room opened meanwhile
+  await expect(page.locator('#room-code')).toBeVisible();
+  await page.evaluate(() => { const { lobby } = window.kirbyMelee; lobby.code = null; lobby.setStatus(''); });
+  expect(await page.locator('#join-code').boundingBox()).toEqual(resting);
+  await page.locator('#join-code').tap();
+  await expect.poll(async () => (await page.locator('#join-code').boundingBox())!.y).toBeLessThan(20);
 });
 
 test('turning the phone upright pauses a local fight, which waits to be resumed once it is sideways again', async ({ page }) => {
