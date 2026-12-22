@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
-import { checkFile, checkValue, describeProblems, type Problem, type Schema } from '../src/schema.ts';
+import { checkFile, checkValue, ConfigError, describeProblems, type Problem, type Schema } from '../src/schema.ts';
+import { asReported } from '../src/telemetry.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { makeRng } from '../src/util.ts';
@@ -315,4 +316,36 @@ test('imported and online tweak files must be config files of objects', () => {
   assert.throws(() => checkTweakFiles([]), /must be an object/);
   assert.throws(() => checkTweakFiles({ 'config/game.json': { pad: 'x'.repeat(600 * 1024) } }), /too big/);
   assert.throws(() => parseTweaks(JSON.stringify(exportTweaks({ 'config/game.json': 'nope' }))), /must be an object/);
+});
+
+test('an error report leaves out text that was typed, which the player is still told', async () => {
+  for (const [files, where] of [
+    [{ [TALON]: { crew: 'some words' } }, /crew must be a number, not \(typed text\)/],
+    [{ [TALON]: { primary: { type: 'some words' } } }, /primary\.type must be .*, not \(typed text\)/],
+    [{ [TALON]: { id: 'some_words' }, [SINGULARITY]: { id: 'some_words' } }, /id must be this ship's own: .* has \(typed text\) too/],
+  ] as const) {
+    const err = await load(files as TweakFiles).then(() => assert.fail('should be refused'), (e: unknown) => e);
+    assert.ok(err instanceof ConfigError);
+    assert.match(err.message, /"some[ _]words"/);
+    const reported = asReported(err) as Error;
+    assert.match(reported.message, where);
+    assert.doesNotMatch(`${reported.name} ${reported.message} ${reported.stack}`, /some[ _]words/);
+  }
+});
+
+test('an error report leaves out names typed as keys, and only the typed part of a message', async () => {
+  const report = async (files: TweakFiles) => {
+    const err = await load(files).then(() => assert.fail('should be refused'), (e: unknown) => e);
+    return (asReported(err) as Error).message;
+  };
+  for (const sounds of [{ sounds: { 'some words': 5 } }, { events: { 'some words': 5 } }, { sounds: { json: 5 } }]) {
+    const message = await report({ 'config/sound.json': sounds });
+    assert.match(message, /^config\/sound\.json: (sounds|events)\.\(name\) must be/);
+    assert.doesNotMatch(message, /some words/);
+  }
+  // A note's name (a key starting with _) is made up too.
+  assert.match(await report({ 'config/sound.json': { sounds: { '_some words': 'x'.repeat(2001) } } }), /^config\/sound\.json: sounds\.\(name\) is too long/);
+  // Text that is also in the message's own words: the quote at its end is what was typed.
+  const [first] = Object.keys((await fsRead('config/sound.json') as { sounds: Record<string, unknown> }).sounds);
+  assert.match(await report({ 'config/sound.json': { sounds: { [first]: { wave: ' or ' } } } }), / or "[a-z]+", not \(typed text\)$|, not \(typed text\)$/m);
 });

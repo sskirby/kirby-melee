@@ -399,6 +399,14 @@ test('Resume and Quit can be tapped while a thumb still rests where the stick wa
   await expect.poll(state).toBe('playing');
   await page.evaluate(() => window.kirbyMelee.togglePause());
 
+  // Nor when another finger lands and lifts while this one is on the button: the browser drops its own tap then.
+  await touch(cdp, 'touchStart', [resume]);
+  await touch(cdp, 'touchStart', [resume, thumb]);
+  await touch(cdp, 'touchEnd', [thumb]);
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(state).toBe('playing');
+  await page.evaluate(() => window.kirbyMelee.togglePause());
+
   const before = await toggles();
   await touch(cdp, 'touchStart', [thumb, resume]);
   await touch(cdp, 'touchEnd', [resume]);
@@ -419,6 +427,29 @@ test('Resume and Quit can be tapped while a thumb still rests where the stick wa
   await expect.poll(state).toBe('playing');
   await page.waitForTimeout(400); // a click after a tap comes within 300 ms
   expect(await toggles()).toBe(alone + 1);
+});
+
+test('two fingers on one button are one press', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.getByRole('button', { name: 'Team battle' }).tap();
+  const button = page.locator('#players .player').first().getByTitle('Bigger budget');
+  await button.scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const w = window as unknown as { __presses: number };
+    w.__presses = 0;
+    document.addEventListener('click', () => w.__presses++, true);
+  });
+  const b = (await button.boundingBox())!;
+  const one = { x: b.x + b.width / 2 - 4, y: b.y + b.height / 2, id: 1 }, two = { ...one, x: one.x + 8, id: 2 };
+  const cdp = await page.context().newCDPSession(page);
+  // The second lifts first: the browser would have sent no click of its own for either.
+  await touch(cdp, 'touchStart', [one]);
+  await touch(cdp, 'touchStart', [one, two]);
+  await touch(cdp, 'touchEnd', [two]);
+  await touch(cdp, 'touchEnd', []);
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => (window as unknown as { __presses: number }).__presses)).toBe(1);
 });
 
 test('the menu opens at its top, and picking a ship scrolls only the list', async ({ page }) => {

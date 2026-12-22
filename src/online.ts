@@ -33,7 +33,7 @@ import { loadConfig, browserReadJson, DownloadError } from './config.ts';
 import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
-import { countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
+import { asReported, countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
@@ -1025,7 +1025,7 @@ export class OnlineSession {
       // Sound and connection settings stay our own (Game.useGameConfig), so do without those files.
       loaded = await loadConfig((path) => (OWN_FILES.includes(path) ? Promise.reject(new Error(`${path} is not needed`)) : readJson(path)));
     } catch (err) {
-      console.error(err);
+      console.error(asReported(err)); // (Sentry keeps what the console says, to send with a report)
       if (err instanceof DownloadError) missing = err;
     }
     if (this.gone || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile

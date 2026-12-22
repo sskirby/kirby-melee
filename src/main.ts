@@ -22,7 +22,7 @@ import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
 import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
-import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
+import { MatchStats, NetStats, asReported, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
@@ -153,7 +153,7 @@ function afterPaint(): Promise<void> {
 
 /** `store`: the tweaks to offer a start without, if they may be to blame. `reload`: what the Reload button says. */
 function showFatal(err: unknown, store: TweakStore | null, { title = 'Could not start', reload = 'Reload' } = {}) {
-  console.error(err);
+  console.error(asReported(err)); // (Sentry, if it has loaded, keeps what the console says)
   clearStarting(); // the player gets a say now
   // A saved tweak broke the config: offer a way out without opening the console.
   // (An invite in the address stays: it is dropped as soon as it leads nowhere, see forgetInvite.)
@@ -235,6 +235,8 @@ export class Game {
   manual = false;
   rendering = true;
   betweenTimer = 0;
+  /** Each ship's crew when the result came up, boarders still flying home included. The fight goes on behind that screen, so it isn't worked out again. */
+  crewLeft: number[] = [];
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
   /** What Esc is being held for, and for how many seconds so far. */
@@ -923,6 +925,7 @@ export class Game {
 
   showResult() {
     this.endTracking('finished');
+    this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
     this.state = 'over';
     this.setOverlay('over');
     this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));

@@ -274,3 +274,47 @@ test('opening an invite link sends its room code to neither GoatCounter nor Sent
   expect(sent.some((s) => s.includes('goatcounter.com'))).toBe(true);
   expect(sent.flatMap((s) => s.match(/.{0,80}QWXYZ/g) ?? [])).toEqual([]);
 });
+
+test('a config error is reported without the text that was typed, at the start and in online play', async ({ page }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  const reported = () => bodies.join('\n');
+  await openGame(page, { query: '?telemetry', tweaks: { 'config/ships/talon_interceptor.json': { crew: 'zq typed words' } }, wait: false });
+  await expect(page.getByText('zq typed words')).toBeVisible(); // the player is told
+  await expect.poll(reported, { timeout: 15000 }).toContain('crew must be a number, not (typed text)');
+  expect(reported()).not.toContain('zq typed words');
+
+  // A guest refusing the host's tweaks: neither the report nor the trail of console messages before it says what was typed.
+  await openGame(page, { query: '?telemetry&notweaks' });
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  bodies.length = 0;
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} }, 1, 'ABCDE');
+    k.online!.receive({ type: 'tweaks', files: { 'config/ships/talon_interceptor.json': { crew: 'zq host words' } }, config: 'x' });
+  });
+  await expect.poll(reported, { timeout: 15000 }).toContain('(typed text)');
+  expect(reported()).not.toContain('zq host words');
+});
+
+test.describe('a config error with error reporting already loaded', () => {
+  test.use({ allowedErrors: /an unrelated error/ });
+
+  test('leaves what was typed out of the console trail too', async ({ page }) => {
+    const bodies: string[] = [];
+    await page.route('https://*.sentry.io/**', (route) => {
+      bodies.push(route.request().postData() ?? '');
+      return route.fulfill({ status: 200, body: '{}' });
+    });
+    // An error while the config is still loading brings in error reporting early.
+    await page.route('**/config/teams.json', async (route) => { await new Promise((r) => setTimeout(r, 3000)); await route.continue(); });
+    await page.addInitScript(() => { setTimeout(() => { throw new Error('an unrelated error'); }, 700); });
+    await openGame(page, { query: '?telemetry', tweaks: { 'config/ships/talon_interceptor.json': { crew: 'zq typed words' } }, wait: false });
+    await expect.poll(() => bodies.join('\n'), { timeout: 15000 }).toContain('crew must be a number, not (typed text)');
+    expect(bodies.join('\n')).not.toContain('zq typed words');
+  });
+});
