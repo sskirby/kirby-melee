@@ -104,7 +104,8 @@ function App({ g }: GameProps) {
       {/* (While paused it has its place in the pause menu.) */}
       {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
       {g.toastText && (
-        <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */)}>
+        <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */,
+                                                             ov === 'online' && !g.lobby.code && 'pointer-coarse:top-auto pointer-coarse:bottom-3' /* and of the code box */)}>
           <span className="whitespace-pre-line">{g.toastText}</span>
           {g.toastAction && <Button id="btn-toast-action" className="shrink-0" onClick={g.toastAction.run}>{g.toastAction.label}</Button>}
         </Float>)}
@@ -630,7 +631,8 @@ function Online({ g }: GameProps) {
   };
   // On a touch screen the on-screen keyboard covers the lower half or more (all but a strip, on a phone held sideways),
   // and the page can't count on being moved out of its way: the code box goes at the top, and stays there.
-  const typing = !u.code && g.touchUi;
+  // (By the screen's own kind, not g.touchUi: that turns with the last touch or key, and would move the box from under a finger.)
+  const typing = !u.code && window.matchMedia('(pointer: coarse)').matches;
   const status = <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>;
   const host = <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>;
   const join = (
