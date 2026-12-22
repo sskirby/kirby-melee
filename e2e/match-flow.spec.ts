@@ -1,0 +1,293 @@
+// Starting a local match and moving through it as players do: by the picker's keys, Enter and the buttons.
+import { test, expect, openGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
+
+test.use({ viewport: { width: 1400, height: 900 } });
+
+// State checks only: nothing is drawn.
+const tick = (page: Page, n = 1) => page.evaluate((n) => {
+  const k = window.kirbyMelee;
+  k.setRendering(false);
+  for (let i = 0; i < n; i++) k.tick(1 / 60);
+}, n);
+const press = async (page: Page, key: string) => { await page.keyboard.press(key); await tick(page); };
+const state = (page: Page) => page.evaluate(() => window.kirbyMelee.state);
+const ready = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => !!p.ready));
+const humans = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => p.human));
+const teams = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map((p) => p.team.join()));
+const column = (page: Page, i: number) => page.locator('#players .player').nth(i);
+const clickPilot = async (page: Page, i: number, name: 'Human' | 'Computer') => { await column(page, i).getByRole('button', { name }).click(); await tick(page); };
+/** Destroy player i's ship and play on until the duel is called. */
+const destroy = async (page: Page, i: number) => {
+  await page.evaluate((i) => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[i], 999); }, i);
+  await tick(page, 200);
+};
+
+test('clicking a ship takes back that player\'s ready, and only theirs', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 1, 'Human');
+  for (const [i, key] of [[0, 'KeyF'], [1, 'Period']] as const) {
+    await press(page, key);
+    expect((await ready(page))[i]).toBe(true);
+    await column(page, 1 - i).locator('.ships li').nth(5).click();
+    expect((await ready(page))[i], 'the other player clicked a ship').toBe(true);
+    await column(page, i).locator('.ships li').nth(6).click();
+    expect(await ready(page)).toEqual([false, false]);
+    await tick(page);
+    expect(await state(page)).toBe('menu');
+  }
+});
+
+for (const mode of ['duel', 'team'] as const) test(`${mode}: with one player ready, clicking the other over to Computer starts the match`, async ({ page }) => {
+  await openGame(page);
+  await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+  await clickPilot(page, 1, 'Human');
+  await clickPilot(page, 0, 'Computer');
+  await clickPilot(page, 0, 'Human');
+  expect(await state(page), 'nobody has pressed ready').toBe('menu');
+  await press(page, 'KeyF');
+  await clickPilot(page, 0, 'Human'); // it already is
+  expect(await ready(page)).toEqual([true, false]);
+  await clickPilot(page, 0, 'Computer'); // the one who was ready: now nobody is
+  await clickPilot(page, 0, 'Human');
+  expect(await ready(page)).toEqual([false, false]);
+  expect(await state(page)).toBe('menu');
+
+  await press(page, 'KeyF');
+  await clickPilot(page, 1, 'Computer');
+  expect(await state(page)).toBe('playing');
+  expect(await page.evaluate(() => window.kirbyMelee.controllers.map((c) => 'human' in c))).toEqual([true, false]);
+});
+
+test('switching both players to Computer starts nothing', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 0, 'Computer');
+  expect(await humans(page)).toEqual([false, false]);
+  expect(await state(page)).toBe('menu');
+});
+
+test('a key pressed just before the click on Computer still counts', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 1, 'Human');
+  for (const key of ['KeyF', 'KeyG', 'KeyW', 'Tab']) { // not ready after all, computer, another ship, team battle
+    await press(page, 'KeyF');
+    expect(await ready(page), key).toEqual([true, false]);
+    await page.keyboard.press(key);
+    await clickPilot(page, 1, 'Computer');
+    expect(await state(page), key).toBe('menu');
+    expect((await ready(page))[0], key).toBe(false);
+    await clickPilot(page, 0, 'Human');
+    await clickPilot(page, 1, 'Human');
+  }
+  expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+});
+
+test('Space does not press Computer again after a click on it', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 1, 'Human');
+  await clickPilot(page, 1, 'Computer');
+  await press(page, 'Slash');
+  await press(page, 'KeyF');
+  await press(page, 'Space');
+  expect(await humans(page)).toEqual([true, true]);
+  expect(await state(page)).toBe('menu');
+});
+
+test('a budget already at its limit leaves READY alone', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await clickPilot(page, 1, 'Human');
+  for (const [limit, title, key] of [['maxBudget', 'Bigger budget', 'KeyW'], ['minBudget', 'Smaller budget', 'KeyS']] as const) {
+    await page.evaluate((limit) => { const k = window.kirbyMelee; k.picks[0].budget = k.config.teams[limit]; k.picks[0].ready = false; k.render(); }, limit);
+    await press(page, 'KeyF');
+    await column(page, 0).getByTitle(title).click();
+    expect(await ready(page), title).toEqual([true, false]);
+    await press(page, key);
+    expect(await ready(page), key).toEqual([true, false]);
+  }
+  await press(page, 'KeyW'); // a real change
+  expect(await ready(page)).toEqual([false, false]);
+});
+
+test('Enter starts the match as it is shown, without pressing the last button clicked again', async ({ page }) => {
+  await openGame(page);
+  await clickPilot(page, 1, 'Human');
+  await clickPilot(page, 1, 'Computer');
+  await press(page, 'Slash'); // back to human by key
+  expect(await humans(page)).toEqual([true, true]);
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+  expect(await humans(page)).toEqual([true, true]);
+
+  await page.evaluate(() => { window.kirbyMelee.showMenu(); window.kirbyMelee.setMode('team'); });
+  for (const name of ['New team', '+', '−']) {
+    const before = await teams(page);
+    await column(page, 0).getByRole('button', { name, exact: true }).click();
+    const shown = await teams(page);
+    expect(shown[0], name).not.toBe(before[0]);
+    await press(page, 'Enter');
+    expect(await state(page), name).toBe('playing');
+    expect(await teams(page), name).toEqual(shown);
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+  }
+});
+
+test('the ready keys start a match once every human is ready', async ({ page }) => {
+  await openGame(page);
+  await press(page, 'Slash');
+  expect(await humans(page)).toEqual([true, true]);
+  await press(page, 'KeyF');
+  expect(await ready(page)).toEqual([true, false]);
+  await press(page, 'KeyF'); // changed their mind
+  await press(page, 'KeyF');
+  await press(page, 'KeyG'); // over to the computer and back: not ready any more
+  await press(page, 'KeyG');
+  expect(await ready(page)).toEqual([false, false]);
+  await press(page, 'Period');
+  expect(await ready(page)).toEqual([false, true]);
+  expect(await state(page)).toBe('menu');
+  await press(page, 'KeyF');
+  expect(await state(page)).toBe('playing');
+
+  // With player 1 ready, the key that makes player 2 the computer starts it too.
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  expect(await ready(page)).toEqual([false, false]);
+  await press(page, 'KeyF');
+  expect(await state(page)).toBe('menu');
+  await press(page, 'Slash');
+  expect(await state(page)).toBe('playing');
+  expect(await humans(page)).toEqual([true, false]);
+});
+
+test('Enter and the buttons start a match, a rematch, and go back to the picker', async ({ page }) => {
+  await openGame(page);
+  const enter = () => press(page, 'Enter'), click = (id: string) => () => page.locator(id).click();
+  for (const [fight, rematch, menu] of [[enter, enter, () => press(page, 'Escape')], [click('#btn-fight'), click('#btn-rematch'), click('#btn-menu')]]) {
+    await fight();
+    expect(await state(page)).toBe('playing');
+    await destroy(page, 1);
+    expect(await state(page)).toBe('over');
+    await rematch();
+    expect(await state(page)).toBe('playing');
+    expect(await page.evaluate(() => window.kirbyMelee.world!.ships.every((s) => s.alive))).toBe(true);
+    await destroy(page, 1);
+    await menu();
+    expect(await state(page)).toBe('menu');
+    await expect(page.locator('#menu')).toBeVisible();
+  }
+});
+
+test('Tab switches between duel and team battle', async ({ page }) => {
+  await openGame(page);
+  const pressed = page.locator('#mode-tabs button[aria-pressed="true"]');
+  await press(page, 'Tab');
+  await expect(pressed).toHaveText('Team battle');
+  await expect(page.locator('#players .team-list')).toHaveCount(2);
+  await press(page, 'Tab');
+  await expect(pressed).toHaveText('Duel');
+  await expect(page.locator('#players .ships')).toHaveCount(2);
+});
+
+test('Random draws different ships from match to match, and stays the pick', async ({ page }) => {
+  await openGame(page);
+  for (const i of [0, 1]) await column(page, i).locator('.ships li[data-id="random"]').click();
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee, seen: string[][] = [[], []];
+    k.setRendering(false);
+    for (let n = 0; n < 12; n++) { k.startMatch(); k.world!.ships.forEach((s, i) => seen[i].push(s.cfg.id)); }
+    return seen;
+  });
+  // 12 draws out of 36 ships: all the same by chance once in 10^17.
+  for (const ids of seen) expect(new Set(ids).size).toBeGreaterThan(1);
+  expect(await page.evaluate(() => window.kirbyMelee.picks.map((p) => p.ship))).toEqual(['random', 'random']);
+  const names = await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => s.cfg.name));
+  for (const i of [0, 1]) await expect(page.locator(`#hud .p${i} .ship`)).toContainText(names[i]);
+});
+
+test('between duels the next one starts by itself, by Enter or by button, and Esc or Quit leaves', async ({ page }) => {
+  await openGame(page);
+  const toBetween = async () => {
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+      k.startMatch({ teams: [[ids[0], ids[1]], [ids[2], ids[3]]], humans: [true, true], seed: 1 });
+    });
+    // Destroyed, and only just until the duel is called: the countdown has all its time left.
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, w = k.world!;
+      k.setRendering(false);
+      w.damageShip(w.ships[1], 999);
+      for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+    });
+    expect(await state(page)).toBe('between');
+  };
+  const nextDuel = async (how: string) => {
+    expect(await state(page), how).toBe('playing');
+    expect(await page.evaluate(() => { const k = window.kirbyMelee; return k.world!.ships[1].cfg.id === k.config.ships[3].id; }), how).toBe(true);
+  };
+
+  await toBetween();
+  const seconds = await page.evaluate(() => window.kirbyMelee.config.teams.intermissionSeconds);
+  await expect(page.locator('#btn-next')).toContainText(`${seconds}s`);
+  await tick(page, (seconds - 1) * 60 + 5);
+  expect(await state(page)).toBe('between');
+  await expect(page.locator('#btn-next')).toContainText('1s');
+  await tick(page, 60);
+  await nextDuel('the countdown');
+
+  await toBetween();
+  await press(page, 'Enter');
+  await nextDuel('Enter');
+  await toBetween();
+  await page.locator('#btn-next').click();
+  await nextDuel('the button');
+
+  await toBetween();
+  await press(page, 'Escape');
+  expect(await state(page)).toBe('menu');
+  await toBetween();
+  await page.locator('#btn-between-quit').click();
+  expect(await state(page)).toBe('menu');
+});
+
+test('keys held as the window loses focus are let go', async ({ page }) => {
+  await openGame(page);
+  await press(page, 'KeyF');
+  expect(await state(page)).toBe('playing');
+  const input = () => page.evaluate(() => window.kirbyMelee.humanInput(0));
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('KeyF');
+  expect(await input()).toMatchObject({ thrust: true, primary: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  expect(await input()).toEqual({ thrust: false, left: false, right: false, primary: false, secondary: false });
+});
+
+test('the HUD bars show the crew and energy each ship has left', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 1 });
+  });
+  await tick(page);
+  /** How full the bar is drawn, 0 to 1. */
+  const bar = (i: number, what: string) => page.locator(`#hud .p${i} .${what} .fill`).evaluate((el) => el.getBoundingClientRect().width / el.parentElement!.clientWidth);
+  for (const i of [0, 1]) for (const what of ['crew', 'energy']) await expect.poll(() => bar(i, what)).toBeCloseTo(1, 1);
+
+  const left = await page.evaluate(() => {
+    const k = window.kirbyMelee, [a, b] = k.world!.ships;
+    k.world!.damageShip(a, Math.floor(a.crew / 2));
+    b.energy = b.cfg.energy.max / 4;
+    k.tick(1 / 60);
+    return { crew: a.crew, crewShare: a.crew / a.cfg.crew, energyShare: b.energy / b.cfg.energy.max };
+  });
+  expect(left.crewShare).toBeLessThan(0.7);
+  await expect.poll(() => bar(0, 'crew')).toBeCloseTo(left.crewShare, 1);
+  await expect.poll(() => bar(1, 'energy')).toBeCloseTo(left.energyShare, 1);
+  await expect.poll(() => bar(1, 'crew')).toBeCloseTo(1, 1);
+  await expect(page.locator('#hud .p0 .crew .label')).toHaveText(`Crew ${left.crew}`);
+
+  await destroy(page, 0);
+  await expect.poll(() => bar(0, 'crew')).toBe(0);
+  const dead = page.locator('#hud .dead');
+  await expect(dead).toHaveCount(1);
+  await expect(dead).toHaveClass(/^p0 /);
+});
