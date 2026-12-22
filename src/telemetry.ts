@@ -341,6 +341,16 @@ export function onlineNumbers(stats: MatchStats): Record<string, number> | null 
   };
 }
 
+/**
+ * An online game went over one of the limits on what the other browser may ask of this one, and ended:
+ * counted in Sentry as match.online.over_limit, by which `limit` (things: over MAX_BODIES in the world;
+ * time: too much of this page's), the match (`info`) and `where` it showed.
+ */
+export function reportOverLimit(limit: 'things' | 'time', info: Record<string, string>, where: { role: string; kind: string; tweaked: string }): void {
+  if (!on || !sentry) return;
+  sentry.metrics.count('match.online.over_limit', 1, { attributes: { ...info, ...where, limit } });
+}
+
 const ONLINE_UNITS: Record<string, string> = {
   wait_share: 'ratio', high_delay_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
   ping_ms: 'millisecond', worst_ping_ms: 'millisecond', delay_ms: 'millisecond', worst_delay_ms: 'millisecond',

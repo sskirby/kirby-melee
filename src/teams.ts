@@ -13,6 +13,8 @@ export interface Scored { id: string; score: number }
 
 /** The most ships a team can have: what the other player accepts online (checkTeam). */
 export const MAX_TEAM_SHIPS = 64;
+/** The most teams tried in one draw, whatever the rules ask for: an online host's could freeze the page. */
+const MAX_DRAW_ATTEMPTS = 1000;
 
 /**
  * A random team whose scores add up to at most `budget`.
@@ -24,7 +26,7 @@ export const MAX_TEAM_SHIPS = 64;
  * Returns ship ids.
  */
 export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsConfig>, rng: () => number = Math.random): string[] {
-  const attempts = Math.max(1, rules.drawAttempts ?? 1);
+  const attempts = Math.min(MAX_DRAW_ATTEMPTS, Math.max(1, rules.drawAttempts ?? 1));
   let best: string[] = [], bestTotal = -1;
   for (let a = 0; a < attempts; a++) {
     let pool = ships.slice();

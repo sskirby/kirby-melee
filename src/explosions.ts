@@ -80,6 +80,9 @@ const DUST_PUFFS = 6;
 /** How many puffs of fire and smoke the hottest piece of debris trails per second, before it cools. */
 const TRAIL_RATE = 54;
 
+/** The most of each in one explosion whatever the config asks for: an online host's could freeze the page. */
+const MOST = { extraShards: 500, fireballPuffs: 200, secondaryBlasts: 50, sparks: MAX_SPARKS };
+
 /** Soft, noisy puffs of flame or smoke: grey on transparent, tinted per sprite. */
 function puffTextures(count = 3, N = 256) {
   return Array.from({ length: count }, (_, v) => {
@@ -179,6 +182,7 @@ export class Explosions {
   constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles) {
     this.root = root;
     this.cfg = { ...EXPLOSION_DEFAULTS, ...(game.render?.explosion ?? {}) };
+    for (const k of Object.keys(MOST) as (keyof typeof MOST)[]) this.cfg[k] = Math.min(this.cfg[k], MOST[k]);
     this.spawnParticles = spawnParticles;
     this.buildSparks();
     this.buildSmoke();
