@@ -352,6 +352,12 @@ test('either player pauses an online match for both, and either resumes it', asy
   await run(host, guest, 20);
   for (const p of [host, guest]) expect((await loops(p)).filter((l) => l.startsWith('thrust'))).toHaveLength(1);
 
+  // Each sees their own ship's abilities, with both keys that use them.
+  await expect(guest.page.locator('#hud .p1 .ability[data-slot="primary"] .key')).toHaveText(['F', '.']);
+  await expect(guest.page.locator('#hud .p0 .ability')).toHaveCount(0);
+  await expect(host.page.locator('#hud .p0 .ability')).toHaveCount(2);
+  await expect(host.page.locator('#hud .p1 .ability')).toHaveCount(0);
+
   // The guest pauses: both games stop and say who paused.
   await guest.page.keyboard.press('Escape');
   await run(host, guest, 20);

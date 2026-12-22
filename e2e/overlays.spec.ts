@@ -447,6 +447,51 @@ test('fire held through the countdown between duels still fires as the next one 
   await page.keyboard.up('KeyF');
 });
 
+test('the HUD names each player\'s abilities, with keys and energy costs, and dims what there isn\'t the energy for', async ({ page }) => {
+  await openGame(page);
+  const start = (humans: [boolean, boolean]) => page.evaluate((humans) => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['talon_interceptor', 'dawnstar_battleship'], humans, seed: 1 });
+  }, humans);
+  const label = (i: number, slot: string) => page.locator(`#hud .p${i} .ability[data-slot="${slot}"]`);
+  const setEnergy = async (energy: number) => {
+    await page.evaluate((energy) => { for (const s of window.kirbyMelee.world!.ships) s.energy = energy; }, energy);
+    await tick(page);
+  };
+  await start([true, true]);
+  await tick(page);
+  const abilities = await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => [s.cfg.primary!, s.cfg.secondary!].map((a) => ({ name: a.name!, cost: a.energyCost, pours: 'scalesWithEnergy' in a && a.scalesWithEnergy }))));
+  const keys = [['F', 'G'], ['.', '/']];
+  for (const i of [0, 1]) {
+    for (const [n, slot] of ['primary', 'secondary'].entries()) {
+      const { name, cost, pours } = abilities[i][n];
+      await expect(label(i, slot).locator('.key')).toHaveText(keys[i][n]);
+      await expect(label(i, slot).locator('.name')).toHaveText(name);
+      await expect(label(i, slot).locator('.cost')).toHaveText(`${cost}${pours ? '+' : ''}`);
+    }
+  }
+  await setEnergy(0);
+  for (const i of [0, 1]) await expect(label(i, 'secondary')).toHaveCSS('opacity', '0.45');
+  // A redraw (a pause) keeps them dim.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.togglePause(); });
+  await expect(label(0, 'secondary')).toHaveCSS('opacity', '0.45');
+  await page.evaluate(() => { const k = window.kirbyMelee; k.togglePause(); });
+  await setEnergy(await page.evaluate(() => Math.min(...window.kirbyMelee.world!.ships.map((s) => s.cfg.energy.max))));
+  for (const i of [0, 1]) await expect(label(i, 'secondary')).toHaveCSS('opacity', '1');
+
+  // Nothing for the computer's ship, nor in a replay, where the keys do nothing.
+  await start([true, false]);
+  await tick(page);
+  await expect(page.locator('#hud .p0 .ability')).toHaveCount(2);
+  await expect(page.locator('#hud .p1 .ability')).toHaveCount(0);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.world!.damageShip(k.world!.ships[1], 999); });
+  await tick(page, 300);
+  await page.locator('#btn-replay').click();
+  await tick(page, 5);
+  await expect(page.locator('#replay-timeline')).toBeVisible();
+  await expect(page.locator('#hud .ability')).toHaveCount(0);
+});
+
 test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {

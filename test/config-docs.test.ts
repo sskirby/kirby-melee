@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fieldHelp, configReference } from '../src/config-docs.ts';
-import { abilityField, cardRows, ABILITY_TYPES } from '../src/abilities/index.ts';
+import { abilityField, cardRows, energyPrice, ABILITY_TYPES } from '../src/abilities/index.ts';
 import { SHIP_FIELDS, SHIP_SUBFIELDS } from '../src/ship-fields.ts';
 import { FILE_DOCS, patternSegments, type JsonPath } from '../src/config-fields/index.ts';
 import { loadConfig } from '../src/config.ts';
@@ -130,4 +130,15 @@ test('docs/config-reference.md is up to date (mise run docs)', async () => {
 
 test('every ship says what it is like on its stat card', () => {
   assert.deepEqual(ships.filter((s) => !s.description?.trim()).map((s) => s.id), []);
+});
+
+test('an ability\'s energy cost is written short for the HUD', () => {
+  const all = ships.flatMap((s) => [s.primary, s.secondary]).filter((ab) => ab !== undefined);
+  const price = (name: string, patch = {}) => energyPrice({ ...all.find((ab) => ab.name === name)!, ...patch } as Ability);
+  assert.equal(price('Launch Strike Fighters', { energyCost: 14 }), '14');
+  assert.equal(price('Launch Strike Fighters', { energyCost: 0 }), '', 'free');
+  assert.equal(price('Tractor Beam', { drainPerSecond: 6 }), '6/s', 'held');
+  assert.equal(price('Plasma Cannon', { energyCost: 2 }), '2+', 'holding the key charges it');
+  const lance = all.find((ab) => ab.type === 'beam' && ab.scalesWithEnergy)!;
+  assert.equal(energyPrice(lance), `${lance.energyCost}+`, 'takes the whole battery');
 });

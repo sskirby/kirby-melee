@@ -7,8 +7,8 @@
 // and text is always escaped.
 //
 // Two things stay outside React on purpose: what changes every frame, which
-// Game.updateHud writes directly (the HUD bars, and what dims or hides the touch
-// controls), and the config editor (editor.ts).
+// Game.updateHud writes directly (the HUD bars, and what dims the HUD's
+// ability labels and dims or hides the touch controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } from 'react';
 import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -17,7 +17,7 @@ import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
-import { cardRows } from './abilities/index.ts';
+import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
@@ -29,7 +29,7 @@ import type { Game, HeldAction, Mode } from './main.ts';
 import { COMING_BACK, type OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import { clock } from './util.ts';
-import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
+import type { Ability, Color, PlayerKeys, ShipConfig, Slot } from './types.ts';
 import {
   Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
 } from './ui-kit.tsx';
@@ -639,17 +639,21 @@ function ShakeSwitch() {
     </SwitchRow>);
 }
 
+/** The labels of the keys that do `action` for player i's ship. Online, either set of keys flies your own ship; offline, each player has their own. */
+function keysFor(g: Game, i: number, action: keyof PlayerKeys): string[] {
+  const { players } = g.config.controls;
+  const codes = (g.online ? players : [players[i]]).map((k) => k[action]).filter((c): c is string => !!c);
+  return [...new Set(codes)].map(keyLabel);
+}
+
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
 function PauseKeys({ g }: GameProps) {
   const { controls } = g.config;
   const ships = g.world?.ships ?? [];
   const o = g.online;
-  // Online, either set of keys flies your own ship; offline, each human has their own set.
   const shown = ships.map((s, i) => ({ s, i })).filter(({ i }) => (o ? !o.watching && i === o.me : g.picks[i]?.human));
   if (!shown.length) return null;
-  const sets = (i: number) => (o ? controls.players : [controls.players[i]]);
-  const keys = (i: number, action: keyof PlayerKeys) =>
-    sets(i).map((k) => k[action]).filter((c): c is string => !!c).map(keyLabel).join(' or ');
+  const keys = (i: number, action: keyof PlayerKeys) => keysFor(g, i, action).join(' or ');
   const muteKey = g.sound.status !== 'off' && controls.mute;
   return (
     <div id="pause-keys" className="mt-2 flex flex-col items-center gap-2">
@@ -974,10 +978,14 @@ function playerTag(g: Game, i: number) {
 
 /**
  * The two players' HUD panels. Only the frame is drawn here: the crew and energy
- * bars and the "dead" fade change every frame, so Game.updateHud writes those
- * straight into the page and React leaves them alone.
+ * bars, the dimmed ability labels and the "dead" fade change every frame, so
+ * Game.updateHud writes those straight into the page and React leaves them alone.
  */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
+  // New labels come up dimmed if they should be, not a frame later.
+  useLayoutEffect(() => g.updateAbilityLabels());
+  // Only for whoever flies by keyboard here: the touch buttons have the names on them, and in a replay the keys do nothing.
+  const labelled = g.touchUi || g.replay ? [] : g.playersHere();
   return (
     <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
@@ -988,6 +996,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
             <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
+            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ab={ship.cfg[slot]} />)}
           </HudPanel>);
       })}
     </div>);
@@ -1005,12 +1014,23 @@ function HudPanel({ i, color, children }: { i: number; color: Color; children: R
 
 /** A crew or energy bar. Game.updateHud sets its `.fill` width and `.label` text every frame. */
 function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
-  const colors = kind === 'crew' ? 'from-[#2f9e5a] to-[#5fd68a]' : 'from-[#2a5fb8] to-[#5fa8ff]';
+  const colors = kind === 'crew' ? 'from-[#2f9e5a] to-crew' : 'from-[#2a5fb8] to-energy';
   return (
     <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5 phone:mt-0.5 phone:h-1.5')}>
       {/* Dark at the label's end, on both sides. */}
       <div className={cx('fill absolute inset-y-0 transition-[width] duration-100 ease-linear', right ? 'right-0 bg-linear-to-l' : 'left-0 bg-linear-to-r', colors)}></div>
       <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000] phone:[display:none]"></span>
+    </div>);
+}
+
+/** One of a player's abilities under their energy bar: its key, name and energy cost. Game.updateAbilityLabels sets `data-no-energy`, which dims it. */
+function AbilityLabel({ g, i, slot, ab }: PlayerProps & { slot: Slot; ab: Ability | undefined }) {
+  if (!ab) return null;
+  return (
+    <div className={cx('ability mt-1 flex items-start gap-1.5 text-2xs leading-4 data-no-energy:opacity-45 phone:[display:none]', i > 0 && 'flex-row-reverse')} data-player={i} data-slot={slot}>
+      {keysFor(g, i, slot).map((key) => <span key={key} className="key min-w-4 flex-none rounded-[3px] border border-edge px-1 text-center leading-3.5 font-bold">{key}</span>)}
+      <span className="name min-w-0 flex-1 wrap-anywhere">{ab.name ?? (slot === 'primary' ? 'Primary' : 'Special')}</span>
+      <span className="cost flex-none font-bold text-energy">{energyPrice(ab)}</span>
     </div>);
 }
 

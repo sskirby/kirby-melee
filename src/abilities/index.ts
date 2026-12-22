@@ -47,6 +47,13 @@ export function abilityField(type: string, field: string): FieldInfo<unknown, un
   return fields && Object.hasOwn(fields, field) ? fields[field] : undefined;
 }
 
+/** What using an ability takes from the battery, in a few characters: "9", "8/s" while its key is held, "2+" if it can take more. Empty if it is free. */
+export function energyPrice(ab: Ability): string {
+  if (ab.type === 'channel') return ab.drainPerSecond ? `${ab.drainPerSecond}/s` : '';
+  const more = (ab.type === 'projectile' && !!ab.holdCharge?.drainPerSecond) || (ab.type === 'beam' && ab.scalesWithEnergy);
+  return ab.energyCost || more ? `${ab.energyCost}${more ? '+' : ''}` : '';
+}
+
 /** A setting that is switched off, so the stat card leaves it out. */
 const isOff = (field: string, v: unknown) => v === undefined || v === false || v === 0 || (field.endsWith('Multiplier') && v === 1);
 
