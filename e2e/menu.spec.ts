@@ -11,6 +11,24 @@ test('boots to the menu with every ship listed, plus Random', async ({ page }) =
   await expect(page.locator('#menu .hint.main')).not.toContainText('config/');
 });
 
+test('nothing moves as the page loads', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as Window & { shifts?: string[] };
+    w.shifts = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as (PerformanceEntry & { value: number; sources: { node: Element | null }[] })[])
+        w.shifts!.push(`${e.sources.map((s) => s.node?.id || s.node?.nodeName).join()} ${e.value}`);
+    }).observe({ type: 'layout-shift', buffered: true });
+  });
+  const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  // Hold the scripts back until the bare page has been drawn, as on a slow connection: only what was drawn can shift.
+  await page.route('**/*.js', async (route) => { await frames(); await route.continue(); });
+  await openGame(page);
+  await expect(page.locator('#menu')).toBeVisible();
+  await frames();
+  expect(await page.evaluate(() => (window as Window & { shifts?: string[] }).shifts)).toEqual([]);
+});
+
 test('a computer-vs-computer duel runs', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
