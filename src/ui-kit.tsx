@@ -80,9 +80,10 @@ export function Float({ id, at, className, children }: Children & { id: string; 
 
 // ---------------------------------------------------------------- controls
 
-/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). */
-export function Button({ big, selected, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean }) {
-  return <button {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
+/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). `filled` (0 to 1): how far a key held to press it has got. */
+export function Button({ big, selected, filled = 0, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean; filled?: number }) {
+  const fill = filled > 0 ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled * 100}%, transparent ${filled * 100}%)` } : undefined;
+  return <button style={fill} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */

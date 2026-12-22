@@ -10,14 +10,15 @@ import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
 import { destroyAsteroid } from '../src/sim/damage.ts';
-import { followWorld, newSight, outOfSight, screenSpots } from '../src/framing.ts';
+import { cameraConfig, follow, followSight, followWorld, newSight, outOfSight, screenSpots, WIDEST, type View } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
 import type { Asteroid, Projectile, Ship } from '../src/sim.ts';
 import type { Point } from '../src/entities.ts';
-import type { CentralBodyType } from '../src/types.ts';
+import type { CameraConfig, CentralBodyType } from '../src/types.ts';
+import { makeRng } from '../src/util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
 import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
 
@@ -429,6 +430,8 @@ function playerCameras(w: World) {
     /** The window shapes that show some of the arena the simulation takes to be out of sight. */
     beyondSight: () => views.filter(({ aspect, view: { x, y, h } }) => [[x - h * aspect / 2, y], [x + h * aspect / 2, y], [x, y - h / 2], [x, y + h / 2]]
       .some(([ex, ey]) => outOfSight(w.arena, w.sight, { x: ex, y: ey, r: 0 }))).map((v) => v.aspect),
+    /** The height of arena the camera on this window shape shows. */
+    heightOn: (aspect: number) => views.find((v) => v.aspect === aspect)!.view.h,
     /** The window shapes that show none of this ship. */
     missing: (s: Ship) => views.filter((v) => !shows(v, s)).map((v) => v.aspect),
   };
@@ -702,6 +705,79 @@ test('a ship dying just as the short way between the two flips: every camera sti
       assert.deepEqual(cameras.beyondSight(), [], `from ${x}, ${y}, killed after ${flown} steps, ${(i * w.dt).toFixed(2)} s on`);
     }
   }
+});
+
+test('when the short way between the ships flips, the camera zooms out to hold both, smoothly, then settles', () => {
+  // Flying apart until the other way round is shorter: across the arena, then up it.
+  for (const [x, y, vx, vy] of [[2250, 0, 300, 0], [0, 1250, 0, 300]]) {
+    const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+    Object.assign(w.ships[0], { x: 0, y: 0, vx: 0, vy: 0 });
+    Object.assign(w.ships[1], { x, y, vx, vy });
+    w.sight = newSight(w.arena, w.ships, w.camera);
+    const cameras = playerCameras(w), height = () => cameras.heightOn(16 / 9);
+    const start = height();
+    let lost = 0, tallest = 0;
+    for (let i = 0; i < 3 / w.dt; i++) {
+      const before = height();
+      w.step([]);
+      cameras.follow();
+      assert.ok(height() < before * 1.02, 'no jump');
+      tallest = Math.max(tallest, height());
+      if (w.ships.some((s) => cameras.missing(s).includes(16 / 9))) lost += w.dt;
+      assert.deepEqual(cameras.beyondSight(), []);
+    }
+    assert.ok(tallest > start * 1.2, `zoomed out from ${start} to ${tallest}`);
+    assert.ok(lost < 0.3, `a ship was off screen for ${lost.toFixed(2)} s`);
+    assert.ok(height() < start * 1.02, `settled at ${height()}, from ${start}`);
+  }
+});
+
+test('whatever a ship jumps to, no window sees past the simulation\'s two, and one drawn at 30 frames a second hardly', () => {
+  const { width, height } = config.arena, arena = new Arena(width, height), cam = cameraConfig(config), rng = makeRng(5);
+  const somewhere = () => ({ x: (rng() - 0.5) * width, y: (rng() - 0.5) * height });
+  for (let n = 0; n < 60; n++) {
+    const pair = [0, 1].map(() => ({ ...somewhere(), r: 30, alive: true, vx: (rng() - 0.5) * 900, vy: (rng() - 0.5) * 900 }));
+    const sight = newSight(arena, pair, cam);
+    const views = [3 / 4, 4 / 3, 16 / 9, 21 / 9, 2.8, 32 / 9].flatMap((aspect) => [1, 4].map((every) => {
+      const view = { x: 0, y: 0, h: 0 };
+      follow(view, arena, pair, cam, aspect, 0, true);
+      return { aspect, every, view };
+    }));
+    for (let i = 1; i <= 3 * 120; i++) {
+      for (const s of pair) arena.place(s, s.x + s.vx / 120, s.y + s.vy / 120);
+      if (i === 60) Object.assign(pair[0], somewhere());
+      followSight(sight, arena, pair, cam, 1 / 120);
+      for (const { aspect, every, view } of views) {
+        if (i % every) continue;
+        follow(view, arena, pair, cam, aspect, every / 120);
+        const { x, y, h } = view, w = h * aspect;
+        const when = `jump ${n}, step ${i}, a ${aspect.toFixed(2)} window drawn every ${every}`;
+        if (every === 1) {
+          assert.ok(Math.abs(arena.dx(sight.wide, view)) + w / 2 <= sight.wide.h * WIDEST / 2 + 1e-6, when);
+          assert.ok(Math.abs(arena.dy(sight.square, view)) + h / 2 <= sight.square.h / 2 + 1e-6, when);
+        }
+        for (const edge of [{ x: x - w / 2, y }, { x: x + w / 2, y }, { x, y: y - h / 2 }, { x, y: y + h / 2 }]) assert.ok(!outOfSight(arena, sight, { ...edge, r: 0 }), when);
+      }
+    }
+  }
+});
+
+test('the camera keeps to its settings: any margin round still ships, and no zoom at all with a follow speed of 0', () => {
+  const arena = new Arena(config.arena.width, config.arena.height), aspect = 16 / 9;
+  const pair = [0, 1].map((i) => ({ x: 0, y: i * 900, r: 30, alive: true }));
+  const settle = (view: View, cam: CameraConfig) => { for (let i = 0; i < 5 * 60; i++) follow(view, arena, pair, cam, aspect, 1 / 60); };
+  for (const margin of [0, 100, 200]) {
+    const cam = { ...cameraConfig(config), margin }, view = { x: 0, y: 0, h: 0 };
+    follow(view, arena, pair, cam, aspect, 0, true);
+    settle(view, cam);
+    assert.ok(Math.abs(view.h - (960 + 2 * margin)) < 1e-6, `margin ${margin}: ${view.h}`);
+  }
+  const fixed = { ...cameraConfig(config), followSpeed: 0 }, view = { x: 0, y: 0, h: 0 };
+  follow(view, arena, pair, fixed, aspect, 0, true);
+  const { h } = view;
+  pair[1].x = 2000;
+  settle(view, fixed);
+  assert.equal(view.h, h);
 });
 
 test('in AI fights no shower rock starts to leave on any player\'s screen, however the ships fly, teleport or die', () => {

@@ -88,7 +88,10 @@ Tab moves between the buttons outside a fight, and Enter or Space presses the on
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, and skill.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
-and Enter confirms. Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
+and Enter confirms. A local match that someone is flying in also pauses by itself when you
+switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
+countdown to the next one, as does tapping Esc; holding Esc for a second leaves. (Online the countdown can't be
+paused, but holding Esc leaves there too.) Enter rematches, M toggles sound (remembered between visits; `mute` in `controls.json`). Some keyboards can't register many keys at
 once (ghosting); if one player's keys stop responding, try different bindings.
 
 ### Touch screens
