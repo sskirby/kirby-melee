@@ -135,7 +135,7 @@ test('a flown fight reports a ship that fell into the central body', () => {
 });
 
 test('a flown fight reports whether each ship used its special, held or pressed', () => {
-  for (const id of ['stasis_warden', 'fold_navigator']) {
+  for (const id of ['dominion_wedge', 'fold_navigator']) {
     const broke = ship(id, { energy: { max: 0, regenPerSecond: 0 } });
     const foe = ship('mire_leech', { crew: 500, primary: undefined, secondary: undefined });
     const used = (cfg: ShipConfig) => fly(calm, cfg, foe, 1).sides.map((s) => s.usedSpecial);

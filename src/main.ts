@@ -24,7 +24,7 @@ import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
-import type { Channel } from './net.ts';
+import type { BrokerState, Channel, NetLink } from './net.ts';
 import type { DuelResult } from './teams.ts';
 import type { Color, Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
@@ -43,8 +43,11 @@ const NO_SHIPS: ReadonlySet<number> = new Set();
 const REPLAY_CATCH_UP_MS = 40;
 /** How fast a replay in slow motion plays. */
 const SLOW_MOTION = 0.5;
-/** How long Esc is held between duels to leave the battle: a tap there only pauses the countdown. */
-const LEAVE_HOLD_SECONDS = 1;
+/** How long Esc is held where that does more than a tap (HeldAction). */
+const HOLD_SECONDS = 1;
+
+/** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
+export type HeldAction = 'leave' | 'stopWaiting';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over';
 export type Overlay = 'menu' | 'pause' | 'over' | 'replay' | 'between' | 'online' | 'tweaks' | null;
@@ -112,6 +115,9 @@ async function boot() {
   else forgetInvite(); // (an empty one)
 }
 
+/** How long Esc does nothing after the online dialog comes up in the middle of something else. */
+const DIALOG_GRACE_SECONDS = 1;
+
 /** `n` out of `max`, as a whole percentage. */
 const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 
@@ -166,6 +172,8 @@ export class Game {
   lobby: OnlineLobby;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
+  /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom). It takes no focus then either. */
+  dialogGrace = 0;
   /** The highlighted pause-menu button: 0 Resume, 1 Quit to menu (or Leave online game). */
   pauseChoice = 0;
   ui: Ui;
@@ -179,8 +187,8 @@ export class Game {
   betweenTimer = 0;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
-  /** How long Esc has been held between duels, in seconds. Null while it isn't. */
-  leaveHold: number | null = null;
+  /** What Esc is being held for, and for how many seconds so far. */
+  hold: { action: HeldAction; seconds: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
   leaveHint = false;
   live?: string;
@@ -271,7 +279,7 @@ export class Game {
     if (mode !== this.mode) {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
-      if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+      if (!fromNet) this.online?.settingChanged('mode');
       this.rememberChoices();
     }
     this.render();
@@ -291,7 +299,7 @@ export class Game {
       this.hazardLevel = level;
       for (const p of this.picks) p.ready = false;
       if (!fromNet) saveHazardLevel(level);
-      if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
+      if (!fromNet) this.online?.settingChanged('hazards');
     }
     this.render();
   }
@@ -719,7 +727,7 @@ export class Game {
   touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
     const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
     if (aim == null || !world || !s) return null;
-    const step = turnIn(times(s.cfg.turnRate, statMultiplier(world, s, 'turnMultiplier')), world.dt);
+    const step = turnIn(times(s.cfg.turnRate, statMultiplier(s, 'turnMultiplier')), world.dt);
     return { off: headingOff(aim, s.angle, step, turnsQueued), step };
   }
 
@@ -754,13 +762,13 @@ export class Game {
     if (this.replay) { if (!this.replay.paused) this.pauseReplay(); return; } // (online too: it is this player's own)
     if (this.online || !this.controllers.some((c) => 'human' in c)) return;
     if (this.state === 'playing') this.togglePause();
-    else if (this.state === 'between') { this.countdownPaused = true; this.leaveHold = null; this.render(); }
+    else if (this.state === 'between') { this.countdownPaused = true; this.hold = null; this.render(); }
     else if (this.state !== 'paused') return;
     this.keys.clearPressed(); // an Esc pressed just before must not end the pause
   }
 
-  /** How far Esc has been held towards leaving the battle between duels, 0 to 1. */
-  get leaveProgress(): number { return rampUp(this.leaveHold ?? 0, LEAVE_HOLD_SECONDS); }
+  /** How far Esc has been held towards this, 0 to 1. */
+  holdProgress(action: HeldAction): number { return this.hold?.action === action ? rampUp(this.hold.seconds, HOLD_SECONDS) : 0; }
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
@@ -924,28 +932,34 @@ export class Game {
   }
 
   /**
-   * Esc, pressed between duels, leaves the battle once it has been held long enough, even if the next duel
-   * started meanwhile (online the other player may start it). Let go sooner it was a tap, which pauses the countdown or lets it go on.
+   * Esc, once it has been held long enough, does what it is held for. Between duels that is leaving the battle, even if
+   * the next one started meanwhile (online the other player may start it). Let go sooner it was a tap: between duels
+   * that pauses the countdown or lets it go on, and in a match that stands still it asks for a pause, as in any other.
    */
-  holdToLeave(dt: number): void {
-    if (this.leaveHold === null) return;
+  holdEsc(dt: number): void {
+    if (!this.hold) return;
+    const { action } = this.hold;
+    if (action === 'stopWaiting' && !this.online?.mayStopWaiting) { this.hold = null; return; } // the opponent is back, or given up on
     const keys = [this.config.controls.pause, 'Escape'];
     if (keys.some((k) => this.keys.isDown(k))) {
-      this.leaveHold += dt;
-      if (this.leaveProgress < 1) return;
-      this.leaveHold = null;
-      if (this.state === 'between' || this.state === 'playing') this.quitMatch();
+      this.hold.seconds += dt;
+      if (this.holdProgress(action) < 1) return;
+      this.hold = null;
+      if (action === 'stopWaiting') this.online!.stopWaiting();
+      else if (this.state === 'between' || this.state === 'playing') this.quitMatch();
       return;
     }
-    this.leaveHold = null;
-    if (this.state !== 'between' || !keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
+    this.hold = null;
+    if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
+    if (action === 'stopWaiting') { this.togglePause(); return; }
+    if (this.state !== 'between') return;
     if (this.online) this.leaveHint = true;
     else this.countdownPaused = !this.countdownPaused;
   }
 
   /** The countdown between two duels. */
   countDown(dt: number): void {
-    if (!this.online && (this.countdownPaused || this.leaveHold !== null)) return; // no duel starts by itself under a held Esc
+    if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
   }
@@ -959,8 +973,9 @@ export class Game {
     if (this.overlay === 'online') {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
-      if (this.pausePressed()) this.leaveOnline();
-      if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
+      this.dialogGrace -= dt;
+      if (this.pausePressed() && this.dialogGrace <= 0) this.leaveOnline();
+      if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
     // Before the keys of controls.json, which may be the same: the replay's buttons name these.
@@ -971,10 +986,11 @@ export class Game {
       this.keys.consume('Enter'); // not a rematch, from here
     }
     if (this.pausePressed()) {
-      if (this.state === 'playing' || this.state === 'paused') this.togglePause();
+      if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', seconds: 0 };
+      else if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
-      else if (this.state === 'between') this.leaveHold = 0;
+      else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
     }
     if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
     if (this.keys.consume('Enter')) {
@@ -982,10 +998,10 @@ export class Game {
       else if (this.state === 'between') this.nextDuelPressed();
     }
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
-    this.holdToLeave(dt);
+    this.holdEsc(dt);
     if (this.state === 'between') this.countDown(dt);
     const muteKey = this.config.controls.mute;
-    if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
+    if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
     if (this.state === 'menu') this.menuKeys();
     this.keys.clearPressed();
 
@@ -1030,12 +1046,13 @@ export class Game {
   /** Draw the world, play its sounds and bring the HUD up to date. `running`: time passes in this state. */
   show(dt: number, running: boolean): void {
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
-    // so the ships stay where the pause screen leaves them clear. So does one waiting for an opponent gone quiet.
+    // so the ships stay where the pause screen leaves them clear. One waiting for an opponent gone quiet
+    // moves only as far as the match does.
     const standstill = this.onlinePaused || this.netWaiting();
-    const still = !running || standstill;
-    if (still) this.renderer.shake = 0;
+    const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
+    if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt, dt);
+    if (this.rendering) this.renderer.render(this.world, passed, dt);
     this.sound.setAmbient(this.state === 'menu');
     if (standstill) this.sound.reset();
     else if (running) {
@@ -1043,23 +1060,37 @@ export class Game {
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the online status line.
-    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.leaveProgress], this.online && netInfoText(this.online), this.netWaiting()].join('|');
+    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line.
+    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 
   /** Online, the other browser has gone quiet for a while mid-match. */
   netWaiting() {
-    return !!this.online && this.state === 'playing' && this.online.stalled > this.config.net.waitingNoticeSeconds;
+    return !!this.online && this.state === 'playing' && this.online.waitShown > 0;
   }
 
   // ---------------------------------------------------------------- online (see online.ts)
 
   /** Both browsers are connected (OnlineLobby, or a test's fake link): start the session. `me` is 0 host, 1 guest, 2 spectator. */
   connectOnline(link: Channel, me: number, code: string): void {
-    this.online = new OnlineSession(this, link, me, code);
-    this.online.begin();
-    this.showMenu();
+    // (A host whose last guest left has a session waiting for this one, with the spectators.)
+    if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this, link, me, code);
+    const session = this.online;
+    session.begin();
+    if (this.online === session) this.showMenu(); // (else they have left already)
+  }
+
+  /** Host: the other player has gone (`reason`). Wait for the next in the online dialog, with the same code: `room` is the session for them. */
+  keepRoom(room: OnlineSession, reason: string, broker: BrokerState): void {
+    this.online = room;
+    this.hazardLevel = loadHazardLevel(); // as on leaving
+    this.world = null;
+    for (const p of this.picks) p.ready = false;
+    this.showMenu(); // on the spectators' screens too
+    // The dialog comes up unasked: a key meant for the match or the result screen must not press Cancel.
+    this.dialogGrace = DIALOG_GRACE_SECONDS;
+    if (this.online === room) this.lobby.reopen(room.link as NetLink, room.code, reason, broker); // (else the demo behind the menu could not be played, and we left)
   }
 
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */

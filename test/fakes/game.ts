@@ -10,14 +10,14 @@ import { RANDOM_SHIP } from '../../src/picks.ts';
 import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.ts';
 import { isHazardLevel, type HazardLevel } from '../../src/hazard-level.ts';
 import type { Game, GameState, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
-import type { Channel } from '../../src/net.ts';
+import type { BrokerState, Channel } from '../../src/net.ts';
 import type { Config, Input, ShipConfig } from '../../src/types.ts';
 
 /** What the session uses as it is in the Game. (Of the sound, keys and editor it uses only a little, below.) */
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'duelChoices' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'toast' | 'recording'>;
+  | 'leaveOnline' | 'keepRoom' | 'toast' | 'recording'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -40,6 +40,9 @@ export class FakeGame implements Shared {
   matchStats = null;
   sound = { reset() {} };
   editor = { saving: false };
+  /** The room this browser went on to join by itself, if any. */
+  joining: string | null = null;
+  lobby = { open: (code: string) => { this.joining = code; } };
   /** The keys held down here. */
   held: Input = NO_KEYS;
   keys = { player: (i: number): Input => (i === 0 ? this.held : NO_KEYS) };
@@ -47,6 +50,8 @@ export class FakeGame implements Shared {
   toastText: string | null = null;
   /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
   left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
+  /** Host: why the room is waiting for another player, and whether they can reach it; null once one has come. */
+  awaiting: { reason: string; broker: BrokerState } | null = null;
   /** The world as each match ended, when its result came up. */
   endings: { winner: number | null; crew: number[] }[] = [];
 
@@ -77,14 +82,14 @@ export class FakeGame implements Shared {
     if ((mode !== 'duel' && mode !== 'team') || mode === this.mode || (this.online?.watching && !fromNet)) return;
     this.mode = mode;
     for (const p of this.picks) p.ready = false;
-    if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+    if (!fromNet) this.online?.settingChanged('mode');
   }
 
   setHazardLevel(level: unknown, { fromNet = false } = {}): void {
     if (!isHazardLevel(level) || level === this.hazardLevel || (this.online?.watching && !fromNet)) return;
     this.hazardLevel = level;
     for (const p of this.picks) p.ready = false;
-    if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
+    if (!fromNet) this.online?.settingChanged('hazards');
   }
 
   /** A player changed their own pick in the picker. */
@@ -141,10 +146,22 @@ export class FakeGame implements Shared {
   }
 
   connectOnline(link: Channel, me: number, code: string): void {
-    this.left = null;
-    this.online = new OnlineSession(this as unknown as Game, link, me, code);
-    this.online.begin();
+    this.left = this.awaiting = null;
+    if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this as unknown as Game, link, me, code);
+    const session = this.online;
+    session.begin();
+    if (this.online === session) this.showMenu();
+  }
+
+  keepRoom(room: OnlineSession, reason: string, broker: BrokerState): void {
+    this.online = room;
+    this.hazardLevel = 'normal';
+    this.world = null;
+    for (const p of this.picks) p.ready = false;
     this.showMenu();
+    if (this.online !== room) return;
+    this.overlay = 'online';
+    this.awaiting = { reason, broker };
   }
 
   leaveOnline(how: { reason?: string; reload?: boolean; keepInvite?: boolean } = {}): void {

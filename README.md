@@ -34,7 +34,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 
 The game is built with [Vite](https://vite.dev). The tools need Node, pinned in
 `mise.toml`; with [mise](https://mise.jdx.dev) installed, `mise install` gets it.
-The mise tasks run `npm install` for you whenever `package-lock.json` changes.
+The mise tasks that need packages run `npm ci` for you when `package-lock.json` has changed.
 
 ```sh
 mise run serve      # dev server; or: npm start, or: node tools/serve.ts
@@ -63,9 +63,10 @@ and are bundled into the build, so the game never loads code from a CDN.
 Playwright (run `npx playwright install chromium` once first). `mise run
 typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run explore`
 tries the unit tests that use random cases on many new ones. `mise run tla`
-model-checks the online protocol (see `tla/README.md`). GitHub Actions runs
-them on every PR (the models only when something they are checked with changed),
-deploys `main` to GitHub Pages, and then plays the live site (`live/`).
+model-checks the online protocol (see `tla/README.md`). GitHub Actions runs the
+type check, unit tests and browser tests on every PR, and the models when something
+they are checked with changed. It deploys `main` to GitHub Pages, and then plays the
+live site (`live/`).
 
 The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
 `.ts` files directly (tests and tools) and Vite bundles them for the browser,
@@ -290,8 +291,16 @@ the match for both players, and either of you can resume it (or leave the game).
 Anyone else who opens the same code or link after your opponent has joined watches as a
 spectator, up to `maxSpectators`. They see the ship picker and every match and team-battle
 duel live, can join in the middle of one, and stay through rematches, but they can't pick,
-pause or play. The players see how many people are watching. When either player leaves,
-the game ends for the spectators too.
+pause or play. The players see how many people are watching.
+
+If your opponent leaves, reloads the page or loses the connection, your room stays open: you
+go back to the dialog with the same code, and whoever opens it next is your new opponent (the
+old one too, with the same link). Spectators stay and watch the next match, and any
+of them can take the free place with a button. When the host leaves, the game ends for everyone.
+
+If your opponent goes silent in the middle of a match (their browser crashed, say), the match stands
+still while a countdown shows how long until it ends. After two seconds the host can end it at once, with
+"Stop waiting" or by holding Esc for a second.
 
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud
@@ -344,32 +353,21 @@ page into a video (needs Playwright and ffmpeg).
 
 ## Code layout
 
-| File | Role |
+The comment at the top of each file in `src/` says what it is for.
+
+| Folder | Holds |
 |---|---|
-| `src/sim.ts`, `src/sim/` | Simulation, no DOM, runs in Node. `sim.ts` is the World (state, gravity, the order of a step); `src/sim/` holds what happens in a step, one file per topic: `ships`, `abilities`, `projectiles`, `beams`, `drones`, `fields`, `damage`, `collisions`, `hazards` (stars' flares, black holes' jets) |
-| `src/theme.ts` | Each match's look (central body type, size and gravity, asteroids, sky), rolled from the match seed |
-| `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
-| `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts`, `src/skygen.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts`, one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`), plating textures in `src/plating.ts`, and `src/hull-merge.ts`, which joins a hull into a few meshes; drone/projectile meshes, ship explosions and debris, procedural planet textures, and in `src/skygen.ts` the painted nebulas and the galaxies of the sky |
-| `src/rockgen.ts`, `src/rocks.ts`, `src/fx/rock-chunks.ts` | Asteroids: the rocks modelled as plain numbers (in the texture workers), their three.js shapes and materials, and the loose chunks of one that breaks up |
-| `src/views/` | How each thing in the arena is drawn: one view class per kind of thing, plus the sky (`sky.ts`) and the central body (`central-body.ts`) |
-| `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
-| `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
-| `src/choices.ts` | The menu choices this browser remembers between visits |
-| `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |
+| `src/` | The game. The files at the top level are the World (`sim.ts`), the computer pilot (`ai.ts`), the game loop (`main.ts`), menus and HUD (`ui.tsx`), drawing (`render.ts`), sound (`audio.ts`) and online play (`online.ts`, `net.ts`), with what they build on |
+| `src/sim/` | What happens in a step of the simulation, one file per topic. No DOM: the simulation runs in Node too |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
-| `src/ship-fields.ts`, `src/config-fields/`, `src/config-docs.ts`, `src/jsonpath.ts` | What each config field does (ships, then every other file); the field help in the config editor and `docs/config-reference.md` |
-| `src/types.ts`, `src/entities.ts` | TypeScript types for the config files, and for the simulation's ships, shots, drones and events |
-| `src/teams.ts` | Team battles: random teams within a budget, and the duel-by-duel standings. No DOM, runs in Node |
-| `src/audio.ts` | Synthesized sound effects from `config/sound.json` |
-| `src/fight-cues.ts` | What a shield running out, low crew and each way a duel can end sound like |
-| `src/online.ts`, `src/protocol.ts`, `src/net.ts`, `src/message-parts.ts`, `src/netstate.ts` | Online play: the host / join dialog and the session around matches; the messages (typed; received ones stay `unknown` until checked); PeerJS connection and lockstep inputs; big messages sent in parts; world fingerprint and save/restore |
-| `vite.config.ts`, `tools/serve.ts` | Build (`dist/`) and dev server |
-| `tla/`, `tools/tla.ts` | TLA+ models of online play (the lockstep; how matches end and start), checked by TLC (`mise run tla`) |
-| `tools/simulate.ts`, `tools/fights.ts`, `tools/fight-worker.ts` | Balance simulator: its command line, the fights and their sums, and the threads that fly them |
-| `src/schema.ts`, `src/config-defaults.ts`, `schemas/` | The check every config file goes through; what the game fills in for settings a file leaves out; the JSON schemas, made from the types |
-| `tools/write-docs.ts`, `tools/config-schemas.ts` | Write `docs/config-reference.md` and `schemas/` (`mise run docs`) |
-| `tools/record-reel.ts` | Demo reel recorder |
-| `tools/verify-kit.ts` | Plays the built game in a headless browser and takes stills and clips, for checking a change by eye (the `/verify` skill) |
-| `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only). Click one to see it alone, then left and right go to the previous and next; `?props` shows asteroids, drones and projectiles |
-| `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |
-| `test/` | `npm test`. Simulation tests are grouped by what they test (`world`, `firing`, `weapons`, `beams`, `fields`, `drones`, `movement`); `test/arena.ts` sets up their worlds. `*-property.test.ts` try one rule on many random cases (fast-check, through `test/property.ts`) |
+| `src/hulls/` | Ship models, one file per hull type, and the parts and shapes they share |
+| `src/views/` | How each thing in the arena is drawn, one view class per kind of thing |
+| `src/fx/` | The looks of abilities, hits, planets and other effects |
+| `src/config-fields/` | What each config field does, for every file but the ships' |
+| `config/`, `schemas/` | The JSON the game loads, and the JSON schemas made from its types |
+| `docs/` | The config reference (`mise run docs` writes it) |
+| `test/` | Unit tests (`mise run test`), grouped by what they test |
+| `e2e/`, `live/` | Browser tests of the built game, and of the live site |
+| `tools/` | Dev server, balance simulator, ship gallery (`/tools/ship-gallery.html`), sound board and other scripts |
+| `tla/` | TLA+ models of online play (see `tla/README.md`) |
+| `public/` | Files copied into the build as they are |

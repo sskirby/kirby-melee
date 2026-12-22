@@ -535,6 +535,8 @@ export class Sound {
   volume = readVolume();
   /** The volume before the slider was taken hold of: what unmuting goes back to once it has been turned down to nothing. */
   private before = this.volume;
+  /** The key now going down is the one that lets sound start. */
+  private unlockingKey = false;
   /** The "sound on" chime has played. */
   chimed = false;
   /** Sound name -> ctx time, for minInterval throttling. */
@@ -559,7 +561,10 @@ export class Sound {
     if (!this.cfg.enabled || typeof window === 'undefined') return;
     // Browsers only allow audio after a user gesture, so create/resume lazily.
     const unlock = () => this.unlock();
-    window.addEventListener('keydown', unlock);
+    window.addEventListener('keydown', (e) => {
+      if (!e.repeat) this.unlockingKey = this.status === 'locked';
+      unlock();
+    });
     window.addEventListener('pointerdown', unlock);
   }
 
@@ -601,10 +606,16 @@ export class Sound {
     return this.muted;
   }
 
-  /** The volume slider moved (0 to 1). All the way down is muted, and turning it up takes the mute off. */
+  /** The mute key was pressed. If that press is what let sound start, it does only that: it would mute it again at once. */
+  muteKey(): void {
+    if (this.unlockingKey) this.unlockingKey = false;
+    else this.toggleMute();
+  }
+
+  /** The volume slider moved (0 to 1). All the way down is muted (unmuting goes back to the volume before), and turning it up takes the mute off. */
   setVolume(volume: number): void {
     this.muted = volume <= 0;
-    if (!this.muted) this.volume = clamp01(volume);
+    this.volume = this.muted ? this.before : clamp01(volume);
     this.applyVolume();
     this.onChange?.();
   }
@@ -612,12 +623,8 @@ export class Sound {
   /** The slider was taken hold of, by a pointer or by the keyboard. */
   startVolume(): void { this.before = this.volume; }
 
-  /**
-   * The slider was let go, or a key moved it: save where it is, and let the player hear how loud
-   * that is. Turned down to nothing it is muted, and unmuting goes back to the volume before.
-   */
+  /** The slider was let go, or a key moved it: save where it is, and let the player hear how loud that is. */
   settleVolume(): void {
-    if (this.muted) this.volume = this.before;
     store(VOLUME_STORAGE_KEY, String(this.volume));
     store(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
     this.sample();

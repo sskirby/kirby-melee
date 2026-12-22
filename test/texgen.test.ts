@@ -1,28 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planetPixels, PLANET_H, PLANET_W } from '../src/texgen.ts';
 import { facing, galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, plan, skyPixels, texture, TEXTURE_WARP, towards } from '../src/skygen.ts';
 import { makeRng } from '../src/util.ts';
 import { skyPalettes } from '../src/views/sky.ts';
-
-// The planet's rows are shared out among several workers and joined back together.
-for (const look of ['terran', 'magma', 'gas'] as const) {
-  test(`a ${look} planet made in bands matches one made whole`, () => {
-    const spec = { look, colors: ['#223355', '#556644', '#aa9966', '#ffffff'], clouds: 0.6 };
-    const whole = planetPixels(spec, 7);
-    const cuts = [0, 100, 257, PLANET_H];
-    for (const layer of ['surface', 'clouds', 'glow'] as const) {
-      const full = whole[layer];
-      const bands = cuts.slice(1).map((y1, i) => planetPixels(spec, 7, cuts[i], y1)[layer]);
-      if (!full) { assert.ok(bands.every((b) => b === null), `${layer} should be missing`); continue; }
-      assert.equal(full.length, PLANET_W * PLANET_H * 4);
-      const joined = new Uint8ClampedArray(full.length);
-      bands.forEach((b, i) => joined.set(b!, cuts[i] * PLANET_W * 4));
-      assert.ok(Buffer.from(joined).equals(Buffer.from(full)), `${layer} differs`);
-    }
-    assert.equal(whole.glow !== null, look === 'magma');
-  });
-}
 
 for (const kind of NEBULA_KINDS) {
   test(`a sky of ${kind} made in bands matches one made whole, with gas, dust and bare sky in it`, () => {

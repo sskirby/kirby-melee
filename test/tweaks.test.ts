@@ -307,6 +307,37 @@ test('migration 7: a player who switched variety off still gets their old fixed 
   }
 });
 
+test('migration 8: a tweak to the removed "flame" sound, which nothing plays, is dropped with a warning', () => {
+  const r = migrateTweaks({ 'config/sound.json': { sounds: { flame: { reverb: 1 } }, events: { over: 'transporter' } } }, 7);
+  assert.deepEqual(r.files['config/sound.json'], { events: { over: 'transporter' } });
+  assert.equal(r.warnings.length, 1);
+  assert.deepEqual(migrateTweaks({ 'config/sound.json': { sounds: { flame: { reverb: 1 } } } }, 7).files, {});
+});
+
+test('migration 8: tweaks that play the removed "flame" sound keep it, with their own changes', async () => {
+  const shipped = JSON.parse(await readFile(new URL('../config/sound.json', import.meta.url), 'utf8'));
+  const uses = [
+    { 'config/sound.json': { events: { bump: 'flame' } } },
+    { 'config/sound.json': { sounds: { flameRoar: { start: 'flame' } } } },
+    { 'config/ships/ravager_hulk.json': { primary: { sound: 'flame' } } },
+  ];
+  for (const files of uses) {
+    const r = migrateTweaks(structuredClone(files), 7);
+    const sound = mergePatch(shipped, r.files['config/sound.json']) as { sounds: Record<string, { reverb?: number; layers?: unknown[] }> };
+    assert.equal(sound.sounds.flame.layers?.length, 2, JSON.stringify(files));
+    assert.deepEqual(r.warnings, []);
+  }
+  const reworked = migrateTweaks({ 'config/sound.json': { sounds: { flame: { reverb: 1 } }, events: { bump: 'flame' } } }, 7);
+  assert.equal((reworked.files['config/sound.json'] as { sounds: { flame: { reverb: number } } }).sounds.flame.reverb, 1);
+});
+
+test('migration 8: a tweak that deleted the "flame" sound, or every sound, does not get it back', () => {
+  for (const sounds of [{ flame: null }, null]) {
+    const files = { 'config/sound.json': { sounds, events: { bump: 'flame' } } };
+    assert.deepEqual(migrateTweaks(structuredClone(files), 7).files, files);
+  }
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);

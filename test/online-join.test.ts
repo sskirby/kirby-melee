@@ -2,8 +2,10 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
+import { NetLink, PeerChannel, JoinError, joinError, linkCode, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
+import { OnlineLobby } from '../src/online.ts';
+import type { Game } from '../src/main.ts';
 import { withoutInviteCode, withoutInviteCodes } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
 import type { NetMessage } from '../src/protocol.ts';
@@ -208,7 +210,7 @@ test('the host hears about a caller who could not get through, and the seat stay
   first.emit('error', { type: 'negotiation-failed', message: 'failed' });
   await tick();
   assert.deepEqual(failed.map((e) => [e.stage, e.kind]), [['connect', 'negotiation-failed']]);
-  assert.equal(link.seat, null);
+  assert.equal(link.seatFree, true);
 
   const second = new FakeConn();
   peer.emit('connection', second);
@@ -238,7 +240,80 @@ test('a joiner who tries again while their first knock is still opening gets the
   first.opens(); // the abandoned try gets through after all: it doesn't take over
   first.emit('data', { type: 'ask' });
   await tick();
-  assert.deepEqual([joined, first.sent, failed], [1, [], []]);
+  assert.deepEqual([joined, first.sent, failed], [1, [{ type: 'full' }], []], 'as for anyone who comes later (and nobody may watch here)');
+  assert.equal(link.conn, second as unknown);
+  link.close();
+});
+
+test('two who join at the same moment both get in: the first to get through plays, the other watches', async () => {
+  const link = new TestLink();
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  const spectators: Channel[] = [];
+  let joined = 0;
+  FakePeer.made = [];
+  // (A session takes spectators only once it has begun.)
+  await link.host(() => { joined++; link.onSpectator = (ch) => { spectators.push(ch); return true; }; });
+  const peer = FakePeer.made.at(-1)!;
+  const first = new FakeConn(), second = new FakeConn();
+  peer.emit('connection', first);
+  peer.emit('connection', second);
+  // PeerJS's channel opens before the one for the keys, and the other joiner asks in between.
+  for (const conn of [first, second]) {
+    conn.open = true;
+    conn.emit('open');
+    conn.emit('data', { type: 'ask' });
+  }
+  assert.deepEqual([first.sent, second.sent], [[{ type: 'welcome', role: 'play' }], []]);
+  first.keys!.opens();
+  await tick();
+  assert.deepEqual([joined, spectators.length, failed], [1, 1, []]);
+  assert.equal(link.conn, first as unknown);
+  spectators[0].send({ type: 'welcome', role: 'watch' });
+  assert.deepEqual([second.open, second.sent], [true, [{ type: 'welcome', role: 'watch' }]]);
+  link.close();
+});
+
+test('a first try that never gets through does not keep the seat once its joiner, in on the second, has left', async () => {
+  const link = new TestLink(IMPATIENT);
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  FakePeer.made = [];
+  await link.host(() => {});
+  const peer = FakePeer.made.at(-1)!;
+  peer.emit('connection', new FakeConn());
+  assert.equal(link.seatFree, false);
+  const second = new FakeConn();
+  peer.emit('connection', second);
+  second.opens();
+  second.emit('data', { type: 'ask' });
+  await tick();
+  link.freeSeat();
+  assert.equal(link.seatFree, true);
+  await sleep(100); // the first try runs out of time
+  assert.deepEqual(failed, [], 'nobody new failed to get in');
+  link.close();
+});
+
+test('someone who asked while another was taking the seat gets it if that one goes', async () => {
+  const link = new TestLink();
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  let joined = 0;
+  FakePeer.made = [];
+  await link.host(() => joined++);
+  const peer = FakePeer.made.at(-1)!;
+  const first = new FakeConn(), second = new FakeConn();
+  peer.emit('connection', first);
+  peer.emit('connection', second);
+  first.open = true;
+  first.emit('open');
+  first.emit('data', { type: 'ask' });
+  second.opens();
+  second.emit('data', { type: 'ask' });
+  first.close(); // before its keys channel opened
+  await tick();
+  assert.deepEqual([joined, second.sent, failed], [1, [{ type: 'welcome', role: 'play' }], []]);
   assert.equal(link.conn, second as unknown);
   link.close();
 });
@@ -279,6 +354,56 @@ test('the host answers only once the joiner asks: Chromium can lose what it says
   link.close();
 });
 
+test('a host whose guest has gone gives the seat to the next to join, on the same code, and passes on nothing of the first', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  let joins = 0;
+  FakePeer.made = [];
+  await link.host(() => joins++);
+  const peer = FakePeer.made.at(-1)!;
+  /** Someone joins, and the host's session (if any) has yet to begin. */
+  const knock = async () => {
+    const conn = new FakeConn();
+    peer.emit('connection', conn);
+    conn.opens();
+    link.send({ type: 'watchers', n: 1 }); // (the host's room has spectators): not before the welcome, which the joiner waits for
+    conn.emit('data', { type: 'ask' });
+    await tick();
+    return conn;
+  };
+  const got: string[] = [], soFar = () => got.slice();
+  const first = await knock();
+  link.onMessage = (m) => got.push(`first ${m.type}`);
+  link.onClose = () => got.push('first closed');
+  assert.equal(link.freeSeat(), 'back');
+  first.emit('data', { type: 'ping', ts: 1 }); // still on its way
+
+  assert.equal(link.seatFree, true);
+  const second = await knock();
+  assert.equal(link.seatFree, false);
+  assert.equal(joins, 2);
+  assert.deepEqual(second.sent, [{ type: 'welcome', role: 'play' }]);
+  second.emit('data', { type: 'hello', v: 1, config: '' });
+  await sleep(250);
+  assert.equal(first.open, false, 'hung up on, once what it was told had time to arrive');
+  assert.equal(link.conn, second as unknown);
+  assert.deepEqual(soFar(), []);
+  link.onMessage = (m) => got.push(`second ${m.type}`);
+  link.onClose = () => got.push('second closed');
+  assert.deepEqual(soFar(), ['second hello'], 'what came before its session began was kept for it');
+
+  // A guest whose connection closes; and the matchmaking server lost during a game.
+  peer.drop();
+  second.close();
+  await tick();
+  assert.deepEqual(soFar(), ['second hello', 'second closed']);
+  assert.equal(link.freeSeat(), 'lost');
+  peer.emit('open');
+  assert.equal(link.broker, 'back');
+  await knock();
+  assert.equal(joins, 3);
+  link.close();
+});
+
 test('a joiner who leaves while the host waits for them to ask frees the seat at once, and says they left', async () => {
   const link = new TestLink();
   const failed: JoinError[] = [];
@@ -290,7 +415,7 @@ test('a joiner who leaves while the host waits for them to ask frees the seat at
   guest.opens();
   guest.close();
   await tick();
-  assert.deepEqual([failed.map((e) => [e.stage, e.kind]), link.seat, link.conn], [[['connect', 'closed']], null, null]);
+  assert.deepEqual([failed.map((e) => [e.stage, e.kind]), link.seatFree], [[['connect', 'closed']], true]);
   link.close();
 });
 
@@ -318,9 +443,35 @@ test('the keys channel closing ends the link, as the connection closing does', a
   let closed = 0;
   link.onClose = () => closed++;
   keys.closes();
+  await tick();
   assert.equal(closed, 1);
   assert.equal(link.conn, null);
   assert.equal(conn.open, false, 'the connection beside it is closed too');
+});
+
+test('a connection found closed during a send says so once the sender is done, to a player and to a spectator\'s host', async () => {
+  const { link, conn } = await joined();
+  const spectator = new FakeConn();
+  const channel = new PeerChannel(spectator as never);
+  spectator.open = true;
+  for (const [ch, c] of [[link, conn], [channel, spectator]] as const) {
+    const order: string[] = [];
+    ch.onClose = () => order.push('closed');
+    c.send = () => c.close(); // as PeerJS does when its data channel throws
+    ch.send({ type: 'ping', ts: 1 });
+    order.push('sent');
+    await tick();
+    assert.deepEqual(order, ['sent', 'closed']);
+  }
+});
+
+test('a spectator\'s link passes on that the seat is free', async () => {
+  const { link, conn } = await joined();
+  const got: string[] = [];
+  link.onMessage = (m) => got.push(m.type);
+  conn.emit('data', { type: 'seat', free: true });
+  assert.deepEqual(got, ['seat']);
+  link.close();
 });
 
 test('keys are not queued behind a choked link: the next frame\'s message says it all again', async () => {
@@ -354,4 +505,55 @@ test('invite codes stay out of addresses sent in reports', () => {
 test('invite codes stay out of everything else in a report, however deep', () => {
   const span = { name: '/', attributes: { 'url.full': { value: 'https://x/?join=ABCDE' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-ABCDE' }], release: 'kirby-melee-tweaks' };
   assert.deepEqual(withoutInviteCodes(span), { name: '/', attributes: { 'url.full': { value: 'https://x/' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-(room)' }], release: 'kirby-melee-tweaks' });
+});
+
+test('an invite link gives its code, and nothing that follows it', () => {
+  assert.equal(linkCode('https://x.io/kirby-melee/?join=QWXYZ'), 'QWXYZ');
+  assert.equal(linkCode('Join me: http://localhost:8000/?quality=low&Join=qwxyz&telemetry#top now'), 'QWXYZ');
+  for (const after of ['.', ', come', '](https://x.io/?join=QWXYZ)', '">play</a>']) assert.equal(linkCode(`https://x.io/?join=QWXYZ${after}`), 'QWXYZ', after);
+  assert.equal(linkCode('qw-xyz'), null);
+  assert.equal(linkCode('https://x.io/?join='), null);
+});
+
+/** The dialog's state alone: `asked` has the codes it goes to look up. */
+function codeBox() {
+  const lobby = new OnlineLobby({ config: { net: NET }, render() {}, setOverlay() {} } as unknown as Game);
+  const asked: string[] = [];
+  lobby.join = async (code) => { asked.push(code); };
+  const submit = (typed?: string) => {
+    if (typed !== undefined) lobby.setJoinCode(typed);
+    lobby.submit();
+  };
+  return { lobby, asked, submit };
+}
+
+test('a typed code is looked up by its letters and digits, and only at the right length', () => {
+  const { lobby, asked, submit } = codeBox();
+  lobby.setJoinCode('ab-c d');
+  assert.equal(lobby.joinCode, 'ab-c d', 'left as typed until Join');
+  for (const typed of ['ab-cd', 'abcdef']) {
+    submit(typed);
+    assert.deepEqual([lobby.status, lobby.error], ['A room code has 5 letters and digits.', true], typed);
+  }
+  assert.deepEqual(asked, []);
+  submit(' ab-cd e');
+  assert.deepEqual([asked, lobby.joinCode], [['ABCDE'], 'ABCDE']);
+});
+
+test('a code from an invite link is looked up at any length, pasted or followed, and again on Join', () => {
+  const { lobby, asked, submit } = codeBox();
+  submit('https://x.io/?join=abcdefgh');
+  lobby.open('ABCDEFG'); // followed: the host's codes are longer than ours
+  submit();
+  lobby.open('QWXYZ.'); // a full stop that came along
+  submit();
+  assert.deepEqual(asked, ['ABCDEFGH', 'ABCDEFG', 'ABCDEFG', 'QWXYZ.', 'QWXYZ']);
+});
+
+test('Join on a code of the wrong length drops the connection still being made', () => {
+  const { lobby, submit } = codeBox();
+  let closed = false;
+  lobby.pending = { close: () => { closed = true; } } as unknown as NetLink;
+  submit('abc');
+  assert.deepEqual([closed, lobby.pending], [true, null]);
 });

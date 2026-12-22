@@ -32,7 +32,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     s.holdCharge = null;
     const k = hc.maxTime > 0 ? ch.t / hc.maxTime : 1;
     const m = 1 + ((hc.maxMultiplier ?? 1) - 1) * k;
-    fireProjectiles(world, s, ab, m * statMultiplier(world, s, 'damageMultiplier'), Math.sqrt(m));
+    fireProjectiles(world, s, ab, m * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m));
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
@@ -76,7 +76,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'projectile' && ab.tether && s.tether) return false;
   if ((ab.type === 'projectile' || ab.type === 'summon') && ab.maxActive && countActive(world, s, ab) >= ab.maxActive) return false;
   // Crewed drones take their crew from the ship, and a ship won't launch its last hands.
-  if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * (ab.count ?? 1)) return false;
+  if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab)) return false;
   // A transformation flips once per press; holding the key doesn't flicker it.
   if (ab.type === 'transform' && !pressed) return false;
   // Shots that need a target (beamed onto the enemy, auto-aimed lasers) don't waste energy without one.
@@ -92,7 +92,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     decloak(world, s);
   }
 
-  if (ab.type !== 'transform') mult *= statMultiplier(world, s, 'damageMultiplier');
+  if (ab.type !== 'transform') mult *= statMultiplier(s, 'damageMultiplier');
   if (ab.type === 'beam' && ab.scalesWithEnergy) {
     // Pours the whole battery in: damage grows with the energy spent.
     mult *= (ab.energyCost + s.energy) / Math.max(1e-6, ab.energyCost);
@@ -192,7 +192,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (pressed && s.energy < ab.drainPerSecond * TOO_SHORT) refuse(world, s, slot);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
-  if (!held || s.ranDry[slot]) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
+  if (!held || s.ranDry[slot]) { if (ab.trail) s.wallLast = null; return; }
   world.useEnergy(s, cost);
   s.channel = ab;
   if (ab.trail) layWall(world, s, ab);
@@ -202,7 +202,8 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
 
 /** A held beam burns whatever is in front of the ship, as long as it is held. */
 function burn(world: World, s: Ship, ab: ChannelAbility): void {
-  // Damage is paid out in whole crew as it builds up.
+  // Damage is paid out in whole crew as it builds up. What is left over on release counts
+  // toward the next press, so that short presses are worth the energy they take.
   s.channelAcc += ab.damagePerSecond * world.dt;
   const whole = Math.floor(s.channelAcc);
   s.channelAcc -= whole;
@@ -393,9 +394,19 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
 
+/** How many drones a launch sends out: the usual number, or as many as there is still room for. */
+function launchSize(world: World, s: Ship, ab: SummonAbility): number {
+  const count = ab.count ?? 1;
+  return ab.maxActive ? Math.min(count, ab.maxActive - countActive(world, s, ab)) : count;
+}
+
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
-  for (let i = 0; i < (ab.count ?? 1); i++) {
-    const side = i % 2 === 0 ? 1 : -1;
+  const size = launchSize(world, s, ab);
+  // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
+  let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.side : sum), 0);
+  for (let i = 0; i < size; i++) {
+    const side = balance > 0 ? -1 : 1;
+    balance += side;
     const a = radians(s.angle + side * (0.6 + i * 0.2));
     const d: Drone = {
       id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, side,

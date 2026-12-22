@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `explore`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
+`preview`, `test`, `explore`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `pr`, `before-after`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -124,7 +124,11 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
 - `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
   the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
 
-Keep the whole wait on CI under two minutes.
+Keep the whole wait on CI under two minutes. To wait for a PR's CI, run `mise run pr ci <number>` instead of polling GitHub or
+reading logs: it ends when CI does, and shows each failed test with its error, and whether it is flaky.
+
+Whatever a command prints stays in an agent's context, so ours print little when all is well: the tests, only
+their failures and totals. Keep new tools that way. If you don't know how much another command prints, send it to a file and read the end.
 
 ### When a change needs more than a test
 
@@ -168,7 +172,7 @@ A rule about one situation is better as one from the start.
 Run the `/adversarial-review` skill (`.claude/skills/adversarial-review/SKILL.md`)
 on every PR before reporting it ready, whatever it changes: independent reviewers
 look for problems, other agents try to disprove each one, and the survivors are
-posted on the PR and fixed.
+posted on the PR and fixed. The skill says how many agents a change needs, and on which models.
 Bugs that were already on `main` and aren't worth fixing in the PR go on the
 backlog (GitHub issues labelled `backlog`) and are listed in the report.
 Then run `/verify`, on the code as fixed.
@@ -186,17 +190,20 @@ A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its
 An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
 has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
 skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then (missing, if the PR is in conflict with `main`).
-If the PR changes `.github/workflows/`, it can change its own checks: read that change first, and run
-`mise exec -- node tools/stamp.ts check <number>` from `main`. Never stamp a commit for work that wasn't done on it. Squash, and name the commit you checked, so that
-a later push isn't merged unseen:
-`gh api -X PUT repos/sskirby/kirby-melee/pulls/<number>/merge -f merge_method=squash -f sha=<commit>`
+Never stamp a commit for work that wasn't done on it.
+
+Merge with `mise run pr merge <number>`: it waits for the checks, refuses if anything above is missing, squashes exactly the commit it
+checked, and waits for the live site. If the PR changes `.github/workflows/`, `tools/pr.ts` or `tools/stamp.ts`, it can
+change its own checks: read that change first, and merge from a checkout of `main`, adding `--read-checks`.
 
 A merge deploys, and then the site itself is played (`live/site.spec.ts`, the `live` job of `pages.yml`).
-Whoever merges waits for that job. If a later merge's deploy replaced yours, wait for that one's. If it fails, read
+Whoever merges waits for that job (`mise run pr live <commit>` waits again). If a later merge's deploy replaced yours, that one's counts. If it fails, read
 why and run the failed job once more, not the whole run, which would put the old version back. If players have a
 broken game, open a PR at once that only reverts the merge (`git revert`). It needs no reviewers and no playing:
 post "Adversarial review: skipped, only reverts #<number>" as its review, and say the same in both stamps.
 If only GoatCounter or Sentry failed, find out why first.
+
+Afterwards, in each clone that has the branch, `mise run pr clean <branch>` stops its server and removes its worktree and local branch.
 
 ## Trying the game in a browser
 

@@ -1,4 +1,4 @@
-// Runs the texture pixel math (src/texgen.ts) in a small pool of Web Workers,
+// Runs the texture jobs (src/texgen.ts lists them) in a small pool of Web Workers,
 // so a match's sky and planet are made on several cores at once while the
 // page stays responsive. Where workers can't start, the same code runs here
 // on the main thread instead: slower, same pixels.
@@ -68,6 +68,21 @@ function startJob<J extends TextureJob>(job: J): Promise<JobResult<J>> {
     pending.set(id, p);
     workers[turn++ % workers.length].postMessage({ id, job } satisfies JobRequest);
   });
+}
+
+/** Whether jobs run in workers, as far as is known: false once they have failed to start. */
+export const workersRun = (): boolean => !broken;
+
+/**
+ * Run `count` jobs, only as many at once as there are workers, and stop once they are no longer `wanted` (null):
+ * so what is asked for meanwhile, such as the next match's pictures, waits for a job or two, not for all of them.
+ */
+export async function runWhileWanted<J extends TextureJob>(count: number, job: (i: number) => J, wanted: () => boolean): Promise<JobResult<J>[] | null> {
+  const results: JobResult<J>[] = [];
+  let next = 0;
+  const line = async () => { while (next < count && wanted()) { const i = next++; results[i] = await runJob(job(i)); } };
+  await Promise.all(Array.from({ length: Math.min(count, POOL_SIZE) }, line));
+  return wanted() ? results : null;
 }
 
 /** How many pieces to cut a big picture into, so its rows are shared across the workers. */

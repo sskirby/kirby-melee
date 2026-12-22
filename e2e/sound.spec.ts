@@ -209,6 +209,8 @@ test('the volume slider over the speaker button works at once, mutes at the bott
   expect(await sound()).toEqual({ volume: 0.5, muted: false });
 
   // Turned up while muted, it is on again, here from the pause screen.
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
   await page.keyboard.press('KeyM');
   await page.evaluate(() => {
     const k = window.kirbyMelee;
@@ -302,8 +304,10 @@ test('the click on the speaker that lets sound start does not mute it', async ({
   await page.mouse.move(b.x + b.width - 8, b.y + b.height / 2);
   await page.mouse.down();
   await page.waitForFunction(() => window.kirbyMelee.sound.ready);
-  await expect(button).not.toContainText('Press any key');
+  // The label stays while the press lasts, so the button doesn't shrink from under it.
+  await expect(button).toContainText('Press any key');
   await page.mouse.up();
+  await expect(button).not.toContainText('Press any key');
   const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
   expect(await muted()).toBe(false);
   await button.click();
@@ -373,4 +377,113 @@ test('each way a fight can end has its own sound', async ({ page }) => {
   // The last duel is a draw, but the computer has a ship left: it is the battle that counts.
   await page.evaluate(() => window.kirbyMelee.startMatch({ teams: [['red_marlin'], ['bastion_carrier', 'bastion_carrier']], humans: [true, false], seed: 1 }));
   expect(await end(0, 1)).toEqual(['defeat']);
+});
+
+test('the mute key as the very first key only lets sound start, and the next press mutes', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  const muted = () => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 60); return k.sound.muted; });
+  await page.keyboard.press('KeyM');
+  expect(await muted()).toBe(false);
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await page.keyboard.press('KeyM');
+  expect(await muted()).toBe(true);
+  await page.keyboard.press('KeyM');
+  expect(await muted()).toBe(false);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+  test('"Tap for sound" keeps its size until the finger lifts, so the tap opens nothing behind it', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    const button = page.locator('#sound-toggle');
+    await expect(button).toContainText('Tap for sound');
+    const before = (await button.boundingBox())!;
+    const finger = { x: before.x + before.width / 2, y: before.y + before.height / 2, id: 1 };
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    await page.evaluate(() => window.kirbyMelee.sound.unlock()); // sound can start before the finger is up
+    await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+    expect(await button.boundingBox()).toEqual(before);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(button).not.toContainText('Tap for sound');
+    await expect(page.locator('#ship-tip')).toHaveCount(0);
+    expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+  });
+
+  test('the sound button can be tapped while a thumb rests on the screen', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    const button = page.locator('#sound-toggle');
+    await expect(button).toContainText('Tap for sound');
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const centre = async () => { const b = (await button.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const thumb = { x: 60, y: 60, id: 1 };
+    const tapBesideThumb = async () => {
+      const finger = { ...await centre(), id: 2 };
+      await touch('touchStart', [thumb, finger]);
+      await touch('touchEnd', [finger]);
+    };
+    const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+
+    await touch('touchStart', [thumb]);
+    await page.evaluate(() => window.kirbyMelee.sound.unlock()); // (only some browsers let the resting thumb itself do it)
+    await expect(button).not.toContainText('Tap for sound');
+    await tapBesideThumb(); // the first tap opens the slider
+    await expect(page.locator('#volume input')).toBeVisible();
+    expect(await muted()).toBe(false);
+    await tapBesideThumb(); // and the next mutes
+    await expect.poll(muted).toBe(true);
+    await touch('touchEnd', []);
+  });
+
+  test('a finger tapping elsewhere during a slider drag does not end it: where it is let go is what is saved', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    await page.locator('#menu h1').tap(); // lets sound start
+    const button = page.locator('#sound-toggle'), slider = page.locator('#volume input');
+    await button.tap(); // opens the slider
+    await expect(slider).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const s = (await slider.boundingBox())!, b = (await button.boundingBox())!;
+    const thumb = (at: number) => ({ x: s.x + s.width * at, y: s.y + s.height / 2, id: 1 });
+    const other = { x: b.x + b.width / 2, y: b.y + b.height / 2, id: 2 };
+    await touch('touchStart', [thumb(0.9)]);
+    await touch('touchMove', [thumb(0.75)]);
+    await touch('touchStart', [thumb(0.75), other]); // on the speaker, which mutes
+    await touch('touchEnd', [other]);
+    await expect.poll(() => page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(true);
+    await touch('touchMove', [thumb(0.2)]); // and the drag, going on, unmutes
+    await expect.poll(() => page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+    await touch('touchEnd', []);
+    const volume = await page.evaluate(() => window.kirbyMelee.sound.volume);
+    expect(volume).toBeLessThan(0.5);
+    await page.reload();
+    await waitForGame(page);
+    expect(await page.evaluate(() => ({ muted: window.kirbyMelee.sound.muted, volume: window.kirbyMelee.sound.volume }))).toEqual({ muted: false, volume });
+  });
+
+  test('a thumb that comes and goes elsewhere leaves "Tap for sound" its size until the finger on it lifts', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    const button = page.locator('#sound-toggle');
+    await expect(button).toContainText('Tap for sound');
+    const before = (await button.boundingBox())!;
+    const thumb = { x: 60, y: 60, id: 1 }, finger = { x: before.x + 8, y: before.y + before.height / 2, id: 2 }; // near the end that would shrink away
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchEnd', touchPoints: { x: number; y: number; id: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', [finger]);
+    await page.evaluate(() => window.kirbyMelee.sound.unlock()); // sound can start before the finger is up
+    await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+    await touch('touchStart', [finger, thumb]);
+    await touch('touchEnd', [thumb]);
+    await page.waitForTimeout(500); // longer than the click is waited for
+    expect(await button.boundingBox()).toEqual(before);
+    await touch('touchEnd', [finger]);
+    await expect(button).not.toContainText('Tap for sound');
+    expect(await page.evaluate(() => window.kirbyMelee.sound.muted)).toBe(false);
+  });
 });

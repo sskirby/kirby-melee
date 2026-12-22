@@ -1,5 +1,4 @@
-// The central bodies that aren't planets (planets are textured spheres, built
-// in src/views/central-body.ts from src/textures.ts):
+// The central bodies that aren't planets (those are in src/fx/planet.ts):
 //
 //  - starView:      a star. A sphere of boiling, granulated plasma with dark
 //    sunspots and a darker limb, in over-bright colours so the bloom makes it
@@ -12,6 +11,7 @@
 // spins (`spin`) and `update(time)`, called every drawn frame.
 
 import * as THREE from 'three';
+import { SQ } from './glsl.ts';
 import type { Theme } from '../theme.ts';
 
 export interface BodyView {
@@ -41,6 +41,7 @@ const NOISE3 = /* glsl */ `
 `;
 
 const NOISE2 = /* glsl */ `
+  ${SQ}
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -163,7 +164,7 @@ const HOLE_DISC = /* glsl */ `
     float lum = disc * (0.1 + 0.9 * arms * grain);
     vec3 c = mix(outer, inner, 1.0 - smoothstep(horizon * 1.2, 0.85, r)) * lum;
     // The photon ring: a thin white-hot circle hugging the horizon, brighter on one side (Doppler beaming).
-    float photon = exp(-pow((r - horizon * 1.08) / (horizon * 0.05), 2.0)) * (1.3 + 0.7 * sin(th - time * 1.5));
+    float photon = exp(-sq((r - horizon * 1.08) / (horizon * 0.05))) * (1.3 + 0.7 * sin(th - time * 1.5));
     c += ring * photon;
     gl_FragColor = vec4(c, 1.0);
   }

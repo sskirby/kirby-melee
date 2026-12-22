@@ -25,6 +25,20 @@
 
 import type { Json, TweakFiles } from './types.ts';
 
+/** The recipe config/sound.json had as "flame" until it was removed. */
+const FLAME_SOUND = {
+  layers: [
+    { wave: 'brown', duration: 0.25, attack: 0.02, volume: 0.0272, drive: 0.6, filter: { type: 'lowpass', freq: [900, 250] } },
+    { wave: 'noise', duration: 0.01, volume: 0.0111, filter: { type: 'highpass', freq: 3000 }, repeat: { count: 5, every: 0.035, jitter: 0.7, decay: 0.8, detune: 800 } },
+  ],
+  reverb: 0.15,
+  minInterval: 0.05,
+};
+
+/** Whether a ship's tweak sets any ability's `sound` to this one, however deep the ability is. */
+const namesSound = (v: unknown, name: string): boolean =>
+  typeof v === 'object' && v !== null && Object.entries(v).some(([key, x]) => (key === 'sound' && x === name) || namesSound(x, name));
+
 /** One config format change, as in the example above. */
 export interface Migration { note: string; run(m: Migrator): void }
 
@@ -137,6 +151,29 @@ export const MIGRATIONS: Migration[] = [
       const why = 'the central body\'s looks come from variety.centralBodyTypes now: tweak the types there instead';
       for (const key of looks) m.drop(game, `centralBody.${key}`, why);
       m.drop(game, 'asteroids.color', 'rock colours come from variety.centralBodyTypes[].asteroidColors now');
+    },
+  },
+  {
+    note: 'the sound "flame", which nothing played, is gone from config/sound.json (flame throwers play flameRoar)',
+    run: (m) => {
+      const file = 'config/sound.json';
+      const patch = m.files[file];
+      const sounds = isObj(patch) && isObj(patch.sounds) ? patch.sounds : {};
+      // Tweaks can have pointed something at it: an event, a loop's start, or a ship ability's sound.
+      const used = (isObj(patch) && isObj(patch.events) && Object.values(patch.events).includes('flame'))
+        || Object.values(sounds).some((r) => isObj(r) && r.start === 'flame')
+        || m.paths('config/ships/*.json').some((path) => namesSound(m.files[path], 'flame'));
+      if (!used) {
+        m.drop(file, 'sounds.flame', 'nothing played it: tweak sounds.flameRoar instead');
+        return;
+      }
+      // A tweak that deleted the sound (or all of them) keeps it deleted.
+      if (isObj(patch) && patch.sounds !== undefined && (!isObj(patch.sounds) || patch.sounds.flame === null)) return;
+      // Otherwise it has to go on playing, so the tweaks take over the recipe as it was, with any changes of theirs.
+      if (!isObj(m.files[file])) m.files[file] = {};
+      const mine = m.files[file];
+      if (!isObj(mine.sounds)) mine.sounds = {};
+      mine.sounds.flame = { ...FLAME_SOUND, ...(isObj(sounds.flame) ? sounds.flame : {}) };
     },
   },
 ];

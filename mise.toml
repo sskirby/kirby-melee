@@ -23,9 +23,9 @@ depends = ["install"]
 run = "node tools/serve.ts --built"
 
 [tasks.test]
-description = "Run the simulation tests"
+description = "Run the unit tests, or some of them, and print the failures (tools/test.ts)"
 depends = ["install"]
-run = "node --test test/*.test.ts"
+run = "node tools/test.ts"
 
 [tasks.explore]
 description = "Try the random-case tests (test/property.ts) on new cases, 50 times as many as `test` does"
@@ -59,8 +59,17 @@ run = "npx playwright test --config playwright.live.config.ts"
 description = "Mark a pull request's last commit as reviewed or verified, or check that it is (tools/stamp.ts)"
 run = "node tools/stamp.ts"
 
+[tasks.pr]
+description = "Wait for a pull request's CI, merge it, wait for the live site, or clean up after it (tools/pr.ts)"
+run = "node tools/pr.ts"
+
+[tasks.before-after]
+description = "Run a check from .verify/ on the game before and after this branch, and join their pictures side by side"
+depends = ["install"]
+run = "node tools/before-after.ts"
+
 [tasks.tla]
-description = "Model-check the online protocol (tla/Lockstep.tla) with TLC, the TLA+ model checker"
+description = "Model-check online play (tla/*.tla) with TLC, the TLA+ model checker"
 tools = { java = "temurin-21" } # only this task needs Java
 run = "node tools/tla.ts"
 

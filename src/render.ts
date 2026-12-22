@@ -342,7 +342,7 @@ export class Renderer {
     this.themeKey = key;
     // The central body first: its picture is the one that matters, and a machine with few cores makes them in turn.
     if (this.centralBody) { this.root.remove(this.centralBody.obj); this.centralBody.dispose(); }
-    this.centralBody = new CentralBodyView(this.game, theme.centralBody);
+    this.centralBody = new CentralBodyView(this.game, theme.centralBody, this.lowPower);
     this.root.add(this.centralBody.obj);
     if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
     this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), window.innerHeight);
@@ -525,7 +525,6 @@ export class Renderer {
           this.shakeAtLeast(1.5);
           break;
         case 'subvert':
-          this.keepCapturedLooks(world);
           this.spawnParticles(e.x, e.y, 14, e.color, 90, 0.4);
           this.flash(e.x, e.y, 18, e.color, 0.2);
           break;
@@ -639,12 +638,6 @@ export class Renderer {
       const view = this.views.get(e.id);
       if (view && this.viewsBuiltFrom.get(e.id) !== builtFrom(e)) this.dropView(e.id, view);
     }
-  }
-
-  /** A captured shot or drone has a new owner and colour, but keeps the look it was launched with: from here on, that look is right for it. */
-  keepCapturedLooks(world: World): void {
-    if (world.loads !== this.loadsSeen) return; // refitViews has yet to compare
-    for (const e of drawables(world)) if (this.views.has(e.id)) this.viewsBuiltFrom.set(e.id, builtFrom(e));
   }
 
   dropView(id: number, view: EntityView<Drawable>): void {

@@ -6,7 +6,7 @@ import { FlakView, StormView, WallView, WellView } from './fields.ts';
 import { HazardView } from './hazard.ts';
 import { DecoyView, PropView } from './props.ts';
 import { ShipView } from './ship.ts';
-import type { EntityView, ViewHost } from './view.ts';
+import { launcherOf, type EntityView, type ViewHost } from './view.ts';
 
 export { AsteroidView } from './asteroid.ts';
 export { ShipView } from './ship.ts';
@@ -28,7 +28,8 @@ export function makeView(host: ViewHost, e: Drawable): EntityView<Drawable> {
 }
 
 /**
- * What the view of `e` is built from: everything its constructor reads, except the id. A view fits any other
+ * What the view of `e` is built from: everything its constructor reads, except the id and what `update` keeps up
+ * with (the colour of a shot or drone, which an effector changes). A view fits any other
  * thing with the same id and the same answer here, and must be rebuilt for one with another (Renderer.refitViews).
  */
 export function builtFrom(e: Drawable): string {
@@ -39,8 +40,8 @@ export function builtFrom(e: Drawable): string {
     case 'zone': return [e.kind, e.look, e.color, e.radius].join();
     case 'wall': return [e.kind, e.color, e.dx, e.dy].join();
     case 'hazard': return [e.kind, e.type].join();
-    case 'drone': return [e.kind, e.type, e.color, e.r, e.owner.id].join();
-    case 'projectile': return [e.kind, e.look, e.color, e.r, e.owner.id].join();
+    case 'drone': return [e.kind, e.type, e.r, launcherOf(e).id].join();
+    case 'projectile': return [e.kind, e.look, e.r, launcherOf(e).id].join();
   }
 }
 
