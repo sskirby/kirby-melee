@@ -366,9 +366,10 @@ export class Game {
     this.teamMatch = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
-    if (this.online) { this.online.lock = null; this.online.sendPick(); }
+    if (this.online) this.online.lock = null;
     this.setOverlay('menu');
     this.startDemo();
+    this.online?.sendPick(); // last: it tells spectators which screen the host is on
   }
 
   setOverlay(name: Overlay): void {

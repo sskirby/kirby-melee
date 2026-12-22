@@ -87,13 +87,19 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await connect(host, guest);
   await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
 
-  // A match is under way when the spectator arrives.
+  // A match is under way, and paused, when the spectator arrives.
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 90);
+  await guest.page.keyboard.press('Escape');
+  await run(host, guest, 30);
   await spectate(host, spectator);
   await expect.poll(() => s.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
   await expect.poll(async () => { await run(host, guest, 1, spectator); return (await state(spectator)).state; }).toBe('playing');
+  await expect(s.locator('#pause')).toContainText('Player 2 paused');
+  await guest.page.keyboard.press('Enter');
+  await run(host, guest, 30, spectator);
+  await expect(s.locator('#pause')).toHaveCount(0);
   await run(host, guest, 150, spectator); // over two fingerprint checks
   const [h, sp] = [await state(host), await state(spectator)];
   expect(sp.ships).toEqual(h.ships);
@@ -692,6 +698,12 @@ test('a team battle online: each player hears that the other is ready, the secon
   await expect(host.page.locator('#over')).toContainText('Your team wins!');
   await expect(guest.page.locator('#over')).toContainText('Your team lost');
   await expect(spectator.page.locator('#over')).toContainText('Player 1\'s team wins!');
+
+  // The host goes back to the picker while the guest still looks at the result: the spectator follows the host.
+  await host.page.keyboard.press('Escape');
+  await run(host, guest, 2, spectator);
+  await expect.poll(screens).toEqual(['menu', 'over', 'menu']);
+  await expect(spectator.page.locator('.spectating')).toBeVisible();
   for (const p of everyone) expect(p.errors).toEqual([]);
   for (const p of everyone) await p.context.close();
 });
@@ -762,15 +774,6 @@ async function teamBattleStarts(host: Player, guest: Player) {
   await run(host, guest, 5);
   await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
 }
-
-test('a guest shows the host\'s own team once it has tweaks that allow it', async ({ browser }) => {
-  const host = await player(browser, budgets({ maxBudget: 500, defaultBudget: 500 })); // more than the guest's config allows
-  const guest = await player(browser);
-  await connect(host, guest);
-  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.online!.settled), CONFIG_SWITCH).toBe(true);
-  expect((await samePicks(host, guest)).map((p) => p.budget)).toEqual([500, 100]);
-  for (const p of [host, guest]) await p.context.close();
-});
 
 for (const [most, budget, below] of [[60, 60, 'the usual budget'], [15, 20, 'the least']] as const) {
   test(`a team battle starts when tweaks put the most a team may cost below ${below}`, async ({ browser }) => {

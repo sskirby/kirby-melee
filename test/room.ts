@@ -18,8 +18,11 @@ globalThis.fetch = (async (path: string) => new Response(await readFile(new URL(
 let now = 1;
 mock.method(performance, 'now', () => now);
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }); // the sessions' pings, and hanging up after a goodbye
+// The host draws the same seed for every match: with a random one, a ship nobody steers would now and then hit
+// a rock while a test looks at its crew.
+mock.method(crypto, 'getRandomValues', (a: Uint32Array) => a.fill(1));
 
-const shipped = await loadConfig(readJson);
+export const shipped = await loadConfig(readJson);
 
 /** One end of a connection between two browsers. Like a NetLink, it keeps what arrives before anyone listens. */
 export class RoomLink implements Channel {

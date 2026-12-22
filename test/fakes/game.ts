@@ -51,7 +51,8 @@ export class FakeGame implements Shared {
   constructor(config: Config, tweaks: TweakInfo = {}) {
     this.config = this.ownConfig = config;
     this.tweaks = tweaks;
-    const { defaultBudget: budget } = config.teams;
+    const { defaultBudget, minBudget, maxBudget } = config.teams;
+    const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget));
     this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, budget, team: drawTeam(config.ships, budget, config.teams) }));
   }
 
@@ -105,9 +106,10 @@ export class FakeGame implements Shared {
   showMenu(): void {
     this.teamMatch = null;
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
-    if (this.online) { this.online.lock = null; this.online.sendPick(); }
+    if (this.online) this.online.lock = null;
     this.state = 'menu';
     this.overlay = 'menu';
+    this.online?.sendPick();
   }
 
   newWorld(ships: ShipConfig[], _humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
