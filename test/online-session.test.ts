@@ -4,7 +4,7 @@
 // How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { room, browser, shipped, type Room } from './room.ts';
+import { room, browser, shipped, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
 import type { Channel } from '../src/net.ts';
@@ -685,8 +685,17 @@ test('the other player gone silent mid-match ends the game once it has lasted pa
   waitsForGuest(r.host, 'Lost the connection to your opponent.');
   r.pass(1);
   assert.deepEqual([r.guest.online, r.guest.left], [null, { reason: 'Your opponent left the game.', keepInvite: true }], 'hung up on, but it may come back');
+  const waiting = r.host.online!;
+  r.hostLink.seatFree = false; // someone is on their way to it, so whoever comes now watches
+  r.watch(await browser());
+  r.settle();
+  const theirs = r.watch(await browser());
+  r.settle();
+  assert.equal(waiting.watcherCount, 2);
+  theirs.loses = () => true;
   r.pass(3 * limit);
-  assert.ok(r.host.online!.waiting, 'nobody to have gone quiet while it waits');
+  assert.equal(r.host.online, waiting, 'nobody to have gone quiet while it waits');
+  assert.equal(waiting.watcherCount, 1, 'but the spectator who has is dropped');
 });
 
 test('a spectator whose host is gone is told, whether the connection closed or went silent, and the match goes on without them', async () => {
@@ -758,7 +767,8 @@ test('when the guest leaves mid-match the room stays open: the next one to join 
   r.pass(patience); // the old connection closes meanwhile, and the spectator's pings are answered
   assert.deepEqual([r.host.online!.waiting, watcher.online!.waiting], [true, true]);
 
-  // Someone else arrives to watch while the seat is free, and the host saves new tweaks.
+  // Someone else arrives while the next guest is on their way to the seat.
+  r.hostLink.seatFree = false;
   r.watch(await browser());
   await r.until(() => r.host.online!.watcherCount === 2, 'the second spectator watches');
   assert.ok(r.watchers[1].online!.waiting);
@@ -784,6 +794,94 @@ test('when the guest leaves mid-match the room stays open: the next one to join 
   r.host.leaveOnline();
   r.settle();
   assert.deepEqual(r.watchers.map((w) => w.left), Array(2).fill({ reason: 'The host left, so the game is over.' }));
+});
+
+test('a guest whose browser crashed, and who comes back before the host has noticed, gets the seat once it has', async () => {
+  const r = await duelUnderway();
+  const fan = await browser(), back = await browser();
+  r.watch(fan);
+  r.settle();
+  r.pass(2);
+  r.guestLink.loses = () => true; // nothing comes from the crashed browser, and nothing says it has gone
+  r.pass(2);
+  r.watch(back); // the old connection still holds the seat
+  r.pass(3);
+  assert.equal(back.online!.watching, true);
+  r.pass(r.host.config.net.connectTimeoutSeconds / 2);
+  assert.ok(r.host.online!.waiting);
+  assert.deepEqual([back.online, back.joining, back.left], [null, 'TEST', { keepInvite: true }], 'it joins again by itself, and there is a seat for it');
+  assert.match(back.toastText!, /you are joining to play/);
+  assert.deepEqual([fan.online!.waiting, fan.joining], [true, null], 'who came to watch stays');
+});
+
+test('someone who knocked before the guest left, and gets in after, is sent to the free seat', async () => {
+  const r = await room();
+  const late = await browser(), watcher = await browser();
+  r.guest.leaveOnline();
+  r.settle();
+  r.watch(late); // (as NetLink does with a caller who knocked while the seat was taken)
+  r.settle();
+  assert.deepEqual([late.online, late.joining], [null, 'TEST']);
+  // While the next guest is still connecting, whoever comes watches.
+  r.hostLink.seatFree = false;
+  r.watch(watcher);
+  r.settle();
+  assert.deepEqual([watcher.online!.waiting, watcher.joining], [true, null]);
+});
+
+test('a guest who was ready in the picker as it left is not shown as ready while the host waits', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.guest.online!.setReady();
+  r.settle();
+  assert.deepEqual(readies(r.watchers[0]), [false, true]);
+  r.guest.leaveOnline();
+  r.settle();
+  assert.deepEqual(readies(r.watchers[0]), [false, false]);
+});
+
+test('a connection that turns out to be closed as the host starts a match, ends a duel or says how one ended leaves it waiting for another player', async () => {
+  /** The host's next message of this type finds the connection closed, as PeerJS notices only then. */
+  const closesOn = (r: Room, type: NetMessage['type']) => {
+    r.hostLink.loses = (m) => { if (m.type === type) { r.hostLink.loses = () => false; r.hostLink.drop(); return true; } return false; };
+  };
+  const reason = 'Your opponent left the game.';
+  const starting = await room();
+  closesOn(starting, 'start');
+  starting.ready();
+  waitsForGuest(starting.host, reason);
+
+  const ending = await duelUnderway();
+  closesOn(ending, 'over');
+  destroy(ending.host, 1);
+  ending.run(3);
+  waitsForGuest(ending.host, reason);
+
+  const battle = await room();
+  battle.host.setMode('team');
+  battle.settle();
+  battle.ready();
+  battle.run(5);
+  closesOn(battle, 'duel');
+  destroy(battle.host, 1);
+  battle.run(3);
+  waitsForGuest(battle.host, reason);
+});
+
+test('a guest whose goodbye came before the host\'s session with it began leaves the room waiting for the next', async () => {
+  const r = await room();
+  r.guest.leaveOnline();
+  r.settle();
+  const next = new Room(await browser(), await browser()); // (only for its guest's end of a connection)
+  next.guest.leaveOnline();
+  const link = r.hostLink;
+  link.other = next.guestLink;
+  next.guestLink.other = link;
+  link.closed = link.seatFree = false;
+  next.settle();
+  r.host.connectOnline(link, 0, 'TEST');
+  waitsForGuest(r.host, 'Your opponent left the game.');
+  assert.equal(link.onSpectator!({ send() {}, close() {}, onMessage() {}, onClose() {} }), true, 'the room still takes spectators');
 });
 
 test('tweaks the host saves while it waits for another player reach the spectators at once, and the next guest', async () => {

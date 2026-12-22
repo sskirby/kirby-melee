@@ -99,6 +99,9 @@ async function boot() {
   else forgetInvite(); // (an empty one)
 }
 
+/** How long Esc does nothing after the online dialog comes up in the middle of something else. */
+const DIALOG_GRACE_SECONDS = 1;
+
 const HAZARD_STORAGE_KEY = 'kirbyMelee.hazards';
 
 /** The hazard level this browser last picked (normal the first time). */
@@ -165,6 +168,8 @@ export class Game {
   lobby: OnlineLobby;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
+  /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom). */
+  dialogGrace = 0;
   /** The highlighted pause-menu button: 0 Resume, 1 Quit to menu (or Leave online game). */
   pauseChoice = 0;
   ui: Ui;
@@ -779,7 +784,8 @@ export class Game {
     if (this.overlay === 'online') {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
       // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
-      if (this.pausePressed()) this.leaveOnline();
+      this.dialogGrace -= dt;
+      if (this.pausePressed() && this.dialogGrace <= 0) this.leaveOnline();
       if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
       this.keys.clearPressed();
     }
@@ -870,8 +876,9 @@ export class Game {
   connectOnline(link: Channel, me: number, code: string): void {
     // (A host whose last guest left has a session waiting for this one, with the spectators.)
     if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this, link, me, code);
-    this.online.begin();
-    this.showMenu();
+    const session = this.online;
+    session.begin();
+    if (this.online === session) this.showMenu(); // (else they have left already)
   }
 
   /** Host: the other player has gone (`reason`). Wait for the next in the online dialog, with the same code: `room` is the session for them. */
@@ -879,7 +886,10 @@ export class Game {
     this.online = room;
     this.hazardLevel = loadHazardLevel(); // as on leaving
     this.world = null;
+    for (const p of this.picks) p.ready = false;
     this.showMenu(); // on the spectators' screens too
+    // The dialog comes up unasked: a key meant for the match or the result screen must not press Cancel.
+    this.dialogGrace = DIALOG_GRACE_SECONDS;
     if (this.online === room) this.lobby.reopen(room.link as NetLink, room.code, reason, broker); // (else the demo behind the menu could not be played, and we left)
   }
 

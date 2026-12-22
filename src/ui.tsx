@@ -518,7 +518,7 @@ function Online({ g }: GameProps) {
               <Button type="submit">Join</Button>
             </form>
           </div>)}
-      <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
+      <p id="online-status" className={cx('m-0 min-h-5 max-w-[520px] shrink-0 text-center', u.error ? 'text-error' : 'opacity-85')}>{u.status}</p>
       {/* A room whose last guest left keeps its spectators. */}
       {!!watching && <p id="room-watchers" className="m-0 opacity-80">{watching === 1 ? '1 person is still watching.' : `${watching} people are still watching.`}</p>}
       <Button id="btn-online-cancel" onClick={() => g.leaveOnline()}>Cancel <Shortcut g={g}>Esc</Shortcut></Button>

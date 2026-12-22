@@ -1,7 +1,7 @@
 // Hosting and joining in the Play online dialog: each step shows as it happens, a failure says
 // why in words a player can act on, and (with reporting on) it reaches Sentry and GoatCounter.
 // PeerJS is replaced by a stand-in the test drives, so no matchmaking server is needed.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { Peer as PeerType } from 'peerjs';
 import type { Channel, NetLink } from '../src/net.ts';
@@ -229,6 +229,11 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   await expect(page.locator('#room-watchers')).toHaveText('1 person is still watching.');
   await expect(page.locator('#net-info')).toHaveCount(0);
   expect((await sentTypes(page, 1)).at(-1)).toBe('view');
+  // On a small phone held sideways the status keeps clear of the line below it.
+  await page.setViewportSize({ width: 568, height: 320 });
+  const [above, below] = [await status(page).evaluate((e) => e.getBoundingClientRect().top + e.scrollHeight), (await page.locator('#room-watchers').boundingBox())!.y];
+  expect(above).toBeLessThanOrEqual(below);
+  await page.setViewportSize({ width: 1400, height: 900 });
 
   // The next guest gets the seat.
   await knock(page);
@@ -251,6 +256,46 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   await expect(page.locator('#btn-host'), 'free to host again').toBeVisible();
   expect(await online()).toBe(null);
   expect((await sentTypes(page, 1)).at(-1), 'the spectator is told').toBe('bye');
+});
+
+test('an Esc meant for the match as the guest leaves does not close the room; one a moment later does', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await fakePeerJs(page);
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.click('#btn-online');
+  await page.click('#btn-host');
+  await expect(page.locator('#room-code')).toBeVisible();
+  await knock(page);
+  await expect.poll(() => page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  const tick = (seconds: number) => page.evaluate((s) => { for (let t = 0; t < s; t += 1 / 60) window.kirbyMelee.tick(1 / 60); }, seconds);
+  await page.keyboard.press('Escape'); // in the same frame, before...
+  await says(page, 0, { type: 'bye' });
+  await tick(0.1);
+  await page.keyboard.press('Escape'); // ...and just after
+  await tick(0.1);
+  await expect(page.locator('#room-code')).toBeVisible();
+  await tick(1);
+  await expect(page.locator('#room-code'), 'an Esc is not kept for later').toBeVisible();
+  await page.keyboard.press('Escape');
+  await tick(0.1);
+  await expect(page.locator('#menu')).toBeVisible();
+  expect(await page.evaluate(() => window.kirbyMelee.online)).toBe(null);
+});
+
+test('a spectator told that the seat is free joins again, with the same code', async ({ page }) => {
+  await openGame(page);
+  await fakePeerJs(page);
+  await fakeLink(page, '__link', '__relay');
+  await page.evaluate(() => {
+    window.__relay = async () => {};
+    history.replaceState(null, '', '/?join=QWXYZ&notelemetry=1');
+    window.__link.deliver({ type: 'seat' }); // already there as its session begins
+    window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'QWXYZ');
+  });
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  await expect(page.locator('#online')).toBeVisible();
+  expect(await page.evaluate(() => [window.kirbyMelee.lobby.joinCode, location.search])).toEqual(['QWXYZ', '?join=QWXYZ&notelemetry=1']);
 });
 
 test('Cancel closes a room that was waiting for its next guest, saying goodbye to the spectators first', async ({ page }) => {

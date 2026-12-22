@@ -38,6 +38,9 @@ export class FakeGame implements Shared {
   matchStats = null;
   sound = { reset() {} };
   editor = { saving: false };
+  /** The room this browser went on to join by itself, if any. */
+  joining: string | null = null;
+  lobby = { open: (code: string) => { this.joining = code; } };
   /** The keys held down here. */
   held: Input = NO_KEYS;
   keys = { player: (i: number): Input => (i === 0 ? this.held : NO_KEYS) };
@@ -141,14 +144,16 @@ export class FakeGame implements Shared {
   connectOnline(link: Channel, me: number, code: string): void {
     this.left = this.awaiting = null;
     if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this as unknown as Game, link, me, code);
-    this.online.begin();
-    this.showMenu();
+    const session = this.online;
+    session.begin();
+    if (this.online === session) this.showMenu();
   }
 
   keepRoom(room: OnlineSession, reason: string, broker: BrokerState): void {
     this.online = room;
     this.hazardLevel = 'normal';
     this.world = null;
+    for (const p of this.picks) p.ready = false;
     this.showMenu();
     if (this.online !== room) return;
     this.overlay = 'online';

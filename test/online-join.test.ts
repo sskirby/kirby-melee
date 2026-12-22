@@ -300,7 +300,9 @@ test('a host whose guest has gone gives the seat to the next to join, on the sam
   assert.equal(link.freeSeat(), 'back');
   first.emit('data', { type: 'ping', ts: 1 }); // still on its way
 
+  assert.equal(link.seatFree, true);
   const second = await knock();
+  assert.equal(link.seatFree, false);
   assert.equal(joins, 2);
   assert.deepEqual(second.sent, [{ type: 'welcome', role: 'play' }]);
   second.emit('data', { type: 'hello', v: 1, config: '' });

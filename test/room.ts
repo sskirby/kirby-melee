@@ -65,13 +65,14 @@ export class RoomLink implements Channel {
 
   /** The host's link to the matchmaking server, which its room code lives on. */
   broker: BrokerState = 'back';
+  seatFree = false;
   /** Host: the seat is free, for Room.join. (Nothing sent before then goes anywhere.) */
   freeSeat(): BrokerState {
     const last = new RoomLink(); // takes over this end of the connection, to hang up a moment later as a NetLink does
     last.other = this.other;
     last.other.other = last;
     last.closed = this.closed;
-    this.closed = true;
+    this.closed = this.seatFree = true;
     this.sending = [];
     this.#listener = null;
     this.#waiting = [];
@@ -137,7 +138,7 @@ export class Room {
     this.guestLink = new RoomLink();
     this.guestLink.other = this.hostLink;
     this.hostLink.other = this.guestLink;
-    this.hostLink.closed = false;
+    this.hostLink.closed = this.hostLink.seatFree = false;
     this.links.push(this.guestLink);
     this.host.connectOnline(this.hostLink, 0, 'TEST');
     guest.connectOnline(this.guestLink, 1, 'TEST');

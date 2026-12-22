@@ -434,6 +434,8 @@ export interface Channel {
    * they can: the state of our link to the matchmaking server, which the room code lives on.
    */
   freeSeat?: () => BrokerState;
+  /** Host: nobody has the seat, or is on their way to it. */
+  readonly seatFree?: boolean;
 }
 
 /**
@@ -666,6 +668,8 @@ export class NetLink implements Channel {
     }
     throw new JoinError('server', 'codes-taken', 'Could not get a free room code. Try again.');
   }
+
+  get seatFree(): boolean { return !this.conn && !this.seat; }
 
   freeSeat(): BrokerState {
     const conn = this.conn ?? this.seat;

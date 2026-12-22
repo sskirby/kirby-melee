@@ -67,6 +67,8 @@ export type SessionMessage =
   | { type: 'welcome'; role: 'play' | 'watch' }
   /** Host: how many spectators are watching. */
   | { type: 'watchers'; n: number }
+  /** Host to a spectator who came to play, but knocked before the seat was free: it is now, so join again. */
+  | { type: 'seat' }
   /** Spectator: my config matches the host's now, start showing me the game. */
   | { type: 'watch' }
   /** Host to spectators: the picker as it stands, whether the host is in it (not on the result screen), and whether the other player left and the host waits for someone to take their seat. */
@@ -99,7 +101,7 @@ export type Received = NetMessage extends infer M ? M extends NetMessage
   ? { type: M['type'] } & { [K in Exclude<keyof M, 'type'>]?: unknown }
   : never : never;
 
-const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'hazards', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over'] satisfies NetMessage['type'][]);
+const TYPES = new Set<string>(['in', 'hash', 'resync', 'snap', 'hello', 'tweaks', 'ping', 'pong', 'pick', 'start', 'mode', 'hazards', 'duel', 'next', 'bye', 'full', 'feed', 'welcome', 'watchers', 'watch', 'view', 'match', 'over', 'seat'] satisfies NetMessage['type'][]);
 
 /** Is this data from the other browser a message we know? */
 export function isReceived(data: unknown): data is Received {
