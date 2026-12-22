@@ -151,7 +151,8 @@ const SLACK = 250;
  * lies inside the two (its width and height are between theirs, and all of
  * them have the same centre, but for one too narrow or too low for a survivor
  * and a wreck, which shifts toward the survivor and so sees no further on that
- * side than a window that holds both).
+ * side than a window that holds both; its zoom can
+ * differ from theirs for a moment after a death, well within SLACK).
  */
 export interface Sight { wide: View; square: View }
 
