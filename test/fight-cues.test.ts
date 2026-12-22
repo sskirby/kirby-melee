@@ -36,25 +36,34 @@ test('a shot the ship can pay for is not refused, nor is a held key that empties
   assert.deepEqual(seen, []);
 });
 
-test('charged shots and held abilities are refused too, once a press, while the battery charges', () => {
-  for (const [id, slot] of [['red_marlin', 'primary'], ['zealot_lantern', 'secondary'], ['stasis_warden', 'secondary'], ['grid_lightjet', 'secondary'], ['dominion_wedge', 'secondary']] as const) {
+test('a charged shot is refused too', () => {
+  const { s, seen, play } = refusals('red_marlin');
+  s.energy = 0;
+  play(0.1, { primary: true });
+  assert.deepEqual(seen, ['primary']);
+});
+
+test('a held ability pressed again just after it ran the battery dry is refused, once a press', () => {
+  for (const id of ['zealot_lantern', 'stasis_warden', 'grid_lightjet', 'dominion_wedge']) {
     const { s, seen, play } = refusals(id);
-    s.energy = 0;
-    play(0.1, { [slot]: true });
-    assert.deepEqual(seen, [slot], id);
-    s.energy = 0;
-    play(0.1);
-    s.energy = 0;
-    play(0.1, { [slot]: true });
-    assert.deepEqual(seen, [slot, slot], id);
+    s.energy = 5;
+    for (let i = 0; i < 200 && !s.ranDry.secondary; i++) play(0.1, { secondary: true });
+    assert.ok(s.ranDry.secondary, `${id} ran dry`);
+    assert.deepEqual(seen, [], `${id}: running dry is no refusal`);
+    for (let press = 1; press <= 3; press++) {
+      play(0.1); // as long as letting go and pressing again takes: the battery charges a little
+      play(0.3, { secondary: true });
+      assert.equal(seen.length, press, id);
+    }
   }
 });
 
-test('a held ability that runs the battery dry is not refused', () => {
+test('a held ability with half a second in the battery is not refused', () => {
   const { s, seen, play } = refusals('zealot_lantern');
-  s.energy = 1;
-  play(3, { secondary: true });
-  assert.ok(s.ranDry.secondary || s.energy < 1, 'ran dry');
+  const ab = s.cfg.secondary!;
+  assert.ok(ab.type === 'channel');
+  s.energy = ab.drainPerSecond / 2;
+  play(2, { secondary: true });
   assert.deepEqual(seen, []);
 });
 
