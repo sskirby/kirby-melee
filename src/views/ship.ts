@@ -185,8 +185,8 @@ export class ShipView implements EntityView<Ship> {
     this.chain = new KlawChain(host.fxHost);
   }
 
-  /** The ship lost `damage` crew to a hit. */
-  hit(damage: number): void { this.hitFlash.hit(damage); }
+  /** The ship lost `damage` crew to a hit, by a beam or something else. */
+  hit(damage: number, byBeam: boolean): void { this.hitFlash.hit(damage, byBeam); }
 
   /** An ability was pressed that the ship hasn't the energy for. */
   refuse(): void { this.model.gauges?.refuse(); }

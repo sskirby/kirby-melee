@@ -127,9 +127,9 @@ test('the end of a duel sounds like what it means to the players at this screen'
 
 const TICK = 1 / 60;
 /** The glow's level at each frame of `seconds`, with these hits (frame -> damage) and a beam of 5 crew a second held until frame `beamEnds`. */
-function glowOver(seconds: number, hits: Record<number, number>, beamEnds = 0): number[] {
+function glowOver(seconds: number, hits: Record<number, number>, beamEnds = 0, byBeam = beamEnds > 0): number[] {
   const glow = new HitGlow(), levels: number[] = [];
-  for (let i = 0; i < seconds / TICK; i++) { if (hits[i]) glow.hit(hits[i]); levels.push(glow.level); glow.update(TICK, i < beamEnds ? 5 : 0); }
+  for (let i = 0; i < seconds / TICK; i++) { if (hits[i]) glow.hit(hits[i], byBeam); levels.push(glow.level); glow.update(TICK, i < beamEnds ? 5 : 0); }
   return levels;
 }
 
@@ -160,6 +160,11 @@ test('a held beam makes the hull glow steadily rather than flicker, and the glow
 test('a beam that is still held but has slid off the ship stops lighting it', () => {
   const levels = glowOver(3, beamHits, 180); // the last hit is at frame 108
   assert.ok(levels[108 + 12] > 0.3 && levels[108 + 24] < 1e-6, `${levels.slice(108, 134)}`);
+});
+
+test('a shot that hits while a held beam misses is one short flash', () => {
+  const levels = glowOver(1, { 0: 6 }, 60, false);
+  assert.ok(levels[6] > 0 && levels[8] < 1e-6, `${levels.slice(0, 10)}`);
 });
 
 test('a hard hit still flashes above the steady glow', () => {

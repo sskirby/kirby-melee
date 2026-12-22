@@ -28,15 +28,16 @@ export class HitGlow {
   private left = 0;
   /** The glow of a held beam: as bright as its one crew at a time. Harder hits still flash above it. */
   private steady = 0;
-  /** Seconds since the last hit. */
+  /** Seconds since a beam last hit. */
   private since = Infinity;
 
   private get flash(): number { return this.bright * this.left; }
 
-  hit(damage: number): void {
+  /** `byBeam`: a beam did it, not a shot or a crash. */
+  hit(damage: number, byBeam = false): void {
     const bright = lerp(LEAST, 1, rampUp(Math.max(0, damage - 1), FULL_DAMAGE - 1));
     if (bright >= this.flash) { this.bright = bright; this.left = 1; }
-    this.since = 0;
+    if (byBeam) this.since = 0;
     this.level = Math.max(this.flash, this.steady);
   }
 
@@ -57,8 +58,8 @@ export class HitFlash {
 
   constructor(model: ShipModel) { this.model = model; }
 
-  hit(damage: number): void {
-    this.glow.hit(damage);
+  hit(damage: number, byBeam: boolean): void {
+    this.glow.hit(damage, byBeam);
     if (this.cover) return;
     const mat = hullMaterial('hit', COLOR);
     this.cover = { meshes: coverHull(this.model, mat), mat };

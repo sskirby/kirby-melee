@@ -452,7 +452,7 @@ export class Renderer {
         case 'hit':
           this.spawnParticles(e.x, e.y, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
           this.shakeAtLeast(Math.min(6, e.amount * 1.5));
-          this.shipView(e.id)?.hit(e.amount);
+          this.shipView(e.id)?.hit(e.amount, e.by?.look === 'beam');
           break;
         case 'refused':
           if (this.ownShips.has(e.id)) this.shipView(e.id)?.refuse();
