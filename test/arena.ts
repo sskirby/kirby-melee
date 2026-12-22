@@ -22,9 +22,12 @@ export const still = { ...calm, match: { ...calm.match, startOrbiting: false } }
 
 export const byId = (id: string) => shipById(ships, id);
 
-/** Two ships side by side above the planet, at rest and facing right, 250 apart. */
-export function duel(a: string, b: string, { aCfg = byId(a), bCfg = byId(b) }: { aCfg?: ShipConfig; bCfg?: ShipConfig } = {}) {
-  const w = new World(still, [aCfg, bCfg], { seed: 2 });
+/** `still` with no gravity either, for measuring exactly what a push did. */
+export const weightless = { ...still, physics: { ...still.physics, gravitationalConstant: 0 } };
+
+/** Two ships side by side above the planet, at rest and facing right, 250 apart. `rules` is the game config they fight under. */
+export function duel(a: string, b: string, { aCfg = byId(a), bCfg = byId(b), rules = still }: { aCfg?: ShipConfig; bCfg?: ShipConfig; rules?: GameConfig } = {}) {
+  const w = new World(rules, [aCfg, bCfg], { seed: 2 });
   const [s, t] = w.ships;
   s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = radians(0);
   t.x = 250; t.y = 400; t.vx = t.vy = 0; t.angle = radians(0);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { ships, still, byId, duel, hold } from './arena.ts';
+import { ships, still, byId, duel, run, hold } from './arena.ts';
 import type { Drone } from '../src/sim.ts';
 import { radians } from '../src/angles.ts';
 
@@ -134,4 +134,58 @@ test('a latched leech drains energy through a shield', () => {
   const rate = ability(byId('shard_lattice'), 'secondary', 'summon').drainPerSecond;
   assert.ok(Math.abs(drained(2) - rate * 0.5) < 0.1, `drained ${drained(2)}`);
   assert.equal(drained(2), drained(0));
+});
+
+test('a drone without a crew from the ship is gone when its time is up', () => {
+  const { w, s, t } = duel('hive_kraken', 'dominion_wedge');
+  t.x = 2000; // too far for the swarm to reach
+  w.step([{ secondary: true }]);
+  const life = ability(s.cfg, 'secondary', 'summon').droneLifetime;
+  hold(w, life - 0.2, [{}], ...w.drones);
+  assert.ok(w.drones.length > 0, 'still flying');
+  run(w, 0.4);
+  assert.equal(w.drones.length, 0);
+});
+
+test('a leech lets go when it has drained for its time', () => {
+  const { w, s, t } = duel('shard_lattice', 'dominion_wedge');
+  w.useAbility(s, 'secondary');
+  const d = w.drones[0];
+  d.x = t.x - t.r; d.y = t.y;
+  w.collide();
+  const time = ability(s.cfg, 'secondary', 'summon').drainTime;
+  hold(w, time - 0.1, [{}], s, t);
+  assert.equal(d.alive && d.attached, t);
+  hold(w, 0.2, [{}], s, t);
+  assert.equal(d.alive, false);
+});
+
+test('drones die with the ship that launched them', () => {
+  for (const id of ['bastion_carrier', 'hive_kraken', 'red_marlin']) {
+    const { w, s, t } = duel(id, 'dominion_wedge');
+    t.x = 1500;
+    w.step([{ secondary: true }]);
+    assert.ok(w.drones.length > 0);
+    w.damageShip(s, 999);
+    w.step([{}]);
+    assert.equal(w.drones.length, 0, id);
+  }
+});
+
+test('fighters circle the enemy and shoot at it rather than ramming it', () => {
+  const { w, s, t } = duel('bastion_carrier', 'dominion_wedge');
+  t.x = 500;
+  w.step([{ secondary: true }]);
+  hold(w, 2, [{}], s, t); // on their way
+  let nearest = Infinity;
+  const seen = new Set(w.projectiles);
+  for (let i = 0; i < 6 / w.dt; i++) {
+    hold(w, w.dt, [{}], s, t);
+    for (const d of w.drones) nearest = Math.min(nearest, w.arena.distance(d, t) - t.r);
+    for (const p of w.projectiles) seen.add(p);
+  }
+  assert.equal(w.drones.length, 2);
+  assert.ok(nearest > 40, `came within ${nearest} of the hull`);
+  assert.ok(seen.size > 12, `${seen.size} shots`);
+  assert.ok(t.crew < t.cfg.crew);
 });

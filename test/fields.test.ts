@@ -4,11 +4,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
-import { byId, duel, run, hold } from './arena.ts';
+import { byId, duel, run, hold, weightless } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
-import type { Ability } from '../src/types.ts';
+import type { Ability, ShipConfig } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
-import { shootDown } from '../src/sim/projectiles.ts';
+import { fireProjectiles, shootDown } from '../src/sim/projectiles.ts';
 
 test('a singularity opens a gravity well that pulls ships in', () => {
   const { w, s, t } = duel('singularity_frigate', 'dominion_wedge');
@@ -208,4 +208,81 @@ test('a singularity charge that hits a drone opens its well there', () => {
   assert.ok(charge.age < charge.lifetime, 'it hit something');
   assert.equal(w.wells.length, 1);
   assert.ok(w.arena.distance(w.wells[0], decoy) < decoy.r + charge.r + 10);
+});
+
+test('a gravity well pulls nothing beyond its radius', () => {
+  const { w, s, t } = duel('singularity_frigate', 'dominion_wedge', { rules: weightless });
+  t.x = 2000; t.y = 900;
+  w.step([{ secondary: true }]);
+  for (let i = 0; i < 2 / w.dt && !w.wells.length; i++) w.step([{}]);
+  const well = w.wells[0];
+  for (const [gap, pulled] of [[-10, true], [10, false]] as const) {
+    Object.assign(t, { x: well.x, y: well.y + well.radius + gap, vx: 0, vy: 0 });
+    Object.assign(s, { x: well.x - 1000, vx: 0, vy: 0 });
+    w.step([{}]);
+    assert.equal(t.vy < 0, pulled, `${gap} from its edge`);
+  }
+});
+
+/** Shuts down a ship that has been holding its primary (or has used its secondary) for a moment. */
+function shutDownWhile(cfg: ShipConfig, slot: 'primary' | 'secondary') {
+  const d = duel('hex_bloom', cfg.id, { bCfg: cfg });
+  run(d.w, 0.2, [{}, { [slot]: true }]);
+  return { ...d, shutdown: () => { d.w.useAbility(d.s, 'secondary'); assert.ok(d.t.status.shutdown > 0); } };
+}
+
+test('a shutdown cuts short whatever the ship was charging, sweeping, spooling or holding', () => {
+  const cases = [['veiled_crescent', 'primary', 'charging'], ['umbral_weaver', 'primary', 'sweep'], ['chrome_raider', 'secondary', 'spool'],
+    ['dominion_wedge', 'secondary', 'channel'], ['red_marlin', 'primary', 'holdCharge']] as const;
+  for (const [id, slot, what] of cases) {
+    const { w, s, t, shutdown } = shutDownWhile(byId(id), slot);
+    assert.ok(t[what], `${id} is using it`);
+    shutdown();
+    let done = 0;
+    w.onEvent = (e: SimEvent) => { if (e.type === 'beam' || e.type === 'blink' || e.type === 'ability') done++; };
+    w.step([{}, {}]);
+    assert.equal(t[what], null, `${id} ${what}`);
+    run(w, ability(s.cfg, 'secondary', 'area').status!.duration + 1);
+    assert.equal(done, 0, `${id} does not finish it afterwards`);
+    assert.equal(w.projectiles.length, 0, id);
+  }
+});
+
+test('a pulse pushes ships, enemy drones, rocks and kinetic shots away, wipes out energy shots and spares its own side', () => {
+  const carrier = { ...byId('concord_explorer'), primary: byId('hive_kraken').secondary }; // with drones of its own
+  const { w, s, t } = duel('concord_explorer', 'bastion_carrier', { aCfg: carrier, rules: weightless });
+  const ab = ability(s.cfg, 'secondary', 'area');
+  t.x = s.x + 150;
+  w.useAbility(t, 'secondary');
+  const enemyDrone = w.drones[0];
+  w.useAbility(s, 'primary');
+  const ownDrone = w.drones.find((d) => d.owner === s)!;
+  const shot = (owner: typeof s, x: number, gravity: boolean) => {
+    fireProjectiles(w, owner, ability(byId('talon_interceptor'), 'primary', 'projectile'));
+    return Object.assign(w.projectiles[w.projectiles.length - 1], { x: s.x + x, y: s.y, vx: 0, vy: 0, gravity });
+  };
+  const kinetic = shot(t, -100, true), energy = shot(t, -100, false), own = shot(s, -100, true), ownEnergy = shot(s, -100, false);
+  Object.assign(enemyDrone, { x: s.x, y: s.y + 120, vx: 0, vy: 0 });
+  Object.assign(ownDrone, { x: s.x, y: s.y + 120, vx: 0, vy: 0 });
+  const rock = w.spawnAsteroid({ x: s.x, y: s.y - 120, vx: 0, vy: 0, r: 20 });
+  const farRock = w.spawnAsteroid({ x: s.x, y: s.y - ab.radius - 25, vx: 0, vy: 0, r: 20 });
+  assert.ok(w.useAbility(s, 'secondary'));
+  const v = (e: { vx: number; vy: number }) => [Math.round(e.vx) + 0, Math.round(e.vy) + 0];
+  assert.deepEqual(v(t), [ab.push, 0]);
+  assert.deepEqual(v(enemyDrone), [0, ab.push]);
+  assert.deepEqual(v(rock), [0, -ab.push / 2], 'rocks half as hard');
+  assert.deepEqual(v(kinetic), [-ab.push, 0]);
+  assert.ok(kinetic.alive);
+  assert.equal(energy.alive, false);
+  assert.deepEqual([v(ownDrone), v(own), ownEnergy.alive], [[0, 0], [0, 0], true]);
+  assert.deepEqual(v(farRock), [0, 0], 'out of reach');
+});
+
+test('a flak cloud hits a rock once however long it stays', () => {
+  const { w, flak } = flakVolley(1500);
+  const rock = w.spawnAsteroid({ x: w.zones[0].x, y: w.zones[0].y, vx: 0, vy: 0, r: 30 });
+  const hp = rock.hp;
+  assert.ok(hp > flak.damage * 2);
+  hold(w, flak.duration / 2, [{}], rock);
+  assert.equal(rock.hp, hp - flak.damage);
 });

@@ -13,7 +13,7 @@ import { follow, frameShips, newSight, outOfSight, screenSpots } from '../src/fr
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
-import { config, ships, game, calm, still, byId, duel, run, withAbility } from './arena.ts';
+import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
 import type { Asteroid, Projectile } from '../src/sim.ts';
 import type { CentralBodyType } from '../src/types.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within, type Degrees } from '../src/angles.ts';
@@ -87,6 +87,38 @@ test('crew reaching zero destroys the ship and ends the match', () => {
   assert.equal(w.winner, 0);
 });
 
+test('ships that die together, or within the end delay of each other, draw, and the match is over only after the delay', () => {
+  /** Destroys player 1's ship at once and player 2's `later` seconds after (null = never), and steps until the match ends. */
+  const end = (later: number | null) => {
+    const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
+    const overs: (number | null)[] = [];
+    w.onEvent = (e) => { if (e.type === 'over') overs.push(e.winner); };
+    w.damageShip(w.ships[0], 999);
+    let took = 0;
+    while (!w.over && took < 10) {
+      if (later !== null && took >= later) w.damageShip(w.ships[1], 999);
+      w.step([]);
+      took += w.dt;
+      if (!w.over) assert.equal(w.winner, null, 'undecided until then');
+    }
+    assert.ok(Math.abs(took - game.match.endDelay) < 0.05, `over after ${took} s`);
+    assert.deepEqual(overs, [w.winner], 'announced once');
+    return w.winner;
+  };
+  assert.equal(end(0), -1, 'in the same step');
+  assert.equal(end(game.match.endDelay - 0.1), -1, 'just within the delay');
+  assert.equal(end(null), 1, 'the other ship lived');
+});
+
+test('a ship that dies after the match is over does not change who won', () => {
+  const w = new World(calm, [ships[0], ships[1]], { seed: 1 });
+  w.damageShip(w.ships[0], 999);
+  run(w, game.match.endDelay + 0.1);
+  w.damageShip(w.ships[1], 999);
+  run(w, game.match.endDelay + 0.1);
+  assert.equal(w.winner, 1);
+});
+
 test('kinetic shots fall toward the planet, energy shots fly straight', () => {
   const w = new World(calm, [ships[0]], { seed: 1 });
   const mk = (gravity: boolean) => ({ id: 0, kind: 'projectile', owner: w.ships[0], x: 0, y: 200, vx: 100, vy: 0, r: 2, age: 0, lifetime: 9, gravity, alive: true }) as unknown as Projectile; // only the fields the physics step reads
@@ -127,6 +159,89 @@ test('a ramming prow deals its ram damage and takes none', () => {
   assert.equal(s.buff, null);
   assert.equal(s.crew, s.cfg.crew);
   assert.ok(t.crew <= t.cfg.crew - ability(s.cfg, 'secondary', 'buff').ramDamage);
+});
+
+test('it does not matter which player rams, and two ramming ships hurt each other', () => {
+  /** Crew each ship loses when they meet head on, the first `rams` flags saying who has the ram on. */
+  const collide = (...rams: [boolean, boolean]) => {
+    const { w, s, t } = duel('basilica_dreadnought', 'basilica_dreadnought', { rules: weightless });
+    Object.assign(t, { x: s.x + s.r + t.r + 10, vx: -150 });
+    s.vx = 150;
+    [s, t].forEach((ship, i) => { if (rams[i]) w.useAbility(ship, 'secondary'); });
+    run(w, 0.2);
+    for (const ship of [s, t]) assert.equal(ship.buff, null, 'the ram is spent');
+    return [s, t].map((ship) => ship.cfg.crew - ship.crew);
+  };
+  const ram = ability(byId('basilica_dreadnought'), 'secondary', 'buff').ramDamage;
+  const bump = Math.round(300 * game.collisions.damagePerSpeed);
+  assert.deepEqual(collide(false, false), [bump, bump], 'a plain bump hurts both');
+  assert.deepEqual(collide(true, false), [0, ram + bump]);
+  assert.deepEqual(collide(false, true), [ram + bump, 0]);
+  assert.deepEqual(collide(true, true), [ram + bump, ram + bump]);
+});
+
+test('ships that bump lose at least one crew each from minDamageSpeed up, and none below it', () => {
+  const { minDamageSpeed } = game.collisions;
+  const lost = (speed: number) => {
+    const rules = { ...weightless, collisions: { ...game.collisions, damagePerSpeed: 0.001 } }; // rounds to nothing
+    const { w, s, t } = duel('iron_swarm', 'dominion_wedge', { rules });
+    t.x = s.x + s.r + t.r - 1;
+    s.vx = speed;
+    w.collide();
+    return [s, t].map((ship) => ship.cfg.crew - ship.crew);
+  };
+  assert.deepEqual(lost(minDamageSpeed + 1), [1, 1]);
+  assert.deepEqual(lost(minDamageSpeed - 1), [0, 0]);
+});
+
+test('hitting the central body hurts by the speed, with a moment\'s grace before it can hurt again', () => {
+  const { w, s } = duel('iron_swarm', 'dominion_wedge', { rules: weightless });
+  const { damagePerSpeed, minDamage } = game.centralBody;
+  const crash = (speed: number) => {
+    const before = s.crew;
+    Object.assign(s, { x: w.centralBody.r + s.r - 1, y: 0, vx: -speed, vy: 0 });
+    w.collide();
+    assert.ok(s.vx > 0, 'bounces off');
+    return before - s.crew;
+  };
+  assert.equal(crash(200), Math.round(200 * damagePerSpeed));
+  assert.equal(crash(200), 0, 'straight after');
+  s.x = 1000;
+  run(w, 0.5);
+  assert.equal(crash(35), minDamage, 'a slow one');
+});
+
+test('a shot rock breaks into smaller ones flying apart, a pebble and one that hits the central body just break', () => {
+  const { splitMinRadius, fragments } = game.asteroids;
+  const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+  const at = { x: 800, y: 800, vx: 50, vy: 0 };
+  const big = w.spawnAsteroid({ ...at, r: splitMinRadius });
+  w.damageAsteroid(big, big.hp);
+  w.step([]);
+  assert.equal(w.asteroids.length, fragments);
+  for (const a of w.asteroids) {
+    assert.ok(a.r < big.r && a.mass * fragments < big.mass);
+    assert.ok(w.arena.distance(a, big) < big.r * 2);
+  }
+  const [a, b] = w.asteroids, apart = w.arena.distance(a, b);
+  run(w, 0.2);
+  assert.ok(w.arena.distance(a, b) > apart + 5, 'flying apart');
+
+  w.asteroids = [];
+  const pebble = w.spawnAsteroid({ ...at, r: splitMinRadius - 1 });
+  w.damageAsteroid(pebble, pebble.hp);
+  w.spawnAsteroid({ x: w.centralBody.r + 20, y: 0, vx: 0, vy: 0, r: 30 });
+  w.step([]);
+  assert.equal(w.asteroids.length, 0);
+});
+
+test('rocks that bump into each other bounce, and say so for the sound', () => {
+  const w = new World(weightless, [ships[0], ships[1]], { seed: 1 });
+  const a = w.spawnAsteroid({ x: 800, y: 800, vx: 100, vy: 0, r: 20 });
+  const b = w.spawnAsteroid({ x: 838, y: 800, vx: -100, vy: 0, r: 20 });
+  w.collide();
+  assert.ok(a.vx < 0 && b.vx > 0);
+  assert.deepEqual(w.drainEvents().filter((e) => e.type === 'bump').map((e) => [e.speed, e.rocks]), [[200, true]]);
 });
 
 test('each match rolls its planet and asteroids from the seed', () => {
