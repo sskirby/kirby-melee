@@ -479,7 +479,13 @@ test('the online status bar covers nothing in the picker or the match\'s screens
   });
   const end = () => guest.page.evaluate(() => window.kirbyMelee.endDuel({ crew: [5, 0], energy: [5, 0] }));
   for (const id of ['#pause', '#between', '#over']) {
-    if (id === '#between') await end();
+    if (id === '#between') {
+      await end();
+      // Before any scrolling, the button that goes on waits just above the bar.
+      const gap = await guest.page.evaluate(() => document.querySelector('#net-info')!.getBoundingClientRect().top - document.querySelector('#btn-next')!.getBoundingClientRect().bottom);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(25);
+    }
     if (id === '#over') while (await guest.page.evaluate(() => window.kirbyMelee.state) !== 'over') await end();
     const { scrolls, under } = await covered(id);
     expect(scrolls, `${id} is taller than the phone, so its end could be under the bar`).toBe(true);
