@@ -87,3 +87,30 @@ test('a flak shell is drawn at half the size it hits at', async ({ page }) => {
   expect(shells.length).toBe(6);
   for (const s of shells) expect(s).toEqual({ hits: 14, drawn: 7 });
 });
+
+test('a modded flak shell that looks like a mine is shrunk too, and a full-size shot gets a view of its own', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'red_marlin'], humans: [true, true], seed: 2 });
+    k.setRendering(true);
+    const w = k.world!;
+    const primary = w.ships[0].cfg.primary!;
+    if (primary.type === 'projectile') primary.look = 'mine';
+    w.useAbility(w.ships[0], 'primary');
+    k.tick(1 / 60);
+    const shell = w.projectiles[0];
+    const drawn = () => (k.renderer.views.get(shell.id) as unknown as { obj: { scale: { x: number } } }).obj.scale.x;
+    const small = drawn();
+    // As after an online resync: the same id is now a shot that isn't a flak shell.
+    shell.flak = null;
+    w.loads++;
+    k.renderer.render(w, 0);
+    return { small, full: drawn() };
+  });
+  // A mine throbs by 15% around its size: 7 for the shell, 14 for the full shot.
+  expect(seen.small).toBeGreaterThan(5.9);
+  expect(seen.small).toBeLessThan(8.1);
+  expect(seen.full).toBeGreaterThan(11.8);
+});
