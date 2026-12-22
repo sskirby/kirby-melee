@@ -119,19 +119,21 @@ test('where it scrolls, no text shows under or around the way back, nor does the
   }
 });
 
-test('the button is clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
+test('the button is in the corner, clear of the rest of the menu, and long key names stay on the screen', async ({ page }) => {
   const side = { thrust: 'BracketLeft', down: 'BracketRight', left: 'NumpadDivide', right: 'NumpadSubtract', primary: 'MediaTrackPrevious', secondary: 'MediaTrackNext' };
   await openGame(page, { tweaks: { 'config/controls.json': { players: [side, side] } } });
   await expect(page.locator('#hazard-level')).toHaveAttribute('title', /High brings more asteroids/);
-  await page.evaluate(() => { const k = window.kirbyMelee; k.newHere = true; k.render(); });
+  await page.evaluate(() => { const k = window.kirbyMelee; k.newHere = true; k.choose(0, 'bastion_carrier'); k.render(); }); // a ship with a tall card
   for (const [width, height] of [[1920, 1000], [1435, 900], [1366, 650], [1110, 900], [1109, 600], [960, 900], [960, 600], [861, 900], [800, 600], [701, 600], [640, 600], [500, 700]]) {
     await page.setViewportSize({ width, height });
     const how = (await page.locator('#btn-how').boundingBox())!;
+    expect([how.x, how.y], `${width}x${height}`).toEqual([12, 12]);
     for (const sel of ['#menu h1', '#mode-tabs', '#sound-toggle', '.picked-sheet.p0']) {
       const el = page.locator(sel), other = await el.count() ? await el.boundingBox() : null; // (no card in a narrow window)
       const apart = !other || how.x + how.width <= other.x || other.x + other.width <= how.x || how.y + how.height <= other.y || other.y + other.height <= how.y;
       expect(apart, `${width}x${height}: ${sel}`).toBe(true);
     }
+    if (width >= 960) await expect(page.locator('.picked-sheet.p0')).toBeInViewport({ ratio: 1 });
     expect(how.height, `${width}x${height}: on one line`).toBeLessThan(45);
   }
   await page.locator('#btn-how').click();
@@ -166,17 +168,19 @@ test('online, someone who opens it is not ready any more, and it closes as a mat
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 
-  test('it tells about the touch controls, and its button leaves the menu\'s buttons in one row', async ({ page }) => {
+  test('the button is a question mark in the corner, left of the logo and the switches, and it tells about the touch controls', async ({ page }) => {
     await openGame(page);
-    for (const [width, height] of [[844, 390], [734, 343], [731, 343], [667, 331], [661, 331], [610, 331], [568, 320]]) {
+    for (const [width, height] of [[844, 390], [734, 343], [721, 343], [667, 331], [661, 331], [660, 331], [568, 320]]) {
       await page.setViewportSize({ width, height });
-      const boxes = await Promise.all(['#btn-fight', '#btn-online', '#btn-how'].map(async (sel) => (await page.locator(sel).boundingBox())!));
-      const [fight, online, how] = boxes;
-      expect(online.x, `${width}x${height}`).toBeGreaterThan(fight.x + fight.width);
-      expect(how.x, `${width}x${height}`).toBeGreaterThan(online.x + online.width);
-      expect(how.height, `${width}x${height}: on one line`).toBeLessThan(45);
-      const sound = (await page.locator('#sound-toggle').boundingBox())!;
-      expect(how.x + how.width, `${width}x${height}: clear of the sound button`).toBeLessThanOrEqual(sound.x);
+      const at = `${width}x${height}`, box = async (sel: string) => await page.locator(sel).boundingBox();
+      const how = (await box('#btn-how'))!, logo = await box('#menu h1'), modes = (await box('#mode-tabs'))!, hazards = (await box('#hazard-level'))!;
+      expect(how.x, at).toBeLessThan(12);
+      expect(how.y, at).toBeLessThan(12);
+      expect(how.width, `${at}: a question mark`).toBeLessThan(40);
+      if (width > 660) expect(logo, `${at}: the logo shows`).not.toBeNull();
+      expect((logo ?? modes).x, at).toBeGreaterThan(how.x + how.width);
+      expect(hazards.x + hazards.width, at).toBeLessThan(width);
+      expect(how.y + how.height, at).toBeLessThanOrEqual((await box('#players'))!.y);
     }
     await page.locator('#btn-how').tap();
     await expect(screen(page)).toContainText('Touch the lower left');

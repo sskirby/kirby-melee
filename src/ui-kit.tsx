@@ -54,7 +54,7 @@ export function holes(spots: readonly Spot[]): CSSProperties {
 /** The game's name, glowing. Smaller in a short window, and smaller still on a phone, where the smallest have no room for it. */
 export function Logo() {
   return (
-    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[660px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
+    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[720px]:text-sm phone:max-[720px]:tracking-[1px] phone:max-[660px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
       KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
     </h1>);
 }

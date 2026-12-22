@@ -32,6 +32,8 @@
   --color-accent-edge: #4f7fc4;
   --color-chip: #1a2133;         /* code, tooltips */
   --color-track: #10182a;        /* HUD bars */
+  --color-crew: #5fd68a;         /* bright ends of the HUD bars */
+  --color-energy: #5fa8ff;
   --color-field: #0b1120;        /* text inputs */
   --color-gold: #ffd27a;         /* notes, online status, headings */
   --color-error: #ff8a8a;

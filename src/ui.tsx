@@ -7,8 +7,8 @@
 // and text is always escaped.
 //
 // Two things stay outside React on purpose: what changes every frame, which
-// Game.updateHud writes directly (the HUD bars, and what dims or hides the touch
-// controls), and the config editor (editor.ts).
+// Game.updateHud writes directly (the HUD bars, and what dims the HUD's
+// ability labels and dims or hides the touch controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } from 'react';
 import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -16,8 +16,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
+import { matchesIn } from './tally.ts';
 import { roasts } from './roast.ts';
-import { cardRows } from './abilities/index.ts';
+import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
 import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
@@ -29,8 +30,8 @@ import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
 import type { Game, HeldAction, Mode } from './main.ts';
 import { COMING_BACK, type OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
-import { clock } from './util.ts';
-import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
+import { clock, short } from './util.ts';
+import type { Ability, Color, PlayerKeys, ShipConfig, Slot } from './types.ts';
 import {
   Badge, BAR_BUTTON, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
 } from './ui-kit.tsx';
@@ -137,6 +138,7 @@ function Announcer({ g }: GameProps) {
     toast: g.toastText,
     ...waitNews(g),
     screen: screenNews(g),
+    tally: g.overlay === 'over' || g.overlay === 'replay' /* or it is read again afterwards */ ? tallyNews(g) : '',
     roasts: result ? roastLines(g).join(' ') : '',
     next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
     note: noteNews(g),
@@ -254,8 +256,9 @@ function Menu({ g }: GameProps) {
   const note = tweaksNote(g);
   return (
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
-      {/* On a phone the name, the switches and the full-screen button share one row. */}
-      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:px-2">
+      <HowToPlayButton g={g} />
+      {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
+      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[720px]:gap-2 phone:pr-2 phone:pl-13">
         <Logo />
         <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 min-[960px]:max-[1110px]:gap-x-4 phone:flex-nowrap phone:gap-x-3">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
@@ -284,7 +287,6 @@ function Menu({ g }: GameProps) {
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}
           {(!g.online || g.online.me === 0) && <Button id="btn-tweaks" className="phone:[display:none]" onClick={() => g.openEditor()}>Tweak config</Button>}
-          <HowToPlayButton g={g} />
         </div>
         <div className="contents phone:col-start-1 phone:row-start-1 phone:block phone:text-2xs phone:leading-tight">
           {note && (
@@ -314,16 +316,11 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
   ? <Button id="btn-take-seat" big className={className} onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>
   : null);
 
-/**
- * Pointed out to someone who has never been here. At the menu's top left, as the bar at the bottom has no room beside the
- * sound button in a small window, and level with player 1's column where the picked ship's card may reach up into the corner.
- * On a phone, whose top row is full, in the bar. Where even that is tight it is a question mark.
- */
+/** In the menu's top left corner, and pointed out to someone who has never been here. Where the corner has little room, as on a phone, it is a question mark. */
 const HowToPlayButton = ({ g }: GameProps) => (
-  <Button id="btn-how" className={cx('absolute top-3 left-3 min-[960px]:left-[max(169px,50vw-386px)] phone:static phone:py-2', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
-    {g.newHere && <span className={cx('max-[860px]:[display:none] min-[960px]:max-[1110px]:[display:none]', g.spectating ? 'phone:[display:none]' : 'phone:max-[730px]:[display:none] phone:min-[731px]:inline')}>New here? </span>}
-    <span className={cx('max-[700px]:sr-only', g.spectating ? 'phone:sr-only' /* beside a longer note */ : 'phone:max-[700px]:min-[661px]:not-sr-only')}>How to play</span>
-    <span aria-hidden="true" className={cx('[display:none] max-[700px]:inline', g.spectating ? 'phone:inline' : 'phone:max-[700px]:min-[661px]:[display:none]')}>?</span>
+  <Button id="btn-how" className={cx('absolute top-3 left-3 phone:top-1.5 phone:left-2 phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
+    {g.newHere && <span className="max-[860px]:[display:none] phone:[display:none]">New here? </span>}
+    <span className="max-[700px]:sr-only phone:sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:inline">?</span>
   </Button>);
 
 /** By touch, while the page could be full screen and isn't: a button for it. `children`: words beside its icon. */
@@ -651,17 +648,24 @@ function ShakeSwitch() {
     </SwitchRow>);
 }
 
+/** The labels of the keys that do `action` for player i's ship. Online, either set of keys flies your own ship; offline, each player has their own. */
+function keysFor(g: Game, i: number, action: keyof PlayerKeys): string[] {
+  const { players } = g.config.controls;
+  const codes = (g.online ? players : [players[i]]).map((k) => k[action]).filter((c): c is string => !!c);
+  return [...new Set(codes)].map(keyLabel);
+}
+
+/** An ability's name, or which key it is on if it has none. */
+const abilityName = (ship: ShipConfig, slot: Slot): string => ship[slot]?.name || (slot === 'primary' ? 'Primary' : 'Special');
+
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
 function PauseKeys({ g }: GameProps) {
   const { controls } = g.config;
   const ships = g.world?.ships ?? [];
   const o = g.online;
-  // Online, either set of keys flies your own ship; offline, each human has their own set.
   const shown = ships.map((s, i) => ({ s, i })).filter(({ i }) => (o ? !o.watching && i === o.me : g.picks[i]?.human));
   if (!shown.length) return null;
-  const sets = (i: number) => (o ? controls.players : [controls.players[i]]);
-  const keys = (i: number, action: keyof PlayerKeys) =>
-    sets(i).map((k) => k[action]).filter((c): c is string => !!c).map(keyLabel).join(' or ');
+  const keys = (i: number, action: keyof PlayerKeys) => keysFor(g, i, action).join(' or ');
   const muteKey = g.sound.status !== 'off' && controls.mute;
   return (
     <div id="pause-keys" className="mt-2 flex flex-col items-center gap-2">
@@ -673,8 +677,8 @@ function PauseKeys({ g }: GameProps) {
               {([
                 ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
                 ['Thrust', keys(i, 'thrust')],
-                [s.cfg.primary?.name ?? 'Primary', keys(i, 'primary')],
-                [s.cfg.secondary?.name ?? 'Special', keys(i, 'secondary')],
+                [abilityName(s.cfg, 'primary'), keys(i, 'primary')],
+                [abilityName(s.cfg, 'secondary'), keys(i, 'secondary')],
               ] as const).map(([what, key]) => (
                 <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
             </dl>
@@ -729,7 +733,11 @@ function Over({ g }: GameProps) {
   return (
     <Overlay id="over" bar={!!g.online}>
       <Title color={r.color}>{r.title}</Title>
-      <Sub>{r.sub}</Sub>
+      {/* (Side by side on a phone, to leave more of its low screen to the buttons.) */}
+      <div className="flex flex-col items-center gap-3.5 phone:flex-row phone:flex-wrap phone:justify-center phone:gap-x-6 phone:gap-y-1">
+        <Sub>{r.sub}</Sub>
+        <TallyLine g={g} />
+      </div>
       <Roasts g={g} />
       <Teams g={g} />
       {!g.parted && <Note>{rematchNote(g)}</Note>}
@@ -737,8 +745,8 @@ function Over({ g }: GameProps) {
       {/* (Named after the match that ended: online, the other player may have switched the mode since.) */}
       {g.parted ? <PartedButtons g={g} why /> : !g.spectating && (
         <>
-          {/* (Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
-          {again && <Button id="btn-rematch" big className="max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>Rematch{g.teamMatch && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {/* (Always in view, as on a phone big teams are taller than the screen. Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
+          {again && <Button id="btn-rematch" big className="sticky bottom-0 z-1 max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>Rematch{g.teamMatch && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>}
           {again
             ? <Button id="btn-menu" onClick={() => g.showMenu()}>{g.teamMatch ? 'Change teams' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
             : <Button id="btn-menu" big onClick={() => g.showMenu()}>To the picker <Shortcut g={g}>Enter</Shortcut></Button>}
@@ -784,7 +792,7 @@ function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
-  const title = !g.online || g.spectating ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
+  const title = g.you === null ? `Player ${w + 1} wins!` : w === g.you ? 'You win!' : 'You lose';
   return { title, color: g.colors[w], sub: `${world.ships[w].cfg.name} with ${g.crewLeft[w]} crew left` };
 }
 
@@ -793,11 +801,29 @@ function teamResult(g: Game): Result | null {
   const w = tm?.winner;
   if (!tm || w == null) return null;
   if (w < 0) return { title: 'Both teams destroyed', sub: 'The last two ships took each other out.' };
-  const title = !g.online || g.spectating ? `Player ${w + 1}'s team wins!` : w === g.online.me ? 'Your team wins!' : 'Your team lost';
+  const title = g.you === null ? `Player ${w + 1}'s team wins!` : w === g.you ? 'Your team wins!' : 'Your team lost';
   const left = tm.teams[w].filter((e) => !e.lost);
   const lead = left[0], more = left.length - 1, n = tm.duels.length;
   const sub = `${g.ship(lead.id).name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${n} duel${n === 1 ? '' : 's'}.`;
   return { title, color: g.colors[w], sub };
+}
+
+/** How many matches were drawn, as the end of a running score. */
+const drawsNote = (draws: number): string => (!draws ? '' : `, ${draws} draw${draws === 1 ? '' : 's'}`);
+
+/** The running score over rematches, for a screen reader. */
+const tallyNews = (g: Game): string => (matchesIn(g.tally)
+  ? `Score: ${g.playerName(0)} ${g.tally.wins[0]}, ${g.playerName(1)} ${g.tally.wins[1]}${drawsNote(g.tally.draws)}.` : '');
+
+/** The running score over rematches. Nothing if there is none: someone else has taken the seat across. */
+function TallyLine({ g }: GameProps) {
+  const { tally } = g;
+  if (!matchesIn(tally)) return null;
+  const side = (i: number) => <span style={{ color: g.colors[i] }}>{g.playerName(i)}</span>;
+  return (
+    <p id="tally" className="m-0 text-lg tabular-nums">
+      {side(0)} <b>{tally.wins[0]} – {tally.wins[1]}</b> {side(1)}<span className="opacity-60">{drawsNote(tally.draws)}</span>
+    </p>);
 }
 
 /** How the last duel of a team battle ended. */
@@ -869,7 +895,7 @@ function Teams({ g }: GameProps) {
     <div className="teams flex gap-[18px]">
       {tm.teams.map((team, p) => (
         <Panel key={p} color={g.colors[p]} className="side min-w-[230px] px-3 py-2">
-          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.online && !g.spectating ? (p === g.online.me ? 'Your team' : 'Their team') : `Player ${p + 1}`} · {tm.remaining(p)} left</h3>
+          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.you === null ? `Player ${p + 1}` : p === g.you ? 'Your team' : g.online ? 'Their team' : 'The computer\'s team'} · {tm.remaining(p)} left</h3>
           <ol className="m-0 list-decimal pl-5 text-sm leading-[1.6]">
             {team.map((e, i) => {
               const s = g.ship(e.id);
@@ -986,10 +1012,14 @@ function playerTag(g: Game, i: number) {
 
 /**
  * The two players' HUD panels. Only the frame is drawn here: the crew and energy
- * bars and the "dead" fade change every frame, so Game.updateHud writes those
- * straight into the page and React leaves them alone.
+ * bars, the dimmed ability labels and the "dead" fade change every frame, so
+ * Game.updateHud writes those straight into the page and React leaves them alone.
  */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
+  // New labels come up dimmed if they should be, not a frame later.
+  useLayoutEffect(() => g.updateAbilityLabels());
+  // Only for whoever flies by keyboard here: the touch buttons have the names on them, and in a replay the keys do nothing.
+  const labelled = g.touchUi || g.replay ? [] : g.playersHere();
   return (
     <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
@@ -1000,6 +1030,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
             <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
+            {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={ship.cfg} />)}
           </HudPanel>);
       })}
     </div>);
@@ -1017,12 +1048,27 @@ function HudPanel({ i, color, children }: { i: number; color: Color; children: R
 
 /** A crew or energy bar. Game.updateHud sets its `.fill` width and `.label` text every frame. */
 function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
-  const colors = kind === 'crew' ? 'from-[#2f9e5a] to-[#5fd68a]' : 'from-[#2a5fb8] to-[#5fa8ff]';
+  const colors = kind === 'crew' ? 'from-[#2f9e5a] to-crew' : 'from-[#2a5fb8] to-energy';
   return (
     <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5 phone:mt-0.5 phone:h-1.5')}>
       {/* Dark at the label's end, on both sides. */}
       <div className={cx('fill absolute inset-y-0 transition-[width] duration-100 ease-linear', right ? 'right-0 bg-linear-to-l' : 'left-0 bg-linear-to-r', colors)}></div>
       <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000] phone:[display:none]"></span>
+    </div>);
+}
+
+/** One of a player's abilities under their energy bar: its key, name and energy cost. Game.updateAbilityLabels sets `data-no-energy`, which dims it. */
+function AbilityLabel({ g, i, slot, ship }: PlayerProps & { slot: Slot; ship: ShipConfig }) {
+  const ab = ship[slot];
+  if (!ab) return null;
+  return (
+    <div className={cx('ability mt-1 flex items-start gap-1.5 text-2xs leading-4 data-no-energy:opacity-45 phone:[display:none]', i > 0 && 'flex-row-reverse')} data-player={i} data-slot={slot}>
+      {/* (Two long key names go one above the other, or they would leave no room for the ability's.) */}
+      <span className={cx('flex max-w-1/2 flex-none flex-wrap gap-1', i > 0 && 'justify-end')}>
+        {keysFor(g, i, slot).map((key) => <span key={key} className="key min-w-4 rounded-[3px] border border-edge px-1 text-center leading-3.5 font-bold">{key}</span>)}
+      </span>
+      <span className="name min-w-0 flex-1 wrap-anywhere">{abilityName(ship, slot)}</span>
+      <span className="cost flex-none font-bold text-energy">{energyPrice(ab)}</span>
     </div>);
 }
 
@@ -1202,7 +1248,7 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
     // One too tall for the window keeps to the numbers. (If they don't fit either, it scrolls.)
     delete el.dataset.brief;
     if (el.scrollHeight > el.clientHeight) el.dataset.brief = '';
-    el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen })}px`;
+    el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen, i })}px`;
   };
   useLayoutEffect(place);
   useEffect(() => {
@@ -1217,7 +1263,7 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
 }
 
 // What each ability type's stat sheet shows: [field, label, unit]. Zero / false values are left out.
-const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? +v.toFixed(2) : v}${unit}`);
+const fmt = (v: unknown, unit = '') => (v === true ? 'yes' : `${typeof v === 'number' ? short(v) : v}${unit}`);
 /** How many characters fit on one line of a stat sheet's column. */
 const COLUMN_CHARS = 18;
 /** A stat: its label and value in one column, or across both when they are too long for that. A long value is text to read, so it isn't bold. */
