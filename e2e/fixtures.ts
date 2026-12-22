@@ -39,8 +39,12 @@ export async function openGame(page: Page, { tweaks, query = '', wait = true }: 
       }
     }, [TWEAKS_KEY, tweaks] as const);
   }
+  let t = Date.now();
   await page.goto(`/${query}`);
+  if (process.env.TIMING) console.log('TIME goto', Date.now() - t);
+  t = Date.now();
   if (wait) await waitForGame(page);
+  if (process.env.TIMING) console.log('TIME waitForGame', Date.now() - t);
 }
 
 /**
