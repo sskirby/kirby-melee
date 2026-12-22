@@ -171,6 +171,19 @@ test('knives from both slots share the places on one circle, and keep to themsel
   uneven.fill('secondary'); uneven.fill('primary');
   assert.equal(new Set(uneven.places()).size, max + 2, 'different limits, and still no two in one place');
 
+  // Knives spaced for one slot are between the places of both. (1 and 2 throw from a slot, x loses the first knife, y the last.)
+  for (const [limits, order] of [[[4, 5], '1111x222221'], [[3, 6], '22222y22111']] as const) {
+    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: { ...byId('polite_disagreement'), primary: { ...knives, maxActive: limits[0] }, secondary: { ...knives, maxActive: limits[1] } } });
+    t.x = 2000;
+    for (const act of order) {
+      s.energy = s.cfg.energy.max; s.cd.primary = s.cd.secondary = 0;
+      if (act === 'x') w.projectiles.shift();
+      else if (act === 'y') w.projectiles.pop();
+      else assert.ok(w.useAbility(s, act === '1' ? 'primary' : 'secondary'));
+    }
+    assert.ok(Math.min(...knifeGaps(w)) > 5, `limits ${limits}: gaps ${knifeGaps(w).map(Math.round)}`);
+  }
+
   for (const orbit of [{ ...knives.orbit!, radius: knives.orbit!.radius + 30 }, { ...knives.orbit!, degPerSecond: degrees(knives.orbit!.degPerSecond + 40) }]) {
     const two = both({ orbit });
     two.fill('primary'); two.fill('secondary');

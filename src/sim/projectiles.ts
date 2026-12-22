@@ -143,7 +143,14 @@ function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
   for (let n = 1; n < places; n++) {
     if (!circling.some((p) => within(normAngle(p.theta - place(n)), gap / 2))) return place(n);
   }
-  return place(circling.length); // every place is taken: with no maxActive, they double up
+  if (circling.length >= places) return place(circling.length); // every place is taken: with no maxActive, they double up
+  // Knives thrown before the other slot's came out are between places, and can be in the way of two: into the widest gap.
+  let widest = 0, middle = turned(s.angle, HALF_TURN);
+  for (const p of circling) {
+    const toNext = Math.min(FULL_TURN, ...circling.map((q) => normAngle(q.theta - p.theta - HALF_TURN) + HALF_TURN).filter((by) => by > 1e-9));
+    if (toNext > widest) { widest = toNext; middle = turned(p.theta, radians(toNext / 2)); }
+  }
+  return middle;
 }
 
 export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mult = 1, size = 1): void {
