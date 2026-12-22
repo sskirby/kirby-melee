@@ -209,6 +209,7 @@ export class Game {
     this.ui = mountUi($('#ui'), this);
     this.setupEditor();
     this.sound.onChange = () => this.render();
+    window.addEventListener('pagehide', (e) => this.pageClosing(e.persisted));
     // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
     this.render();
@@ -746,20 +747,25 @@ export class Game {
   /** Skip drawing (tests that only check game state run much faster without it). */
   setRendering(on = true) { this.rendering = on; }
 
+  /** The pause key was pressed, or Esc: the buttons say "(Esc)" whatever the pause key is. */
+  pausePressed(): boolean {
+    return this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape');
+  }
+
   tick(dt: number): void {
     // The config editor owns the keyboard (it closes itself on Esc).
     if (this.editor.isOpen) {
-      if (this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape')) this.editor.close();
+      if (this.pausePressed()) this.editor.close();
       this.keys.clearPressed();
     }
     if (this.overlay === 'online') {
       // The host / join dialog owns the keyboard: Esc closes it, the mute key still mutes,
-      // nothing else reaches the picker. (Typing in the room-code field never gets here.)
-      if (this.keys.consume(this.config.controls.pause)) this.leaveOnline();
+      // nothing else reaches the picker. (Of what is typed in the room-code field, only Esc gets here.)
+      if (this.pausePressed()) this.leaveOnline();
       if (this.keys.consume(this.config.controls.mute)) this.sound.toggleMute();
       this.keys.clearPressed();
     }
-    if (this.keys.consume(this.config.controls.pause)) {
+    if (this.pausePressed()) {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between') this.quitMatch();
@@ -851,6 +857,16 @@ export class Game {
     this.showMenu();
     // A reason that asks for a reload (two versions of the game) offers one, and stays up long enough to read and press.
     if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: reloadLatest } : null);
+  }
+
+  /**
+   * The tab is closing or going to another page: say goodbye now, as the other side can't tell that from a
+   * bad connection. A page the browser keeps (`kept`), to show again on Back, leaves the online game properly.
+   */
+  pageClosing(kept: boolean): void {
+    if (!this.online) return;
+    if (kept) this.leaveOnline();
+    else this.online.close();
   }
 
   toast(text: string, ms = 6000, action: Game['toastAction'] = null): void {
