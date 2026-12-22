@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { still, byId, duel, run, hold, withAbility } from './arena.ts';
+import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
 import { attachTether } from '../src/sim/ships.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
@@ -313,5 +313,108 @@ test('a ship that jumps while laying a light wall starts a new one where it land
     const blinked = longest(w2, (i) => [{ primary: i === 60, secondary: true }]);
     assert.equal(blinks, 1, name);
     assert.ok(blinked < 30, `${name}: ${blinked}`);
+  }
+});
+
+test('a beam stops at the central body, even one that pierces', () => {
+  for (const pierces of [false, true]) {
+    const { w, s, t } = duel('concord_explorer', 'dominion_wedge');
+    s.x = -200; t.x = 200; s.y = t.y = 0; // the planet in between
+    const reach = w.fireBeam(s, { ...ability(s.cfg, 'primary', 'beam'), pierces }, s.angle);
+    assert.ok(Math.abs(reach - (200 - s.r - w.centralBody.r)) < 1e-6, `reached ${reach}`);
+    assert.equal(t.crew, t.cfg.crew);
+    s.y = t.y = 400;
+    w.fireBeam(s, { ...ability(s.cfg, 'primary', 'beam'), pierces }, s.angle);
+    assert.ok(t.crew < t.cfg.crew, 'in range once the planet is out of the way');
+  }
+});
+
+test('a siphon beam never fills a ship past its crew limit', () => {
+  const { w, s } = duel('mire_leech', 'dominion_wedge', { aCfg: withAbility('mire_leech', 'primary', { crewStolen: 3 }) });
+  s.crew = s.crewMax - 1;
+  w.step([{ primary: true }]);
+  assert.equal(s.crew, s.crewMax);
+});
+
+test('a sweeping beam swings from its ship\'s left to its right and hits what it crosses once', () => {
+  const { w, s, t } = duel('umbral_weaver', 'dominion_wedge');
+  const ab = ability(s.cfg, 'primary', 'beam');
+  const angles: number[] = [];
+  w.onEvent = (e: SimEvent) => { if (e.type === 'beam') angles.push(e.angle); };
+  t.x = 200;
+  w.step([{ primary: true }]);
+  hold(w, ab.sweepTime + 0.1, [{}], s, t);
+  assert.equal(t.crew, t.cfg.crew - ab.damage);
+  const half = toRadians(ab.sweepArc) / 2;
+  assert.ok(angles.length > 10);
+  assert.ok(angles[0] > half * 0.9, `starts at ${angles[0]}`);
+  assert.ok(Math.abs(angles[angles.length - 1] + half) < 1e-6, `ends at ${angles[angles.length - 1]}`);
+});
+
+test('a tractor beam reaches as far as its range and tugs its own ship back just as hard', () => {
+  const range = ability(byId('dominion_wedge'), 'secondary', 'channel').range;
+  for (const [gap, locks] of [[range - 5, true], [range + 5, false]] as const) {
+    const { w, s, t } = duel('dominion_wedge', 'iron_swarm', { rules: weightless });
+    t.x = s.x + gap;
+    w.step([{ secondary: true }]);
+    assert.equal(s.tractorTarget, locks ? t : null, `${gap} away`);
+    assert.equal(t.vx < 0, locks);
+    assert.equal(s.vx > 0, locks);
+    assert.ok(Math.abs(s.vx * s.mass + t.vx * t.mass) < 1e-6, 'equal and opposite');
+  }
+});
+
+test('a klaw\'s line tugs both ships alike, and snaps when either dies', () => {
+  const hooked = () => {
+    const d = duel('scrap_krusha', 'zealot_lantern', { rules: weightless });
+    d.t.x = 300;
+    d.w.step([{ secondary: true }]);
+    for (let i = 0; i < 1 / d.w.dt && !d.s.tether; i++) d.w.step([{}]);
+    assert.equal(d.s.tether?.target, d.t);
+    return d;
+  };
+  const { w, s, t } = hooked();
+  const momentum = () => s.vx * s.mass + t.vx * t.mass;
+  const middle = () => (s.x * s.mass + t.x * t.mass) / (s.mass + t.mass);
+  const before = momentum(); // the claw's own push
+  const drift = before / (s.mass + t.mass);
+  t.x += 40; // stretched
+  const stretched = middle(), since = w.time;
+  run(w, 0.3);
+  assert.ok(w.arena.distance(s, t) < s.tether!.length + 5, 'eased back to the line\'s length');
+  assert.ok(Math.abs(middle() - stretched - drift * (w.time - since)) < 1e-6, 'the lighter ship moved further, so their middle flew on undisturbed');
+  assert.ok(s.vx > 20 && t.vx < -20, `reeled together (${s.vx}, ${t.vx})`);
+  assert.ok(Math.abs(momentum() - before) < 1e-6, 'equal and opposite');
+
+  for (const dies of ['s', 't'] as const) {
+    const d = hooked();
+    d.w.damageShip(d[dies], 999);
+    d.w.step([{}]);
+    assert.equal(d.s.tether, null, dies === 's' ? 'its owner died' : 'its target died');
+  }
+});
+
+test('a holo-field dodges beams by its chance', () => {
+  for (const evadeChance of [0, 1]) {
+    const { w, s, t } = duel('concord_explorer', 'wraithsong_corsair');
+    t.buff = { ab: { ...ability(t.cfg, 'secondary', 'buff'), evadeChance }, t: 3 };
+    w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+    assert.equal(t.crew < t.cfg.crew, evadeChance === 0, `chance ${evadeChance}`);
+  }
+});
+
+test('a light wall hurts an enemy drone that flies into it, and not its own side\'s', () => {
+  for (const [launcher, hurt] of [[1, true], [0, false]] as const) {
+    const lightjet = { ...byId('grid_lightjet'), primary: byId('bastion_carrier').secondary };
+    const { w, s } = duel('grid_lightjet', 'bastion_carrier', { aCfg: lightjet });
+    s.y = 900; s.vx = 300;
+    run(w, 0.5, [{ secondary: true }]);
+    const wall = w.walls[5], count = w.walls.length;
+    w.useAbility(w.ships[launcher], launcher ? 'secondary' : 'primary');
+    const d = w.drones[0];
+    Object.assign(d, { x: wall.x + wall.dx / 2, y: wall.y, r: 2, crew: 10 }); // on that one stretch only
+    w.collide();
+    assert.equal(d.crew, hurt ? 10 - wall.damage : 10);
+    assert.equal(w.walls.filter((x) => x.alive).length, hurt ? count - 1 : count, 'the stretch it hit is used up');
   }
 });

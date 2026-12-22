@@ -805,7 +805,7 @@
      "type": "number"
     },
     "rotationSpeed": {
-     "type": "number"
+     "$ref": "#/definitions/Degrees"
     },
     "asteroidColors": {
      "type": "array",

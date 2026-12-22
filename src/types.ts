@@ -219,7 +219,7 @@ export interface CentralBodyType {
   land?: number;
   iceCaps?: number;
   glow?: number;
-  rotationSpeed?: number;
+  rotationSpeed?: Degrees;
   asteroidColors?: Color[];
 }
 
