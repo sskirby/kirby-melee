@@ -23,10 +23,10 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
       for (const ships of fights) {
         k.startMatch({ ships, humans: [false, false], seed: 5 });
         let seen = new Set<number>();
-        // A long stretch of fighting, drawing every fourth step. Halfway, one
-        // ship is left with a single crew, so it dies and breaks up.
+        // A long stretch of fighting, drawing every fourth step. Near the end, one
+        // ship is destroyed, so it breaks up.
         for (let i = 0; i < 240; i++) {
-          if (i === 120) k.world!.ships[1].crew = 1;
+          if (i === 200) k.world!.damageShip(k.world!.ships[1], 999);
           k.setRendering(i % 4 === 0);
           k.tick(1 / 30);
           const now = new Set([...k.world!.drones, ...k.world!.projectiles].map((e) => e.id));
@@ -46,7 +46,7 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
   }, FIGHTS);
   const counts = rounds.map(({ geometries, textures }) => ({ geometries, textures }));
   for (const r of rounds) {
-    expect(r.deaths, 'ships died and broke up').toBeGreaterThan(0);
+    expect(r.deaths, 'a ship died and broke up in every fight').toBeGreaterThanOrEqual(3);
     expect(r.removed, 'drones and shots came and went').toBeGreaterThan(10);
   }
   // The first round builds what is kept for good (cached shots and drones,

@@ -26,6 +26,6 @@ export const improbability = defineAbility<ImprobabilityAbility>({
     },
     whaleRadius: { doc: '"whale": how big the whale is.' },
     whaleDistance: { doc: '"whale": how far ahead of the enemy it appears.' },
-    jumpDistance: { doc: '"jump": the least distance from the enemy it lands.' },
+    jumpDistance: { doc: '"jump": the least distance from the enemy it lands, unless the enemy is cloaked.' },
   },
 });

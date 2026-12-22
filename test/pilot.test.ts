@@ -91,6 +91,7 @@ const rows: Row[] = [
   { ship: 'grid_lightjet', slot: 'secondary', type: 'channel', decision: 'lays a light wall in front of a pursuer', press: enemyAt(400, 180), leave: enemyAt(400) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
   { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs an enemy in range', press: enemyAt(400, 180), leave: enemyAt(500) },
+  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'does not web a cloaked ship it can see, which the web cannot grip', press: enemyAt(150), leave: both(enemyAt(150), cloaked) },
   { ship: 'dominion_wedge', slot: 'secondary', type: 'channel', decision: 'reels in an enemy only from beyond the range it likes', press: enemyAt(600), leave: enemyAt(300) },
 
   // Getting out of the way
@@ -153,6 +154,7 @@ function crystalShortOfEnemyBy(gap: number): Setup {
     w.projectiles[0].x = t.x - t.r - gap;
   };
 }
+function cloaked({ t }: Scene): void { t.cloak = 3; }
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
 /** A Concord Explorer 300 to our right, its nose `degreesOff` from pointing the way we face. */
 function beamBears(degreesOff: number): Setup {
@@ -229,7 +231,6 @@ test('the computer pilot goes for a decoy that looks closer than its enemy', () 
 });
 
 test('the computer pilot cannot see a cloaked enemy until it is close, and cruises meanwhile', () => {
-  const cloaked: Setup = ({ t }) => { t.cloak = 3; };
   assert.equal(steering(enemyAt(400)).primary, true, 'uncloaked');
   assert.equal(steering(both(enemyAt(400), cloaked)).primary, false, 'cloaked');
   assert.equal(steering(both(enemyAt(200), cloaked)).primary, true, 'cloaked but close');
@@ -283,6 +284,70 @@ test('the computer pilot does not burn its own way into the central body', () =>
   };
   assert.equal(pursue(true), false);
   assert.equal(pursue(false), true);
+});
+
+/** The pilot flies `id` for `seconds` from above the central body, an enemy held still beyond it; returns the crew lost. */
+const crewLostFrom = (id: string, y: number, noseUp: boolean, seconds: number, setup: Setup = () => {}) => {
+  const at = scene(byId(id), 'iron_swarm');
+  const { w, s, t } = at;
+  Object.assign(s, { x: 0, y, angle: fromDegrees(noseUp ? 90 : -90) });
+  Object.assign(t, { x: 0, y: -250 });
+  setup(at);
+  t.status.shutdown = seconds;
+  const pilot = new AIPilot(w, s);
+  for (let i = 0; i < seconds / w.dt; i++) { w.step([pilot.update()]); Object.assign(t, { x: 0, y: -250, vx: 0, vy: 0 }); }
+  return s.cfg.crew - s.crew;
+};
+
+test('the computer pilot lets go of a tractor that would drag it into the central body', () => {
+  assert.equal(crewLostFrom('dominion_wedge', 420, true, 4), 0);
+});
+
+test('the computer pilot breaks off a ram to get clear of the central body', () => {
+  const ramming: Setup = ({ w }) => { w.step([{ secondary: true }]); };
+  assert.equal(crewLostFrom('basilica_dreadnought', 500, false, 4, ramming), 0);
+  // Away from it, the ram goes on.
+  const { w, s, t } = scene(byId('basilica_dreadnought'));
+  w.step([{ secondary: true }]);
+  s.vx = 0; w.arena.placeFrom(t, s, fromDegrees(45), 400);
+  const { left, thrust } = new AIPilot(w, s).think();
+  assert.deepEqual([left, thrust], [true, true]);
+});
+
+test('the forecast of a fall knows how fast the ship turns now, and when a buff that ignores gravity runs out', () => {
+  // The same slow fall, seen in time by a ship that turns slowly and left for later by one that turns fast.
+  const kestrel = scene(byId('variable_kestrel'));
+  Object.assign(kestrel.s, { x: 0, y: 340 });
+  const seesFall = () => new AIPilot(kestrel.w, kestrel.s).fallsIn();
+  const heights = (mode: 0 | 1) => { asGuardian(kestrel); kestrel.s.mode = mode; let y = 150; while (kestrel.s.y = y, seesFall()) y += 5; return y; };
+  assert.ok(heights(1) < heights(0), 'a Guardian turns faster, so it looks less far ahead');
+
+  const { w, s } = scene(byId('veiled_crescent'));
+  Object.assign(s, { x: 0, y: 260 });
+  const ab = ability(s.cfg, 'secondary', 'buff');
+  const falls = (buffLeft: number) => { s.buff = buffLeft ? { ab, t: buffLeft } : null; return new AIPilot(w, s).fallsIn(); };
+  assert.deepEqual([falls(0), falls(0.05), falls(10)], [true, true, false]);
+});
+
+test('a fall counts from a little above the surface, and only stops the engine, never a boost or an escape', () => {
+  // Passing just clear of the surface, but closer than the pilot likes.
+  const { w, s } = scene(byId('iron_swarm'));
+  const passing = (gap: number) => { Object.assign(s, { x: 0, y: w.centralBody.r + s.r + gap, vx: 800, vy: 0 }); return new AIPilot(w, s).fallsIn(); };
+  assert.deepEqual([passing(20), passing(60)], [true, false]);
+
+  // Nose on the way out at a slant, but still sinking: it must burn, though a second's burn doesn't clear it.
+  const wedge = scene(byId('dominion_wedge'));
+  Object.assign(wedge.s, { x: 0, y: 260, vx: 30, vy: -120, angle: fromDegrees(40) });
+  assert.equal(new AIPilot(wedge.w, wedge.s).fallsIn(1), true);
+  assert.equal(think(wedge).thrust, true);
+
+  // Already ramming an enemy beyond it: coasting is safe, so the ram goes on.
+  const ram = scene(byId('basilica_dreadnought'));
+  ram.w.step([{ secondary: true }]);
+  Object.assign(ram.s, { x: 0, y: 540, vx: 60, vy: 0, angle: fromDegrees(-90) });
+  Object.assign(ram.t, { x: 0, y: -600 });
+  const pilot = new AIPilot(ram.w, ram.s);
+  assert.deepEqual([pilot.fallsIn(), pilot.fallsIn(1), pilot.think().thrust], [false, true, true]);
 });
 
 test('a ship that cannot turn at all does not hang the computer pilot', () => {

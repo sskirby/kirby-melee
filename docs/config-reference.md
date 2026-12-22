@@ -188,8 +188,8 @@ Spools up a jump drive, then jumps.
 | `color` | `"#ffffff"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `spoolTime` | `0.5` | Seconds between the key press and the jump. The ship can't use abilities meanwhile. |
-| `destination` | `"random"` | "random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy" (somewhere random if the enemy is cloaked). |
-| `minDistanceFromEnemy` | `500` | With destination "random": the least distance from the enemy it lands. |
+| `destination` | `"random"` | "random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy". While the enemy is cloaked, both land anywhere. |
+| `minDistanceFromEnemy` | `500` | With destination "random": the least distance from the enemy it lands, unless the enemy is cloaked. |
 | `behindDistance` | `220` | With destination "behindEnemy": how far behind the enemy it lands. |
 
 ### `rewind`
@@ -323,7 +323,7 @@ One random effect per use, picked by weight.
 | `effects` | `[{"kind":"swap","weight":1},{"kind":"tea","weight":1}]` | The effects it picks from, as [{ kind, weight }]: "swap" swaps places with the enemy, "petunias" turns every enemy shot into flowers (gone), "whale" drops a whale (an asteroid) in the enemy's path, "tea" refills energy, "spin" turns the enemy round and reverses its course, "jump" jumps away. The ones that need an enemy become "tea" while it is cloaked. |
 | `whaleRadius` | `40` | "whale": how big the whale is. |
 | `whaleDistance` | `260` | "whale": how far ahead of the enemy it appears. |
-| `jumpDistance` | `600` | "jump": the least distance from the enemy it lands. |
+| `jumpDistance` | `600` | "jump": the least distance from the enemy it lands, unless the enemy is cloaked. |
 
 ## `config/game.json`
 

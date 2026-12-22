@@ -188,9 +188,9 @@ function burn(world: World, s: Ship, ab: ChannelAbility): void {
   s.channelLength = fireBeam(world, s, { ...beam, look: beam.look ?? 'projector', damage: 1 }, s.angle, { mult: whole, emit: false });
 }
 
-/** The enemy an ability of `s` that seeks one out finds: none while it is cloaked. */
-function enemyToSeek(world: World, s: Ship): Ship | null {
-  const enemy = world.enemyOf(s);
+/** The enemy an ability of `s` that seeks one out, starting `from` a point, finds: none while it is cloaked. */
+function enemyToSeek(world: World, s: Ship, from: Point = s): Ship | null {
+  const enemy = world.enemyOf(s, from);
   return enemy && !isCloaked(enemy) ? enemy : null;
 }
 
@@ -418,14 +418,14 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   }
 }
 
-/** Effector: an enemy shot changes sides and turns on its maker. */
+/** Effector: an enemy shot changes sides and turns on its maker, or just turns back if its maker is cloaked. */
 export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbility): void {
   p.owner = s;
   p.noFriendly = true;
   p.missed = null;
   if (p.orbit && !p.launched) p.launched = true;
   p.returning = false; p.returns = null;
-  const t = world.enemyOf(s, p);
+  const t = enemyToSeek(world, s, p);
   const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
   const a = t ? world.arena.bearing(p, t) : turned(courseOf(p), HALF_TURN);
   p.vx = s.vx + cos(a) * sp; p.vy = s.vy + sin(a) * sp;

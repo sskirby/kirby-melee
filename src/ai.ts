@@ -11,7 +11,7 @@ import type { Ability, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, In
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { inHazardPath } from './sim/hazards.ts';
-import { burnEngine } from './sim/ships.ts';
+import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
@@ -206,7 +206,7 @@ export class AIPilot {
     out.primary = out.primary || this.want('primary', sit);
     out.secondary = this.want('secondary', sit);
     if (sit.thrustOverride) steer.thrust = true;
-    if (sit.ramming && enemy) steer.heading = w.arena.bearing(s, enemy); // point the prow at them
+    if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
     if (steer.heading !== null) {
       const turn = normAngle(steer.heading - s.angle);
@@ -244,17 +244,19 @@ export class AIPilot {
 
   /**
    * Will gravity pull us into the central body (or as good as) if we burn the
-   * engine along our nose for `burnFor` seconds, and otherwise coast?
+   * engine along our nose for `burnFor` seconds, and otherwise coast? (Counts a
+   * singularity well or ion jet as staying as it is now: they seldom matter here.)
    */
   fallsIn(burnFor = 0): boolean {
     const w = this.world, s = this.ship;
     const tooClose = w.centralBody.r + s.r + FALL_CLEARANCE;
-    const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / s.cfg.turnRate, FALL_LOOK_AHEAD_MAX);
+    const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(w, s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
     const ghost = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
       if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
-      w.integrate(ghost, !s.buff?.ab.ignoreGravity, FALL_FORECAST_STEP);
+      const weightless = !!s.buff?.ab.ignoreGravity && t < s.buff.t;
+      w.integrate(ghost, !weightless, FALL_FORECAST_STEP);
     }
     return false;
   }
@@ -517,7 +519,9 @@ export class AIPilot {
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
+    if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
     if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
+    if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
     return distance < ab.range && distance > Math.max(s.r + enemy.r + 60, sit.preferredRange);

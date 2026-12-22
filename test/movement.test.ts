@@ -96,6 +96,22 @@ test('folding space does not find a cloaked enemy: the jump goes somewhere rando
   assert.equal(new Set(landings).size, 3, 'and not to the same place each time');
 });
 
+test('a shot turned by the effector goes back the way it came if its maker is cloaked', () => {
+  const headingOf = (cloaked: boolean) => {
+    const { w, s, t } = duel('polite_disagreement', 'kharr_raptor');
+    t.x = 700;
+    w.step([{}, { primary: true }]);
+    const shot = w.projectiles[0];
+    Object.assign(shot, { x: s.x, y: s.y + 100, vx: 0, vy: -600 });
+    t.cloak = cloaked ? 3 : 0;
+    w.step([{ secondary: true }]);
+    assert.equal(shot.owner, s);
+    return shot.angle;
+  };
+  assert.ok(Math.abs(headingOf(false)) < 0.3, 'at the enemy it can see, to the right');
+  assert.ok(Math.abs(headingOf(true) - Math.PI / 2) < 0.1, 'back up');
+});
+
 test('rewind puts the ship back where it was seconds ago', () => {
   const { w, s } = duel('paradox_box', 'iron_swarm');
   s.x = 600; s.y = 600; s.vx = 100; s.vy = 0;

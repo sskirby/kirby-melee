@@ -809,6 +809,7 @@ test('a rock growing in or shrinking away is drawn smaller, so nothing touches i
 test('the AI reels an enemy in with a tractor only from beyond the range it likes to fight at', () => {
   const holds = (gap: number) => {
     const { w, s, t } = duel('dominion_wedge', 'iron_swarm');
+    s.y = t.y = 1100; // too far from the planet to be falling
     t.x = s.x + gap;
     return new AIPilot(w, s).update().secondary;
   };
