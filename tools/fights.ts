@@ -118,6 +118,7 @@ export function recordOf(ship: string, all: readonly Fight[]): ShipRecord {
  * The standard error of a win rate over several opponents. Which opponents are easy is not
  * chance, so only the luck within each pairing counts. A win and a loss are added to each
  * pairing when judging its luck, or a few fights that all went one way would look certain.
+ * (It overstates the error of a ship that nearly always wins or loses, most with few fights.)
  */
 export function standardError(pairings: readonly { wins: number; fights: number }[]): number {
   const total = pairings.reduce((n, p) => n + p.fights, 0);

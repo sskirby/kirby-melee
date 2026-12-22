@@ -39,6 +39,15 @@ test('simulate given one ship flies it against every other, the same fights on a
   assert.equal(one.stdout.match(/^fold_navigator  /gm)?.length, 1, 'one row in the table');
 });
 
+test('simulate flies every fight once, however they are dealt out to threads', () => {
+  // 25 is not a whole number of batches.
+  const [one, three] = ['1', '3'].map((threads) => simulate('25', 'talon_interceptor', 'iron_swarm', '--threads', threads).stdout);
+  assert.equal(one, three);
+  const [wins, losses, draws] = one.match(/ vs \w+ +(\d+) +(\d+) +(\d+)/)!.slice(1).map(Number);
+  assert.equal(wins + losses + draws, 25);
+  assert.ok(wins > 0 && losses > 0 && wins < 25, one);
+});
+
 test('simulate --against-all flies each ship against every other', () => {
   const r = simulate('1', '--against-all', 'iron_swarm', 'chrome_raider');
   assert.equal(r.status, 0, r.stderr);
