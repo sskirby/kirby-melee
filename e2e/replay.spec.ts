@@ -1,6 +1,7 @@
 // Watching the last fight again from the result screen (src/replay.ts).
-import { test, expect, noPixels, openGame } from './fixtures.ts';
+import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { ShipView } from '../src/views/ship.ts';
 
 test.use({ viewport: { width: 1400, height: 900 } });
@@ -73,6 +74,9 @@ test('the result screen plays the last seconds again, and comes back as it was',
   expect(await crews(page)).toEqual(before);
 });
 
+/** From now on a frame puts everything in its place as a drawn one does, but leaves the drawing out: hundreds of those would hold up the next test. */
+const pose = (page: Page) => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(true); k.renderer.composer.render = () => {}; });
+
 /** Where on the page a share of the way along the timeline is. The thumb's middle stops half its width short of the ends. */
 async function onTimeline(page: Page, share: number) {
   const box = (await page.locator('#replay-timeline').boundingBox())!;
@@ -134,7 +138,6 @@ test('the timeline shows the moment, and dragging it goes there, back or on, as 
 });
 
 test('after a jump the picture is of that moment alone, even paused', async ({ page }) => {
-  await noPixels(page);
   await openGame(page);
   // Player 1 raises a shield 3 s in, for a moment, and falls to the other in the end.
   await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['tomb_scythe', 'bastion_carrier'], humans: [true, false], skills: ['normal', 'hard'], seed: 5 }));
@@ -146,19 +149,19 @@ test('after a jump the picture is of that moment alone, even paused', async ({ p
   await page.locator('#btn-replay').click();
   await play(page, 200, 'k.world === k.replay?.world');
   await press(page, 'Space');
-  await page.evaluate(() => window.kirbyMelee.setRendering(true));
+  await pose(page);
   /** What ship 1 looks like at a time: its shield, the parts of its model that show, how it rolls; and the shake, any blasts and glowing rocks. */
   const look = (seconds: number) => page.evaluate((seconds) => {
     const k = window.kirbyMelee, { renderer: r } = k;
     k.seekReplay(seconds / k.replay!.length);
-    for (let i = 0; i < 5; i++) k.tick(1 / 60);
+    do k.tick(1 / 60); while (k.replay!.jumped);
     const ship = k.world!.ships[0], view = r.views.get(ship.id) as ShipView;
     let parts = 0;
     view.obj.traverseVisible(() => { parts++; });
     const aura = r.abilityFx.auras.get(ship.id)!;
-    return { shield: !!ship.shield, lit: [...aura.layers].filter(([, l]) => l.obj.visible && l.level > 0.5).map(([key]) => key), parts, bank: Math.round(view.bank * 1000), shake: r.shake, sees: k.renderer.view.x };
+    return { shield: !!ship.shield, lit: [...aura.layers].filter(([, l]) => l.obj.visible && l.level > 0.5).map(([key]) => key), parts, bank: Math.round(view.bank * 1000), shake: r.shake, blasts: r.explosions.sprites.length + r.explosions.debris.length, flash: view.hitFlash.glow.level, sees: r.view.x };
   }, seconds);
-  const plain = await look(1), shielded = await look(3.4);
+  const start = await look(0), plain = await look(1), shielded = await look(3.4);
   expect([plain.shield, plain.lit]).toEqual([false, []]);
   expect(shielded.shield).toBe(true);
   expect(shielded.lit, 'drawn at once, though time stands still').toEqual(['shield']);
@@ -166,6 +169,46 @@ test('after a jump the picture is of that moment alone, even paused', async ({ p
     expect(await look(1), 'nothing is left over from later').toEqual(plain);
     expect(await look(3.4), 'and nothing piles up').toEqual(shielded);
   }
+  // At the very start nothing leads up to the moment that would hide what was left.
+  expect(await look(0)).toEqual(start);
+  expect((await look(await page.evaluate(() => window.kirbyMelee.replay!.length - window.kirbyMelee.config.game.match.endDelay + 0.2))).blasts, 'a blast is in the picture').toBeGreaterThan(0);
+  await page.evaluate(() => { const k = window.kirbyMelee, view = k.renderer.views.get(k.world!.ships[0].id) as ShipView; view.hit(10, false); view.bank = 1; });
+  expect(await look(0)).toEqual(start);
+});
+
+test('after a jump, a ship has its shape and a broken rock\'s pieces the look they had', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => { window.kirbyMelee.hazardLevel = 'high'; window.kirbyMelee.startMatch({ ships: ['variable_kestrel', 'bastion_carrier'], humans: [true, false], skills: ['normal', 'hard'], seed: 16 }); });
+  await play(page, 180);
+  await page.keyboard.down('KeyG');
+  await play(page, 3);
+  await page.keyboard.up('KeyG');
+  await play(page, 60 * 300, "k.state === 'over'");
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  await pose(page);
+  const look = (seconds: number | null, frames = 2) => page.evaluate(([seconds, frames]) => {
+    const k = window.kirbyMelee, { renderer: r } = k;
+    if (seconds !== null) k.seekReplay(seconds / k.replay!.length);
+    for (let i = 0; i < frames! || k.replay!.jumped; i++) k.tick(1 / 60);
+    const ship = k.world!.ships[0], turns: number[] = [];
+    r.views.get(ship.id)!.obj.traverse((o) => { turns.push(Math.round(o.rotation.y * 1000)); });
+    const rocks = k.world!.asteroids.map((a) => { const v = r.views.get(a.id) as AsteroidView; return `${a.id} ${v.kind} ${v.fullColor.getHexString()}`; });
+    return { mode: !!ship.mode, shape: [...new Set(turns)].join(), rocks, pieces: k.world!.asteroids.filter((a) => k.replay!.rockOrigins.has(a.id)).length };
+  }, [seconds, frames]);
+  const press = async () => { await page.keyboard.press('Space'); await look(null, 1); };
+  // Played through from the start, undisturbed, to late in the fight.
+  const start = await look(0);
+  const { length } = await page.evaluate(() => ({ length: window.kirbyMelee.replay!.length }));
+  const played = await look(null, Math.floor((length - 0.3) * 60));
+  expect(start.mode).toBe(false);
+  expect(played.mode).toBe(true);
+  expect(played.shape).not.toBe(start.shape);
+  expect(played.pieces, 'some rock broke').toBeGreaterThan(0);
+  await press();
+  const now = await page.evaluate(() => window.kirbyMelee.world!.time);
+  expect((await look(now)).rocks).toEqual(played.rocks);
+  expect(await look(0)).toEqual(start);
 });
 
 test('Space in the middle of a drag, or the other mouse button, leaves the hold as it is', async ({ page }) => {
@@ -194,6 +237,18 @@ test('Space in the middle of a drag, or the other mouse button, leaves the hold 
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   expect(await page.evaluate(() => [window.kirbyMelee.replay!.held, window.kirbyMelee.replay!.paused])).toEqual([false, true]);
   await page.mouse.up();
+});
+
+test('a second finger on the timeline does not let go of it for the first', async ({ page }) => {
+  await openGame(page);
+  await fight(page);
+  await page.locator('#btn-replay').click();
+  await play(page, 200, 'k.world === k.replay?.world');
+  const held = await page.locator('#replay-timeline').evaluate((el) => {
+    const send = (type: string, pointerId: number) => { el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, pointerType: 'touch' })); return window.kirbyMelee.replay!.held; };
+    return [send('pointerdown', 1), send('pointerdown', 2), send('pointerup', 2), send('pointerup', 1)];
+  });
+  expect(held).toEqual([true, true, true, false]);
 });
 
 test('the timeline moves by keys, and focusing it does not stop the replay', async ({ page }) => {

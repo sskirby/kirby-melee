@@ -8,7 +8,7 @@ import { DecoyView, PropView } from './props.ts';
 import { ShipView } from './ship.ts';
 import { launcherOf, type EntityView, type ViewHost } from './view.ts';
 
-export { AsteroidView } from './asteroid.ts';
+export { AsteroidView, rockLook } from './asteroid.ts';
 export { ShipView } from './ship.ts';
 export { hot, STATUS_COLORS, type EntityView, type GlowMesh, type SolidMesh, type ViewHost } from './view.ts';
 

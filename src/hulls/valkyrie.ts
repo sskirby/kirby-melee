@@ -7,7 +7,6 @@
 import * as THREE from 'three';
 import { PI, NAV } from './kit.ts';
 import { approach } from '../curves.ts';
-import { clamp } from '../util.ts';
 
 import type { HullBuilder } from './kit.ts';
 import { canopy as framed, collar, hatch, pipe, plate, row, steel, vent } from './parts.ts';
@@ -15,6 +14,8 @@ import { wrap } from './shapes.ts';
 
 /** How quickly it changes shape: after 1 / this many seconds, about two thirds of the way there. (12% of the way each 60th of a second.) */
 const TRANSFORM_RATE = 7.67;
+/** More seconds than this between two frames are no frame. */
+const LONGEST_FRAME = 0.3;
 
 export const valkyrie: HullBuilder = (m, k) => {
   const g = new THREE.Group();
@@ -150,9 +151,11 @@ export const valkyrie: HullBuilder = (m, k) => {
     group: g, engines: engines.map(([x, y, z, r], i) => [x, i ? -y : y, z, r]),
     update(t, ship) {
       // Move by the time that has passed, not by the frame, so it looks the same on any display.
-      const dt = lastTime === undefined ? 0 : clamp(t - lastTime, 0, 0.1);
+      const shape = ship?.mode ? 1 : 0, passed = lastTime === undefined ? Infinity : t - lastTime;
       lastTime = t;
-      f = approach(f, ship?.mode ? 1 : 0, TRANSFORM_RATE, dt);
+      // First seen, or a replay went to another moment: it has long had its shape.
+      if (passed < 0 || passed > LONGEST_FRAME) f = shape;
+      else f = approach(f, shape, TRANSFORM_RATE, passed);
       // Swept back in fighter mode, out wide and a little forward in guardian.
       for (const { w, side } of wings) w.rotation.z = side * (0.4 - f * 0.65);
       for (const leg of legs) { leg.rotation.y = f * -1.2; leg.scale.setScalar(0.4 + f * 0.6); }

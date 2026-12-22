@@ -894,7 +894,7 @@ export class Game {
         this.switchWorld(world);
         this.setOverlay('replay');
       } else this.sound.newFight(this.renderer.ownShips);
-      this.renderer.cut();
+      this.renderer.cut(world, replay.rockOrigins);
       replay.land(this.rendering ? (dt) => this.renderer.runOn(world, dt) : undefined);
       this.acc = 0;
       this.renderer.updateCamera(world, 0, true);

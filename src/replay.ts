@@ -91,6 +91,8 @@ export class Replay {
   private step = 0;
   /** The step it is on its way to, unseen: where it starts, or the last jump. */
   private target: number;
+  /** The whole rock that each piece of a broken one so far came from, by id: a view made in the middle of the fight can't know. */
+  readonly rockOrigins = new Map<number, number>();
   /** The fight before every CHECKPOINT_STEPS'th step, as far as it has been played. */
   private readonly checkpoints: Checkpoint[] = [];
   /**
@@ -124,8 +126,12 @@ export class Replay {
     if (this.over) return;
     if (this.step % CHECKPOINT_STEPS === 0) this.checkpoints[this.step / CHECKPOINT_STEPS] ??= this.checkpoint();
     const inputs = this.pilots.map((p, i) => p?.update() ?? this.recording.at(this.step, i));
+    const seen = this.world.events.length;
     this.world.step(inputs);
     this.step++;
+    for (const ev of this.world.events.slice(seen)) {
+      if (ev.type === 'explosion' && ev.id !== undefined) for (const id of ev.pieces ?? []) this.rockOrigins.set(id, this.rockOrigins.get(ev.id) ?? ev.id);
+    }
   }
 
   /** Go to a position, forwards or back. `catchUp` until it is `ready`, then `land`. */
