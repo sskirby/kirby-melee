@@ -437,3 +437,18 @@ test('a renderer that has handed its canvas to the next one no longer follows th
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
   expect(await page.evaluate(() => (window as unknown as { oldResizes: number }).oldResizes)).toBe(0);
 });
+
+test('a config that asks for endless stars and explosions still draws, within limits', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { render: { starCount: 1e9, galaxyCount: 1e9, distantGalaxyCount: 1e9, explosion: { fireballPuffs: 1e9, secondaryBlasts: 1e9, sparks: 1e9, extraShards: 1e9 } } } } });
+  const made = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer;
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
+    k.setRendering(true);
+    k.tick(1 / 60);
+    r.spawnParticles(0, 0, 1e9, '#ffffff', 10, 5);
+    r.explosions.ship(0, 0, 50, '#ffffff', null);
+    return { particles: r.pool.live, puffs: r.explosions.sprites.length };
+  });
+  expect(made.particles).toBe(4000);
+  expect(made.puffs).toBeLessThan(1000);
+});

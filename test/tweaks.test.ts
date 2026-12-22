@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks } from '../src/tweaks.ts';
+import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks } from '../src/tweaks.ts';
 import { loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
@@ -93,6 +93,12 @@ const TEST_MIGRATIONS: Migration[] = [
     m.renameFile('config/ships/old.json', 'config/ships/new.json');
   } },
 ];
+
+test('tweaks to more files than any mod has are refused', () => {
+  const files = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`config/ships/ship_${i}.json`, {}]));
+  assert.doesNotThrow(() => checkTweakFiles(files(300)));
+  assert.throws(() => checkTweakFiles(files(5000)), /more than 400 files/);
+});
 
 test('CONFIG_VERSION counts the migrations', () => {
   assert.equal(CONFIG_VERSION, 1 + MIGRATIONS.length);

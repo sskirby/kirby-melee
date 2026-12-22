@@ -1,23 +1,38 @@
-// An asteroid: a tumbling rock that flashes when hit, and darkens and shrinks as it is worn down.
+// An asteroid: a tumbling rock that flashes when hit. As it is worn down it darkens, shrinks a little, and glows hot
+// along its cracks.
 
 import * as THREE from 'three';
-import { buildAsteroid } from '../props.ts';
+import { buildRock } from '../rocks.ts';
+import { pickRock, ROCKS, type RockKind } from '../rockgen.ts';
+import { FULL_TURN } from '../angles.ts';
 import { makeRng } from '../util.ts';
-import { drain } from '../curves.ts';
+import { drain, lerp } from '../curves.ts';
 import { freeTree } from '../dispose.ts';
 import type { Asteroid, World } from '../sim.ts';
 import type { EntityView, SolidMesh, ViewHost } from './view.ts';
 
 /** How long a hit keeps the rock glowing, in seconds. */
-const HIT_GLOW_TIME = 0.15;
+const HIT_GLOW_TIME = 0.25;
+/** How brightly the cracks glow just after a hit, and in a rock about to break. */
+const HIT_HEAT = 2.2, WORN_HEAT = 1.1;
 
 export class AsteroidView implements EntityView<Asteroid> {
   host: ViewHost;
   obj: SolidMesh;
-  baseColor: THREE.Color;
+  /** What it is made of. */
+  kind: RockKind;
+  /** The rock's own shade of the match's asteroid colour. */
+  color: THREE.Color;
+  /** Its material's colour while undamaged. */
+  fullColor: THREE.Color;
+  /** How it is stretched, on top of its size. */
+  stretch: THREE.Vector3;
   /** The axis it tumbles about, and how fast (radians a second). */
   spin: THREE.Vector3;
   spinRate: number;
+  /** How it was moving when last seen, for its pieces to carry on with when it breaks up. */
+  vx = 0;
+  vy = 0;
   lastHp?: number;
   /** Seconds of hit glow left. */
   glow = 0;
@@ -26,16 +41,24 @@ export class AsteroidView implements EntityView<Asteroid> {
     this.host = host;
     // Seeded by the asteroid's id, so the same rock looks the same every time.
     const rng = makeRng(e.id * 7919);
-    const color = new THREE.Color(host.theme.asteroidColor).multiplyScalar(0.75 + rng() * 0.4);
-    this.obj = buildAsteroid(e.id * 7919 + 1, color, e.r) as SolidMesh;
-    this.obj.scale.setScalar(e.r);
-    host.root.add(this.obj);
-    this.baseColor = color.clone();
+    const shade = 0.8 + rng() * 0.4;
+    // A piece of a rock that has just broken up is made of the same stuff.
+    const parent = host.rockPieces.get(e.id);
+    this.color = parent?.color.clone() ?? new THREE.Color(host.theme.asteroidColor).multiplyScalar(shade);
+    const which = pickRock(rng(), parent?.kind);
+    this.kind = ROCKS[which].kind;
+    this.obj = buildRock(which, this.color, e.r);
+    this.fullColor = this.obj.material.color.clone();
+    this.stretch = new THREE.Vector3(1.08, 0.9 + rng() * 0.2, 0.8 + rng() * 0.25);
     this.spin = new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize();
     this.spinRate = 0.3 + rng() * 1.2;
+    this.obj.setRotationFromEuler(new THREE.Euler(rng() * FULL_TURN, rng() * FULL_TURN, rng() * FULL_TURN));
+    host.root.add(this.obj);
   }
 
   update(e: Asteroid, _world: World, frameDt: number): void {
+    this.vx = e.vx;
+    this.vy = e.vy;
     this.obj.rotateOnAxis(this.spin, this.spinRate * frameDt);
     if (this.lastHp !== undefined && e.hp < this.lastHp) {
       this.glow = HIT_GLOW_TIME;
@@ -43,13 +66,12 @@ export class AsteroidView implements EntityView<Asteroid> {
     }
     this.lastHp = e.hp;
     this.glow = drain(this.glow, frameDt);
-    const health = Math.max(0, e.hp / (e.maxHp ?? e.hp));
+    const health = Math.max(0, e.hp / (e.maxHp ?? e.hp)), hit = this.glow / HIT_GLOW_TIME;
     const mat = this.obj.material;
-    mat.color.copy(this.baseColor).multiplyScalar(0.55 + 0.45 * health);
-    mat.emissive.set(this.glow > 0 ? '#ff8a40' : '#000000');
-    mat.emissiveIntensity = this.glow > 0 ? this.glow / HIT_GLOW_TIME : 0;
+    mat.color.copy(this.fullColor).multiplyScalar(lerp(0.65, 1, health) * (1 + hit));
+    mat.emissiveIntensity = (1 - health) * WORN_HEAT + hit * HIT_HEAT;
     // Worn rocks look smaller; a new rock grows in, and a shower rock shrinks away once it has wrapped and is out of sight.
-    this.obj.scale.setScalar(e.r * (0.85 + 0.15 * health) * (e.presence ?? 1));
+    this.obj.scale.copy(this.stretch).multiplyScalar(e.r * (0.85 + 0.15 * health) * (e.presence ?? 1));
   }
 
   dispose(): void {

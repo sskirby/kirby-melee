@@ -3,12 +3,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { World } from '../src/sim.ts';
+import { MAX_BODIES, World } from '../src/sim.ts';
 import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
 import { Arena } from '../src/arena.ts';
 import { Ray } from '../src/ray.ts';
 import { BELT_EDGE_MARGIN, beltReachAt, largestBeltRadius, rollTheme, samePower, smallestBeltRadius } from '../src/theme.ts';
 import { beltReach } from '../src/sim/asteroids.ts';
+import { destroyAsteroid } from '../src/sim/damage.ts';
 import { follow, frameShips, newSight, outOfSight, screenSpots } from '../src/framing.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
@@ -978,4 +979,41 @@ test('while a beam charges, the computer pilot aims that beam and not its main g
   };
   assert.deepEqual(steer(false), { left: true, right: false }, 'leads the target for its bolts');
   assert.deepEqual(steer(true), { left: false, right: false }, 'keeps an instant beam right on it');
+});
+
+/** Two Bastion Carriers, the first with its flak guns changed. */
+const crowded = (patch: object, maxBodies?: number) =>
+  new World(still, [withAbility('bastion_carrier', 'primary', { energyCost: 0, ...patch }), byId('bastion_carrier')], { seed: 2, maxBodies });
+
+test('a world with a limit stops as soon as there are too many things in it, even within one step', () => {
+  const huge: Record<string, () => World> = {
+    'one volley': () => crowded({ count: 1e9 }, MAX_BODIES),
+    'a volley from many muzzles in many directions': () => crowded({ count: 100, sides: Array(100).fill(0), muzzles: Array(100).fill({ x: 0, y: 0 }) }, MAX_BODIES),
+  };
+  for (const [what, make] of Object.entries(huge)) {
+    const w = make();
+    assert.throws(() => run(w, 2, [{ primary: true }]), /things in it/, what);
+    assert.equal(w.bodies(), MAX_BODIES, what);
+  }
+  assert.throws(() => new World({ ...game, asteroids: { ...game.asteroids, count: [1e9, 1e9] } }, [byId('bastion_carrier'), byId('bastion_carrier')], { seed: 2, maxBodies: MAX_BODIES }), /things in it/);
+});
+
+test('a rock that breaks into endless pieces stays within the limit', () => {
+  const w = new World({ ...still, asteroids: { ...still.asteroids, fragments: 1e9 } }, [byId('bastion_carrier'), byId('bastion_carrier')], { seed: 2, maxBodies: MAX_BODIES });
+  const rock = w.spawnAsteroid({ x: 1000, y: 900, vx: 0, vy: 0, r: still.asteroids.splitMinRadius * 2 })!;
+  assert.throws(() => destroyAsteroid(w, rock, true), /things in it/);
+  assert.equal(w.bodies(), MAX_BODIES);
+});
+
+test('light walls hardly count towards the limit, so a trail that lasts minutes can be laid', () => {
+  const w = crowded({}, MAX_BODIES);
+  for (let i = 0; i < 7500; i++) w.add(w.walls, {} as never); // both ships, for five minutes
+  assert.ok(w.bodies() < MAX_BODIES);
+  assert.throws(() => { for (let i = 0; i < 7500; i++) w.add(w.walls, {} as never); }, /things in it/);
+});
+
+test('a world without a limit, as in every offline fight, takes whatever its config asks for', () => {
+  const w = crowded({ count: 1500, spread: 360 });
+  run(w, 0.2, [{ primary: true }]);
+  assert.ok(w.bodies() > MAX_BODIES);
 });
