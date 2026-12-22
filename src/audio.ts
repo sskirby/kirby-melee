@@ -173,7 +173,7 @@ function buildingUp(s: Ship, ev: BuildUpEvent): boolean {
 const BUILD_UP_FADE = 0.05;
 const BUILD_UP_MARGIN = 0.1;
 /** Seconds for everything to fade out as the fight is paused. */
-const PAUSE_FADE = 0.06;
+const PAUSE_FADE = 0.02;
 
 interface Loop { sources: AudioScheduledSourceNode[]; gain: GainNode; pan: StereoPannerNode; r: Recipe }
 
@@ -587,10 +587,7 @@ export class Sound {
     if (!this.ctx) {
       const ctx = new AC();
       this.ctx = ctx;
-      this.master = ctx.createGain();
-      this.master.connect(ctx.destination);
-      this.synth = new Synth(ctx, this.master, this.cfg.master ?? {});
-      this.applyVolume(true);
+      this.connect(ctx);
       ctx.addEventListener('statechange', () => {
         if (this.paused && ctx.state === 'running') { this.asleep = true; this.sleep(); } // unlocked on the pause screen
         if (this.ready && !this.chimed) { this.chimed = true; this.sample(); }
@@ -599,6 +596,16 @@ export class Sound {
     }
     // Safari can also report "interrupted" (e.g. after another tab took the audio).
     if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
+  }
+
+  /** Make what every sound plays into, in place of what was there: the sounds, and the echo, under way in that are gone. */
+  private connect(ctx: AudioContext): void {
+    this.master?.disconnect();
+    this.playing.clear();
+    this.master = ctx.createGain();
+    this.master.connect(ctx.destination);
+    this.synth = new Synth(ctx, this.master, this.cfg.master ?? {});
+    this.applyVolume(true);
   }
 
   get ready(): boolean { return !!this.ctx && (this.ctx.state === 'running' || this.asleep); }
@@ -620,12 +627,18 @@ export class Sound {
     this.aside?.ctx.close().catch(() => {});
     this.aside = null;
     this.applyVolume();
+    // A spectator's hidden page can catch up with a fight that has gone on, but draws nothing that would stop its engines.
+    if (document.visibilityState === 'hidden') this.reset();
     if (!this.asleep || !this.ctx) return;
     const ctx = this.ctx;
     const awake = () => {
-      if (this.paused) return;
+      if (this.paused || !this.asleep) return;
       this.asleep = false;
-      if (!this.ready) this.onChange?.(); // it didn't start again: ask for a key or a tap
+      if (this.ready) return;
+      // It didn't start again: ask for a key or a tap. The fight goes on meanwhile, so what was held is out of date.
+      this.reset();
+      this.connect(ctx);
+      this.onChange?.();
     };
     ctx.resume().then(awake, awake);
     this.pauseTimer = setTimeout(awake, 1000); // (a browser may leave the promise waiting)
@@ -637,8 +650,9 @@ export class Sound {
 
   /** Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. */
   pageHidden(): void {
-    if (this.paused) this.sleep(); // at once: timers run late on a hidden page
-    else this.reset();
+    if (!this.paused) { this.reset(); return; }
+    this.sleep(); // at once: timers run late on a hidden page
+    this.aside?.ctx.suspend().catch(() => {});
   }
 
   /** "off" (disabled in config), "muted", "locked" (waiting for a key press or click) or "on". */
@@ -690,15 +704,15 @@ export class Sound {
     const name = this.cfg.events.unlock;
     if (!this.paused) { this.play(name); return; }
     const recipe = name ? this.cfg.sounds[name] : undefined, AC = audioContextClass();
-    if (!recipe || this.muted || !AC) return;
+    if (!recipe || this.muted || !this.cfg.enabled || !AC) return;
     if (!this.aside) {
       const ctx = new AC(), master = ctx.createGain();
       master.connect(ctx.destination);
       this.aside = { ctx, master, synth: new Synth(ctx, master, this.cfg.master ?? {}) };
     }
-    const { ctx, master, synth } = this.aside;
+    const { ctx, synth } = this.aside;
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
-    master.gain.value = this.level();
+    this.applyVolume();
     synth.oneShot(recipe, ctx.currentTime, 0, {}, this.cfg.vary);
   }
 
@@ -715,6 +729,7 @@ export class Sound {
   }
 
   applyVolume(instant = false): void {
+    if (this.aside) this.aside.master.gain.value = this.level();
     if (!this.master || !this.ctx) return;
     const v = this.paused ? 0 : this.level();
     const g = this.master.gain;
@@ -727,10 +742,7 @@ export class Sound {
   newFight(ownShips: ReadonlySet<number>): void {
     this.reset();
     // Left from the pause screen, the last fight's sounds must not go on in this one.
-    if (this.paused) {
-      for (const p of this.playing) p.out.disconnect();
-      this.playing.clear();
-    }
+    if (this.paused && this.ctx) this.connect(this.ctx);
     this.watch.reset();
     this.ownShips = ownShips;
   }
@@ -901,7 +913,7 @@ export class Sound {
    * Returns what is playing, or null if nothing is.
    */
   play(name: string | false | null | undefined, x?: number, ev: SoundContext = {}): PlayedSound | null {
-    if (!name || !this.ctx || !this.synth || !this.ready || this.muted || this.paused) return null;
+    if (!name || !this.ctx || !this.synth || !this.ready || this.muted) return null;
     const recipe = this.cfg.sounds[name];
     if (!recipe) { warnOnce(`Unknown sound "${name}" (add it to config/sound.json "sounds")`); return null; }
     const now = this.ctx.currentTime;
