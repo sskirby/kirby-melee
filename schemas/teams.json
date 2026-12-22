@@ -25,6 +25,9 @@
    "minimum": 0,
    "maximum": 10000
   },
+  "drawSlack": {
+   "$ref": "#/definitions/NonNegative"
+  },
   "survivorKeepsCrew": {
    "type": "boolean"
   },
