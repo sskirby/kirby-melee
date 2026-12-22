@@ -61,7 +61,8 @@ and are bundled into the build, so the game never loads code from a CDN.
 `mise run test` and `mise run simulate` match `npm test` and `npm run simulate`.
 `mise run e2e` builds the game and runs the browser UI tests on that build with
 Playwright (run `npx playwright install chromium` once first). `mise run
-typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run tla`
+typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run explore`
+tries the unit tests that use random cases on many new ones. `mise run tla`
 model-checks the online protocol (see `tla/README.md`). GitHub Actions runs
 them on every PR (the models only when something they are checked with changed),
 deploys `main` to GitHub Pages, and then plays the live site (`live/`).
@@ -334,4 +335,4 @@ page into a video (needs Playwright and ffmpeg).
 | `tools/verify-kit.ts` | Plays the built game in a headless browser and takes stills and clips, for checking a change by eye (the `/verify` skill) |
 | `tools/ship-gallery.html` | Every ship model side by side, lit like the game (dev server only). Click one to see it alone, then left and right go to the previous and next; `?props` shows asteroids, drones and projectiles |
 | `tools/sound-board.html` | Every sound recipe with a play button and waveform, and the same sound from `main` to compare (dev server only) |
-| `test/` | `npm test`. Simulation tests are grouped by what they test (`world`, `firing`, `weapons`, `beams`, `fields`, `drones`, `movement`); `test/arena.ts` sets up their worlds |
+| `test/` | `npm test`. Simulation tests are grouped by what they test (`world`, `firing`, `weapons`, `beams`, `fields`, `drones`, `movement`); `test/arena.ts` sets up their worlds. `*-property.test.ts` try one rule on many random cases (fast-check, through `test/property.ts`) |

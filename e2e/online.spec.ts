@@ -1,10 +1,13 @@
-// Online play with config tweaks: the host's tweaks reach the guest for that session only.
+// Online play as the players see it: what the screens say, the keys, pausing, the sound and the
+// config editor, with the host's tweaks reaching the guest for that session only. The rules behind
+// it (who may start what, crossing messages, how matches end) are tested faster in
+// test/online-session.test.ts: put a test here only if it needs the page.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
 import { test, expect, openGame } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
-import type { Channel, NetLink } from '../src/net.ts';
-import { PROTOCOL_VERSION, type NetMessage } from '../src/protocol.ts';
+import type { NetLink } from '../src/net.ts';
+import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { TweakFiles } from '../src/types.ts';
 import { fakeLink, type FakeLink, type SpecName, type RelayName } from './fakes/relay-link.ts';
@@ -54,15 +57,13 @@ async function connect(host: Player, guest: Player) {
  * Another page joins the host's game: it is turned into a spectator, as the host's NetLink does for late callers.
  * `n` tells apart the host's channels to several spectators ('', '2'...).
  */
-async function spectate(host: Player, spectator: Player, n = '', { heardFirst = 0 } = {}) {
+async function spectate(host: Player, spectator: Player, n = '') {
   const spec: SpecName = `__spec${n}`, relay: RelayName = `__relaySpec${n}`;
   await host.page.exposeFunction(relay, (msg: string) => spectator.page.evaluate((m) => window.__link.deliver(JSON.parse(m)), msg));
   await spectator.page.exposeFunction('__relay', (msg: string) => host.page.evaluate(([m, spec]) => (window as unknown as Record<string, FakeLink>)[spec].deliver(JSON.parse(m)), [msg, spec] as const));
   await fakeLink(host.page, spec, relay);
   await fakeLink(spectator.page, '__link', '__relay');
   expect(await host.page.evaluate((spec) => window.__link.onSpectator!((window as unknown as Record<string, FakeLink>)[spec]), spec)).toBe(true);
-  // The host's first words have reached the spectator before its session begins.
-  if (heardFirst) await expect.poll(() => spectator.page.evaluate(() => window.__link.queued)).toBe(heardFirst);
   await spectator.page.evaluate(() => window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'TEST'));
 }
 
@@ -86,13 +87,19 @@ test('someone who joins after the guest watches the match live, with the host\'s
   await connect(host, guest);
   await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
 
-  // A match is under way when the spectator arrives.
+  // A match is under way, and paused, when the spectator arrives.
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 90);
+  await guest.page.keyboard.press('Escape');
+  await run(host, guest, 30);
   await spectate(host, spectator);
   await expect.poll(() => s.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
   await expect.poll(async () => { await run(host, guest, 1, spectator); return (await state(spectator)).state; }).toBe('playing');
+  await expect(s.locator('#pause')).toContainText('Player 2 paused');
+  await guest.page.keyboard.press('Enter');
+  await run(host, guest, 30, spectator);
+  await expect(s.locator('#pause')).toHaveCount(0);
   await run(host, guest, 150, spectator); // over two fingerprint checks
   const [h, sp] = [await state(host), await state(spectator)];
   expect(sp.ships).toEqual(h.ships);
@@ -256,92 +263,6 @@ test('players on different game versions are turned away', async ({ browser }) =
   await guest.context.close();
 });
 
-test('a spectator who heard the host\'s hello before its own session began still gets the view (as when its welcome was lost and came again)', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  const spectator = await player(browser);
-  await connect(host, guest);
-  await spectate(host, spectator, '', { heardFirst: 2 }); // welcome and hello
-  await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
-  for (const p of [host, guest, spectator]) await p.context.close();
-});
-
-test('the host sends its tweaks once for each config, however often it is told of another', async ({ browser }) => {
-  const host = await player(browser, { [TALON]: { crew: 21 } });
-  const guest = await player(browser);
-  await connect(host, guest);
-  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.online?.settled), CONFIG_SWITCH).toBe(true);
-  const sent = await host.page.evaluate((v) => {
-    const g = window.kirbyMelee, counts = { guest: 0, spectator: 0 };
-    const send = window.__link.send;
-    window.__link.send = (m) => { if (m.type === 'tweaks') counts.guest++; send(m); };
-    // A spectator's end of a connection, talking for itself.
-    const spec: Channel = { send: (m) => { if (m.type === 'tweaks') counts.spectator++; }, close() {}, onMessage: () => {}, onClose() {} };
-    g.online!.addSpectator(spec);
-    for (let i = 0; i < 20; i++) {
-      g.online!.receive({ type: 'hello', v, config: `other ${i}` });
-      spec.onMessage({ type: 'hello', v, config: `other ${i}` });
-    }
-    window.__link.send = send;
-    return counts;
-  }, PROTOCOL_VERSION);
-  expect(sent, 'the guest already has them; the spectator gets them once').toEqual({ guest: 0, spectator: 1 });
-  for (const p of [host, guest]) await p.context.close();
-});
-
-test('a big message still arriving counts as hearing from the other side, however slow the link', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  await connect(host, guest);
-  const heard = await host.page.evaluate(() => {
-    const o = window.kirbyMelee.online!;
-    const spec: Channel = { send() {}, close() {}, onMessage: () => {}, onClose() {} };
-    o.addSpectator(spec);
-    o.heard = o.spectators[0].heard = 0;
-    (window.__link as unknown as Channel).onPart!();
-    spec.onPart!();
-    return [o.heard, o.spectators[0].heard].map((t) => t > 0);
-  });
-  expect(heard, 'from the other player, and from a spectator').toEqual([true, true]);
-  for (const p of [host, guest]) await p.context.close();
-});
-
-test('the host, and a spectator, are told whose copy is older and what to do', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  const spectator = await player(browser);
-  await connect(host, guest);
-  await spectate(host, spectator);
-  const s = spectator.page;
-  await expect.poll(() => s.evaluate(() => window.kirbyMelee.online?.settled)).toBe(true);
-
-  // A spectator is talking to the host, not an opponent.
-  await s.evaluate((v) => window.kirbyMelee.online!.receive({ type: 'hello', v, config: 'x' }), PROTOCOL_VERSION + 1);
-  await expect(s.locator('#toast')).toHaveText(/Your copy of the game is older than the host's. Reload the page for the latest version, then join again/);
-  await expect(s.locator('#btn-toast-action')).toHaveText('Reload');
-
-  // The guest's copy is older: the host is told to host again, and has nothing to reload.
-  await host.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hello', v: 1, config: 'x' }));
-  await expect(host.page.locator('#toast')).toHaveText(/Your opponent's copy of the game is older than yours. Ask them to reload the page, then host again and send them the new code/);
-  await expect(host.page.locator('#btn-toast-action')).toHaveCount(0);
-  for (const p of [host, guest, spectator]) await p.context.close();
-});
-
-test('a spectator whose config files differ from the host\'s is told so in a spectator\'s words', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  const spectator = await player(browser);
-  await connect(host, guest);
-  await spectate(host, spectator);
-  const s = spectator.page;
-  await expect.poll(() => s.evaluate(() => window.kirbyMelee.online?.settled)).toBe(true);
-  // Tweaks that load, but don't give the config the host says they make: different config files underneath.
-  await s.evaluate(() => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'config/game.json': { arena: { width: 3100 } } }, configVersion: 1, config: 'not-this-one' }));
-  await expect(s.locator('#toast')).toHaveText(/^You and the host are running different versions of the game \(or of its config files\)/, CONFIG_SWITCH);
-  await expect(s.locator('#btn-toast-action')).toHaveText('Reload');
-  for (const p of [host, guest, spectator]) await p.context.close();
-});
-
 const XSS = '<img src=x onerror="window.__pwned=1">';
 
 test('a host cannot run script on the guest through its tweaks', async ({ browser }) => {
@@ -350,15 +271,8 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   const guest = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
   await connect(host, guest);
   const g = guest.page;
-  /** The host's own tweaks have arrived: any still on their way would replace the bad ones the test sends next. */
-  const joined = () => expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
-  await joined();
-  /** Join again once the host knows the guest left: a goodbye still on its way would end the new game too. */
-  const rejoin = async () => {
-    await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
-    await connect(host, guest);
-    await joined();
-  };
+  // The host's own tweaks have arrived: any still on their way would replace the bad ones the test sends next.
+  await expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
   await g.evaluate(() => window.kirbyMelee.setMode('team'));
   await g.evaluate(() => window.kirbyMelee.setMode('duel'));
   await expect(g.locator('#players .ship-card img')).toHaveCount(0);
@@ -369,15 +283,6 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   await g.evaluate((xss) => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'config/ships/talon_interceptor.json': { score: xss } }, config: 'x' }), XSS);
   await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
-  // ...so are tweaks without a section the game needs...
-  await rejoin();
-  await g.evaluate(() => { const k = window.kirbyMelee; k.toastText = null; k.render(); void k.online!.receive({ type: 'tweaks', files: { 'config/game.json': { render: null } }, config: 'x' }); });
-  await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
-  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
-  // ...and so is a file outside config/.
-  await rejoin();
-  await g.evaluate(() => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'index.html': {} }, config: 'x' }));
-  await expect.poll(() => g.evaluate(() => window.kirbyMelee.online)).toBeNull();
 
   expect(await g.evaluate(() => window.__pwned)).toBeUndefined();
   // The host's tweaks were never saved on the guest.
@@ -386,77 +291,32 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   await guest.context.close();
 });
 
-test('the host refuses a guest team over its budget, and unreadies when the guest changes team', async ({ browser }) => {
+test('changing the hazards or the mode takes back both players\' "ready" on both screens, and leaving brings back your own hazards', async ({ browser }) => {
   const host = await player(browser);
   const guest = await player(browser);
   await connect(host, guest);
-  const h = host.page;
-  await h.evaluate(() => window.kirbyMelee.setMode('team'));
-  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
-  const theirs = await h.evaluate(() => { const p = window.kirbyMelee.picks[1]; return { ship: p.ship, budget: p.budget, team: p.team }; });
-  const pick = (m: object) => h.evaluate((msg) => window.kirbyMelee.online!.receive({ type: 'pick', round: 0, mode: 'team', hazards: 'normal', ...msg }), m);
-  const hostState = () => h.evaluate(() => {
-    const k = window.kirbyMelee;
-    return { state: k.state, ready: k.picks.map((p) => !!p.ready), team: k.picks[1].team };
-  });
-
-  // A modified guest claims the whole roster on its budget and says it's ready: refused.
-  await h.evaluate(() => window.kirbyMelee.online!.setReady());
-  const roster = await h.evaluate(() => window.kirbyMelee.config.ships.map((s) => s.id));
-  await pick({ ...theirs, team: roster, ready: true });
-  expect(await hostState()).toEqual({ state: 'menu', ready: [true, false], team: theirs.team });
-
-  // An honest new team after the host readied: the host has to look at it and ready again.
-  const cheapest = await h.evaluate(() => window.kirbyMelee.config.ships.reduce((a, b) => (b.score < a.score ? b : a)).id);
-  await pick({ ...theirs, team: [cheapest], ready: true });
-  expect(await hostState()).toEqual({ state: 'menu', ready: [false, true], team: [cheapest] });
-  await h.evaluate(() => window.kirbyMelee.online!.setReady());
-  expect(await h.evaluate(() => [window.kirbyMelee.state, window.kirbyMelee.teamMatch?.teams[1].map((s) => s.id)])).toEqual(['playing', [cheapest]]);
-
-  expect(host.errors).toEqual([]);
-  await host.context.close();
-  await guest.context.close();
-});
-
-test('hazard level changes that cross settle on one level, and a "ready" given at another level does not count', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  await connect(host, guest);
-  const [h, g] = [host.page, guest.page];
-  const level = (p: Page) => p.evaluate(() => window.kirbyMelee.hazardLevel);
-
-  // The guest picks Low and the host High at the same moment: each change is on its way when the other is made.
-  await g.evaluate(() => {
-    const link = window.__link, send = link.send, held: NetMessage[] = [];
-    link.send = (m) => { held.push(m); };
-    window.kirbyMelee.setHazardLevel('low');
-    link.send = send;
-    (window as unknown as { held: NetMessage[] }).held = held;
-  });
-  await h.evaluate(() => window.kirbyMelee.setHazardLevel('high'));
-  await expect.poll(() => level(g)).toBe('high');
-  const held = await g.evaluate(() => (window as unknown as { held: NetMessage[] }).held);
-  await h.evaluate((msgs) => { for (const m of msgs) window.kirbyMelee.online!.receive(m); }, held);
-  // Both end on the host's last (the guest's Low, which reached it last), not one on each.
-  await expect.poll(async () => [await level(h), await level(g)]).toEqual(['low', 'low']);
-
-  // A "ready" the guest gave at the level before doesn't count once the level has changed.
-  await h.evaluate(() => {
-    const k = window.kirbyMelee, p = k.picks[1];
-    k.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0, mode: 'duel', hazards: 'high' });
-  });
-  expect(await h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(false);
-  // The guest readies at Low; the host changes the level: the guest is no longer ready, on either screen.
-  await g.evaluate(() => window.kirbyMelee.online!.setReady());
-  await expect.poll(() => h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(true);
-  await h.evaluate(() => window.kirbyMelee.setHazardLevel('normal'));
-  await expect.poll(() => g.evaluate(() => [window.kirbyMelee.hazardLevel, window.kirbyMelee.picks[1].ready])).toEqual(['normal', false]);
-  expect(await h.evaluate(() => window.kirbyMelee.picks[1].ready)).toBe(false);
-
-  for (const p of [host, guest]) {
-    expect(p.errors).toEqual([]);
-    await p.context.close();
+  const both = (what: () => unknown) => Promise.all([host, guest].map((p) => p.page.evaluate(what)));
+  const ready = () => both(() => window.kirbyMelee.picks.map((p) => !!p.ready));
+  // (By one player, then the other: each time the one who is ready isn't the one who changes it.)
+  for (const [changes, waits, seat] of [[host, guest, 1], [guest, host, 0]] as const) {
+    for (const change of ['hazards', 'mode'] as const) {
+      await waits.page.evaluate(() => window.kirbyMelee.online!.setReady());
+      await expect.poll(ready).toEqual([[!seat, !!seat], [!seat, !!seat]]);
+      await changes.page.evaluate((change) => {
+        const k = window.kirbyMelee;
+        if (change === 'mode') k.setMode(k.mode === 'duel' ? 'team' : 'duel');
+        else k.setHazardLevel(k.hazardLevel === 'normal' ? 'high' : 'low');
+        if (k.picks.some((p) => p.ready)) throw new Error('still ready where it was changed');
+      }, change);
+      await expect.poll(ready).toEqual([[false, false], [false, false]]);
+    }
   }
+  expect(await both(() => [window.kirbyMelee.hazardLevel, window.kirbyMelee.mode])).toEqual([['low', 'duel'], ['low', 'duel']]);
+  // The host picked High itself last, the guest Low.
+  await host.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect.poll(() => both(() => window.kirbyMelee.hazardLevel)).toEqual(['high', 'low']);
+  for (const p of [host, guest]) expect(p.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
 });
 
 test('either player pauses an online match for both, and either resumes it', async ({ browser }) => {
@@ -577,21 +437,6 @@ test('closing the tab tells the other side at once: the host when the guest goes
     expect(p.errors).toEqual([]);
     await p.context.close();
   }
-});
-
-test('an opponent hanging up just after we left does not end the match we have started since', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  await connect(host, guest);
-  expect(await guest.page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.leaveOnline();
-    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
-    window.__link.onClose!();
-    return k.state;
-  })).toBe('playing');
-  await host.context.close();
-  await guest.context.close();
 });
 
 test('the online status bar covers nothing in the picker or the match\'s screens', async ({ browser }) => {
@@ -768,16 +613,6 @@ test('a duel ends with the host\'s result on both screens, even when the guest\'
   await guest.context.close();
 });
 
-test('a guest whose world drifted so its duel never ends still gets the host\'s ending', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
-  await destroy(host, 0); // only on the host: the guest's world plays on
-  await expect.poll(async () => { await run(host, guest, 10); return (await state(guest)).state; }, { timeout: 60_000 }).toBe('over');
-  expect(await ending(guest)).toEqual(await ending(host));
-  expect((await ending(guest)).winner).toBe(1);
-  await host.context.close();
-  await guest.context.close();
-});
-
 /** End the host's match with its last keys lost on the way: the guest has its ending, but is held up short of it. */
 async function endWithoutLastKeys(host: Player, guest: Player) {
   // The host's keys stop getting through. The guest can play up to the last ones it was sent, then waits.
@@ -809,88 +644,68 @@ test('a guest that lost the host\'s last keys still plays to the end: the host s
   await guest.context.close();
 });
 
-test('a guest that lost the host\'s last keys sees the ending once the host leaves the result screen, and can play again', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
-  await endWithoutLastKeys(host, guest);
-  // Back at the picker the host no longer sends its keys again, so the guest can never play to the end.
-  await host.page.evaluate(() => window.kirbyMelee.showMenu());
-  await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).state; }).toBe('over');
-  expect(await ending(guest)).toEqual(await ending(host));
-  await expect(guest.page.locator('#over')).toContainText('You lose');
-  await host.page.evaluate(() => { (window as unknown as { __dropKeys: boolean }).__dropKeys = false; });
-  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await expect.poll(async () => { await run(host, guest, 5); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
-  expect([...host.errors, ...guest.errors]).toEqual([]);
-  await host.context.close();
-  await guest.context.close();
-});
-
-test('a guest that lost the host\'s last keys still takes a hazard level that comes with the match over', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
-  await endWithoutLastKeys(host, guest);
-  // The guest changed the level just as the host started the match. That gets to the host only now, and it says it back.
-  await host.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hazards', level: 'high' }));
-  const level = (p: Player) => p.page.evaluate(() => window.kirbyMelee.hazardLevel);
-  await expect.poll(() => level(guest)).toBe('high');
-  expect(await level(host)).toBe('high');
-  expect((await state(guest)).state).toBe('over');
-  expect(await ending(guest)).toEqual(await ending(host));
-  expect([...host.errors, ...guest.errors]).toEqual([]);
-  await host.context.close();
-  await guest.context.close();
-});
-
-test('a guest that lost the host\'s last keys still takes a mode that comes with the match over', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
-  await endWithoutLastKeys(host, guest);
+test('a team battle online: each player hears that the other is ready, the second duel starts, and the last one ends the battle', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  const spectator = await player(browser);
+  const everyone = [host, guest, spectator];
+  await connect(host, guest);
+  await spectate(host, spectator);
   await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
   await expect.poll(async () => (await state(guest)).mode).toBe('team');
-  expect((await state(guest)).state).toBe('over');
-  for (const p of [host, guest]) await p.context.close();
-});
+  const ids = await host.page.evaluate(() => window.kirbyMelee.config.ships.toSorted((a, b) => a.score - b.score).slice(0, 3).map((s) => s.id));
+  for (const [i, team] of [[ids[0]], [ids[1], ids[2]]].entries()) {
+    await [host, guest][i].page.evaluate(([i, team]) => { const k = window.kirbyMelee; k.picks[i].team = team; k.online!.sendPick(); }, [i, team] as const);
+    await expect.poll(() => [guest, host][i].page.evaluate((i) => window.kirbyMelee.picks[i].team, i)).toEqual(team);
+  }
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5, spectator);
+  const screens = async () => Promise.all(everyone.map(async (p) => (await state(p)).state));
+  const fight = (p: Player) => p.page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => [s.cfg.id, s.crew]));
+  /** The guest's ship is destroyed on every screen, and the host's is left with this much crew. */
+  const win = async (crew: number, then: string) => {
+    await expect.poll(screens).toEqual(['playing', 'playing', 'playing']);
+    for (const p of everyone) await p.page.evaluate((crew) => {
+      const k = window.kirbyMelee, w = k.world!;
+      k.online!.lock!.hashEvery = 1e9; // (the copies are changed at slightly different ticks)
+      w.ships[0].crew = crew;
+      w.ships[1].alive = false;
+      w.endTimer = 20 * w.dt;
+    }, crew);
+    await expect.poll(async () => { await run(host, guest, 10, spectator); return screens(); }, { timeout: 60_000 }).toEqual([then, then, then]);
+  };
 
-test('a guest that has to leave, as the host\'s ending cannot be loaded, takes nothing more from the host', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
-  const after = (msg: object) => guest.page.evaluate((msg) => {
-    const k = window.kirbyMelee;
-    if (!k.online) k.connectOnline(window.__link as unknown as NetLink, 1, 'TEST');
-    const o = k.online!;
-    k.mode = 'duel';
-    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, true], seed: 1 });
-    o.lock = { tick: 0, receive: () => false } as unknown as typeof o.lock;
-    k.picks[0].ship = k.config.ships[0].id;
-    o.receive({ type: 'over', n: 1e6, s: {} });
-    o.receive(msg as NetMessage);
-    return { online: !!k.online, mode: k.mode, hazards: k.hazardLevel, ship: k.picks[0].ship === k.config.ships[0].id };
-  }, msg);
-  const left = { online: false, mode: 'duel', hazards: 'normal', ship: true };
-  expect(await after({ type: 'mode', mode: 'team' })).toEqual(left);
-  expect(await after({ type: 'hazards', level: 'high' })).toEqual(left);
-  const other = await guest.page.evaluate(() => window.kirbyMelee.config.ships[5].id);
-  expect(await after({ type: 'pick', ship: other, ready: true, budget: 100, team: [other], round: 0, mode: 'duel', hazards: 'normal' })).toEqual(left);
-  for (const p of [host, guest]) await p.context.close();
-});
+  await win(2, 'between');
+  const between = (p: Player) => p.page.locator('#between');
+  await expect(between(host)).toContainText('You won the duel');
+  await expect(between(guest)).toContainText('Your opponent won the duel');
+  await expect(between(spectator)).toContainText('Player 1 won the duel');
+  await host.page.keyboard.press('Enter');
+  await run(host, guest, 2, spectator);
+  await expect(between(host)).toContainText('Waiting for your opponent...');
+  await expect(between(guest)).toContainText('Your opponent is ready.');
+  await expect(between(spectator)).toContainText('Waiting for the players...');
+  expect(await screens()).toEqual(['between', 'between', 'between']);
 
-test('a "ready" the guest sent before the match began does not start the rematch', async ({ browser }) => {
-  const { host, guest } = await duelUnderway(browser);
-  // The guest toggled ready off and on just as the host started: that pick arrives during the match.
-  await host.page.evaluate(() => {
-    const p = window.kirbyMelee.picks[1];
-    window.kirbyMelee.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0, mode: window.kirbyMelee.mode, hazards: window.kirbyMelee.hazardLevel });
-  });
-  await destroy(host, 1);
-  await destroy(guest, 1);
-  await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
-  // The host asks for a rematch: it waits for the guest, who hasn't asked.
-  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 5);
-  expect((await state(host)).state).toBe('over');
-  expect((await state(guest)).state).toBe('over');
-  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 5);
-  expect([(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
-  await host.context.close();
-  await guest.context.close();
+  // The guest presses nothing: it is ready once its countdown runs out. The host's ship comes back as it was left.
+  await guest.page.evaluate(() => { const k = window.kirbyMelee; for (let t = 0; t <= k.config.teams.intermissionSeconds; t += 0.1) k.tick(0.1); });
+  await expect.poll(screens).toEqual(['playing', 'playing', 'playing']);
+  const crew = await host.page.evaluate((id) => window.kirbyMelee.ship(id).crew, ids[2]);
+  for (const p of everyone) expect(await fight(p)).toEqual([[ids[0], 2], [ids[2], crew]]);
+  await run(host, guest, 5, spectator);
+
+  await win(1, 'over');
+  await expect(host.page.locator('#over')).toContainText('Your team wins!');
+  await expect(guest.page.locator('#over')).toContainText('Your team lost');
+  await expect(spectator.page.locator('#over')).toContainText('Player 1\'s team wins!');
+
+  // The host goes back to the picker while the guest still looks at the result: the spectator follows the host.
+  await host.page.keyboard.press('Escape');
+  await run(host, guest, 2, spectator);
+  await expect.poll(screens).toEqual(['menu', 'over', 'menu']);
+  await expect(spectator.page.locator('.spectating')).toBeVisible();
+  for (const p of everyone) expect(p.errors).toEqual([]);
+  for (const p of everyone) await p.context.close();
 });
 
 test('each player is told when the other wants a rematch, and a "ready" outlasts the other going back to the picker', async ({ browser }) => {
@@ -914,65 +729,6 @@ test('each player is told when the other wants a rematch, and a "ready" outlasts
   expect([...host.errors, ...guest.errors]).toEqual([]);
   await host.context.close();
   await guest.context.close();
-});
-
-test('a "ready" that crosses the host switching to team battles does not count', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  await connect(host, guest);
-  const guestReady = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks[1].ready);
-  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await expect.poll(() => guestReady(host)).toBe(true);
-  // The host switches just before the guest's "ready" (for a duel) gets to it.
-  await host.page.evaluate(() => {
-    const k = window.kirbyMelee, p = k.picks[1];
-    k.setMode('team');
-    k.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0, mode: 'duel', hazards: k.hazardLevel });
-  });
-  await expect.poll(() => guestReady(guest)).toBe(false);
-  await expect.poll(() => guestReady(host)).toBe(false);
-  // Not even until the guest says it is no longer ready.
-  expect(await host.page.evaluate(() => {
-    const k = window.kirbyMelee, p = k.picks[1];
-    k.online!.receive({ type: 'pick', ship: p.ship, ready: true, budget: p.budget, team: p.team, round: 0, mode: 'duel', hazards: k.hazardLevel });
-    return p.ready;
-  })).toBe(false);
-  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 5);
-  expect([(await state(host)).state, (await state(guest)).state]).toEqual(['menu', 'menu']);
-  await host.context.close();
-  await guest.context.close();
-});
-
-test('switches between duel and team battle that cross settle on one, for a spectator too', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  const spectator = await player(browser);
-  await connect(host, guest);
-  await spectate(host, spectator);
-  await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
-  // The guest tries Team battle and goes back to Duel, while the host picks Team battle: each change
-  // is on its way when the other is made.
-  await guest.page.evaluate(() => {
-    const link = window.__link, send = link.send, held: NetMessage[] = [];
-    link.send = (m) => { held.push(m); };
-    window.kirbyMelee.setMode('team');
-    window.kirbyMelee.setMode('duel');
-    link.send = send;
-    (window as unknown as { held: NetMessage[] }).held = held;
-  });
-  await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
-  await expect.poll(async () => (await state(guest)).mode).toBe('team');
-  const held = await guest.page.evaluate(() => (window as unknown as { held: NetMessage[] }).held);
-  await host.page.evaluate((msgs) => { for (const m of msgs) window.kirbyMelee.online!.receive(m); }, held);
-  const modes = async () => [(await state(host)).mode, (await state(guest)).mode, (await state(spectator)).mode];
-  await expect.poll(modes).toEqual(['duel', 'duel', 'duel']);
-  // Both can play it.
-  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 5);
-  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
-  for (const p of [host, guest, spectator]) expect(p.errors).toEqual([]);
-  for (const p of [host, guest, spectator]) await p.context.close();
 });
 
 test('teams that no longer fit the budget after the host\'s tweaks are drawn again, on both screens, and the battle starts', async ({ browser }) => {
@@ -1019,15 +775,6 @@ async function teamBattleStarts(host: Player, guest: Player) {
   await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
 }
 
-test('a guest shows the host\'s own team once it has tweaks that allow it', async ({ browser }) => {
-  const host = await player(browser, budgets({ maxBudget: 500, defaultBudget: 500 })); // more than the guest's config allows
-  const guest = await player(browser);
-  await connect(host, guest);
-  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.online!.settled), CONFIG_SWITCH).toBe(true);
-  expect((await samePicks(host, guest)).map((p) => p.budget)).toEqual([500, 100]);
-  for (const p of [host, guest]) await p.context.close();
-});
-
 for (const [most, budget, below] of [[60, 60, 'the usual budget'], [15, 20, 'the least']] as const) {
   test(`a team battle starts when tweaks put the most a team may cost below ${below}`, async ({ browser }) => {
     const host = await player(browser, budgets({ maxBudget: most }));
@@ -1038,16 +785,6 @@ for (const [most, budget, below] of [[60, 60, 'the usual budget'], [15, 20, 'the
     for (const p of [host, guest]) await p.context.close();
   });
 }
-
-test('a match starts on both screens however odd the host\'s input delay settings', async ({ browser }) => {
-  const host = await player(browser, { 'config/net.json': { delayMarginMs: -10, maxInputDelayMs: 100_000 } });
-  const guest = await player(browser);
-  await connect(host, guest);
-  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 5);
-  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
-  for (const p of [host, guest]) await p.context.close();
-});
 
 test('a host that is ready for a duel stays ready while the guest loads tweaks that change the teams', async ({ browser }) => {
   const host = await player(browser);
@@ -1065,79 +802,6 @@ test('a host that is ready for a duel stays ready while the guest loads tweaks t
   await run(host, guest, 5);
   await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
   for (const p of [host, guest]) await p.context.close();
-});
-
-test('someone who arrives while the match is paused is told who paused it', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  const spectator = await player(browser);
-  await connect(host, guest);
-  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 30);
-  await guest.page.keyboard.press('Escape');
-  await run(host, guest, 20);
-  await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
-  await spectate(host, spectator);
-  const s = spectator.page;
-  await expect(s.locator('#pause')).toContainText('Player 2 paused the game.');
-  // The host's answer to a spectator whose copy drifted says who paused too.
-  await s.evaluate(() => { const lock = window.kirbyMelee.online!.lock!; lock.pausedBy = 0; lock.askForSnapshot(); });
-  await expect.poll(() => s.evaluate(() => window.kirbyMelee.online!.lock!.awaitingSnapshot)).toBe(false);
-  await expect(s.locator('#pause')).toContainText('Player 2 paused the game.');
-  for (const p of [host, guest, spectator]) await p.context.close();
-});
-
-test('every screen compares fingerprints as often as the host\'s settings say, whatever its own', async ({ browser }) => {
-  const every = (seconds: number): TweakFiles => ({ 'config/net.json': { hashCheckSeconds: seconds } });
-  const host = await player(browser, every(0.5));
-  const guest = await player(browser, every(3));
-  const spectator = await player(browser);
-  await connect(host, guest);
-  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 30);
-  await spectate(host, spectator);
-  await expect.poll(async () => (await state(spectator)).state).toBe('playing');
-  const ticks = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.lock!.hashEvery);
-  expect([await ticks(host), await ticks(guest), await ticks(spectator)]).toEqual([60, 60, 60]);
-  // Only a whole number of ticks is taken from the host, and it never sends anything else.
-  const taken = await guest.page.evaluate(() => {
-    const o = window.kirbyMelee.online!;
-    return [0, -5, 1.5, 'x', null, 60].filter((hashEvery) => o.checkStart({ ...o.start!, type: 'start', hashEvery }));
-  });
-  expect(taken).toEqual([60]);
-  expect(await host.page.evaluate(() => {
-    const k = window.kirbyMelee, o = k.online!, sent: unknown[] = [];
-    k.showMenu();
-    k.config.net = { ...k.config.net, hashCheckSeconds: 1e307 };
-    window.__link.send = (m) => { if (m.type === 'start') sent.push(JSON.parse(JSON.stringify(m)).hashEvery); };
-    for (const p of k.picks) p.ready = true;
-    o.maybeStart();
-    return sent.map((n) => Number.isInteger(n));
-  }), 'however long the host asks for').toEqual([true]);
-  for (const p of [host, guest, spectator]) await p.context.close();
-});
-
-test('a guest stays ready when the host changes its tweaks and puts them back before the guest has loaded them', async ({ browser }) => {
-  const host = await player(browser);
-  const guest = await player(browser);
-  await connect(host, guest);
-  const guestReady = (p: Player) => p.page.evaluate(() => window.kirbyMelee.picks[1].ready);
-  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await expect.poll(() => guestReady(host)).toBe(true);
-  // The guest only ever loads the last of the two: the config it has already.
-  const meanwhile = await host.page.evaluate(() => {
-    const o = window.kirbyMelee.online!;
-    o.configHash = 'other tweaks';
-    o.configChanged();
-    return window.kirbyMelee.picks[1].ready;
-  });
-  expect(meanwhile, 'until the guest says it has the tweaks').toBe(false);
-  await expect.poll(() => guestReady(host)).toBe(true);
-  expect(await guestReady(guest)).toBe(true);
-  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await expect.poll(async () => [(await state(host)).state, (await state(guest)).state]).toEqual(['playing', 'playing']);
-  await host.context.close();
-  await guest.context.close();
 });
 
 test('the host changes its tweaks after the others joined: the guest and spectators get them, and so does a spectator who arrives mid-match', async ({ browser }) => {

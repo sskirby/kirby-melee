@@ -4,7 +4,7 @@
   "inspiration": "Mass Effect (stealth frigate)",
   "role": "Gravity manipulator",
   "description": "Fires mass-accelerator slugs and a charge that tears open a short-lived gravity well, dragging ships, rocks and slugs into it.",
-  "score": 22,
+  "score": 24,
   "crew": 20,
   "crewMax": 20,
   "energy": {

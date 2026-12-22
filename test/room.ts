@@ -1,0 +1,188 @@
+// An online game between stand-in browsers in one process (not a test file itself): a host, a
+// guest and any spectators, each a FakeGame with a real OnlineSession. What one sends is on its
+// way until settle() (or a frame of run()) delivers it, so a test can make messages cross: act on
+// both sides, then settle. Time stands still but for pass(). Every room closes when its test ends.
+import { afterEach, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { loadConfig } from '../src/config.ts';
+import { tweakedReadJson } from '../src/tweaks.ts';
+import { SPECTATOR, type Channel } from '../src/net.ts';
+import { FakeGame } from './fakes/game.ts';
+import { readJson } from './helpers.ts';
+import type { NetMessage, Received } from '../src/protocol.ts';
+import type { TweakFiles } from '../src/types.ts';
+
+// A guest loads the host's tweaks on top of its site's config files: these.
+globalThis.fetch = (async (path: string) => new Response(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'))) as typeof fetch;
+let now = 1;
+mock.method(performance, 'now', () => now);
+mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }); // the sessions' pings, and hanging up after a goodbye
+// The host draws the same seed for every match: with a random one, a ship nobody steers would now and then hit
+// a rock while a test looks at its crew.
+mock.method(crypto, 'getRandomValues', (a: Uint32Array) => a.fill(1));
+
+export const shipped = await loadConfig(readJson);
+
+/** One end of a connection between two browsers. Like a NetLink, it keeps what arrives before anyone listens. */
+export class RoomLink implements Channel {
+  other!: RoomLink;
+  /** What this end has sent that has not arrived yet: JSON, as it travels. */
+  sending: string[] = [];
+  /** Whether to lose a message this end sends. */
+  loses: (m: NetMessage) => boolean = () => false;
+  closed = false;
+  #waiting: Received[] = [];
+  #listener: ((m: Received) => void) | null = null;
+  onClose: () => void = () => {};
+  onPart?: () => void;
+  onSpectator: ((ch: Channel) => boolean) | null = null;
+
+  get onMessage(): (m: Received) => void { return this.#listener ?? (() => {}); }
+  set onMessage(listener: (m: Received) => void) {
+    this.#listener = listener;
+    while (this.#waiting.length) listener(this.#waiting.shift()!);
+  }
+
+  send(m: NetMessage): void { if (!this.closed && !this.loses(m)) this.sending.push(JSON.stringify(m)); }
+
+  /** The next message this end sent arrives at the other. False if there is none. */
+  deliver(): boolean {
+    const json = this.sending.shift();
+    if (json === undefined) return false;
+    const m = JSON.parse(json) as Received, to = this.other;
+    if (to.closed) return true;
+    if (to.#listener) to.#listener(m);
+    else to.#waiting.push(m);
+    return true;
+  }
+
+  /** Hang up: the other end hears of it. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = this.other.closed = true;
+    this.other.onClose();
+  }
+
+  /** The connection is gone (a crash, a lost network): both ends hear of it. */
+  drop(): void {
+    this.close();
+    this.onClose();
+  }
+}
+
+function connection(): [RoomLink, RoomLink] {
+  const a = new RoomLink(), b = new RoomLink();
+  a.other = b;
+  b.other = a;
+  return [a, b];
+}
+
+/** A browser with these tweaks saved, not online yet. */
+export async function browser(files: TweakFiles = {}): Promise<FakeGame> {
+  const n = Object.keys(files).length;
+  return new FakeGame(n ? await loadConfig(tweakedReadJson(readJson, files)) : shipped, { files });
+}
+
+export class Room {
+  host: FakeGame;
+  guest: FakeGame;
+  /** The host's and the guest's end of their connection. */
+  hostLink!: RoomLink;
+  guestLink!: RoomLink;
+  watchers: FakeGame[] = [];
+  /** Every end of every connection. */
+  links: RoomLink[] = [];
+
+  constructor(host: FakeGame, guest: FakeGame) {
+    this.host = host;
+    this.guest = guest;
+    this.connect();
+  }
+
+  /** Join host and guest (again, after they left). */
+  connect(): void {
+    [this.hostLink, this.guestLink] = connection();
+    this.links.push(this.hostLink, this.guestLink);
+    this.host.connectOnline(this.hostLink, 0, 'TEST');
+    this.guest.connectOnline(this.guestLink, 1, 'TEST');
+  }
+
+  /** Someone joins to watch. `heardFirst`: the host's first words arrive before their session begins. */
+  watch(watcher: FakeGame, { heardFirst = false } = {}): RoomLink {
+    const [hosts, theirs] = connection();
+    this.links.push(hosts, theirs);
+    this.watchers.push(watcher);
+    assert.ok(this.hostLink.onSpectator!(hosts), 'the host takes them');
+    if (heardFirst) while (hosts.deliver());
+    watcher.connectOnline(theirs, SPECTATOR, 'TEST');
+    return theirs;
+  }
+
+  /** Deliver everything on its way, and the answers to it. */
+  settle(): void {
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const l of this.links) while (l.deliver()) moved = true;
+    }
+  }
+
+  /** Settle until `done`, for what takes time besides messages: loading the host's tweaks. */
+  async until(done: () => boolean, what: string): Promise<void> {
+    for (const end = Date.now() + 10_000; ;) {
+      this.settle();
+      if (done()) return;
+      assert.ok(Date.now() < end, `still waiting until ${what}`);
+      await new Promise((r) => setImmediate(r));
+    }
+  }
+
+  /** Everyone plays this many frames of 1/60 s. */
+  run(frames: number): void {
+    for (let i = 0; i < frames; i++) {
+      for (const g of [this.host, this.guest, ...this.watchers]) g.tick(1 / 60);
+      this.settle();
+    }
+  }
+
+  /** Run until `done`. */
+  runUntil(done: () => boolean, what: string): void {
+    for (let i = 0; !done(); i++) {
+      assert.ok(i < 2000, `still waiting until ${what}`);
+      this.run(1);
+    }
+  }
+
+  /** Both players press ready. */
+  ready(): void {
+    this.host.online!.setReady();
+    this.guest.online!.setReady();
+    this.settle();
+  }
+
+  /** `seconds` go by, with a ping (and its answer) each second. No frames are played. */
+  pass(seconds: number): void {
+    for (let i = 0; i < seconds; i++) {
+      now += 1000;
+      mock.timers.tick(1000);
+      this.settle();
+    }
+  }
+
+  /** `f` of everyone, host first. */
+  all<T>(f: (g: FakeGame) => T): T[] { return [this.host, this.guest, ...this.watchers].map(f); }
+}
+
+const open: Room[] = [];
+afterEach(() => {
+  for (const r of open.splice(0)) r.all((g) => { if (g.online) g.leaveOnline(); });
+  mock.timers.tick(1000);
+});
+
+/** A host and a guest, joined, with the guest playing by the host's config. */
+export async function room({ host, guest }: { host?: TweakFiles; guest?: TweakFiles } = {}): Promise<Room> {
+  const r = new Room(await browser(host), await browser(guest));
+  open.push(r);
+  await r.until(() => r.guest.online?.settled === true && r.host.online!.guestConfig === r.host.online!.configHash, 'the guest has the host\'s config');
+  return r;
+}

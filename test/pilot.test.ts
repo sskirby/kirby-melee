@@ -1,0 +1,369 @@
+// What the computer pilot decides: for each ability, a position where it must press
+// the button and one where it must not, and how it steers. The worlds hold still: each
+// test asks the pilot once what it would do. Whole fights: test/world.test.ts.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World } from '../src/sim.ts';
+import { AIPilot } from '../src/ai.ts';
+import { ABILITY_TYPES } from '../src/abilities/index.ts';
+import { ability } from './helpers.ts';
+import { still, byId, ships, withAbility } from './arena.ts';
+import { degrees, fromDegrees, radians } from '../src/angles.ts';
+import type { AbilityType, Input, ShipConfig, Slot } from '../src/types.ts';
+import type { Projectile, Ship } from '../src/sim.ts';
+
+/** A pilot that aims exactly, so a test's angles mean what they say. */
+const exact = { ...still, ai: { ...still.ai, aimErrorDegrees: degrees(0) } };
+
+interface Scene { w: World; s: Ship; t: Ship }
+type Setup = (scene: Scene) => void;
+
+/** The pilot's ship far above the central body, at rest and facing right, with an enemy at rest 500 to its right facing away. */
+function scene(cfg: ShipConfig, foe = 'dominion_wedge'): Scene {
+  const w = new World(exact, [cfg, byId(foe)], { seed: 2 });
+  const [s, t] = w.ships;
+  Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  Object.assign(t, { x: 500, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+  return { w, s, t };
+}
+
+const think = ({ w, s }: Scene): Input => new AIPilot(w, s).think();
+
+// ---------------------------------------------------------------- positions
+
+/** The enemy is `distance` away, `degreesOff` to the left of where our nose points. */
+const enemyAt = (distance: number, degreesOff = 0): Setup => ({ w, s, t }) => { w.arena.placeFrom(t, s, fromDegrees(degreesOff), distance); };
+const energy = (amount: number): Setup => ({ s }) => { s.energy = amount; };
+const both = (...setups: Setup[]): Setup => (scene) => { for (const setup of setups) setup(scene); };
+
+/** An enemy shot (a Talon's plain bolt unless `extra` says otherwise) this far above us, coming at us at 400 a second. */
+const shotAt = (gap: number, extra: Partial<Projectile> = {}): Setup => ({ w, s, t }) => {
+  const talon = new World(exact, [byId('talon_interceptor')], { seed: 1 });
+  talon.useAbility(talon.ships[0], 'primary');
+  w.projectiles.push({ ...talon.projectiles[0], id: w.nextId++, owner: t, x: s.x, y: s.y + s.r + gap, vx: 0, vy: -400, ...extra });
+};
+/** Falling at the central body from just above it, our nose `degreesOff` from straight away from it. */
+const falling = (degreesOff: number): Setup => ({ w, s }) => {
+  Object.assign(s, { x: 0, y: w.centralBody.r + s.r + 30, vy: -100, angle: fromDegrees(90 + degreesOff) });
+};
+
+// ---------------------------------------------------------------- one row per decision
+
+interface Row {
+  ship: string | ShipConfig;
+  slot: Slot;
+  type: AbilityType;
+  decision: string;
+  /** Where the pilot must press (or hold) the button... */
+  press: Setup;
+  /** ...and where it must not. */
+  leave: Setup;
+}
+
+const rows: Row[] = [
+  // Shots
+  { ship: 'iron_swarm', slot: 'primary', type: 'projectile', decision: 'fires a gun at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
+  { ship: 'iron_swarm', slot: 'primary', type: 'projectile', decision: 'fires a gun within its range', press: enemyAt(400), leave: enemyAt(700) },
+  { ship: 'basilica_dreadnought', slot: 'primary', type: 'projectile', decision: 'fires a broadside when a gun deck, not the nose, faces the enemy', press: enemyAt(400, 90), leave: enemyAt(400) },
+  { ship: 'hex_bloom', slot: 'primary', type: 'projectile', decision: 'fires a homing shot while the enemy is roughly ahead', press: enemyAt(500, 40), leave: enemyAt(500, 60) },
+  { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'fires an all-round burst when the enemy is inside it, wherever the nose points', press: enemyAt(200, 180), leave: enemyAt(500) },
+  { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'fires an all-round burst at a shot inside it', press: both(enemyAt(900), shotAt(100)), leave: both(enemyAt(900), shotAt(500)) },
+  { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'starts charging a shot with the enemy in front', press: enemyAt(500, 40), leave: enemyAt(500, 80) },
+  { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'keeps charging, and lets go once charged and lined up', press: both(enemyAt(400), charging(0.3)), leave: both(enemyAt(400), charging(0.9)) },
+  { ship: 'red_marlin', slot: 'primary', type: 'projectile', decision: 'holds a charged shot until it is lined up', press: both(enemyAt(400, 30), charging(0.9)), leave: both(enemyAt(400), charging(0.9)) },
+  { ship: 'ragnarok_ark', slot: 'secondary', type: 'projectile', decision: 'beams a bomb onto an enemy in range, wherever the nose points', press: enemyAt(600, 180), leave: enemyAt(850) },
+  { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'sends out orbiting knives before the enemy is close', press: enemyAt(1000, 180), leave: enemyAt(1200) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that would catch itself', press: enemyAt(420), leave: enemyAt(300) },
+  { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'holds its crystal in flight, and bursts it beside the enemy', press: both(enemyAt(600), crystalShortOfEnemyBy(300)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80)) },
+  { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
+  { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
+  { ship: 'talon_interceptor', slot: 'secondary', type: 'projectile', decision: 'keeps enough energy for its gun when using its second weapon', press: both(enemyAt(500), energy(10)), leave: both(enemyAt(500), energy(9)) },
+
+  // Beams
+  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires a beam at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 30) },
+  { ship: 'concord_explorer', slot: 'primary', type: 'beam', decision: 'fires a beam within its range', press: enemyAt(400), leave: enemyAt(600) },
+  { ship: 'umbral_weaver', slot: 'primary', type: 'beam', decision: 'sweeps a beam across an enemy inside its arc', press: enemyAt(250, 25), leave: enemyAt(250, 40) },
+  { ship: 'nova_ascendant', slot: 'primary', type: 'beam', decision: 'fires a beam that aims itself when anything is in range', press: enemyAt(300, 180), leave: enemyAt(500) },
+  { ship: 'dawnstar_battleship', slot: 'secondary', type: 'beam', decision: 'saves its superweapon for a nearly full battery', press: both(enemyAt(600), energy(35)), leave: both(enemyAt(600), energy(28)) },
+
+  // Held abilities
+  { ship: 'grid_lightjet', slot: 'secondary', type: 'channel', decision: 'lays a light wall in front of a pursuer', press: enemyAt(400, 180), leave: enemyAt(400) },
+  { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
+  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs an enemy in range', press: enemyAt(400, 180), leave: enemyAt(500) },
+  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'does not web a cloaked ship it can see, which the web cannot grip', press: enemyAt(150), leave: both(enemyAt(150), cloaked) },
+  { ship: 'dominion_wedge', slot: 'secondary', type: 'channel', decision: 'reels in an enemy only from beyond the range it likes', press: enemyAt(600), leave: enemyAt(300) },
+
+  // Getting out of the way
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a shot about to hit', press: shotAt(80), leave: shotAt(400) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
+  { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks away from a shot about to hit', press: both(enemyAt(400), shotAt(50)), leave: enemyAt(400) },
+  { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks to close in on a distant enemy ahead', press: enemyAt(600), leave: enemyAt(600, 40) },
+  { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks out of a fall only when pointing away from it', press: falling(0), leave: falling(90) },
+  { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through an enemy dead ahead', press: enemyAt(250), leave: enemyAt(250, 60) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in behind a distant enemy', press: enemyAt(800), leave: enemyAt(400) },
+  { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a close enemy when badly hurt', press: both(enemyAt(250), crewLeft(0.3)), leave: both(enemyAt(250), crewLeft(0.6)) },
+  { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps out of a fall', press: falling(90), leave: enemyAt(400) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a shot about to hit', press: shotAt(50), leave: shotAt(400) },
+  { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds out of a fall', press: falling(90), leave: enemyAt(400) },
+  { ship: 'starwing_brawler', slot: 'secondary', type: 'maneuver', decision: 'reverses out of a fall, but not back into one', press: falling(90), leave: both(falling(90), climbing) },
+  { ship: 'starwing_brawler', slot: 'secondary', type: 'maneuver', decision: 'reverses when rushing into a close enemy', press: both(enemyAt(150), rushingIn), leave: enemyAt(150) },
+  { ship: withAbility('starwing_brawler', 'secondary', { rotate: 180, velocity: 'keep' }), slot: 'secondary', type: 'maneuver', decision: 'flips to face a pursuer', press: enemyAt(300, 180), leave: enemyAt(300, 90) },
+
+  // Launching things
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when the enemy is close', press: enemyAt(200), leave: enemyAt(500) },
+  { ship: 'red_marlin', slot: 'secondary', type: 'summon', decision: 'launches a decoy when a homing shot hunts it', press: both(enemyAt(700), shotAt(300, { homing: { turnRate: degrees(90), acceleration: 0, maxSpeed: 400 } })), leave: both(enemyAt(700), shotAt(300)) },
+  ...['bastion_carrier', 'hive_kraken', 'ravager_hulk', 'shard_lattice'].map((ship): Row => (
+    { ship, slot: 'secondary', type: 'summon', decision: 'launches its drones at an enemy they can reach', press: enemyAt(800), leave: enemyAt(1100) })),
+
+  // Boosts and changes
+  { ship: 'iron_swarm', slot: 'secondary', type: 'buff', decision: 'boosts toward a distant enemy ahead', press: enemyAt(800), leave: enemyAt(500) },
+  { ship: 'iron_swarm', slot: 'secondary', type: 'buff', decision: 'boosts out of a fall', press: falling(0), leave: enemyAt(500) },
+  { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams once its prow is on the enemy', press: enemyAt(400), leave: enemyAt(400, 30) },
+  { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a shot about to hit', press: shotAt(100), leave: shotAt(500) },
+  { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
+  { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: falling(90), leave: enemyAt(400) },
+  { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes to Guardian up close', press: enemyAt(300), leave: enemyAt(900) },
+  { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes back to Fighter to cover distance', press: both(enemyAt(900), asGuardian), leave: both(enemyAt(300), asGuardian) },
+  { ship: 'kharr_raptor', slot: 'secondary', type: 'cloak', decision: 'cloaks while the enemy is still far off', press: enemyAt(500), leave: enemyAt(300) },
+  { ship: 'golden_improbability', slot: 'secondary', type: 'improbability', decision: 'tries its luck with energy to spare', press: enemyAt(500), leave: both(enemyAt(500), energy(20)) },
+  { ship: 'golden_improbability', slot: 'secondary', type: 'improbability', decision: 'tries its luck against a shot about to hit', press: both(energy(20), shotAt(80)), leave: both(energy(20), shotAt(400)) },
+
+  // Fields around the ship
+  { ship: 'hex_bloom', slot: 'secondary', type: 'area', decision: 'shuts down an enemy inside the field', press: enemyAt(250), leave: enemyAt(400) },
+  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns shots around once there are two worth it', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
+  { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away a close enemy', press: enemyAt(120), leave: enemyAt(300) },
+  { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away two shots', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
+];
+
+// Setups only a few rows need.
+/** Has been charging its shot for this share of the longest charge. */
+function charging(share: number): Setup {
+  return ({ s }) => {
+    const ab = ability(s.cfg, 'primary', 'projectile');
+    s.holdCharge = { ab, slot: 'primary', t: ab.holdCharge!.maxTime * share };
+  };
+}
+/** Our crystal is in flight, this far short of the enemy's hull. */
+function crystalShortOfEnemyBy(gap: number): Setup {
+  return ({ w, s, t }) => {
+    w.useAbility(s, 'primary');
+    s.heldShot.primary = true;
+    s.cd.primary = 0;
+    assert.equal(w.projectiles.length, 1);
+    w.projectiles[0].x = t.x - t.r - gap;
+  };
+}
+function cloaked({ t }: Scene): void { t.cloak = 3; }
+function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
+/** A Concord Explorer 300 to our right, its nose `degreesOff` from pointing the way we face. */
+function beamBears(degreesOff: number): Setup {
+  return ({ w, s, t }) => {
+    Object.assign(t, { cfg: byId('concord_explorer'), r: byId('concord_explorer').radius, angle: fromDegrees(degreesOff) });
+    w.arena.placeFrom(t, s, radians(0), 300);
+  };
+}
+function crewLeft(share: number): Setup { return ({ s }) => { s.crew = Math.floor(s.crewMax * share); }; }
+function climbing({ s }: Scene): void { s.vy = 100; }
+function rushingIn({ s }: Scene): void { s.vx = s.cfg.maxSpeed * 0.9; }
+function asGuardian({ s }: Scene): void { s.mode = 1; s.modeAb = ability(s.cfg, 'secondary', 'transform'); }
+
+for (const { ship, slot, type, decision, press, leave } of rows) {
+  const cfg = typeof ship === 'string' ? byId(ship) : ship;
+  test(`the computer ${cfg.name} ${decision}`, () => {
+    ability(cfg, slot, type); // throws if the ship has changed
+    const decide = (setup: Setup) => { const at = scene(cfg); setup(at); return think(at)[slot]; };
+    assert.equal(decide(press), true, 'presses');
+    assert.equal(decide(leave), false, 'leaves it');
+  });
+}
+
+test('every type of ability, and every ship\'s special one, has a row above', () => {
+  assert.deepEqual(ABILITY_TYPES.filter((type) => !rows.some((r) => r.type === type)), []);
+  const tested = new Set(rows.filter((r) => r.slot === 'secondary').map((r) => (typeof r.ship === 'string' ? r.ship : r.ship.id)));
+  // These share every line of their decision with a ship above: a plain or homing shot.
+  const sameAsAnother = ['formic_breaker', 'psion_arbiter', 'singularity_frigate', 'torch_corvette'];
+  assert.deepEqual(ships.map((s) => s.id).filter((id) => !tested.has(id)).sort(), sameAsAnother);
+});
+
+// ---------------------------------------------------------------- steering
+
+/** What the pilot of ship `id` does in that position. */
+const steering = (setup: Setup, id = 'iron_swarm') => { const at = scene(byId(id)); setup(at); return think(at); };
+
+test('the computer pilot closes in on a distant enemy, and stops burning once near or fast enough', () => {
+  assert.equal(steering(enemyAt(700)).thrust, true, 'far');
+  assert.equal(steering(enemyAt(200)).thrust, false, 'near');
+  assert.equal(steering(both(enemyAt(700), rushingIn)).thrust, false, 'fast enough');
+});
+
+test('the computer pilot turns aside from an asteroid in its way, and shoots it', () => {
+  const rock = (ahead: number): Setup => ({ w, s }) => { s.vx = 200; w.spawnAsteroid({ x: s.x + ahead, y: s.y, vx: 0, vy: 0, r: 20 }); };
+  const blocked = steering(both(enemyAt(700, 180), rock(100)));
+  assert.deepEqual([blocked.left, blocked.primary], [true, true]);
+  assert.equal(steering(both(enemyAt(700, 180), rock(600))).primary, false, 'too far off to matter');
+});
+
+test('the computer pilot points its prow, not its guns, at an enemy it is about to ram', () => {
+  const ram = steering(enemyAt(400, 45), 'basilica_dreadnought');
+  assert.deepEqual([ram.left, ram.right], [true, false], 'swings its prow round');
+  // Without the energy to ram it brings the nearer gun deck to bear instead, the other way round.
+  const broadside = steering(both(enemyAt(400, 45), energy(5)), 'basilica_dreadnought');
+  assert.deepEqual([broadside.left, broadside.right], [false, true]);
+});
+
+test('the computer pilot aims ahead of a moving target', () => {
+  assert.equal(steering(enemyAt(400)).left, false);
+  assert.equal(steering(both(enemyAt(400), ({ t }) => { t.vy = 200; })).left, true);
+});
+
+test('the computer pilot goes for a decoy that looks closer than its enemy', () => {
+  const decoy: Setup = (at) => {
+    const { w, s, t } = at;
+    Object.assign(t, { cfg: byId('red_marlin'), energy: 24 });
+    enemyAt(300, 90)(at);
+    w.useAbility(t, 'secondary');
+    enemyAt(400, -90)(at);
+    assert.ok(w.drones.length === 1 && w.arena.distance(s, w.drones[0]) < 350);
+  };
+  assert.equal(steering(enemyAt(400, -90)).right, true, 'the enemy itself');
+  assert.equal(steering(decoy).left, true, 'the decoy');
+});
+
+test('the computer pilot cannot see a cloaked enemy until it is close, and cruises meanwhile', () => {
+  assert.equal(steering(enemyAt(400)).primary, true, 'uncloaked');
+  assert.equal(steering(both(enemyAt(400), cloaked)).primary, false, 'cloaked');
+  assert.equal(steering(both(enemyAt(200), cloaked)).primary, true, 'cloaked but close');
+  // Nose along the orbit it cruises in: it burns until it is up to speed.
+  const cruise = steering(both(enemyAt(400), cloaked, ({ s }) => { s.angle = fromDegrees(180); }));
+  assert.deepEqual([cruise.thrust, cruise.left, cruise.right], [true, false, false]);
+});
+
+test('the computer pilot sticks to a decision for its reaction time, and aims a little off', () => {
+  const at = scene(byId('iron_swarm'));
+  enemyAt(300)(at);
+  const pilot = new AIPilot(at.w, at.s);
+  assert.equal(pilot.update().primary, true);
+  enemyAt(300, 90)(at);
+  assert.equal(pilot.update().primary, true, 'has not noticed yet');
+  for (let t = 0; t < still.ai.reactionTime; t += at.w.dt) pilot.update();
+  assert.equal(pilot.update().primary, false);
+
+  const w = new World(still, [byId('iron_swarm'), byId('dominion_wedge')], { seed: 2 });
+  const shaky = new AIPilot(w, w.ships[0]);
+  const errors = Array.from({ length: 50 }, () => { shaky.thinkTimer = 0; shaky.update(); return Math.abs(shaky.aimError); });
+  assert.ok(Math.max(...errors) > fromDegrees(still.ai.aimErrorDegrees * 0.8));
+  assert.ok(Math.max(...errors) <= fromDegrees(still.ai.aimErrorDegrees));
+});
+
+// ---------------------------------------------------------------- the central body
+
+test('the computer pilot sees gravity bending its path into the central body', () => {
+  // Crossing above it at a share of the speed of a circular orbit: a straight line passes far clear, but gravity bends a slow one in.
+  const crossing = (share: number) => {
+    const { w, s, t } = scene(byId('dominion_wedge'));
+    Object.assign(s, { x: 0, y: 420 });
+    Object.assign(t, { x: 1500, y: 420 });
+    const orbit = Math.sqrt(w.GM / 420);
+    s.vx = orbit * share;
+    return new AIPilot(w, s).think();
+  };
+  assert.deepEqual([crossing(0.3).left, crossing(0.3).right], [true, false], 'turns to climb out');
+  assert.deepEqual([crossing(1).left, crossing(1).right], [false, false], 'a circular orbit is safe: it carries on at the enemy');
+});
+
+test('the computer pilot does not burn its own way into the central body', () => {
+  // Coasting is safe; burning at the enemy on the far side is not.
+  const pursue = (enemyBeyond: boolean) => {
+    const { w, s, t } = scene(byId('dominion_wedge'));
+    Object.assign(s, { x: 0, y: 540, vx: 60, angle: fromDegrees(enemyBeyond ? -90 : 90) });
+    Object.assign(t, { x: 0, y: enemyBeyond ? -600 : 1300 });
+    const pilot = new AIPilot(w, s);
+    assert.equal(pilot.fallsIn(), false, 'not falling yet');
+    return pilot.think().thrust;
+  };
+  assert.equal(pursue(true), false);
+  assert.equal(pursue(false), true);
+});
+
+/** The pilot flies `id` for `seconds` from above the central body, an enemy held still beyond it; returns the crew lost. */
+const crewLostFrom = (id: string, y: number, noseUp: boolean, seconds: number, setup: Setup = () => {}) => {
+  const at = scene(byId(id), 'iron_swarm');
+  const { w, s, t } = at;
+  Object.assign(s, { x: 0, y, angle: fromDegrees(noseUp ? 90 : -90) });
+  Object.assign(t, { x: 0, y: -250 });
+  setup(at);
+  t.status.shutdown = seconds;
+  const pilot = new AIPilot(w, s);
+  for (let i = 0; i < seconds / w.dt; i++) { w.step([pilot.update()]); Object.assign(t, { x: 0, y: -250, vx: 0, vy: 0 }); }
+  return s.cfg.crew - s.crew;
+};
+
+test('the computer pilot lets go of a tractor that would drag it into the central body', () => {
+  assert.equal(crewLostFrom('dominion_wedge', 420, true, 4), 0);
+});
+
+test('the computer pilot breaks off a ram to get clear of the central body', () => {
+  const ramming: Setup = ({ w }) => { w.step([{ secondary: true }]); };
+  assert.equal(crewLostFrom('basilica_dreadnought', 500, false, 4, ramming), 0);
+  // Away from it, the ram goes on.
+  const { w, s, t } = scene(byId('basilica_dreadnought'));
+  w.step([{ secondary: true }]);
+  s.vx = 0; w.arena.placeFrom(t, s, fromDegrees(45), 400);
+  const { left, thrust } = new AIPilot(w, s).think();
+  assert.deepEqual([left, thrust], [true, true]);
+});
+
+test('the forecast of a fall knows how fast the ship turns now, and when a buff that ignores gravity runs out', () => {
+  // The same slow fall, seen in time by a ship that turns slowly and left for later by one that turns fast.
+  const kestrel = scene(byId('variable_kestrel'));
+  Object.assign(kestrel.s, { x: 0, y: 340 });
+  const seesFall = () => new AIPilot(kestrel.w, kestrel.s).fallsIn();
+  const heights = (mode: 0 | 1) => { asGuardian(kestrel); kestrel.s.mode = mode; let y = 150; while (kestrel.s.y = y, seesFall()) y += 5; return y; };
+  assert.ok(heights(1) < heights(0), 'a Guardian turns faster, so it looks less far ahead');
+
+  const { w, s } = scene(byId('veiled_crescent'));
+  Object.assign(s, { x: 0, y: 260 });
+  const ab = ability(s.cfg, 'secondary', 'buff');
+  const falls = (buffLeft: number) => { s.buff = buffLeft ? { ab, t: buffLeft } : null; return new AIPilot(w, s).fallsIn(); };
+  assert.deepEqual([falls(0), falls(0.05), falls(10)], [true, true, false]);
+});
+
+test('a fall counts from a little above the surface, and only stops the engine, never a boost or an escape', () => {
+  // Passing just clear of the surface, but closer than the pilot likes.
+  const { w, s } = scene(byId('iron_swarm'));
+  const passing = (gap: number) => { Object.assign(s, { x: 0, y: w.centralBody.r + s.r + gap, vx: 800, vy: 0 }); return new AIPilot(w, s).fallsIn(); };
+  assert.deepEqual([passing(20), passing(60)], [true, false]);
+
+  // Nose on the way out at a slant, but still sinking: it must burn, though a second's burn doesn't clear it.
+  const wedge = scene(byId('dominion_wedge'));
+  Object.assign(wedge.s, { x: 0, y: 260, vx: 30, vy: -120, angle: fromDegrees(40) });
+  assert.equal(new AIPilot(wedge.w, wedge.s).fallsIn(1), true);
+  assert.equal(think(wedge).thrust, true);
+
+  // Already ramming an enemy beyond it: coasting is safe, so the ram goes on.
+  const ram = scene(byId('basilica_dreadnought'));
+  ram.w.step([{ secondary: true }]);
+  Object.assign(ram.s, { x: 0, y: 540, vx: 60, vy: 0, angle: fromDegrees(-90) });
+  Object.assign(ram.t, { x: 0, y: -600 });
+  const pilot = new AIPilot(ram.w, ram.s);
+  assert.deepEqual([pilot.fallsIn(), pilot.fallsIn(1), pilot.think().thrust], [false, true, true]);
+});
+
+test('a ship that cannot turn at all does not hang the computer pilot', () => {
+  const { w, s } = scene({ ...byId('dominion_wedge'), turnRate: degrees(0) });
+  assert.equal(new AIPilot(w, s).fallsIn(), false);
+});
+
+test('no computer pilot falls into the central body from a slow start above it', () => {
+  const fell: string[] = [];
+  for (const cfg of ships) {
+    const w = new World(exact, [cfg], { seed: 2 });
+    const s = w.ships[0];
+    Object.assign(s, { x: 0, y: 600, vx: Math.sqrt(w.GM / 600) * 0.4, vy: 0, angle: radians(0) });
+    const pilot = new AIPilot(w, s);
+    for (let i = 0; i < 10 / w.dt; i++) w.step([pilot.update()]);
+    if (s.crew < cfg.crew) fell.push(cfg.id);
+  }
+  assert.deepEqual(fell, []);
+});
