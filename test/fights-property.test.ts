@@ -53,8 +53,7 @@ function rules(w: World, was: { crew: number; alive: boolean; safe: boolean }[],
     if (s.tether) assert.ok(was[s.tether.target.player].alive, 'a line to a dead ship');
     for (const ab of abilities(s.cfg)) {
       if (ab.type === 'cloak') assert.ok(s.cloak <= ab.duration, `cloaked for ${s.cloak} more`);
-      // (A launch of several goes ahead with room for only one: issue 148)
-      if ('maxActive' in ab && ab.maxActive) assert.ok(countActive(w, s, ab) < ab.maxActive + (ab.count ?? 1), `${countActive(w, s, ab)} out, at most ${ab.maxActive}`);
+      if ('maxActive' in ab && ab.maxActive) assert.ok(countActive(w, s, ab) <= ab.maxActive, `${countActive(w, s, ab)} out, at most ${ab.maxActive}`);
     }
   });
   for (const d of w.drones) assert.ok(was[d.owner.player].alive, 'a drone outlives its ship'); // (it goes on the next step)

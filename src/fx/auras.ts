@@ -49,7 +49,7 @@ const DIAMONDS = `
   // Mach diamonds in an afterburner plume: p.x = 1 at the nozzle, -1 at the tail.
   float t = (1.0 - p.x) * 0.5;
   float w = mix(0.55, 0.12, t);
-  float core = exp(-pow(p.y / w, 2.0) * 2.5);
+  float core = exp(-sq(p.y / w) * 2.5);
   float dia = pow(0.5 + 0.5 * cos(t * 30.0 - uTime * 4.0), 5.0) * (1.0 - t);
   float flick = 0.8 + 0.2 * noise(vec2(uTime * 50.0, t * 6.0));
   c = vec4(mix(uColor * 1.3, vec3(2.2, 2.0, 1.8), dia), core * (0.5 + 1.8 * dia) * (1.0 - t * 0.8) * flick);`;
@@ -65,9 +65,9 @@ const INVERT = `
     float xc = d * (run - 0.5) * 0.5;        // slides along the way it points
     vec2 q = vec2((p.x - xc) * d, p.y - d * 0.8);
     float L = 0.3;
-    float shaft = exp(-pow(q.y / 0.04, 2.0)) * smoothstep(-L - 0.02, -L + 0.04, q.x) * step(q.x, L - 0.04);
+    float shaft = exp(-sq(q.y / 0.04)) * smoothstep(-L - 0.02, -L + 0.04, q.x) * step(q.x, L - 0.04);
     float back = L - q.x;
-    float head = exp(-pow((back - abs(q.y)) / 0.045, 2.0)) * step(-0.03, back) * step(abs(q.y), 0.17);
+    float head = exp(-sq((back - abs(q.y)) / 0.045)) * step(-0.03, back) * step(abs(q.y), 0.17);
     float fade = sin(run * 3.14159);         // appears, slides, fades: a steady stream
     total += max(shaft * (0.45 + 0.55 * smoothstep(-L, L, q.x)), head * 1.3) * fade;
   }
@@ -75,7 +75,7 @@ const INVERT = `
 
 const HALT = `
   // A gravity bubble: a crisp rim with clamps, ripples falling inward.
-  float rim = exp(-pow((r - 0.86) * 26.0, 2.0)) * 0.8;
+  float rim = exp(-sq((r - 0.86) * 26.0)) * 0.8;
   float ripple = pow(0.5 + 0.5 * sin(r * 24.0 + uTime * 9.0), 8.0) * smoothstep(0.86, 0.25, r) * 0.45;
   float clamps = pow(abs(cos((a + uTime * 0.4) * 3.0)), 30.0) * smoothstep(0.74, 0.86, r) * smoothstep(0.98, 0.88, r);
   c = vec4(mix(uColor, vec3(1.3), clamps * 0.5), rim + ripple * 0.8 + clamps * 0.35);`;
@@ -85,7 +85,7 @@ const JUMP_SPOOL = `
   float s = pow(noise(vec2(a * 14.0, r * 3.0 + uTime * 7.0)), 4.0);
   float streak = s * smoothstep(1.0, 0.35, r) * smoothstep(0.05, 0.25, r) * (0.4 + uK) * 2.5;
   float ringR = mix(0.95, 0.3, uK);
-  float ring = exp(-pow((r - ringR) * 22.0, 2.0)) * (0.4 + uK);
+  float ring = exp(-sq((r - ringR) * 22.0)) * (0.4 + uK);
   float core = exp(-r * r * 50.0) * uK * uK * 3.0;
   c = vec4(mix(uColor, vec3(1.8), core * 0.5 + ring * 0.3), streak + ring + core);`;
 
@@ -101,7 +101,7 @@ const FOLD = `
 const BURST = `
   // A jump bubble: uDir 1 bursts open (arrival), -1 collapses to a point (departure).
   float k = uDir > 0.0 ? uK : 1.0 - uK;
-  float ring = exp(-pow((r - k * 0.9) * 18.0, 2.0));
+  float ring = exp(-sq((r - k * 0.9) * 18.0));
   float rays = pow(noise(vec2(a * 18.0, 0.0)), 6.0) * exp(-abs(r - k * 0.9) * 5.0) * smoothstep(1.0, 0.1, r);
   float core = exp(-r * r * 30.0) * (uDir > 0.0 ? 1.0 - uK : uK) * 1.2;
   float fade = uDir > 0.0 ? 1.0 - uK : 1.0 - pow(uK, 4.0);
@@ -112,7 +112,7 @@ const RIFT = `
   float o = sin(uK * 3.14159);
   float e = length(vec2(p.x * 3.5, p.y));
   float b = o * (0.85 + 0.35 * (fbm(vec2(p.y * 5.0, uTime * 4.0)) - 0.5));
-  float rim = exp(-pow((e - b) * 9.0, 2.0)) * o;
+  float rim = exp(-sq((e - b) * 9.0)) * o;
   float inside = smoothstep(b, b - 0.2, e);
   float swirl = fbm(vec2(a * 3.0 + uTime * 2.0, r * 6.0 - uTime * 3.0));
   c = vec4(mix(uColor * 0.5, uColor * 1.6, rim), rim * 1.6 + inside * swirl * 0.45);`;
@@ -121,34 +121,34 @@ const STREAK = `
   // The path of a strong-interaction dive: a white-hot core thinning out, brightest at the end.
   float along = (p.x + 1.0) * 0.5;
   float core = exp(-p.y * p.y * 120.0 / max(0.1, 1.0 - uK)) * (1.0 - uK);
-  float glow = exp(-p.y * p.y * 14.0) * pow(1.0 - uK, 2.0) * 0.15;
+  float glow = exp(-p.y * p.y * 14.0) * sq(1.0 - uK) * 0.15;
   float ends = smoothstep(0.0, 0.05, along) * smoothstep(1.0, 0.97, along);
   float ripple = 0.75 + 0.25 * sin(along * 60.0 - uTime * 50.0);
   c = vec4(uColor, (core * ripple + glow) * (0.4 + 0.6 * along) * ends);`;
 
 const DIAL = `
   // A clock face winding backwards.
-  float ring = exp(-pow((r - 0.85) * 24.0, 2.0));
+  float ring = exp(-sq((r - 0.85) * 24.0));
   float ticks = step(0.92, abs(cos(a * 6.0))) * smoothstep(0.62, 0.7, r) * smoothstep(0.84, 0.78, r);
   float hand = -uTime * 14.0;
   float hd = abs(sin(a - hand));
   float handA = exp(-hd * 60.0) * step(0.0, cos(a - hand)) * smoothstep(0.75, 0.6, r);
   float hand2 = exp(-abs(sin(a - hand / 12.0)) * 50.0) * step(0.0, cos(a - hand / 12.0)) * smoothstep(0.5, 0.4, r);
   float fade = 1.0 - uK;
-  float face = exp(-pow((r - 0.75) * 5.0, 2.0)) * 0.08;
+  float face = exp(-sq((r - 0.75) * 5.0)) * 0.08;
   c = vec4(uColor, (ring * 0.9 + ticks * 0.8 + handA * 1.2 + hand2 * 1.0 + face + exp(-r * r * 60.0) * 0.6) * fade);`;
 
 const SWOOSH = `
   // The arc swept by a fast flip: from the old nose (uK=0) round to the new one.
   float u = mod(a + uTurn, 6.28318) / max(0.01, abs(uTurn));
   if (uTurn < 0.0) u = mod(-a - uTurn, 6.28318) / abs(uTurn);
-  float band = exp(-pow((r - 0.82) * 9.0, 2.0));
+  float band = exp(-sq((r - 0.82) * 9.0));
   float inArc = step(u, 1.0);
   c = vec4(mix(uColor, vec3(1.8), u * u), band * inArc * u * u * 1.6 * (1.0 - uK));`;
 
 const BRAKE = `
   // A course reversal: a shock front thrown off ahead on the old course (+x), spreading as it fades.
-  float front = exp(-pow((r - 0.5 - uK * 0.45) * 12.0, 2.0)) * smoothstep(0.0, 0.8, cos(a));
+  float front = exp(-sq((r - 0.5 - uK * 0.45) * 12.0)) * smoothstep(0.0, 0.8, cos(a));
   c = vec4(mix(uColor, vec3(1.8), 0.4), front * (1.0 - uK) * 1.5);`;
 
 const BRACKETS = `
@@ -156,7 +156,7 @@ const BRACKETS = `
   float s = mix(1.0, 0.62, smoothstep(0.0, 0.5, uK));
   vec2 q = abs(p);
   float frame = max(q.x, q.y);
-  float line = exp(-pow((frame - s) * 30.0, 2.0));
+  float line = exp(-sq((frame - s) * 30.0));
   float corner = step(s * 0.62, min(q.x, q.y));
   c = vec4(uColor * 1.6, line * corner * (1.0 - pow(uK, 3.0)) * 1.6);`;
 
@@ -167,7 +167,7 @@ const KALEIDO = `
   float petals = pow(0.5 + 0.5 * cos(6.0 * a + r * 10.0 - uTime * 8.0), 3.0);
   float swirl = pow(0.5 + 0.5 * cos(-4.0 * a + r * 16.0 + uTime * 6.0), 4.0);
   float body = (petals * 0.8 + swirl * 0.5) * smoothstep(edge, edge - 0.35, r);
-  float ring = exp(-pow((r - edge) * 20.0, 2.0));
+  float ring = exp(-sq((r - edge) * 20.0));
   vec3 col = hue(fract(a / 6.28318 * 2.0 + r * 1.5 - uTime * 0.8)) * 1.6;
   c = vec4(col, (body + ring * 1.5) * (1.0 - k * k));`;
 

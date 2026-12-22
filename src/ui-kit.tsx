@@ -150,11 +150,17 @@ export function Slider({ value, onChange, onStart, onSettle, className, ...props
            onFocus={() => { if (!dragging.current) onStart(); }}
            onPointerDown={(e) => {
              onStart(); // (Safari doesn't focus a slider for the mouse)
-             const slider = e.currentTarget;
+             const slider = e.currentTarget, { pointerId } = e;
              dragging.current = true;
              // (On the window: a finger or mouse can be let go anywhere.)
-             const done = () => { dragging.current = false; for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, done); slider.blur(); onSettle(); };
-             for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, done);
+             const done = (up: PointerEvent) => {
+               if (up.pointerId !== pointerId) return; // another finger lifting is not the drag ending
+               dragging.current = false;
+               for (const type of ['pointerup', 'pointercancel'] as const) window.removeEventListener(type, done);
+               slider.blur();
+               onSettle();
+             };
+             for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, done);
            }}
            onKeyDown={(e) => {
              if (!SLIDER_KEYS.has(e.key)) return;

@@ -76,7 +76,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'projectile' && ab.tether && s.tether) return false;
   if ((ab.type === 'projectile' || ab.type === 'summon') && ab.maxActive && countActive(world, s, ab) >= ab.maxActive) return false;
   // Crewed drones take their crew from the ship, and a ship won't launch its last hands.
-  if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * (ab.count ?? 1)) return false;
+  if (ab.type === 'summon' && ab.crewFromShip && s.crew <= ab.droneCrew * launchSize(world, s, ab)) return false;
   // A transformation flips once per press; holding the key doesn't flicker it.
   if (ab.type === 'transform' && !pressed) return false;
   // Shots that need a target (beamed onto the enemy, auto-aimed lasers) don't waste energy without one.
@@ -394,9 +394,19 @@ export function rewind(world: World, s: Ship, ab: RewindAbility): void {
   world.emit({ type: 'blink', id: s.id, fromX: from.x, fromY: from.y, x: s.x, y: s.y, color: ab.color, by: ab });
 }
 
+/** How many drones a launch sends out: the usual number, or as many as there is still room for. */
+function launchSize(world: World, s: Ship, ab: SummonAbility): number {
+  const count = ab.count ?? 1;
+  return ab.maxActive ? Math.min(count, ab.maxActive - countActive(world, s, ab)) : count;
+}
+
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
-  for (let i = 0; i < (ab.count ?? 1); i++) {
-    const side = i % 2 === 0 ? 1 : -1;
+  const size = launchSize(world, s, ab);
+  // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
+  let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.side : sum), 0);
+  for (let i = 0; i < size; i++) {
+    const side = balance > 0 ? -1 : 1;
+    balance += side;
     const a = radians(s.angle + side * (0.6 + i * 0.2));
     const d: Drone = {
       id: world.nextId++, kind: 'drone', type: ab.drone, owner: s, ab, side,

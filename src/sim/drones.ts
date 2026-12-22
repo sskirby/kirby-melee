@@ -1,12 +1,15 @@
 // Drones: flying, fighting, latching on, coming home and docking.
 
 import { angleOf, turnIn } from '../angles.ts';
-import { courseOf, setCourse, speedOf, turnToward } from '../motion.ts';
+import { aimAgainstDrift, courseOf, setCourse, speedOf, turnToward } from '../motion.ts';
 import { isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Drone, Point, Ship, Target } from '../entities.ts';
+
+/** How fast a fighter's bolt leaves it, on top of the fighter's own speed. */
+const FIGHTER_BOLT_SPEED = 600;
 
 /**
  * The enemy a seeker goes for: the enemy ship nearest to it, unless a decoy
@@ -102,11 +105,10 @@ function fly(world: World, d: Drone): void {
     if (d.type === 'fighter') {
       d.fireCd -= dt;
       const ax = world.arena.dx(d, target), ay = world.arena.dy(d, target);
-      const aim = angleOf(ax, ay);
       if (d.fireCd <= 0 && Math.hypot(ax, ay) < 320) {
         d.fireCd = d.ab.fireCooldown;
         spawnProjectile(world, d.owner, {
-          x: d.x, y: d.y, angle: aim, speed: 600, vx: d.vx, vy: d.vy,
+          x: d.x, y: d.y, angle: aimAgainstDrift(ax, ay, d.vx, d.vy, FIGHTER_BOLT_SPEED), speed: FIGHTER_BOLT_SPEED, vx: d.vx, vy: d.vy,
           ab: { damage: d.ab.damage, radius: 2.5, lifetime: 0.6, color: d.ab.color, look: 'bolt', gravity: false, mass: 0 },
           noFriendly: true,
         });

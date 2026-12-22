@@ -601,6 +601,23 @@ test('hosting on a phone, the link goes to the share sheet, and the screen stays
   await expect.poll(lit).toBe(0);
 });
 
+test('on the smallest phone the sound button stops short of the rematch button after a team battle', async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.setRendering(false);
+    k.startMatch({ teams: [[ids[0]], [ids[1]]], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[1], 999);
+    for (let i = 0; i < 600 && k.state === 'playing'; i++) k.tick(1 / 60);
+  });
+  await expect(page.locator('#btn-rematch')).toContainText('with the same teams');
+  await expect(page.locator('#sound-toggle')).toContainText('Tap for sound'); // the button at its widest
+  const rematch = (await page.locator('#btn-rematch').boundingBox())!, sound = (await page.locator('#sound-toggle').boundingBox())!;
+  const clear = rematch.x + rematch.width <= sound.x || rematch.y + rematch.height <= sound.y || rematch.y >= sound.y + sound.height;
+  expect(clear, JSON.stringify({ rematch, sound })).toBe(true);
+});
+
 test('typing a room code is not switching to a keyboard', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.lobby.open());
