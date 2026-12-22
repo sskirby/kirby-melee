@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MatchStats, NetStats, onlineNumbers, telemetryOn } from '../src/telemetry.ts';
+import { MatchStats, NetStats, onlineNumbers, telemetryOn, whoReports } from '../src/telemetry.ts';
 
 test('only the live site reports, unless the address says otherwise', () => {
   const at = (hostname: string, search = '') => ({ hostname, search });
@@ -9,6 +9,12 @@ test('only the live site reports, unless the address says otherwise', () => {
   assert.equal(telemetryOn(at('sskirby.github.io'), true), false, 'browser tests and bots stay out');
   assert.equal(telemetryOn(at('localhost', '?telemetry'), true), true);
   assert.equal(telemetryOn(at('sskirby.github.io', '?notelemetry'), false), false);
+});
+
+test('reports from the check of the live site are kept apart from players\'', () => {
+  assert.equal(whoReports('sskirby.github.io', false), 'production');
+  assert.equal(whoReports('sskirby.github.io', true), 'live-check');
+  assert.equal(whoReports('localhost', true), 'dev');
 });
 
 test('match stats count drawn frames and stutter, not hidden-tab gaps', () => {

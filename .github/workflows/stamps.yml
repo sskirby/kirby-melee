@@ -1,0 +1,32 @@
+name: Stamps
+
+# Whether a PR's last commit is stamped as reviewed and verified (tools/stamp.ts, which writes the stamps
+# in the PR's description). It runs when the description, title or base branch is edited, and fails until both
+# stamps are there. A push makes the check go missing, as nobody has looked at that commit yet.
+#
+# pull_request_target runs main's copy of this file and of the tool, so a PR can't change what it is
+# judged by. Never check out or run the PR's own code here.
+
+on:
+  pull_request_target:
+    types: [edited] # (don't skip the job when there is nothing to check: GitHub counts a skipped check as passed)
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: stamps-${{ github.event.pull_request.number }}
+  cancel-in-progress: true # the newest description is the one that counts
+
+jobs:
+  stamps:
+    name: Reviewed and verified
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4 # main
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - run: node tools/stamp.ts check ${{ github.event.pull_request.number }}
+        env:
+          GH_TOKEN: ${{ github.token }}
