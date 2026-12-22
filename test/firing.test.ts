@@ -8,7 +8,7 @@ import { ability } from './helpers.ts';
 import { AIPilot } from '../src/ai.ts';
 import { ships, calm, duel, run, byId } from './arena.ts';
 import type { Ship } from '../src/sim.ts';
-import type { Input, Slot } from '../src/types.ts';
+import type { Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 test('energy is spent by abilities and regenerates', () => {
@@ -193,4 +193,38 @@ test('a key held through a shutdown is not a new press, but one pressed during i
   assert.equal(after((i) => i !== 5), 0, 'let go and pressed again during it');
   assert.equal(after((i) => i !== 40), 0, 'let go and pressed again after it');
   assert.equal(after((i) => i >= 5), 1, 'first pressed during it');
+});
+
+test('a battery never holds more than its maximum', () => {
+  const { w, s } = duel('iron_swarm', 'dominion_wedge');
+  const { max } = s.cfg.energy;
+  s.energy = max - 0.01;
+  for (let i = 0; i < 0.5 / w.dt; i++) { w.step([{}]); assert.ok(s.energy <= max, `${s.energy} of ${max}`); }
+  assert.equal(s.energy, max);
+});
+
+test('a ship charging a beam or spooling up a jump can use nothing else until it is done', () => {
+  const slow = (id: string, slot: Slot, other: ShipConfig['primary']): ShipConfig => ({ ...byId(id), [slot === 'primary' ? 'secondary' : 'primary']: other });
+  const gun = byId('iron_swarm').primary, chargedGun = byId('red_marlin').primary;
+  const cases = [
+    [slow('veiled_crescent', 'primary', byId('tomb_scythe').secondary), 'primary', 'charging'],
+    [slow('veiled_crescent', 'primary', chargedGun), 'primary', 'charging'],
+    [slow('chrome_raider', 'secondary', gun), 'secondary', 'spool'],
+    [slow('chrome_raider', 'secondary', chargedGun), 'secondary', 'spool'],
+  ] as const;
+  for (const [cfg, slot, what] of cases) {
+    const { w, s } = duel(cfg.id, 'dominion_wedge', { aCfg: cfg });
+    const other = slot === 'primary' ? 'secondary' : 'primary';
+    w.step([{ [slot]: true }]);
+    s.energy = 15;
+    assert.ok(s[what], `${cfg.id} started`);
+    const uses = () => s.shield > 0 || !!s.holdCharge || w.projectiles.length > 0;
+    for (let i = 0; i < 3 / w.dt && s[what]; i++) {
+      assert.equal(uses(), false, `${cfg.id} ${what}`);
+      w.step([{ [other]: true }]);
+    }
+    assert.equal(s[what], null);
+    run(w, 0.1, [{ [other]: true }]);
+    assert.equal(uses(), true, 'and can again afterwards');
+  }
 });
