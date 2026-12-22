@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `explore`, `typecheck`, `simulate`, `bench`, `e2e`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
+`preview`, `test`, `explore`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -93,15 +93,15 @@ floating-point operations, or the saved fights change.
 - Give anything new a true bounding shape, not `frustumCulled = false`: the arena
   is drawn once per wraparound copy in view, and each copy would pay for it.
 - Don't warm up shaders by hand. `src/shader-gate.ts` does it for whatever
-  `drawScenes` draws. The composer's passes and the sky bake are outside it, and
-  are built on the menu's first frames: add a new pass there, not mid-match.
+  `drawScenes` draws. The composer's passes are outside it, and are built on
+  the menu's first frames: add a new pass there, not mid-match.
 
 ## Tests
 
 Every bug you fix, whoever found it, needs a test that fails without the fix.
 Changing an existing test is fine as long as it still covers what it did.
 
-CI runs these on every PR. In a new checkout, run `mise run install` first.
+CI runs these on every PR, except where noted. In a new checkout, run `mise run install` first.
 
 - `mise run typecheck`
 - `mise run test`: unit tests (`test/*.test.ts`).
@@ -109,7 +109,10 @@ CI runs these on every PR. In a new checkout, run `mise run install` first.
   their own. Run `npx playwright install chromium` once first. A server already on
   their port is tested instead, whatever it built, so set `E2E_PORT` to run them
   in two checkouts at once.
-- `mise run tla`: checks the models of online play (`tla/README.md`).
+- `mise run live`: plays the live site and checks that Sentry and GoatCounter take its reports
+  (`live/site.spec.ts`). CI runs it after each deploy, and on PRs that change it.
+- `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
+  the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
 
 Keep the whole wait on CI under two minutes.
 
@@ -141,6 +144,8 @@ A rule about one situation is better as one from the start.
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
   checks state.
+- Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
+  no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
 - Keep a test that draws under about 30 seconds on CI (its log lists each one),
   half the limit, so that a slow machine can't run it out of time.
 - Stand-ins for what tests can't use for real, such as PeerJS, each have a file in
@@ -164,7 +169,23 @@ Run the `/verify` skill (`.claude/skills/verify/SKILL.md`) on every PR before
 reporting it ready: play the change in a real browser, look at it, and attach
 stills or a short clip to the report. It runs on `tools/verify-kit.ts`, with
 throwaway scripts and pictures in `.verify/` (git-ignored; never commit them).
-A PR that changes nothing the page loads (docs, tests, CI) only says so.
+A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its stamp says so.
+
+## Merging
+
+An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
+has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
+skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then.
+Never stamp a commit for work that wasn't done on it. Squash, and name the commit you checked, so that
+a later push isn't merged unseen:
+`gh api -X PUT repos/sskirby/kirby-melee/pulls/<number>/merge -f merge_method=squash -f sha=<commit>`
+
+A merge deploys, and then the site itself is played (`live/site.spec.ts`, the `live` job of `pages.yml`).
+Whoever merges waits for that job. If a later merge's deploy replaced yours, wait for that one's. If it fails, read
+why and run the failed job once more, not the whole run, which would put the old version back. If players have a
+broken game, open a PR at once that only reverts the merge (`git revert`). It needs no reviewers and no playing:
+post "Adversarial review: skipped, only reverts #<number>" as its review, and say the same in both stamps.
+If only GoatCounter or Sentry failed, find out why first.
 
 ## Trying the game in a browser
 
@@ -220,4 +241,5 @@ load times and per-match frame rate (Sentry, project `kirby-melee`). Only the
 live site reports, never under a test browser (`navigator.webdriver`); add
 `?telemetry` to the address to try it elsewhere. The UI tests' `context`
 fixture (`e2e/fixtures.ts`) answers every GoatCounter and Sentry request, so
-no test sends a real report even with `?telemetry`. Count a new kind of event with `countEvent(name)`.
+no test sends a real report even with `?telemetry`. Only the check of the live site does, under
+Sentry's environment `live-check`. Count a new kind of event with `countEvent(name)`.

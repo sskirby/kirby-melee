@@ -138,3 +138,13 @@ test('an engine falls silent when the page goes to the background, in a match an
     expect(await thrust(), `${where}, back again`).toBe(1);
   }
 });
+
+test('the button waiting for a key press pulses, but not for a player who asked for less motion', async ({ page }) => {
+  await openGame(page); // with reduced motion, as every test here (playwright.config.ts)
+  const button = page.locator('#sound-toggle');
+  await expect(button).toContainText('Press any key for sound');
+  const moving = () => button.evaluate((el) => el.getAnimations().length);
+  expect(await moving()).toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await moving()).toBe(1);
+});

@@ -1,7 +1,8 @@
 // Asteroid looks in the real renderer (src/views/asteroid.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 test('a rock is drawn at its presence: growing in and shrinking away', async ({ page }) => {
   await openGame(page);

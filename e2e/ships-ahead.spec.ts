@@ -1,8 +1,9 @@
 // Ship models are built while the menu is up, so that a match starts without a wait (src/ship-yard.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 /** Let the real-time loop run without drawing the menu's demo: only the building ahead is of interest. */
 async function openMenu(page: Page): Promise<void> {

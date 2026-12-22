@@ -3,11 +3,12 @@
 // game. The test browser builds shaders at once (its software GL has no
 // KHR_parallel_shader_compile), so the page here pretends it builds them in the
 // background (e2e/fakes/slow-shaders.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import { slowShaders } from './fakes/slow-shaders.ts';
 
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 /** Draw calls in the last frame's arena passes. */
 async function drawFrame(page: Page): Promise<number> {
