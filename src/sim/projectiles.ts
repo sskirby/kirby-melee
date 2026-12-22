@@ -123,7 +123,7 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
     noFriendly: !!(o.noFriendly || ab.orbit || ab.returns),
     color: ab.color, look: ab.look ?? 'bolt', alive: true,
   };
-  world.projectiles.push(p);
+  world.add(world.projectiles, p);
   return p;
 }
 
@@ -264,7 +264,7 @@ export function detonate(world: World, p: Projectile): void {
 export function openZone(world: World, p: Projectile): void {
   p.alive = false;
   const z = p.zone!;
-  world.zones.push({
+  world.add(world.zones, {
     id: world.nextId++, kind: 'zone', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
     look: 'storm', radius: z.radius, dps: z.damagePerSecond, damage: 0, shredsShots: false,
     t: z.duration, duration: z.duration, acc: {}, hit: {}, color: p.color, alive: true,
@@ -285,7 +285,7 @@ export function burstFlak(world: World, p: Projectile): void {
     look: 'flak', radius: f.radius, dps: 0, damage: f.damage * p.mult, shredsShots: true,
     t: f.duration, duration: f.duration, acc: {}, hit: {}, color: p.color, alive: true,
   };
-  world.zones.push(cloud);
+  world.add(world.zones, cloud);
   world.emit({ type: 'flak', x: p.x, y: p.y, radius: f.radius, color: p.color });
   flakHits(world, cloud);
 }
@@ -294,7 +294,7 @@ export function burstFlak(world: World, p: Projectile): void {
 export function openWell(world: World, p: Projectile): void {
   const w = p.well!;
   p.alive = false;
-  world.wells.push({
+  world.add(world.wells, {
     id: world.nextId++, kind: 'well', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
     GM: w.strength, radius: w.radius, softening: w.softening ?? 40, t: w.duration, duration: w.duration,
     color: p.color, alive: true,

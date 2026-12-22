@@ -11,6 +11,7 @@ import type { Color as ColorString } from './types.ts';
 import { galaxyPixels, skyPixels, type GalaxySpec, type SkySpec } from './skygen.ts';
 import { skinPixels, type SkinKind, type SkinPixels } from './surfacegen.ts';
 import { platingPixels, type PlatingKind, type PlatingPixels } from './plating.ts';
+import { rockPixels, type RockPixels, type RockSpec } from './rockgen.ts';
 import { FULL_TURN } from './angles.ts';
 
 /** Seeded noise: noise() in [-1, 1], fbm() a fractal sum of it. */
@@ -217,11 +218,12 @@ export type TextureJob =
   | { kind: 'sky'; sky: SkySpec; y0: number; y1: number }
   | { kind: 'galaxy'; galaxy: GalaxySpec }
   | { kind: 'plating'; plating: PlatingKind }
-  | { kind: 'skin'; skin: SkinKind };
+  | { kind: 'skin'; skin: SkinKind }
+  | { kind: 'rock'; rock: RockSpec };
 
-/** What a job makes: a planet's rows, a hull surface's maps, or one texture's pixels. */
-export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : J extends { kind: 'skin' } ? SkinPixels : Uint8ClampedArray;
-type AnyResult = PlanetPixels | PlatingPixels | SkinPixels | Uint8ClampedArray;
+/** What a job makes: a planet's rows, a hull surface's maps, a rock, or one texture's pixels. */
+export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : J extends { kind: 'skin' } ? SkinPixels : J extends { kind: 'rock' } ? RockPixels : Uint8ClampedArray;
+type AnyResult = PlanetPixels | PlatingPixels | SkinPixels | RockPixels | Uint8ClampedArray;
 
 /** Messages to and from src/texture-worker.ts. */
 export interface JobRequest { id: number; job: TextureJob }
@@ -235,11 +237,12 @@ export function runHere(job: TextureJob): AnyResult {
     case 'galaxy': return galaxyPixels(job.galaxy);
     case 'plating': return platingPixels(job.plating);
     case 'skin': return skinPixels(job.skin);
+    case 'rock': return rockPixels(job.rock);
   }
 }
 
-/** The pixel buffers in a job's result, to hand over to the other thread instead of copying. */
+/** The buffers in a job's result, to hand over to the other thread instead of copying. */
 export function resultBuffers(result: AnyResult): ArrayBuffer[] {
-  const arrays = result instanceof Uint8ClampedArray ? [result] : Object.values(result).filter((v) => v instanceof Uint8ClampedArray);
+  const arrays = result instanceof Uint8ClampedArray ? [result] : Object.values(result).filter((v) => v instanceof Uint8ClampedArray || v instanceof Float32Array);
   return arrays.map((a) => a.buffer as ArrayBuffer);
 }
