@@ -101,6 +101,7 @@ async function drawnMatch(page: Page, seed: number): Promise<{ geometries: numbe
   await page.evaluate((seed) => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+    k.world!.asteroids.length = 0; // (each shape of rock is kept for good from the first time it is seen, and every match shows others)
     k.setRendering(true);
     k.tick(1 / 60);
   }, seed);

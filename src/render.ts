@@ -13,15 +13,18 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { prepareSurfaces, type ShipModel } from './models.ts';
+import { prepareRocks } from './rocks.ts';
 import { jobsInFlight } from './texture-jobs.ts';
 import { forgetKept, freeMaterial, freeTree, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
+import { RockChunks } from './fx/rock-chunks.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
-import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView } from './views/index.ts';
+import type { BrokenRock } from './views/view.ts';
+import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type GlowMesh, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { SKY_DRIFT, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
@@ -123,10 +126,13 @@ export class Renderer {
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
   pulses: Pulses;
+  rockChunks: RockChunks;
   /** Ship models built ahead of the match that needs them. */
   shipYard = new ShipYard();
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
+  /** Rocks that have broken up since the last frame. */
+  brokenRocks: BrokenRock[] = [];
   /** Short-lived meshes (beams, flashes). */
   effects: Effect[] = [];
   onContextRestored: () => void;
@@ -208,6 +214,7 @@ export class Renderer {
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
     this.pulses = new Pulses(this.root);
+    this.rockChunks = new RockChunks(this.root);
     this.shaders = new ShaderGate(this.gl);
 
     this.geo = {
@@ -406,9 +413,14 @@ export class Renderer {
       this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
       this.shakeAtLeast(4);
     } else {
-      // A rock breaking up.
-      this.spawnParticles(e.x, e.y, 50, '#bba98f', 90, 0.9);
-      this.flash(e.x, e.y, e.size, '#c8b8a0', 0.3);
+      // A rock breaking up: chunks of it tumble away through its dust.
+      const view = e.id === undefined ? undefined : this.views.get(e.id) as AsteroidView | undefined;
+      const { vx = 0, vy = 0, color = new THREE.Color(e.color) } = view ?? {};
+      if (view) this.brokenRocks.push({ x: e.x, y: e.y, reach: e.size, kind: view.kind, color });
+      this.rockChunks.burst(e.x, e.y, e.size, color, vx, vy);
+      this.explosions.dust(e.x, e.y, e.size, color, vx, vy);
+      this.spawnParticles(e.x, e.y, 24, '#ffb070', 120, 0.5, vx, vy);
+      this.explosions.fireball(e.x, e.y, e.size * 0.16, 4, vx, vy, 0);
       this.shakeAtLeast(3);
     }
   }
@@ -590,6 +602,7 @@ export class Renderer {
       view.obj.position.set(e.x, e.y, 0);
       view.update(e, world, frameDt);
     }
+    this.brokenRocks.length = 0;
     for (const [id, view] of this.views) {
       if (!live.has(id)) { this.dropView(view); this.views.delete(id); }
     }
@@ -625,6 +638,7 @@ export class Renderer {
     this.explosions.update(dt);
     this.abilityFx.update(dt);
     this.pulses.update(dt);
+    this.rockChunks.update(dt);
     this.effects = this.effects.filter((fx) => {
       fx.t += dt;
       const k = rampUp(fx.t, fx.duration);
@@ -643,6 +657,7 @@ export class Renderer {
     this.explosions.clear();
     this.abilityFx.clear();
     this.pulses.clear();
+    this.rockChunks.clear();
     this.pool.clear();
   }
 
@@ -660,6 +675,7 @@ export class Renderer {
     this.prepared = true;
     this.scene.environment ??= new THREE.PMREMGenerator(this.gl).fromScene(new RoomEnvironment(), 0.04).texture;
     prepareSurfaces();
+    prepareRocks(this.gl);
   }
 
   /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: clouds appearing as their textures arrive. */

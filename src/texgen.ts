@@ -10,6 +10,7 @@ import type { Theme } from './theme.ts';
 import type { Color as ColorString } from './types.ts';
 import { skinPixels, type SkinKind, type SkinPixels } from './surfacegen.ts';
 import { platingPixels, type PlatingKind, type PlatingPixels } from './plating.ts';
+import { rockPixels, type RockPixels, type RockSpec } from './rockgen.ts';
 import { FULL_TURN } from './angles.ts';
 import { clamp01 } from './curves.ts';
 
@@ -262,11 +263,12 @@ export type TextureJob =
   | { kind: 'planet'; spec: Partial<Theme['centralBody']>; seed: number; y0: number; y1: number }
   | { kind: 'nebula'; palette: ColorString[]; seed: number; size: number }
   | { kind: 'plating'; plating: PlatingKind }
-  | { kind: 'skin'; skin: SkinKind };
+  | { kind: 'skin'; skin: SkinKind }
+  | { kind: 'rock'; rock: RockSpec };
 
-/** What a job makes: a planet's rows, a hull surface's maps, or one texture's pixels. */
-export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : J extends { kind: 'skin' } ? SkinPixels : Uint8ClampedArray;
-type AnyResult = PlanetPixels | PlatingPixels | SkinPixels | Uint8ClampedArray;
+/** What a job makes: a planet's rows, a hull surface's maps, a rock, or one texture's pixels. */
+export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : J extends { kind: 'skin' } ? SkinPixels : J extends { kind: 'rock' } ? RockPixels : Uint8ClampedArray;
+type AnyResult = PlanetPixels | PlatingPixels | SkinPixels | RockPixels | Uint8ClampedArray;
 
 /** Messages to and from src/texture-worker.ts. */
 export interface JobRequest { id: number; job: TextureJob }
@@ -279,11 +281,12 @@ export function runHere(job: TextureJob): AnyResult {
     case 'nebula': return nebulaPixels(job.palette, job.seed, job.size);
     case 'plating': return platingPixels(job.plating);
     case 'skin': return skinPixels(job.skin);
+    case 'rock': return rockPixels(job.rock);
   }
 }
 
-/** The pixel buffers in a job's result, to hand over to the other thread instead of copying. */
+/** The buffers in a job's result, to hand over to the other thread instead of copying. */
 export function resultBuffers(result: AnyResult): ArrayBuffer[] {
-  const arrays = result instanceof Uint8ClampedArray ? [result] : Object.values(result).filter((v) => v instanceof Uint8ClampedArray);
+  const arrays = result instanceof Uint8ClampedArray ? [result] : Object.values(result).filter((v) => v instanceof Uint8ClampedArray || v instanceof Float32Array);
   return arrays.map((a) => a.buffer as ArrayBuffer);
 }

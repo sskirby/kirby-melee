@@ -1,6 +1,6 @@
-// The surface detail on organic skins, ornate alien hulls and asteroid rock:
-// seamless height fields turned into normal maps and matching shading (hull
-// plating is in src/plating.ts). Plain numbers in, RGBA pixels out, with no DOM
+// The surface detail on organic skins and ornate alien hulls: seamless height
+// fields turned into normal maps and matching shading (hull plating is in
+// src/plating.ts, asteroid rock in src/rockgen.ts). Plain numbers in, RGBA pixels out, with no DOM
 // or WebGL, so the texture workers (src/texture-jobs.ts) can make them while
 // the menu is up. src/models.ts turns them into textures.
 
@@ -12,11 +12,11 @@ import { clamp01, lerp, rampUp } from './curves.ts';
 /** Skins are this many pixels square. */
 export const SKIN_SIZE = 512;
 
-export type SkinKind = 'flesh' | 'chitin' | 'rock' | 'filigree' | 'circuit' | 'nacre';
-export const SKIN_KINDS: SkinKind[] = ['flesh', 'chitin', 'rock', 'filigree', 'circuit', 'nacre'];
+export type SkinKind = 'flesh' | 'chitin' | 'filigree' | 'circuit' | 'nacre';
+export const SKIN_KINDS: SkinKind[] = ['flesh', 'chitin', 'filigree', 'circuit', 'nacre'];
 
-/** A skin's normal map, and (but for rock, which asteroids shade themselves) a grey colour map that darkens its grooves. */
-export interface SkinPixels { normal: Uint8ClampedArray; map: Uint8ClampedArray | null }
+/** A skin's normal map, and a grey colour map that darkens its grooves. */
+export interface SkinPixels { normal: Uint8ClampedArray; map: Uint8ClampedArray }
 
 /** Turn a seamless height field (0..1, N x N) into a tangent-space normal map (RGBA pixels). */
 export function normalPixels(h: Float32Array, N: number, strength: number): Uint8ClampedArray {
@@ -161,21 +161,18 @@ function nacreHeight(N: number): Float32Array {
   return h;
 }
 
-/** Detail maps: `flesh` (wrinkled), `chitin` (ridged shell), `rock`
- *  (pitted, gritty stone), `filigree` (flowing lines engraved into smooth,
- *  faintly hammered metal, for ornate alien hulls), `circuit` (panels and
- *  right-angled traces) and `nacre` (domed, overlapping plates). */
+/** Detail maps: `flesh` (wrinkled), `chitin` (ridged shell), `filigree`
+ *  (flowing lines engraved into smooth, faintly hammered metal, for ornate
+ *  alien hulls), `circuit` (panels and right-angled traces) and `nacre` (domed, overlapping plates). */
 export function skinPixels(kind: SkinKind): SkinPixels {
   const N = SKIN_SIZE;
-  const maps = (h: Float32Array, strength: number): SkinPixels => ({ normal: normalPixels(h, N, strength), map: kind === 'rock' ? null : groovePixels(h, N) });
+  const maps = (h: Float32Array, strength: number): SkinPixels => ({ normal: normalPixels(h, N, strength), map: groovePixels(h, N) });
   if (kind === 'circuit') return maps(blur(circuitHeight(N), N), 10);
   if (kind === 'nacre') return maps(nacreHeight(N), 6);
   const h = new Float32Array(N * N);
   const fns: Record<Exclude<SkinKind, 'circuit' | 'nacre'>, () => (u: number, v: number) => number> = {
     flesh: () => { const a = tileNoise(21, 14, 3, true), b = tileNoise(22, 32, 2); return (u, v) => a(u, v) * 0.6 + b(u, v) * 0.4; },
     chitin: () => { const a = tileNoise(33, 10, 3, true), b = tileNoise(34, 32, 2); return (u, v) => Math.pow(Math.max(0, a(u, v)), 3) * 0.8 + b(u, v) * 0.15; },
-    // Pits are the inverted ridges of one noise; grit is fine noise on top.
-    rock: () => { const a = tileNoise(45, 6, 3), p = tileNoise(46, 12, 2, true), b = tileNoise(47, 48, 2); return (u, v) => a(u, v) * 0.5 - Math.pow(Math.max(0, p(u, v)), 4) * 0.5 + b(u, v) * 0.25; },
     // Grooves follow the zero lines of two smooth noises, so they curve and
     // swirl like engraving. Each noise is divided by its slope to get the
     // distance to its line, so lines keep one width everywhere. A raised lip
@@ -195,5 +192,5 @@ export function skinPixels(kind: SkinKind): SkinPixels {
   };
   const f = fns[kind]();  // circuit and nacre returned above
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) h[j * N + i] = f(i / N, j / N);
-  return maps(h, { flesh: 3, chitin: 4, rock: 9, filigree: 5 }[kind]);
+  return maps(h, { flesh: 3, chitin: 4, filigree: 5 }[kind]);
 }

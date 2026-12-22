@@ -31,12 +31,11 @@ test('surface textures are full, opaque and the same every time', async () => {
   const { skinPixels, SKIN_SIZE, SKIN_KINDS } = await import('../src/surfacegen.ts');
   const { platingPixels, PLATING_SIZE, PLATING_KINDS } = await import('../src/plating.ts');
   const check = (name: string, size: number, make: () => object) => {
-    const again = make() as Record<string, Uint8ClampedArray | null>;
-    for (const [layer, px] of Object.entries(make()) as [string, Uint8ClampedArray | null][]) {
-      if (!px) { assert.equal(name, 'rock', `${name} has no ${layer}`); continue; }
+    const again = make() as Record<string, Uint8ClampedArray>;
+    for (const [layer, px] of Object.entries(make()) as [string, Uint8ClampedArray][]) {
       assert.equal(px.length, size * size * 4);
       assert.ok(px.every((v, i) => i % 4 !== 3 || v === 255), `${name} ${layer} has holes`);
-      assert.ok(Buffer.from(px).equals(Buffer.from(again[layer]!)), `${name} ${layer} changes between runs`);
+      assert.ok(Buffer.from(px).equals(Buffer.from(again[layer])), `${name} ${layer} changes between runs`);
     }
   };
   for (const kind of PLATING_KINDS) check(kind, PLATING_SIZE, () => platingPixels(kind));
