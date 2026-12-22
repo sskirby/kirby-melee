@@ -10,6 +10,7 @@
 //
 // Pure data: no three.js, so the headless simulator can use it too.
 
+import { MAX_ASTEROIDS } from './limits.ts';
 import { reachIn } from './sim/hazards.ts';
 import type { GameConfig, Range } from './types.ts';
 
@@ -59,7 +60,8 @@ export function withHazardLevel(game: GameConfig, level: HazardLevel): GameConfi
   }
   if (cb.ionJets) cb.ionJets.interval = quicker(cb.ionJets.interval, cb.ionJets.warning + cb.ionJets.duration);
   const a = g.asteroids;
-  a.count = [Math.round(a.count[0] * m), Math.round(a.count[1] * m)];
+  const rocks = (n: number) => Math.min(MAX_ASTEROIDS, Math.round(n * m));
+  a.count = [rocks(a.count[0]), rocks(a.count[1])];
   a.respawnDelay /= m;
   return g;
 }

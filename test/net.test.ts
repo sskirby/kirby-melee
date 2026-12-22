@@ -6,7 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { loadConfig } from '../src/config.ts';
 import { World } from '../src/sim.ts';
 import { Lockstep, SPECTATOR, inputDelayFor, packInput, unpackInput } from '../src/net.ts';
-import { saveWorld, loadWorld, hashWorld } from '../src/netstate.ts';
+import { saveWorld, loadWorld, hashWorld, BadWorldError } from '../src/netstate.ts';
 import { readJson, randomInputs } from './helpers.ts';
 import { makeRng } from '../src/util.ts';
 import { headingOff, steerToward } from '../src/touch.ts';
@@ -403,6 +403,50 @@ test('either player pauses and resumes both worlds on the same tick', () => {
   assert.notDeepEqual(saveWorld(h.world), frozen);
   assert.deepEqual(saveWorld(g.world), saveWorld(h.world));
   assert.equal(g.resyncs, 0);
+});
+
+/** A guest 50 ticks into a duel that has asked for the host's world, and that world. */
+function awaiting() {
+  const { sides, run } = pair();
+  run(25);
+  const [host, guest] = sides;
+  guest.askForSnapshot();
+  return { host, guest, saved: JSON.parse(JSON.stringify(saveWorld(host.world))) as ReturnType<typeof saveWorld> };
+}
+
+test('a saved world that is broken, or has far too much in it, is refused as it arrives', () => {
+  const bad: Record<string, (s: ReturnType<typeof saveWorld>) => object> = {
+    'an empty one': () => ({}),
+    'one with nothing in its lists': (s) => ({ ...s, ships: [null] }),
+    'too many bodies': (s) => ({ ...s, orphans: Array.from({ length: 300_000 }, (_, i) => ({ id: 1000 + i })) }),
+    'too many rocks about to come': (s) => ({ ...s, asteroidRespawnTimers: Array(300_000).fill(0) }),
+    'too many rocks to come later': (s) => ({ ...s, theme: { ...s.theme, asteroidCount: 1e9 } }),
+    'a ship with an endless list': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: Array(300_000).fill({}) }, s.ships[1]] }),
+    'a ship with an endless set': (s) => ({ ...s, ships: [{ ...s.ships[0], dots: { $set: Array(300_000).fill(1) } }, s.ships[1]] }),
+    'a gun that never stops firing': (s) => ({ ...s, ships: [{ ...s.ships[0], cfg: { ...ships[2], primary: { ...ships[2].primary, count: 1e9 } } }, s.ships[1]] }),
+  };
+  for (const [what, change] of Object.entries(bad)) {
+    const { host, guest, saved } = awaiting();
+    assert.throws(() => guest.receive({ type: 'snap', n: host.tick, s: change(saved), p: false }), BadWorldError, what);
+  }
+});
+
+test('a match stops once there is far too much in its world', () => {
+  const { sides, run } = pair();
+  run(25);
+  const [host] = sides;
+  for (let i = 0; i < 1600; i++) host.world.spawnAsteroid({ x: 1000, y: 0, vx: 0, vy: 0, r: 1 });
+  assert.throws(() => host.stepOnce(), BadWorldError);
+});
+
+test('a resync gives up on a world too slow to catch up from', () => {
+  const { host, guest, saved } = awaiting();
+  let clock = 0;
+  const now = performance.now;
+  performance.now = () => (clock += 1000); // each tick replayed takes a second
+  try {
+    assert.throws(() => guest.receive({ type: 'snap', n: host.tick - 30, s: saved, p: false }), BadWorldError);
+  } finally { performance.now = now; }
 });
 
 /**

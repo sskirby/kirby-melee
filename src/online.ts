@@ -26,7 +26,8 @@ import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inp
 import { countEvent, reportError } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
-import { saveWorld, loadWorld } from './netstate.ts';
+import { saveWorld, loadWorld, BadWorldError } from './netstate.ts';
+import { FloodGuard } from './flood.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { RANDOM_SHIP } from './ui.tsx';
@@ -43,6 +44,7 @@ interface Spectator {
   config: string;
   /** performance.now() of their last message. */
   heard: number;
+  flood: FloodGuard;
 }
 
 /** What the dialog says while each step of hosting or joining is under way. */
@@ -225,6 +227,8 @@ export class OnlineSession {
   rtts: number[] = [];
   /** performance.now() of the last message. */
   heard = performance.now();
+  /** How many more messages the other side may send for now. */
+  flood = new FloodGuard();
   /** Seconds spent waiting on the other side mid-match. */
   stalled = 0;
   /** Hash of the game, ship and team config in use: both sides must match. */
@@ -316,9 +320,23 @@ export class OnlineSession {
     };
   }
 
-  /** A world the host sent could not be loaded, so we are leaving its game. */
-  reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending'): void {
+  /** A world the host sent could not be loaded, or has become too much to play, so we are leaving. */
+  reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending' | 'play'): void {
     reportError(err, { where: 'online', role: this.role, kind });
+  }
+
+  /** Run part of the match. False if its world can't be played, broken or with too much in it, so we left the game. */
+  playable(part: () => void): boolean {
+    try {
+      part();
+      return true;
+    } catch (err) {
+      if (!(err instanceof BadWorldError)) throw err;
+      console.error(err);
+      this.reportBadWorld(err, 'play');
+      this.game.leaveOnline({ reason: 'The match could not go on: its world is broken, or has too much in it.' });
+      return false;
+    }
   }
 
   /** Who we are, as the reports name it. */
@@ -362,7 +380,7 @@ export class OnlineSession {
   /** Host: someone joined after the other player. False turns them away (the room is full). */
   addSpectator(ch: Channel): boolean {
     if (this.game.online !== this || this.spectators.length >= this.game.config.net.maxSpectators) return false;
-    const sp: Spectator = { ch, ready: false, config: '', heard: performance.now() };
+    const sp: Spectator = { ch, ready: false, config: '', heard: performance.now(), flood: new FloodGuard() };
     this.spectators.push(sp);
     ch.onMessage = (msg) => this.fromSpectator(sp, msg);
     ch.onPart = () => { sp.heard = performance.now(); };
@@ -385,6 +403,13 @@ export class OnlineSession {
     const g = this.game;
     if (g.online !== this || !this.spectators.includes(sp)) return;
     sp.heard = performance.now();
+    if (!sp.flood.allows(msg.type, performance.now())) {
+      countEvent('online/flooded/watch');
+      sp.ch.send({ type: 'bye' });
+      sp.ch.close();
+      this.dropSpectator(sp);
+      return;
+    }
     switch (msg.type) {
       case 'hello':
         // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
@@ -481,7 +506,13 @@ export class OnlineSession {
     const g = this.game;
     if (g.online !== this) return; // a session we already left
     this.heard = performance.now();
-    if (this.lock?.receive(msg)) return;
+    if (!this.flood.allows(msg.type, performance.now())) {
+      countEvent(`online/flooded/${this.role}`);
+      g.leaveOnline({ reason: `${this.watching ? 'The host' : 'Your opponent'}'s game sent far too many messages, so you left it.` });
+      return;
+    }
+    let taken = false;
+    if (!this.playable(() => { taken = !!this.lock?.receive(msg); }) || taken) return;
     const them = 1 - this.me;
     switch (msg.type) {
       case 'hello':
@@ -900,11 +931,14 @@ export class OnlineSession {
     // A spectator plays the ticks it's fed in real time, but catches up faster when it falls behind
     // (arriving mid-match, or a hiccup on the way): it keeps no more than the input delay in hand.
     const behind = () => lock.watching && lock.backlog > 2 * lock.delayTicks;
-    while ((g.acc >= world.dt || behind()) && steps < 30) {
-      if (!lock.advance(this.localInput())) { waiting = true; break; }
-      g.acc = Math.max(0, g.acc - world.dt);
-      steps++;
-    }
+    const played = this.playable(() => {
+      while ((g.acc >= world.dt || behind()) && steps < 30) {
+        if (!lock.advance(this.localInput())) { waiting = true; break; }
+        g.acc = Math.max(0, g.acc - world.dt);
+        steps++;
+      }
+    });
+    if (!played) return;
     lock.flush();
     this.flushFeed();
     this.stalled = waiting && !steps ? this.stalled + dt : 0;

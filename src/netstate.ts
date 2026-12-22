@@ -12,6 +12,7 @@
 // to the simulation are picked up without touching this file. That is also why
 // the encoder works on loosely typed JSON rather than the entity types.
 
+import { MAX_ASTEROIDS, MAX_BODIES, MAX_SAVED_LIST, overLimit } from './limits.ts';
 import type { World } from './sim.ts';
 import type { Json } from './types.ts';
 
@@ -83,17 +84,42 @@ export function saveWorld(world: World): WorldState {
   return state;
 }
 
-/** Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id). */
+/** Lists of things that take time every step, besides ENTITY_LISTS. */
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers'] as const;
+
+/** How many things there are in the world. */
+export function bodyCount(world: World): number {
+  return [...ENTITY_LISTS, ...OTHER_LISTS].reduce((n, k) => n + world[k].length, 0);
+}
+
+/** A saved world from the other browser that can't be played: broken, or with more in it than the page could take. */
+export class BadWorldError extends Error {}
+
+/** Throws unless a saved world has its lists and a sane number of things in them, before any of it is loaded. */
+function checkSize(state: WorldState): void {
+  const lists = [...ENTITY_LISTS, ...OTHER_LISTS, 'orphans'].map((k) => state[k]);
+  if (!lists.every(Array.isArray)) throw new BadWorldError('a saved world without its lists');
+  const bodies = lists.reduce((n, list) => n + list.length, 0);
+  if (bodies > MAX_BODIES) throw new BadWorldError(`a saved world with ${bodies} things in it`);
+  // Rocks that leave are replaced up to this many.
+  if (state.theme && !(state.theme.asteroidCount <= MAX_ASTEROIDS)) throw new BadWorldError('a saved world with too many asteroids to come');
+}
+
+/**
+ * Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id).
+ * It comes from the other browser: throws if it can't be used, perhaps with part of it loaded.
+ */
 export function loadWorld(world: World, state: WorldState): void {
+  checkSize(state);
   const fields = world as unknown as Fields;
   const roots: Record<string, Json> = { game: world.game };
   world.ships.forEach((s, i) => { roots[`ship${i}`] = s.cfg; });
   const byId = new Map<number, Fields>();
   const shells: [Fields, Fields][] = [];
+  const known = new Map(ENTITY_LISTS.flatMap((k) => fields[k] as Fields[]).map((e) => [e.id, e]));
   for (const raw of [...ENTITY_LISTS.flatMap((k) => state[k]), ...state.orphans] as Fields[]) {
     // Reuse the existing object when there is one, so outside references (AI, renderer) stay valid.
-    const existing = ENTITY_LISTS.flatMap((k) => fields[k] as Fields[]).find((e) => e.id === raw.id);
-    const obj: Fields = existing ?? {};
+    const obj: Fields = known.get(raw.id) ?? {};
     for (const k of Object.keys(obj)) delete obj[k];
     byId.set(raw.id, obj);
     shells.push([obj, raw]);
@@ -101,14 +127,22 @@ export function loadWorld(world: World, state: WorldState): void {
   const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
   const dec = (v: Json): Json => {
     if (v === null || typeof v !== 'object') return v;
-    if (Array.isArray(v)) return v.map(dec);
+    const list = '$set' in v ? v.$set : v;
+    if (Array.isArray(list) && list.length > MAX_SAVED_LIST) throw new BadWorldError(`a saved world with a list of ${list.length}`);
+    if (Array.isArray(v)) return v.map((x) => dec(x));
     if ('$n' in v) return Number(v.$n);
     if ('$cfg' in v) return resolvePath(roots, v.$cfg);
     if ('$centralBody' in v) return world.centralBody;
     if ('$e' in v) return byId.get(v.$e);
-    if ('$set' in v) return new Set(v.$set.map(dec));
+    if ('$set' in v) return new Set(v.$set.map((x: Json) => dec(x)));
     const out: Record<string, Json> = {};
-    for (const [k, x] of Object.entries(v)) if (!UNSAFE.has(k)) out[k] = dec(x);
+    for (const [k, x] of Object.entries(v)) {
+      if (UNSAFE.has(k)) continue;
+      // Ability settings are sent by name ($cfg), but nothing makes the other browser do so.
+      const over = overLimit('', k, x);
+      if (over) throw new BadWorldError(`a saved world whose ${k} ${over}`);
+      out[k] = dec(x);
+    }
     return out;
   };
   for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x);

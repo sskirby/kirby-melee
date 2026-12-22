@@ -21,7 +21,8 @@
 // they check fingerprints and take snapshots just as the guest does.
 
 import type { DataConnection, Peer as PeerType, PeerError } from 'peerjs';
-import { saveWorld, loadWorld, hashWorld, type WorldState } from './netstate.ts';
+import { saveWorld, loadWorld, hashWorld, bodyCount, BadWorldError, type WorldState } from './netstate.ts';
+import { MAX_BODIES } from './limits.ts';
 import type { World } from './sim.ts';
 import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
@@ -41,6 +42,8 @@ const HISTORY_TICKS = 1200;
  * (tla/Lockstep.tla checks the protocol).
  */
 export const MAX_DELAY_TICKS = 600;
+/** The longest a resync may spend replaying, in milliseconds. It usually takes a few: more means a world made to be slow. */
+const MAX_REPLAY_MS = 2000;
 
 const BITS: Record<keyof Input, number> = { thrust: 1, left: 2, right: 4, primary: 8, secondary: 16 };
 const BIT_ENTRIES = Object.entries(BITS) as [keyof Input, number][];
@@ -236,6 +239,9 @@ export class Lockstep {
     if (!this.replaying) this.onTick?.(t, ins[0], ins[1]);
     if (!this.paused) this.world.step([unpackInput(ins[0]), unpackInput(ins[1])]);
     this.tick++;
+    // The host's rules and worlds come from another browser: stop before there is so much that the page freezes.
+    const bodies = bodyCount(this.world);
+    if (bodies > MAX_BODIES) throw new BadWorldError(`${bodies} things in the world`);
     // Keep a few seconds of history so a resync can replay from the host's snapshot.
     const old = this.tick - HISTORY_TICKS;
     this.inputs[0].delete(old); this.inputs[1].delete(old);
@@ -373,6 +379,7 @@ export class Lockstep {
   /**
    * Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently.
    * A spectator also jumps forward this way, to a tick it hasn't reached yet.
+   * Throws a BadWorldError if that world can't be played.
    */
   applySnapshot({ n, s, p, by }: Snapshot): void {
     this.pendingSnapshot = null;
@@ -383,7 +390,7 @@ export class Lockstep {
     const w = this.world;
     const onEvent = w.onEvent, events = w.events.length;
     w.onEvent = undefined;
-    loadWorld(w, s);
+    try { loadWorld(w, s); } catch (err) { throw err instanceof BadWorldError ? err : new BadWorldError(`a saved world that is broken: ${err}`); }
     const wasPaused = this.paused, wasBy = this.pausedBy;
     this.paused = p === true;
     this.pausedBy = isPlayer(by) ? by : -1;
@@ -394,7 +401,11 @@ export class Lockstep {
       for (const m of this.inputs) for (const k of m.keys()) if (k < n) m.delete(k);
     }
     this.replaying = true;
-    while (this.tick < now) this.stepOnce();
+    const giveUpAt = performance.now() + MAX_REPLAY_MS;
+    while (this.tick < now) {
+      this.stepOnce();
+      if (performance.now() > giveUpAt) throw new BadWorldError('a saved world too slow to catch up from');
+    }
     this.replaying = false;
     w.events.length = events;
     w.onEvent = onEvent;

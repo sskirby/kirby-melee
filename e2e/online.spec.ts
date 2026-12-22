@@ -871,6 +871,50 @@ test('a guest that has to leave, as the host\'s ending cannot be loaded, takes n
   for (const p of [host, guest]) await p.context.close();
 });
 
+test('a guest sent a broken world leaves the match and can go on using the page', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const g = guest.page;
+  await g.evaluate(() => {
+    const o = window.kirbyMelee.online!;
+    o.lock!.awaitingSnapshot = true;
+    o.receive({ type: 'snap', n: o.lock!.tick, s: {}, p: false });
+  });
+  expect((await state(guest)).state).toBe('menu');
+  await expect(g.locator('#toast')).toContainText('The match could not go on');
+  expect(await g.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
+  expect(guest.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a match with far too much in its world ends with a message, not a frozen page', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await host.page.evaluate(() => {
+    const k = window.kirbyMelee, w = k.world!;
+    for (let i = 0; i < 1600; i++) w.spawnAsteroid({ x: 1000, y: 0, vx: 0, vy: 0, r: 1 });
+  });
+  await run(host, guest, 5);
+  expect((await state(host)).state).toBe('menu');
+  await expect(host.page.locator('#toast')).toContainText('The match could not go on');
+  await expect(guest.page.locator('#toast')).toContainText('Your opponent left the game');
+  expect(host.errors).toEqual([]);
+  for (const p of [host, guest]) await p.context.close();
+});
+
+test('a page that sends messages without end is hung up on: the other player, and a spectator', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const spectator = await player(browser);
+  await spectate(host, spectator);
+  await expect.poll(async () => (await state(spectator)).state).toBe('playing');
+  await spectator.page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
+  await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.spectators.length)).toBe(0);
+  await expect(spectator.page.locator('#toast')).toContainText('The players left');
+  expect((await state(host)).state, 'the players play on').toBe('playing');
+  await guest.page.evaluate(() => { for (let i = 0; i < 20; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
+  await expect(host.page.locator('#toast')).toContainText('Your opponent\'s game sent far too many messages');
+  expect((await state(host)).state).toBe('menu');
+  for (const p of [host, guest, spectator]) await p.context.close();
+});
+
 test('a "ready" the guest sent before the match began does not start the rematch', async ({ browser }) => {
   const { host, guest } = await duelUnderway(browser);
   // The guest toggled ready off and on just as the host started: that pick arrives during the match.

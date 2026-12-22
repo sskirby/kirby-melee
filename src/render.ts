@@ -640,7 +640,7 @@ export class Renderer {
 
   spawnParticles(x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx = 0, baseVy = 0): void {
     const c = new THREE.Color(color);
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.min(count, MAX_PARTICLES); i++) {
       const d = this.pool.add();
       const a = this.rng() * FULL_TURN;
       const s = speed * (0.2 + this.rng() * 0.8);
