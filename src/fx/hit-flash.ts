@@ -22,22 +22,27 @@ const COLOR = '#ffe0b8';
 export class HitGlow {
   /** 0 (not at all) to 1. */
   level = 0;
-  private flash = 0;
+  /** How bright the last flash started, and how much of its time is left (1 to 0). */
+  private bright = 0;
+  private left = 0;
   private steady = 0;
   /** Seconds since the last hit. */
   private since = Infinity;
 
+  private get flash(): number { return this.bright * this.left; }
+
   hit(damage: number): void {
     const bright = lerp(LEAST, 1, rampUp(Math.max(0, damage - 1), FULL_DAMAGE - 1));
-    this.flash = Math.max(this.flash, bright);
-    if (this.since < RUN_GAP) this.steady = Math.min(STEADY_MOST, bright);
+    if (bright >= this.flash) { this.bright = bright; this.left = 1; }
+    // (Hits in the same frame are a volley, not a run.)
+    if (this.since > 0 && this.since < RUN_GAP) this.steady = Math.min(STEADY_MOST, bright);
     this.since = 0;
     this.level = Math.max(this.flash, this.steady);
   }
 
   update(dt: number): void {
     this.since += dt;
-    this.flash = drain(this.flash, dt / FLASH_SECONDS);
+    this.left = drain(this.left, dt / FLASH_SECONDS);
     if (this.since >= RUN_GAP) this.steady = drain(this.steady, dt / FLASH_SECONDS);
     this.level = Math.max(this.flash, this.steady);
   }

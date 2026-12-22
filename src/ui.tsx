@@ -629,6 +629,8 @@ function SoundToggle({ g }: GameProps) {
   const label = st === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : st === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
   const box = useRef<HTMLDivElement>(null);
   const [tapped, setTapped] = useState(false);
+  const inFight = () => g.touchPlayer() !== null && !g.onlinePaused, fighting = inFight();
+  useEffect(() => { if (fighting) setTapped(false); }, [fighting]);
   useEffect(() => {
     if (!tapped) return;
     const away = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setTapped(false); };
@@ -641,7 +643,7 @@ function SoundToggle({ g }: GameProps) {
     e.currentTarget.blur();
     g.sound.unlock();
     if (unlocking.current) { unlocking.current = false; return; }
-    if (g.touchUi && !tapped && (g.touchPlayer() === null || g.onlinePaused)) { setTapped(true); return; }
+    if (g.touchUi && !tapped && !inFight()) { setTapped(true); return; }
     if (g.sound.ready || g.sound.muted) g.sound.toggleMute();
   };
   return (

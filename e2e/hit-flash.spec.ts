@@ -1,5 +1,5 @@
 // The hull of a ship that is hit lights up for a moment (src/fx/hit-flash.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 test.use({ viewport: { width: 640, height: 400 } });
 
@@ -28,23 +28,58 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
       });
     };
     // Once to have the shader built (a new one shows a frame or a few late).
-    const [a, b] = w.ships;
+    const [a] = w.ships;
     w.damageShip(a, 1);
     for (let i = 0; i < 12; i++) r.render(w, 1 / 60);
     const before = look(0);
+    const [light, hard] = [1, 6].map((damage) => {
+      w.damageShip(a, damage);
+      w.events = w.events.filter((e) => e.type === 'hit' && ((e.x = 0), (e.y = 0), true)); // its sparks elsewhere
+      const lit = look(1 / 600);
+      for (let i = 0; i < 12; i++) r.render(w, 1 / 60);
+      return lit;
+    });
     // A decloak flash is under way on the ship that is about to be hit.
     w.emit({ type: 'decloak', id: a.id, x: a.x, y: a.y });
     r.render(w, 1 / 60);
     const shell = r.abilityFx.auras.get(a.id)!.shell;
     w.damageShip(a, 6);
-    w.events = w.events.filter((e) => e.type === 'hit' && ((e.x = 0), (e.y = 0), true)); // its sparks elsewhere
+    w.events = w.events.filter((e) => e.type === 'hit' && ((e.x = 0), (e.y = 0), true));
     const hit = look(1 / 600);
     const kept = !!shell && r.abilityFx.auras.get(a.id)!.shell === shell;
     for (let i = 0; i < 45; i++) r.render(w, 1 / 60);
-    return { before, hit, after: look(0), kept, other: b.crew };
+    return { before, light, hard, hit, after: look(0), kept };
   });
   expect(seen.hit[0] - seen.before[0], 'the ship that was hit').toBeGreaterThan(60);
+  expect(seen.light[0] - seen.before[0], 'a light hit').toBeGreaterThan(15);
+  expect(seen.hard[0] - seen.light[0], 'a hard one is brighter').toBeGreaterThan(20);
   expect(Math.abs(seen.hit[1] - seen.before[1]), 'the other').toBeLessThan(10);
   expect(Math.abs(seen.after[0] - seen.before[0]), 'gone again').toBeLessThan(10);
   expect(seen.kept, 'the decloak flash goes on').toBe(true);
+});
+
+test('the flash covers the hull but not an afterburner\'s flames, and draws nothing once it is over', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer;
+    k.startMatch({ ships: ['iron_swarm', 'iron_swarm'], humans: [true, true], seed: 5 });
+    k.tick(1 / 60);
+    const w = k.world!, [a, b] = w.ships;
+    type Cover = { meshes: { visible: boolean; parent: { geometry: { type: string } } }[] };
+    const cover = (id: number) => (r.views.get(id) as unknown as { hitFlash: { cover: Cover } }).hitFlash.cover.meshes;
+    // One of them is burning when it is first hit.
+    w.useAbility(a, 'secondary');
+    r.render(w, 1 / 60);
+    const burning = !!r.abilityFx.auras.get(a.id)!.layers.get('burn');
+    for (const s of [a, b]) w.damageShip(s, 3);
+    r.render(w, 1 / 60);
+    const lit = [a, b].map((s) => cover(s.id).filter((m) => m.visible).map((m) => m.parent.geometry.type));
+    for (let i = 0; i < 12; i++) r.render(w, 1 / 60);
+    return { burning, lit, after: cover(a.id).filter((m) => m.visible).length };
+  });
+  expect(seen.burning).toBe(true);
+  expect(seen.lit[0].length).toBeGreaterThan(0);
+  expect(seen.lit[0]).toEqual(seen.lit[1]);
+  expect(seen.after).toBe(0);
 });

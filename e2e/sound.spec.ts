@@ -187,9 +187,20 @@ test('the volume slider over the speaker button works at once, mutes at the bott
   // The arrow keys fly Player 2's ship: a click must not leave them moving the slider.
   expect(await slider.evaluate((el) => el === document.activeElement)).toBe(false);
 
-  await clickAt(0);
+  // Dragged down through every step on the way.
+  const box = (await slider.boundingBox())!, y = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width / 2, y);
+  await page.mouse.down();
+  for (let share = 0.4; share > -0.1; share -= 0.1) await page.mouse.move(box.x + 1 + share * (box.width - 2), y);
+  await page.mouse.up();
   expect(await sound()).toEqual({ volume: 0.5, muted: true });
   await expect(button).toContainText('Muted');
+  await page.reload();
+  await waitForGame(page);
+  expect(await sound(), 'muted is remembered').toEqual({ volume: 0.5, muted: true });
+  await page.evaluate(() => window.kirbyMelee.setRendering(false));
+  await page.keyboard.press('Shift');
+  await page.waitForFunction(() => window.kirbyMelee.sound.ctx?.state === 'running');
   await button.click();
   expect(await sound(), 'unmuting goes back to the volume before').toEqual({ volume: 0.5, muted: false });
   await page.reload();
@@ -211,6 +222,31 @@ test('the volume slider over the speaker button works at once, mutes at the bott
   const b = (await inPause.boundingBox())!;
   await page.mouse.click(b.x + b.width - 2, b.y + b.height / 2);
   expect(await sound()).toEqual({ volume: 1, muted: false });
+});
+
+test('the arrow keys fly Player 2\'s ship while the slider is dragged, and move the slider once it has the focus', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+  });
+  const slider = page.locator('#volume input');
+  const now = () => page.evaluate(() => { const k = window.kirbyMelee; return { volume: k.sound.volume, left: k.keys.player(1).left, saved: localStorage.getItem('kirbyMelee.volume') }; });
+  await page.locator('#sound-toggle').hover();
+  const b = (await slider.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.keyboard.down('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.5, left: true, saved: null });
+  await page.keyboard.up('ArrowLeft');
+  await page.mouse.up();
+  expect(await now()).toEqual({ volume: 0.5, left: false, saved: '0.5' });
+  await slider.focus();
+  await page.keyboard.down('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.45, left: false, saved: '0.5' });
+  await page.keyboard.up('ArrowLeft');
+  expect(await now()).toEqual({ volume: 0.45, left: false, saved: '0.45' });
 });
 
 test('the click on the speaker that lets sound start does not mute it', async ({ page }) => {
@@ -250,6 +286,14 @@ test.describe('by touch', () => {
     await button.tap();
     expect(await muted()).toBe(false);
     await expect(slider).toBeHidden();
+    // Left open as a fight starts by itself, it closes: the fire buttons go there.
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+    await button.tap();
+    await expect(slider).toBeVisible();
+    await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 1 }));
+    await expect(slider).toBeHidden();
+    await page.evaluate(() => window.kirbyMelee.showMenu());
+    await expect(slider).toBeHidden();
   });
 });
 
@@ -282,4 +326,7 @@ test('each way a fight can end has its own sound', async ({ page }) => {
   expect(await end(0)).toEqual(['duelOver']);
   await page.evaluate(() => window.kirbyMelee.nextDuelPressed());
   expect(await end(0)).toEqual(['defeat']);
+  // The last duel is a draw, but the computer has a ship left: it is the battle that counts.
+  await page.evaluate(() => window.kirbyMelee.startMatch({ teams: [['red_marlin'], ['bastion_carrier', 'bastion_carrier']], humans: [true, false], seed: 1 }));
+  expect(await end(0, 1)).toEqual(['defeat']);
 });

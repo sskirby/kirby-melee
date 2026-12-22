@@ -503,7 +503,6 @@ export class Game {
     const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
     this.world = world;
     this.renderer.setTheme(world.theme);
-    this.sound.reset();
     const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
     world.onEvent = (ev, w) => {
       if (ev.type === 'over' && this.state !== 'playing') return; // the menu's demo counts for nothing
@@ -511,7 +510,8 @@ export class Game {
       this.sound.onEvent(ev, w);
     };
     this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s) }));
-    this.sound.ownShips = this.renderer.ownShips = new Set(this.playersHere().map((i) => world.ships[i].id));
+    this.renderer.ownShips = new Set(this.playersHere().map((i) => world.ships[i].id));
+    this.sound.newFight(this.renderer.ownShips);
     this.acc = 0;
     this.renderer.updateCamera(world, 0, true);
   }

@@ -146,12 +146,41 @@ test('what happened before sound was on is not heard once it is', () => {
   const { w, s } = duel('tomb_scythe', 'iron_swarm');
   const { sound, names } = named({ lowCrew: 'alarm' });
   sound.ownShips = new Set([s.id]);
+  sound.update(w);
   const { ctx } = sound;
   sound.ctx = null;
-  sound.update(w);
   s.crew = 1;
   sound.update(w);
   sound.ctx = ctx;
   sound.update(w);
   assert.deepEqual(names, []);
+});
+
+test('a pause does not set the low crew alarm off again; a new fight starts afresh', () => {
+  const { w, s } = duel('bastion_carrier', 'iron_swarm');
+  const { sound, names } = named({ lowCrew: 'alarm' });
+  sound.newFight(new Set([s.id]));
+  const at = (share: number) => { s.crew = s.cfg.crew * share; sound.update(w); };
+  at(1); at(0.2); at(0.3);
+  sound.reset();
+  at(0.3); at(0.2);
+  assert.deepEqual(names, ['alarm']);
+  at(1);
+  sound.reset();
+  at(0.2);
+  assert.deepEqual(names, ['alarm', 'alarm'], 'crew lost as play resumes');
+  at(1);
+  sound.newFight(new Set([s.id]));
+  at(0.1);
+  assert.deepEqual(names, ['alarm', 'alarm']);
+});
+
+test('dragged down to nothing, the volume from before the drag comes back, even where nothing can be saved', () => {
+  const { sound } = named({}); // (Node has no localStorage, as a browser that blocks it)
+  for (const v of [0.4, 0.2]) sound.setVolume(v);
+  sound.settleVolume();
+  for (const v of [0.15, 0.05, 0]) sound.setVolume(v);
+  sound.settleVolume();
+  assert.equal(sound.toggleMute(), false);
+  assert.equal(sound.volume, 0.2);
 });

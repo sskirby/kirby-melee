@@ -523,6 +523,7 @@ export class AbilityFx {
         const r = (f.geometry as THREE.ConeGeometry).parameters?.radius ?? 0.1;
         m.position.set(f.position.x - 1.3, f.position.y, f.position.z + 0.05);
         m.scale.set(1.3, Math.max(0.16, r * 3.6), 1);
+        m.userData.fxSkip = true; // a flame, not hull: copies of the hull leave it out
         mats.push(m.material);
         g.add(m);
       }

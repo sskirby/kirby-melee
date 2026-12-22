@@ -55,7 +55,7 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
   // What the pause screen draws (its words, buttons and cards), as boxes: those stay on top of the ships.
   const drawn = await page.evaluate(() => [...document.querySelectorAll('#pause *:not(.veil)')].flatMap((el) => {
     const css = getComputedStyle(el);
-    const paints = css.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(css.borderTopWidth) > 0
+    const paints = el instanceof HTMLInputElement || css.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(css.borderTopWidth) > 0
       || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim());
     const r = el.getBoundingClientRect();
     return paints ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];

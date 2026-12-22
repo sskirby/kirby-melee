@@ -36,14 +36,26 @@ test('a shot the ship can pay for is not refused, nor is a held key that empties
   assert.deepEqual(seen, []);
 });
 
-test('charged shots and held beams are refused too', () => {
-  for (const [id, slot] of [['red_marlin', 'primary'], ['zealot_lantern', 'secondary']] as const) {
+test('charged shots and held abilities are refused too, once a press, while the battery charges', () => {
+  for (const [id, slot] of [['red_marlin', 'primary'], ['zealot_lantern', 'secondary'], ['stasis_warden', 'secondary'], ['grid_lightjet', 'secondary'], ['dominion_wedge', 'secondary']] as const) {
     const { s, seen, play } = refusals(id);
-    s.cfg = { ...s.cfg, energy: { ...s.cfg.energy, regenPerSecond: 0 } };
     s.energy = 0;
-    play(0.5, { [slot]: true });
+    play(0.1, { [slot]: true });
     assert.deepEqual(seen, [slot], id);
+    s.energy = 0;
+    play(0.1);
+    s.energy = 0;
+    play(0.1, { [slot]: true });
+    assert.deepEqual(seen, [slot, slot], id);
   }
+});
+
+test('a held ability that runs the battery dry is not refused', () => {
+  const { s, seen, play } = refusals('zealot_lantern');
+  s.energy = 1;
+  play(3, { secondary: true });
+  assert.ok(s.ranDry.secondary || s.energy < 1, 'ran dry');
+  assert.deepEqual(seen, []);
 });
 
 test('a key held down through a shutdown is not a new press', () => {
@@ -115,7 +127,14 @@ function glowOver(seconds: number, hits: Record<number, number>): number[] {
 test('one hit lights the hull for about an eighth of a second, brighter the harder it is', () => {
   const light = glowOver(0.5, { 0: 1 }), hard = glowOver(0.5, { 0: 6 });
   assert.ok(light[0] > 0.3 && hard[0] === 1 && light[0] < hard[0]);
-  assert.ok(hard[5] > 0 && hard[8] < 1e-6, 'gone by 0.13 s');
+  for (const lit of [light, hard]) assert.ok(lit[6] > 0 && lit[8] < 1e-6, `lit until 0.12 s: ${lit.slice(0, 10)}`);
+});
+
+test('a volley landing all at once is one flash, not a held beam', () => {
+  const glow = new HitGlow();
+  for (let i = 0; i < 3; i++) glow.hit(1);
+  for (let i = 0; i < 8; i++) glow.update(TICK);
+  assert.ok(glow.level < 1e-6, `${glow.level}`);
 });
 
 test('a held beam\'s stream of small hits glows steadily rather than flickering, then goes out', () => {

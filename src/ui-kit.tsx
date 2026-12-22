@@ -5,6 +5,7 @@
 // Components that set a player's colour take it as `color` and pass it down as
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
+import { useRef } from 'react';
 import type { ComponentProps, CSSProperties, ReactNode } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
@@ -100,18 +101,24 @@ export function SwitchButton({ pressed, onClick, ...props }: ComponentProps<'but
  * instead of their ship. Once focused some other way (by a screen reader), its keys are its own.
  */
 export function Slider({ value, onChange, onSettle, className, ...props }: Omit<ComponentProps<'input'>, 'value' | 'onChange'> & { value: number; onChange: (value: number) => void; onSettle: () => void }) {
+  const dragging = useRef(false);
   return (
     <input {...props} type="range" min={0} max={100} step={5} value={Math.round(value * 100)}
            className={cx('h-7 cursor-pointer accent-accent-edge', className)}
            onChange={(e) => onChange(Number(e.currentTarget.value) / 100)}
            onPointerDown={(e) => {
              const slider = e.currentTarget;
+             dragging.current = true;
              // (On the window: a finger or mouse can be let go anywhere.)
-             const done = () => { for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, done); slider.blur(); onSettle(); };
+             const done = () => { dragging.current = false; for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, done); slider.blur(); onSettle(); };
              for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, done);
            }}
-           onKeyDown={(e) => { if (SLIDER_KEYS.has(e.key)) e.stopPropagation(); }}
-           onKeyUp={(e) => { if (SLIDER_KEYS.has(e.key)) onSettle(); }} />);
+           onKeyDown={(e) => {
+             if (!SLIDER_KEYS.has(e.key)) return;
+             if (dragging.current) e.preventDefault(); // the game's, for the other player
+             else e.stopPropagation();
+           }}
+           onKeyUp={(e) => { if (SLIDER_KEYS.has(e.key) && !dragging.current) onSettle(); }} />);
 }
 const SLIDER_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']);
 

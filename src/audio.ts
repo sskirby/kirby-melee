@@ -533,6 +533,8 @@ export class Sound {
   muted = readMuted();
   /** The player's own volume, 0 to 1, on top of masterVolume. */
   volume = readVolume();
+  /** Where the volume slider was last let go above nothing: what unmuting after a drag to nothing goes back to. */
+  private settled = this.volume;
   /** The "sound on" chime has played. */
   chimed = false;
   /** Sound name -> ctx time, for minInterval throttling. */
@@ -612,8 +614,8 @@ export class Sound {
    * that is. Muted by dragging it down, unmuting goes back to the volume from before the drag.
    */
   settleVolume(): void {
-    if (this.muted) this.volume = readVolume();
-    else store(VOLUME_STORAGE_KEY, String(this.volume));
+    if (this.muted) this.volume = this.settled;
+    else { this.settled = this.volume; store(VOLUME_STORAGE_KEY, String(this.volume)); }
     store(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
     this.sample();
   }
@@ -637,9 +639,15 @@ export class Sound {
     else g.setTargetAtTime(v, this.ctx.currentTime, 0.05);
   }
 
+  /** Another fight starts, with these ships flown from this screen. */
+  newFight(ownShips: ReadonlySet<number>): void {
+    this.reset();
+    this.watch.reset();
+    this.ownShips = ownShips;
+  }
+
   /** Stop every running loop and build-up (new match, menu, pause, hidden page). */
   reset(): void {
-    this.watch.reset();
     this.held.clear();
     for (const key of [...this.buildUps.keys()]) this.stopBuildUp(key);
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
