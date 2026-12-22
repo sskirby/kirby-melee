@@ -15,6 +15,7 @@ import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
+import { resultCue } from './fight-cues.ts';
 import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
@@ -548,14 +549,15 @@ export class Game {
     const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
     this.world = world;
     this.renderer.setTheme(world.theme);
-    this.sound.reset();
     const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
     world.onEvent = (ev, w) => {
-      if (ev.type === 'over' && this.state !== 'playing') return; // no fanfare for the menu demo
+      if (ev.type === 'over' && this.state !== 'playing') return; // the menu's demo counts for nothing
       if (ev.type === 'over') this.duelOver(w, crewStart);
       this.sound.onEvent(ev, w);
     };
     this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s, start.skills?.[i]) }));
+    this.renderer.ownShips = new Set(this.playersHere().map((i) => world.ships[i].id));
+    this.sound.newFight(this.renderer.ownShips);
     this.acc = 0;
     this.renderer.updateCamera(world, 0, true);
   }
@@ -651,6 +653,7 @@ export class Game {
     const tm = this.teamMatch!;
     tm.record(result);
     if (tm.over) { this.showResult(); return; }
+    this.sound.result(resultCue(null, [], true));
     this.state = 'between';
     this.betweenTimer = this.config.teams.intermissionSeconds;
     this.countdownPaused = false;
@@ -745,6 +748,11 @@ export class Game {
     return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {})).map((s) => s.id));
   }
 
+  /** The players flying from this screen: every human offline, only you online, nobody for a spectator or in the menu's demo. */
+  playersHere(): number[] {
+    return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.me)) ? [i] : []));
+  }
+
   /** An online match paused by either player. */
   get onlinePaused(): boolean { return !!this.online?.lock?.paused && this.state === 'playing'; }
 
@@ -774,6 +782,7 @@ export class Game {
 
   showResult() {
     this.endTracking('finished');
+    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
     this.state = 'over';
     this.setOverlay('over');
   }

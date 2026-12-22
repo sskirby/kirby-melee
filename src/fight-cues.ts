@@ -1,0 +1,50 @@
+// Moments of a fight that players should hear about but that the simulation has
+// no event for: a shield running out, crew getting low, and what the end of a
+// duel means to whoever sits at this screen. Pure TypeScript, so the tests run it in Node.
+
+import type { Ship } from './entities.ts';
+
+/** The alarm sounds when a ship's crew falls below this share of its full crew... */
+const LOW_CREW = 0.25;
+/** ...and not again until it has been back to this share, so drones that leave and dock don't set it off over and over. */
+const LOW_CREW_OVER = 0.5;
+
+/** The config/sound.json event for what happened to a ship. */
+export type ShipCue = 'shieldDown' | 'lowCrew';
+
+/** Compares each ship's shield and crew with the last time it looked. */
+export class ShipWatch {
+  private seen = new Map<number, { shielded: boolean; low: boolean }>();
+
+  /** What has happened to these ships since the last look. A ship seen for the first time has had nothing happen to it. */
+  look(ships: readonly Ship[]): { cue: ShipCue; ship: Ship }[] {
+    const cues: { cue: ShipCue; ship: Ship }[] = [];
+    for (const ship of ships) {
+      if (!ship.alive) { this.seen.delete(ship.id); continue; }
+      const was = this.seen.get(ship.id);
+      const crew = ship.crew / ship.cfg.crew;
+      const now = { shielded: ship.shield > 0, low: crew < (was?.low ? LOW_CREW_OVER : LOW_CREW) };
+      if (was?.shielded && !now.shielded) cues.push({ cue: 'shieldDown', ship });
+      if (was && !was.low && now.low) cues.push({ cue: 'lowCrew', ship });
+      this.seen.set(ship.id, now);
+    }
+    return cues;
+  }
+
+  /** Start afresh: another world, whose ships may have the same ids. */
+  reset(): void { this.seen.clear(); }
+}
+
+/** The config/sound.json event for the end of a duel or of a whole team battle. */
+export type ResultCue = 'over' | 'over.draw' | 'over.loss' | 'over.duel';
+
+/**
+ * What the end sounds like. `winner`: the player who won, -1 for a draw.
+ * `here`: the players flying from this screen (none for a spectator, or when
+ * the computer flies both). `moreToCome`: a duel of a team battle that goes on.
+ */
+export function resultCue(winner: number | null, here: readonly number[], moreToCome = false): ResultCue {
+  if (moreToCome) return 'over.duel';
+  if (winner === null || winner < 0) return 'over.draw';
+  return here.length && !here.includes(winner) ? 'over.loss' : 'over';
+}
