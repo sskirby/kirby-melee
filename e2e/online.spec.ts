@@ -1626,3 +1626,38 @@ test('losing the focus pauses nothing online, and Esc held between duels leaves,
   await host.context.close();
   await guest.context.close();
 });
+
+test('an online pause that lands in the middle of a frame leaves the ships clear and still', async ({ browser }) => {
+  const host = await player(browser, undefined, { pixels: false }), guest = await player(browser, undefined, { pixels: false });
+  await connect(host, guest);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 20);
+  await host.page.evaluate(() => {
+    const k = window.kirbyMelee, lock = k.online!.lock!;
+    k.setRendering(true);
+    lock.retune = () => {}; // (the delay stays as it is)
+    Object.assign(k.world!.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
+    Object.assign(k.world!.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
+    // The guest's keys are all here, so that the host can play long frames.
+    for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
+    k.acc = 0;
+    lock.request = 'pause';
+  });
+  const seen = await host.page.evaluate(() => {
+    const k = window.kirbyMelee, lock = k.online!.lock!, at = () => k.world!.ships.map((s) => k.renderer.views.get(s.id)!.obj.position.x);
+    const frame = (lock.delayTicks - 2) * k.world!.dt; // the pause takes effect two steps into the next one
+    k.tick(frame);
+    const playing = !lock.paused;
+    k.tick(frame);
+    const mask = document.querySelector<HTMLElement>('#pause .veil')!.style.maskImage;
+    const spots = k.renderer.shipSpots(k.world!).map((s) => `at ${Math.round(s.x)}px ${Math.round(s.y)}px`);
+    const first = at(), moved = new Set<number>();
+    for (let i = 0; i < 10; i++) { k.tick(1 / 90); moved.add(Math.max(...at().map((x, i) => Math.abs(x - first[i])))); }
+    return { playing, paused: lock.paused, mask, spots, moved: [...moved] };
+  });
+  expect([seen.playing, seen.paused]).toEqual([true, true]);
+  expect(seen.spots).toHaveLength(2);
+  for (const spot of seen.spots) expect(seen.mask).toContain(spot);
+  expect(seen.moved, 'the ships hold still').toEqual([0]);
+  for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
+});
