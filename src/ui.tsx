@@ -11,7 +11,7 @@
 // controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
-import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import type { ComponentProps, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
@@ -467,7 +467,8 @@ function Over({ g }: GameProps) {
       <Note>{net}</Note>
       {!g.spectating && (
         <>
-          <Button id="btn-rematch" big onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>
+          {/* (Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
+          <Button id="btn-rematch" big className="max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>Rematch{g.mode === 'team' && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>
           <Button id="btn-menu" onClick={() => g.showMenu()}>{g.mode === 'team' ? 'Change teams' : 'Change ships'} <Shortcut g={g}>Esc</Shortcut></Button>
         </>)}
     </Overlay>);
@@ -584,8 +585,8 @@ function Online({ g }: GameProps) {
           <div className="flex flex-col items-center gap-2.5">
             <Button id="btn-host" big autoFocus={!u.joinCode} onClick={() => u.host()}>Host a game</Button>
             <p className="m-0 mt-1.5 opacity-70">or join a friend's game</p>
-            <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.join(u.joinCode); }}>
-              <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" maxLength={12} value={u.joinCode}
+            <form id="online-join" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); u.submit(); }}>
+              <TextInput id="join-code" className="w-[150px] text-center tracking-[3px] uppercase" placeholder="Room code" autoComplete="off" spellCheck="false" value={u.joinCode}
                      onChange={(e) => u.setJoinCode(e.target.value)}
                      onKeyDown={(e) => { if (e.code !== 'Escape') e.stopPropagation(); /* typing a code must not press the game's keys; Esc still cancels */ }} />
               <Button type="submit">Join</Button>
@@ -628,17 +629,17 @@ function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
 
 // ---------------------------------------------------------------- HUD and sound
 
-/**
- * The two players' HUD panels. Only the frame is drawn here: the crew and energy
- * bars and the "dead" fade change every frame, so Game.updateHud writes those
- * straight into the page and React leaves them alone.
- */
 /** Who flies player i's ship, after its name: " (CPU)", or its skill if not normal (no longer than CPU: with a long name it must fit the panel), or online " (you)" / " (online)". */
 function playerTag(g: Game, i: number) {
   const c = g.controllers[i];
   return c && 'ai' in c ? ` (${c.ai.skill === 'normal' ? 'CPU' : SKILL_NAMES[c.ai.skill]})` : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
 }
 
+/**
+ * The two players' HUD panels. Only the frame is drawn here: the crew and energy
+ * bars and the "dead" fade change every frame, so Game.updateHud writes those
+ * straight into the page and React leaves them alone.
+ */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   const tm = g.teamMatch;
   return (
@@ -718,16 +719,17 @@ function SoundToggle({ g }: GameProps) {
   const [pressed, setPressed] = useState(false);
   const shown = pressed && st === 'on' ? 'locked' : st;
   const label = shown === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
-  const press = () => {
+  const press = ({ pointerId }: ReactPointerEvent) => {
     unlocking.current = st === 'locked';
     if (st !== 'locked') return;
     setPressed(true);
     // The click comes just after the finger lifts, if it comes at all.
-    const lifted = () => {
-      for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, lifted);
+    const lifted = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return; // a thumb resting elsewhere may lift first
+      for (const type of ['pointerup', 'pointercancel'] as const) window.removeEventListener(type, lifted);
       setTimeout(() => setPressed(false), CLICK_WAIT);
     };
-    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, lifted);
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, lifted);
   };
   const box = useRef<HTMLDivElement>(null);
   const [tapped, setTapped] = useState(false);
@@ -751,7 +753,7 @@ function SoundToggle({ g }: GameProps) {
   };
   return (
     <div ref={box} className="group absolute right-3 bottom-3 z-5">
-      <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
+      <Button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
               className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                             st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
               onPointerDown={press} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
@@ -762,7 +764,7 @@ function SoundToggle({ g }: GameProps) {
             : <path className={st === 'locked' ? 'opacity-35' : ''} d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" />}
         </svg>
         <span>{label}</span>
-      </button>
+      </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
       <div id="volume" className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
         <div className="rounded-md border border-edge bg-space/90 px-2.5 py-1"><VolumeSlider g={g} /></div>

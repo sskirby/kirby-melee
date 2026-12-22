@@ -711,7 +711,7 @@ export class Game {
   touchAim(i: number, ship = i, turnsQueued = 0): { off: number; step: number } | null {
     const aim = this.keys.touch[i]?.aim, world = this.world, s = world?.ships[ship];
     if (aim == null || !world || !s) return null;
-    const step = turnIn(times(s.cfg.turnRate, statMultiplier(world, s, 'turnMultiplier')), world.dt);
+    const step = turnIn(times(s.cfg.turnRate, statMultiplier(s, 'turnMultiplier')), world.dt);
     return { off: headingOff(aim, s.angle, step, turnsQueued), step };
   }
 

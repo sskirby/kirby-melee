@@ -13,7 +13,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0, // a test that needs a retry to pass is a bug to fix, not to hide
-  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['list'], ['github'], ['html', { open: 'never' }]] : 'dot', // a dot for each test, and the failures in full
   use: {
     baseURL: `http://localhost:${PORT}/`,
     viewport: { width: 1400, height: 900 },

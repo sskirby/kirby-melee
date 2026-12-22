@@ -349,7 +349,7 @@ export function ricochet(world: World, p: Projectile, body: Body | CentralBody):
 }
 
 /** Momentum transfer from a kinetic projectile (mass 0 = energy weapon, no push). */
-export function push(world: World, target: Body, p: Projectile): void {
+export function push(target: Body, p: Projectile): void {
   if (!p.mass || !target.mass) return;
   const k = p.mass / target.mass;
   kick(target, p.vx - target.vx, p.vy - target.vy, k);
