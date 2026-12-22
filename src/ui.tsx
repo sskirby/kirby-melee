@@ -321,8 +321,9 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
  */
 const HowToPlayButton = ({ g }: GameProps) => (
   <Button id="btn-how" className={cx('absolute top-3 left-3 min-[960px]:left-[max(169px,50vw-386px)] phone:static phone:py-2', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
-    {g.newHere && <span className="max-[860px]:[display:none] min-[960px]:max-[1110px]:[display:none] phone:min-[701px]:inline">New here? </span>}
-    <span className="max-[700px]:sr-only phone:max-[700px]:min-[621px]:not-sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:max-[700px]:min-[621px]:[display:none]">?</span>
+    {g.newHere && <span className={cx('max-[860px]:[display:none] min-[960px]:max-[1110px]:[display:none]', g.spectating ? 'phone:[display:none]' : 'phone:max-[730px]:[display:none] phone:min-[731px]:inline')}>New here? </span>}
+    <span className={cx('max-[700px]:sr-only', g.spectating ? 'phone:sr-only' /* beside a longer note */ : 'phone:max-[700px]:min-[661px]:not-sr-only')}>How to play</span>
+    <span aria-hidden="true" className={cx('[display:none] max-[700px]:inline', g.spectating ? 'phone:inline' : 'phone:max-[700px]:min-[661px]:[display:none]')}>?</span>
   </Button>);
 
 /** By touch, while the page could be full screen and isn't: a button for it. `children`: words beside its icon. */

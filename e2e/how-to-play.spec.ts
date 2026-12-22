@@ -168,7 +168,7 @@ test.describe('on a phone', () => {
 
   test('it tells about the touch controls, and its button leaves the menu\'s buttons in one row', async ({ page }) => {
     await openGame(page);
-    for (const [width, height] of [[844, 390], [734, 343], [667, 331], [621, 331], [610, 331], [568, 320]]) {
+    for (const [width, height] of [[844, 390], [734, 343], [731, 343], [667, 331], [661, 331], [610, 331], [568, 320]]) {
       await page.setViewportSize({ width, height });
       const boxes = await Promise.all(['#btn-fight', '#btn-online', '#btn-how'].map(async (sel) => (await page.locator(sel).boundingBox())!));
       const [fight, online, how] = boxes;
@@ -185,5 +185,21 @@ test.describe('on a phone', () => {
     await expect(page.locator('#btn-how-close')).toBeInViewport({ ratio: 1 });
     await page.locator('#btn-how-close').tap();
     await expect(page.locator('#menu')).toBeVisible();
+  });
+
+  test('it leaves a spectator who may take a seat a menu that does not scroll', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.connectOnline({ send() {}, close() {} } as unknown as NetLink, 2, 'TEST');
+      Object.defineProperty(k.online!, 'waiting', { value: true });
+      k.newHere = true;
+      k.render();
+    });
+    await expect(page.locator('#btn-take-seat')).toBeVisible();
+    for (const [width, height] of [[844, 390], [701, 343], [667, 331], [650, 331]]) {
+      await page.setViewportSize({ width, height });
+      expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight), `${width}x${height}`).toBe(0);
+    }
   });
 });
