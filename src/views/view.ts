@@ -37,6 +37,7 @@ export interface ViewHost {
   geo: { bolt: THREE.BufferGeometry; flash: THREE.BufferGeometry };
   /** The renderer's own random numbers (never the simulation's). */
   rng: () => number;
+  /** Set `count` sparks flying. For a steady stream, ask an `Emission` (src/emission.ts) how many are due this frame. */
   spawnParticles(x: number, y: number, count: number, color: Color, speed: number, life: number, baseVx?: number, baseVy?: number): void;
   /** A shared material for this colour: `glow` adds light, `solid` is lit metal. */
   material(color: Color, kind: 'glow' | 'solid'): THREE.Material;

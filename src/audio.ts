@@ -107,6 +107,21 @@ type SoundContext = { time?: number; intensity?: number; /** Per-play filter fac
 /** A source to start and stop, with where to start reading a noise buffer. */
 type Started = { node: AudioScheduledSourceNode; offset?: number };
 
+/** A one-shot sound under way: its volume, its output (dry and reverb both hang off it), and when it ends (ctx time). */
+export interface PlayedSound { gain: GainNode; out: StereoPannerNode; end: number }
+
+/** An event whose sound builds up to something the ship is about to do. */
+type BuildUpEvent = Extract<SimEvent, { type: 'charge' | 'spool' }>;
+interface BuildUp { ev: BuildUpEvent; gain: GainNode; done: number }
+/** Whether the ship is still building up to what `ev` announced. */
+function buildingUp(s: Ship, ev: BuildUpEvent): boolean {
+  if (ev.type === 'spool') return !!s.spool;
+  return s.charging?.slot === ev.slot || s.holdCharge?.slot === ev.slot;
+}
+/** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
+const BUILD_UP_FADE = 0.05;
+const BUILD_UP_MARGIN = 0.1;
+
 interface Loop { sources: AudioScheduledSourceNode[]; gain: GainNode; pan: StereoPannerNode; r: Recipe }
 
 const DEFAULTS: SoundSettings = {
@@ -167,20 +182,22 @@ export class Synth {
     return out;
   }
 
-  /** Play a one-shot recipe at t0. Returns the output node and when it ends. */
-  oneShot(r: Recipe, t0: number, panValue: number, ev: SoundContext, vary: Vary | false = {}): { out: StereoPannerNode; end: number } {
+  /** Play a one-shot recipe at t0. Returns its volume (1), its output node and when it ends. */
+  oneShot(r: Recipe, t0: number, panValue: number, ev: SoundContext, vary: Vary | false = {}): PlayedSound {
     const out = this.output(r, panValue);
+    const gain = this.ctx.createGain();
+    gain.connect(out);
     const v = (r.vary ?? vary) || {};
     const rnd = (x = 0) => 1 + (Math.random() * 2 - 1) * x;
     const detune = (r.detune ? (Math.random() * 2 - 1) * r.detune : 0) + 1200 * Math.log2(rnd(v.pitch));
     ev = { ...ev, intensity: (ev.intensity ?? 1) * rnd(v.volume), filterK: rnd(v.filter) };
     let end = t0;
     if (r.sequence) {
-      r.sequence.forEach((part, i) => { end = Math.max(end, this.voice(part, out, t0 + i * (r.step ?? 0.15), detune, ev)); });
+      r.sequence.forEach((part, i) => { end = Math.max(end, this.voice(part, gain, t0 + i * (r.step ?? 0.15), detune, ev)); });
     } else {
-      for (const part of r.layers ?? [r]) end = Math.max(end, this.voice(part, out, t0, detune, ev));
+      for (const part of r.layers ?? [r]) end = Math.max(end, this.voice(part, gain, t0, detune, ev));
     }
-    return { out, end };
+    return { gain, out, end };
   }
 
   /** One layer, maybe repeated. Returns its end time. */
@@ -470,6 +487,8 @@ export class Sound {
   loops = new Map<string, Loop>();
   /** Looped ability sounds being held down: `${soundName}:${shipId}` -> until when (ctx time) it keeps going. */
   held = new Map<string, { name: string; ship: number; until: number }>();
+  /** Charge and spool-up sounds under way: `${event}:${shipId}`, and the slot of a charge. They stop short when the ship does (updateBuildUps). */
+  buildUps = new Map<string, BuildUp>();
   listener: { x: number; halfWidth: number; arena?: Arena } = { x: 0, halfWidth: 1000 };
   /** True while the demo plays behind the menu. */
   ambient = false;
@@ -539,9 +558,10 @@ export class Sound {
     else g.setTargetAtTime(v, this.ctx.currentTime, 0.05);
   }
 
-  /** Stop every running loop (new match, menu). */
+  /** Stop every running loop and build-up (new match, menu, pause, hidden page). */
   reset(): void {
     this.held.clear();
+    for (const key of [...this.buildUps.keys()]) this.stopBuildUp(key);
     for (const key of [...this.loops.keys()]) this.stopLoop(key, true);
   }
 
@@ -566,6 +586,9 @@ export class Sound {
         this.play(name, ship!.x);
         return;
       }
+      case 'charge': case 'spool':
+        this.buildUp(ev, world);
+        return;
       case 'explosion': {
         // By what blew up ("explosion.ship", "explosion.asteroid"...), else plain "explosion".
         const key = `explosion.${ev.what}`;
@@ -643,6 +666,32 @@ export class Sound {
       want.add(this.loopSound(h.name, ship));
     }
     for (const key of [...this.loops.keys()]) if (!want.has(key)) this.stopLoop(key);
+    this.updateBuildUps(world);
+  }
+
+  /** A ship starts charging a shot or spooling up a jump: one such sound a weapon, so a quick second press takes over from the first. */
+  buildUp(ev: BuildUpEvent, world: World): void {
+    const key = ev.type === 'charge' ? `charge:${ev.id}:${ev.slot}` : `spool:${ev.id}`;
+    this.stopBuildUp(key);
+    const played = this.play(this.cfg.events[ev.type], world.ships.find((s) => s.id === ev.id)?.x, ev);
+    if (played) this.buildUps.set(key, { ev, gain: played.gain, done: this.ctx!.currentTime + ev.time - BUILD_UP_MARGIN });
+  }
+
+  /** Cut short the build-ups of ships that fired early, or lost the charge or the jump. One that ran its course plays out. */
+  updateBuildUps(world: World): void {
+    const now = this.ctx!.currentTime;
+    for (const [key, b] of this.buildUps) {
+      const ship = world.ships.find((s) => s.id === b.ev.id);
+      if (now >= b.done) this.buildUps.delete(key);
+      else if (!ship?.alive || !buildingUp(ship, b.ev)) this.stopBuildUp(key);
+    }
+  }
+
+  stopBuildUp(key: string): void {
+    const b = this.buildUps.get(key);
+    if (!b || !this.ctx) return;
+    this.buildUps.delete(key);
+    b.gain.gain.setTargetAtTime(0, this.ctx.currentTime, BUILD_UP_FADE / 3);
   }
 
   // ---------------------------------------------------------------- playing
@@ -658,16 +707,18 @@ export class Sound {
   /**
    * Play a named recipe. `x` (arena units) places it in stereo; `ev` lets a
    * recipe use event fields, e.g. "duration": "time" for charge-up sounds.
+   * Returns what is playing, or null if nothing is.
    */
-  play(name: string | false | null | undefined, x?: number, ev: SoundContext = {}): void {
-    if (!name || !this.ctx || !this.synth || !this.ready || this.muted) return;
+  play(name: string | false | null | undefined, x?: number, ev: SoundContext = {}): PlayedSound | null {
+    if (!name || !this.ctx || !this.synth || !this.ready || this.muted) return null;
     const recipe = this.cfg.sounds[name];
-    if (!recipe) { warnOnce(`Unknown sound "${name}" (add it to config/sound.json "sounds")`); return; }
+    if (!recipe) { warnOnce(`Unknown sound "${name}" (add it to config/sound.json "sounds")`); return null; }
     const now = this.ctx.currentTime;
-    if (recipe.minInterval && now - (this.lastPlayed.get(name) ?? -1) < recipe.minInterval) return;
+    if (recipe.minInterval && now - (this.lastPlayed.get(name) ?? -1) < recipe.minInterval) return null;
     this.lastPlayed.set(name, now);
-    const { out, end } = this.synth.oneShot(recipe, now, recipe.positional === false ? 0 : this.pan(x), ev, this.cfg.vary);
-    setTimeout(() => out.disconnect(), (end - now + 0.2) * 1000);
+    const played = this.synth.oneShot(recipe, now, recipe.positional === false ? 0 : this.pan(x), ev, this.cfg.vary);
+    setTimeout(() => played.out.disconnect(), (played.end - now + 0.2) * 1000);
+    return played;
   }
 
   /** Start (or keep) a looped sound for a ship; returns its key. */

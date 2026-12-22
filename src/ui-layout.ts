@@ -5,6 +5,12 @@
 /** A box on screen in px, as getBoundingClientRect gives it. */
 export interface Box { left: number; top: number; width: number; height: number }
 
+/** How far to scroll a list (added to its scrollTop) to just show `row`: 0 if it shows in full already. */
+export function scrollToShow(row: Pick<Box, 'top' | 'height'>, list: Pick<Box, 'top' | 'height'>): number {
+  const above = row.top - list.top, below = row.top + row.height - (list.top + list.height);
+  return above < 0 ? above : Math.max(0, Math.min(below, above)); // a row taller than the list shows from its top
+}
+
 /**
  * Where a ship's stat card goes: beside the player's column, on its outer
  * side (left of Player 1's, right of Player 2's) so it never covers the other

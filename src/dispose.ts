@@ -29,6 +29,11 @@ const kept = new Set<THREE.Material>();
 export function keepShadersOf(gl: THREE.WebGLRenderer): void {
   if (renderer === gl) return;
   renderer = gl;
+  forgetKept();
+}
+
+/** The GPU was reset, and every shader went with it: keep the first material freed for each one again. */
+export function forgetKept(): void {
   keptShaders.clear();
   kept.clear();
 }

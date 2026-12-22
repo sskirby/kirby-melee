@@ -103,43 +103,48 @@ floating-point operations, or the saved fights change.
 
 ## Tests
 
-- Every bug you fix, whoever found it, needs a test that fails without the fix. Changing an
-  existing test is fine as long as it still covers what it did.
-- `mise run test`: unit tests (`test/*.test.ts`, plain `node --test`).
-- `mise run e2e`: browser UI tests (`e2e/*.spec.ts`, Playwright Test). First
-  time: `npx playwright install chromium`. They build the game and serve
-  `dist/` on port 8790 (`node tools/serve.ts --built 8790`), so they test
-  what ships. No network access is needed. Set `E2E_PORT` to run them in two
-  checkouts at once; on the same port, one tests the other's build.
-- `mise run typecheck`: `tsc` over everything (no output files).
-- Every matchup is replayed and its end state compared with the fingerprints
-  in `test/golden/replays.json` (`test/net.test.ts`), so a refactor that
-  changes any fight fails. When a change is meant to change how fights go (a
-  rule, the AI, a ship's stats), run `mise run record-replays` and commit the
-  new file with it.
-- `mise run tla`: model-checks the online protocol. `tla/Lockstep.tla` is a
-  TLA+ model of the lockstep in `src/net.ts` and the spectator feed in
-  `src/online.ts`; `tla/Match.tla` of how a match ends and the next starts
-  (`OnlineSession` in `src/online.ts`). Each `tla/<Module>.<name>.cfg` is one
-  model to check (under a minute in all). When you change how those messages are sent, received or acted on,
-  change the model to match and run it; a failure prints the steps that lead
-  there. The task installs Java through mise.
-- GitHub Actions runs all four on every PR (`.github/workflows/test.yml`). When you
-  change UI behaviour, add or update a spec in `e2e/` rather than checking by
-  hand. Tests stop the real-time loop (`setManual`) and step with `tick()`.
-  `openGame` stops it before the first frame, so nothing is drawn (no
-  textures or ship models built) until a test ticks with rendering on; turn
-  rendering off (`setRendering(false)`) when a test only checks state.
-- Stand-ins for what tests can't use for real (PeerJS, a GPU that builds shaders in the
-  background, the link between two pages) each live in a file of their own: `e2e/fakes/` for
-  the browser tests, `test/fakes/` for the unit tests. A fake that runs in the page goes there
-  as its classes' source text (see `e2e/fakes/peerjs.ts`), so it imports nothing but
-  `e2e/fakes/emitter.ts` and has no static fields.
-- Keep the whole wait short (the goal is under two minutes). The saved-world
-  test in `test/net.test.ts` spreads its matchups over one worker per core
-  (`test/replay-worker.ts`); CI runs the unit and UI jobs side by side, and splits the UI tests over
-  four machines that each run one test at a time. Its log lists how long each test took: keep one that draws
-  under about 30 seconds there, half the limit, so that a slow machine can't run it out of time.
+Every bug you fix, whoever found it, needs a test that fails without the fix.
+Changing an existing test is fine as long as it still covers what it did.
+
+CI runs these on every PR. In a new checkout, run `mise run install` first.
+
+- `mise run typecheck`
+- `mise run test`: unit tests (`test/*.test.ts`).
+- `mise run e2e`: browser tests (`e2e/*.spec.ts`, Playwright) on a build of
+  their own. Run `npx playwright install chromium` once first. A server already on
+  their port is tested instead, whatever it built, so set `E2E_PORT` to run them
+  in two checkouts at once.
+- `mise run tla`: checks the models of online play (`tla/README.md`).
+
+Keep the whole wait on CI under two minutes.
+
+### When a change needs more than a test
+
+- **Fights go differently** (a rule, the AI, a ship's stats): run
+  `mise run record-replays` and commit `test/golden/replays.json`. If you
+  meant to change no fight, the replay test failing means a bug, unless you added
+  a ship or changed `hashWorld`. Record on Linux x64, as CI does: on ARM (newer
+  Macs), about 250 fights fail on an untouched `main`.
+- **Online messages** are sent, received or acted on differently (`src/net.ts`,
+  `src/online.ts`): if `tla/README.md` says a model covers them, change the model
+  to match and run it.
+- **Messages, world snapshots or the simulation's rules** change: raise
+  `PROTOCOL_VERSION` (`src/protocol.ts`), or old and new builds play each other
+  and disagree. No test notices.
+- **UI behaviour:** add or update a spec in `e2e/`.
+
+### Writing browser tests
+
+- `openGame` stops the game's clock before the first frame. Step it with
+  `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
+  a second, however much you ask for. Call `setRendering(false)` when a test only
+  checks state.
+- Keep a test that draws under about 30 seconds on CI (its log lists each one),
+  half the limit, so that a slow machine can't run it out of time.
+- Stand-ins for what tests can't use for real, such as PeerJS, each have a file in
+  `e2e/fakes/` (`test/fakes/` for unit tests). One that runs in the page is
+  passed as source text, so it imports nothing but `e2e/fakes/emitter.ts` and has
+  no static fields.
 
 ## Reviewing a change
 

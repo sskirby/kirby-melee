@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approach, clamp01, drain, lerp, quickening, rampDown, rampUp, shareClosed, wave } from '../src/curves.ts';
+import { approach, clamp01, drain, flicker, lerp, quickening, rampDown, rampUp, shareClosed, wave } from '../src/curves.ts';
 import { FULL_TURN } from '../src/angles.ts';
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
@@ -31,6 +31,16 @@ test('a wave swings between -1 and 1, once every full turn of rate times time', 
   near(wave(1, (FULL_TURN * 3) / 4), -1); // three quarters: the bottom
   near(wave(0, 3, FULL_TURN / 4), 1);    // a phase starts it part-way through
   near(wave(2.5, 4), wave(2.5 + FULL_TURN / 4, 4)); // and it repeats
+});
+
+test('a flicker jumps about between 0 and 1, holds still when time does, and differs from one phase to the next', () => {
+  const seen = Array.from({ length: 600 }, (_, i) => flicker((i + 0.5) / 60));
+  assert.ok(seen.every((v) => v >= 0 && v < 1));
+  assert.ok(Math.min(...seen) < 0.05 && Math.max(...seen) > 0.95);
+  assert.ok(Math.abs(seen.reduce((a, b) => a + b) / seen.length - 0.5) < 0.05);
+  assert.ok(new Set(seen).size > 590, 'a new value 60 times a second');
+  assert.equal(flicker(3.001), flicker(3.002));
+  assert.notEqual(flicker(3, 1), flicker(3, 2));
 });
 
 test('a quickening pulse speeds up steadily from its first rate to its last', () => {

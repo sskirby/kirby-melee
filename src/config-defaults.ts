@@ -36,7 +36,7 @@ export const NET_DEFAULTS: NetConfig = {
   delayMarginMs: 30,          // for the frame a message waits to be sent and read, and for jitter
   delayWindowSeconds: 10,     // the slowest round trip this long sets the delay
   hashCheckSeconds: 1,        // how often the two sides compare worlds
-  waitingNoticeSeconds: 0.5,  // show "Waiting for opponent" after stalling this long
+  waitingNoticeSeconds: 0.5,  // show "Waiting for opponent", and silence the ships, after stalling this long
   connectTimeoutSeconds: 20,
   pingSeconds: 1,
   maxSpectators: 8,           // people who join after the other player watch; turn away any more than this

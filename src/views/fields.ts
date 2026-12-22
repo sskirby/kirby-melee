@@ -5,8 +5,12 @@ import * as THREE from 'three';
 import { wellView, stormView, flakView, type FieldView } from '../fx/fields.ts';
 import { WallSegment } from '../fx/beams.ts';
 import { FULL_TURN } from '../angles.ts';
+import { Emission } from '../emission.ts';
 import type { Wall, Well, World, Zone } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
+
+/** How many specks of matter fall into a gravity well per second. */
+const INFALL_RATE = 120;
 
 /** How much of a timed field's life is left: 1 when new, 0 at the end. */
 function lifeLeft(e: { t: number; duration: number }): number {
@@ -17,6 +21,7 @@ export class WellView implements EntityView<Well> {
   host: ViewHost;
   obj: THREE.Object3D;
   field: FieldView;
+  infall = new Emission();
 
   constructor(host: ViewHost, e: Well) {
     this.host = host;
@@ -25,9 +30,9 @@ export class WellView implements EntityView<Well> {
     host.root.add(this.obj);
   }
 
-  update(e: Well, world: World): void {
+  update(e: Well, world: World, frameDt: number): void {
     this.field.update(world.time, lifeLeft(e));
-    for (let n = 0; n < 2; n++) this.infallingSpeck(e);
+    for (let n = this.infall.due(INFALL_RATE, frameDt); n > 0; n--) this.infallingSpeck(e);
   }
 
   /** A speck of matter starting somewhere in the well's pull and spiralling in to the centre. */
