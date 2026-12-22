@@ -138,7 +138,7 @@ again only if that took more than a few lines.
 ## 6. Finish
 
 Push the fixes and wait for CI. When the fixes have been checked too and no finding is left without a
-fix or a reply, stamp the PR's last commit as reviewed, which shows with its checks:
+fix or a reply, stamp the PR's last commit as reviewed. This writes a "Reviewed" line in the PR's description:
 
 ```sh
 node tools/stamp.ts review <number> "7 findings, 4 stood, all fixed"

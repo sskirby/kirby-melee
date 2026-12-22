@@ -50,7 +50,7 @@ depends = ["install"]
 run = "npx playwright test --config playwright.live.config.ts"
 
 [tasks.stamp]
-description = "Mark a pull request's last commit as reviewed or verified (tools/stamp.ts)"
+description = "Mark a pull request's last commit as reviewed or verified, or check that it is (tools/stamp.ts)"
 run = "node tools/stamp.ts"
 
 [tasks.tla]

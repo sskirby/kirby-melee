@@ -102,9 +102,8 @@ belongs in `e2e/`.
   files and attach them to the message that says the PR is ready.
 - Say in a line or two what you played and what it showed, and anything you couldn't check
   (sound, a real GPU's speed, two real networks).
-- Never commit them, and don't put them in the PR; `.verify/` stays out of git. Add a "Verified" line to the PR
-  description saying in words what was played and seen.
-- Then stamp the PR's last commit as verified, which shows with its checks. The stamp needs a line in the PR
-  description that starts with "Verified", such as "Verified: nothing to play, only docs changed".
+- Never commit them, and don't put them in the PR; `.verify/` stays out of git.
+- Then stamp the PR's last commit as verified, saying in words what was played and seen. This writes a "Verified"
+  line in the PR's description:
   `node tools/stamp.ts verify <number> "Fired the flak gun on two ships; the shells burst where they should"`
 - The next push needs a new stamp. If you change the code the page runs after this (review fixes included), run the script again before saying it's ready.

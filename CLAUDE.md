@@ -162,8 +162,9 @@ A PR that changes nothing the page loads (docs, tests, CI) only says so.
 
 ## Merging
 
-A PR is ready to merge when its last commit has the check `CI passed` and the stamps `review` and
-`verify`, which the two skills put on it (`tools/stamp.ts`). Never stamp a commit for work that wasn't done on it.
+A PR is ready to merge when its last commit has two checks: `CI passed`, and `Reviewed and verified`, which
+passes once both skills have stamped that commit (`tools/stamp.ts`). It fails after the first stamp, while the second
+is missing. Never stamp a commit for work that wasn't done on it.
 Squash, and name the commit you checked, so that a later push isn't merged unseen:
 `gh api -X PUT repos/sskirby/kirby-melee/pulls/<number>/merge -f merge_method=squash -f sha=<commit>`
 

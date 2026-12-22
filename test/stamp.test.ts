@@ -1,25 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { whyNot } from '../tools/stamp.ts';
-import type { Evidence } from '../tools/stamp.ts';
+import { hasStamp, missing, withStamp } from '../tools/stamp.ts';
 
-const good: Evidence = {
-  prHead: 'aaaaaaaaaa', localHead: 'aaaaaaaaaa', dirty: false,
-  prBody: 'Fixes the flak gun.\n\n**Verified:** fired it on two ships.',
-  reviews: ['Looks nice', 'Adversarial review: 7 findings, 4 survived.'],
-};
+const A = 'a'.repeat(40), B = 'b'.repeat(40);
+const REVIEWS = ['Looks nice', 'Adversarial review: 7 findings, 4 survived.'];
 
-test('a commit is stamped only as it is on GitHub', () => {
-  for (const stamp of ['review', 'verify'] as const) {
-    assert.equal(whyNot(stamp, good), null);
-    assert.match(whyNot(stamp, { ...good, dirty: true })!, /uncommitted/);
-    assert.match(whyNot(stamp, { ...good, localHead: 'bbbbbbbbbb' })!, /push or pull/);
-  }
+test('a stamp counts for its own commit only, and a new one replaces it', () => {
+  const body = 'Fixes the flak gun.\r\n\r\nVerified: fired it.';
+  const once = withStamp(body, 'verify', A, 'Fired it\non two ships');
+  assert.ok(hasStamp(once, 'verify', A));
+  assert.ok(!hasStamp(once, 'verify', B));
+  assert.ok(!hasStamp(once, 'review', A));
+  assert.ok(once.endsWith(body), 'the rest of the description stays as it was');
+  const twice = withStamp(once, 'verify', B, 'Again');
+  assert.ok(hasStamp(twice, 'verify', B));
+  assert.ok(!hasStamp(twice, 'verify', A));
+  assert.ok(twice.includes('Fixes the flak gun.'));
 });
 
-test('a stamp needs its evidence on the PR: the posted review, or the "Verified" line', () => {
-  assert.match(whyNot('review', { ...good, reviews: ['Looks nice'] })!, /Adversarial review/);
-  assert.equal(whyNot('review', { ...good, prBody: '' }), null);
-  assert.match(whyNot('verify', { ...good, prBody: 'Not yet verified.' })!, /Verified/);
-  assert.equal(whyNot('verify', { ...good, reviews: [] }), null);
+test('a commit is ready with both stamps and the review they speak of', () => {
+  const reviewed = withStamp('', 'review', A, '4 fixed'), both = withStamp(reviewed, 'verify', A, 'Played it');
+  assert.deepEqual(missing(both, A, REVIEWS), []);
+  assert.equal(missing(both, B, REVIEWS).length, 2);
+  assert.match(missing(reviewed, A, REVIEWS).join(), /^no "Verified" stamp/);
+  assert.match(missing(both, A, ['Looks nice']).join(), /^no review/);
 });
