@@ -229,7 +229,7 @@ Launches drones. A "fighter" circles the enemy and shoots, a "leech" latches on 
 | `fireCooldown` | `0.7` | Fighters: seconds between shots. |
 | `drainPerSecond` | `4` | Leeches: energy drained per second while latched on, even through a shield. |
 | `drainTime` | `6` | Leeches: seconds they stay latched on. |
-| `boardTime` | `4` | Boarders: seconds they stay latched on. |
+| `boardTime` | `4` | Boarders: seconds they stay latched on, or less if the ship blows up. Then they fly home. |
 
 ### `buff`
 

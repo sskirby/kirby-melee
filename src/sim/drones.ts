@@ -36,7 +36,7 @@ export function updateDrone(world: World, d: Drone): void {
   if (d.life <= 0) {
     // Crewed drones fly home when their time is up; the rest just expire.
     if (!d.ab.crewFromShip) { killDrone(world, d, false); return; }
-    if (d.attached) letGo(world, d, d.attached);
+    if (d.attached) goHome(world, d, d.attached);
     d.returning = true;
   }
   if (d.returning) { flyHome(world, d); return; }
@@ -46,8 +46,8 @@ export function updateDrone(world: World, d: Drone): void {
     return;
   }
   if (d.attached && (d.type === 'boarder' || d.type === 'leech')) {
-    if (!d.attached.alive) killDrone(world, d, false);
-    else if (d.type === 'boarder') board(world, d, d.attached);
+    if (d.type === 'boarder') board(world, d, d.attached);
+    else if (!d.attached.alive) killDrone(world, d, false);
     else leech(world, d, d.attached);
     return;
   }
@@ -60,18 +60,21 @@ function ride(world: World, d: Drone, t: Ship): void {
   d.vx = t.vx; d.vy = t.vy;
 }
 
-/** A latched boarder fights through the enemy's decks, then goes home with whoever is left. */
+/** A latched boarder fights through the enemy's decks, then goes home with whoever is left (at once, if the ship blows up). */
 function board(world: World, d: Drone, t: Ship): void {
+  if (!t.alive) { goHome(world, d, t); return; }
   const dt = world.dt;
   ride(world, d, t);
   d.acc += d.ab.crewPerSecond * dt;
   const whole = Math.floor(d.acc);
   if (whole > 0) { d.acc -= whole; damageShip(world, t, whole, d.x, d.y); }
   d.drain -= dt;
-  if (d.drain <= 0 && t.alive) {
-    letGo(world, d, t);
-    d.returning = true;
-  }
+  if (d.drain <= 0) goHome(world, d, t);
+}
+
+function goHome(world: World, d: Drone, t: Ship): void {
+  letGo(world, d, t);
+  d.returning = true;
 }
 
 /** Come off the hull it latched on to, and push clear so it isn't still touching it. */
