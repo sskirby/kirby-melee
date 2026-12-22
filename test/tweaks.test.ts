@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks } from '../src/tweaks.ts';
+import { checkTweakFiles, mergePatch, diffPatch, findNull, tweakedReadJson, TweakStore, exportTweaks, parseTweaks, countFightFiles } from '../src/tweaks.ts';
 import { loadConfig, readJsonWithin } from '../src/config.ts';
 import { MIGRATIONS, CONFIG_VERSION, migrateTweaks } from '../src/migrations.ts';
 import type { Migration } from '../src/migrations.ts';
@@ -108,6 +108,12 @@ const TEST_MIGRATIONS: Migration[] = [
     m.renameFile('config/ships/old.json', 'config/ships/new.json');
   } },
 ];
+
+test('controls, sound and connection tweaks do not count as changing the fight', () => {
+  assert.equal(countFightFiles(undefined), 0);
+  assert.equal(countFightFiles({ 'config/controls.json': {}, 'config/sound.json': {}, 'config/net.json': {} }), 0);
+  for (const path of ['config/game.json', 'config/teams.json', 'config/ships/index.json', 'config/ships/my_ship.json']) assert.equal(countFightFiles({ [path]: {}, 'config/sound.json': {} }), 1, path);
+});
 
 test('tweaks to more files than any mod has are refused', () => {
   const files = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`config/ships/ship_${i}.json`, {}]));

@@ -221,15 +221,22 @@ test('a host that loses the matchmaking server says nobody can join, then that i
   await expect.poll(() => counted).toContain('online/failed/host/server/lost');
 });
 
-/** Someone joins the room this page hosts, through the scripted PeerJS; they are window.__guests' newest. */
-const knock = (page: Page) => page.evaluate(() => {
+/**
+ * Someone joins the room this page hosts, through the scripted PeerJS; they are window.__guests'
+ * newest. `press` is clicked first, in the same turn of the page, so no timer the click starts can
+ * run before the knock. Returns whether the peer was destroyed by then.
+ */
+const knock = (page: Page, press?: string) => page.evaluate((press) => {
+  if (press) document.querySelector<HTMLElement>(press)!.click();
+  const destroyed = window.__peers!.at(-1)!.destroyed;
   const c = new window.ScriptedConnection();
   ((window as unknown as { __guests?: unknown[] }).__guests ??= []).push(c);
   window.__peers!.at(-1)!.emit('connection', c);
   c.open = true;
   c.emit('open');
   c.emit('data', { type: 'ask' });
-});
+  return destroyed;
+}, press);
 /** A message from the `i`th to join. */
 const says = (page: Page, i: number, m: object) => page.evaluate(([i, m]) => {
   (window as unknown as { __guests: { emit(ev: string, m: object): void }[] }).__guests[i].emit('data', m);
@@ -384,15 +391,12 @@ test('Cancel closes a room that was waiting for its next guest, saying goodbye t
   await knock(page);
   await says(page, 0, { type: 'bye' });
   await expect(page.locator('#room-code')).toBeVisible();
-  const destroyed = () => page.evaluate(() => window.__peers!.at(-1)!.destroyed);
-  expect(await page.evaluate(() => {
-    document.querySelector<HTMLElement>('#btn-online-cancel')!.click();
-    return window.__peers!.at(-1)!.destroyed;
-  }), 'open until the goodbye has had time to arrive').toBe(false);
+  // Someone joins just as the host cancels: too late, though the room is still open for the goodbye. (Once
+  // it is destroyed, PeerJS reports no more connections, so the knock mustn't wait for another turn.)
+  expect(await knock(page, '#btn-online-cancel'), 'open until the goodbye has had time to arrive').toBe(false);
   expect((await sentTypes(page, 1)).at(-1)).toBe('bye');
   await expect(page.locator('#menu')).toBeVisible();
-  await knock(page); // too late
-  await expect.poll(destroyed).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__peers!.at(-1)!.destroyed)).toBe(true);
   expect(await page.evaluate(() => window.kirbyMelee.online)).toBe(null);
 });
 
