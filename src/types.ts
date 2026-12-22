@@ -354,6 +354,7 @@ export interface GameConfig {
     playerColors?: Color[];
     showPlayerRings?: boolean;
     showShipGauges?: boolean;
+    showWayOut?: boolean;
     /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
     startHighlightSeconds?: number;
     camera?: Partial<CameraConfig>;
