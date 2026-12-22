@@ -102,7 +102,7 @@ function App({ g }: GameProps) {
       {ov === 'online' && <Online g={g} />}
       {g.online && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place in the pause menu.) */}
-      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20" />}
+      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
       {g.toastText && (
         <Float id="toast" at="top" className="flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2">
           <span className="whitespace-pre-line">{g.toastText}</span>

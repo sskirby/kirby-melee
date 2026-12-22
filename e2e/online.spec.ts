@@ -25,8 +25,8 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.url), 'utf8'));
 
-async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true } = {}): Promise<Player> {
-  const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
+async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false } = {}): Promise<Player> {
+  const context = await browser.newContext({ viewport: { width: 480, height: 320 }, hasTouch: phone, isMobile: phone });
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
   await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();
@@ -1239,7 +1239,7 @@ const talonCrew = (p: Player) => p.page.evaluate(() => window.kirbyMelee.ship('t
 const readyUp = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.setReady());
 
 test('flying by touch online: no Leave button among the controls, and the buttons are your own ship\'s', async ({ browser }) => {
-  const host = await player(browser), guest = await player(browser);
+  const host = await player(browser, undefined, { phone: true }), guest = await player(browser, undefined, { phone: true });
   const g = guest.page;
   await connect(host, guest);
   await g.setViewportSize({ width: 568, height: 320 });
@@ -1248,6 +1248,7 @@ test('flying by touch online: no Leave button among the controls, and the button
   await run(host, guest, 2);
   for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); });
   await expect(g.locator('#btn-leave')).toBeVisible(); // with a keyboard it stays
   await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.online!.rtt = 238; k.render(); });
 
@@ -1278,6 +1279,7 @@ test('flying by touch online: no Leave button among the controls, and the button
     await stall(p, 3);
     const leave = (await p.locator('#btn-wait-leave').boundingBox())!, ping = (await p.locator('#net-info').boundingBox())!;
     expect(leave.y + leave.height).toBeLessThanOrEqual(ping.y);
+    expect(leave.y + leave.height).toBeLessThanOrEqual((await p.locator('#touch-secondary').boundingBox())!.y); // nor on the ability buttons
     await stall(p, 0);
   }
   await expect(host.page.locator('#net-wait')).toHaveCount(0);
