@@ -55,7 +55,6 @@ export interface Ship extends Body {
   shield: number;
   invuln: number;
   cloak: number;
-  cloakBonus: number;
   buff: { ab: BuffAbility; t: number } | null;
   /** A beam charging up. */
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
@@ -295,5 +294,3 @@ export type SimEvent =
   | { type: 'hit'; id: number; x: number; y: number; amount: number; by?: HitBy }
   | { type: 'bump'; x: number; y: number; speed: number; rocks?: boolean }
   | { type: 'over'; winner: number | null };
-
-export type SimEventType = SimEvent['type'];

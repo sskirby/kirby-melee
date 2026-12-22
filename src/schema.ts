@@ -60,21 +60,24 @@ export interface Problem {
   /** 'config/game.json: arena.width' */
   where: string;
   message: string;
-  /** The game can be played all the same: a setting it doesn't know, which it ignores. */
+  /** The game can be played all the same: a setting it doesn't know, which it ignores, or a key that does two things. */
   harmless?: boolean;
 }
 
 /** A config value the game refuses (as opposed to a file that's simply missing). */
 export class ConfigError extends Error {}
 
+/** 'config/game.json: arena.width must be a number, not "wide"' */
+export const problemText = ({ where, message }: Problem): string => `${where} ${message}`;
+
 const MOST_LISTED = 3;
 /** The checker looks no further once a file has this many serious problems, and notes no more harmless ones than this. */
 const MOST_FOUND = 100;
 
 /** 'config/game.json: arena.width must be a number, not "wide"', for the first few problems. */
-export function describeProblems(problems: Problem[]): string {
-  const more = problems.length - MOST_LISTED;
-  return problems.slice(0, MOST_LISTED).map((p) => `${p.where} ${p.message}`).join('\n') + (more > 0 ? `\n(and ${more} more)` : '');
+export function describeProblems(problems: Problem[], most = MOST_LISTED): string {
+  const more = problems.length - most;
+  return problems.slice(0, most).map(problemText).join('\n') + (more > 0 ? `\n(and ${more} more)` : '');
 }
 
 type Obj = Record<string, unknown>;
@@ -210,7 +213,7 @@ function oneOf(choices: string[]): string {
 }
 
 /** ' (did you mean "strength"?)', if one of `known` is a slip or two away. */
-function suggest(key: string, known: string[]): string {
+export function suggest(key: string, known: string[]): string {
   const near = known.map((k) => [editDistance(key.toLowerCase(), k.toLowerCase()), k] as const).sort(([a], [b]) => a - b)[0];
   return near && near[0] <= Math.max(1, Math.floor(near[1].length / 4)) ? ` (did you mean "${near[1]}"?)` : '';
 }

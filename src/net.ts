@@ -552,6 +552,9 @@ export const GOODBYE_MS = 200;
 /** Seconds between tries to get the host's matchmaking link back. */
 const RECONNECT_SECONDS = 2;
 
+/** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
+export const KEYS_BUFFER_LIMIT = 4096;
+
 /**
  * The channel for the players' keys ('in' messages), opened on the same connection as
  * PeerJS's own, so it works whenever that does. Set up the same way on both ends
@@ -559,13 +562,17 @@ const RECONNECT_SECONDS = 2;
  * so there is nothing more to agree. It never resends and keeps no order (Lockstep.flush
  * repeats what may have been lost).
  */
-/** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
-export const KEYS_BUFFER_LIMIT = 4096;
 const KEYS_CHANNEL: RTCDataChannelInit = { negotiated: true, id: 16, ordered: false, maxRetransmits: 0 };
 
 /** A room code as rooms are named by it, however it was typed. */
 export function normalizeCode(code: unknown): string {
   return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+/** The room code an invite link in `text` carries, or null. It ends at the first thing that is not a letter or digit. */
+export function linkCode(text: string): string | null {
+  const code = /[?&]join=([A-Z0-9]+)/i.exec(text)?.[1];
+  return code ? normalizeCode(code) : null;
 }
 
 /**

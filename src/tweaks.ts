@@ -79,6 +79,10 @@ export function tweakedReadJson(readJson: ReadJson, files: TweakFiles | null | u
   };
 }
 
+/** How many of these files are about the fight itself (its rules, ships or teams), not only one player's controls, sound or connection. */
+export const countFightFiles = (files: TweakFiles = {}): number =>
+  Object.keys(files).filter((path) => /^config\/(game\.json|teams\.json|ships\/.*)$/.test(path)).length;
+
 export const MAX_TWEAKS_BYTES = 512 * 1024;
 /** Each file is fetched and checked on its own: more than this is no real mod, only a long wait. */
 const MAX_TWEAKED_FILES = 400;

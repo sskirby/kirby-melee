@@ -189,3 +189,14 @@ test('turned down to nothing, the volume from before comes back, even where noth
     assert.equal(sound.volume, 0.2);
   }
 });
+
+// The speaker can be tapped while the slider is held.
+test('muting while the slider is held keeps the volume it was dragged to', () => {
+  const { sound } = named({});
+  sound.startVolume();
+  sound.setVolume(0.25);
+  sound.toggleMute();
+  sound.settleVolume();
+  assert.equal(sound.toggleMute(), false);
+  assert.equal(sound.volume, 0.25);
+});
