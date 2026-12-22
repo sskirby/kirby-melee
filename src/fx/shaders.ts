@@ -4,6 +4,7 @@
 
 import * as THREE from 'three';
 import { markShared } from '../dispose.ts';
+import type { ShipModel } from '../models.ts';
 import type { Color } from '../types.ts';
 
 /** Value noise and fbm, shared by every effect shader. */
@@ -93,6 +94,8 @@ const HULL_BODIES = {
     c = vec4(uColor * (rim * 3.0 + 0.25 + f), rim + 0.15 + 0.4 * f);`,
   /** A plain rim-lit shell, brighter at the silhouette. */
   shell: `c = vec4(uColor * (0.5 + 2.5 * pow(f, 1.5)), 0.2 + 0.8 * f);`,
+  /** Struck: the whole hull lit, a little brighter at the silhouette. */
+  hit: `c = vec4(uColor * (0.5 + 0.6 * f), 1.0);`,
   /** A rim-lit shell with rainbow bands running over it. */
   rainbow: `c = vec4(hue(fract(q.x * 1.5 + q.y + uTime * 1.5)) * (0.6 + 2.4 * f), 0.3 + 0.7 * f);`,
   /** Frost creeping over the hull (uK 0 -> 1 = bare -> covered): pale facets, glinting. */
@@ -137,6 +140,26 @@ export function hullMaterial(kind: HullLook, color: Color): FxMaterial {
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }) as FxMaterial;
+}
+
+/** Mark the parts of a model that copies of its hull leave out (flames, the old shield). */
+export function markUncopied(model: ShipModel): void {
+  for (const f of model.flames) f.userData.fxSkip = true;
+  model.shield.userData.fxSkip = true;
+}
+
+/** Lay `mat` over the hull itself: a slightly bigger copy of each of its meshes, on that mesh, so it follows the hull's animation. */
+export function coverHull(model: ShipModel, mat: FxMaterial): THREE.Mesh[] {
+  markUncopied(model);
+  const targets: THREE.Mesh[] = [];
+  model.body.traverse((o) => { if (o instanceof THREE.Mesh && !o.userData.fxSkip) targets.push(o); });
+  return targets.map((t) => {
+    const m = new THREE.Mesh(t.geometry, mat);
+    m.userData.fxSkip = true;
+    m.scale.setScalar(1.04);
+    t.add(m);
+    return m;
+  });
 }
 
 /** A shield sphere: a hex lattice seen from above, a bright rim and a sweeping pulse. */

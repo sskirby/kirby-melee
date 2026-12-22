@@ -110,6 +110,8 @@ export class Renderer {
   view: { x: number; y: number; h: number };
   shake = 0;
   revealCloaked: ReadonlySet<number> = new Set();
+  /** The ships flown from this screen: an ability refused for want of energy shows on these. */
+  ownShips: ReadonlySet<number> = new Set();
   /** Where the camera is for the middle copy of the arena, while the copies are drawn. */
   cameraAt = new THREE.Vector3();
   aspect = 1;
@@ -300,7 +302,7 @@ export class Renderer {
    */
   shipSpots(world: World): Spot[] {
     const ships = world.ships.flatMap((s) => {
-      const view = this.views.get(s.id) as ShipView | undefined;
+      const view = this.shipView(s.id);
       const seen = s.cloak <= 0 || this.revealCloaked.has(s.id);
       return s.alive && seen && view ? [{ x: s.x, y: s.y, r: view.reach }] : [];
     });
@@ -400,7 +402,7 @@ export class Renderer {
     if (!e.debris) {
       // A ship breaks apart inside a fireball (see explosions.ts).
       const ship = world?.ships.find((x) => x.id === e.id);
-      const view = e.id === undefined ? undefined : this.views.get(e.id) as ShipView | undefined;
+      const view = e.id === undefined ? undefined : this.shipView(e.id);
       this.explosions.ship(e.x, e.y, e.size, e.color, view?.model?.body, ship?.vx ?? 0, ship?.vy ?? 0);
       this.spawnParticles(e.x, e.y, 160, '#ffb060', 260, 1.4);
       this.spawnParticles(e.x, e.y, 60, e.color, 200, 1.0);
@@ -436,6 +438,9 @@ export class Renderer {
     }
   }
 
+  /** The view of ship `id`, once it has one. */
+  shipView(id: number): ShipView | undefined { return this.views.get(id) as ShipView | undefined; }
+
   /** Turn what happened in the simulation this frame into sparks, flashes, shockwaves and camera shake. */
   handleEvents(events: SimEvent[], world: World): void {
     this.abilityFx.handleEvents(events, world);
@@ -447,6 +452,10 @@ export class Renderer {
         case 'hit':
           this.spawnParticles(e.x, e.y, 10 + e.amount * 6, '#ffcf8a', 120, 0.45);
           this.shakeAtLeast(Math.min(6, e.amount * 1.5));
+          this.shipView(e.id)?.hit(e.amount, e.by?.look === 'beam');
+          break;
+        case 'refused':
+          if (this.ownShips.has(e.id)) this.shipView(e.id)?.refuse();
           break;
         case 'deflect': {
           const s = world.ships.find((sh) => sh.id === e.id);
