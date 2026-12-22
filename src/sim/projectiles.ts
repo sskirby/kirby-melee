@@ -51,8 +51,9 @@ export function updateProjectile(world: World, p: Projectile): void {
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
-    // Pulled toward flying straight at the enemy, keeping whatever speed it already had. A pull at the
-    // enemy itself would leave its sideways speed alone, and the shot could circle it for ever.
+    // Pulled toward flying straight at the enemy. A throw faster than maxSpeed keeps its speed if it is
+    // already heading there, and loses it in the turn if not. (A pull at the enemy itself would leave its
+    // sideways speed alone, and the shot could circle it for ever.)
     const target = lureOf(world, p.owner, p);
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));

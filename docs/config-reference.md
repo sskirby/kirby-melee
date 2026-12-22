@@ -69,7 +69,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
-| `drift` |  | Pulled toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed. |
+| `drift` |  | Steers toward the enemy (or a decoy) by pushing itself that way: { acceleration, maxSpeed }. The push never takes it past maxSpeed; a faster launch keeps its speed only while it already heads for the enemy. |
 | `gravity` | `false` | The central body's and wells' gravity pulls the shot. |
 | `pierces` |  | Passes through everything it hits, hitting each thing once. |
 | `bounces` |  | Ricochets off the central body and asteroids this many times. |
