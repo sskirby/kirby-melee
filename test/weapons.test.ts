@@ -151,6 +151,20 @@ test('a new knife missile takes the place of one that is gone, not one that is t
   }
 });
 
+test('knives from both slots share the places on one circle, and keep to themselves on two', () => {
+  const knives = ability(byId('polite_disagreement'), 'primary', 'projectile');
+  const circle = (orbit: Partial<NonNullable<typeof knives.orbit>>) => {
+    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'secondary', { ...knives, orbit: { ...knives.orbit, ...orbit } }) });
+    t.x = 2000;
+    for (let i = 0; i < knives.maxActive!; i++) for (const slot of ['primary', 'secondary'] as const) { s.energy = s.cfg.energy.max; s.cd[slot] = 0; assert.ok(w.useAbility(s, slot)); }
+    return w;
+  };
+  evenlySpaced(knifeGaps(circle({})), knives.maxActive! * 2);
+  const wider = circle({ radius: knives.orbit!.radius + 30 });
+  wider.projectiles = wider.projectiles.filter((p) => p.orbit!.radius === knives.orbit!.radius);
+  evenlySpaced(knifeGaps(wider), knives.maxActive!);
+});
+
 test('a new knife missile ignores knives that struck out and the other ship\'s, and with no maxActive there are six places', () => {
   const lone = (setUp: (w: World) => void) => {
     const { w, s, t } = duel('polite_disagreement', 'polite_disagreement', { rules: weightless });

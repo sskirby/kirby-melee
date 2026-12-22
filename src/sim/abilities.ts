@@ -182,19 +182,21 @@ const TOO_SHORT = 0.25;
  * out. A key still held brings it back once there is combat.heldRestartSeconds of
  * drain in the battery (or it is full), so it doesn't flicker on every drop of
  * regen; a fresh press (`pressed`: the key went down on this step) brings it back on
- * whatever there is.
+ * whatever there is. A ship with one in each slot runs one at a time (see updateShip).
  */
 export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean, pressed: boolean): void {
-  s.channel = null;
-  s.tractorTarget = null;
+  const running = s.channel === ab; // rather than the other slot's
+  if (running) { s.channel = null; s.tractorTarget = null; }
   const cost = ab.drainPerSecond * world.dt;
   const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
   if (pressed && s.energy < ab.drainPerSecond * TOO_SHORT) refuse(world, s, slot);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
-  if (!held || s.ranDry[slot]) { if (ab.trail) s.wallLast = null; return; }
+  if (!held || s.ranDry[slot]) return;
   world.useEnergy(s, cost);
+  if (!running) s.wallLast = null; // a wall starts afresh
   s.channel = ab;
+  s.tractorTarget = null;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);
   else tractor(world, s, ab);
@@ -439,7 +441,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
   for (const t of world.ships) if (t !== s && t.alive && push(t) && t.player !== s.player) applyStatus(world, t, ab.status, ab.color);
   for (const d of world.drones) {
     if (d.owner.player === s.player) continue;
-    if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d); continue; }
+    if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d, ab); continue; }
     push(d);
   }
   for (const a of world.solidAsteroids()) push(a, 0.5);
@@ -471,10 +473,10 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
 }
 
 /** Effector: an enemy drone defects. A crewed one docks its crew with its new side. */
-export function subvertDrone(world: World, s: Ship, d: Drone): void {
+export function subvertDrone(world: World, s: Ship, d: Drone, ab: AreaAbility): void {
   d.launcher ??= d.owner;
   d.owner = s;
   d.attached = null;
-  d.color = s.cfg.secondary?.color ?? d.color;
+  d.color = ab.color;
   world.emit({ type: 'subvert', x: d.x, y: d.y, color: d.color });
 }

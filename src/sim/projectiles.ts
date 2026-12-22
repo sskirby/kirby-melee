@@ -129,11 +129,14 @@ export function spawnProjectile(world: World, owner: Ship, o: ShotLaunch): Proje
 /**
  * Where round the ship a new knife missile goes: the first empty one of maxActive evenly
  * spaced places, counted from the oldest knife still circling, or behind the ship if none is.
+ * Knives from both slots that keep to the same circle share its places.
  */
 function freeOrbitPlace(world: World, s: Ship, ab: ProjectileAbility): Radians {
-  const circling = world.projectiles.filter((p) => p.alive && p.owner === s && p.ability === ab && !p.launched);
+  const sharing = [s.cfg.primary, s.cfg.secondary].filter((other): other is ProjectileAbility => other?.type === 'projectile'
+    && other.orbit?.radius === ab.orbit!.radius && other.orbit.degPerSecond === ab.orbit!.degPerSecond);
+  const circling = world.projectiles.filter((p) => p.alive && p.owner === s && !p.launched && sharing.some((other) => p.ability === other));
   if (!circling.length) return turned(s.angle, HALF_TURN);
-  const places = ab.maxActive || 6, gap = times(FULL_TURN, 1 / places);
+  const places = sharing.reduce((sum, other) => sum + (other.maxActive || 6), 0), gap = times(FULL_TURN, 1 / places);
   const place = (n: number) => turned(circling[0].theta, times(gap, n));
   for (let n = 1; n < places; n++) {
     if (!circling.some((p) => within(normAngle(p.theta - place(n)), gap / 2))) return place(n);
