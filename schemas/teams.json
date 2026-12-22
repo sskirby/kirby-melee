@@ -3,10 +3,10 @@
  "type": "object",
  "properties": {
   "defaultBudget": {
-   "$ref": "#/definitions/Positive"
+   "$ref": "#/definitions/NonNegative"
   },
   "minBudget": {
-   "$ref": "#/definitions/Positive"
+   "$ref": "#/definitions/NonNegative"
   },
   "maxBudget": {
    "$ref": "#/definitions/Positive"
@@ -18,10 +18,12 @@
    "type": "boolean"
   },
   "duplicateGap": {
-   "$ref": "#/definitions/Count"
+   "$ref": "#/definitions/WholeNumber"
   },
   "drawAttempts": {
-   "$ref": "#/definitions/Count"
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 10000
   },
   "survivorKeepsCrew": {
    "type": "boolean"
@@ -35,18 +37,17 @@
  },
  "additionalProperties": false,
  "definitions": {
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
   "Positive": {
    "type": "number",
    "exclusiveMinimum": 0
   },
-  "Count": {
+  "WholeNumber": {
    "type": "integer",
-   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
-   "minimum": 0,
-   "maximum": 500
-  },
-  "NonNegative": {
-   "type": "number",
+   "description": "How many times, where a big number costs nothing.",
    "minimum": 0
   }
  },

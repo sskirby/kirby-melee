@@ -11,7 +11,7 @@ export interface ChannelAbility extends AbilityBase {
   drag: NonNegative;
   damagePerSecond: NonNegative;
   width: NonNegative;
-  trail?: { duration: NonNegative; damage: number; spacing: NonNegative };
+  trail?: { duration: NonNegative; damage: number; spacing?: NonNegative };
   look?: string;
 }
 

@@ -3,11 +3,11 @@
 
 import type { Degrees } from '../angles.ts';
 import { defineAbility, STATUS_FIELD, type CardRow } from './kind.ts';
-import type { AbilityBase, Count, NonNegative, Positive, StatusConfig } from '../types.ts';
+import type { AbilityBase, Count, NonNegative, Positive, StatusConfig, WholeNumber } from '../types.ts';
 
 export interface BurstConfig { count: Count; damage: number; speed: number; lifetime: NonNegative }
 export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative }
-export interface TetherConfig { duration: NonNegative; reelSpeed: NonNegative; minLength: NonNegative }
+export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative }
 
 export interface ProjectileAbility extends AbilityBase {
   type: 'projectile';
@@ -49,9 +49,9 @@ export interface ProjectileAbility extends AbilityBase {
   status?: StatusConfig;
   pierces?: boolean;
   orbit?: { radius: Positive; degPerSecond: Degrees; strikeRange: NonNegative; strikeTime?: NonNegative };
-  returns?: { after: NonNegative; refund: NonNegative; turnRate: Degrees };
-  bounces?: Count;
-  holdCharge?: { maxTime: NonNegative; drainPerSecond: NonNegative; maxMultiplier: NonNegative };
+  returns?: { after: NonNegative; refund?: NonNegative; turnRate?: Degrees };
+  bounces?: WholeNumber;
+  holdCharge?: { maxTime: NonNegative; drainPerSecond?: NonNegative; maxMultiplier: NonNegative };
 }
 
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
@@ -128,7 +128,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     },
     returns: {
       doc: 'Flies back after `after` seconds (or a hit) and refunds energy when caught: { after, refund, turnRate }.',
-      card: (r) => [['Comes back', `refunds ${r.refund}`]],
+      card: (r) => [['Comes back', `refunds ${r.refund ?? 0}`]],
     },
     holdCharge: {
       doc: 'Charges while the key is held and fires on release, damage and size scaled by charge: { maxTime (s), drainPerSecond, maxMultiplier }.',

@@ -3,7 +3,7 @@
 // these types describe what the game expects, not what it is guaranteed to get.
 // `mise run docs` turns them into the JSON schemas in schemas/, which src/schema.ts
 // checks every loaded file against before the game uses it. So a type here is also a
-// rule for players: a field without `?` has to be there (or have a default in src/config.ts),
+// rule for players: a field without `?` has to be there (or have a default in src/config-defaults.ts),
 // and a number that breaks the game out of some range needs a type below that says so.
 
 import type { Degrees } from './angles.ts';
@@ -39,6 +39,13 @@ export type NonNegative = number;
  */
 export type Count = number;
 
+/**
+ * How many times, where a big number costs nothing.
+ * @asType integer
+ * @minimum 0
+ */
+export type WholeNumber = number;
+
 /** [min, max] */
 export type Range = [number, number];
 /** [min, max] */
@@ -66,7 +73,7 @@ export interface AsteroidLayouts {
     /** How fast they fly, at random in this range. */
     speed: NonNegativeRange;
     /** How far each one's course may stray from the shower's heading, either way. */
-    spread: Degrees;
+    spread?: Degrees;
   };
 }
 
@@ -241,7 +248,7 @@ export interface GameConfig {
   };
   /** Where the central body is, how it pulls and hits, and its hazards. How it looks (and its kind) comes from variety.centralBodyTypes. */
   centralBody: {
-    radius: Positive;
+    radius: NonNegative;
     mass: NonNegative;
     x: number;
     y: number;
@@ -292,7 +299,7 @@ export interface GameConfig {
     centralBodyTypes?: CentralBodyType[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
-  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', Positive>>;
+  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', NonNegative>>;
   collisions: { restitution: NonNegative; damagePerSpeed: NonNegative; minDamageSpeed: NonNegative; asteroidDamagePerImpulse?: NonNegative };
   roasts?: RoastsConfig;
   combat: { friendlyFire?: boolean; projectileArmTime: NonNegative; repeatsPerSecond?: Positive; secondaryRepeatsPerSecond?: Positive };
@@ -355,9 +362,9 @@ export interface QualityConfig {
   /** Most screen pixels drawn per page (CSS) pixel. */
   maxPixelRatio: Positive;
   /** The bloom glow (a few full-screen blurs every frame). */
-  bloom: boolean;
+  bloom?: boolean;
   /** Draw into a 4x multisampled HDR buffer, for smooth edges. */
-  multisample: boolean;
+  multisample?: boolean;
 }
 
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */
@@ -414,13 +421,18 @@ export interface NetConfig {
 }
 
 export interface TeamsConfig {
-  defaultBudget: Positive;
-  minBudget: Positive;
+  defaultBudget: NonNegative;
+  minBudget: NonNegative;
   maxBudget: Positive;
   budgetStep: Positive;
   allowDuplicates: boolean;
-  duplicateGap: Count;
-  drawAttempts: Count;
+  duplicateGap: WholeNumber;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 10000
+   */
+  drawAttempts: number;
   survivorKeepsCrew: boolean;
   survivorKeepsEnergy: boolean;
   intermissionSeconds: NonNegative;
@@ -433,6 +445,7 @@ export type SoundConfig = Partial<SoundSettings>;
 export interface ShipList {
   /**
    * @minItems 1
+   * @maxItems 500
    * @uniqueItems true
    */
   ships: ShipId[];

@@ -26,7 +26,12 @@ export interface ExplosionConfig {
   debrisLife: NonNegativeRange;
   fireballPuffs: Count;
   secondaryBlasts: Count;
-  sparks: Count;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 1500
+   */
+  sparks: number;
   smoke: boolean;
 }
 

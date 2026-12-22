@@ -56,7 +56,7 @@ function allowLeavingOut(schema: Schema, defaults: object, definitions: Record<s
 
 /** Keys that start with an underscore are the author's notes, allowed in any object: the game ignores them. */
 function allowNotes(schema: Schema): void {
-  if (schema.additionalProperties === false) schema.patternProperties = { '^_': {} };
+  if (schema.additionalProperties !== undefined) schema.patternProperties = { '^_': {} };
   for (const part of [...Object.values(schema.definitions ?? {}), ...Object.values(schema.properties ?? {}), ...(schema.anyOf ?? []), schema.items, schema.additionalProperties]) {
     if (part) allowNotes(part);
   }

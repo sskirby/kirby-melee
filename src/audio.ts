@@ -6,100 +6,139 @@
 
 import type { World, Ship, SimEvent } from './sim.ts';
 import type { HitBy } from './entities.ts';
-import type { Ability, SoundConfig } from './types.ts';
+import type { Ability, Count, NonNegative, SoundConfig } from './types.ts';
 import type { Arena } from './arena.ts';
 import { FULL_TURN } from './angles.ts';
 import { clamp01 } from './curves.ts';
 
+/**
+ * Any number a sound uses: the browser's audio stops the game with an error at far bigger ones.
+ * @minimum -1000000
+ * @maximum 1000000
+ */
+export type Amount = number;
+/**
+ * Seconds.
+ * @minimum 0
+ * @maximum 1000000
+ */
+export type Duration = number;
+/**
+ * @minimum 0
+ * @maximum 1
+ */
+export type Share = number;
+
 /** A frequency in Hz, or [start, end] for a sweep. */
-type Freq = number | [number, number] | [number];
+type Freq = Amount | [Amount, Amount] | [Amount];
+
+/** (Not "custom", which needs a wave table.) */
+type Wave = 'sine' | 'square' | 'sawtooth' | 'triangle';
 
 type NoiseColor = 'noise' | 'pink' | 'brown';
 
 /** One oscillator or noise source (see config/sound.json and the README's Sound section). */
 export interface Voice {
-  wave?: OscillatorType | NoiseColor;
+  wave?: Wave | NoiseColor;
   freq?: Freq;
   /** Seconds, or "time" to last as long as the event's `time` (charge-ups). */
-  duration?: number | 'time';
+  duration?: Amount | 'time';
   /** Seconds after the sound starts before this layer starts. */
-  delay?: number;
-  attack?: number;
+  delay?: Amount;
+  attack?: Duration;
   /** Seconds held at full volume before the fade-out. */
-  hold?: number;
-  volume?: number;
+  hold?: Amount;
+  volume?: Amount;
   /** Copies played together, detuned across `spread` cents and panned across `width`. */
-  unison?: number;
-  spread?: number;
-  width?: number;
+  unison?: Amount;
+  spread?: Amount;
+  width?: Amount;
   /** Frequency modulation: a second oscillator at `ratio` x the pitch (or at `freq`) wobbling the pitch by `depth` Hz. */
-  fm?: { ratio?: number; freq?: Freq; depth?: Freq; wave?: OscillatorType };
-  vibrato?: { rate?: number; depth?: number };
+  fm?: { ratio?: Amount; freq?: Freq; depth?: Freq; wave?: Wave };
+  vibrato?: { rate?: Amount; depth?: Amount };
   /** Volume wobble: `depth` 0 to 1. */
-  tremolo?: { rate?: number; depth?: number };
+  tremolo?: { rate?: Amount; depth?: Amount };
   /** Saturation: 0 is clean, 1 is gritty, more is fuzz. */
-  drive?: number;
+  drive?: Amount;
   /** Seconds the `freq` sweep takes (default: the whole layer), then it holds: a fast "pew" drop. */
-  sweep?: number;
+  sweep?: Duration;
   /** `sweep`: seconds the cutoff sweep takes; `lfo`: cutoff wobble, `depth` in cents (1200 = an octave each way). */
-  filter?: { type?: BiquadFilterType; freq?: Freq; q?: number; sweep?: number; lfo?: { rate?: number; depth?: number } };
+  filter?: { type?: BiquadFilterType; freq?: Freq; q?: Amount; sweep?: Duration; lfo?: { rate?: Amount; depth?: Amount } };
   /** Ring modulation: multiply by an oscillator at `freq` (or `ratio` x the pitch); `mix` 0 to 1. Metallic, robotic, bell-like. */
-  ring?: { freq?: Freq; ratio?: number; mix?: number; wave?: OscillatorType };
+  ring?: { freq?: Freq; ratio?: Amount; mix?: Amount; wave?: Wave };
   /** Bitcrush: round the wave to this many bits (2 is harsh, 6 is a light grit). */
-  crush?: number;
+  crush?: Amount;
   /** Struck-metal body: narrow band-pass filters ringing at these frequencies (Hz), `q` how narrow (default 40). */
-  resonate?: { freqs: number[]; q?: number };
+  resonate?: { freqs: Amount[]; q?: NonNegative };
   /** Stereo offset of this layer, -1 (left) to 1 (right). */
-  pan?: number;
+  pan?: Amount;
   /** Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off. */
-  repeat?: { count?: number; every?: number; jitter?: number; decay?: number; detune?: number };
+  repeat?: { count?: Count; every?: Duration; jitter?: Share; decay?: Amount; detune?: Amount };
   /** Looped sounds: fade in and out over this long. */
-  fade?: number;
+  fade?: Duration;
 }
 
 /** A named sound: one voice, layers played together, or a sequence played one after another. */
 export interface Recipe extends Voice {
   layers?: Voice[];
   sequence?: Voice[];
-  step?: number;
-  detune?: number;
-  minInterval?: number;
+  step?: Duration;
+  detune?: Amount;
+  minInterval?: Duration;
   positional?: boolean;
   loop?: boolean;
   /** Loops played for a held trigger (an ability's sound): keep going this long after the last shot (default 0.3 s). */
-  holdFor?: number;
+  holdFor?: Duration;
   /** Loops: a one-shot sound to play when the loop starts (a whoosh before a roar). */
   start?: string;
   /** How much goes to the space reverb, 0 to 1 (default master.reverb.send). */
-  reverb?: number;
+  reverb?: Amount;
   /** Per-play randomness (default: the file's top-level `vary`); false for none. */
   vary?: Vary | false;
   /** Loops: pitch follows ship size, (30 / radius) ^ sizePitch, so small ships whine and big ones rumble. */
-  sizePitch?: number;
+  sizePitch?: Amount;
 }
 
 /** Each play picks a factor within ± these fractions: 0.08 = ±8%. */
-export interface Vary { pitch?: number; filter?: number; volume?: number }
+export interface Vary {
+  /**
+   * @minimum 0
+   * @exclusiveMaximum 1
+   */
+  pitch?: number;
+  filter?: Share;
+  volume?: Share;
+}
 
 /** config/sound.json with defaults filled in. */
 export interface SoundSettings {
   enabled: boolean;
-  masterVolume: number;
-  menuVolume: number;
-  stereoWidth: number;
+  masterVolume: Amount;
+  menuVolume: Amount;
+  stereoWidth: Amount;
   /** Event name -> sound name (false or missing = silent). */
   events: Record<string, string | false>;
   sounds: Record<string, Recipe>;
-  bumpMaxVolumeSpeed: number;
+  bumpMaxVolumeSpeed: Amount;
   /** Per-play randomness for every one-shot that doesn't set its own. */
   vary: Vary | false;
   /** A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume. */
-  hitMaxVolumeDamage: number;
-  hitMinVolume: number;
+  hitMaxVolumeDamage: Amount;
+  hitMinVolume: Amount;
   master: MasterSettings;
 }
-export interface ReverbSettings { seconds?: number; damping?: number; send?: number; volume?: number }
-export interface MasterSettings { lowpass?: number; bassBoost?: number; compressor?: boolean; reverb?: ReverbSettings | false }
+export interface ReverbSettings {
+  /**
+   * (Longer takes the page too long to work out.)
+   * @minimum 0
+   * @maximum 10
+   */
+  seconds?: number;
+  damping?: Amount;
+  send?: Amount;
+  volume?: Amount;
+}
+export interface MasterSettings { lowpass?: Amount; bassBoost?: Amount; compressor?: boolean; reverb?: ReverbSettings | false }
 
 /** Event fields a recipe can use: `time` for charge-ups, `intensity` scales the volume. */
 type SoundContext = { time?: number; intensity?: number; /** Per-play filter factor (vary). */ filterK?: number };

@@ -165,17 +165,17 @@ export function teamFits(team: string[], budget: number, ships: Scored[], rules:
 
 /**
  * The host's result for the duel in progress: crew and (optionally) energy
- * for both ships, whole crew from 0 to each ship's crewMax, energy from 0 to
+ * for both ships, crew from 0 to each ship's crewMax, energy from 0 to
  * each ship's battery size.
  * `limits` are for the two ships fighting.
  */
 export function checkDuelResult(msg: unknown, limits: { crewMax: number; energyMax: number }[]): DuelResult | null {
   const m = msg as { crew?: unknown; energy?: unknown } | null | undefined;
-  const ok = (a: unknown, max: (i: number) => number, whole: boolean): a is number[] => Array.isArray(a) && a.length === limits.length
-    && a.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max(i) && (!whole || Number.isInteger(v)));
+  const ok = (a: unknown, max: (i: number) => number): a is number[] => Array.isArray(a) && a.length === limits.length
+    && a.every((v, i) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max(i));
   const crew = m?.crew;
-  if (!ok(crew, (i) => limits[i].crewMax, true)) return null;
+  if (!ok(crew, (i) => limits[i].crewMax)) return null;
   const energy = m?.energy == null ? limits.map(() => null) : m.energy;
-  if (m?.energy != null && !ok(energy, (i) => limits[i].energyMax, false)) return null;
+  if (m?.energy != null && !ok(energy, (i) => limits[i].energyMax)) return null;
   return { crew: crew.slice(), energy: (energy as (number | null)[]).slice() };
 }

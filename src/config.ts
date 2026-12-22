@@ -7,9 +7,6 @@ import { checkFile, ConfigError, describeProblems, type ConfigFileKind, type Pro
 import { ABILITY_TYPES } from './abilities/index.ts';
 import type { Ability, Config, Json, NetConfig, ReadJson, ShipConfig, ShipList, TeamsConfig } from './types.ts';
 
-/** For optional files: a missing one gets `fallback`, but a broken or refused one is still an error. */
-const optional = <T>(fallback: T) => (e: Error): Promise<T> | T => (e instanceof ConfigError || /not valid JSON/.test(e.message) ? Promise.reject(e) : fallback);
-
 /** A ship's JSON with every missing field filled in from the defaults. */
 export function normalizeShip(raw: unknown): ShipConfig {
   const ship = deepMerge(SHIP_DEFAULTS, raw) as ShipConfig;
@@ -23,6 +20,8 @@ export function normalizeShip(raw: unknown): ShipConfig {
     if (full.type === 'projectile' && full.burst) full.burst = { ...BURST_DEFAULTS, ...(full.burst as object) };
     ship[slot] = full;
   }
+  // Someone who gives a ship more crew means it to hold them.
+  if (ship.crewMax !== undefined && ship.crewMax < ship.crew) ship.crewMax = ship.crew;
   if (!ship.id) throw new Error('Every ship needs an "id".');
   return ship;
 }
@@ -34,8 +33,15 @@ export function normalizeShip(raw: unknown): ShipConfig {
  */
 export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Problem[]) => void): Promise<Config> {
   const problems: Problem[] = [];
-  const read = async <T>(kind: ConfigFileKind, path: string): Promise<T> => {
-    const value = await readJson(path);
+  /** `fallback`: for a file that may be missing. (A broken or refused one is still an error.) */
+  const read = async <T>(kind: ConfigFileKind, path: string, fallback?: T): Promise<T> => {
+    let value: Json;
+    try {
+      value = await readJson(path);
+    } catch (e) {
+      if (fallback === undefined || /not valid JSON/.test((e as Error).message)) throw e;
+      return fallback;
+    }
     problems.push(...checkFile(kind, value, path));
     return value as T;
   };
@@ -48,19 +54,42 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
     read<Config['controls']>('controls', 'config/controls.json'),
     read<ShipList>('shipList', 'config/ships/index.json'),
     // Optional: a mod without sound.json simply plays silently.
-    read<Config['sound']>('sound', 'config/sound.json').catch(optional({ enabled: false })),
+    read<Config['sound']>('sound', 'config/sound.json', { enabled: false }),
     // Optional: without net.json, online play uses NET_DEFAULTS.
-    read<Partial<NetConfig>>('net', 'config/net.json').catch(optional({})),
+    read<Partial<NetConfig>>('net', 'config/net.json', {}),
     // Optional: without teams.json, team battles use TEAM_DEFAULTS.
-    read<Partial<TeamsConfig>>('teams', 'config/teams.json').catch(optional({})),
+    read<Partial<TeamsConfig>>('teams', 'config/teams.json', {}),
   ]);
   refuse(); // before the ship ids go into file paths
   const raw = await Promise.all(index.ships.map((id) => read<unknown>('ship', `config/ships/${id}.json`)));
+  problems.push(...sharedIds(index.ships, raw));
   refuse();
   const config: Config = { game, controls, ships: raw.map(normalizeShip), sound, net: deepMerge(NET_DEFAULTS, net), teams: deepMerge(TEAM_DEFAULTS, teams) };
   problems.push(...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
+}
+
+/** Every ship is looked up by the id in its file, so no two can have the same one. */
+function sharedIds(files: string[], ships: unknown[]): Problem[] {
+  const owner = new Map<string, string>();
+  return ships.flatMap((ship, i) => {
+    const { id } = ship as ShipConfig, first = owner.get(id);
+    if (first === undefined) { owner.set(id, files[i]); return []; }
+    return [{ where: `config/ships/${files[i]}.json: id`, message: `must be this ship's own: config/ships/${first}.json has "${id}" too` }];
+  });
+}
+
+/**
+ * The problems that come from the tweaks, leaving out those the files have without them (`readJson`):
+ * a mod's, which the player can do nothing about.
+ */
+export async function fromTweaks(problems: Problem[], readJson: ReadJson): Promise<Problem[]> {
+  if (!problems.length) return problems;
+  let without: Problem[] = [];
+  await loadConfig(readJson, (found) => { without = found; }).catch(() => {}); // (tweaks may even mend a broken file)
+  const key = (p: Problem) => `${p.where} ${p.message}`, known = new Set(without.map(key));
+  return problems.filter((p) => !known.has(key(p)));
 }
 
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
@@ -82,8 +111,10 @@ function contradictions({ game, net, teams }: Config): Problem[] {
       ['variety.centralBodyRadiusMultiplier', variety?.centralBodyRadiusMultiplier],
     ] as const).map(([field, range]): [string, string, string, typeof range] => ['config/game.json', `${field}[0]`, `${field}[1]`, range]),
   ];
-  return pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
-    ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []));
+  const unused = Object.entries(game.hazardMultipliers ?? {}).filter(([, m]) => m === 0)
+    .map(([level]) => ({ where: `config/game.json: hazardMultipliers.${level}`, message: 'is 0, which the game takes as the default. For next to no hazards, use a small number such as 0.01', harmless: true }));
+  return [...unused, ...pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
+    ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []))];
 }
 
 async function fetchJson(path: string, signal?: AbortSignal): Promise<Json> {

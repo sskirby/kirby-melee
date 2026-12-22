@@ -4,7 +4,10 @@
  "properties": {
   "peerjs": {
    "type": "object",
-   "additionalProperties": {}
+   "additionalProperties": {},
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "roomPrefix": {
    "type": "string"

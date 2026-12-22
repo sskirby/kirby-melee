@@ -58,7 +58,7 @@
    "type": "object",
    "properties": {
     "radius": {
-     "$ref": "#/definitions/Positive"
+     "$ref": "#/definitions/NonNegative"
     },
     "mass": {
      "$ref": "#/definitions/NonNegative"
@@ -228,13 +228,13 @@
    "type": "object",
    "properties": {
     "low": {
-     "$ref": "#/definitions/Positive"
+     "$ref": "#/definitions/NonNegative"
     },
     "normal": {
-     "$ref": "#/definitions/Positive"
+     "$ref": "#/definitions/NonNegative"
     },
     "high": {
-     "$ref": "#/definitions/Positive"
+     "$ref": "#/definitions/NonNegative"
     }
    },
    "additionalProperties": false,
@@ -502,7 +502,9 @@
        "$ref": "#/definitions/Count"
       },
       "sparks": {
-       "$ref": "#/definitions/Count"
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 1500
       },
       "smoke": {
        "type": "boolean"
@@ -735,8 +737,7 @@
       }
      },
      "required": [
-      "speed",
-      "spread"
+      "speed"
      ],
      "additionalProperties": false,
      "description": "Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
@@ -907,9 +908,7 @@
     }
    },
    "required": [
-    "maxPixelRatio",
-    "bloom",
-    "multisample"
+    "maxPixelRatio"
    ],
    "additionalProperties": false,
    "description": "game.json render.quality.high / .low: how the arena is drawn.",

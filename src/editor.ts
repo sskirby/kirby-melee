@@ -5,7 +5,7 @@
 // `use`), such as an online host's connection: then the game applies the tweaks
 // in place, and an online host sends them on.
 
-import { loadConfig } from './config.ts';
+import { fromTweaks, loadConfig } from './config.ts';
 import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
@@ -508,7 +508,7 @@ export class ConfigEditor {
     return files;
   }
 
-  /** Throws a readable error if the game can't be played with these tweaks. Returns whatever else is wrong with them. */
+  /** Throws a readable error if the game can't be played with these tweaks. Returns whatever else is wrong with them (but not with the game's own files). */
   async check(files: TweakFiles): Promise<Problem[]> {
     let harmless: Problem[] = [];
     try {
@@ -516,7 +516,7 @@ export class ConfigEditor {
     } catch (e) {
       throw new Error(`The game couldn't load this config: ${(e as Error).message}`);
     }
-    return harmless;
+    return fromTweaks(harmless, this.readJson);
   }
 
   /** Tweaks are being saved: what the game plays with may be about to change, even if the editor has closed. */

@@ -1040,7 +1040,7 @@ for (const [most, budget, below] of [[60, 60, 'the usual budget'], [15, 20, 'the
 }
 
 test('a match starts on both screens however odd the host\'s input delay settings', async ({ browser }) => {
-  const host = await player(browser, { 'config/net.json': { delayMarginMs: -10, maxInputDelayMs: 100_000 } });
+  const host = await player(browser, { 'config/net.json': { delayMarginMs: 100_000, maxInputDelayMs: 100_000 } });
   const guest = await player(browser);
   await connect(host, guest);
   for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());

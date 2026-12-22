@@ -8,6 +8,7 @@
     "$ref": "#/definitions/ShipId"
    },
    "minItems": 1,
+   "maxItems": 500,
    "uniqueItems": true
   }
  },

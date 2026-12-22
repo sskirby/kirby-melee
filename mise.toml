@@ -24,6 +24,7 @@ run = "node tools/serve.ts --built"
 
 [tasks.test]
 description = "Run the simulation tests"
+depends = ["install"]
 run = "node --test test/*.test.ts"
 
 [tasks.typecheck]
@@ -55,4 +56,5 @@ run = "RECORD_REPLAYS=1 node --test test/net.test.ts"
 
 [tasks.docs]
 description = "Regenerate docs/config-reference.md and schemas/ from the config field descriptions and types in src/"
+depends = ["install"]
 run = "node tools/write-docs.ts"

@@ -127,7 +127,7 @@ test('a held plasma cannon charges up and hits harder the longer it charged', ()
   assert.ok(Math.abs(full.damage - ab.damage * hc.maxMultiplier) < 1e-9);
   assert.ok(tap.damage < ab.damage * 1.2);
   assert.ok(full.r > tap.r);
-  assert.ok(full.spent > tap.spent + hc.drainPerSecond * hc.maxTime * 0.9);
+  assert.ok(full.spent > tap.spent + hc.drainPerSecond! * hc.maxTime * 0.9);
 });
 
 test('a decoy draws an enemy torpedo away from the ship', () => {
@@ -227,7 +227,7 @@ test('an identity disc comes back to be caught and refunds energy', () => {
   hold(w, 3, [{}], s);
   assert.ok(caught);
   assert.equal(disc.alive, false);
-  assert.ok(s.energy > afterThrow + ab.returns!.refund - 0.01);
+  assert.ok(s.energy > afterThrow + ab.returns!.refund! - 0.01);
 });
 
 test('an identity disc bounces off the planet', () => {

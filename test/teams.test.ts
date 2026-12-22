@@ -189,10 +189,17 @@ test('online: a team over its budget, or repeating a ship too soon, is refused',
   assert.ok(!teamFits(['no-such-ship'], 999, ships, rules));
 });
 
-test('online: a duel result must be whole crew and energy within each ship\'s limits', () => {
+test('drawing a team ends even if its ships cost nothing', () => {
+  const team = drawTeam([{ id: 'a', score: 0 }, { id: 'b', score: 1e-6 }], 100, { allowDuplicates: true, duplicateGap: 0, drawAttempts: 2 }, makeRng(1));
+  assert.ok(checkTeam(team, () => true), `${team.length} ships`);
+});
+
+test('online: a duel result must be crew and energy within each ship\'s limits', () => {
   const limits = [{ crewMax: 20, energyMax: 30 }, { crewMax: 12, energyMax: 16 }];
   assert.deepEqual(checkDuelResult({ crew: [5, 0], energy: [3.5, 0] }, limits), { crew: [5, 0], energy: [3.5, 0] });
   assert.deepEqual(checkDuelResult({ crew: [0, 12] }, limits), { crew: [0, 12], energy: [null, null] });
+  // A tweaked ship can have half a crew: the guest used to ignore the result, and wait for ever.
+  assert.deepEqual(checkDuelResult({ crew: [2.5, 0] }, limits)?.crew, [2.5, 0]);
   for (const bad of [
     {},
     { crew: '<img src=x onerror=alert(1)>' },
@@ -201,7 +208,6 @@ test('online: a duel result must be whole crew and energy within each ship\'s li
     { crew: [5, 0, 1] },
     { crew: [-1, 0] },
     { crew: [21, 0] },
-    { crew: [2.5, 0] },
     { crew: [NaN, 0] },
     { crew: [5, 0], energy: ['<script>', 0] },
     { crew: [5, 0], energy: [31, 0] },

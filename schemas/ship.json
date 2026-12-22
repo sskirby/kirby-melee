@@ -515,9 +515,7 @@
       }
      },
      "required": [
-      "after",
-      "refund",
-      "turnRate"
+      "after"
      ],
      "additionalProperties": false,
      "patternProperties": {
@@ -525,7 +523,7 @@
      }
     },
     "bounces": {
-     "$ref": "#/definitions/Count"
+     "$ref": "#/definitions/WholeNumber"
     },
     "holdCharge": {
      "type": "object",
@@ -542,7 +540,6 @@
      },
      "required": [
       "maxTime",
-      "drainPerSecond",
       "maxMultiplier"
      ],
      "additionalProperties": false,
@@ -600,9 +597,7 @@
     }
    },
    "required": [
-    "duration",
-    "reelSpeed",
-    "minLength"
+    "duration"
    ],
    "additionalProperties": false,
    "patternProperties": {
@@ -658,6 +653,11 @@
     "freeze",
     "shutdown"
    ]
+  },
+  "WholeNumber": {
+   "type": "integer",
+   "description": "How many times, where a big number costs nothing.",
+   "minimum": 0
   },
   "BeamAbility": {
    "type": "object",
@@ -818,8 +818,7 @@
      },
      "required": [
       "duration",
-      "damage",
-      "spacing"
+      "damage"
      ],
      "additionalProperties": false,
      "patternProperties": {
@@ -1431,8 +1430,7 @@
        }
       },
       "required": [
-       "kind",
-       "weight"
+       "kind"
       ],
       "additionalProperties": false,
       "patternProperties": {

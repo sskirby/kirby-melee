@@ -7,7 +7,7 @@ export type ImprobableEffect = 'swap' | 'petunias' | 'whale' | 'tea' | 'spin' | 
 
 export interface ImprobabilityAbility extends AbilityBase {
   type: 'improbability';
-  effects: { kind: ImprobableEffect; weight: NonNegative }[];
+  effects: { kind: ImprobableEffect; weight?: NonNegative }[];
   whaleRadius: NonNegative;
   whaleDistance: NonNegative;
   jumpDistance: NonNegative;

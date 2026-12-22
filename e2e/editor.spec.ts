@@ -326,6 +326,19 @@ test('a misspelt setting is refused on save, pointed out on import, and does not
   expect(await savedTweaks(page)).toEqual({ ...misspelt, 'config/teams.json': { budgetStep: 10 } });
 });
 
+test("a mistake in a mod's own file is not put down to the player's tweaks", async ({ page }) => {
+  await page.route(`**/${TALON}`, async (route) => { const response = await route.fetch(); await route.fulfill({ response, json: { ...(await response.json()), modField: 1 } }); });
+  const warned = page.waitForEvent('console', (m) => m.type() === 'warning' && m.text().includes('modField'));
+  await openGame(page, { tweaks: { 'config/teams.json': { budgetStep: 10 } } });
+  await warned; // for whoever made the mod
+  await expect(page.locator('#menu')).toBeVisible();
+  await expect(page.locator('#toast')).toHaveCount(0);
+  await openEditor(page, TALON);
+  await setEditorText(page, withCrew(await editorText(page), 30));
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'talon_interceptor'))?.crew).toBe(30);
+});
+
 test('an error after the menu is up offers a way out in its place, which the keyboard can press', async ({ page }) => {
   // boot() waits for a frame with the menu showing, then starts the game: make that throw, the first time the page loads.
   await page.addInitScript(() => {

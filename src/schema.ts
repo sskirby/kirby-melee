@@ -38,6 +38,7 @@ export interface Schema {
   minimum?: number;
   maximum?: number;
   exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
   pattern?: string;
 }
 
@@ -65,6 +66,8 @@ export interface Problem {
 export class ConfigError extends Error {}
 
 const MOST_LISTED = 3;
+/** The checker looks no further once a file has this many serious problems, and notes no more harmless ones than this. */
+const MOST_FOUND = 100;
 
 /** 'config/game.json: arena.width must be a number, not "wide"', for the first few problems. */
 export function describeProblems(problems: Problem[]): string {
@@ -77,11 +80,13 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 
 /** A value, as short as an error message needs it. */
 function show(v: unknown): string {
-  if (Array.isArray(v)) return 'a list';
+  if (Array.isArray(v)) return `a list of ${v.length}`;
   if (isObj(v)) return 'an object';
   const text = JSON.stringify(v) ?? String(v);
-  return text.length > 40 ? `${text.slice(0, 40)}...` : text;
+  return short(text);
 }
+
+const short = (text: string): string => (text.length > 40 ? `${text.slice(0, 40)}...` : text);
 
 const TYPES: Record<string, { is: (v: unknown) => boolean; name: string }> = {
   number: { is: Number.isFinite, name: 'a number' },
@@ -99,9 +104,14 @@ export function checkFile(kind: ConfigFileKind, value: unknown, file: string): P
 
 export function checkValue(value: unknown, root: Schema, file: string): Problem[] {
   const problems: Problem[] = [];
+  /** How many of each kind there are: enough is enough. */
+  const found = { serious: 0, harmless: 0 };
 
   const visit = (v: unknown, from: Schema, at: string): void => {
-    const add = (message: string, harmless?: boolean, where = at) => problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }) });
+    if (found.serious >= MOST_FOUND) return;
+    const add = (message: string, harmless = false, where = at) => {
+      if (found[harmless ? 'harmless' : 'serious']++ < MOST_FOUND) problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }) });
+    };
     const { schema: s, name } = resolve(from, root);
 
     if (s.anyOf) {
@@ -121,16 +131,20 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
       if (s.exclusiveMinimum !== undefined && v <= s.exclusiveMinimum) add(`must be more than ${s.exclusiveMinimum}, not ${v}`);
       if (s.minimum !== undefined && v < s.minimum) add(`must be at least ${s.minimum}, not ${v}`);
       if (s.maximum !== undefined && v > s.maximum) add(`must be at most ${s.maximum}, not ${v}`);
+      if (s.exclusiveMaximum !== undefined && v >= s.exclusiveMaximum) add(`must be less than ${s.exclusiveMaximum}, not ${v}`);
     } else if (typeof v === 'string') {
       if (v.length > MAX_STRING) add(`is too long (${MAX_STRING} characters at most)`);
       if (s.pattern && !new RegExp(s.pattern).test(v)) add(`must be ${(name && LOOKS_LIKE[name]) ?? `text that matches ${s.pattern}`}, not ${show(v)}`);
     } else if (Array.isArray(v)) {
       const { minItems: least = 0, maxItems: most = Infinity } = s;
       if (v.length < least || v.length > most) add(`needs ${least === most ? '' : v.length < least ? 'at least ' : 'at most '}${v.length < least ? least : most} in its list, not ${v.length}`);
-      if (s.uniqueItems) v.forEach((x, i) => { if (v.indexOf(x) < i) add(`is in the list twice: ${show(x)}`, false, `${at}[${i}]`); });
+      if (s.uniqueItems) {
+        const seen = new Set<unknown>();
+        v.forEach((x, i) => { if (seen.has(x)) add(`is in the list twice: ${show(x)}`, false, `${at}[${i}]`); seen.add(x); });
+      }
       if (s.items) v.forEach((x, i) => visit(x, s.items!, `${at}[${i}]`));
     } else if (isObj(v) && s.type === 'object') {
-      const inside = (key: string) => (at ? `${at}.${key}` : key);
+      const inside = (key: string) => (at ? `${at}.${short(key)}` : short(key));
       const known = s.properties ?? {};
       const patterns = Object.entries(s.patternProperties ?? {}).map(([p, schema]) => ({ matches: new RegExp(p), schema }));
       for (const key of s.required ?? []) if (!Object.hasOwn(v, key)) add('is missing, and the game needs it', false, inside(key));
@@ -140,7 +154,7 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
         if (Object.hasOwn(known, key)) visit(x, known[key], inside(key));
         else if (pattern) visit(x, pattern.schema, inside(key));
         else if (s.additionalProperties) visit(x, s.additionalProperties, inside(key));
-        else if (s.additionalProperties === false) add(`is not a setting the game knows${suggest(key, Object.keys(known))}`, true, inside(key));
+        else if (s.additionalProperties === false && found.harmless < MOST_FOUND) add(`is not a setting the game knows${suggest(key, Object.keys(known))}`, true, inside(key));
       }
     }
   };
@@ -182,6 +196,7 @@ function expected(schema: Schema, root: Schema): string {
   if (s.anyOf) return oneOf(s.anyOf.map((c) => expected(c, root)));
   if (s.const !== undefined) return show(s.const);
   if (s.enum) return oneOf(s.enum.map(show));
+  if (s.type === 'array' && s.minItems !== undefined && s.minItems === s.maxItems) return `a list of ${s.minItems}`;
   return s.type ? TYPES[s.type].name : 'something else';
 }
 

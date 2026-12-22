@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { loadConfig } from '../src/config.ts';
+import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
 import { checkFile, checkValue, describeProblems, type Problem, type Schema } from '../src/schema.ts';
 import { World } from '../src/sim.ts';
@@ -42,7 +42,7 @@ test('the checker knows every keyword the schemas use', () => {
   // (Record: the type checker insists that this lists every keyword of Schema.)
   const known: Record<keyof Schema, true> = {
     $schema: true, $ref: true, definitions: true, description: true, type: true, const: true, enum: true, anyOf: true, properties: true, patternProperties: true,
-    additionalProperties: true, required: true, minProperties: true, items: true, minItems: true, maxItems: true, uniqueItems: true, minimum: true, maximum: true, exclusiveMinimum: true, pattern: true,
+    additionalProperties: true, required: true, minProperties: true, items: true, minItems: true, maxItems: true, uniqueItems: true, minimum: true, maximum: true, exclusiveMinimum: true, exclusiveMaximum: true, pattern: true,
   };
   const visit = (s: Schema, at: string) => {
     for (const key of Object.keys(s)) assert.ok(Object.hasOwn(known, key), `${at}: ${key}`);
@@ -70,6 +70,10 @@ test('a setting with a default or a fallback can be left out', async () => {
   await load({ [GAME]: { centralBody: { solarFlares: null, ionJets: null, slingshot: null } } });
   for (const type of Object.keys(ABILITY_DEFAULTS)) assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type } }, 'x.json'), [], type);
   assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', energy: { max: 5 }, primary: { type: 'projectile', burst: { count: 3 } } }, 'x.json'), []);
+  const nested = { tether: { duration: 1 }, returns: { after: 1 }, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
+  for (const [field, value] of Object.entries(nested)) assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type: 'projectile', [field]: value } }, 'x.json'), [], field);
+  assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type: 'channel', trail: { duration: 1, damage: 1 } }, secondary: { type: 'improbability', effects: [{ kind: 'tea' }] } }, 'x.json'), []);
+  await load({ [GAME]: { asteroids: { layouts: { shower: { spread: null } } }, render: { quality: { high: { bloom: null, multisample: null } } } } });
   for (const kind of ['net', 'teams', 'sound'] as const) assert.deepEqual(checkFile(kind, {}, kind), []);
 });
 
@@ -78,7 +82,11 @@ test('a bad value is refused even where the shipped files have nothing to compar
   await assert.rejects(load({ [SINGULARITY]: { secondary: { homing: 'yes' } } }), /secondary\.homing must be an object, not "yes"/);
   await assert.rejects(load({ [SINGULARITY]: { secondary: { type: 'summon', drone: 'dragon' } } }), /secondary\.drone must be "fighter", .* or "decoy", not "dragon"/);
   await assert.rejects(load({ [SINGULARITY]: { secondary: { type: 'laser' } } }), /secondary\.type must be "projectile", .*, not "laser"/);
-  await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: [{ freq: 'high' }] } } } }), /sounds\.blaster\.layers\[0\]\.freq must be a number or a list, not "high"/);
+  await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: [{ freq: 'high' }] } } } }), /sounds\.blaster\.layers\[0\]\.freq must be a number, a list of 2 or a list of 1, not "high"/);
+  await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { freq: [1, 2, 3] } } } }), /blaster\.freq must be a number, a list of 2 or a list of 1, not a list of 3/);
+  await assert.rejects(load({ [GAME]: { asteroids: { count: [1, 2, 3] } } }), /asteroids\.count needs 2 in its list, not 3/);
+  await assert.rejects(load({ [TALON]: { name: 'x'.repeat(2001) } }), /name is too long/);
+  await assert.rejects(load({ [TALON]: { crew: JSON.parse('1e999') } }), /crew must be a number/);
 });
 
 test('a number the game cannot work with is refused', async () => {
@@ -86,6 +94,10 @@ test('a number the game cannot work with is refused', async () => {
   await assert.rejects(load({ [GAME]: { asteroids: { count: [10, 100000] } } }), /asteroids\.count\[1\] must be at most 500/);
   await assert.rejects(load({ [GAME]: { asteroids: { splitMinRadius: 0 } } }), /splitMinRadius must be at least 5/); // it froze the page
   await assert.rejects(load({ [TALON]: { mass: -6 } }), /mass must be more than 0, not -6/);
+});
+
+test('a big number that costs nothing is fine, and so is an arena without a planet', async () => {
+  await load({ [TALON]: { primary: { bounces: 9999 } }, 'config/teams.json': { duplicateGap: 9999, drawAttempts: 1000, minBudget: 0, defaultBudget: 0 }, [GAME]: { centralBody: { radius: 0, mass: 0 }, render: { explosion: { sparks: 1500 } } } });
 });
 
 test('a colour set too short to draw with is refused', async () => {
@@ -97,13 +109,62 @@ test('a colour set too short to draw with is refused', async () => {
 
 test('a setting the game does not know is pointed out, but can be played with', async () => {
   assert.equal(await harmless({ [SINGULARITY]: { secondary: { well: { strenght: 3 } } } }), `${SINGULARITY}: secondary.well.strenght is not a setting the game knows (did you mean "strength"?)`);
+  assert.match(await harmless({ [TALON]: { thurst: 3 } }), /did you mean "thrust"/); // (two letters swapped is one slip)
   assert.equal(await harmless({ [GAME]: { zzz: 3 } }), `${GAME}: zzz is not a setting the game knows`);
-  assert.equal(await harmless({ [GAME]: { _note: 'mine', physics: { _why: ['slower'] } }, [TALON]: { primary: { _old: 5 } } }), '', 'notes are fine anywhere');
+  assert.equal(await harmless({ [GAME]: { toString: 3 } }), `${GAME}: toString is not a setting the game knows`);
+  assert.ok((await harmless({ [GAME]: { ['k'.repeat(5000)]: 3 } })).length < 100, 'a long name is cut short');
+  assert.equal(await harmless({ [GAME]: { _note: 'mine', physics: { _why: ['slower'] } }, [TALON]: { primary: { _old: 5 } }, 'config/sound.json': { sounds: { _why: 'loud' }, events: { _why: ['quiet'] } } }), '', 'notes are fine anywhere');
 });
 
 test('settings that contradict each other are pointed out, but can be played with', async () => {
   assert.equal(await harmless({ [GAME]: { asteroids: { minRadius: 50, count: [9, 3] } } }), `${GAME}: asteroids.minRadius (50) must not be more than asteroids.maxRadius (34)\n${GAME}: asteroids.count[0] (9) must not be more than asteroids.count[1] (3)`);
+  assert.match(await harmless({ 'config/net.json': { minInputDelayMs: 400 } }), /minInputDelayMs \(400\) must not be more than maxInputDelayMs \(300\)/);
+  assert.match(await harmless({ [GAME]: { centralBody: { solarFlares: { interval: [9, 2] } } } }), /solarFlares\.interval\[0\] \(9\) must not be more than/);
+  assert.match(await harmless({ [GAME]: { hazardMultipliers: { low: 0 } } }), /hazardMultipliers\.low is 0, which the game takes as the default/);
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
+});
+
+test('two ships cannot share an id', async () => {
+  const talon = await fsRead(TALON), index = await fsRead('config/ships/index.json');
+  await assert.rejects(load({ 'config/ships/mine.json': talon, 'config/ships/index.json': { ships: [...index.ships, 'mine'] } }), /mine\.json: id must be this ship's own: config\/ships\/talon_interceptor\.json has "talon_interceptor" too/);
+  await assert.rejects(load({ 'config/ships/index.json': { ships: ['talon_interceptor', 'talon_interceptor'] } }), /ships\[1\] is in the list twice/);
+});
+
+test('what a file leaves out is filled in, and more crew brings room for them', async () => {
+  const ship = async (patch: object) => (await load({ [TALON]: patch })).ships.find((s) => s.id === 'talon_interceptor')!;
+  const { primary } = await ship({ primary: { burst: { count: 3 } } });
+  assert.deepEqual(primary?.type === 'projectile' && primary.burst, { count: 3, damage: 1, speed: 300, lifetime: 0.5 });
+  assert.equal((await ship({ crew: 30 })).crewMax, 30);
+  assert.equal((await ship({ crew: 3 })).crewMax, 12);
+});
+
+test('a sound the browser cannot play is refused', async () => {
+  const blaster = (patch: object) => load({ 'config/sound.json': { sounds: { blaster: patch } } });
+  await assert.rejects(blaster({ wave: 'custom' }), /blaster\.wave must be "sine", .*, not "custom"/);
+  await assert.rejects(blaster({ vary: { pitch: 1 } }), /vary\.pitch must be less than 1, not 1/);
+  for (const field of ['attack', 'step', 'fade']) await assert.rejects(blaster({ [field]: -1 }), new RegExp(`${field} must be at least 0`));
+  await assert.rejects(blaster({ repeat: { every: -1 } }), /repeat\.every must be at least 0/);
+  await assert.rejects(blaster({ resonate: { freqs: [1], q: -1 } }), /resonate\.q must be at least 0/);
+  await assert.rejects(load({ 'config/sound.json': { master: { reverb: { seconds: 1000 } } } }), /reverb\.seconds must be at most 10/);
+});
+
+test('problems the files have without the tweaks are not put down to the tweaks', async () => {
+  const modded = async (path: string) => (path === GAME ? { ...(await fsRead(path)), modField: 1 } : fsRead(path));
+  let found: Problem[] = [];
+  await loadConfig(tweakedReadJson(modded, { [GAME]: { zzz: 3 } }), (problems) => { found = problems; });
+  assert.equal(found.length, 2);
+  assert.equal(describeProblems(await fromTweaks(found, modded)), `${GAME}: zzz is not a setting the game knows`);
+});
+
+test('a big file is checked quickly, and what is wrong with it is not lost', async () => {
+  const start = performance.now();
+  const many = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
+  await harmless({ [TALON]: { primary: Object.fromEntries(many(40_000, (i) => [`k${i}abcd`, 1])) } });
+  await assert.rejects(load({ 'config/ships/index.json': { ships: many(75_000, (i) => `s${i}`) } }), /ships needs at most 500 in its list, not 75000/);
+  await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: many(170_000, () => 0) } } } }), /layers\[0\] must be an object, not 0/);
+  assert.ok(performance.now() - start < 2000, `${performance.now() - start} ms`); // (10 seconds and more, before)
+  // A serious problem still counts after a hundred harmless ones.
+  await assert.rejects(load({ [TALON]: { ...Object.fromEntries(many(200, (i) => [`k${i}`, 1])), turnRate: 'fast' } }), /turnRate must be a number/);
 });
 
 test('a long list of problems is cut short', () => {
@@ -139,7 +200,7 @@ test('whatever the checks let through can be fought with', async () => {
     fights++;
     const world = new World(config.game, [config.ships.find((s) => s.id === id)!, any(config.ships)], { seed: i });
     const pilots = world.ships.map((s) => new AIPilot(world, s));
-    while (world.time < 6) world.step(pilots.map((p) => p.update()));
+    for (let i = 0; i < 2000 && world.time < 6; i++) world.step(pilots.map((p) => p.update()));
     for (const o of [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones]) assert.ok([o.x, o.y, o.vx, o.vy].every(Number.isFinite), `${what}: a ${o.kind} is nowhere`);
   }
 });
