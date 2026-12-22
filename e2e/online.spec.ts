@@ -106,6 +106,13 @@ test('someone who joins after the guest watches the match live, with the host\'s
   expect(sp.ships).toEqual(h.ships);
   expect(sp.tick).toBeGreaterThan(h.tick! - 30);
   expect(sp.resyncs).toBe(0);
+  // Each screen gives cues for its own player's ship, and tells that player whether they won; a spectator has neither.
+  for (const [p, own] of [[host, [0]], [guest, [1]], [spectator, []]] as const) {
+    expect(await p.page.evaluate(() => {
+      const k = window.kirbyMelee, at = (ids: ReadonlySet<number>) => [...ids].map((id) => k.world!.ships.findIndex((s) => s.id === id));
+      return [k.playersHere(), at(k.sound.ownShips), at(k.renderer.ownShips)];
+    })).toEqual([own, own, own]);
+  }
   await expect(s.locator('#net-info')).toContainText('Watching');
   await expect(host.page.locator('#net-info')).toContainText('1 watching');
   await expect(guest.page.locator('#net-info')).toContainText('1 watching');
@@ -641,15 +648,45 @@ test('a match whose guest has gone silent counts down on the host\'s screen, and
     const notice = await box('#net-wait'), resume = await box('#btn-resume');
     expect(notice.y).toBeGreaterThanOrEqual(0);
     expect(notice.y + notice.height).toBeLessThanOrEqual(resume.y);
+    // On a wide screen it stands between the two ships' sheets.
+    if (width === 1280) {
+      const [left, right] = [await box('.pause-ship.p0'), await box('.pause-ship.p1')];
+      expect(notice.x).toBeGreaterThanOrEqual(left.x + left.width);
+      expect(notice.x + notice.width).toBeLessThanOrEqual(right.x);
+    }
     await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = 0; k.live = ''; k.render(); }); // the guest's keys came
     await expect(wait).toHaveCount(0);
     expect(await box('#btn-resume')).toEqual(resume);
     await h.evaluate(() => { window.kirbyMelee.online!.stalled = 5; });
   }
   await silentFor(5);
+  await h.evaluate(() => { window.kirbyMelee.online!.lock!.paused = false; });
 
-  await stop.click();
+  // Holding Esc does it too, but not a tap, which asks for a pause as in any match, nor a hold that the guest's return cuts short.
+  await silentFor(5);
+  await expect(stop).toHaveText('Stop waiting (hold Esc)');
+  const asked = () => h.evaluate(() => window.kirbyMelee.online!.lock!.request);
+  await h.evaluate(() => { window.kirbyMelee.online!.lock!.request = null; });
+  await h.keyboard.down('Escape');
+  await play(0.4);
+  await expect(stop).toHaveAttribute('style', /linear-gradient/);
+  expect(await asked(), 'not known yet to be a tap').toBeNull();
+  await h.keyboard.up('Escape');
+  await play(0.1);
+  expect(await asked()).toBe('pause');
+  await h.evaluate(() => { window.kirbyMelee.online!.lock!.request = null; });
+  await h.keyboard.down('Escape');
+  await play(0.4);
+  await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = 0; k.tick(1 / 60); k.online!.stalled = 5; });
+  await play(1.5);
+  await h.keyboard.up('Escape');
+  await play(0.1);
+  expect([await asked(), await h.evaluate(() => window.kirbyMelee.state)]).toEqual([null, 'playing']);
+  await h.keyboard.down('Escape');
+  await play(1.1);
   await expect(h.locator('#online-status')).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
+  await play(1.5); // Esc still down
+  await h.keyboard.up('Escape');
   await expect(h.locator('#room-code')).toBeVisible();
   await expect(wait).toHaveCount(0);
   await expect(guest.page.locator('#toast')).toHaveText(/^The host stopped waiting for you\./);

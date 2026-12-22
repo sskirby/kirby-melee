@@ -6,6 +6,7 @@ import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
+import { isSkill, type Skill } from './skill.ts';
 import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
@@ -14,6 +15,7 @@ import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
+import { resultCue } from './fight-cues.ts';
 import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
@@ -36,8 +38,11 @@ const DEFAULT_COLORS: Color[] = ['#4fd1ff', '#ff7a59'];
 /** No ships, for `Renderer.revealCloaked` outside a local pause. */
 const NO_SHIPS: ReadonlySet<number> = new Set();
 
-/** How long Esc is held between duels to leave the battle: a tap there only pauses the countdown. */
-const LEAVE_HOLD_SECONDS = 1;
+/** How long Esc is held where that does more than a tap (HeldAction). */
+const HOLD_SECONDS = 1;
+
+/** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
+export type HeldAction = 'leave' | 'stopWaiting';
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over';
 export type Overlay = 'menu' | 'pause' | 'over' | 'between' | 'online' | 'tweaks' | null;
@@ -47,6 +52,7 @@ export type Mode = 'duel' | 'team';
 export interface PlayerPick {
   ship: string;          // a ship id, or RANDOM_SHIP
   human: boolean;
+  skill: Skill;          // how well the computer flies, when it does
   budget: number;
   team: string[];
   ready?: boolean;
@@ -176,8 +182,8 @@ export class Game {
   betweenTimer = 0;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
-  /** How long Esc has been held between duels, in seconds. Null while it isn't. */
-  leaveHold: number | null = null;
+  /** What Esc is being held for, and for how many seconds so far. */
+  hold: { action: HeldAction; seconds: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
   leaveHint = false;
   live?: string;
@@ -290,7 +296,7 @@ export class Game {
   /** Player i's column as it is before anyone has chosen anything. */
   firstChoice(i: number): PlayerChoice {
     const { ships } = this.config;
-    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, budget: this.withinBudgets(this.config.teams.defaultBudget) };
+    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, skill: 'normal', budget: this.withinBudgets(this.config.teams.defaultBudget) };
   }
 
   /** As everywhere else, the least wins if tweaks put it above the most. */
@@ -303,7 +309,7 @@ export class Game {
   rememberChoices(): void {
     if (this.online) return;
     // A budget left at the default isn't a choice: it follows the default if that is tweaked.
-    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, budget }, i) => ({ ship, human, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
+    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, skill, budget }, i) => ({ ship, human, skill, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
     // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
     if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
   }
@@ -313,10 +319,10 @@ export class Game {
     const { mode, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     this.picks.forEach((pick, i) => {
-      const first = this.firstChoice(i), { ship = first.ship, human = first.human, budget: chosen = first.budget } = players[i] ?? {};
+      const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, budget: chosen = first.budget } = players[i] ?? {};
       const budget = this.withinBudgets(chosen);
       const redraw = budget !== pick.budget || !pick.team.length || !teamFits(pick.team, budget, ships, teams);
-      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, budget });
+      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, skill, budget });
       if (redraw) this.rollTeam(pick);
     });
   }
@@ -335,6 +341,13 @@ export class Game {
     if (human === this.picks[i].human) return;
     this.picks[i].human = human;
     this.pilotClicked = true;
+    this.pickChanged(this.picks[i]);
+  }
+
+  /** Easy, Normal or Hard was clicked, for a player the computer flies. */
+  setSkill(i: number, skill: unknown): void {
+    if (this.online || !isSkill(skill) || skill === this.picks[i].skill) return;
+    this.picks[i].skill = skill;
     this.pickChanged(this.picks[i]);
   }
 
@@ -539,19 +552,20 @@ export class Game {
     return ids;
   }
 
-  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
+  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[] } = {}): void {
     this.renderer.reset();
     const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
     this.world = world;
     this.renderer.setTheme(world.theme);
-    this.sound.reset();
     const crewStart = world.ships.map((s) => percent(s.crew, s.cfg.crew));
     world.onEvent = (ev, w) => {
-      if (ev.type === 'over' && this.state !== 'playing') return; // no fanfare for the menu demo
+      if (ev.type === 'over' && this.state !== 'playing') return; // the menu's demo counts for nothing
       if (ev.type === 'over') this.duelOver(w, crewStart);
       this.sound.onEvent(ev, w);
     };
-    this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s) }));
+    this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s, start.skills?.[i]) }));
+    this.renderer.ownShips = new Set(this.playersHere().map((i) => world.ships[i].id));
+    this.sound.newFight(this.renderer.ownShips);
     this.acc = 0;
     this.renderer.updateCamera(world, 0, true);
   }
@@ -569,12 +583,12 @@ export class Game {
   }
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
-  startMatch({ ships, teams, humans, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; seed?: number } = {}): void {
+  startMatch({ ships, teams, humans, skills, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; skills?: Skill[]; seed?: number } = {}): void {
     // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
     if (this.online && !ships && !teams) { this.online.setReady(); return; }
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during the last match (applyTweaks)
-    if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
-    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
+    if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
+    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     for (const p of this.picks) p.ready = false;
     this.trackMatch();
     if (this.mode === 'team') {
@@ -584,7 +598,7 @@ export class Game {
       return;
     }
     this.teamMatch = null;
-    this.newWorld(this.resolveShips().map((id) => this.ship(id)), this.picks.map((p) => p.human), seed);
+    this.newWorld(this.resolveShips().map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { skills: this.picks.map((p) => p.skill) });
     this.beginPlaying();
   }
 
@@ -614,7 +628,7 @@ export class Game {
       winner: world.winner ?? -1,
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
-      pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? 'ai' : 'human')),
+      pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
       info: this.matchStats?.info ?? { mode: this.mode },
     });
   }
@@ -638,7 +652,7 @@ export class Game {
     const n = tm.duels.length;
     // A replayed battle (fixed seed) replays every duel the same way.
     const seed = this.teamSeed == null ? undefined : (this.teamSeed + n * 7919) >>> 0;
-    this.newWorld(ids.map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { crew, energy });
+    this.newWorld(ids.map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { crew, energy, skills: this.picks.map((p) => p.skill) });
     this.beginPlaying();
   }
 
@@ -647,6 +661,7 @@ export class Game {
     const tm = this.teamMatch!;
     tm.record(result);
     if (tm.over) { this.showResult(); return; }
+    this.sound.result(resultCue(null, [], true));
     this.state = 'between';
     this.betweenTimer = this.config.teams.intermissionSeconds;
     this.countdownPaused = false;
@@ -728,17 +743,22 @@ export class Game {
   lookedAway(): void {
     if (this.online || !this.controllers.some((c) => 'human' in c)) return;
     if (this.state === 'playing') this.togglePause();
-    else if (this.state === 'between') { this.countdownPaused = true; this.leaveHold = null; this.render(); }
+    else if (this.state === 'between') { this.countdownPaused = true; this.hold = null; this.render(); }
     else if (this.state !== 'paused') return;
     this.keys.clearPressed(); // an Esc pressed just before must not end the pause
   }
 
-  /** How far Esc has been held towards leaving the battle between duels, 0 to 1. */
-  get leaveProgress(): number { return rampUp(this.leaveHold ?? 0, LEAVE_HOLD_SECONDS); }
+  /** How far Esc has been held towards this, 0 to 1. */
+  holdProgress(action: HeldAction): number { return this.hold?.action === action ? rampUp(this.hold.seconds, HOLD_SECONDS) : 0; }
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
     return new Set(this.world?.ships.filter((_, i) => 'human' in (this.controllers[i] ?? {})).map((s) => s.id));
+  }
+
+  /** The players flying from this screen: every human offline, only you online, nobody for a spectator or in the menu's demo. */
+  playersHere(): number[] {
+    return this.controllers.flatMap((c, i) => ('human' in c && (!this.online || (!this.spectating && i === this.online.me)) ? [i] : []));
   }
 
   /** An online match paused by either player. */
@@ -770,6 +790,7 @@ export class Game {
 
   showResult() {
     this.endTracking('finished');
+    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
     this.state = 'over';
     this.setOverlay('over');
   }
@@ -830,28 +851,34 @@ export class Game {
   }
 
   /**
-   * Esc, pressed between duels, leaves the battle once it has been held long enough, even if the next duel
-   * started meanwhile (online the other player may start it). Let go sooner it was a tap, which pauses the countdown or lets it go on.
+   * Esc, once it has been held long enough, does what it is held for. Between duels that is leaving the battle, even if
+   * the next one started meanwhile (online the other player may start it). Let go sooner it was a tap: between duels
+   * that pauses the countdown or lets it go on, and in a match that stands still it asks for a pause, as in any other.
    */
-  holdToLeave(dt: number): void {
-    if (this.leaveHold === null) return;
+  holdEsc(dt: number): void {
+    if (!this.hold) return;
+    const { action } = this.hold;
+    if (action === 'stopWaiting' && !this.online?.mayStopWaiting) { this.hold = null; return; } // the opponent is back, or given up on
     const keys = [this.config.controls.pause, 'Escape'];
     if (keys.some((k) => this.keys.isDown(k))) {
-      this.leaveHold += dt;
-      if (this.leaveProgress < 1) return;
-      this.leaveHold = null;
-      if (this.state === 'between' || this.state === 'playing') this.quitMatch();
+      this.hold.seconds += dt;
+      if (this.holdProgress(action) < 1) return;
+      this.hold = null;
+      if (action === 'stopWaiting') this.online!.stopWaiting();
+      else if (this.state === 'between' || this.state === 'playing') this.quitMatch();
       return;
     }
-    this.leaveHold = null;
-    if (this.state !== 'between' || !keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
+    this.hold = null;
+    if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
+    if (action === 'stopWaiting') { this.togglePause(); return; }
+    if (this.state !== 'between') return;
     if (this.online) this.leaveHint = true;
     else this.countdownPaused = !this.countdownPaused;
   }
 
   /** The countdown between two duels. */
   countDown(dt: number): void {
-    if (!this.online && (this.countdownPaused || this.leaveHold !== null)) return; // no duel starts by itself under a held Esc
+    if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
   }
@@ -871,9 +898,10 @@ export class Game {
       this.keys.clearPressed();
     }
     if (this.pausePressed()) {
-      if (this.state === 'playing' || this.state === 'paused') this.togglePause();
+      if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', seconds: 0 };
+      else if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.state === 'over') this.showMenu();
-      else if (this.state === 'between') this.leaveHold = 0;
+      else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
     }
     if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
     if (this.keys.consume('Enter')) {
@@ -881,7 +909,7 @@ export class Game {
       else if (this.state === 'between') this.nextDuelPressed();
     }
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
-    this.holdToLeave(dt);
+    this.holdEsc(dt);
     if (this.state === 'between') this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
@@ -939,7 +967,7 @@ export class Game {
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line.
-    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.leaveProgress], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting]].join('|');
+    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 
