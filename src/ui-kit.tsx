@@ -49,10 +49,10 @@ export function holes(spots: readonly Spot[]): CSSProperties {
   return { maskImage, maskComposite: 'intersect', maskRepeat: 'no-repeat' };
 }
 
-/** The game's name, glowing. */
+/** The game's name, glowing. Smaller in a short window. */
 export function Logo() {
   return (
-    <h1 className="m-0 text-4xl font-black tracking-[6px] [text-shadow:0_0_18px_#3d7bff]">
+    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl [text-shadow:0_0_18px_#3d7bff]">
       KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
     </h1>);
 }
@@ -83,15 +83,15 @@ export function Float({ id, at, className, children }: Children & { id: string; 
 /** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). `filled` (0 to 1): how far a key held to press it has got. */
 export function Button({ big, selected, filled = 0, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean; filled?: number }) {
   const fill = filled > 0 ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled * 100}%, transparent ${filled * 100}%)` } : undefined;
-  return <button style={fill} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-[#9fc3ff]', className)} />;
+  return <button style={fill} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
-/** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. A click doesn't leave the focus on it, or Space would click it again. */
-export function SwitchButton({ pressed, onClick, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
+/** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
+export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
   return (
-    <button {...props} aria-pressed={pressed} onClick={(e) => { e.currentTarget.blur(); onClick?.(e); }}
+    <button {...props} aria-pressed={pressed}
             // Rounded outer corners by type, not position: a text hint can follow the pair (the mode switch).
-            className={cx('flex-1 rounded-none first-of-type:rounded-l-md last-of-type:rounded-r-md',
+            className={cx('flex-1 rounded-none whitespace-nowrap focus-visible:z-1 first-of-type:rounded-l-md last-of-type:rounded-r-md',
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
 

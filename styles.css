@@ -9,6 +9,9 @@
 /* Words in the code that only look like class names. */
 @source not inline("visible container transform invert hidden");
 
+/* A window too short for the whole menu as it is drawn elsewhere: a laptop's, a phone held sideways. */
+@custom-variant short (@media (max-height: 840px));
+
 @theme {
   /* Only the game's own colours, so bg-*, text-* and border-* name these. */
   --color-*: initial;
@@ -19,6 +22,7 @@
   --color-rule: #1a2238;         /* thin dividers */
   --color-edge: #3a4560;         /* button and input borders */
   --color-edge-hover: #7d8fb8;
+  --color-focus: #9fc3ff;        /* the button the keyboard is on */
   --color-card-hover: #55658f;
   --color-btn: #121a2b;
   --color-accent: #1f3b66;       /* big buttons, selected file */
@@ -62,6 +66,7 @@
   h1, h2, h3, h4 { font-weight: 700; }
   button { font: inherit; cursor: pointer; border: 1px solid var(--color-edge); background: var(--color-btn); color: var(--color-ink); padding: 6px 14px; border-radius: 6px; }
   button:hover { border-color: var(--color-edge-hover); }
+  button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
   button small { opacity: 0.6; font-size: 12px; }
   code { background: var(--color-chip); padding: 1px 5px; border-radius: 4px; }
 
@@ -72,6 +77,9 @@
   ::-webkit-scrollbar-thumb { background: #2e3a57; border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: #43547d; }
 }
+
+/* The pause menu's highlight gives way to the focus on another button, as Enter presses that one. (Outside the layers, or the utility class that draws it would win.) */
+body:has(button:focus-visible:not(.sel)) button.sel { outline: none; }
 
 /* ---- config tweaks editor
    The editor (src/editor.ts) is plain DOM built from HTML strings, so it keeps
