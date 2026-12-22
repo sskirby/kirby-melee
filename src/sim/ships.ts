@@ -7,7 +7,7 @@ import { SLOTS } from '../abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
 import { chargeShot, useAbility, release, channel, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
-import { damageShip } from './damage.ts';
+import { afterTurns, blocksHit, damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
 import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Moving, Ship, Target } from '../entities.ts';
@@ -128,10 +128,13 @@ export function updateDots(world: World, s: Ship): void {
 
 /** Put a status effect ({ kind, duration }) on a ship that a hit got through to. */
 export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
-  if (!st || t.kind !== 'ship' || !t.alive || t.shield > 0 || t.invuln > 0 || world.turns?.dying.has(t)) return;
-  t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
-  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.spool = null; }
-  world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });
+  if (!st || t.kind !== 'ship' || !t.alive || blocksHit(world, t)) return;
+  afterTurns(world, () => {
+    if (!t.alive) return;
+    t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
+    if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.spool = null; }
+    world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });
+  });
 }
 
 /** Abilities that play out over time: charging beams, sweeps, jump spool. */

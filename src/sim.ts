@@ -15,7 +15,7 @@ import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
-import { damage, damageShip, damageAsteroid, settleTurns } from './sim/damage.ts';
+import { damage, damageShip, damageAsteroid, isGuarded, settleTurns } from './sim/damage.ts';
 import { followSight, framedShips, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
@@ -330,7 +330,6 @@ export class World {
   step(inputs: (Partial<Input> | undefined)[] = []): void {
     this.beforeStep?.();
     this.time += this.dt;
-    this.turns = { dying: new Map(), stolen: [] }; // so that it doesn't matter which player's ship comes first
 
     for (const w of this.wells) {
       w.t -= this.dt;
@@ -341,6 +340,9 @@ export class World {
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
+    // What a turn does to the other ship, bar damage and pushes, waits for its turn too, or player 1's ship would have the better of it.
+    // (Its moves don't: the ships that come later aim at where it is by then.)
+    this.turns = { guarded: new Set(this.ships.filter(isGuarded)), dying: new Set(), after: [] };
     this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
     settleTurns(this);
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);

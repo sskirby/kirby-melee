@@ -360,7 +360,7 @@ export function endShot(world: World, p: Projectile): void {
   else if (p.zone) openZone(world, p);
 }
 
-/** A shot that has just shot another down is used up, as on anything else it hits. */
+/** A shot that has just shot another down is used up, as on anything else it hits, and leaves there what it carries. */
 export function spendOnShot(world: World, p: Projectile): void {
   // Piercing shots and flak fly on, and so do a mine and a fused bomb, which go off in their own time.
   if (!p.alive || p.pierces || p.destroysProjectiles || p.triggerRadius || p.fuse) return;

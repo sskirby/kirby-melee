@@ -4,7 +4,7 @@ import { isCloaked, type BeamSpec, type BeamTarget } from './common.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
-import { evades, damage, damageAsteroid, stealCrew, BEAM } from './damage.ts';
+import { evades, damage, damageAsteroid, blocksHit, afterTurns, BEAM } from './damage.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -46,16 +46,12 @@ export function fireBeam(
     else {
       first ??= h.t;
       // Judged before the damage: a hit that destroys the ship still steals from it.
-      const blocked = h.t.kind === 'ship' && (h.t.shield > 0 || h.t.invuln > 0);
+      const blocked = h.t.kind === 'ship' && blocksHit(world, h.t);
       damage(world, h.t, dmg, hx, hy, s, BEAM);
       applyStatus(world, h.t, ab.status, ab.color);
       if (h.t.kind === 'ship' && !blocked) {
-        if (ab.crewStolen) stealCrew(world, s, ab.crewStolen, ab.color);
-        if (ab.energyDrain) {
-          // One that the beam has just destroyed keeps what it needs for its last turn.
-          if (!world.turns?.dying.has(h.t)) h.t.energy = Math.max(0, h.t.energy - ab.energyDrain * mult);
-          world.emit({ type: 'drain', id: h.t.id, x: hx, y: hy, color: ab.color });
-        }
+        const target = h.t;
+        afterTurns(world, () => rob(world, s, target, ab, mult, hx, hy));
       }
     }
     if (!ab.pierces) break;
@@ -63,6 +59,18 @@ export function fireBeam(
   if (emit) world.emit({ type: 'beam', x: ray.x, y: ray.y, angle, length: stopT, color: ab.color, width: drawn, duration: visualDuration ?? ab.duration ?? 0.1, owner: s.id, look: ab.look });
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
   return stopT;
+}
+
+/** What a beam that hurt `t` at (x, y) takes from it: crew, energy or both. A thief destroyed in the same step has no use for crew. */
+function rob(world: World, s: Ship, t: Ship, ab: BeamSpec, mult: number, x: number, y: number): void {
+  if (ab.crewStolen && s.alive && s.crew < s.crewMax) {
+    s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen);
+    world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color: ab.color });
+  }
+  if (ab.energyDrain) {
+    t.energy = Math.max(0, t.energy - ab.energyDrain * mult);
+    world.emit({ type: 'drain', id: t.id, x, y, color: ab.color });
+  }
 }
 
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */

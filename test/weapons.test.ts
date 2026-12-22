@@ -663,8 +663,8 @@ test('a shot that shoots down a missile or a mine is used up, unless it pierces 
 });
 
 test('a shot that carries something leaves it where it shoots a missile down', () => {
-  const at = (id: string, slot: Slot) => {
-    const { w, s, t } = duel(id, 'talon_interceptor', { rules: weightless });
+  const at = (id: string, slot: Slot, aCfg = byId(id), foe = 'talon_interceptor') => {
+    const { w, s, t } = duel(id, foe, { aCfg, rules: weightless });
     w.useAbility(s, slot);
     const [shot] = w.projectiles;
     w.useAbility(t, 'secondary');
@@ -683,6 +683,14 @@ test('a shot that carries something leaves it where it shoots a missile down', (
   assert.deepEqual([disc.shot.alive, disc.shot.returning, disc.missile.alive], [true, true, false], 'a disc turns back');
   const bomb = at('ragnarok_ark', 'secondary');
   assert.deepEqual([bomb.shot.alive, bomb.missile.alive], [true, false], 'a bomb on a timer waits for it');
+  // Two that only a mod has.
+  const mine = at('mire_leech', 'secondary', withAbility('mire_leech', 'secondary', { shootable: false }));
+  assert.deepEqual([mine.shot.alive, mine.missile.alive], [true, false], 'so does a mine for a ship');
+  const shell = at('bastion_carrier', 'primary', withAbility('bastion_carrier', 'primary', { destroysProjectiles: false }));
+  assert.deepEqual([shell.shot.alive, shell.missile.alive, shell.w.zones.length], [false, false, 1], 'a shell bursts');
+  // A nova bomb goes off when it is hit, and its blast takes the shot with it.
+  const caught = at('singularity_frigate', 'secondary', undefined, 'nova_ascendant');
+  assert.deepEqual([caught.shot.alive, caught.missile.alive, caught.w.wells.length], [false, false, 0]);
 });
 
 test('a piercing shot goes on through a ship to what is behind it, hitting each once', () => {

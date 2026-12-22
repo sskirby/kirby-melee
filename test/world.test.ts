@@ -12,7 +12,7 @@ import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
-import type { BeamAbility, Input } from '../src/types.ts';
+import type { Input, ShipConfig } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 test('every ship config loads with both abilities', () => {
@@ -73,42 +73,74 @@ test('ships that die together, or within the end delay of each other, draw, and 
   assert.equal(end(null), 1, 'the other ship lived');
 });
 
-test('ships that would destroy each other in the same step both do, whichever player is first', () => {
-  /** Two ships in each other's sights with one crew left; `ready` sets them up for the step in which they fire. */
-  const fight = (a: string, b: string, inputs: Partial<Input>[], ready?: (s: Ship, t: Ship) => void) => {
-    const { w, s, t } = duel(a, b);
-    t.angle = radians(Math.PI);
-    s.crew = t.crew = 1;
-    ready?.(s, t);
-    w.step(inputs);
-    return { w, s, t };
-  };
-  const fire = { primary: true };
-  for (const [a, b] of [['mire_leech', 'mire_leech'], ['tomb_scythe', 'mire_leech'], ['mire_leech', 'tomb_scythe']]) {
-    const { w, s, t } = fight(a, b, [fire, fire]);
-    assert.deepEqual([s.alive, t.alive, s.crew, t.crew], [false, false, 0, 0], `${a} vs ${b}: crew or energy stolen changes nothing`);
-    assert.equal(w.events.filter((e) => e.type === 'explosion' && e.what === 'ship').length, 2, 'each blows up once');
-    run(w, w.game.match.endDelay + 0.1);
-    assert.equal(w.winner, -1);
+/** One step of two ships in each other's sights with these keys down, after `ready` has set them up: `a` as player 1, then as player 2. What `read` says of each. */
+function bothWays<T>(a: ShipConfig, b: ShipConfig, keys: [Partial<Input>, Partial<Input>], read: (s: Ship, w: World) => T, ready?: (a: Ship, b: Ship, w: World) => void): { a: T; b: T }[] {
+  return [false, true].map((swapped) => {
+    const { w } = duel(a.id, b.id, swapped ? { aCfg: b, bCfg: a } : { aCfg: a, bCfg: b });
+    w.ships[1].angle = radians(Math.PI);
+    const [one, two] = swapped ? [w.ships[1], w.ships[0]] : w.ships;
+    ready?.(one, two, w);
+    w.step(swapped ? [keys[1], keys[0]] : keys);
+    return { a: read(one, w), b: read(two, w) };
+  });
+}
+const FIRE = { primary: true }, BOTH = { primary: true, secondary: true };
+const oneCrewEach = (a: Ship, b: Ship) => { a.crew = b.crew = 1; };
+const crewOf = (s: Ship) => { assert.equal(s.alive, s.crew > 0); return s.crew; };
+/** The same, whichever player is first. */
+const same = <T>(seen: T) => [seen, seen];
+
+test('ships that destroy each other with beams in the same step both blow up, once each, and draw', () => {
+  for (const [a, b] of [['mire_leech', 'mire_leech'], ['tomb_scythe', 'mire_leech']]) {
+    const worlds: World[] = [];
+    const seen = bothWays(byId(a), byId(b), [FIRE, FIRE], (s, w) => { worlds.push(w); return crewOf(s); }, (s, t) => {
+      oneCrewEach(s, t);
+      t.energy = ability(t.cfg, 'primary', 'beam').energyCost; // the Tomb Scythe's beam drains what the other needs to fire back
+    });
+    assert.deepEqual(seen, same({ a: 0, b: 0 }), `${a} vs ${b}`);
+    for (const w of new Set(worlds)) {
+      assert.equal(w.events.filter((e) => e.type === 'explosion' && e.what === 'ship').length, 2);
+      run(w, w.game.match.endDelay + 0.1);
+      assert.equal(w.winner, -1);
+    }
   }
-  // One that doesn't fire still loses, and is gone by the end of the step.
-  for (const [inputs, left] of [[[fire, {}], [true, false]], [[{}, fire], [false, true]]] as const) {
-    const { s, t } = fight('mire_leech', 'mire_leech', [...inputs]);
-    assert.deepEqual([s.alive, t.alive], left);
-  }
-  // The tomb scythe's beam drains the energy the other needs to fire back, but not from a ship it has just destroyed.
-  const last = fight('tomb_scythe', 'mire_leech', [fire, fire], (_, t) => { t.energy = ability(t.cfg, 'primary', 'beam').energyCost; });
-  assert.deepEqual([last.s.alive, last.t.alive], [false, false]);
+  // One that doesn't fire loses.
+  assert.deepEqual(bothWays(byId('mire_leech'), byId('mire_leech'), [FIRE, {}], crewOf, oneCrewEach), same({ a: 2, b: 0 }));
 });
 
-test('a beam that shuts ships down does not stop one it has just destroyed from firing back', () => {
-  const beam = byId('tomb_scythe').primary as BeamAbility;
-  const aCfg = withAbility('tomb_scythe', 'primary', { ...beam, status: { kind: 'shutdown', duration: 1 } });
-  const { w, s, t } = duel('tomb_scythe', 'mire_leech', { aCfg });
-  t.angle = radians(Math.PI);
-  s.crew = t.crew = 1;
-  w.step([{ primary: true }, { primary: true }]);
-  assert.deepEqual([s.alive, t.alive], [false, false]);
+test('a shield counts from the step after it is raised, and to the end of the one it runs out in, whichever player is first', () => {
+  const scythe = byId('tomb_scythe'), leech = byId('mire_leech');
+  assert.deepEqual(bothWays(scythe, scythe, [BOTH, BOTH], crewOf, oneCrewEach), same({ a: 0, b: 0 }), 'raised by both as they fire');
+  assert.deepEqual(bothWays(scythe, leech, [BOTH, FIRE], crewOf, oneCrewEach), same({ a: 0, b: 0 }), 'raised by one');
+  const ending = (s: Ship, t: Ship, w: World) => { oneCrewEach(s, t); s.shield = t.shield = w.dt / 2; };
+  assert.deepEqual(bothWays(leech, leech, [FIRE, FIRE], crewOf, ending), same({ a: 1, b: 1 }), 'running out');
+});
+
+test('a hit that drains, shuts down or uncloaks a ship leaves it its turn in that step, whichever player is first', () => {
+  const leech = byId('mire_leech'), scythe = byId('tomb_scythe'), damage = ability(leech, 'primary', 'beam').damage;
+  const justEnough = (_: Ship, t: Ship) => { t.energy = ability(t.cfg, 'primary', 'beam').energyCost; };
+  assert.deepEqual(bothWays(scythe, leech, [FIRE, FIRE], (s) => s.cfg.crew - s.crew, justEnough).map((r) => r.a), [damage, damage], 'drained');
+  // Shut down by a pulse, then by a beam.
+  const status = { kind: 'shutdown', duration: 1 };
+  const pulse = bothWays(byId('hex_bloom'), leech, [{ secondary: true }, FIRE], (s) => [s.cfg.crew - s.crew, s.status.shutdown], (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
+  assert.deepEqual(pulse.map((r) => r.a), [[damage, 0], [damage, 0]]);
+  assert.ok(pulse.every((r) => r.b[1] > 0), 'shut down all the same');
+  const stunning = withAbility('tomb_scythe', 'primary', { status });
+  assert.deepEqual(bothWays(stunning, leech, [FIRE, FIRE], (s) => s.cfg.crew - s.crew).map((r) => r.a), [damage, damage]);
+  // Its first shot from the cloak hits harder, and the cloak is off afterwards.
+  for (const crew of [1, 20]) {
+    const raptor = bothWays(leech, byId('kharr_raptor'), [FIRE, FIRE], (s, w) => ({ cloak: s.cloak, shot: w.projectiles[0].damage }), (_, t) => { t.crew = crew; t.cloak = 5; });
+    const shot = ability(byId('kharr_raptor'), 'primary', 'projectile').damage * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier!;
+    assert.deepEqual(raptor.map((r) => r.b), same({ cloak: 0, shot }), `with ${crew} crew`);
+  }
+});
+
+test('a ship that a storm destroys at the start of a step does not get a turn in it, nor lose crew to a beam', () => {
+  const seen = bothWays(byId('mire_leech'), byId('mire_leech'), [FIRE, FIRE], crewOf, (a, b, w) => {
+    oneCrewEach(a, b);
+    w.zones.push({ id: w.nextId++, kind: 'zone', owner: a, x: b.x, y: b.y, vx: 0, vy: 0, look: 'storm', radius: 40, dps: 5 / w.dt, damage: 0, shredsShots: false, t: 1, duration: 1, acc: {}, hit: {}, color: '#fff', alive: true });
+  });
+  assert.deepEqual(seen, same({ a: 1, b: 0 }));
 });
 
 test('a ship that dies after the match is over does not change who won', () => {

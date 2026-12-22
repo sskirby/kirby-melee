@@ -5,7 +5,6 @@ import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
-import type { Color } from '../types.ts';
 import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
 
 /** A shot, as the sound tells hits apart. */
@@ -39,29 +38,32 @@ export function damage(world: World, t: Target, amount: number, x?: number, y?: 
  */
 export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy): void {
   if (!s.alive || amount <= 0) return;
-  if (s.shield > 0 || s.invuln > 0) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
+  if (blocksHit(world, s)) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
-  if (s.crew > 0) {
-    if (s.cloak > 0) decloak(world, s);
-  } else if (!world.turns) destroyShip(world, s, crash);
-  else if (!world.turns.dying.has(s)) world.turns.dying.set(s, crash);
+  afterTurns(world, () => decloak(world, s));
+  if (s.crew > 0) return;
+  if (world.turns) world.turns.dying.add(s);
+  else destroyShip(world, s, crash);
 }
 
-/** Take crew off another ship, once every ship has had its turn: it can't save the thief from a hit in the same step. */
-export function stealCrew(world: World, s: Ship, amount: number, color: Color): void {
-  if (world.turns) { world.turns.stolen.push({ s, amount, color }); return; }
-  if (!s.alive || s.crew >= s.crewMax) return;
-  s.crew = Math.min(s.crewMax, s.crew + amount);
-  world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color });
+export const isGuarded = (s: Ship): boolean => s.shield > 0 || s.invuln > 0;
+
+/** Whether a ship's shield or invulnerability stops a hit now. One raised in its turn doesn't until every ship has had its own. */
+export const blocksHit = (world: World, s: Ship): boolean => (world.turns ? world.turns.guarded.has(s) : isGuarded(s));
+
+/** Do something at once or, while the ships take their turns, when all have had theirs. */
+export function afterTurns(world: World, act: () => void): void {
+  if (world.turns) world.turns.after.push(act);
+  else act();
 }
 
-/** Every ship has had its turn (World.turns): the ones that ran out of crew blow up, and the others get the crew they stole. */
+/** Every ship has had its turn (World.turns): what their hits did besides damage counts, and the ones out of crew blow up. */
 export function settleTurns(world: World): void {
-  const { dying, stolen } = world.turns!;
+  const { dying, after } = world.turns!;
   world.turns = null;
-  dying.forEach((crash, s) => destroyShip(world, s, crash));
-  for (const { s, amount, color } of stolen) stealCrew(world, s, amount, color);
+  for (const s of dying) destroyShip(world, s, null);
+  for (const act of after) act();
 }
 
 function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
