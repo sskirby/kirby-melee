@@ -115,7 +115,11 @@ interface Spot {
 }
 type World = (x: number, y: number, z: number, out: Spot) => void;
 
-interface Palette { low: Color; mid: Color; high: Color; accent: Color }
+interface Palette {
+  low: Color; mid: Color; high: Color; accent: Color;
+  /** A gas giant's great spot, and the colours of its odd belts. */
+  storm: Color; warm: Color; cool: Color;
+}
 
 const paint = (out: Spot, c: Color, k = 1): void => { out.r = c.r * k; out.g = c.g * k; out.b = c.b * k; };
 /** Paint over what is there, `t` of the way. */
@@ -290,19 +294,22 @@ function magma(p: Palette, seed: number): World {
 /** A gas giant: belts and zones sheared into streamers where they slide past each other, stirred by storms of every size and one great one. */
 function gas(p: Palette, seed: number): World {
   const n1 = gradientNoise(seed + 1), n2 = gradientNoise(seed + 2), rng = makeRng(seed + 3);
-  const belts = 2.2 + rng() * 1.6, pale = p.accent.clone().multiplyScalar(0.85), dark = p.high, red = p.high.clone().lerp(new Color('#d0502c'), 0.5), pole = p.low.clone().lerp(p.high, 0.5).multiplyScalar(0.7);
-  const storm = (lat: number, size: number): Mark & { spin: number } => {
-    const a = rng() * FULL_TURN, flat = Math.sqrt(1 - lat * lat);
+  const belts = 2.2 + rng() * 1.6, pale = p.accent.clone().multiplyScalar(0.85), dark = p.high, heart = p.storm.clone().multiplyScalar(0.55), pole = p.cool.clone().lerp(p.high, 0.4).multiplyScalar(0.6);
+  const storm = (lat: number, size: number, a = rng() * FULL_TURN): Mark & { spin: number } => {
+    const flat = Math.sqrt(1 - lat * lat);
     return { x: Math.cos(a) * flat, y: lat, z: Math.sin(a) * flat, size, near: Math.cos(Math.min(Math.PI, size * 2.6)), tone: rng(), spin: lat > 0 ? 1 : -1 };
   };
-  const side = rng() < 0.5 ? 1 : -1, great = storm(side * (0.28 + rng() * 0.14), 0.17 + rng() * 0.07);
+  // The great one is in the north, which leans towards the eye and is never behind the rings, and starts out in the sun, facing the eye.
+  const great = storm(0.17 + rng() * 0.13, 0.25 + rng() * 0.05, FULL_TURN * (0.27 + rng() * 0.08));
   const storms = [great, ...Array.from({ length: 46 }, () => storm((rng() * 2 - 1) * 0.93, 0.025 + 0.06 * rng() ** 2))];
   // Belts of uneven widths: what is at a latitude, before anything stirs it.
   const belt = (y: number) => n1(3.3, y * belts * 2.2, 7.7) * 1.25 + n1(9.1, y * belts * 6.1, 2.2) * 0.45;
+  // Some belts have a colour of their own: above 0 a warm one, below 0 a cool one.
+  const hue = (y: number) => n2(5.1, y * belts * 3.1, 1.9) * 1.3 + n2(2.7, y * belts * 7.3, 8.4) * 0.6;
   const curlOf = (x: number, y: number, z: number) => n1(x * 9, y * 22, z * 9) * 0.35;
   return (x, y, z, out) => {
     // Wind the spot back round each storm it is in: whatever lay there comes out as a spiral.
-    let px = x, py = y, pz = z, eye = 0, collar = 0, white = 0;
+    let px = x, py = y, pz = z, eye = 0, middle = 0, collar = 0, white = 0;
     for (const s of storms) {
       // (Storms are ovals, stretched along the belts.)
       const dy = py - s.y, squash = 1 + 0.75 * (s === great ? 1 : 0.4);
@@ -314,7 +321,7 @@ function gas(p: Palette, seed: number): World {
       // Turn about the storm's own middle.
       const dot = (px * s.x + py * s.y + pz * s.z) * (1 - cs), cx = s.y * pz - s.z * py, cy = s.z * px - s.x * pz, cz = s.x * py - s.y * px;
       px = px * cs + cx * sn + s.x * dot; py = py * cs + cy * sn + s.y * dot; pz = pz * cs + cz * sn + s.z * dot;
-      if (s === great) { eye = smooth(1.05, 0.2, d + curlOf(px, py, pz)); collar = smooth(1.5, 1.1, d) * smooth(0.75, 1.0, d); }
+      if (s === great) { const rough = d + curlOf(px, py, pz) * 0.22; eye = smooth(1.04, 0.8, rough); middle = smooth(0.95, 0.15, rough); collar = smooth(1.5, 1.15, d) * smooth(0.8, 1.0, d); }
       else if (s.tone > 0.55) white = Math.max(white, smooth(1.1, 0.3, d));
     }
     // Streamers: noise drawn out along the belts and folded over itself.
@@ -323,10 +330,13 @@ function gas(p: Palette, seed: number): World {
     const lat = py + (wx * 0.05 + fbm(n1, px * 7 + wy * 2.4, py * 20 + wx * 2, pz * 7, 4) * 0.028) * (0.35 + edge);
     const b = belt(lat), streak = fbm(n2, px * 5 + wy * 1.6, py * 42 + wx * 5, pz * 5 + wx * 1.6, 5), curl = fbm(n1, px * 11 + wx * 5, py * 26 + wy * 6, pz * 11, 4);
     paint(out, p.low); over(out, p.mid, smooth(-0.25, 0.2, b)); over(out, dark, smooth(-0.12, -0.5, b + streak * 0.25)); over(out, pale, smooth(0.28, 0.62, b + streak * 0.2) * 0.8);
+    const tint = hue(lat) + streak * 0.2 + wx * 0.15;
+    over(out, p.warm, smooth(0.08, 0.36, tint) * 0.85); over(out, p.cool, smooth(-0.08, -0.36, tint) * 0.8);
     over(out, dark, smooth(0.12, 0.42, curl) * edge * 0.55); over(out, pale, smooth(0.1, 0.42, -curl) * edge * 0.5);
     shade(out, 1 + streak * 0.42 + curl * 0.2);
     over(out, pole, smooth(0.74, 0.97, Math.abs(y) + wx * 0.12) * 0.75);
-    over(out, pale, white * 0.75); over(out, pale, collar * 0.7); over(out, red, eye * 0.62 * smooth(-0.5, 0.15, streak * 1.4 + curl + Math.sin(eye * 9) * 0.12), 1.05 + streak * 0.9);
+    over(out, pale, white * 0.75); over(out, pale, collar * 0.8);
+    if (eye > 0) { over(out, p.storm, eye * 0.95, 1.12 + streak * 0.9 + curl * 0.6); over(out, heart, middle * 0.6 * smooth(-0.4, 0.2, curl + 0.1)); over(out, p.warm, eye * smooth(0.02, 0.4, streak + curl * 0.6) * 0.5); }
     out.height = (here - b) * 0.002 + streak * 0.0035 + curl * 0.002 + white * 0.003 + eye * 0.006;
     out.gloss = 0; out.glow = 0;
   };
@@ -375,8 +385,9 @@ const toByte = (linear: number): number => BYTES[Math.round(Math.sqrt(clamp01(li
 
 /** Make one cube face (0 to 5) of a planet's pictures, `size` pixels square. An unknown look is drawn as terran. */
 export function planetPixels(spec: PlanetSpec, seed: number, face: number, size: number): PlanetPixels {
-  const look = spec.look && lookUp(worlds, spec.look) ? spec.look : 'terran', [low, mid = low, high = mid, accent = '#ffffff'] = spec.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'];
-  const world = worlds[look]({ low: new Color(low), mid: new Color(mid), high: new Color(high), accent: new Color(accent) }, seed, spec);
+  const look = spec.look && lookUp(worlds, spec.look) ? spec.look : 'terran', [low, mid = low, high = mid, accent = '#ffffff', storm = '#c23a1c', warm = high, cool = low] = spec.colors ?? ['#3366aa', '#448855', '#ccbb88', '#ffffff'];
+  const color = (c: string) => new Color(c);
+  const world = worlds[look]({ low: color(low), mid: color(mid), high: color(high), accent: color(accent), storm: color(storm), warm: color(warm), cool: color(cool) }, seed, spec);
   const amount = spec.clouds ?? 0.75, cloud = amount > 0 ? weather(seed, Math.min(1, amount), look) : null;
   const surface = new Uint8ClampedArray(size * size * 4), relief = new Uint8ClampedArray(size * size * 4), clouds = cloud && new Uint8ClampedArray(size * size);
   const spot: Spot = { height: 0, r: 0, g: 0, b: 0, gloss: 0, glow: 0 }, d: Vec = [0, 0, 0];

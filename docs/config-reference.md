@@ -401,7 +401,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].look` | Which texture generator draws a planet: terran, water, ice, magma or gas (default: the type's name). |
 | `variety.centralBodyTypes[].weight` | How often this type comes up, against the others' weights (default 1). |
 | `variety.centralBodyTypes[].names` | Names to pick from, for the roasts ({body}) (default: the type's name). |
-| `variety.centralBodyTypes[].palettes` | Colour sets, one picked per match: [low, mid, high, accent] for a planet, [deep, mid, bright, sunspot] for a star, and a black hole's accretion disc [hot, warm, cool, photon ring] (default: greys). |
+| `variety.centralBodyTypes[].palettes` | Colour sets, one picked per match: [low, mid, high, accent] for a planet, and for a gas giant three more: [great spot, warm belts, cool belts] (default: a red spot, and belts of high and low), [deep, mid, bright, sunspot] for a star, and a black hole's accretion disc [hot, warm, cool, photon ring] (default: greys). |
 | `variety.centralBodyTypes[].atmosphereColors` | Glow colours (#hex): the one at the same position as the picked palette is used (wrapping round; default white). |
 | `variety.centralBodyTypes[].cloudColor` | Cloud colour (#hex, default white). |
 | `variety.centralBodyTypes[].clouds` | How cloudy, 0 to 1 (default 0.75). |

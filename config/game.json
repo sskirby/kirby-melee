@@ -273,25 +273,37 @@
             "#c89a6a",
             "#e8d0a8",
             "#a0603a",
-            "#f4ecd8"
+            "#f4ecd8",
+            "#c23a1c",
+            "#d9823c",
+            "#7f9cb0"
           ],
           [
             "#6a8ac0",
             "#b8d0ec",
             "#3a5a9a",
-            "#eef4ff"
+            "#eef4ff",
+            "#cf4a2c",
+            "#4fb3b8",
+            "#8f7cc8"
           ],
           [
             "#b07a9a",
             "#e8c8d8",
             "#7a4a6a",
-            "#fbeef4"
+            "#fbeef4",
+            "#c8302e",
+            "#e39a62",
+            "#6f7cc4"
           ],
           [
             "#9aa86a",
             "#d8e0b0",
             "#5a6a3a",
-            "#f4f8e0"
+            "#f4f8e0",
+            "#c8431f",
+            "#d9a63e",
+            "#4f9a94"
           ]
         ],
         "atmosphereColors": [
