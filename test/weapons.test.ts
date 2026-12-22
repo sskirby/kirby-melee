@@ -4,9 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
-import { byId, duel, run, hold } from './arena.ts';
+import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
-import { radians } from '../src/angles.ts';
+import type { ShipConfig } from '../src/types.ts';
+import { courseOf } from '../src/motion.ts';
+import { shootDown } from '../src/sim/projectiles.ts';
+import { radians, toRadians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
   const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
@@ -41,19 +44,22 @@ test('the keel railgun kicks the ship backwards', () => {
   assert.ok(s.vy < -0.9 * (ab.mass * ab.speed) / s.mass, `vy ${s.vy}`);
 });
 
-test('the wave cannon pours in the whole battery and hits harder for it', () => {
+test('the wave cannon pours in the whole battery and hits harder and wider for it', () => {
   const hit = (energy: number) => {
     const { w, s, t } = duel('dawnstar_battleship', 'dominion_wedge');
+    let width = 0;
+    w.onEvent = (e: SimEvent) => { if (e.type === 'beam') width = e.width; };
     t.x = 400;
     s.energy = energy;
     w.step([{ secondary: true }]);
     assert.equal(s.energy < 1, true);
     for (let i = 0; i < ability(s.cfg, 'secondary', 'beam').chargeTime / w.dt + 2; i++) { t.x = 400; t.y = s.y; w.step([{}]); }
-    return t.cfg.crew - t.crew;
+    return { lost: t.cfg.crew - t.crew, width };
   };
   const low = hit(10), full = hit(40);
-  assert.equal(low, 4);
-  assert.equal(full, 16);
+  assert.equal(low.lost, 4);
+  assert.equal(full.lost, 16);
+  assert.ok(Math.abs(full.width / low.width - 2) < 0.01, 'four times the energy, twice the width');
 });
 
 test('a transporter charge appears beside the enemy, drifts with it and blows up', () => {
@@ -216,7 +222,8 @@ test('a nova bomb hurts everyone in the blast, its owner too', () => {
 });
 
 test('an identity disc comes back to be caught and refunds energy', () => {
-  const { w, s, t } = duel('grid_lightjet', 'dominion_wedge');
+  const drained: ShipConfig = { ...byId('grid_lightjet'), energy: { max: 22, regenPerSecond: 0 } };
+  const { w, s, t } = duel('grid_lightjet', 'dominion_wedge', { aCfg: drained });
   t.x = 2000;
   const ab = ability(s.cfg, 'primary', 'projectile');
   w.step([{ primary: true }]);
@@ -227,7 +234,7 @@ test('an identity disc comes back to be caught and refunds energy', () => {
   hold(w, 3, [{}], s);
   assert.ok(caught);
   assert.equal(disc.alive, false);
-  assert.ok(s.energy > afterThrow + ab.returns!.refund - 0.01);
+  assert.equal(s.energy, afterThrow + ab.returns!.refund);
 });
 
 test('an identity disc bounces off the planet', () => {
@@ -281,4 +288,263 @@ test('a hit says what struck the ship, so it can sound like it', () => {
   };
   assert.deepEqual(struck('chrome_raider'), { look: 'slug', kinetic: true });
   assert.deepEqual(struck('talon_interceptor'), { look: 'bolt', kinetic: false });
+});
+
+test('a shield or invulnerability stops shots, beams, blasts and corrosion, all of it, and only while it is up', () => {
+  const weapons = [['iron_swarm', 'primary'], ['chrome_raider', 'primary'], ['concord_explorer', 'primary'], ['ragnarok_ark', 'secondary'], ['hex_bloom', 'primary']] as const;
+  for (const [id, slot] of weapons) {
+    /** Crew lost to one use of the weapon with `guard` up for 2 seconds, in which it lands, and in the 3 after; then to a second use. */
+    const lost = (guard: 'shield' | 'invuln' | null) => {
+      const { w, s, t } = duel(id, 'dominion_wedge');
+      let landed = 0;
+      w.onEvent = (e: SimEvent) => { if ((e.type === 'hit' || e.type === 'deflect') && e.id === t.id) landed++; };
+      if (guard) t[guard] = 2;
+      w.step([{ [slot]: true }]);
+      hold(w, 1.95, [{}], s, t);
+      assert.ok(landed > 0, `${id} landed, ${guard}`);
+      hold(w, 3, [{}], s, t);
+      const first = t.cfg.crew - t.crew;
+      s.energy = s.cfg.energy.max;
+      w.step([{ [slot]: true }]);
+      hold(w, 5, [{}], s, t);
+      return [first, t.cfg.crew - t.crew - first];
+    };
+    const [full, again] = lost(null);
+    assert.ok(full > 0 && again === full, id);
+    assert.deepEqual(lost('shield'), [0, full], `${id} against a shield`);
+    assert.deepEqual(lost('invuln'), [0, full], `${id} against invulnerability`);
+  }
+});
+
+test('no weapon or drone that seeks a target goes for a cloaked ship', () => {
+  /** Each says whether the weapon went for the enemy, `t`. */
+  const latching = (id: string) => (cloak: number) => {
+    const { w, t } = duel(id, 'dominion_wedge');
+    t.y = 1100; t.cloak = cloak; // up and to the side
+    w.step([{ secondary: true }]);
+    const d = w.drones[0], from = courseOf(d);
+    run(w, 0.3);
+    return courseOf(d) - from > 0.1;
+  };
+  const seekers: Record<string, (cloak: number) => boolean> = {
+    leech: latching('shard_lattice'),
+    boarder: latching('ravager_hulk'),
+    swarmer: latching('hive_kraken'),
+    'stasis web': (cloak) => {
+      const { w, t } = duel('stasis_warden', 'dominion_wedge', { rules: weightless });
+      t.vy = 100; t.cloak = cloak;
+      run(w, 0.3, [{ secondary: true }]);
+      return t.vy < 99;
+    },
+    'chain arc': (cloak) => {
+      const { w, s, t } = duel('psion_arbiter', 'dominion_wedge');
+      t.y = 520; t.cloak = cloak; // off the beam's line
+      w.spawnAsteroid({ r: 15, x: 250, y: 400, vx: 0, vy: 0 });
+      w.fireBeam(s, ability(s.cfg, 'primary', 'beam'), s.angle);
+      return t.crew < t.cfg.crew;
+    },
+    'auto-aimed laser': (cloak) => {
+      const { w, s, t } = duel('nova_ascendant', 'dominion_wedge');
+      t.cloak = cloak;
+      const { energy } = s;
+      const fired = w.useAbility(s, 'primary');
+      assert.equal(s.energy < energy, fired, 'free when there is nothing to shoot at');
+      return fired && t.crew < t.cfg.crew;
+    },
+    'tractor beam': (cloak) => {
+      const { w, s, t } = duel('dominion_wedge', 'iron_swarm', { rules: weightless });
+      t.cloak = cloak;
+      w.step([{ secondary: true }]);
+      assert.equal(t.vx < 0, s.tractorTarget === t);
+      return s.tractorTarget === t;
+    },
+    'homing shot': (cloak) => {
+      const { w, t } = duel('zealot_lantern', 'dominion_wedge');
+      t.y = 900; t.cloak = cloak; // up and to the side
+      w.step([{ primary: true }]);
+      const from = courseOf(w.projectiles[0]);
+      run(w, 0.3);
+      return courseOf(w.projectiles[0]) - from > 0.1;
+    },
+    'drifting mine': (cloak) => {
+      const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
+      t.x = 600; t.cloak = cloak;
+      w.useAbility(s, 'secondary');
+      run(w, 0.3);
+      return w.projectiles[0].vx > 0;
+    },
+    'knife missile': (cloak) => {
+      const { w, s, t } = duel('polite_disagreement', 'dominion_wedge');
+      t.cloak = cloak;
+      w.useAbility(s, 'primary');
+      run(w, 0.3);
+      return w.projectiles[0].launched;
+    },
+    'transporter charge': (cloak) => {
+      const { w, s, t } = duel('ragnarok_ark', 'dominion_wedge');
+      t.cloak = cloak;
+      return w.useAbility(s, 'secondary');
+    },
+    fighter: (cloak) => {
+      const { w, s, t } = duel('bastion_carrier', 'dominion_wedge');
+      t.cloak = cloak;
+      w.useAbility(s, 'secondary');
+      run(w, 0.8);
+      return w.projectiles.length > 0;
+    },
+  };
+  for (const [name, wentForIt] of Object.entries(seekers)) {
+    assert.equal(wentForIt(0), true, `${name}, enemy in plain sight`);
+    assert.equal(wentForIt(5), false, `${name}, enemy cloaked`);
+  }
+});
+
+test('one blast hurts and pushes ships and rocks, kills drones and wipes out shots, all but its own side\'s', () => {
+  const ark: ShipConfig = { ...byId('ragnarok_ark'), primary: byId('hive_kraken').secondary }; // with drones of its own
+  const { w, s, t } = duel('ragnarok_ark', 'bastion_carrier', { aCfg: ark, rules: weightless });
+  const blast = ability(ark, 'secondary', 'projectile').explode!;
+  w.useAbility(s, 'secondary');
+  const bomb = w.projectiles[0];
+  w.useAbility(t, 'secondary');
+  w.useAbility(s, 'primary');
+  w.useAbility(t, 'primary');
+  const enemyDrone = w.drones.find((d) => d.owner === t)!, ownDrone = w.drones.find((d) => d.owner === s)!;
+  const [shell, farShell] = w.projectiles.filter((p) => p.owner === t);
+  const ownShot = Object.assign(w.projectiles[w.projectiles.length - 1], { owner: s });
+  const rock = w.spawnAsteroid({ x: 0, y: 0, vx: 0, vy: 0, r: 40 }), hp = rock.hp;
+  assert.ok(hp > blast.damage);
+  const { x, y } = bomb;
+  Object.assign(t, { x: x + 100, y });
+  Object.assign(s, { x: x - 60, y });
+  Object.assign(rock, { x, y: y + 80 });
+  for (const e of [enemyDrone, ownDrone, shell, ownShot]) Object.assign(e, { x, y: y - 50, vx: 0, vy: 0 });
+  Object.assign(farShell, { x, y: y - blast.radius - farShell.r - 5 });
+  shootDown(w, bomb);
+  const { droneCrew, count } = ability(t.cfg, 'secondary', 'summon');
+  assert.equal(t.crew, t.cfg.crew - blast.damage - droneCrew * count);
+  assert.ok(t.vx > 0 && Math.abs(t.vy) < 1e-9, 'pushed straight away from it');
+  assert.equal(rock.hp, hp - blast.damage);
+  assert.ok(rock.vy > 0);
+  assert.equal(enemyDrone.alive, false);
+  assert.equal(shell.alive, false);
+  assert.ok(farShell.alive, 'out of the blast');
+  assert.deepEqual([s.crew, s.vx, ownDrone.alive, ownShot.alive], [s.cfg.crew, 0, true, true], 'its own side');
+});
+
+test('a kinetic shot shoves what it hits by its momentum, and an energy shot does not', () => {
+  for (const [id, kinetic] of [['singularity_frigate', true], ['talon_interceptor', false]] as const) {
+    const { w, s, t } = duel(id, 'dominion_wedge', { rules: weightless });
+    const rock = w.spawnAsteroid({ x: 0, y: 800, vx: 0, vy: 0, r: 30 });
+    const { speed, mass = 0 } = ability(s.cfg, 'primary', 'projectile');
+    assert.equal(mass > 0, kinetic);
+    for (const target of [t, rock]) {
+      w.useAbility(s, 'primary');
+      const shot = w.projectiles[w.projectiles.length - 1];
+      Object.assign(shot, { x: target.x - target.r, y: target.y });
+      w.collide();
+      assert.equal(shot.alive, false);
+      assert.ok(Math.abs(target.vx - (speed * mass) / target.mass) < 1e-9, `${id} on a ${target.kind}: ${target.vx}`);
+      s.cd.primary = 0;
+    }
+  }
+});
+
+test('a mine arms before it goes off', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
+  w.useAbility(s, 'secondary');
+  const mine = w.projectiles[0];
+  Object.assign(mine, { x: t.x - t.r - 40, y: t.y });
+  const arming = still.combat.projectileArmTime * 2;
+  run(w, arming - 0.05);
+  assert.ok(mine.alive, 'the enemy is close enough, but it is not armed yet');
+  assert.equal(t.crew, t.cfg.crew);
+  run(w, 0.1);
+  assert.equal(mine.alive, false);
+  assert.equal(t.crew, t.cfg.crew - ability(s.cfg, 'secondary', 'projectile').damage);
+});
+
+test('a ship can fly into its own shot once it has armed, unless friendly fire is off', () => {
+  const hurt = (friendlyFire: boolean, age: number) => {
+    const { w, s } = duel('talon_interceptor', 'dominion_wedge', { rules: { ...still, combat: { ...still.combat, friendlyFire } } });
+    w.useAbility(s, 'primary');
+    Object.assign(w.projectiles[0], { x: s.x, y: s.y, age });
+    w.collide();
+    return s.crew < s.cfg.crew;
+  };
+  const arm = still.combat.projectileArmTime;
+  assert.equal(hurt(true, arm + 0.01), true);
+  assert.equal(hurt(true, arm - 0.01), false, 'not armed yet');
+  assert.equal(hurt(false, arm + 0.01), false, 'friendly fire off');
+});
+
+test('a holo-field decides once per shot whether it passes', () => {
+  const { w, s, t } = duel('iron_swarm', 'wraithsong_corsair');
+  const field = (evadeChance: number) => { t.buff = { ab: { ...ability(t.cfg, 'secondary', 'buff'), evadeChance }, t: 9 }; };
+  field(1);
+  w.useAbility(s, 'primary');
+  const shot = w.projectiles[0];
+  Object.assign(shot, { x: t.x - t.r, y: t.y });
+  w.collide();
+  field(0); // it would be hit now if the field were asked again
+  Object.assign(shot, { x: t.x, y: t.y });
+  w.collide();
+  assert.ok(shot.alive);
+  assert.equal(t.crew, t.cfg.crew);
+});
+
+test('two shots that can be shot down take each other out', () => {
+  const { w, s, t } = duel('talon_interceptor', 'talon_interceptor');
+  w.useAbility(s, 'secondary');
+  w.useAbility(t, 'secondary');
+  const [a, b] = w.projectiles;
+  Object.assign(a, { x: 0, y: 900 });
+  Object.assign(b, { x: a.r + b.r, y: 900 });
+  w.collide();
+  assert.deepEqual([a.alive, b.alive], [false, false]);
+});
+
+test('a piercing shot goes on through a ship to what is behind it, hitting each once', () => {
+  const { w, s, t } = duel('teardrop_probe', 'dominion_wedge');
+  const rock = w.spawnAsteroid({ x: 450, y: 400, vx: 0, vy: 0, r: 34 }), hp = rock.hp;
+  const { damage } = ability(s.cfg, 'primary', 'projectile');
+  w.step([{ primary: true }]);
+  hold(w, 0.7, [{}], t, rock);
+  assert.equal(t.crew, t.cfg.crew - damage);
+  assert.equal(rock.hp, hp - damage);
+});
+
+test('a knife missile that breaks off has its strike time to find its mark', () => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge');
+  const strikeTime = ability(s.cfg, 'primary', 'projectile').orbit!.strikeTime!;
+  w.useAbility(s, 'primary');
+  w.step([{}]);
+  const knife = w.projectiles[0];
+  assert.ok(knife.launched);
+  t.y = -1200; t.x = 2300; // gone, out of its reach
+  run(w, strikeTime - 0.1);
+  assert.ok(knife.alive);
+  run(w, 0.2);
+  assert.equal(knife.alive, false);
+});
+
+test('a volley fans out over its spread, jitter stays within its limit, and alternating muzzles take turns', () => {
+  const courses = (id: string, volleys: number) => {
+    const { w, s } = duel(id, 'dominion_wedge', { rules: weightless });
+    for (let i = 0; i < volleys; i++) { s.energy = 99; s.cd.primary = 0; w.useAbility(s, 'primary'); }
+    return w.projectiles.map((p) => courseOf(p));
+  };
+  const fan = ability(byId('paradox_box'), 'primary', 'projectile'), spread = toRadians(fan.spread!);
+  const shots = courses('paradox_box', 1);
+  assert.equal(shots.length, fan.count);
+  shots.forEach((a, i) => assert.ok(Math.abs(a - (i / (shots.length - 1) - 0.5) * spread) < 1e-9, `shot ${i} at ${a}`));
+
+  const jitter = toRadians(ability(byId('variable_kestrel'), 'primary', 'projectile').jitter!);
+  const wobble = courses('variable_kestrel', 60);
+  assert.ok(Math.max(...wobble) > jitter / 2 && Math.min(...wobble) < -jitter / 2, 'to both sides');
+  assert.ok(wobble.every((a) => Math.abs(a) <= jitter));
+
+  const twin = withAbility('iron_swarm', 'primary', { muzzles: [{ x: 12, y: 5 }, { x: 12, y: -5 }], alternateMuzzles: true });
+  const { w, s } = duel('iron_swarm', 'dominion_wedge', { aCfg: twin });
+  for (let i = 0; i < 4; i++) { s.cd.primary = 0; w.useAbility(s, 'primary'); }
+  assert.deepEqual(w.projectiles.map((p) => Math.round(p.y - s.y)), [5, -5, 5, -5]);
 });
