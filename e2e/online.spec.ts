@@ -1168,7 +1168,7 @@ for (const [what, reason] of [['refuses', /model\.color must be a color/], ['can
     const refused = what === 'refuses';
     // (a stalled download is given up on after 20 seconds: 2 here)
     if (!refused) await host.page.evaluate(() => { const timeout = AbortSignal.timeout.bind(AbortSignal); AbortSignal.timeout = () => timeout(2000); });
-    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { model: { ...talon.model, color: '#not-a-color' } } : {}) }));
+    const release = await saveTalonAndClose(host.page, (talon) => ({ ...talon, crew: 30, ...(refused ? { model: { ...(talon.model as object), color: '#not-a-color' } } : {}) }));
     await readyMeanwhile(host, guest);
     if (refused) release();
     await expect(host.page.locator('#toast')).toHaveText(/Your tweaks were not applied/);
