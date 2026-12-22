@@ -172,6 +172,8 @@ function buildingUp(s: Ship, ev: BuildUpEvent): boolean {
 /** Seconds a build-up takes to fade when it is cut short, and how near its end it counts as finished. */
 const BUILD_UP_FADE = 0.05;
 const BUILD_UP_MARGIN = 0.1;
+/** Seconds for everything to fade out as the fight is paused. */
+const PAUSE_FADE = 0.06;
 
 interface Loop { sources: AudioScheduledSourceNode[]; gain: GainNode; pan: StereoPannerNode; r: Recipe }
 
@@ -537,6 +539,15 @@ export class Sound {
   private before = this.volume;
   /** The key now going down is the one that lets sound start. */
   private unlockingKey = false;
+  /** The fight is paused, and every sound with it (see hold). */
+  private paused = false;
+  /** The browser's audio is stopped, or starting again, because of a pause: to the player, sound is still on. */
+  private asleep = false;
+  private pauseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Plays the volume blip while the fight's own audio is stopped by a pause. */
+  private aside: { ctx: AudioContext; master: GainNode; synth: Synth } | null = null;
+  /** One-shot sounds that may still be heard. */
+  private playing = new Set<PlayedSound>();
   /** The "sound on" chime has played. */
   chimed = false;
   /** Sound name -> ctx time, for minInterval throttling. */
@@ -565,12 +576,13 @@ export class Sound {
       if (!e.repeat) this.unlockingKey = this.status === 'locked';
       unlock();
     });
-    window.addEventListener('pointerdown', unlock);
+    // A touch counts as a gesture only once the finger lifts.
+    for (const type of ['pointerdown', 'pointerup', 'click']) window.addEventListener(type, unlock);
   }
 
   unlock(): void {
-    if (!this.cfg.enabled) return;
-    const AC: typeof AudioContext | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!this.cfg.enabled || (this.paused && this.asleep)) return;
+    const AC = audioContextClass();
     if (!AC) return;
     if (!this.ctx) {
       const ctx = new AC();
@@ -580,7 +592,8 @@ export class Sound {
       this.synth = new Synth(ctx, this.master, this.cfg.master ?? {});
       this.applyVolume(true);
       ctx.addEventListener('statechange', () => {
-        if (this.ready && !this.chimed) { this.chimed = true; this.play(this.cfg.events.unlock); }
+        if (this.paused && ctx.state === 'running') { this.asleep = true; this.sleep(); } // unlocked on the pause screen
+        if (this.ready && !this.chimed) { this.chimed = true; this.sample(); }
         this.onChange?.();
       });
     }
@@ -588,7 +601,45 @@ export class Sound {
     if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') this.ctx.resume().catch(() => {});
   }
 
-  get ready(): boolean { return !!this.ctx && this.ctx.state === 'running'; }
+  get ready(): boolean { return !!this.ctx && (this.ctx.state === 'running' || this.asleep); }
+
+  /**
+   * Stop every sound where it is while the fight is paused, and go on from there with it, so that a flare's warning
+   * still ends as the flare fires. It fades out first: cut off in mid-wave, it would click.
+   */
+  hold(on: boolean): void {
+    if (on === this.paused) return;
+    this.paused = on;
+    clearTimeout(this.pauseTimer);
+    if (on) {
+      this.asleep = this.ready;
+      this.applyVolume();
+      this.pauseTimer = setTimeout(() => this.sleep(), PAUSE_FADE * 1000);
+      return;
+    }
+    this.aside?.ctx.close().catch(() => {});
+    this.aside = null;
+    this.applyVolume();
+    if (!this.asleep || !this.ctx) return;
+    const ctx = this.ctx;
+    const awake = () => {
+      if (this.paused) return;
+      this.asleep = false;
+      if (!this.ready) this.onChange?.(); // it didn't start again: ask for a key or a tap
+    };
+    ctx.resume().then(awake, awake);
+    this.pauseTimer = setTimeout(awake, 1000); // (a browser may leave the promise waiting)
+  }
+
+  private sleep(): void {
+    if (this.paused && this.asleep) this.ctx?.suspend().catch(() => {});
+  }
+
+  /** Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. */
+  pageHidden(): void {
+    if (this.paused) this.sleep(); // at once: timers run late on a hidden page
+    else this.reset();
+  }
 
   /** "off" (disabled in config), "muted", "locked" (waiting for a key press or click) or "on". */
   get status(): 'off' | 'muted' | 'locked' | 'on' {
@@ -634,8 +685,22 @@ export class Sound {
     this.sample();
   }
 
-  /** The blip that says sound is on. */
-  sample(): void { this.play(this.cfg.events.unlock); }
+  /** The blip that says sound is on, and how loud. */
+  sample(): void {
+    const name = this.cfg.events.unlock;
+    if (!this.paused) { this.play(name); return; }
+    const recipe = name ? this.cfg.sounds[name] : undefined, AC = audioContextClass();
+    if (!recipe || this.muted || !AC) return;
+    if (!this.aside) {
+      const ctx = new AC(), master = ctx.createGain();
+      master.connect(ctx.destination);
+      this.aside = { ctx, master, synth: new Synth(ctx, master, this.cfg.master ?? {}) };
+    }
+    const { ctx, master, synth } = this.aside;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    master.gain.value = this.level();
+    synth.oneShot(recipe, ctx.currentTime, 0, {}, this.cfg.vary);
+  }
 
   /** Quieter while the AI demo plays behind the menu. */
   setAmbient(on: boolean): void {
@@ -644,23 +709,33 @@ export class Sound {
     this.applyVolume();
   }
 
+  /** How loud everything is to be, from the config, the player's volume and the mute. */
+  private level(): number {
+    return this.muted ? 0 : this.cfg.masterVolume * loudness(this.volume) * (this.ambient ? this.cfg.menuVolume : 1);
+  }
+
   applyVolume(instant = false): void {
     if (!this.master || !this.ctx) return;
-    const v = this.muted ? 0 : this.cfg.masterVolume * loudness(this.volume) * (this.ambient ? this.cfg.menuVolume : 1);
+    const v = this.paused ? 0 : this.level();
     const g = this.master.gain;
     g.cancelScheduledValues(this.ctx.currentTime);
     if (instant) g.value = v;
-    else g.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+    else g.setTargetAtTime(v, this.ctx.currentTime, this.paused ? PAUSE_FADE / 4 : 0.05);
   }
 
   /** Another fight starts, with these ships flown from this screen. */
   newFight(ownShips: ReadonlySet<number>): void {
     this.reset();
+    // Left from the pause screen, the last fight's sounds must not go on in this one.
+    if (this.paused) {
+      for (const p of this.playing) p.out.disconnect();
+      this.playing.clear();
+    }
     this.watch.reset();
     this.ownShips = ownShips;
   }
 
-  /** Stop every running loop and build-up (new match, menu, pause, hidden page). */
+  /** Stop every running loop and build-up (new match, menu, hidden page, a stalled online match). */
   reset(): void {
     this.held.clear();
     for (const key of [...this.buildUps.keys()]) this.stopBuildUp(key);
@@ -765,6 +840,7 @@ export class Sound {
     if (!world) return;
     const cues = this.watch.look(world.ships); // even while nothing can be heard, or old news would sound once it can
     if (!this.ready) return;
+    this.letGo();
     if (view) this.listener = { x: view.x, halfWidth: Math.max(200, (view.width ?? world.arena.width) / 2), arena: world.arena };
     for (const { cue, ship } of cues) if (cue !== 'lowCrew' || this.ownShips.has(ship.id)) this.play(this.cfg.events[cue], ship.x);
     const want = new Set<string>();
@@ -825,15 +901,24 @@ export class Sound {
    * Returns what is playing, or null if nothing is.
    */
   play(name: string | false | null | undefined, x?: number, ev: SoundContext = {}): PlayedSound | null {
-    if (!name || !this.ctx || !this.synth || !this.ready || this.muted) return null;
+    if (!name || !this.ctx || !this.synth || !this.ready || this.muted || this.paused) return null;
     const recipe = this.cfg.sounds[name];
     if (!recipe) { warnOnce(`Unknown sound "${name}" (add it to config/sound.json "sounds")`); return null; }
     const now = this.ctx.currentTime;
     if (recipe.minInterval && now - (this.lastPlayed.get(name) ?? -1) < recipe.minInterval) return null;
     this.lastPlayed.set(name, now);
     const played = this.synth.oneShot(recipe, now, recipe.positional === false ? 0 : this.pan(x), ev, this.cfg.vary);
-    setTimeout(() => played.out.disconnect(), (played.end - now + 0.2) * 1000);
+    this.playing.add(played);
     return played;
+  }
+
+  /** Disconnect the one-shot sounds that have ended, by the audio's own clock, which stands still in a pause. */
+  private letGo(): void {
+    for (const p of this.playing) {
+      if (this.ctx!.currentTime < p.end + 0.2) continue;
+      p.out.disconnect();
+      this.playing.delete(p);
+    }
   }
 
   /** Start (or keep) a looped sound for a ship; returns its key. */
@@ -975,6 +1060,10 @@ function makeImpulse(ctx: BaseAudioContext, seconds: number, damping: number): A
     }
   }
   return buf;
+}
+
+function audioContextClass(): typeof AudioContext | undefined {
+  return window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
 }
 
 function readMuted(): boolean {

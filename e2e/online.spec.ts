@@ -355,7 +355,7 @@ test('either player pauses an online match for both, and either resumes it', asy
   await expect(host.page.locator('#pause')).toContainText(/Your opponent paused/);
   await expect(guest.page.locator('#pause')).toContainText(/You paused/);
   // The ships stand still, so nothing drones on, though the key is still down.
-  for (const p of [host, guest]) expect(await loops(p)).toEqual([]);
+  for (const p of [host, guest]) await p.page.waitForFunction(() => window.kirbyMelee.sound.ctx!.state === 'suspended');
   await host.page.keyboard.up('KeyW');
   // Each sees the keys for their own ship only: either set flies it online.
   await expect(guest.page.locator('#pause-keys .p1')).toContainText('W or ↑Thrust');
@@ -391,6 +391,7 @@ test('either player pauses an online match for both, and either resumes it', asy
   await expect(host.page.locator('#pause')).toHaveCount(0);
   await expect(guest.page.locator('#pause')).toHaveCount(0);
   await run(host, guest, 10);
+  for (const p of [host, guest]) await p.page.waitForFunction(() => window.kirbyMelee.sound.ctx!.state === 'running');
   expect(await shipX(host)).not.toEqual(frozen);
   expect((await state(guest)).resyncs).toBe(0);
 

@@ -464,9 +464,9 @@
     },
     "projectorHum": {
       "layers": [
-        {"wave": "sawtooth", "freq": 120, "volume": 0.00965, "unison": 5, "spread": 30, "width": 0.8, "vibrato": {"rate": 22, "depth": 15}, "filter": {"type": "bandpass", "freq": 900, "q": 3}},
-        {"wave": "sine", "freq": 60, "volume": 0.00581},
-        {"wave": "noise", "volume": 0.00288, "filter": {"type": "bandpass", "freq": 4000, "q": 3}, "tremolo": {"rate": 40, "depth": 0.8}}
+        {"wave": "sawtooth", "freq": 120, "volume": 0.0242, "unison": 5, "spread": 30, "width": 0.8, "vibrato": {"rate": 22, "depth": 15}, "filter": {"type": "bandpass", "freq": 900, "q": 3}},
+        {"wave": "sine", "freq": 60, "volume": 0.0146},
+        {"wave": "noise", "volume": 0.00723, "filter": {"type": "bandpass", "freq": 4000, "q": 3}, "tremolo": {"rate": 40, "depth": 0.8}}
       ],
       "loop": true,
       "fade": 0.1,

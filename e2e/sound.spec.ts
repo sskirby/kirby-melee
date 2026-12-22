@@ -26,6 +26,19 @@ test('every recipe renders: audible, finite and without clipping', async ({ page
   }
 });
 
+test("a held beam's hum is about as loud as an engine", async ({ page }) => {
+  await openGame(page);
+  const [beam, engine] = await page.evaluate(async () => {
+    const { sound } = window.kirbyMelee, { events } = sound.cfg;
+    const decibels = async (name: string) => {
+      const heard = (await sound.render(name, { seconds: 1.5 })).getChannelData(0).slice(22050, 61740); // once it has faded in
+      return 10 * Math.log10(heard.reduce((sum, v) => sum + v * v, 0) / heard.length);
+    };
+    return [await decibels(events.channelBeam as string), await decibels(events.thrust as string)];
+  });
+  expect(Math.abs(beam - engine), `beam ${beam} dB, engine ${engine} dB`).toBeLessThan(4);
+});
+
 test('every sound plays live and held loops start and stop', async ({ page }) => {
   await openGame(page);
   await page.keyboard.press('Shift'); // browsers only start audio after a key press or click
@@ -139,11 +152,113 @@ test('an engine falls silent when the page goes to the background, in a match an
     if (where === 'playing') await page.evaluate(() => window.kirbyMelee.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 }));
     expect(await page.evaluate(() => window.kirbyMelee.state)).toBe(where);
     expect(await thrust(), where).toBe(1);
-    expect(await show('hidden'), where).toBe(0);
-    expect(await show('visible'), where).toBe(0);
-    if (where === 'playing') await page.locator('#btn-resume').click(); // hiding the page paused the fight
+    // Hiding the page pauses the fight, which holds the engine where it is.
+    const left = where === 'playing' ? 1 : 0;
+    expect(await show('hidden'), where).toBe(left);
+    if (left) await page.waitForFunction(() => window.kirbyMelee.sound.ctx!.state === 'suspended');
+    expect(await show('visible'), where).toBe(left);
+    if (left) await page.locator('#btn-resume').click();
     expect(await thrust(), `${where}, back again`).toBe(1);
   }
+});
+
+test.describe('a pause', () => {
+  /** A fight on, sound with it, unless `quiet`: no key or click yet has let the browser play any. */
+  const fight = async (page: Page, { quiet = false } = {}) => {
+    await openGame(page);
+    if (!quiet) {
+      await page.keyboard.press('Shift');
+      await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+    }
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+      k.world!.step = () => { k.world!.ships[0].thrusting = true; };
+      k.tick(1 / 30);
+    });
+  };
+  const audio = (page: Page, state: string) => page.waitForFunction((state) => window.kirbyMelee.sound.ctx?.state === state, state);
+  const time = (page: Page) => page.evaluate(() => window.kirbyMelee.sound.ctx!.currentTime);
+  const pause = (page: Page) => page.evaluate(() => window.kirbyMelee.togglePause());
+
+  test('holds every sound where it is, whatever is pressed meanwhile, and they go on with the fight', async ({ page }) => {
+    await fight(page);
+    /** How many of the warning's parts are still connected, and the engines running. */
+    const sounds = () => page.evaluate(() => { const w = window as unknown as { cut: number }, { loops } = window.kirbyMelee.sound; return { cut: w.cut, engines: loops.size }; });
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, w = window as unknown as { cut: number }, { synth } = k.sound;
+      w.cut = 0;
+      const oneShot = synth!.oneShot.bind(synth);
+      synth!.oneShot = (...args) => {
+        const p = oneShot(...args), disconnect = p.out.disconnect.bind(p.out);
+        p.out.disconnect = () => { w.cut++; disconnect(); };
+        return p;
+      };
+      k.sound.onEvent({ type: 'hazard', hazard: 'flare', phase: 'warning', x: 0, y: 0, time: 0.6 } as unknown as Parameters<typeof k.sound.onEvent>[0], k.world!);
+    });
+    await pause(page);
+    await audio(page, 'suspended');
+    const stopped = await time(page);
+    await page.keyboard.press('Shift');
+    await page.mouse.click(5, 5);
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+    await page.waitForTimeout(1200); // past where the warning would have ended
+    await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+    expect(await time(page)).toBe(stopped);
+    expect(await sounds()).toEqual({ cut: 0, engines: 1 });
+    await pause(page);
+    await audio(page, 'running');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+    expect(await sounds()).toEqual({ cut: 0, engines: 1 });
+    // The warning plays out, and only then is it let go.
+    await expect.poll(async () => { await page.evaluate(() => window.kirbyMelee.tick(1 / 60)); return (await sounds()).cut; }).toBeGreaterThan(0);
+    expect(await time(page)).toBeGreaterThan(stopped + 0.4);
+  });
+
+  test('left for the menu, takes the sounds of the fight with it', async ({ page }) => {
+    await fight(page);
+    const playing = () => page.evaluate(() => (window.kirbyMelee.sound as unknown as { playing: Set<unknown> }).playing.size);
+    await page.evaluate(() => { window.kirbyMelee.sound.play('flareBuild', 0, { time: 30 }); });
+    await pause(page);
+    await audio(page, 'suspended');
+    expect(await playing()).toBeGreaterThan(0);
+    await page.evaluate(() => window.kirbyMelee.quitMatch());
+    expect(await playing()).toBe(0);
+    await page.evaluate(() => window.kirbyMelee.tick(1 / 60));
+    await audio(page, 'running');
+  });
+
+  test('lets the volume be heard, but not the fight', async ({ page }) => {
+    await fight(page);
+    await page.evaluate(() => {
+      const w = window as unknown as { blips: string[] };
+      w.blips = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) { w.blips.push(this.context === window.kirbyMelee.sound.ctx ? 'fight' : 'aside'); start.apply(this, args); };
+    });
+    await pause(page);
+    await audio(page, 'suspended');
+    const slider = (await page.locator('#pause-volume input').boundingBox())!;
+    await page.mouse.click(slider.x + slider.width / 2, slider.y + slider.height / 2);
+    const blips = await page.evaluate(() => (window as unknown as { blips: string[] }).blips);
+    expect(blips.length).toBeGreaterThan(0);
+    expect(blips).not.toContain('fight');
+    await pause(page);
+    await audio(page, 'running');
+    await expect.poll(() => page.evaluate(() => { const s = window.kirbyMelee.sound; return s.master!.gain.value / s.cfg.masterVolume; })).toBeCloseTo(0.25, 2);
+  });
+
+  test('is where sound can be let start, to be heard once the fight goes on', async ({ page }) => {
+    await fight(page, { quiet: true });
+    await pause(page);
+    await expect(page.locator('#sound-toggle')).toContainText('Press any key');
+    await page.keyboard.press('Shift');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Press any key');
+    await audio(page, 'suspended');
+    await pause(page);
+    await audio(page, 'running');
+  });
 });
 
 test('the button waiting for a key press pulses, but not for a player who asked for less motion', async ({ page }) => {
@@ -394,6 +509,27 @@ test('the mute key as the very first key only lets sound start, and the next pre
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 852, height: 393 }, hasTouch: true, isMobile: true });
+  test('a tap lets sound start where only the finger lifting counts as a gesture, as on an iPhone', async ({ page }) => {
+    await page.addInitScript(() => {
+      const lifted = ['pointerup', 'click', 'touchend'];
+      let allowed = false;
+      window.AudioContext = class extends AudioContext {
+        constructor() { super(); void super.suspend(); } // (Playwright's own calls count as gestures here)
+        override resume() {
+          if (lifted.includes(window.event?.type ?? '')) allowed = true;
+          return allowed ? super.resume() : Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
+        }
+      };
+    });
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setRendering(false));
+    await expect(page.locator('#sound-toggle')).toContainText('Tap for sound');
+    await page.locator('h1').first().tap();
+    await page.waitForTimeout(300); // (whatever the finger going down did is over)
+    expect(await page.evaluate(() => window.kirbyMelee.sound.ctx!.state)).toBe('running');
+    await expect(page.locator('#sound-toggle')).not.toContainText('Tap for sound');
+  });
+
   test('"Tap for sound" keeps its size until the finger lifts, so the tap opens nothing behind it', async ({ page }) => {
     await openGame(page);
     await page.evaluate(() => window.kirbyMelee.setRendering(false));

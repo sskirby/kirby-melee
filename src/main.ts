@@ -224,8 +224,8 @@ export class Game {
     this.setupEditor();
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => this.pageClosing(e.persisted));
-    // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
+    // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.pageHidden(); });
     this.render();
   }
 
@@ -733,11 +733,14 @@ export class Game {
     if (this.state === 'playing') {
       this.state = 'paused';
       this.renderer.revealCloaked = this.playersShips(); // for the pause screen's first look, before the next frame
+      this.holdSound();
       this.setOverlay('pause');
-      this.sound.reset();
     }
-    else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
+    else if (this.state === 'paused') { this.state = 'playing'; this.holdSound(); this.setOverlay(null); this.last = performance.now(); }
   }
+
+  /** Sounds stop where they are while the fight is paused, and go on with it. */
+  holdSound(): void { this.sound.hold(this.state === 'paused' || this.onlinePaused); }
 
   /** Whoever plays here can't just now (see watchLookAway): a local match waits, until they say to go on. */
   lookedAway(): void {
@@ -961,7 +964,9 @@ export class Game {
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     if (this.rendering) this.renderer.render(this.world, passed, dt);
     this.sound.setAmbient(this.state === 'menu');
-    if (standstill) this.sound.reset();
+    this.holdSound();
+    if (this.onlinePaused) { /* the sound is held */ }
+    else if (standstill) this.sound.reset();
     else if (running) {
       const v = this.renderer.view;
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
