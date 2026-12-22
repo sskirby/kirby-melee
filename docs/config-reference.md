@@ -515,6 +515,7 @@ The keyboard keys. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowU
 | `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, a tap pauses the countdown (not online) and holding it for a second quits the battle (online: leaves the game). Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mute` | Turn sound off and on. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `replay` | On the result screen: watch the end of the fight again. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
 ## `config/sound.json`
 

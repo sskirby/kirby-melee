@@ -138,6 +138,7 @@ test('a key that does nothing, or two things, is pointed out', async () => {
   assert.equal(await withKeys({ thrust: 'ArrowUp' }), `${CONTROLS}: players[1].thrust is "ArrowUp", the same key as players[0].thrust`);
   assert.equal(await withKeys({ secondary: 'KeyF' }), `${CONTROLS}: players[0].secondary is "KeyF", the same key as players[0].primary`);
   assert.equal(await harmless({ [CONTROLS]: { mute: 'KeyT' } }), `${CONTROLS}: mode is "KeyT", the same key as mute`);
+  assert.equal(await harmless({ [CONTROLS]: { mode: 'KeyR' } }), `${CONTROLS}: replay is "KeyR", the same key as mode`);
   assert.equal(await withKeys({ thrust: 'NumpadAdd', down: 'F13', left: 'IntlBackslash', right: 'ControlRight', _was: 'Esc' }), '', 'real keys, and a note');
   assert.equal(await withKeys({ primary: 'MediaPause' }), '');
   for (const turbo of [5, true, ['KeyW'], {}, 'KeyF', 'Esc']) assert.equal(await withKeys({ turbo }), `${CONTROLS}: players[0].turbo is not a setting the game knows`, 'said once, and no working key is blamed');

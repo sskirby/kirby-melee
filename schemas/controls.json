@@ -17,6 +17,9 @@
   },
   "mode": {
    "$ref": "#/definitions/KeyCode"
+  },
+  "replay": {
+   "$ref": "#/definitions/KeyCode"
   }
  },
  "required": [

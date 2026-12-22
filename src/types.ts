@@ -402,6 +402,7 @@ export interface ControlsConfig {
   pause?: KeyCode;
   mute?: KeyCode;
   mode?: KeyCode;
+  replay?: KeyCode;
 }
 
 /** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */

@@ -17,5 +17,6 @@ export const CONTROLS_DOCS: FileDocs = {
     pause: `Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, a tap pauses the countdown (not online) and holding it for a second quits the battle (online: leaves the game). Also closes the config editor and the online dialog. ${KEY}`,
     mute: `Turn sound off and on. ${KEY}`,
     mode: `In the menu: switch between a single duel and a team battle. ${KEY}`,
+    replay: `On the result screen: watch the end of the fight again. ${KEY}`,
   },
 };

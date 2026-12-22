@@ -343,6 +343,25 @@ test('a team battle\'s result replays its last duel', async ({ page }) => {
   expect(await ships()).toEqual(before);
 });
 
+test('R on the result screen watches the replay, unless a player flies with it', async ({ page }) => {
+  await openGame(page);
+  await press(page, 'KeyR'); // nothing to watch yet
+  await fight(page);
+  await expect(page.locator('#btn-replay')).toHaveText('Watch replay (R)');
+  await press(page, 'KeyR');
+  await play(page, 200, 'k.world === k.replay?.world');
+  await expect(bar(page)).toBeVisible();
+  const started = await page.evaluateHandle(() => window.kirbyMelee.replay);
+  await press(page, 'KeyR'); // it is on already
+  expect(await page.evaluate((r) => window.kirbyMelee.replay === r, started)).toBe(true);
+  await press(page, 'Escape');
+  await expect(result(page)).toBeVisible();
+  await page.evaluate(() => { window.kirbyMelee.config.controls.players[1].primary = 'KeyR'; window.kirbyMelee.render(); });
+  await expect(page.locator('#btn-replay')).toHaveText('Watch replay');
+  await press(page, 'KeyR');
+  expect(await page.evaluate(() => window.kirbyMelee.replay)).toBeNull();
+});
+
 test('until it shows, a replay is not started over by another click, nor paused by its keys', async ({ page }) => {
   await openGame(page);
   await fight(page);
