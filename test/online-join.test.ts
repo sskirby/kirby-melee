@@ -15,7 +15,7 @@ import { FakeConn, FakePeer } from './fakes/peerjs.ts';
 const NET: NetConfig = {
   peerjs: {}, roomPrefix: 'test-', roomCodeLength: 5, roomCodeAlphabet: 'ABCDEFGHJKMNPQRSTUVWXYZ23456789',
   inputDelayMs: 100, adaptiveDelay: true, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10,
-  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, maxSpectators: 8,
+  hashCheckSeconds: 1, waitingNoticeSeconds: 0.5, connectTimeoutSeconds: 60, pingSeconds: 1, awaySeconds: 60, maxSpectators: 8,
 };
 /** For a test that waits for the timeout. The rest keep a long one, or a busy machine could time them out. */
 const IMPATIENT: NetConfig = { ...NET, connectTimeoutSeconds: 0.05 };

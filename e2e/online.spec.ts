@@ -25,8 +25,8 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.url), 'utf8'));
 
-async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
-  const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
+async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
+  const context = await browser.newContext({ viewport: { width: 480, height: 320 }, hasTouch: phone, isMobile: phone });
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
   await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, adaptiveDelay, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();
@@ -432,7 +432,7 @@ test('closing the tab tells the other side at once: the host when the guest goes
   // The guest's browser keeps its page to show again on Back: that page has left the game too.
   await play();
   expect(await closeTab(guest, true)).toBe(false);
-  await expect(host.page.locator('#online-status')).toHaveText(/^Your opponent left the game\. Your room is still open/);
+  await expect(host.page.locator('#stopped')).toContainText(/Your opponent left the game\. Your room is still open/);
   await expect(guest.page.locator('#menu')).toBeVisible();
 
   // The host goes for good, with someone watching.
@@ -440,8 +440,9 @@ test('closing the tab tells the other side at once: the host when the guest goes
   await spectate(host, spectator);
   await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
   await closeTab(host);
-  await expect(guest.page.locator('#toast')).toHaveText('Your opponent left the game.');
-  await expect(spectator.page.locator('#toast')).toHaveText(/The host left/);
+  await expect(guest.page.locator('#stopped')).toContainText('Your opponent left the game.');
+  await expect(spectator.page.locator('#stopped')).toContainText(/The host left/);
+  for (const p of [guest, spectator]) await p.page.click('#btn-parted-menu');
   expect([await online(guest), await online(spectator)]).toEqual([false, false]);
 
   // A page kept for Back while playing offline goes on with its match.
@@ -682,26 +683,27 @@ test('a match whose guest has gone silent counts down on the host\'s screen, and
   await silentFor(5);
   await h.evaluate(() => { window.kirbyMelee.online!.lock!.paused = false; });
 
-  // Holding Esc does it too, but not a tap, which asks for a pause as in any match, nor a hold that the guest's return cuts short.
+  // Holding Esc does it too, but not a tap, which opens the box to leave from (or closes it), nor a hold that the guest's return cuts short.
   await silentFor(5);
   await expect(stop).toHaveText('Stop waiting (hold Esc)');
-  const asked = () => h.evaluate(() => window.kirbyMelee.online!.lock!.request);
-  await h.evaluate(() => { window.kirbyMelee.online!.lock!.request = null; });
+  const asked = () => h.evaluate(() => window.kirbyMelee.waitMenu);
   await h.keyboard.down('Escape');
   await play(0.4);
   await expect(stop).toHaveAttribute('style', /linear-gradient/);
-  expect(await asked(), 'not known yet to be a tap').toBeNull();
+  expect(await asked(), 'not known yet to be a tap').toBe(false);
   await h.keyboard.up('Escape');
   await play(0.1);
-  expect(await asked()).toBe('pause');
-  await h.evaluate(() => { window.kirbyMelee.online!.lock!.request = null; });
+  expect(await asked()).toBe(true);
+  await h.keyboard.press('Escape');
+  await play(0.1);
+  expect(await asked()).toBe(false);
   await h.keyboard.down('Escape');
   await play(0.4);
   await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = 0; k.tick(1 / 60); k.online!.stalled = 5; });
   await play(1.5);
   await h.keyboard.up('Escape');
   await play(0.1);
-  expect([await asked(), await h.evaluate(() => window.kirbyMelee.state)]).toEqual([null, 'playing']);
+  expect([await asked(), await h.evaluate(() => window.kirbyMelee.state)]).toEqual([false, 'playing']);
   await h.keyboard.down('Escape');
   await play(1.1);
   await expect(h.locator('#online-status')).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
@@ -709,7 +711,238 @@ test('a match whose guest has gone silent counts down on the host\'s screen, and
   await h.keyboard.up('Escape');
   await expect(h.locator('#room-code')).toBeVisible();
   await expect(wait).toHaveCount(0);
-  await expect(guest.page.locator('#toast')).toHaveText(/^The host stopped waiting for you\./);
+  await expect(guest.page.locator('#stopped')).toContainText('The host stopped waiting for you.');
+});
+
+/** The page goes out of sight, or comes back, as the browser tells it. */
+const show = (p: Player, state: 'hidden' | 'visible') => p.page.evaluate((state) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+/** `seconds` on this page alone. */
+const playOne = (p: Player, seconds: number) => p.page.evaluate((s) => { for (let t = 0; t < s; t += 1 / 60) window.kirbyMelee.tick(1 / 60); }, seconds);
+
+test('when the other player leaves, the fight or its result stays on screen until the player moves on', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const h = host.page, g = guest.page;
+  const at = () => h.evaluate(() => window.kirbyMelee.world!.time);
+  await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  const stopped = h.locator('#stopped');
+  await expect(stopped).toContainText('Your opponent left the game. Your room is still open.');
+  // What it says of the room is so: here the host is out of touch with the matchmaking server for a while.
+  const broker = (state: 'lost' | 'back' | 'gone') => h.evaluate((state) => { const { lobby } = window.kirbyMelee; lobby.brokerChanged(lobby.pending!, state); }, state);
+  await broker('lost');
+  await expect(stopped).toContainText('Your opponent left the game. Lost touch with the matchmaking server, so nobody can join right now.');
+  await broker('back');
+  await expect(stopped).toContainText('Your opponent left the game. Your room is still open.');
+  const then = await at();
+  await h.keyboard.press('Enter'); // meant for something else, as the box came up
+  await h.keyboard.press('Escape');
+  await playOne(host, 1.1);
+  await expect(stopped).toBeVisible();
+  expect(await at()).toBe(then);
+  await h.keyboard.press('Enter');
+  await playOne(host, 0.1);
+  await expect(h.locator('#online-status')).toHaveText('Waiting for your opponent to join...');
+  await expect(h.locator('#room-code')).toHaveText('TEST');
+
+  // The same two again, to the end this time. The host leaves first.
+  await connect(host, guest);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 2); return (await state(guest)).state; }).toBe('playing');
+  await destroy(host, 1);
+  await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  await h.evaluate(() => window.kirbyMelee.leaveOnline());
+  const over = g.locator('#over');
+  await expect(over).toContainText('Your opponent left the game.');
+  await expect(over).toContainText('You lose');
+  await expect(over.locator('button')).toHaveText(['Back to menu (Enter)']);
+  await expect(g.locator('#net-info')).toHaveCount(0);
+  await over.locator('button').click();
+  await expect(g.locator('#menu')).toBeVisible();
+  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+
+  // The room code dies while the host still looks at the fight.
+  await connect(host, guest);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 2); return (await state(host)).state; }).toBe('playing');
+  // It was paused, which held the sound: that is over at once, without a frame played, or a hidden host would not hear the next one join.
+  await h.evaluate(() => { window.kirbyMelee.online!.lock!.request = 'pause'; });
+  const held = () => h.evaluate(() => window.kirbyMelee.sound['paused']);
+  await expect.poll(async () => { await run(host, guest, 5); return held(); }).toBe(true);
+  await g.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(stopped).toContainText('Your room is still open.');
+  expect(await held()).toBe(false);
+  await broker('gone');
+  await expect(stopped).toContainText('Your opponent left the game. Your room code has stopped working.');
+  await expect(stopped.locator('button')).toHaveText(['Back to menu (Enter)']);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
+test('on a phone the ways on from a battle the other player left between duels are in view, clear of the status bar', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const h = host.page;
+  await h.setViewportSize({ width: 844, height: 390 });
+  await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(h.locator('#stopped')).toBeVisible();
+  await h.click('#btn-wait-next');
+  await connect(host, guest);
+  await h.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 2); return (await state(host)).state; }).toBe('playing');
+  await h.evaluate(() => window.kirbyMelee.endDuel({ crew: [5, 0], energy: [5, 0] }));
+  await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(h.locator('#between')).toContainText('Your opponent left the game.');
+  const { scrolls, bar, ends } = await h.evaluate(() => {
+    const el = document.querySelector('#between')!, box = (id: string) => document.querySelector(id)!.getBoundingClientRect();
+    return { scrolls: el.scrollHeight > el.clientHeight, bar: box('#net-info').top, ends: [box('#btn-wait-next').bottom, box('#btn-parted-menu').bottom] };
+  });
+  // And so is what they answer to: nothing lies over it.
+  expect(await h.locator('#between').getByText('Your room is still open.').evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+  expect(scrolls, 'taller than the phone').toBe(true);
+  for (const end of ends) expect(end).toBeLessThanOrEqual(bar);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
+test('a player who switches away pauses the match, and the other is told why and goes on only once they are back', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const h = host.page, pause = h.locator('#pause'), resume = h.locator('#btn-resume');
+  const paused = (p: Player) => p.page.evaluate(() => window.kirbyMelee.onlinePaused);
+  await show(guest, 'hidden');
+  await expect.poll(async () => { await playOne(host, 0.1); return paused(host); }).toBe(true);
+  await expect(pause).toContainText('Your opponent switched away. You can go on once they are back.');
+  await expect(resume).toBeDisabled();
+  await playOne(host, 1);
+  // The waiting notice has taken the place of the pause's own words by now, and still says why Resume is off.
+  for (const [width, height] of [[568, 320], [1280, 720], [480, 320]]) {
+    await h.setViewportSize({ width, height });
+    const why = h.locator('#net-wait').getByText('You can go on once they are back.');
+    await expect(why).toBeVisible();
+    const [notice, button] = [(await h.locator('#net-wait').boundingBox())!, (await resume.boundingBox())!];
+    expect(notice.y, `${width}x${height}`).toBeGreaterThanOrEqual(0);
+    expect(notice.y + notice.height).toBeLessThanOrEqual(button.y);
+  }
+  await expect(h.locator('#pause #net-wait')).toContainText('Your opponent switched away');
+  for (const key of ['Enter', 'Escape']) await h.keyboard.press(key);
+  await playOne(host, 0.1);
+  expect(await h.evaluate(() => window.kirbyMelee.online!.lock!.request)).toBeNull();
+
+  await show(guest, 'visible');
+  await expect.poll(async () => { await run(host, guest, 5); return paused(guest); }).toBe(true);
+  await expect(guest.page.locator('#pause')).toContainText('You switched away, so the game is paused. Either of you can resume.');
+  await playOne(host, 0.6);
+  await expect(pause).toContainText('Your opponent switched away, so the game is paused. Either of you can resume.');
+  await resume.click();
+  await expect.poll(async () => { await run(host, guest, 5); return [await paused(host), await paused(guest)]; }).toEqual([false, false]);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
+test('Esc opens a box to leave from while the match stands still, which closes once it goes on', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const g = guest.page, wait = g.locator('#net-wait'), leave = g.locator('#btn-wait-leave');
+  await playOne(guest, 1.5);
+  await expect(wait).toHaveText('Waiting for opponent...');
+  await g.keyboard.press('Escape');
+  await playOne(guest, 0.1);
+  await expect(g.locator('#btn-keep-waiting')).toBeVisible();
+  await g.keyboard.press('Escape');
+  await playOne(guest, 0.1);
+  await expect(leave).toHaveCount(0);
+  await g.keyboard.press('Escape');
+  await playOne(guest, 0.1);
+  await expect(leave).toBeVisible();
+  await expect.poll(async () => { await run(host, guest, 10); return leave.count(); }, { timeout: 30_000 }).toBe(0);
+  // The pause button on a touch screen does the same.
+  await playOne(guest, 1.5);
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.render(); });
+  await g.locator('#touch-pause').click();
+  await expect(leave).toBeVisible();
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); });
+  await expect.poll(async () => { await run(host, guest, 10); return leave.count(); }, { timeout: 30_000 }).toBe(0);
+  expect(await g.evaluate(() => [window.kirbyMelee.onlinePaused, window.kirbyMelee.online!.lock!.request])).toEqual([false, null]);
+
+  await playOne(guest, 1.5);
+  await g.keyboard.press('Escape');
+  await playOne(guest, 0.1);
+  await g.keyboard.press('KeyS');
+  await g.keyboard.press('Enter');
+  await playOne(guest, 0.1);
+  await expect(g.locator('#menu')).toBeVisible();
+  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
+test('the result screen offers no rematch once the other player has changed the next match, and is named after the one that ended', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  const h = host.page, over = guest.page.locator('#over');
+  await destroy(host, 1);
+  await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['over', 'over']);
+  await h.click('#btn-menu');
+  await expect(over).toContainText('Your opponent is back in the picker.');
+  await expect(over.locator('button')).toHaveText(['Rematch (Enter)', 'Change ships (Esc)']);
+  // The tab of a player who looks elsewhere says that the other is waiting for them, until they look.
+  const title = await guest.page.title();
+  await show(guest, 'hidden');
+  await expect(h.locator('.player').nth(1)).toContainText('switched away');
+  await h.evaluate(() => window.kirbyMelee.setMode('team'));
+  await h.click('#btn-fight');
+  await expect(guest.page).toHaveTitle('Opponent is ready');
+  await show(guest, 'visible');
+  await expect(guest.page).toHaveTitle(title);
+  await expect(over).toContainText('has changed the next match');
+  await expect(over.locator('button')).toHaveText(['To the picker (Enter)']);
+  await guest.page.keyboard.press('Enter');
+  await playOne(guest, 0.1);
+  await expect(guest.page.locator('#menu .team-list').first()).toBeVisible();
+  expect(await guest.page.evaluate(() => window.kirbyMelee.picks.map((p) => !!p.ready))).toEqual([true, false]);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
+test('a host who looks elsewhere hears someone join, and the tab says so', async ({ browser }) => {
+  const host = await player(browser), guest = await player(browser);
+  await host.page.keyboard.press('Shift');
+  await host.page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await host.page.evaluate(() => {
+    const { sound } = window.kirbyMelee, play = sound.play, w = window as unknown as { __played: unknown[] };
+    w.__played = [];
+    sound.play = (...a) => { const p = play.apply(sound, a); if (p) w.__played.push(a[0]); return p; };
+  });
+  await show(host, 'hidden');
+  await connect(host, guest);
+  await expect(host.page).toHaveTitle('Opponent joined!');
+  expect(await host.page.evaluate(() => (window as unknown as { __played: unknown[] }).__played)).toContain(await host.page.evaluate(() => window.kirbyMelee.sound.cfg.events.joined));
+  await show(host, 'visible');
+  await expect(host.page).toHaveTitle(/Kirby Melee/i);
+  // Someone who joins and leaves again leaves nothing to look for.
+  await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(host.page.locator('#online-status')).toContainText('Your room is still open');
+  await show(host, 'hidden');
+  await connect(host, guest);
+  await expect(host.page).toHaveTitle('Opponent joined!');
+  await guest.page.evaluate(() => window.kirbyMelee.leaveOnline());
+  await expect(host.page).toHaveTitle(/Kirby Melee/i);
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+});
+
+test('someone who comes to watch between two duels sees the standings, not the picker', async ({ browser }) => {
+  const host = await player(browser), guest = await player(browser), spectator = await player(browser);
+  await connect(host, guest);
+  await host.page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await expect.poll(() => guest.page.evaluate(() => window.kirbyMelee.mode)).toBe('team');
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 2); return (await state(guest)).state; }).toBe('playing');
+  await destroy(host, 1);
+  await expect.poll(async () => { await run(host, guest, 10); return [(await state(host)).state, (await state(guest)).state]; }, { timeout: 60_000 }).toEqual(['between', 'between']);
+  await spectate(host, spectator);
+  await expect(spectator.page.locator('#between')).toContainText('Player 1 won the duel', CONFIG_SWITCH);
+  await expect(spectator.page.locator('#between .side').nth(1).locator('.lost')).toHaveCount(1);
+  expect((await state(spectator)).ships).toEqual((await state(host)).ships);
+  await playOne(spectator, 1);
+  expect([...host.errors, ...guest.errors, ...spectator.errors]).toEqual([]);
 });
 
 test('a duel ends with the host\'s result on both screens, even when the guest\'s world drifted at the end', async ({ browser }) => {
@@ -957,7 +1190,7 @@ test('a match with far too much in its world ends with a message, not a frozen p
   await run(host, guest, 5);
   expect((await state(host)).state).toBe('menu');
   await expect(host.page.locator('#toast')).toContainText('Something went wrong in the online game');
-  await expect(guest.page.locator('#toast')).toContainText('Your opponent left the game');
+  await expect(guest.page.locator('#stopped')).toContainText('Your opponent left the game');
   expect(host.errors).toEqual([]);
   for (const p of [host, guest]) await p.context.close();
 });
@@ -1011,7 +1244,7 @@ test('a page that sends messages without end is hung up on: the other player, an
   });
   await spectator.page.evaluate(() => { for (let i = 0; i < 200; i++) window.kirbyMelee.online!.link.send({ type: 'resync' }); });
   await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online!.spectators.length)).toBe(0);
-  await expect(spectator.page.locator('#toast')).toContainText('The host left');
+  await expect(spectator.page.locator('#stopped')).toContainText('The host left');
   expect((await state(host)).state, 'the players play on').toBe('playing');
   const times = () => host.page.evaluate(() => Object.fromEntries((window as unknown as { log: [string, number][] }).log) as Record<string, number>);
   await expect.poll(async () => (await times()).closed).toBeDefined();
@@ -1243,6 +1476,75 @@ async function saveTalonAndClose(h: Page, change: (talon: Record<string, unknown
 
 const talonCrew = (p: Player) => p.page.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew);
 const readyUp = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+
+test('flying by touch online: no Leave button among the controls, and the buttons are your own ship\'s', async ({ browser }) => {
+  const host = await player(browser, undefined, { phone: true }), guest = await player(browser, undefined, { phone: true });
+  const g = guest.page;
+  await connect(host, guest);
+  await g.setViewportSize({ width: 568, height: 320 });
+  await run(host, guest, 2);
+  for (const [i, p] of [host, guest].entries()) await p.page.evaluate((i) => { const k = window.kirbyMelee; k.picks[i].ship = k.config.ships[i].id; k.online!.sendPick(); }, i);
+  await run(host, guest, 2);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); });
+  await expect(g.locator('#btn-leave')).toBeVisible(); // with a keyboard it stays
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.online!.rtt = 238; k.render(); });
+
+  await expect(g.locator('#net-info')).toHaveText('238 ms ping');
+  await expect(g.locator('#btn-leave')).toHaveCount(0);
+  const name = await g.evaluate(() => window.kirbyMelee.world!.ships[1].cfg.primary!.name!);
+  await expect(g.locator('#touch-primary')).toHaveText(name);
+  const colors = await g.evaluate(() => [getComputedStyle(document.querySelector('#touch-controls')!).getPropertyValue('--pc'), ...window.kirbyMelee.colors]);
+  expect(colors[0]).toBe(colors[2]);
+  const [bar, stick, special] = await Promise.all(['#net-info', '#touch-rest', '#touch-secondary'].map(async (sel) => (await g.locator(sel).boundingBox())!));
+  expect(bar.x).toBeGreaterThanOrEqual(stick.x + stick.width);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(special.x);
+
+  // An opponent gone quiet can't be asked for a pause, so leaving is offered up with that notice, clear of the thumbs.
+  await expect(g.locator('#btn-wait-leave')).toHaveCount(0);
+  const stall = (page: Page, stalled: number) => page.evaluate((stalled) => { const k = window.kirbyMelee; Object.assign(k.online!, { waitShown: stalled, stalled }); k.render(); }, stalled);
+  await stall(g, 1);
+  await expect(g.locator('#net-wait')).toBeVisible();
+  await expect(g.locator('#btn-wait-leave')).toHaveCount(0); // it may be a mere hiccup
+  await host.page.setViewportSize({ width: 568, height: 320 });
+  await host.page.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    Object.defineProperty(o, 'givesUpIn', { configurable: true, get: () => 20 });
+    k.touchUi = true;
+    o.rtt = 238;
+  });
+  for (const p of [g, host.page]) { // the host has more there: a countdown, and "Stop waiting"
+    await stall(p, 3);
+    const leave = (await p.locator('#btn-wait-leave').boundingBox())!, ping = (await p.locator('#net-info').boundingBox())!;
+    expect(leave.y + leave.height).toBeLessThanOrEqual(ping.y);
+    expect(leave.y + leave.height).toBeLessThanOrEqual((await p.locator('#touch-secondary').boundingBox())!.y); // nor on the ability buttons
+    await p.locator('#touch-pause').click(); // the box has its own Leave, in place of that one
+    await expect(p.locator('#btn-wait-leave')).toHaveText('Leave online game');
+    await p.locator('#btn-keep-waiting').click();
+    await expect(p.locator('#btn-wait-leave')).toHaveText('Leave');
+    await stall(p, 0);
+  }
+  await expect(host.page.locator('#net-wait')).toHaveCount(0);
+  await host.page.evaluate(() => { const k = window.kirbyMelee; delete (k.online as { givesUpIn?: unknown }).givesUpIn; });
+
+  // Paused, the bar is whole again.
+  await g.evaluate(() => window.kirbyMelee.togglePause());
+  await run(host, guest, 30);
+  await expect(g.locator('#btn-quit')).toBeVisible();
+  await expect(g.locator('#btn-leave')).toBeVisible();
+
+  // Between duels that screen has its own button, except that a spectator, whose thumbs are idle, keeps the bar's.
+  await g.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.online!.lock!.paused = false;
+    k.setOverlay('between');
+  });
+  await expect(g.locator('#btn-leave')).toHaveCount(0);
+  await g.evaluate(() => { const k = window.kirbyMelee; Object.defineProperty(k, 'spectating', { get: () => true }); k.render(); });
+  await expect(g.locator('#btn-leave')).toBeVisible();
+  for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
+});
 
 test('the host saves tweaks and closes the editor before they have loaded: no match starts until they apply', async ({ browser }) => {
   const host = await player(browser);
@@ -1628,16 +1930,18 @@ test('losing the focus pauses nothing online, and Esc held between duels leaves,
 });
 
 test('an online pause that lands in the middle of a frame leaves the ships clear and still', async ({ browser }) => {
-  const host = await player(browser, undefined, { pixels: false }), guest = await player(browser, undefined, { pixels: false });
+  // A fixed delay: the two long frames below are as long as it makes them.
+  const host = await player(browser, undefined, { pixels: false, adaptiveDelay: false }), guest = await player(browser, undefined, { pixels: false });
   await connect(host, guest);
   for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await run(host, guest, 20);
   await host.page.evaluate(() => {
     const k = window.kirbyMelee, lock = k.online!.lock!;
     k.setRendering(true);
-    lock.retune = () => {}; // (the delay stays as it is)
     Object.assign(k.world!.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
     Object.assign(k.world!.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
+    // The ships have jumped, and the one frame before the pause isn't enough for the camera to follow.
+    k.renderer.updateCamera(k.world, 0, true);
     // The guest's keys are all here, so that the host can play long frames.
     for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
     k.acc = 0;

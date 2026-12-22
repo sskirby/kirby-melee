@@ -15,7 +15,9 @@ import { Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
+import { circleMeetsBox } from './ui-layout.ts';
 import { statMultiplier } from './sim/ships.ts';
+import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
@@ -57,8 +59,9 @@ const LEFT_WITHIN_MS = 5000;
 /** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
 export type HeldAction = 'leave' | 'stopWaiting';
 
-export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over';
-export type Overlay = 'menu' | 'pause' | 'over' | 'between' | 'online' | 'tweaks' | null;
+/** 'stopped': an online fight that stands still for good, as the other side has gone. */
+export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over' | 'stopped';
+export type Overlay = 'menu' | 'pause' | 'over' | 'between' | 'online' | 'tweaks' | 'stopped' | null;
 export type Mode = 'duel' | 'team';
 
 /** One player's column of the menu. */
@@ -202,8 +205,14 @@ export class Game {
   lobby: OnlineLobby;
   /** The connection to the other browser, while playing online. */
   online: OnlineSession | null = null;
-  /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom). It takes no focus then either. */
+  /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom), nor any key for `parted`. The dialog takes no focus then either. */
   dialogGrace = 0;
+  /** Online, the other side is gone (`reason`) but the fight, or its result, stays on screen until the player moves on. */
+  parted: { reason: string; keepInvite?: boolean } | null = null;
+  /** Online, while the match stands still: Esc has opened the box to leave from. */
+  waitMenu = false;
+  /** The page's own title, while the tab says something else (notify). */
+  ownTitle: string | null = null;
   /** The highlighted pause-menu button: 0 Resume, 1 Quit to menu (or Leave online game). */
   pauseChoice = 0;
   ui: Ui;
@@ -280,7 +289,7 @@ export class Game {
       this.pageClosing(e.persisted);
     });
     // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.pageHidden(); });
+    document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     this.render();
   }
 
@@ -486,6 +495,8 @@ export class Game {
 
   showMenu() {
     this.endTracking('quit');
+    this.parted = null;
+    this.waitMenu = false;
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during a match (applyTweaks)
     this.teamMatch = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
@@ -649,7 +660,12 @@ export class Game {
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
   startMatch({ ships, teams, humans, skills, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; skills?: Skill[]; seed?: number } = {}): void {
     // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
-    if (this.online && !ships && !teams) { this.online.setReady(); return; }
+    if (this.online && !ships && !teams) {
+      // From the result screen it is for the same match again. If the other player has changed something, go and see.
+      if (this.state === 'over' && !this.online.watching && !this.online.sameAgain) this.showMenu();
+      else this.online.setReady();
+      return;
+    }
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during the last match (applyTweaks)
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
@@ -795,6 +811,7 @@ export class Game {
       if (this.online.watching) return; // spectators can't pause
       // Both players stop on the same tick: the request goes out with this player's input (see Lockstep).
       const lock = this.online.lock;
+      if (lock?.paused && this.online.theirAway) return; // not until they are back
       if (lock && this.state === 'playing') lock.request = lock.paused ? 'resume' : 'pause';
       return;
     }
@@ -835,6 +852,32 @@ export class Game {
   /** An online match paused by either player. */
   get onlinePaused(): boolean { return !!this.online?.lock?.paused && this.state === 'playing'; }
 
+  /** A fight, or how it ended, is on screen: it stays there should the other player leave. */
+  get showsMatch(): boolean { return this.state === 'playing' || this.state === 'between' || this.state === 'over' || this.state === 'stopped'; }
+
+  /** The page is out of sight: another tab or app is in front, or the phone sleeps. */
+  get hidden(): boolean { return document.visibilityState === 'hidden'; }
+
+  /** Something happened that a player looking elsewhere waits for: the tab's title says so until they look, or it is so no more (null). */
+  notify(text: string | null): void {
+    if (text === null) { this.seen(); return; }
+    if (!this.hidden) return;
+    this.ownTitle ??= document.title;
+    document.title = text;
+  }
+
+  /** The player looks at the page again, or has nothing left to look for. */
+  seen(): void {
+    if (this.ownTitle !== null) document.title = this.ownTitle;
+    this.ownTitle = null;
+  }
+
+  /** Host: someone has taken the other seat. */
+  opponentJoined(): void {
+    this.notify('Opponent joined!');
+    this.sound.joined();
+  }
+
   /** A fight is on, and nobody has paused it. */
   get fighting(): boolean { return this.state === 'playing' && !this.onlinePaused; }
 
@@ -844,7 +887,26 @@ export class Game {
     else this.showMenu();
   }
 
-  /** Either player moves the pause menu's highlight with their up / down keys; Enter presses it. */
+  /** Go on: end the pause, or close the box that Esc opened while waiting. */
+  resume(): void {
+    if (this.waitMenu) this.toggleWaitMenu();
+    else this.togglePause();
+  }
+
+  /** Esc, or the touch pause button, in a fight: pause it or go on, or while it stands still for want of the other player, the box to leave from. */
+  pauseOrWait(): void {
+    if (this.netWaiting() && !this.onlinePaused) this.toggleWaitMenu();
+    else if (this.state === 'playing' || this.state === 'paused') this.togglePause();
+  }
+
+  /** Online, the match stands still, not paused: Esc opens a box to leave from, or closes it. */
+  toggleWaitMenu(): void {
+    this.waitMenu = !this.waitMenu;
+    this.pauseChoice = 0;
+    this.render();
+  }
+
+  /** Either player moves the pause menu's highlight (or that of the box while waiting) with their up / down keys; Enter presses it. */
   pauseKeys() {
     let choice = this.pauseChoice;
     for (const k of this.config.controls.players) {
@@ -852,7 +914,7 @@ export class Game {
       if (k.down && this.keys.consume(k.down)) choice = 1;
     }
     if (this.keys.consume('Enter')) {
-      if (choice === 0) this.togglePause();
+      if (choice === 0) this.resume();
       else this.quitMatch();
       return;
     }
@@ -871,6 +933,7 @@ export class Game {
   updateHud() {
     if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
+    this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
       if (!p) return;
@@ -881,6 +944,21 @@ export class Game {
       part('.energy .label').textContent = `Energy ${Math.floor(s.energy)}`;
       p.classList.toggle('dead', !s.alive);
     });
+  }
+
+  /** Dim each on-screen ability button there isn't the energy for, and hide the resting stick from over a ship (see touch-ui.tsx). */
+  updateTouchControls() {
+    const world = this.world, s = world?.ships[this.playersHere()[0]];
+    if (!world || !s) return;
+    const rest = document.getElementById('touch-rest');
+    if (rest) {
+      const box = rest.getBoundingClientRect();
+      // (Your own cloaked ship counts, anyone else's would be given away.)
+      rest.toggleAttribute('data-over-ship', this.renderer.shipSpots(world, new Set([s.id])).some((spot) => circleMeetsBox(spot, box)));
+    }
+    for (const slot of ['primary', 'secondary'] as const) {
+      document.getElementById(`touch-${slot}`)?.setAttribute('aria-disabled', String(!isPowered(world, s, slot)));
+    }
   }
 
   // ---------------------------------------------------------------- loop
@@ -961,7 +1039,7 @@ export class Game {
   /**
    * Esc, once it has been held long enough, does what it is held for. Between duels that is leaving the battle, even if
    * the next one started meanwhile (online the other player may start it). Let go sooner it was a tap: between duels
-   * that pauses the countdown or lets it go on, and in a match that stands still it asks for a pause, as in any other.
+   * that pauses the countdown or lets it go on, and in a match that stands still it opens the box to leave from.
    */
   holdEsc(dt: number): void {
     if (!this.hold) return;
@@ -978,7 +1056,10 @@ export class Game {
     }
     this.hold = null;
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
-    if (action === 'stopWaiting') { this.togglePause(); return; }
+    if (action === 'stopWaiting') {
+      this.pauseOrWait();
+      return;
+    }
     if (this.state !== 'between') return;
     if (this.online) this.leaveHint = true;
     else this.countdownPaused = !this.countdownPaused;
@@ -1005,20 +1086,22 @@ export class Game {
       if (this.keys.consume(this.config.controls.mute)) this.sound.muteKey();
       this.keys.clearPressed();
     }
+    if (this.parted) this.partedKeys(dt);
+    if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.pausePressed()) {
       if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', seconds: 0 };
-      else if (this.state === 'playing' || this.state === 'paused') this.togglePause();
+      else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
       else if (this.state === 'over') this.showMenu();
       else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
     }
-    if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
+    if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
     }
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
     this.holdEsc(dt);
-    if (this.state === 'between') this.countDown(dt);
+    if (this.state === 'between' && !this.parted) this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
     if (this.state === 'menu') this.menuKeys();
@@ -1037,8 +1120,8 @@ export class Game {
         this.acc += dt;
         let steps = 0;
         while (this.acc >= world.dt && steps++ < 30) {
-          // After an online match ends the ships just drift; nobody steers them any more.
-          const inputs = lock ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
+          // After an online duel ends the ships just drift; nobody steers them any more.
+          const inputs = this.online && this.state !== 'menu' ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
           world.step(inputs);
           this.acc -= world.dt;
           this.online?.work.check();
@@ -1080,7 +1163,7 @@ export class Game {
     }
     this.updateHud();
     // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
+    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 
@@ -1096,25 +1179,83 @@ export class Game {
     // (A host whose last guest left has a session waiting for this one, with the spectators.)
     if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this, link, me, code);
     const session = this.online;
+    const reading = this.state === 'over' && !!this.parted;
+    if (reading) this.parted = null;
     session.begin();
-    if (this.online === session) this.showMenu(); // (else they have left already)
+    if (session.gone) return; // they have left already
+    // A host still reading the last result goes on with that: it says that someone is in the picker.
+    if (reading) { session.sendPick(); this.render(); }
+    else this.showMenu();
   }
 
-  /** Host: the other player has gone (`reason`). Wait for the next in the online dialog, with the same code: `room` is the session for them. */
-  keepRoom(room: OnlineSession, reason: string, broker: BrokerState): void {
+  /**
+   * Host: the other player has gone (`reason`). `room` is the session for the next one, who can join with the
+   * same code. Wait for them in the online dialog, or `stay` with the fight or result on screen until the host moves on.
+   */
+  keepRoom(room: OnlineSession, reason: string, broker: BrokerState, stay: boolean): void {
     this.online = room;
+    this.notify(null);
     this.hazardLevel = loadHazardLevel(); // as on leaving
-    this.world = null;
     for (const p of this.picks) p.ready = false;
-    this.showMenu(); // on the spectators' screens too
+    this.lobby.reopen(room.link as NetLink, room.code, reason, broker);
+    if (stay) {
+      this.stayBehind(reason);
+      room.syncView();
+      return;
+    }
     // The dialog comes up unasked: a key meant for the match or the result screen must not press Cancel.
     this.dialogGrace = DIALOG_GRACE_SECONDS;
-    if (this.online === room) this.lobby.reopen(room.link as NetLink, room.code, reason, broker); // (else the demo behind the menu could not be played, and we left)
+    this.waitForNext();
   }
+
+  /** Host: to the online dialog, to wait for another player. */
+  waitForNext(): void {
+    const room = this.online;
+    this.world = null;
+    this.showMenu(); // on the spectators' screens too
+    if (room && this.online === room) this.setOverlay('online'); // (else the demo behind the menu could not be played, and we left)
+  }
+
+  /** The other side is gone (`reason`) while a fight or its result is on screen: leave it there, the fight at a standstill. */
+  stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
+    this.endTracking('quit');
+    this.notify(null);
+    if (!keepInvite) forgetInvite();
+    this.parted = { reason, keepInvite };
+    this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, as above
+    this.hold = null;
+    this.waitMenu = false;
+    if (this.state === 'playing') {
+      this.state = 'stopped';
+      this.sound.reset();
+      this.holdSound(); // (paused no more: at once, as a page out of sight plays no frames, and may have someone's arrival to sound)
+      this.setOverlay('stopped');
+    } else this.render();
+  }
+
+  /** Host, still looking at the last match: nobody can join any more. Tell the spectators, and say so. */
+  roomLost(why: string): void {
+    this.online?.close();
+    if (this.parted) this.parted.reason += ` ${why}`;
+    this.render();
+  }
+
+  /** The other side is gone: Enter goes on (for a host whose room is open, to wait for someone else), Esc to the menu. */
+  partedKeys(dt: number): void {
+    this.dialogGrace -= dt;
+    const esc = this.pausePressed(), enter = this.keys.consume('Enter');
+    if (this.dialogGrace > 0) return;
+    if (enter && this.online?.waiting) this.waitForNext();
+    else if (enter || esc) this.leaveParted();
+  }
+
+  /** Leave online play; from what was left on screen when the other side went, the invite stays if it still leads there. */
+  leaveParted(): void { this.leaveOnline({ keepInvite: this.parted?.keepInvite }); }
 
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */
   leaveOnline({ reason, quiet, reload, keepInvite }: { reason?: string; quiet?: boolean; reload?: boolean; keepInvite?: boolean } = {}): void {
     this.lobby.cancel();
+    this.notify(null);
     if (!keepInvite) forgetInvite();
     const o = this.online;
     this.online = null;
@@ -1136,7 +1277,7 @@ export class Game {
    */
   pageClosing(kept: boolean): void {
     if (!this.online) return;
-    if (kept) this.leaveOnline();
+    if (kept) this.leaveParted(); // (with the invite, if it still leads to a room we lost touch with)
     else this.online.close();
   }
 

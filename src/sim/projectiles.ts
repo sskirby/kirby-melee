@@ -51,7 +51,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
-    // Pulled toward flying straight at the enemy. A throw faster than maxSpeed keeps its speed if it is
+    // Pulled toward flying straight at the enemy. A launch faster than maxSpeed keeps its speed if it is
     // already heading there, and loses it in the turn if not. (A pull at the enemy itself would leave its
     // sideways speed alone, and the shot could circle it for ever.)
     const target = lureOf(world, p.owner, p);
@@ -68,7 +68,7 @@ export function updateProjectile(world: World, p: Projectile): void {
   if (p.vx || p.vy) p.angle = courseOf(p);
 
   // Proximity mines.
-  if (p.triggerRadius && p.age > world.game.combat.projectileArmTime) {
+  if (p.triggerRadius && p.age > world.game.combat.projectileArmTime * 2) {
     for (const t of world.hostileTargets(p.owner)) {
       if (world.arena.distance(p, t) < p.triggerRadius + t.r) {
         p.alive = false;

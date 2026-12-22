@@ -430,6 +430,7 @@ export interface NetConfig {
   waitingNoticeSeconds: NonNegative;
   connectTimeoutSeconds: Positive;
   pingSeconds: Positive;
+  awaySeconds: NonNegative;
   maxSpectators: Count;
 }
 

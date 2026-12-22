@@ -231,8 +231,8 @@ which is git-ignored.
 Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `Game`
 in `src/main.ts` owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
-DOM from `main.ts`, except the per-frame HUD bars in `updateHud`. The config
-editor (`editor.ts`) is still plain DOM.
+DOM from `main.ts`, except the tab's title and what changes every frame, in `updateHud`: the
+HUD bars and the touch controls' dimming. The config editor (`editor.ts`) is still plain DOM.
 
 They are styled with Tailwind utility classes in the markup (Tailwind 4 through
 its Vite plugin). Shared pieces (`Overlay`, `Title`, `Button`, `Panel`, `Card`,

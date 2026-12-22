@@ -3,8 +3,8 @@
   "name": "Mire Leech",
   "inspiration": "Star Control 2 (strange alien)",
   "role": "Attrition",
-  "description": "Steals crew up close (up to 30) and throws spore mines ahead that last until destroyed and chase the enemy.",
-  "score": 21,
+  "description": "Steals crew up close (up to 30) and drops spore mines out the back that last until destroyed and chase the enemy.",
+  "score": 20,
   "crew": 20,
   "crewMax": 30,
   "energy": {
@@ -40,9 +40,10 @@
     "type": "projectile",
     "energyCost": 8,
     "color": "#c8ff5a",
-    "speed": 200,
+    "speed": 0,
     "inheritVelocity": true,
-    "muzzles": [{ "x": 36, "y": 0 }],
+    "inheritFraction": 0.8,
+    "muzzles": [{ "x": -36, "y": 0 }],
     "damage": 6,
     "lifetime": 0,
     "radius": 7,
@@ -50,7 +51,7 @@
     "gravity": true,
     "drift": {
       "acceleration": 200,
-      "maxSpeed": 250
+      "maxSpeed": 150
     },
     "look": "mine",
     "shootable": true,
