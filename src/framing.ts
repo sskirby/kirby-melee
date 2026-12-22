@@ -79,7 +79,8 @@ function frameShips(arena: Arena, ships: readonly Framed[], cam: CameraConfig, a
  * Where a camera is looking: its centre and the height of arena it shows. `ways` is the way it takes from
  * the first ship it follows to each of them. The centre is the middle of the ships as the camera follows
  * them, moved by `shiftX`, `shiftY` on a window too small for a wreck and the survivor. The ways and that
- * middle are the same for every window shape, so all of them swing the same way round the arena.
+ * middle are the same for every window shape, so all of them swing the same way round the arena
+ * (but for a dead heat between the two ways, which a camera drawn less often can call differently: issue 174).
  */
 export interface View { x: number; y: number; h: number; ways?: Point[]; shiftX?: number; shiftY?: number }
 
