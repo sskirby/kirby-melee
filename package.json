@@ -7,7 +7,7 @@
     "start": "node tools/serve.ts",
     "build": "vite build",
     "preview": "node tools/serve.ts --built",
-    "test": "node --test test/*.test.ts",
+    "test": "node --test --test-reporter=$([ \"$CI\" ] && echo spec || echo dot) test/*.test.ts",
     "typecheck": "tsc -p .",
     "simulate": "node tools/simulate.ts",
     "test:e2e": "playwright test"

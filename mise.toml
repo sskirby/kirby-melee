@@ -23,9 +23,9 @@ depends = ["install"]
 run = "node tools/serve.ts --built"
 
 [tasks.test]
-description = "Run the simulation tests"
+description = "Run the unit tests (a dot for each, and the failures in full)"
 depends = ["install"]
-run = "node --test test/*.test.ts"
+run = "npm test"
 
 [tasks.explore]
 description = "Try the random-case tests (test/property.ts) on new cases, 50 times as many as `test` does"
