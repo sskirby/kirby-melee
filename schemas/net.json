@@ -52,6 +52,9 @@
   "pingSeconds": {
    "$ref": "#/definitions/Positive"
   },
+  "awaySeconds": {
+   "$ref": "#/definitions/NonNegative"
+  },
   "maxSpectators": {
    "$ref": "#/definitions/Count"
   }
