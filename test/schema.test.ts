@@ -201,6 +201,7 @@ test('whatever the checks let through can be fought with', async () => {
     const world = new World(config.game, [config.ships.find((s) => s.id === id)!, any(config.ships)], { seed: i });
     const pilots = world.ships.map((s) => new AIPilot(world, s));
     for (let i = 0; i < 2000 && world.time < 6; i++) world.step(pilots.map((p) => p.update()));
+    assert.ok(world.time >= 6, `${what}: the clock stands still`);
     for (const o of [...world.ships, ...world.asteroids, ...world.projectiles, ...world.drones]) assert.ok([o.x, o.y, o.vx, o.vy].every(Number.isFinite), `${what}: a ${o.kind} is nowhere`);
   }
 });
