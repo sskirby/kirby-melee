@@ -92,3 +92,23 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # One check for the rules for main to ask for, so that they needn't change when the jobs above do.
+  # needs has to name every other job here (test/ci.test.ts checks).
+  passed:
+    name: CI passed
+    needs: [unit, changes, tla, ui]
+    if: always() # (a skipped check would count as passed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every other job passed (tla may be skipped, when `changes` found nothing for it)
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+            const needs = JSON.parse(process.env.NEEDS), noModels = !needs.changes.outputs.models;
+            for (const [job, { result }] of Object.entries(needs)) {
+              console.log(job, result);
+              if (result !== "success" && !(job === "tla" && result === "skipped" && noModels)) process.exitCode = 1;
+            }'
