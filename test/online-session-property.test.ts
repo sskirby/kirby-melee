@@ -74,6 +74,8 @@ function eavesdrop(): Record<Way, Msg[]> {
   r.settle();
   // One of each keys message will do: they are most of the talk, and all alike.
   for (const w of WAYS) said[w] = said[w].filter((m, i, all) => !['in', 'feed', 'ping', 'pong'].includes(m.type) || all.findIndex((o) => o.type === m.type) === i);
+  // The picks for the team battle, as for a first match: the later ones don't count in a game that has had none.
+  for (const w of WAYS) said[w].push(...said[w].filter((m) => m.type === 'pick' && m.mode === 'team').map((m) => ({ ...m, round: 0 })));
   // Nobody drifted, so nobody asked for this.
   for (const w of ['guest to host', 'spectator to host'] as const) said[w].push({ type: 'resync' });
   return said;
@@ -168,7 +170,7 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
   hear(heard(from, 'hello'));
   if (place === 'picker') return { g, sent, tell };
 
-  const mode = ['team battle', 'between duels', 'ready for the next duel'].includes(place) ? 'team' : 'duel';
+  const mode = ['ready', 'team battle', 'between duels', 'ready for the next duel'].includes(place) ? 'team' : 'duel';
   if (me !== SPECTATOR) {
     hear({ type: 'mode', mode });
     g.pick({ ready: place === 'ready' });
