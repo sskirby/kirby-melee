@@ -79,7 +79,7 @@ module, `node tools/tla.ts Match.Duel` just one.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.
 - `Match.Tweaks.cfg`: one duel, with the host changing its tweaks three times, back and forth between two configs.
 
-The sizes are small (a few ticks, two matches) so a check takes seconds; the
+The sizes are small (a few ticks, two matches) so CI checks them all in a minute or two; the
 bugs these models find come from orderings, which small models already have.
 When you change how these messages are sent, received or acted on, change the
 model to match.

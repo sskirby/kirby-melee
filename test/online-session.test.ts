@@ -913,7 +913,8 @@ test('a spectator whose host is gone is told, whether the connection closed or w
   }
 });
 
-test('a spectator or a guest whose game breaks can use the invite link again', async () => {
+test('a spectator or a guest whose game breaks can use the invite link again', async (t) => {
+  t.mock.method(console, 'error', () => {}); // what broke is logged there
   const r = await room();
   const watcher = await browser();
   r.watch(watcher);

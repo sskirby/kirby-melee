@@ -3,12 +3,14 @@
 // hull (holograms, dissolves, glowing shells).
 
 import * as THREE from 'three';
+import { SQ } from './glsl.ts';
 import { markShared } from '../dispose.ts';
 import type { ShipModel } from '../models.ts';
 import type { Color } from '../types.ts';
 
 /** Value noise and fbm, shared by every effect shader. */
 const NOISE = /* glsl */ `
+${SQ}
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -84,7 +86,7 @@ const HULL_BODIES = {
   holo: `
     float scan = 0.55 + 0.45 * sin(gl_FragCoord.y * 1.4 - uTime * 30.0);
     float flick = 0.75 + 0.25 * noise(vec2(uTime * 40.0, q.x * 3.0));
-    c = vec4(uColor * (0.8 + 1.6 * pow(f, 2.0)), (0.6 + 0.4 * f) * scan * flick);`,
+    c = vec4(uColor * (0.8 + 1.6 * sq(f)), (0.6 + 0.4 * f) * scan * flick);`,
   /** Burns away (uK 0 -> 1) along noise, edges glowing. */
   dissolve: `
     float nz = fbm(q.xy * 7.0 + q.z * 3.0);
@@ -133,7 +135,7 @@ export function hullMaterial(kind: HullLook, color: Color): FxMaterial {
       ${NOISE}
       void main() {
         vec3 n = normalize(vN), q = vQ;
-        float f = 1.0 - abs(dot(n, normalize(vV)));
+        float f = max(0.0, 1.0 - abs(dot(n, normalize(vV)))); // (rounding can put the dot above 1)
         vec4 c = vec4(0.0);
         ${HULL_BODIES[kind]}
         gl_FragColor = vec4(c.rgb * c.a * uAlpha, 1.0);
@@ -188,7 +190,7 @@ export function shieldMaterial(color: Color): FxMaterial {
         return max(dot(a, s * 0.5), a.x);
       }
       void main() {
-        float f = 1.0 - abs(dot(normalize(vN), normalize(vV)));
+        float f = max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV))));
         vec2 hp = vQ.xy * 3.2;
         float line = smoothstep(0.43, 0.49, hexDist(hp));
         float sweep = pow(0.5 + 0.5 * sin(length(vQ.xy) * 7.0 - uTime * 6.0), 8.0);

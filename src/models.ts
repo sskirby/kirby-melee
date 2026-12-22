@@ -404,8 +404,6 @@ function toolkit(m: ModelConfig, seed: number) {
   return k;
 }
 
-export const MODEL_TYPES = Object.keys(HULLS);
-
 /** Shared building blocks for other procedural meshes (drones, projectiles: see props.ts). */
 export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh };
 
