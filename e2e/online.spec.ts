@@ -1255,21 +1255,48 @@ test('flying by touch online: no Leave button among the controls, and the button
   await expect(g.locator('#btn-leave')).toHaveCount(0);
   const name = await g.evaluate(() => window.kirbyMelee.world!.ships[1].cfg.primary!.name!);
   await expect(g.locator('#touch-primary')).toHaveText(name);
+  const colors = await g.evaluate(() => [getComputedStyle(document.querySelector('#touch-controls')!).getPropertyValue('--pc'), ...window.kirbyMelee.colors]);
+  expect(colors[0]).toBe(colors[2]);
   const [bar, stick, special] = await Promise.all(['#net-info', '#touch-rest', '#touch-secondary'].map(async (sel) => (await g.locator(sel).boundingBox())!));
   expect(bar.x).toBeGreaterThanOrEqual(stick.x + stick.width);
   expect(bar.x + bar.width).toBeLessThanOrEqual(special.x);
 
   // An opponent gone quiet can't be asked for a pause, so leaving is offered up with that notice, clear of the thumbs.
   await expect(g.locator('#btn-wait-leave')).toHaveCount(0);
-  await g.evaluate(() => { window.kirbyMelee.online!.waitShown = 1; window.kirbyMelee.render(); });
-  const leave = (await g.locator('#btn-wait-leave').boundingBox())!;
-  expect(leave.y + leave.height).toBeLessThan(special.y);
-  await g.evaluate(() => { window.kirbyMelee.online!.waitShown = 0; window.kirbyMelee.render(); });
+  const stall = (page: Page, stalled: number) => page.evaluate((stalled) => { const k = window.kirbyMelee; Object.assign(k.online!, { waitShown: stalled, stalled }); k.render(); }, stalled);
+  await stall(g, 1);
+  await expect(g.locator('#net-wait')).toBeVisible();
+  await expect(g.locator('#btn-wait-leave')).toHaveCount(0); // it may be a mere hiccup
+  await host.page.setViewportSize({ width: 568, height: 320 });
+  await host.page.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    Object.defineProperty(o, 'givesUpIn', { configurable: true, get: () => 20 });
+    k.touchUi = true;
+    o.rtt = 238;
+  });
+  for (const p of [g, host.page]) { // the host has more there: a countdown, and "Stop waiting"
+    await stall(p, 3);
+    const leave = (await p.locator('#btn-wait-leave').boundingBox())!, ping = (await p.locator('#net-info').boundingBox())!;
+    expect(leave.y + leave.height).toBeLessThanOrEqual(ping.y);
+    await stall(p, 0);
+  }
+  await expect(host.page.locator('#net-wait')).toHaveCount(0);
+  await host.page.evaluate(() => { const k = window.kirbyMelee; delete (k.online as { givesUpIn?: unknown }).givesUpIn; });
 
   // Paused, the bar is whole again.
   await g.evaluate(() => window.kirbyMelee.togglePause());
   await run(host, guest, 30);
   await expect(g.locator('#btn-quit')).toBeVisible();
+  await expect(g.locator('#btn-leave')).toBeVisible();
+
+  // Between duels that screen has its own button, except that a spectator, whose thumbs are idle, keeps the bar's.
+  await g.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.online!.lock!.paused = false;
+    k.setOverlay('between');
+  });
+  await expect(g.locator('#btn-leave')).toHaveCount(0);
+  await g.evaluate(() => { const k = window.kirbyMelee; Object.defineProperty(k, 'spectating', { get: () => true }); k.render(); });
   await expect(g.locator('#btn-leave')).toBeVisible();
   for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
 });

@@ -3,7 +3,7 @@
 // pause button. They hold the same inputs as the player's keys (Keyboard.touch), so
 // the simulation, the AI and online play can't tell a thumb from a key.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { dragStick, pressStick, readStick, STICK } from './touch.ts';
 import type { Point, Stick, StickPosition } from './touch.ts';
@@ -15,7 +15,7 @@ import type { Input } from './types.ts';
 const NO_GESTURES = 'touch-none select-none [-webkit-touch-callout:none] [-webkit-user-select:none]';
 
 /**
- * Player `p`'s controls. Game.updateHud marks an ability button `aria-disabled` while there isn't the energy for it,
+ * Player `p`'s controls. Game.updateTouchControls marks an ability button `aria-disabled` while there isn't the energy for it,
  * and the resting stick `data-over-ship` while a ship is under it; React leaves both alone.
  */
 export function TouchControls({ g, p }: { g: Game; p: number }) {
@@ -30,6 +30,8 @@ export function TouchControls({ g, p }: { g: Game; p: number }) {
   // Leaving the match (or pausing) lets go of everything.
   useEffect(() => () => { g.keys.touch[p] = undefined; }, [g, p]);
 
+  // New ones, as the thumb lifts or the fight goes on after a pause, come up as they should be, not a frame later.
+  useLayoutEffect(() => g.updateTouchControls());
   // Online, player 0's touches fly your own ship, which is the second one for a guest.
   const own = g.playersHere()[0] ?? p, ship = g.world?.ships[own];
   const name = (slot: 'primary' | 'secondary') => ship?.cfg[slot]?.name ?? (slot === 'primary' ? 'Fire' : 'Special');
@@ -88,7 +90,7 @@ function AimStick({ thrust, hold }: { thrust: boolean; hold: (change: Partial<St
             <Ring at={pos.centre} r={STICK.thrustRadius} className="border border-dashed border-(--pc)/50" />
             <Ring at={pos.thumb} r={22} className={cx('knob border-2 border-(--pc)', thrust ? 'thrusting bg-(--pc)/60' : 'bg-space/60')} />
           </>
-        : <div id="touch-rest" className="absolute bottom-6 left-[max(24px,env(safe-area-inset-left))] flex flex-col items-center gap-1 opacity-60 transition-opacity data-over-ship:opacity-0">
+        : <div id="touch-rest" className="absolute bottom-6 left-[max(24px,env(safe-area-inset-left))] flex flex-col items-center gap-1 opacity-60 data-over-ship:opacity-0">
             <div className="rounded-full border-2 border-dashed border-(--pc)/60" style={{ width: STICK.ringRadius * 2, height: STICK.ringRadius * 2 }} />
             <span className="text-2xs">Drag to aim · farther to thrust</span>
           </div>}
@@ -100,12 +102,13 @@ const Ring = ({ at, r, className }: { at: Point; r: number; className: string })
   <div className={cx('absolute -translate-1/2 rounded-full', className)} style={{ left: at.x, top: at.y, width: r * 2, height: r * 2 }} />);
 
 function FireButton({ id, size, on, set, children }: { id: string; size: string; on: boolean; set: (on: boolean) => void; children: ReactNode }) {
-  const end = () => set(false);
+  const fingers = useRef(new Set<number>()); // held until the last one lifts
+  const end = (e: ReactPointerEvent) => { if (fingers.current.delete(e.pointerId) && !fingers.current.size) set(false); };
   return (
     <div id={id} role="button"
-         className={cx('pointer-events-auto flex items-center justify-center rounded-full border-2 border-(--pc) p-1.5 text-center text-2xs leading-tight font-bold transition-opacity duration-100 aria-disabled:opacity-35',
+         className={cx('pointer-events-auto flex items-center justify-center rounded-full border-2 border-(--pc) p-1.5 text-center text-2xs leading-tight font-bold aria-disabled:opacity-35',
            size, on ? 'held bg-(--pc)/45' : 'bg-space/45')}
-         onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); set(true); }}
+         onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); fingers.current.add(e.pointerId); set(true); }}
          onPointerUp={end} onPointerCancel={end}>{children}</div>);
 }
 

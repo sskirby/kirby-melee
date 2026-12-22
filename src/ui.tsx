@@ -6,8 +6,9 @@
 // there is no "build this screen" + "update this screen" pair to keep in step,
 // and text is always escaped.
 //
-// Two things stay outside React on purpose: the HUD bars, which Game.updateHud
-// writes directly every frame, and the config editor (editor.ts).
+// Two things stay outside React on purpose: what changes every frame, which
+// Game.updateHud writes directly (the HUD bars, and what dims or hides the touch
+// controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect } from 'react';
 import type { ComponentProps, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
@@ -120,11 +121,11 @@ function App({ g }: GameProps) {
 const NetWait = ({ g, className, row, leave }: GameProps & { className: string; row?: boolean; leave?: boolean }) => (
   <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]', className)}>
     {g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
-    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && 'flex-col')}>
-      {g.online?.givesUpIn != null && <div id="net-wait-left" className="text-lg">{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
+    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
+      {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
       {g.online?.mayStopWaiting && <HoldEscButton g={g} action="stopWaiting" id="btn-stop-waiting" className="pointer-events-auto text-base font-normal" onClick={() => g.online?.stopWaiting()}>Stop waiting</HoldEscButton>}
-      {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. */}
-      {leave && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
+      {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. Not at a mere hiccup: a thumb may be coming down there. */}
+      {leave && g.online?.longStalled && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
     </div>
   </div>);
 
@@ -621,7 +622,7 @@ function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
   return (
     // One line if it fits between the screen's edges and the sound button, so that button and Leave never overlap.
     <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-16rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
-      <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between') && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
+      <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between' && !g.spectating) && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
     </Float>);
 }
 
@@ -647,7 +648,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div className="phone:text-2xs phone:whitespace-nowrap"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
+            <div className="phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
             <div className={cx('roster mt-1 flex flex-wrap gap-[3px] text-2xs empty:hidden', i > 0 && 'justify-end')}>
@@ -661,11 +662,11 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
     </div>);
 }
 
-/** One player's HUD box, mirrored for Player 2. On a phone it is small, just the name and two thin bars, so that it covers less of the fight. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
+/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
 function HudPanel({ i, color, children }: { i: number; color: Color; children: ReactNode }) {
   const edge = i ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div className={cx(`p${i} w-[260px] rounded-md border border-line bg-space/60 px-2 py-1.5 phone:w-max phone:min-w-[150px] phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
+    <div className={cx(`p${i} w-[260px] rounded-md border border-line bg-space/60 px-2 py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px] phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
          style={playerColor(color)}>
       {children}
     </div>);

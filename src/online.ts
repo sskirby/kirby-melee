@@ -398,7 +398,10 @@ export class OnlineSession {
   }
 
   /** Host, with the match standing still for want of the other player: long enough to offer not to wait for them. */
-  get mayStopWaiting(): boolean { return this.me === 0 && this.game.state === 'playing' && this.stalled >= SILENT_SECONDS; }
+  get mayStopWaiting(): boolean { return this.me === 0 && this.longStalled; }
+
+  /** The match has stood still for want of the other player for longer than a hiccup. */
+  get longStalled(): boolean { return this.game.state === 'playing' && this.stalled >= SILENT_SECONDS; }
 
   /** Host: the other player is not coming back to this match (or says so by phone): end it now, and keep the room open. */
   stopWaiting(): void {

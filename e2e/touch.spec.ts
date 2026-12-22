@@ -1,5 +1,5 @@
 // Touch controls (src/touch-ui.tsx): the aiming stick and ability buttons drive the player's ship.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { CDPSession, Page } from '@playwright/test';
 
 // A phone held sideways.
@@ -107,6 +107,26 @@ test('the special button holds the ship\'s special for as long as it is pressed'
   await expect.poll(() => held(page)).toMatchObject({ primary: false, secondary: false });
 });
 
+test('an ability button stays held until the last finger on it lifts', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 });
+  });
+  await tick(page);
+  const cdp = await page.context().newCDPSession(page), at = await centre(page, '#touch-primary');
+  const [one, two] = [{ ...at, x: at.x - 15, id: 1 }, { ...at, x: at.x + 15, id: 2 }];
+  await touch(cdp, 'touchStart', [one]);
+  await touch(cdp, 'touchStart', [one, two]);
+  await expect.poll(() => held(page)).toMatchObject({ primary: true });
+  const lifted = page.evaluate(() => new Promise((done) => document.querySelector('#touch-primary')!.addEventListener('pointerup', () => setTimeout(done, 0), { once: true })));
+  await touch(cdp, 'touchEnd', [two]);
+  await lifted;
+  expect(await held(page)).toMatchObject({ primary: true });
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(() => held(page)).toMatchObject({ primary: false });
+});
+
 test('an ability button is dimmed while there is not the energy for it', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
@@ -155,6 +175,7 @@ test('an ability button is dimmed while there is not the energy for it', async (
 });
 
 test('the resting stick hides while a ship is under it', async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   await page.evaluate(() => {
     const k = window.kirbyMelee;
@@ -162,18 +183,37 @@ test('the resting stick hides while a ship is under it', async ({ page }) => {
     k.tick(1 / 60); // drawn once, for the ships' views
   });
   const rest = page.locator('#touch-rest');
-  /** Move the camera so that ship 0 is drawn at this point of the screen. */
-  const showAt = (x: number, y: number) => page.evaluate(([x, y]) => {
-    const k = window.kirbyMelee, view = k.renderer.view, s = k.world!.ships[0], scale = innerHeight / view.h;
+  /** Move the camera so that ship `i` is drawn at this point of the screen, the other far from it. */
+  const showAt = (x: number, y: number, i = 0) => page.evaluate(([x, y, i]) => {
+    const k = window.kirbyMelee, view = k.renderer.view, s = k.world!.ships[i], scale = innerHeight / view.h;
+    Object.assign(k.world!.ships[1 - i], { x: s.x + k.world!.arena.width / 2, y: s.y });
     Object.assign(view, { x: s.x - (x - innerWidth / 2) / scale, y: s.y + (y - innerHeight / 2) / scale });
     k.updateHud();
-  }, [x, y]);
+  }, [x, y, i]);
   const at = await centre(page, '#touch-rest');
   await showAt(at.x, at.y);
   await expect(rest).toHaveCSS('opacity', '0');
-  await page.evaluate(() => { window.kirbyMelee.world!.ships[0].cloak = 5; window.kirbyMelee.updateHud(); }); // your own, so nothing is given away
+  // As the thumb lifts, the new ring is hidden from the start.
+  const cdp = await page.context().newCDPSession(page);
+  await touch(cdp, 'touchStart', [{ ...at, id: 1 }]);
+  await expect(rest).toHaveCount(0);
+  await page.evaluate(() => {
+    new MutationObserver(() => { const el = document.querySelector('#touch-rest'); if (el) (window as unknown as { __first: string }).__first ??= getComputedStyle(el).opacity; }).observe(document.querySelector('#touch-stick')!, { childList: true });
+  });
+  await touch(cdp, 'touchEnd', []);
+  await expect(rest).toHaveCount(1);
+  expect(await page.evaluate(() => (window as unknown as { __first: string }).__first)).toBe('0');
+
+  const cloaked = (i: number) => page.evaluate((i) => { window.kirbyMelee.world!.ships[i].cloak = 5; window.kirbyMelee.updateHud(); }, i);
+  await cloaked(0); // your own, so nothing is given away
   await expect(rest).toHaveCSS('opacity', '0');
   await showAt(at.x + 250, 60);
+  await expect(rest).toHaveCSS('opacity', '0.6');
+
+  // The other ship hides it too, unless it is cloaked: the other player's at this screen as much as the computer's.
+  await showAt(at.x, at.y, 1);
+  await expect(rest).toHaveCSS('opacity', '0');
+  await cloaked(1);
   await expect(rest).toHaveCSS('opacity', '0.6');
 });
 
@@ -193,6 +233,22 @@ test('on a phone the fight\'s panels are small, and a team is a row of squares',
   }
   await expect(page.locator('#hud .p0 .roster > span')).toHaveCount(6);
   await expect(page.locator('#hud .energy .label').first()).toBeHidden();
+
+  // A name from the config editor can be any length: it wraps short of the pause button.
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.evaluate(() => { const k = window.kirbyMelee; for (const s of k.world!.ships) s.cfg = { ...s.cfg, name: `The Long-Named Battlecruiser ${'x'.repeat(50)}` }; k.render(); });
+  const pause = (await page.locator('#touch-pause').boundingBox())!;
+  for (const [i, sel] of ['#hud .p0', '#hud .p1'].entries()) {
+    const { left, right, spills } = await page.locator(sel).evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, spills: el.scrollWidth > el.clientWidth }; });
+    expect(spills, sel).toBe(false);
+    if (i === 0) expect(right).toBeLessThanOrEqual(pause.x);
+    else expect(left).toBeGreaterThanOrEqual(pause.x + pause.width);
+  }
+
+  // A tablet has the room for the full panels.
+  await page.setViewportSize({ width: 1024, height: 768 });
+  expect((await page.locator('#hud .p0').boundingBox())!.width).toBe(260);
+  await expect(page.locator('#hud .energy .label').first()).toBeVisible();
 });
 
 test('a phone held upright is asked to turn sideways', async ({ page }) => {
