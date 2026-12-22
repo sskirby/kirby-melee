@@ -57,7 +57,7 @@ jobs:
       - name: Model-check the online protocol
         run: mise run tla ${{ matrix.models }}
 
-  # Six machines, each running its share of the tests one at a time: software GL uses every core,
+  # Eight machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest
@@ -65,7 +65,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
