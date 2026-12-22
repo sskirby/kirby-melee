@@ -241,6 +241,16 @@ const holding = (id: string, energy: number, rules = weightless) => {
   return { w, s, t, ab, step, regen: s.cfg.energy.regenPerSecond };
 };
 
+test('short presses of a held beam burn as much for their energy as one long one', () => {
+  const crewPerEnergy = (press: number) => {
+    const { w, s, t, step, regen } = holding('zealot_lantern', 25, { ...weightless, asteroids: { ...weightless.asteroids, count: [0, 0] } });
+    t.crew = 100;
+    for (let i = 0; i < 3 / w.dt; i++) step(i % (2 * Math.round(press / w.dt)) < Math.round(press / w.dt));
+    return (100 - t.crew) / (25 + 3 * regen - s.energy);
+  };
+  assert.ok(Math.abs(crewPerEnergy(0.1) - crewPerEnergy(1.5)) < 0.1, `${crewPerEnergy(0.1)} and ${crewPerEnergy(1.5)} crew per energy`);
+});
+
 test('a held ability that empties the battery cuts out, and comes back once there is a second of its drain', () => {
   for (const id of HELD) {
     const { w, s, ab, step, regen } = holding(id, 0);

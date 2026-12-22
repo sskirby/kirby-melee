@@ -65,6 +65,16 @@ const REVERSE_SPEED = 0.6;
 const REVERSE_TOO_CLOSE = 0.6;
 /** ...or when falling toward the central body inside this share of the safe distance. */
 const REVERSE_FALL_SHARE = 0.8;
+/** Start holding an ability (web, tractor, held beam, light wall) with more energy than this, and then hold on until the battery is dry. */
+const HOLD_START_ENERGY = 4;
+/** Web an enemy only while its nose is turned this far from us: slowing one that faces us only steadies its aim. */
+const WEB_FACING_AWAY = fromDegrees(70);
+/** ...and further off than this: a close one is easy to hit as it is. */
+const WEB_NEAREST = 250;
+/** Don't fold in behind an enemy until this long after the start: a hit in the first second can't be seen coming. */
+const FOLD_HOLD_BACK = 3;
+/** Turn a single shot around only with this share of the battery full; two are always worth it. */
+const EFFECTOR_SPARE_ENERGY = 0.6;
 /** Don't blink to within this much of the central body's safe distance: the jump leaves no time to turn away. */
 const BLINK_LANDING_ROOM = 60;
 /** With nobody to fight, cruise at this share of the speed of a circular orbit. */
@@ -320,7 +330,9 @@ export class AIPilot {
     const dx = w.arena.dx(s, target), dy = w.arena.dy(s, target);
     const distance = Math.hypot(dx, dy);
     // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
-    const weapon = s.charging?.ab ?? (isWeapon(c.primary) ? c.primary : c.secondary);
+    // A held beam goes straight ahead, and burns only what it touches: with the enemy in its range, aim that.
+    const burn = [c.primary, c.secondary].find((a): a is ChannelAbility => a?.type === 'channel' && a.damagePerSecond > 0);
+    const weapon = s.charging?.ab ?? (burn && distance < burn.range + target.r ? burn : isWeapon(c.primary) ? c.primary : c.secondary);
 
     let aimX = dx, aimY = dy;
     if (weapon?.type === 'projectile' && weapon.speed > 0) {
@@ -363,8 +375,8 @@ export class AIPilot {
     if (!ab) return false;
     const { enemy, distance, danger } = sit;
     const other = s.cfg[slot === 'primary' ? 'secondary' : 'primary'];
-    // A second ability leaves enough energy for a shot and a half of the main weapon.
-    const reserve = slot === 'secondary' && isWeapon(other) ? other.energyCost * 1.5 : 0;
+    // A second ability leaves enough energy for a shot and a half of the main weapon, unless it is there to save us.
+    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) ? other.energyCost * 1.5 : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
 
     switch (ab.type) {
@@ -389,7 +401,7 @@ export class AIPilot {
         return distance > ab.distance + 120 && sit.aimedWithin(fromDegrees(10)) && s.cd.primary <= 0 && s.energy > ab.energyCost + (other?.energyCost ?? 0);
       case 'teleport':
         if (!affordable) return false;
-        if (ab.destination === 'behindEnemy') return !!enemy && !danger && distance > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
+        if (ab.destination === 'behindEnemy') return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > 500 && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * 2;
         if (sit.bodyDistance < sit.bodySafeDistance * 0.7) return true;
         return !!enemy && s.crew < s.crewMax * 0.35 && distance < 320;
       case 'summon':
@@ -424,7 +436,7 @@ export class AIPilot {
         if (!affordable) return false;
         if (ab.status) return !!enemy && distance < ab.radius * 0.9 + enemy.r;
         const threats = this.threatsWithin(ab.radius);
-        if (ab.subvert) return threats >= 2;
+        if (ab.subvert) return threats >= 2 || (threats >= 1 && s.energy >= s.cfg.energy.max * EFFECTOR_SPARE_ENERGY);
         return threats >= 2 || (!!enemy && distance < ab.radius * 0.8 + enemy.r);
       }
       case 'cloak':
@@ -516,12 +528,12 @@ export class AIPilot {
   wantChannel(ab: ChannelAbility, sit: Situation): boolean {
     const s = this.ship;
     const { enemy, distance } = sit;
-    if (!enemy || s.energy <= 4) return false;
+    if (!enemy || (s.channel !== ab && s.energy <= HOLD_START_ENERGY)) return false;
     // A light wall goes up when the enemy is behind us.
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
-    if (!ab.pullForce) return distance < ab.range; // a web just needs the enemy in range
+    if (!ab.pullForce) return distance < ab.range && distance > WEB_NEAREST && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY); // a web
     if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
@@ -604,6 +616,14 @@ function harmReach(p: Projectile): number {
 
 function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbility {
   return !!ab && (ab.type === 'beam' || (ab.type === 'projectile' && !ab.triggerRadius));
+}
+
+/**
+ * A special that saves us (an effector turning shots around, a dead stop before a crash), so it is worth more
+ * than keeping back a shot. Doing the same for Hex Bloom's shutdown field and Basilica's ram lost them fights.
+ */
+function isDefence(ab: Ability): boolean {
+  return (ab.type === 'area' && !!ab.subvert) || (ab.type === 'buff' && !!ab.zeroVelocity);
 }
 
 function isBeam(ab: Ability | undefined): ab is BeamAbility {
