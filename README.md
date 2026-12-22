@@ -160,7 +160,9 @@ page, no server access needed (so it also works on the GitHub Pages copy).
 - In the text, Tab types an indent and Shift+Tab moves out to the buttons before it. From there
   Tab goes back in, and a second Tab goes on to the buttons after it.
 - If a tweak stops the game from starting anyway, the error screen offers to start without
-  tweaks (or add `?notweaks` to the URL) or to delete them.
+  tweaks (or add `?notweaks` to the URL) or to delete them. If it hangs the page, reload
+  (once the browser says the page is unresponsive, exit it first): the game offers the same
+  before it tries again.
 
 **[docs/config-reference.md](docs/config-reference.md)** says what every field in every
 file does (the config editor shows the same note for the field under the cursor):

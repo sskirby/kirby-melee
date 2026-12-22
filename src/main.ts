@@ -1,8 +1,9 @@
 // Browser entry point: loads config, runs the menu, matches, HUD and game loop.
 
-import { fromTweaks, loadConfig, browserReadJson, readJsonWithin } from './config.ts';
+import { fromTweaks, loadConfig, browserReadJson, DownloadError, readJsonWithin } from './config.ts';
 import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, countFightFiles, tweakedReadJson } from './tweaks.ts';
+import { clearStarting, markStarting, neverStarted } from './starting.ts';
 import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
@@ -43,6 +44,16 @@ const NO_SHIPS: ReadonlySet<number> = new Set();
 /** How long Esc is held where that does more than a tap (HeldAction). */
 const HOLD_SECONDS = 1;
 
+/** The game stops for good once this many frames have failed without STEADY_SECONDS of good ones since. (Not in a row: many a frame does nothing that could fail.) */
+const MOST_FAILED_FRAMES = 10;
+const STEADY_SECONDS = 1;
+/** No more kinds of error than this are reported from failed frames, besides the one that stops the game. */
+const MOST_REPORTED = 5;
+/** The game is up once a frame comes this soon after the one before, in milliseconds: slower than that, its buttons can hardly be pressed. */
+const UP_WITHIN_MS = 1000;
+/** Someone who leaves the page this soon after the game started, in milliseconds, wasn't driven away by a page that hung. */
+const LEFT_WITHIN_MS = 5000;
+
 /** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
 export type HeldAction = 'leave' | 'stopWaiting';
 
@@ -80,6 +91,10 @@ async function boot() {
   const saved = store.load(); // once: it says what an update of the tweaks had to drop (store.warnings) only the first time
   const tweaks = tweaksOff ? {} : saved;
   const tweaked = Object.keys(tweaks).length;
+  if (tweaked && neverStarted()) {
+    showFatal('The last time the game tried to start with your saved tweaks, it never got going.', store, { title: 'Start without your tweaks?', reload: 'Try again with them' });
+    return;
+  }
   let game: Game, where = 'config';
   try {
     let problems: Problem[] = [];
@@ -92,6 +107,7 @@ async function boot() {
     if (problems.length) console.warn(`The config has mistakes the game can be played with:\n${describeProblems(problems)}`); // for whoever is editing the files
     const mine = tweaked ? await fromTweaks(problems, browserReadJson) : [];
     where = 'start';
+    if (tweaked) markStarting();
     game = new Game(config, { files: tweaks, tweaked, tweaksOff, saved: Object.keys(saved).length });
     // Saved tweaks that had to be updated for a new config format, and lost something on the way.
     const notes = [...store.warnings];
@@ -100,13 +116,15 @@ async function boot() {
     if (notes.length) game.toast(notes.join('\n'), 15000);
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
+    clearStarting(); // (a tab in the background may wait here for long, and be closed)
     await afterPaint();
-    // Once it runs, an error in a frame ends the loop for good: the same way out. (The error goes on to the browser, so it is reported as any other.)
+    if (tweaked) markStarting();
+    // Once it runs, errors in frame after frame end the loop for good: the same way out.
     // The player's own tweaks are only to blame if they are in use, and not the host's.
-    game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, 'The game stopped'));
+    game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, { title: 'The game stopped' }), clearStarting);
   } catch (err) {
-    const noWebGL = err instanceof NoWebGLError; // no fault of the tweaks
-    showFatal(err, tweaked && !noWebGL ? store : null);
+    const noWebGL = err instanceof NoWebGLError;
+    showFatal(err, tweaked && !noWebGL && !(err instanceof DownloadError) ? store : null); // (those two are no fault of the tweaks)
     reportError(err, { where: noWebGL ? 'webgl' : where, tweaked: tweaked ? 'yes' : 'no' });
     return;
   }
@@ -130,14 +148,19 @@ function afterPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 }
 
-function showFatal(err: unknown, store: TweakStore | null, title = 'Could not start') {
+/** `store`: the tweaks to offer a start without, if they may be to blame. `reload`: what the Reload button says. */
+function showFatal(err: unknown, store: TweakStore | null, { title = 'Could not start', reload = 'Reload' } = {}) {
   console.error(err);
+  clearStarting(); // the player gets a say now
   // A saved tweak broke the config: offer a way out without opening the console.
-  const go = (change: (u: URL) => void) => { const u = new URL(location.href); change(u); u.searchParams.delete('join'); location.assign(u.href); };
+  // (An invite in the address stays: it is dropped as soon as it leads nowhere, see forgetInvite.)
+  const go = (change: (u: URL) => void) => { const u = new URL(location.href); change(u); location.assign(u.href); };
   renderFatal($('#ui'), {
     title,
-    message: String((err as Error)?.message ?? err),
+    message: String((err as Error)?.message ?? err) + (err instanceof DownloadError ? '\n\nCheck your internet connection, then reload.' : ''),
     store,
+    reload,
+    onReload: () => location.reload(),
     onNoTweaks: () => go((u) => u.searchParams.set('notweaks', '')),
     onReset: () => { store?.clear(); go((u) => u.searchParams.delete('notweaks')); },
   });
@@ -185,6 +208,17 @@ export class Game {
   editor!: ConfigEditor;
   last = 0;
   onStopped?: (err: unknown) => void;
+  /** Called once the game runs well enough to be used. */
+  onUp?: () => void;
+  /** How many frames have been played to their end. */
+  played = 0;
+  /** Frames that failed since the last steady spell, and the seconds of good ones since the last of them. */
+  failedFrames = 0;
+  steady = 0;
+  /** What went wrong in frames so far, each reported once. */
+  reported = new Set<string>();
+  /** A frame failed, perhaps in drawing the UI, which React then takes down: draw it again. */
+  redraw = false;
   /** A frame failed while the config editor was open: says so, once the player has finished there. */
   stoppedBehindEditor?: () => void;
   manual = false;
@@ -239,7 +273,10 @@ export class Game {
     this.ui = mountUi($('#ui'), this);
     this.setupEditor();
     this.sound.onChange = () => this.render();
-    window.addEventListener('pagehide', (e) => this.pageClosing(e.persisted));
+    window.addEventListener('pagehide', (e) => {
+      if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
+      this.pageClosing(e.persisted);
+    });
     // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
     this.render();
@@ -269,9 +306,10 @@ export class Game {
     return known.filter((id) => id !== null).map((id) => this.ship(id));
   }
 
-  /** Run, starting with the menu's demo. `onStopped`: a frame threw this error, and no more will come. */
-  start(onStopped: (err: unknown) => void) {
+  /** Run, starting with the menu's demo. `onStopped`: frames kept failing, the last with this error, and no more will come. */
+  start(onStopped: (err: unknown) => void, onUp?: () => void) {
     this.onStopped = onStopped;
+    this.onUp = onUp;
     this.startDemo();
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
@@ -689,13 +727,13 @@ export class Game {
     const tm = this.teamMatch!;
     tm.record(result);
     if (tm.over) { this.showResult(); return; }
-    this.sound.result(resultCue(null, [], true));
-    this.state = 'between';
+    this.state = 'between'; // (at once: if a frame fails after this, the next must not record the duel again)
     this.betweenTimer = this.config.teams.intermissionSeconds;
     this.countdownPaused = false;
     this.leaveHint = false;
     if (this.online) this.online.next = null;
     this.setOverlay('between');
+    this.sound.result(resultCue(null, [], true));
   }
 
   /** Enter / Next battle, or the intermission running out. */
@@ -818,9 +856,9 @@ export class Game {
 
   showResult() {
     this.endTracking('finished');
-    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
     this.state = 'over';
     this.setOverlay('over');
+    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
   }
 
   // ---------------------------------------------------------------- HUD
@@ -843,6 +881,7 @@ export class Game {
   // ---------------------------------------------------------------- loop
 
   frame(now: number): void {
+    if (this.played && now - this.last < UP_WITHIN_MS) this.isUp();
     if (this.matchStats && this.fighting) this.matchStats.frame(now - this.last);
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
@@ -854,21 +893,57 @@ export class Game {
       f.since = now;
     }
     try {
+      if (this.redraw) { this.render(); this.redraw = false; }
       if (!this.manual) this.tick(dt);
+      this.played++;
+      this.steady += dt;
+      if (this.steady >= STEADY_SECONDS) this.failedFrames = 0;
     } catch (err) {
-      this.sound.reset();
-      if (this.editor.isOpen) this.stoppedBehindEditor = () => this.onStopped?.(err); // there may be unsaved edits in it
-      else this.onStopped?.(err);
-      throw err;
+      if (!this.goesOn(err)) return;
     }
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  /**
+   * A frame failed with this error. One can go wrong without harm to the next, so the game goes on, but not with
+   * an online match: its step may be half done, and the two sides no longer in step. False if too many
+   * have failed, so that the game has stopped.
+   */
+  goesOn(err: unknown): boolean {
+    this.failedFrames++;
+    this.steady = 0;
+    this.redraw = true;
+    this.keys.clearPressed(); // a key whose action fails doesn't get to do it again
+    if (this.online && this.state !== 'menu') {
+      try {
+        this.online.playable(() => { throw err; }); // reports it, and leaves with a message
+        return true;
+      } catch (leaving) { err = leaving; }
+    }
+    const what = String(err), stopped = this.failedFrames >= MOST_FAILED_FRAMES;
+    if (!this.reported.has(what) && (stopped || this.reported.size < MOST_REPORTED)) {
+      this.reported.add(what);
+      globalThis.reportError(err); // to the browser, as if nobody had caught it
+    }
+    if (!stopped) return true;
+    this.sound.reset();
+    const stop = () => { this.online?.close(); this.onStopped?.(err); };
+    if (this.editor.isOpen) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
+    else stop();
+    return false;
+  }
+
+  /** The game can be used now. */
+  isUp(): void {
+    this.onUp?.();
+    this.onUp = undefined;
   }
 
   /**
    * Stop the real-time loop; the caller drives time with tick(dt). Used to
    * record replays at a steady frame rate however slow the machine is.
    */
-  setManual(on = true) { this.manual = on; }
+  setManual(on = true) { this.manual = on; this.isUp(); }
 
   /** Skip drawing (tests that only check game state run much faster without it). */
   setRendering(on = true) { this.rendering = on; }
