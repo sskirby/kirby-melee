@@ -4,7 +4,7 @@
   "inspiration": "Star Control 2 (strange alien)",
   "role": "Attrition",
   "description": "Steals crew up close (up to 30) and throws spore mines ahead that last until destroyed and chase the enemy.",
-  "score": 19,
+  "score": 21,
   "crew": 20,
   "crewMax": 30,
   "energy": {
@@ -49,7 +49,7 @@
     "mass": 2.4,
     "gravity": true,
     "drift": {
-      "acceleration": 240,
+      "acceleration": 200,
       "maxSpeed": 250
     },
     "look": "mine",

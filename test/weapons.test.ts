@@ -337,6 +337,36 @@ test('a spore mine catches ships that hold their course, wherever they are headi
   }
 });
 
+test('a spore mine never circles a ship that sits still, whichever way it was thrown', () => {
+  for (const away of [200, 400]) for (let angle = 0; angle <= 180; angle += 30) for (const leechSpeed of [0, 250]) {
+    const { w, s, t } = duel('mire_leech', 'talon_interceptor', { rules: weightless });
+    s.vx = leechSpeed;
+    t.x = away * Math.cos(angle * Math.PI / 180); t.y = s.y + away * Math.sin(angle * Math.PI / 180);
+    const crew = t.crew;
+    w.step([{ secondary: true }]);
+    for (let i = 0; i < 8 / w.dt && t.crew === crew; i++) hold(w, w.dt, [{}], t);
+    assert.ok(t.crew < crew, `enemy ${away} away, ${angle} degrees off the nose, Leech at ${leechSpeed}`);
+  }
+});
+
+test('a spore mine thrown at full speed goes off on an enemy close ahead, not behind it', () => {
+  for (const away of [90, 120, 150]) {
+    const { w, s, t } = duel('mire_leech', 'talon_interceptor', { rules: weightless });
+    s.vx = 250; t.x = away; t.y = s.y + 60; // just off the line, so that the ships don't collide
+    const crew = t.crew;
+    w.step([{ secondary: true }]);
+    hold(w, 0.5, [{}], t);
+    assert.ok(t.crew < crew, `${away} ahead`);
+  }
+});
+
+test('a shot with an inheritFraction gets that share of the ship\'s speed', () => {
+  const { w, s } = duel('mire_leech', 'dominion_wedge', { rules: weightless, aCfg: withAbility('mire_leech', 'secondary', { speed: 0, inheritFraction: 0.8, drift: undefined }) });
+  s.vx = 200;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(w.projectiles[0].vx - 160) < 1e-6, `80% of the ship's speed (${w.projectiles[0].vx})`);
+});
+
 test('a drifting shot is pulled toward the enemy, but never past its top drift speed', () => {
   const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
   const ab = ability(s.cfg, 'secondary', 'projectile');
@@ -538,7 +568,7 @@ test('a mine arms before it goes off', () => {
   w.useAbility(s, 'secondary');
   const mine = w.projectiles[0];
   Object.assign(mine, { x: t.x - t.r - 40, y: t.y });
-  const arming = still.combat.projectileArmTime * 2;
+  const arming = still.combat.projectileArmTime;
   run(w, arming - 0.05);
   assert.ok(mine.alive, 'the enemy is close enough, but it is not armed yet');
   assert.equal(t.crew, t.cfg.crew);
