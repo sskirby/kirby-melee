@@ -321,6 +321,8 @@ test('the pause screen has one highlight, which Tab and the flight keys both mov
   await expect(selected).toHaveText('Quit to menu');
   for (const past of ['btn-quit', 'sound-toggle']) { // whichever button Tab got to, a flight key takes over
     await tabTo(page, past);
+    const rings = await page.locator('button').evaluateAll((all) => all.filter((b) => getComputedStyle(b).outlineStyle !== 'none').map((b) => b.id));
+    expect(rings, 'only the button that Enter presses has a ring').toEqual([past]);
     await press(page, 'KeyW');
     await expect(selected).toContainText('Resume');
     await press(page, 'Enter');
