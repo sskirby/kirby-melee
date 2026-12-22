@@ -1,0 +1,100 @@
+// Fights between any two ships at the press of any keys: the rules that no step may break. These
+// find what nobody thought of; a rule about one ability needs a test of its own (weapons, fields...).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fc from 'fast-check';
+import { check } from './property.ts';
+import { byId, calm, config, ships } from './arena.ts';
+import { World } from '../src/sim.ts';
+import { HAZARD_LEVELS } from '../src/hazard-level.ts';
+import { countActive } from '../src/sim/abilities.ts';
+import { unpackInput } from '../src/net.ts';
+import { radians } from '../src/angles.ts';
+import type { Ability, ShipConfig, Slot } from '../src/types.ts';
+
+const SLOTS: Slot[] = ['primary', 'secondary'];
+const abilities = (cfg: ShipConfig) => SLOTS.map((slot) => cfg[slot]).filter((ab): ab is Ability => !!ab);
+const crewsDrones = (cfg: ShipConfig) => abilities(cfg).some((ab) => ab.type === 'summon' && ab.crewFromShip);
+
+/** Ships with drones, a light wall or a way to swap places, where rules have broken before: picked more often than the rest. */
+const tricky = ships.filter((s) => abilities(s).some((ab) => ab.type === 'summon' || ab.type === 'improbability' || (ab.type === 'channel' && ab.trail)));
+const ship = fc.oneof(fc.constantFrom(...ships), fc.constantFrom(...tricky)).map((s) => s.id);
+/** Both players' keys, packed, held for some ticks. */
+const hold = fc.record({ ticks: fc.integer({ min: 1, max: 60 }), p1: fc.nat(31), p2: fc.nat(31) });
+const fight = fc.record({
+  a: ship, b: ship, seed: fc.nat(1e6), level: fc.constantFrom(...HAZARD_LEVELS),
+  x: fc.integer({ min: -1200, max: 1200 }), gap: fc.integer({ min: 60, max: 500 }),
+  facing: fc.tuple(fc.integer({ min: -3, max: 3 }), fc.integer({ min: -3, max: 3 })),
+  keys: fc.array(hold, { minLength: 1, maxLength: 40, size: 'max' }),
+});
+
+/** What must hold after every step. `was` is each ship just before it. */
+function rules(w: World, was: { crew: number; alive: boolean; safe: boolean }[], wasOver: boolean): void {
+  for (const list of [w.ships, w.projectiles, w.drones, w.asteroids]) {
+    for (const e of list) {
+      assert.ok([e.x, e.y, e.vx, e.vy].every(Number.isFinite), `${e.kind} at ${e.x},${e.y} going ${e.vx},${e.vy}`);
+      assert.ok(Math.abs(e.x) <= w.arena.width / 2 && Math.abs(e.y) <= w.arena.height / 2, `${e.kind} outside the arena`);
+    }
+    assert.ok(list.length < 400, `${list.length} ${list[0]?.kind}s`);
+  }
+  w.ships.forEach((s, i) => {
+    assert.ok(Number.isInteger(s.crew) && s.crew >= 0 && s.crew <= s.crewMax, `crew ${s.crew} of ${s.crewMax}`);
+    assert.ok(s.energy >= 0 && s.energy <= s.cfg.energy.max, `energy ${s.energy} of ${s.cfg.energy.max}`);
+    assert.equal(s.alive, s.crew > 0, `alive with ${s.crew} crew`);
+    assert.ok(was[i].alive || !s.alive, 'back from the dead');
+    if (was[i].safe && !crewsDrones(s.cfg)) assert.ok(s.crew >= was[i].crew, 'hurt through a shield'); // (launching boarders costs crew too)
+    if (s.tether) assert.ok(was[s.tether.target.player].alive, 'a line to a dead ship');
+    for (const ab of abilities(s.cfg)) {
+      if (ab.type === 'cloak') assert.ok(s.cloak <= ab.duration, `cloaked for ${s.cloak} more`);
+// (A launch of several goes ahead with room for only one: issue 148)
+      if ('maxActive' in ab && ab.maxActive) assert.ok(countActive(w, s, ab) < ab.maxActive + (ab.count ?? 1), `${countActive(w, s, ab)} out, at most ${ab.maxActive}`);
+    }
+  });
+  for (const d of w.drones) assert.ok(was[d.owner.player].alive, 'a drone outlives its ship'); // (it goes on the next step)
+  if (w.over && !wasOver) { // (the winner may still die later: the result stands)
+    const left = w.ships.filter((s) => s.alive);
+    assert.equal(w.winner, left.length === 1 ? left[0].player : -1, 'winner');
+  }
+}
+
+test('fights: whatever the ships and keys, the rules hold on every step', () => check(fight, (f) => {
+  const w = new World(config, [byId(f.a), byId(f.b)], { seed: f.seed, hazardLevel: f.level });
+  w.ships.forEach((s, i) => { w.arena.place(s, f.x + i * f.gap, 500); s.vx = s.vy = 0; s.angle = radians(f.facing[i]); });
+  for (const { ticks, p1, p2 } of f.keys) {
+    // Full batteries, so that keys do something all the way through.
+    for (const s of w.ships) if (s.alive) s.energy = s.cfg.energy.max;
+    const keys = [unpackInput(p1), unpackInput(p2)];
+    for (let i = 0; i < ticks; i++) {
+      const was = w.ships.map((s) => ({ crew: s.crew, alive: s.alive, safe: s.shield > 2 * w.dt || s.invuln > 2 * w.dt }));
+      const wasOver = w.over;
+      w.step(keys);
+      w.events.length = 0;
+      rules(w, was, wasOver);
+    }
+  }
+}, { runs: 60 }));
+
+test('jumps: none lands in the central body, outside the arena, or near an enemy it was to escape', () => {
+  const jumpers = ships.flatMap((s) => SLOTS.filter((slot) => s[slot]?.type === 'blink' || s[slot]?.type === 'teleport').map((slot) => ({ id: s.id, slot })));
+  const place = (x: number, y: number) => fc.record({ x: fc.integer({ min: -x, max: x }), y: fc.integer({ min: -y, max: y }), angle: fc.integer({ min: -31, max: 31 }).map((n) => radians(n / 10)) });
+  // Often near the central body, where a landing can go wrong.
+  const spot = fc.oneof(place(config.arena.width / 2 - 1, config.arena.height / 2 - 1), place(600, 600));
+  return check(fc.record({ jumper: fc.constantFrom(...jumpers), seed: fc.nat(1e6), from: spot, enemy: spot }), ({ jumper, seed, from, enemy }) => {
+    const w = new World({ ...calm, variety: config.variety }, [byId(jumper.id), ships[0]], { seed });
+    const [s, t] = w.ships, body = w.centralBody;
+    Object.assign(s, from, { vx: 0, vy: 0 });
+    Object.assign(t, enemy, { vx: 0, vy: 0 });
+    fc.pre([s, t].every((e) => w.arena.distance(e, body) > body.r + e.r));
+    const ab = s.cfg[jumper.slot]!;
+    let landed = false;
+    w.onEvent = (e) => {
+      if (e.type !== 'blink' || e.id !== s.id || landed) return;
+      landed = true;
+      assert.ok(Math.abs(s.x) <= w.arena.width / 2 && Math.abs(s.y) <= w.arena.height / 2, `outside the arena at ${s.x},${s.y}`);
+      assert.ok(w.arena.distance(s, body) >= body.r + s.r, 'in the central body');
+      if (ab.type === 'teleport' && ab.destination === 'random') assert.ok(w.arena.distance(s, t) >= (ab.minDistanceFromEnemy ?? 0), `${Math.round(w.arena.distance(s, t))} from the enemy`);
+    };
+    for (let i = 0; i < 400 && !landed && s.alive; i++) w.step([{ [jumper.slot]: i === 0 }]);
+    assert.ok(landed || !s.alive, 'never jumped');
+  }, { runs: 500 });
+});

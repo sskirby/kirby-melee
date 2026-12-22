@@ -1,0 +1,68 @@
+// The arena, rays, angles and speeds everything else is built on, as rules that hold for any numbers.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fc from 'fast-check';
+import { check } from './property.ts';
+import { Arena } from '../src/arena.ts';
+import { Ray } from '../src/ray.ts';
+import { normAngle, radians } from '../src/angles.ts';
+import { limitSpeed, speedOf, turnToward } from '../src/motion.ts';
+
+const W = 4800, H = 2700; // (different, so that mixing them up shows)
+const arena = new Arena(W, H);
+
+/** A number from `lo` to `hi`, any part of the range as likely as another. (Most of fc.double's lie next to 0.) */
+const num = (lo: number, hi: number) => fc.integer({ min: Math.ceil(lo * 1000), max: Math.floor(hi * 1000) }).map((n) => n / 1000);
+const inside = fc.record({ x: num(-W / 2, W / 2 - 0.001), y: num(-H / 2, H / 2 - 0.001) });
+const anywhere = fc.record({ x: num(-5 * W, 5 * W), y: num(-5 * H, 5 * H) });
+const near = (a: number, b: number, why: string, within = 1e-6) => assert.ok(Math.abs(a - b) <= within, `${why}: ${a}, not ${b}`);
+
+test('arena: a body placed anywhere lands inside, as far from everything as it was', () => check(fc.tuple(anywhere, inside), ([p, q]) => {
+  const e = { x: 0, y: 0 };
+  arena.place(e, p.x, p.y);
+  assert.ok(e.x >= -W / 2 && e.x < W / 2 && e.y >= -H / 2 && e.y < H / 2, `outside at ${e.x},${e.y}`);
+  near(arena.distance(e, q), arena.distance(p, q), 'distance');
+}, { runs: 2000 }));
+
+test('arena: the way between two points is the shortest of all the ways round, and leads there', () => check(fc.tuple(inside, inside), ([a, b]) => {
+  let shortest = Infinity;
+  for (const i of [-1, 0, 1]) for (const j of [-1, 0, 1]) shortest = Math.min(shortest, Math.hypot(b.x + i * W - a.x, b.y + j * H - a.y));
+  const d = arena.distance(a, b);
+  near(d, shortest, 'distance');
+  near(arena.distance(b, a), d, 'distance back');
+  near(arena.distance(arena.pointFrom(a, arena.bearing(a, b), d), b), 0, 'miss');
+}, { runs: 2000 }));
+
+test('ray: it enters a circle where walking along it first touches', () => {
+  const shot = fc.record({ from: inside, angle: num(-4, 4), along: num(-200, 1100), aside: num(-150, 150), radius: num(1, 120), length: num(1, 900) });
+  return check(shot, ({ from, angle, along, aside, radius, length }) => {
+    const ray = new Ray(arena, from.x, from.y, radians(angle));
+    const p = arena.pointFrom(arena.pointFrom(from, radians(angle), along), radians(angle + Math.PI / 2), aside);
+    const entry = ray.entry(p, radius, length);
+    const step = 0.5;
+    let walked: number | null = null;
+    for (let s = 0; s <= length && walked === null; s += step) if (arena.distance(ray.pointAt(s), p) <= radius) walked = s;
+    if (walked !== null) assert.ok(entry !== null && entry <= walked + 1e-6 && entry > walked - step - 1e-6, `${entry}, walked ${walked}`);
+    else if (entry !== null) { // a graze between two steps
+      assert.ok(entry <= length);
+      near(arena.distance(ray.pointAt(entry), p), radius, 'distance at entry', 1e-3);
+    }
+  }, { runs: 1000 });
+});
+
+test('angles: normAngle keeps the direction, within half a turn; turnToward goes the short way and never past', () => check(fc.tuple(num(-100, 100), num(-100, 100), num(0, 4)), ([a, b, most]) => {
+  const n = normAngle(a);
+  assert.ok(Math.abs(n) <= Math.PI);
+  near(Math.cos(n), Math.cos(a), 'cos');
+  near(Math.sin(n), Math.sin(a), 'sin');
+  const left = Math.abs(normAngle(b - a));
+  near(Math.abs(normAngle(b - turnToward(radians(a), radians(b), radians(most)))), Math.max(0, left - most), `left of ${left} after ${most}`);
+}, { runs: 2000 }));
+
+test('motion: limitSpeed caps the speed and keeps the course', () => check(fc.tuple(num(-900, 900), num(-900, 900), num(1, 900)), ([vx, vy, cap]) => {
+  const e = { x: 0, y: 0, vx, vy };
+  limitSpeed(e, cap);
+  near(speedOf(e), Math.min(cap, Math.hypot(vx, vy)), 'speed');
+  near(e.vx * vy, e.vy * vx, 'course', 1e-3);
+  assert.ok(e.vx * vx >= 0 && e.vy * vy >= 0, 'turned round');
+}, { runs: 2000 }));
