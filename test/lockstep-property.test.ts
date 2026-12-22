@@ -1,11 +1,12 @@
 // The online lockstep (Lockstep in src/net.ts) over a bad network, as one property: whatever is
 // lost, late or out of order, whoever stalls, pauses, changes delay or drifts, both players end in
 // the same fight. The TLA+ models (tla/) check the design in every order of events, for matches of
-// a few ticks; this runs the code itself, resends and real worlds included, on a sample of longer ones.
+// a few ticks; this runs the code itself, resends and real worlds included, on a sample of longer ones. (Not long enough for
+// the guest to run out of the keys it keeps: test/net.test.ts covers that.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
-import { check } from './property.ts';
+import { check, seldom } from './property.ts';
 import { calm, ships } from './arena.ts';
 import { World } from '../src/sim.ts';
 import { Lockstep, unpackInput } from '../src/net.ts';
@@ -32,9 +33,6 @@ interface Frame {
   drift?: boolean;
 }
 interface Match { delay: number; hashEvery: number; frames: Frame[] }
-
-/** `arb` in one frame of `freq`, and nothing in the rest. */
-const seldom = <T>(arb: fc.Arbitrary<T>, freq: number) => fc.option(arb, { freq, nil: undefined });
 
 const frame: fc.Arbitrary<Frame> = fc.record({
   who: fc.constantFrom(0 as const, 1 as const),
@@ -109,7 +107,7 @@ function play({ delay, hashEvery, frames }: Match): void {
   for (let i = 0; i < 12; i++) for (const who of [0, 1] as const) good(who, 0);
 
   assert.deepEqual([host.tick, guest.tick], [end, end], 'stuck');
-  assert.equal(guest.paused, host.paused, 'paused on one side only');
+  assert.deepEqual([guest.paused, guest.pausedBy], [host.paused, host.pausedBy], 'not paused alike, or by whom');
   assert.ok(!guest.awaitingSnapshot, 'still waiting for a snapshot');
   assert.equal(hashWorld(guest.world), hashWorld(host.world), 'different worlds');
   // (The fingerprint leaves some of the world out.)

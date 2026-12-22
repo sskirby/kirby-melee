@@ -132,8 +132,8 @@ Keep the whole wait on CI under two minutes.
 A rule that must hold for any input (a round trip, both players ending in the same fight) can be a
 property: `test/<feature>-property.test.ts`, with `check` from `test/property.ts` (fast-check). They
 run with the unit tests, on the same cases every time. After changing what one covers, also run
-`mise run explore`, which tries 50 times as many new ones. Keep a case it finds as an example.
-A rule about one situation is better as an ordinary test.
+`mise run explore`, which tries 50 times as many new ones. Keep a case it finds as an ordinary test.
+A rule about one situation is better as one from the start.
 
 ### Writing browser tests
 
