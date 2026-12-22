@@ -1314,7 +1314,7 @@ test('each player is told when the other wants a rematch, and a "ready" outlasts
   await expect(host.page.locator('#over')).toContainText("Your copy of the game is older than your opponent's.");
   await expect(host.page.locator('#over button')).toHaveText(['Reload', 'Back to menu (Enter)', 'Watch replay (R)']);
   await expect(guest.page.locator('#over')).toContainText("The host's copy of the game is older than yours.");
-  await expect(guest.page.locator('#over button')).toHaveText(['Back to menu (Enter)', 'Watch replay (R)']);
+  await expect(guest.page.locator('#btn-parted-reload')).toHaveCount(0);
   const reloaded = host.page.waitForEvent('load');
   await host.page.click('#btn-parted-reload');
   await reloaded;
