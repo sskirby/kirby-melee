@@ -49,6 +49,12 @@ test('a small budget does not get the same ships every time', () => {
   }
 });
 
+test('a team just within the slack counts, with decimal scores too', () => {
+  const two = [{ id: 'a', score: 14.1 }, { id: 'b', score: 16.1 }];
+  const drawn = new Set(Array.from({ length: 50 }, (_, k) => drawTeam(two, 17, { ...rules, drawSlack: 2 }, makeRng(k))[0]));
+  assert.deepEqual([...drawn].sort(), ['a', 'b']);
+});
+
 test('draws are random but repeatable from a seed', () => {
   const a = drawTeam(ships, 100, rules, makeRng(1));
   const b = drawTeam(ships, 100, rules, makeRng(1));

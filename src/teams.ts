@@ -46,8 +46,9 @@ export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsCo
     }
     tried.push({ team, total });
   }
+  // (The 1e-9 is for decimal scores: 16.1 - 14.1 comes out a hair over 2.)
   const fullest = Math.max(...tried.map((t) => t.total));
-  const best = tried.find((t) => t.total >= fullest - (rules.drawSlack ?? 0))!.team;
+  const best = tried.find((t) => fullest - t.total <= (rules.drawSlack ?? 0) + 1e-9)!.team;
   // A budget below the cheapest ship still gets one ship: a team can't be empty.
   if (!best.length && ships.length) return [ships.reduce((a, b) => (b.score < a.score ? b : a)).id];
   return best;
