@@ -21,8 +21,9 @@ test('nothing moves as the page loads', async ({ page }) => {
     }).observe({ type: 'layout-shift', buffered: true });
   });
   const frames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  // Hold the scripts back until the bare page has been drawn, as on a slow connection: only what was drawn can shift.
-  await page.route('**/*.js', async (route) => { await frames(); await route.continue(); });
+  // Hold the game's script back until the bare page has been drawn, as on a slow connection: only what was drawn can shift.
+  // Only that one: the texture workers' scripts come later, and one still held when the test ends would fail it.
+  await page.route('**/*.js', async (route) => { await frames(); await route.continue(); }, { times: 1 });
   await openGame(page);
   await expect(page.locator('#menu')).toBeVisible();
   await frames();
