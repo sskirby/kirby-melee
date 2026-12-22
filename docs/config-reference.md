@@ -449,6 +449,15 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `ai.minimumAimToleranceDegrees.beam` | A straight beam. |
 | `ai.minimumAimToleranceDegrees.burn` | A held close-range burn. |
 | `ai.minimumAimToleranceDegrees.dive` | A damaging blink. |
+| `ai.skillLevels` | The Skill switch on the menu, one for each computer player: what Easy and Hard do to the settings above. Normal is those settings as they are. |
+| `ai.skillLevels.easy` | The easy pilot: it thinks less often, aims worse and spares its energy. |
+| `ai.skillLevels.hard` | The hard pilot: it thinks more often and aims better. |
+| `ai.skillLevels.easy.reactionTimeMultiplier` | ai.reactionTime is multiplied by this (default 1.5). Well above 1, a ship that turns fast swings past its target and wobbles. |
+| `ai.skillLevels.easy.aimErrorMultiplier` | ai.aimErrorDegrees is multiplied by this (default 1.5). |
+| `ai.skillLevels.easy.energyShare` | The share of the energy its battery takes in that it lets itself use, from 0 to 1 (default 0.6). Below 1 it attacks in bursts and holds its fire in between, and meanwhile doesn't shield or dodge shots, though it still uses abilities that get it clear of the central body, its hazards and asteroids. It never makes up for more than half a battery, so a beam that takes the whole battery goes over the share. This weakens every ship; the other two do little to ships with homing shots or drones. |
+| `ai.skillLevels.hard.reactionTimeMultiplier` | ai.reactionTime is multiplied by this (default 0.25). Well above 1, a ship that turns fast swings past its target and wobbles. |
+| `ai.skillLevels.hard.aimErrorMultiplier` | ai.aimErrorDegrees is multiplied by this (default 0). |
+| `ai.skillLevels.hard.energyShare` | The share of the energy its battery takes in that it lets itself use, from 0 to 1 (default 1). Below 1 it attacks in bursts and holds its fire in between, and meanwhile doesn't shield or dodge shots, though it still uses abilities that get it clear of the central body, its hazards and asteroids. It never makes up for more than half a battery, so a beam that takes the whole battery goes over the share. This weakens every ship; the other two do little to ships with homing shots or drones. |
 | `render` | How the arena is drawn: camera, sky, glow and effects. Looks only, but for `camera`. |
 | `render.cameraFov` | The camera's field of view, in degrees (smaller is flatter, more like a map). |
 | `render.starCount` | Background stars. |

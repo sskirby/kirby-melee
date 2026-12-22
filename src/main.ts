@@ -6,6 +6,7 @@ import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
+import { isSkill, type Skill } from './skill.ts';
 import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
@@ -48,6 +49,7 @@ export type Mode = 'duel' | 'team';
 export interface PlayerPick {
   ship: string;          // a ship id, or RANDOM_SHIP
   human: boolean;
+  skill: Skill;          // how well the computer flies, when it does
   budget: number;
   team: string[];
   ready?: boolean;
@@ -286,7 +288,7 @@ export class Game {
   /** Player i's column as it is before anyone has chosen anything. */
   firstChoice(i: number): PlayerChoice {
     const { ships } = this.config;
-    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, budget: this.withinBudgets(this.config.teams.defaultBudget) };
+    return { ship: (ships[i] ?? ships[0]).id, human: i === 0, skill: 'normal', budget: this.withinBudgets(this.config.teams.defaultBudget) };
   }
 
   /** As everywhere else, the least wins if tweaks put it above the most. */
@@ -299,7 +301,7 @@ export class Game {
   rememberChoices(): void {
     if (this.online) return;
     // A budget left at the default isn't a choice: it follows the default if that is tweaked.
-    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, budget }, i) => ({ ship, human, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
+    this.localChoices = { mode: this.mode, players: this.picks.map(({ ship, human, skill, budget }, i) => ({ ship, human, skill, ...(budget !== this.firstChoice(i).budget ? { budget } : {}) })) };
     // With the player's tweaks off for this visit, a ship of theirs may be missing from the menu: that is no reason to forget it.
     if (!(this.tweaks.tweaksOff && this.tweaks.saved)) saveLocalChoices(this.localChoices);
   }
@@ -309,10 +311,10 @@ export class Game {
     const { mode, players } = this.localChoices, { ships, teams } = this.config;
     this.mode = mode ?? 'duel';
     this.picks.forEach((pick, i) => {
-      const first = this.firstChoice(i), { ship = first.ship, human = first.human, budget: chosen = first.budget } = players[i] ?? {};
+      const first = this.firstChoice(i), { ship = first.ship, human = first.human, skill = first.skill, budget: chosen = first.budget } = players[i] ?? {};
       const budget = this.withinBudgets(chosen);
       const redraw = budget !== pick.budget || !pick.team.length || !teamFits(pick.team, budget, ships, teams);
-      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, budget });
+      Object.assign(pick, { ship: ship === RANDOM_SHIP || this.shipById(ship) ? ship : first.ship, human, skill, budget });
       if (redraw) this.rollTeam(pick);
     });
   }
@@ -331,6 +333,13 @@ export class Game {
     if (human === this.picks[i].human) return;
     this.picks[i].human = human;
     this.pilotClicked = true;
+    this.pickChanged(this.picks[i]);
+  }
+
+  /** Easy, Normal or Hard was clicked, for a player the computer flies. */
+  setSkill(i: number, skill: unknown): void {
+    if (this.online || !isSkill(skill) || skill === this.picks[i].skill) return;
+    this.picks[i].skill = skill;
     this.pickChanged(this.picks[i]);
   }
 
@@ -535,7 +544,7 @@ export class Game {
     return ids;
   }
 
-  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[] } = {}): void {
+  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[] } = {}): void {
     this.renderer.reset();
     const world = new World(this.config.game, shipCfgs, { seed, crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined });
     this.world = world;
@@ -546,7 +555,7 @@ export class Game {
       if (ev.type === 'over') this.duelOver(w, crewStart);
       this.sound.onEvent(ev, w);
     };
-    this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s) }));
+    this.controllers = world.ships.map((s, i): Controller => (humans[i] ? { human: i } : { ai: new AIPilot(world, s, start.skills?.[i]) }));
     this.renderer.ownShips = new Set(this.playersHere().map((i) => world.ships[i].id));
     this.sound.newFight(this.renderer.ownShips);
     this.acc = 0;
@@ -566,12 +575,12 @@ export class Game {
   }
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
-  startMatch({ ships, teams, humans, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; seed?: number } = {}): void {
+  startMatch({ ships, teams, humans, skills, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; skills?: Skill[]; seed?: number } = {}): void {
     // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
     if (this.online && !ships && !teams) { this.online.setReady(); return; }
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during the last match (applyTweaks)
-    if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false })); }
-    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false })); }
+    if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
+    if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     for (const p of this.picks) p.ready = false;
     this.trackMatch();
     if (this.mode === 'team') {
@@ -581,7 +590,7 @@ export class Game {
       return;
     }
     this.teamMatch = null;
-    this.newWorld(this.resolveShips().map((id) => this.ship(id)), this.picks.map((p) => p.human), seed);
+    this.newWorld(this.resolveShips().map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { skills: this.picks.map((p) => p.skill) });
     this.beginPlaying();
   }
 
@@ -611,7 +620,7 @@ export class Game {
       winner: world.winner ?? -1,
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
-      pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? 'ai' : 'human')),
+      pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
       info: this.matchStats?.info ?? { mode: this.mode },
     });
   }
@@ -635,7 +644,7 @@ export class Game {
     const n = tm.duels.length;
     // A replayed battle (fixed seed) replays every duel the same way.
     const seed = this.teamSeed == null ? undefined : (this.teamSeed + n * 7919) >>> 0;
-    this.newWorld(ids.map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { crew, energy });
+    this.newWorld(ids.map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { crew, energy, skills: this.picks.map((p) => p.skill) });
     this.beginPlaying();
   }
 

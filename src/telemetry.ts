@@ -287,7 +287,7 @@ export interface DuelReport {
   /** The winning player (0 or 1), or -1 when both died. */
   winner: number;
   seconds: number;
-  /** Who flew each ship: human or ai. */
+  /** Who flew each ship: human, ai, ai-easy or ai-hard. */
   pilots: string[];
   /** What was played: mode, players, quality (as MatchStats.info). */
   info: Record<string, string>;

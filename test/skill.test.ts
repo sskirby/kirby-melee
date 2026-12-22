@@ -1,0 +1,162 @@
+// The computer pilot's skill levels (src/skill.ts, src/ai.ts). That normal changes no fight: test/replays.test.ts.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AIPilot } from '../src/ai.ts';
+import { World } from '../src/sim.ts';
+import { hashWorld } from '../src/netstate.ts';
+import { DEFAULT_SKILL_LEVELS, skillLevel, type Skill } from '../src/skill.ts';
+import { byId, config, still } from './arena.ts';
+import { radians } from '../src/angles.ts';
+import type { GameConfig, SkillLevel } from '../src/types.ts';
+
+/** `still` with one level changed. */
+const rules = (easy: SkillLevel): GameConfig => ({ ...still, ai: { ...still.ai, skillLevels: { easy } } });
+
+/** A fight to the end (or `seconds`) between two computer players. */
+function fight(game: GameConfig, ids: [string, string], skills: [Skill?, Skill?], seed: number, seconds = 120): World {
+  const w = new World(game, ids.map(byId), { seed });
+  const pilots = w.ships.map((s, i) => new AIPilot(w, s, skills[i]));
+  for (let i = 0; i < seconds / w.dt && !w.over; i++) w.step(pilots.map((p) => p.update()));
+  return w;
+}
+
+test('normal is the config as written, whatever the levels say, and so is a level that changes nothing', () => {
+  const plain = hashWorld(fight(still, ['talon_interceptor', 'hive_kraken'], [], 4, 15));
+  const same = { reactionTimeMultiplier: 1, aimErrorMultiplier: 1, energyShare: 1 };
+  assert.equal(hashWorld(fight(rules({ energyShare: 0 }), ['talon_interceptor', 'hive_kraken'], ['normal', 'normal'], 4, 15)), plain);
+  assert.equal(hashWorld(fight(rules(same), ['talon_interceptor', 'hive_kraken'], ['easy', 'easy'], 4, 15)), plain);
+  assert.notEqual(hashWorld(fight(still, ['talon_interceptor', 'hive_kraken'], ['easy', 'normal'], 4, 15)), plain);
+});
+
+test('what the config leaves out of a level is as shipped', () => {
+  assert.deepEqual(config.ai.skillLevels, DEFAULT_SKILL_LEVELS);
+  assert.deepEqual(skillLevel(rules({ energyShare: 0.9 }), 'easy'), { ...DEFAULT_SKILL_LEVELS.easy, energyShare: 0.9 });
+  assert.deepEqual(skillLevel({ ...still, ai: { ...still.ai, skillLevels: undefined } }, 'hard'), DEFAULT_SKILL_LEVELS.hard);
+});
+
+test('a level scales how often the pilot thinks and how far its aim wanders', () => {
+  const pilot = (skill: Skill) => { const w = new World(still, [byId('red_marlin'), byId('red_marlin')], { seed: 1 }); const p = new AIPilot(w, w.ships[0], skill); p.update(); return p; };
+  const [easy, normal, hard] = (['easy', 'normal', 'hard'] as const).map(pilot);
+  assert.equal(easy.thinkTimer, normal.thinkTimer * 1.5);
+  assert.equal(hard.thinkTimer, normal.thinkTimer * 0.25);
+  assert.ok(Math.abs(easy.aimError / normal.aimError - 1.5) < 1e-9, `${easy.aimError} ${normal.aimError}`);
+  assert.equal(Math.abs(hard.aimError), 0);
+});
+
+test('an easy pilot beats a normal one much less often, and a hard one more often, even in ships that need no aim', () => {
+  // The Kraken fights with drones and the Warden with homing missiles: worse aim and slower reactions hardly weaken them.
+  /** The share of 40 fights (20 in each ship, with the same ship on both sides) that the pilot of this skill wins. */
+  const wins = (skill: Skill, ...ids: [string, string]) => {
+    let won = 0;
+    for (const id of ids) for (let seed = 0; seed < 20; seed++) {
+      const me = seed % 2, w = fight(config, [id, id], me ? ['normal', skill] : [skill, 'normal'], 100 + seed);
+      if (w.over && w.winner === me) won++;
+    }
+    return won / 40;
+  };
+  // Far enough from the measured shares (about 0.2 and 0.95) that a change of balance doesn't trip them.
+  const easy = wins('easy', 'hive_kraken', 'stasis_warden'), hard = wins('hard', 'variable_kestrel', 'iron_swarm');
+  assert.ok(easy < 0.35, `easy won ${easy}`);
+  assert.ok(hard > 0.5, `hard won ${hard}`);
+});
+
+test('a pilot that spares its energy attacks in bursts, and spends about its share', () => {
+  // The enemy sits right in front of it and can't be hurt, so it always wants to fire.
+  const spent = (energyShare: number) => {
+    const w = new World(rules({ reactionTimeMultiplier: 1, aimErrorMultiplier: 0, energyShare }), [byId('iron_swarm'), byId('dominion_wedge')], { seed: 2 });
+    const [s, t] = w.ships, pilot = new AIPilot(w, s, 'easy');
+    let used = 0, bursts = 0, firing = false;
+    for (let i = 0; i < 60 / w.dt; i++) {
+      Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0), crew: s.crewMax });
+      Object.assign(t, { x: 200, y: 1100, vx: 0, vy: 0, crew: t.crewMax });
+      const { primary } = pilot.update(), before = s.energy;
+      if (primary && !firing) bursts++;
+      firing = primary;
+      w.step([{ primary }]);
+      used += Math.max(0, before - s.energy);
+    }
+    return { share: used / (60 * s.cfg.energy.regenPerSecond), bursts };
+  };
+  const half = spent(0.5), none = spent(0);
+  assert.ok(half.share > 0.45 && half.share < 0.65, `${half.share}`);
+  assert.ok(half.bursts > 3, `${half.bursts} bursts`);
+  assert.ok(none.share < 0.1, `${none.share}`);
+});
+
+test('energy the enemy drains does not count as spent, nor does a team battle starting on a low battery', () => {
+  const w = new World(still, [byId('talon_interceptor'), byId('dominion_wedge')], { seed: 2, energy: [2, null] });
+  const [s, t] = w.ships, pilot = new AIPilot(w, s, 'easy');
+  pilot.update();
+  assert.equal(pilot.spent, 0);
+  for (let i = 0; i < 10 / w.dt; i++) {
+    Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, crew: s.crewMax });
+    Object.assign(t, { x: 2000, y: 1100, vx: 0, vy: 0 });
+    pilot.update();
+    w.step([]);
+    if (i % 30 === 0) s.energy = Math.max(0, s.energy - 2);
+  }
+  assert.deepEqual([pilot.spent, pilot.holdingFire], [0, false]);
+});
+
+test('every way to use energy counts, and an easy pilot never owes more than half a battery', () => {
+  /** What a ship uses with these buttons down for a second. */
+  const used = (id: string, input: object, seconds = 1) => {
+    const w = new World(still, [byId(id), byId('dominion_wedge')], { seed: 2 });
+    Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+    const full = w.ships[0].energy;
+    let regen = 0;
+    for (let i = 0; i < seconds / w.dt; i++) { const before = w.ships[0].energy, u = w.energyUsed[0] ?? 0; w.step([input]); regen += w.ships[0].energy - before + (w.energyUsed[0] ?? 0) - u; }
+    assert.ok(Math.abs(full + regen - w.energyUsed[0] - w.ships[0].energy) < 1e-6);
+    assert.ok(regen > -1e-9 && regen <= w.ships[0].cfg.energy.regenPerSecond * seconds + 1e-6, `${id}: ${regen} came back`);
+    return w.energyUsed[0];
+  };
+  assert.ok(used('iron_swarm', { primary: true }) > 0, 'a plain shot');
+  assert.ok(used('red_marlin', { primary: true }) > byId('red_marlin').primary!.energyCost, 'a shot charged by holding it');
+  assert.ok(used('stasis_warden', { secondary: true }) > 4, 'a held beam');
+  assert.ok(used('dawnstar_battleship', { primary: true, secondary: true }, 4) > 20, 'a beam that takes the whole battery');
+
+  const w = new World(still, [byId('iron_swarm'), byId('dominion_wedge')], { seed: 2 }), pilot = new AIPilot(w, w.ships[0], 'easy');
+  w.energyUsed[0] = 1000;
+  pilot.update();
+  assert.equal(pilot.spent, w.ships[0].cfg.energy.max / 2);
+});
+
+test('an easy ship with no regen uses up its battery, as nothing would ever pay for a burst', () => {
+  const cfg = byId('iron_swarm');
+  const w = new World(still, [{ ...cfg, energy: { ...cfg.energy, regenPerSecond: 0 } }, byId('dominion_wedge')], { seed: 2 });
+  const pilot = new AIPilot(w, w.ships[0], 'easy');
+  w.energyUsed[0] = 1000;
+  pilot.update();
+  assert.equal(pilot.holdingFire, false);
+});
+
+test('while it holds its fire, a pilot still gets clear of the central body, and sees through a shot or a ram it has begun', () => {
+  const holding = (id: string, place: (w: World) => void) => {
+    const w = new World(still, [byId(id), byId('dominion_wedge')], { seed: 2 });
+    Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
+    Object.assign(w.ships[1], { x: 250, y: 1100, vx: 0, vy: 0 });
+    place(w);
+    const think = (hold: boolean) => { const p = new AIPilot(w, w.ships[0], 'easy'); p.holdingFire = hold; return p.think(); };
+    return [think(false), think(true)];
+  };
+  const [free, held] = holding('iron_swarm', () => {});
+  assert.deepEqual([free.primary, held.primary], [true, false]);
+  // A jump away from the central body.
+  const away = holding('chrome_raider', (w) => Object.assign(w.ships[0], { y: w.centralBody.r + w.ships[0].r + 30, vy: -100, angle: radians(Math.PI / 2) }));
+  assert.deepEqual(away.map((d) => d.secondary), [true, true]);
+  // The Red Marlin charges its shot: letting go would fire it.
+  const charging = holding('red_marlin', (w) => { w.step([{ primary: true }]); Object.assign(w.ships[0], { x: 0, y: 1100, vx: 0, vy: 0 }); });
+  assert.deepEqual(charging.map((d) => d.primary), [true, true]);
+  // The Shard Lattice holds its crystal until it is near the enemy: letting go bursts it.
+  const crystal = holding('shard_lattice', (w) => { w.step([{ primary: true }]); Object.assign(w.ships[1], { x: 450 }); });
+  assert.deepEqual(crystal.map((d) => d.primary), [true, true]);
+  // The Basilica keeps its prow on the enemy, and its engine on.
+  const ram = holding('basilica_dreadnought', (w) => { Object.assign(w.ships[1], { x: 300, y: 1200 }); w.step([{ secondary: true }]); });
+  assert.deepEqual(ram.map((d) => [d.thrust, d.left, d.right]), [[true, true, false], [true, true, false]]);
+  // A boost already on is no reason to buy another.
+  const boost = holding('iron_swarm', (w) => { Object.assign(w.ships[1], { x: 900 }); w.step([{ secondary: true }]); w.ships[0].cd.secondary = 0; });
+  assert.deepEqual(boost.map((d) => d.secondary), [true, false]);
+  // Any other special waits too.
+  const web = holding('stasis_warden', () => {});
+  assert.deepEqual(web.map((d) => d.secondary), [true, false]);
+});

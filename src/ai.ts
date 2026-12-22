@@ -7,7 +7,8 @@
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Projectile } from './sim.ts';
-import type { Ability, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
+import type { Ability, AbilityType, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, SkillLevel, Slot } from './types.ts';
+import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { isOwn } from './sim/common.ts';
@@ -54,6 +55,12 @@ const ASTEROID_CLEARANCE = 8;
 const ASTEROID_SHOT_ANGLE = fromDegrees(15);
 /** A shot that would pass this close to our hull still counts as about to hit: neither of us flies perfectly straight. */
 const NEAR_MISS_MARGIN = 12;
+/** A pilot that uses only a share of its energy (an easy one) holds its fire after spending this much of a full battery more than that share. */
+const BURST_ENERGY = 0.25;
+/** ...and never owes more than this much of one, so that it is back before long, even after a shot that takes the whole battery (which then uses more than its share). */
+const MOST_OWED = 0.5;
+/** What it may use even then, to get away from the central body, its flares and jets, or an asteroid. Not against enemy fire: that it doesn't defend itself is part of being easy. */
+const ESCAPES: ReadonlySet<AbilityType | undefined> = new Set<AbilityType>(['shield', 'blink', 'teleport', 'rewind', 'buff', 'maneuver']);
 /** Fighting distance for a ship whose config doesn't give one. */
 const DEFAULT_PREFERRED_RANGE = 250;
 /** Close in only while pointing this near the aim, and slower than this share of top speed. */
@@ -165,11 +172,21 @@ export class AIPilot {
   decision: Input;
   thinkTimer: number;
   aimError: Radians;
+  skill: Skill;
+  /** What that skill does to the config's settings. */
+  level: Required<SkillLevel>;
+  /** For a pilot that uses only a share of its energy: is it holding its fire, what has it spent beyond that share, and all it had used a step ago (world.energyUsed). */
+  holdingFire = false;
+  spent = 0;
+  lastUsed: number;
 
-  constructor(world: World, ship: Ship) {
+  constructor(world: World, ship: Ship, skill: Skill = 'normal') {
     this.world = world;
     this.ship = ship;
     this.cfg = world.game.ai;
+    this.skill = skill;
+    this.level = skillLevel(world.game, skill);
+    this.lastUsed = world.energyUsed[ship.player] ?? 0;
     const least = { ...DEFAULT_MINIMUM_AIM_TOLERANCE, ...this.cfg.minimumAimToleranceDegrees };
     this.minimumAim = { shot: toRadians(least.shot), chargedShot: toRadians(least.chargedShot), beam: toRadians(least.beam), burn: toRadians(least.burn), dive: toRadians(least.dive) };
     this.rng = world.rng;
@@ -178,15 +195,41 @@ export class AIPilot {
     this.aimError = radians(0);
   }
 
-  /** Called once per simulation step. Re-plans every `reactionTime` seconds. */
+  /** Called once per simulation step. Re-plans every `reactionTime` seconds (more or less often, by its skill). */
   update(): Input {
+    this.countEnergy();
     this.thinkTimer -= this.world.dt;
     if (this.thinkTimer <= 0) {
-      this.thinkTimer = this.cfg.reactionTime;
-      this.aimError = toRadians(times(this.cfg.aimErrorDegrees, this.rng() * 2 - 1));
+      this.thinkTimer = this.cfg.reactionTime * this.level.reactionTimeMultiplier;
+      this.aimError = toRadians(times(this.cfg.aimErrorDegrees, (this.rng() * 2 - 1) * this.level.aimErrorMultiplier));
       this.decision = this.think();
     }
     return this.decision;
+  }
+
+  /**
+   * An easy pilot uses only a share of the energy its battery takes in: after spending a burst's worth it
+   * holds its fire until that share has paid for it. (Firing for a share of the time isn't enough: a ship with
+   * homing shots or drones then spends as much as ever, as its battery fills up in the pauses.)
+   */
+  countEnergy(): void {
+    const { max, regenPerSecond } = this.ship.cfg.energy;
+    if (this.level.energyShare >= 1 || regenPerSecond <= 0) return; // (without regen nothing would ever pay for a burst)
+    const used = this.world.energyUsed[this.ship.player] ?? 0;
+    // What it does while it holds its fire counts too: without a limit it could be quiet for a minute.
+    this.spent = Math.min(max * MOST_OWED, this.spent + used - this.lastUsed - regenPerSecond * this.world.dt * this.level.energyShare);
+    this.lastUsed = used;
+    if (this.spent <= 0) { this.spent = 0; this.holdingFire = false; }
+    else if (this.spent >= max * BURST_ENERGY) this.holdingFire = true;
+  }
+
+  /**
+   * May it press this button now? While it holds its fire, only to get away from something it is about to hit, or to see
+   * through what it has begun: a shot it holds (letting go would fire it) or a ram (want() steers it).
+   */
+  mayUse(slot: Slot, sit: Situation): boolean {
+    const s = this.ship, ab = s.cfg[slot];
+    return !this.holdingFire || (sit.danger && ESCAPES.has(ab?.type)) || s.heldShot[slot] || s.holdCharge?.slot === slot || (ab?.type === 'buff' && !!ab.ramDamage && s.buff?.ab === ab);
   }
 
   think(): Input {
@@ -204,8 +247,8 @@ export class AIPilot {
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
 
-    out.primary = out.primary || this.want('primary', sit);
-    out.secondary = this.want('secondary', sit);
+    out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
+    out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
