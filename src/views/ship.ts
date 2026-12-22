@@ -213,7 +213,7 @@ export class ShipView implements EntityView<Ship> {
     // Buffs, spool-ups, shields, cloaks and status effects have their own looks
     // (src/fx/auras.ts); only a buff those don't cover gets a pulsing halo.
     const drawn = this.host.abilityFx.ship(m, e, world, frameDt, e.cloak > 0 && !cloaked);
-    this.hitFlash.update(frameDt);
+    this.hitFlash.update(frameDt, Math.max(0, ...world.ships.map((s) => (s === e ? 0 : s.channel?.damagePerSecond ?? 0))));
     const halo = e.buff && !drawn ? e.buff.ab : null;
     this.shutdownSparks(e, frameDt);
     m.halo.visible = !!halo;

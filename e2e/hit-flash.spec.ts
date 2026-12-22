@@ -83,3 +83,27 @@ test('the flash covers the hull but not an afterburner\'s flames, and draws noth
   expect(seen.lit[0]).toEqual(seen.lit[1]);
   expect(seen.after).toBe(0);
 });
+
+test('a ship under a held beam glows until the beam is let go, then goes dark at once', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'zealot_lantern'], humans: [true, true], seed: 5 });
+    k.setRendering(true);
+    const w = k.world!, [a, b] = w.ships, key = k.config.controls.players[1].secondary;
+    Object.assign(a, { x: -200, y: 700, vx: 0, vy: 0, angle: 0 });
+    Object.assign(b, { x: 150, y: 700, vx: 0, vy: 0, angle: Math.PI });
+    const level = () => (k.renderer.views.get(a.id) as unknown as { hitFlash: { glow: { level: number } } }).hitFlash.glow.level;
+    k.keys.down.add(key);
+    const during: number[] = [];
+    for (let i = 0; i < 60; i++) { k.tick(1 / 60); if (i >= 30) during.push(level()); }
+    // Let go just after a hit, when the glow would otherwise wait for the next one.
+    for (let i = 0, { crew } = a; i < 30 && a.crew === crew; i++) k.tick(1 / 60);
+    k.keys.down.delete(key);
+    for (let i = 0; i < 9; i++) k.tick(1 / 60);
+    return { least: Math.min(...during), after: level() };
+  });
+  expect(seen.least).toBeGreaterThan(0.3);
+  expect(seen.after).toBe(0);
+});
