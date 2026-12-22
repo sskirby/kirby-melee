@@ -66,7 +66,7 @@ test('a job that failed some other way is shown by its type errors, or by its la
 });
 
 test('a file that did not load, a model of online play and the check of the live site are shown with what is wrong', () => {
-  const loading = `✔ good (5ms)\nfile:///b.test.ts:2\nthrow new Error('config broken');\n      ^\n\nError: config broken\n    at file:///b.test.ts:2:7\n    at run (node:internal/modules/esm/loader:698:42)\n\nNode.js v26.15.0\n✖ b.test.ts (102ms)\nℹ fail 1\n\n✖ failing tests:\n\ntest at b.test.ts:1:1\n✖ b.test.ts (102ms)\n  'test failed'\n##[error]Process completed with exit code 1.\n`;
+  const loading = `✔ good (5ms)\nfile:///b.test.ts:2\nthrow new Error('config broken');\n      ^\n\nError: config broken\n    at file:///b.test.ts:2:7\n${'    at deeper (file:///b.test.ts:3:3)\n'.repeat(20)}\nNode.js v26.15.0\n✖ b.test.ts (102ms)\nℹ fail 1\n\n✖ failing tests:\n\ntest at b.test.ts:1:1\n✖ b.test.ts (102ms)\n  'test failed'\n##[error]Process completed with exit code 1.\n`;
   assert.match(whatFailed(log(loading)), /^✖ b\.test\.ts.*Error: config broken/s);
   const states = Array.from({ length: 60 }, (_, i) => `State ${i}`).join('\n');
   assert.match(whatFailed(log(`✔ Match.Room: no errors\n✖ Match.Duel\nError: Invariant Agree is violated.\n${states}\n##[error]Process completed with exit code 1.\n`)), /^✖ Match\.Duel\nError: Invariant Agree is violated\./);
@@ -138,6 +138,7 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
   const cases: [RegExp, Record<string, unknown[]>][] = [
     [/no "Verified" stamp/, github({ body: STAMPED.split('\n')[0] }, [GREEN])],
     [/^Failed on aaaaaaa/, github({}, [red])],
+    [/^Failed on aaaaaaa.*Reviewed and verified/s, github({}, [[...GREEN.slice(0, 2), check(3, 'Reviewed and verified', 'failure')]])],
     [/goes into flak, not main/, github({ base: { ref: 'flak' } }, [GREEN])],
     [/is a draft/, github({ draft: true }, [GREEN])],
     [/outside the project/, github({ author_association: 'NONE' }, [GREEN])],

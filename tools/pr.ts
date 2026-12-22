@@ -21,8 +21,8 @@ import type { Review } from './stamp.ts';
 const REPO = 'repos/sskirby/kirby-melee';
 const POLL_SECONDS = Number(process.env.PR_POLL_SECONDS ?? 10); // (the tests are in more of a hurry)
 const GIVE_UP_MINUTES = 20;
-/** How many times to look for something GitHub is bound to start, before its absence means something. */
-const LOOKS_TO_START = 6;
+/** How many times to look for a check, or a deploy, that GitHub is bound to start, before its absence means something. */
+const LOOKS_FOR_CHECK = 6, LOOKS_FOR_DEPLOY = 30;
 /** The checks a PR needs (CLAUDE.md, Merging). */
 const CI = 'CI passed', STAMPS = 'Reviewed and verified';
 
@@ -61,7 +61,12 @@ export function whatFailed(log: string): string {
       const test = body.slice(at, starts[i + 1]), end = test.findIndex((l) => /^\s+(Error Context:|\d+ failed$|at .*node:internal)/.test(l));
       const shown = test.slice(0, end < 0 ? LINES : Math.min(end, LINES)).filter((l) => l.trim());
       // Of a file that didn't even load, the list says only that. Its error stands above the file's first mention.
-      if (shown[1]?.trim() === "'test failed'") shown.push(...first.slice(0, first.indexOf(test[0])).filter((l) => l.trim() && !/^[✔ℹ]|node:internal|^Node\.js v/.test(l)).slice(-LINES / 2));
+      if (shown[1]?.trim() === "'test failed'") {
+        const above = first.slice(0, first.indexOf(test[0])).filter((l) => l.trim());
+        // It starts with the place it was thrown from.
+        const from = above.findLastIndex((l) => /^(file:\/\/|\/|node:).*:\d+$/.test(l));
+        shown.push(...(from < 0 ? above.slice(-LINES) : above.slice(from, from + LINES)));
+      }
       return shown.join('\n');
     });
     if (starts.length > TESTS) tests.push(`...and ${starts.length - TESTS} more`);
@@ -175,7 +180,7 @@ async function until<T>(waitingFor: string, look: () => Promise<T | undefined>):
 /** The failed jobs among these, with what went wrong in each. A job that only gathers up the others has nothing of its own to say. */
 async function explain(jobs: { id: number; name: string; html_url: string }[]): Promise<string> {
   const own = jobs.filter((j) => j.name !== CI && j.name !== STAMPS);
-  const parts = await Promise.all(own.map(async (j) => `${j.name}: ${j.html_url}\n${await get(`actions/jobs/${j.id}/logs`).then(whatFailed, () => '(It has no log, as when it is cancelled before it starts.)')}`));
+  const parts = await Promise.all(own.map(async (j) => `${j.name}: ${j.html_url}\n${await get(`actions/jobs/${j.id}/logs`).then(whatFailed, (e: Error) => (e.message.includes('HTTP 404') ? '(It has no log, as when it is cancelled before it starts.)' : e.message))}`));
   return parts.join('\n\n') || jobs.map((j) => `${j.name}: ${j.html_url}`).join('\n');
 }
 
@@ -189,13 +194,13 @@ async function checked(number: string, needed: string[]): Promise<Pull> {
     // The stamps' check says nothing about CI: it is red until the PR has been reviewed and verified.
     const { failed, waiting } = standing(needed.includes(STAMPS) ? check_runs : check_runs.filter((c) => c.name !== STAMPS), needed);
     // Right after a stamp, its check may not have started, and the newest is still the one from before it.
-    if (failed.length && failed.every((c) => c.name === STAMPS)) return undefined;
+    if (failed.length && failed.every((c) => c.name === STAMPS) && ++looks < LOOKS_FOR_CHECK) return undefined;
     if (!waiting.length) return { pr, failed };
     // Only a check that hasn't started is missing.
     if (waiting.every((w) => needed.includes(w) && !check_runs.some((c) => c.name === w))) {
       if (pr.mergeable_state === 'dirty') throw new Stop(`PR ${number} is in conflict with main, so its checks don't start: merge main into it first.`);
       // A cancelled run never gets to `CI passed`.
-      if (failed.length && ++looks >= LOOKS_TO_START) return { pr, failed };
+      if (failed.length && ++looks >= LOOKS_FOR_CHECK) return { pr, failed };
     } else looks = 0;
     return undefined;
   });
@@ -213,7 +218,7 @@ async function live(commit: string): Promise<void> {
   const newest = async (of: string) => (await json<{ workflow_runs: Run[] }>(`actions/workflows/pages.yml/runs?${of}&per_page=1`)).workflow_runs.at(0);
   const deploy = await until(`the deploy of ${commit.slice(0, 7)}`, async () => {
     const own = await newest(`head_sha=${commit}`);
-    if (!own && ++looks >= LOOKS_TO_START) throw new Stop(`${commit.slice(0, 7)} has no deploy: is it a commit of main?`);
+    if (!own && ++looks >= LOOKS_FOR_DEPLOY) throw new Stop(`${commit.slice(0, 7)} has no deploy: is it a commit of main?`);
     const run = own && deployFor(own, (await newest('branch=main')) ?? own);
     return run?.status === 'completed' ? run : undefined;
   });
