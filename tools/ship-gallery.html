@@ -7,7 +7,7 @@
        Run `mise run serve` and open /tools/ship-gallery.html (dev server only).
        ?view=top looks straight down like the game; ?spin=0 stops the turntable;
        ?only=dominion_wedge,iron_swarm shows just those ships, bigger;
-       ?props shows asteroids, drones and projectiles instead.
+       ?props shows asteroids, drones and projectiles instead (&worn: the asteroids shot nearly to pieces).
        Click a ship to show it alone (?only=its id), then press
        left or right for the previous or next one; drag to turn and tilt the ships. -->
   <style>
@@ -29,7 +29,9 @@
     import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
     import { buildShipModel } from '../src/models.ts';
-    import { buildAsteroid, buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.ts';
+    import { ROCKS } from '../src/rockgen.ts';
+    import { buildRock } from '../src/rocks.ts';
+    import { buildDrone, buildProjectile, animateParts, DRONE_TYPES } from '../src/props.ts';
     import { freeTree } from '../src/dispose.ts';
 
     const params = new URLSearchParams(location.search);
@@ -72,7 +74,11 @@
         return { name: `${look} (${cfg.name})`, root: p.obj, update: (t, dt) => animateParts(p.anim, t, dt, 1) };
       };
       items = [
-        ...[1, 2, 3].map((i) => ({ name: `asteroid ${i}`, root: buildAsteroid(i * 7919 + 1, new THREE.Color(game.variety?.centralBodyTypes?.[0]?.asteroidColors?.[0] ?? '#888'), 30), update() {} })),
+        ...ROCKS.map(({ kind }, i) => {
+          const root = new THREE.Group(), rock = buildRock(i, game.variety?.centralBodyTypes?.[0]?.asteroidColors?.[0] ?? '#888', 30);
+          root.add(rock);
+          return { name: `${kind} asteroid`, root, update: () => { rock.material.emissiveIntensity = params.has('worn') ? 1 : 0; } };
+        }),
         ...DRONE_TYPES.map((type) => {
           const cfg = ships.find((s) => s.secondary?.drone === type) ?? ships[0];
           const d = buildDrone(type, cfg.secondary.color, cfg.model);

@@ -58,7 +58,8 @@ export function damageAsteroid(world: World, a: Asteroid, amount: number): void 
 
 export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): void {
   a.alive = false;
-  world.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid' });
+  const pieces: number[] = [];
+  world.emit({ type: 'explosion', x: a.x, y: a.y, size: a.r * 1.5, color: '#c8b8a0', id: a.id, debris: true, what: 'asteroid', pieces });
   const cfg = world.game.asteroids;
   if (canSplit && a.r >= cfg.splitMinRadius && cfg.fragments > 0) {
     const n = cfg.fragments;
@@ -67,12 +68,12 @@ export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): v
     for (let i = 0; i < n; i++) {
       const th = radians(base + (i * FULL_TURN) / n);
       const kick = 40 + world.rng() * 40;
-      world.spawnAsteroid({
+      pieces.push(world.spawnAsteroid({
         r,
         ...world.arena.pointFrom(a, th, r),
         vx: a.vx + cos(th) * kick,
         vy: a.vy + sin(th) * kick,
-      });
+      }).id);
     }
   }
 }

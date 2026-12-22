@@ -97,13 +97,14 @@ const lookSeeds = (page: Page) => page.evaluate(() => {
 });
 
 /** Start a match and draw it, wait for its sky and planet to come from the workers, draw them too, and count what the GPU holds. */
-async function drawnMatch(page: Page, seed: number): Promise<{ geometries: number; textures: number }> {
-  await page.evaluate((seed) => {
+async function drawnMatch(page: Page, seed: number, { rocks = true } = {}): Promise<{ geometries: number; textures: number }> {
+  await page.evaluate(([seed, rocks]) => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+    if (!rocks) k.world!.asteroids.length = 0; // (each shape of rock is kept for good from the first time it is seen, and every match shows others)
     k.setRendering(true);
     k.tick(1 / 60);
-  }, seed);
+  }, [seed, rocks] as const);
   await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 40_000 });
   return page.evaluate(() => {
     const k = window.kirbyMelee;
@@ -120,7 +121,7 @@ test('a new sky and central body take the place of the last ones on the GPU', as
   const rounds: Awaited<ReturnType<typeof drawnMatch>>[][] = [];
   for (let round = 0; round < 2; round++) {
     rounds.push([]);
-    for (const seed of seeds) rounds[round].push(await drawnMatch(page, seed));
+    for (const seed of seeds) rounds[round].push(await drawnMatch(page, seed, { rocks: false }));
   }
   // (The very first match also brings what is kept for good.)
   expect(rounds[1].slice(1), JSON.stringify(rounds)).toEqual(rounds[0].slice(1));
@@ -128,17 +129,28 @@ test('a new sky and central body take the place of the last ones on the GPU', as
 
 test('a renderer that hands its canvas on leaves nothing of its own on the GPU', async ({ page }) => {
   test.setTimeout(120_000);
+  // three.js doesn't count the buffers that hold where a batch's copies are, so count them all here.
+  await page.addInitScript(() => {
+    const w = window as Window & { buffers?: number }, { createBuffer, deleteBuffer } = WebGL2RenderingContext.prototype;
+    w.buffers = 0;
+    WebGL2RenderingContext.prototype.createBuffer = function () { w.buffers!++; return createBuffer.call(this); };
+    WebGL2RenderingContext.prototype.deleteBuffer = function (b) { w.buffers!--; deleteBuffer.call(this, b); };
+  });
   await openGame(page);
   const [seed] = await lookSeeds(page);
   const counts = [];
   for (let i = 0; i < 3; i++) {
-    counts.push(await drawnMatch(page, seed));
+    const held = await drawnMatch(page, seed);
+    counts.push({ ...held, buffers: await page.evaluate(() => (window as Window & { buffers?: number }).buffers) });
     // (What an online match with the host's own settings does.)
     await page.evaluate(() => {
       const k = window.kirbyMelee, old = k.renderer;
       old.flash(0, 0, 100, '#ffffff', 5); // (its simple shapes reach the GPU only once something is drawn with them)
       old.explosions.fireball(0, 0, 40, 12, 0, 0, 0);
       old.explosions.wave(0, 0, 100, '#ffffff', 5);
+      const [rock] = k.world!.asteroids, { x, y } = k.world!.ships[0];
+      Object.assign(rock, { x, y }); // (in view)
+      k.world!.damageAsteroid(rock, 99);
       for (let i = 0; i < 10; i++) { // (the puffs appear a moment apart, each with one of a few pictures)
         old.explosions.sparkBurst(0, 0, 20, 50, 0, 0);
         old.explosions.smokeAt(0, 0, 0, 0);

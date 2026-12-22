@@ -13,15 +13,18 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { prepareSurfaces, type ShipModel } from './models.ts';
+import { prepareRocks, type Rock } from './rocks.ts';
 import { jobsInFlight } from './texture-jobs.ts';
 import { forgetKept, freeMaterial, freeTree, keepShadersOf, markShared } from './dispose.ts';
 import { Explosions } from './explosions.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
+import { RockChunks } from './fx/rock-chunks.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
-import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView } from './views/index.ts';
+import type { RockLook } from './views/view.ts';
+import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type GlowMesh, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
@@ -123,10 +126,13 @@ export class Renderer {
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
   pulses: Pulses;
+  rockChunks: RockChunks;
   /** Ship models built ahead of the match that needs them. */
   shipYard = new ShipYard();
   /** Entity id -> the view that draws it (src/views). */
   views = new Map<number, EntityView<Drawable>>();
+  rockPieces = new Map<number, RockLook>();
+  rocks?: Rock[];
   /** Short-lived meshes (beams, flashes). */
   effects: Effect[] = [];
   onContextRestored: () => void;
@@ -208,6 +214,7 @@ export class Renderer {
     this.buildParticles();
     this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
     this.pulses = new Pulses(this.root);
+    this.rockChunks = new RockChunks(this.root);
     this.shaders = new ShaderGate(this.gl);
 
     this.geo = {
@@ -243,6 +250,7 @@ export class Renderer {
     this.shipYard.stop();
     this.reset();
     this.explosions.dispose();
+    this.rockChunks.dispose();
     this.sky?.dispose();
     this.centralBody?.dispose();
     // What is left is this renderer's own: the particle batch with its picture, and the simple shapes.
@@ -405,8 +413,19 @@ export class Renderer {
       this.explosions.small(e.x, e.y, e.size);
       this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
       this.shakeAtLeast(4);
+    } else if (e.what === 'asteroid') {
+      // Chunks of it tumble away through its dust, and its pieces look like it. (One that broke before it was ever
+      // drawn has no view, but may be a piece itself.)
+      const look = e.id === undefined ? undefined : (this.views.get(e.id) as AsteroidView | undefined) ?? this.rockPieces.get(e.id);
+      const { vx = 0, vy = 0, color = new THREE.Color(e.color) } = look ?? {};
+      if (look) for (const id of e.pieces ?? []) this.rockPieces.set(id, { kind: look.kind, color, vx, vy });
+      this.rockChunks.burst(e.x, e.y, e.size, color, vx, vy);
+      this.explosions.dust(e.x, e.y, e.size, color, vx, vy);
+      this.spawnParticles(e.x, e.y, 24, '#ffb070', 120, 0.5, vx, vy);
+      this.explosions.fireball(e.x, e.y, e.size * 0.16, 4, vx, vy, 0);
+      this.shakeAtLeast(3);
     } else {
-      // A rock breaking up.
+      // Something small, such as a drone.
       this.spawnParticles(e.x, e.y, 50, '#bba98f', 90, 0.9);
       this.flash(e.x, e.y, e.size, '#c8b8a0', 0.3);
       this.shakeAtLeast(3);
@@ -590,6 +609,7 @@ export class Renderer {
       view.obj.position.set(e.x, e.y, 0);
       view.update(e, world, frameDt);
     }
+    this.rockPieces.clear();
     for (const [id, view] of this.views) {
       if (!live.has(id)) { this.dropView(view); this.views.delete(id); }
     }
@@ -625,6 +645,7 @@ export class Renderer {
     this.explosions.update(dt);
     this.abilityFx.update(dt);
     this.pulses.update(dt);
+    this.rockChunks.update(dt);
     this.effects = this.effects.filter((fx) => {
       fx.t += dt;
       const k = rampUp(fx.t, fx.duration);
@@ -643,6 +664,8 @@ export class Renderer {
     this.explosions.clear();
     this.abilityFx.clear();
     this.pulses.clear();
+    this.rockChunks.clear();
+    this.rockPieces.clear();
     this.pool.clear();
   }
 
@@ -666,6 +689,7 @@ export class Renderer {
   render(world: World | null | undefined, frameDt: number, realDt = frameDt): void {
     this.prepare();
     this.buildTheme();
+    this.rocks ??= prepareRocks(this.gl); // (after the sky and central body, which show first)
     if (world) {
       this.handleEvents(world.drainEvents(), world);
       this.sync(world, frameDt);

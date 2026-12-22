@@ -38,7 +38,9 @@ interface PuffSpec {
   x: number; y: number; z: number; vx: number; vy: number;
   /** Start and end size. */
   s0: number; s1: number;
-  life: number; delay: number; flame: boolean; tint?: Color | null;
+  life: number; delay: number; flame: boolean;
+  /** Mixed into a flame's colours; for smoke, its colour instead of soot. */
+  tint?: THREE.ColorRepresentation | null;
 }
 interface Puff extends PuffSpec { obj: THREE.Sprite; t: number; spin: number }
 interface Debris {
@@ -73,6 +75,8 @@ const MAX_SMOKE = 1200;
 const SPARK_TAIL = 0.05;
 /** How far from its position a puff of trail smoke reaches (its sprite is 16 across). */
 const SMOKE_REACH = 16;
+/** How many puffs of dust a rock breaks up in. */
+const DUST_PUFFS = 6;
 /** How many puffs of fire and smoke the hottest piece of debris trails per second, before it cools. */
 const TRAIL_RATE = 54;
 
@@ -250,6 +254,19 @@ export class Explosions {
     }
   }
 
+  /** The dust of a rock breaking up, drifting on with it. */
+  dust(x: number, y: number, size: number, color: THREE.Color, vx: number, vy: number): void {
+    const rng = this.rng;
+    for (let i = 0; i < DUST_PUFFS; i++) {
+      const a = rng() * FULL_TURN, out = size * (0.3 + rng() * 0.8);
+      this.puff({
+        x: x + Math.cos(a) * size * 0.3, y: y + Math.sin(a) * size * 0.3, z: 4,
+        vx: vx + Math.cos(a) * out, vy: vy + Math.sin(a) * out,
+        s0: size * (0.6 + rng() * 0.4), s1: size * (1.5 + rng()), life: 0.8 + rng() * 0.7, delay: 0, flame: false, tint: color,
+      });
+    }
+  }
+
   puff(p: PuffSpec): void {
     const mat = new THREE.SpriteMaterial({
       map: this.puffs[Math.floor(this.rng() * this.puffs.length)],
@@ -380,7 +397,7 @@ export class Explosions {
         if (p.tint) s.material.color.lerp(this.tmp.set(p.tint).multiplyScalar(1.5), 0.35 * (1 - k));
         s.material.opacity = rampUp(p.t, 0.05) * (1 - k * k);
       } else {
-        s.material.color.setRGB(0.09, 0.08, 0.08);
+        if (p.tint) s.material.color.set(p.tint); else s.material.color.setRGB(0.09, 0.08, 0.08);
         s.material.opacity = 0.55 * rampUp(p.t, 0.3) * (1 - k);
       }
       return true;
