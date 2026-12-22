@@ -23,7 +23,7 @@ import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type GlowMesh, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
-import { SKY_DRIFT, SkyView } from './views/sky.ts';
+import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
@@ -240,10 +240,12 @@ export class Renderer {
     window.removeEventListener('resize', this.onResize);
     this.densityChange?.removeEventListener('change', this.onResize);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
+    this.shipYard.stop();
     this.reset();
+    this.explosions.dispose();
     this.sky?.dispose();
     this.centralBody?.dispose();
-    // What is left is this renderer's own: the particle batches with their pictures, and the simple shapes.
+    // What is left is this renderer's own: the batches of sparks and smoke, and the simple shapes.
     freeTree(this.scene, { pictures: true });
     for (const shape of Object.values(this.geo)) shape.dispose();
     this.composer.dispose();
@@ -324,12 +326,13 @@ export class Renderer {
     const key = JSON.stringify([theme.centralBody, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
-    if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
-    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio());
-    this.bgScene.add(this.sky.obj);
+    // The central body first: its picture is the one that matters, and a machine with few cores makes them in turn.
     if (this.centralBody) { this.root.remove(this.centralBody.obj); this.centralBody.dispose(); }
     this.centralBody = new CentralBodyView(this.game, theme.centralBody);
     this.root.add(this.centralBody.obj);
+    if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
+    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio());
+    this.bgScene.add(this.sky.obj);
   }
 
   buildParticles(): void {
@@ -659,7 +662,7 @@ export class Renderer {
     prepareSurfaces();
   }
 
-  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: clouds appearing as their textures arrive. */
+  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: the sky's pictures fading in as they arrive. */
   render(world: World | null | undefined, frameDt: number, realDt = frameDt): void {
     this.prepare();
     this.buildTheme();
@@ -680,8 +683,9 @@ export class Renderer {
     this.camera.position.set(this.view.x + sx, this.view.y + sy, height);
     this.camera.lookAt(this.view.x + sx, this.view.y + sy, 0);
     // Stars drift slowly with the camera for a hint of parallax.
-    this.bgCamera.position.set(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 1000);
-    this.bgCamera.lookAt(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 0);
+    const bx = skyDrift(this.view.x, this.arena.width), by = skyDrift(this.view.y, this.arena.height);
+    this.bgCamera.position.set(bx, by, 1000);
+    this.bgCamera.lookAt(bx, by, 0);
     this.sky?.fit(this.bgCamera);
 
     this.composer.render(frameDt);

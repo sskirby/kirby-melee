@@ -136,6 +136,8 @@ test('a renderer that hands its canvas on leaves nothing of its own on the GPU',
     await page.evaluate(() => {
       const k = window.kirbyMelee, old = k.renderer;
       old.flash(0, 0, 100, '#ffffff', 5); // (its simple shapes reach the GPU only once something is drawn with them)
+      old.explosions.fireball(0, 0, 40, 12, 0, 0, 0);
+      old.explosions.wave(0, 0, 100, '#ffffff', 5);
       k.tick(1 / 60);
       k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
       if (k.renderer === old) throw new Error('the renderer was not replaced');

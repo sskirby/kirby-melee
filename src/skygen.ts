@@ -70,6 +70,15 @@ function fbm(noise: (x: number, y: number) => number, x: number, y: number, octa
   return sum;
 }
 
+type Place = { x: number; y: number };
+/** The direction from (x, y) to a light, and how far away it is. */
+export function towards(light: Place, x: number, y: number): { dx: number; dy: number; dist: number } {
+  const dx = light.x - x, dy = light.y - y, dist = Math.hypot(dx, dy) || 1;
+  return { dx: dx / dist, dy: dy / dist, dist };
+}
+/** How much a slope faces the light in that direction (above 0: is lit by it), from how it rises to the right and upwards: it falls away towards what it faces. */
+export const facing = (to: { dx: number; dy: number }, riseX: number, riseY: number): number => -(riseX * to.dx + riseY * to.dy);
+
 /** An amount of light as the 0-255 number a picture stores. */
 const srgb = (linear: number): number => 255 * (linear <= 0.0031308 ? linear * 12.92 : 1.055 * linear ** (1 / 2.4) - 0.055);
 const rgb = (c: ColorString): RGB => { const { r, g, b } = new Color(c); return [r, g, b]; };
@@ -194,10 +203,10 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
   const STEPS = 24, STEP = 0.018;
   for (let j = 0, at = 0; j < rows; j++) for (let i = 0; i < cols; i++, at += FIELDS) {
     const x = ((i * GRID) / W - 0.5) * aspect, y = (j * GRID) / H - 0.5;
-    const dx = light.x - x, dy = light.y - y, d = Math.hypot(dx, dy) || 1;
+    const to = towards(light, x, y), { dx, dy, dist: d } = to;
     let inTheWay = 0;
     for (let s = 1; s <= STEPS && s * STEP < d; s++) {
-      const gi = Math.round(((x + (dx / d) * s * STEP) / aspect + 0.5) * W / GRID), gj = Math.round((y + (dy / d) * s * STEP + 0.5) * H / GRID);
+      const gi = Math.round(((x + dx * s * STEP) / aspect + 0.5) * W / GRID), gj = Math.round((y + dy * s * STEP + 0.5) * H / GRID);
       if (gi < 0 || gj < 0 || gi >= cols || gj >= rows) break;
       inTheWay += Math.min(0.06, Math.max(0, grid[(gj * cols + gi) * FIELDS] + 0.004));
     }
@@ -205,7 +214,7 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
     grid[at + 7] = 1 / (1 + (d / 0.42) ** 2);
     // How steeply the dust and the gas fall away towards the stars: such slopes are lit.
     const l = i ? -FIELDS : 0, r = i < cols - 1 ? FIELDS : 0, b = j ? -FIELDS * cols : 0, t = j < rows - 1 ? FIELDS * cols : 0;
-    const fall = (k: number) => -((grid[at + r + k] - grid[at + l + k]) * dx + (grid[at + t + k] - grid[at + b + k]) * dy) / d / 2 / GRID * H;
+    const fall = (k: number) => facing(to, grid[at + r + k] - grid[at + l + k], grid[at + t + k] - grid[at + b + k]) / 2 / GRID * H;
     grid[at + 8] = fall(0); grid[at + 9] = fall(1);
   }
 
@@ -254,10 +263,10 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
       sample(px, py);
       const x = (px / W - 0.5) * aspect, y = py / H - 0.5;
       const lumps = below.lumps[px], fine = below.fine[px], height = f[0] + lumps * 0.03 + fine * 0.005, hue = f[2], far = f[3], lit = f[6], glow = f[7];
-      const dx = x - light.x, dy = y - light.y, dist = Math.hypot(dx, dy) || 1;
+      const to = towards(light, x, y);
 
       // Glowing gas, its billows lit from the stars' side.
-      const fall = (now: Float32Array, next: Float32Array) => -((now[px + 1] - now[px]) * dx + (next[px] - now[px]) * dy) * H / dist;
+      const fall = (now: Float32Array, next: Float32Array) => facing(to, now[px + 1] - now[px], next[px] - now[px]) * H;
       const lumpFall = fall(below.lumps, here.lumps), fineFall = fall(below.fine, here.fine);
       let gas = f[1] * (1 + lumps * 0.5 + fine * 0.09);
       const relief = f[9] * 0.1 + lumpFall * 0.012 + fineFall * 0.002;

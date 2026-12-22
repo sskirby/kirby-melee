@@ -393,7 +393,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety` | Every match rolls a new look from its seed (online, both players get the same one): a central body type, its size and gravity, the asteroid colours and the sky. For the same kind, size and pull every match, leave one type in centralBodyTypes (or give the others weight 0) and set centralBodyRadiusMultiplier to [1, 1]; give that type one name and one palette for the same look too. |
 | `variety.centralBodyRadiusMultiplier` | The central body's radius multiplier: a [min, max] range. |
 | `variety.massExponent` | mass = centralBody.mass x radius multiplier ^ massExponent x the type's densityMultiplier. 3 keeps the same density at every size, so bigger bodies pull harder. |
-| `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky uses (0 = all of them). |
+| `variety.nebulaPalettes` | How many of render.nebulaPalettes each match's sky mixes, picked at random: up to 3, as a sky has three parts to colour (0 = 3 neighbours in the list). |
 | `variety.centralBodyTypes` | The kinds of central body a match can roll. One is picked per match by weight. |
 | `variety.centralBodyTypes[].type` | The type's name (and its look, when it has no look of its own). |
 | `variety.centralBodyTypes[].kind` | planet (the default), star or blackHole. Stars fire centralBody.solarFlares, black holes centralBody.ionJets, and both are drawn their own way. |
@@ -475,7 +475,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.quality.low.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
 | `render.galaxyCount` | Galaxies in the sky. |
 | `render.distantGalaxyCount` | Small, faint, far-off galaxies in the sky. |
-| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match (all of them when that is 0): the first colours the main nebula, the second the gas nearest its stars, the third a fainter cloud across the sky. |
+| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match: the first colours the main nebula, the second the gas nearest its stars, the third a fainter cloud across the sky. |
 | `render.explosion` | How a ship explodes. |
 | `render.explosion.maxPieces` | The biggest parts of the ship that fly off. |
 | `render.explosion.extraShards` | Extra jagged hull fragments. |
@@ -551,7 +551,7 @@ Online play: two browsers, peer to peer over WebRTC. Only key presses cross the 
 | `maxInputDelayMs` | The most the adaptive delay goes up to. Past about twice this, the game stutters again. |
 | `delayMarginMs` | Added to half the round trip, for the frame a message waits to be sent and read, and for jitter. |
 | `delayWindowSeconds` | How far back, in seconds, the slowest round trip counts. |
-| `hashCheckSeconds` | How often the two sides compare a fingerprint of the world. If they disagree, the host's world is copied to the guest. |
+| `hashCheckSeconds` | How often the two sides compare a fingerprint of the world. If they disagree, the host's world is copied to the guest. The host's setting counts for everyone in the match. |
 | `waitingNoticeSeconds` | Show "Waiting for opponent...", and silence the ships, after the game has stalled this long. |
 | `connectTimeoutSeconds` | Give up connecting after this long. |
 | `pingSeconds` | How often to measure the round trip (shown at the bottom of the screen, and setting the delay). |

@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planetPixels, PLANET_H, PLANET_W } from '../src/texgen.ts';
-import { galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, skyPixels } from '../src/skygen.ts';
+import { facing, galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, skyPixels, towards } from '../src/skygen.ts';
+import { makeRng } from '../src/util.ts';
+import { skyPalettes } from '../src/views/sky.ts';
 
 // The planet's rows are shared out among several workers and joined back together.
 for (const look of ['terran', 'magma', 'gas'] as const) {
@@ -42,6 +44,24 @@ for (const kind of NEBULA_KINDS) {
     assert.ok(share(glaring) < 0.01, `ships stand out against it: ${share(glaring)} glares`);
   });
 }
+
+test('a slope is lit when it faces the stars', () => {
+  // A hill at (0, 0) with the light up and to its right: the ground falls away to the right on its right side.
+  const to = towards({ x: 3, y: 4 }, 0, 0);
+  assert.deepEqual(to, { dx: 0.6, dy: 0.8, dist: 5 });
+  assert.ok(facing(to, -1, 0) > 0, 'its right side');
+  assert.ok(facing(to, 0, -1) > 0, 'its top side');
+  assert.ok(facing(to, 1, 0) < 0, 'its left side');
+});
+
+test('with no colour sets picked for a match, all of them get their turn in every part of the sky', () => {
+  const all = ['#100000', '#200000', '#300000', '#400000', '#500000'].map((c) => [c]), rng = makeRng(1);
+  const seen = [0, 1, 2].map(() => new Set<string>());
+  for (let i = 0; i < 100; i++) skyPalettes(all, null, rng).slice(0, 3).forEach((p, part) => seen[part].add(p[0]));
+  assert.deepEqual(seen.map((s) => s.size), [5, 5, 5]);
+  assert.deepEqual(skyPalettes(all, [3, 0], rng), [all[3], all[0]]);
+  assert.deepEqual(skyPalettes([], null, rng), []);
+});
 
 test('a sky can be painted from a single colour', () => {
   const px = skyPixels({ kind: 'lanes', palettes: [['#ff0000']], seed: 1 }, 0, 27, 27);

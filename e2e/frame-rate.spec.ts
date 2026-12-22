@@ -177,7 +177,7 @@ test('nothing flickers in a paused picture', async ({ page }) => {
 
 test('a sky whose picture arrives while the game is paused still fades in', async ({ page }) => {
   await openGame(page);
-  const opacity = await page.evaluate(() => {
+  const shown = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
     r.composer.render = () => {};
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
@@ -186,9 +186,16 @@ test('a sky whose picture arrives while the game is paused still fades in', asyn
     k.togglePause();
     const sky = r.sky!, { material } = sky.picture;
     sky.fadeIns = [{ material, opacity: 0.8, t: 0 }];
-    material.opacity = 0;
-    for (let i = 0; i < 60; i++) k.tick(1 / 60);
-    return material.opacity;
+    // What it hides, how bright it is, and how bright the stars that light it are.
+    const look = () => [material.opacity, material.color.r, sky.clusterMaterial.uniforms.light.value as number];
+    const out = [look()];
+    for (let i = 0; i < 60; i++) { k.tick(1 / 60); if (i === 17) out.push(look()); }
+    return [...out, look()];
   });
-  expect(opacity).toBeCloseTo(0.8, 5);
+  const [, half, whole] = shown;
+  for (const [i, full] of [0.8, 1, 1].entries()) {
+    expect(half[i], 'half way through').toBeCloseTo(full / 2, 1);
+    expect(whole[i]).toBeCloseTo(full, 5);
+  }
+  expect(shown[0][2], 'its stars are not there before it').toBe(0);
 });

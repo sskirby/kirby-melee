@@ -155,6 +155,68 @@ test('the nebulas are one sheet, which fills the view in a window of any shape w
     }, aspect);
     expect(after, `aspect ${aspect}`).toBe(before);
   }
+  // Nor does a frame drawn in one lose the camera once there is a window again.
+  const height = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, { aspect } = r;
+    for (const none of [Infinity, NaN, 0]) { r.aspect = none; r.updateCamera(k.world, 1 / 60); }
+    r.aspect = aspect;
+    r.updateCamera(k.world, 0, true);
+    return r.view.h;
+  });
+  expect(height).toBeGreaterThan(0);
+});
+
+test('stars reach every part of the widest window, and the sky stays put when the camera wraps around the arena', async ({ page }) => {
+  await startFight(page);
+  await resizeTo(page, 640, 180);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, sky = r.sky!, { width, height } = r.arena;
+    const look = (x: number, y: number) => {
+      k.world!.ships.forEach((s) => { s.x = x; s.y = y; });
+      r.updateCamera(k.world, 0, true);
+      r.render(k.world, 0);
+      r.bgCamera.updateMatrixWorld();
+      return r.bgCamera.position.toArray();
+    };
+    const columns = [[0, 0], [width / 2 - 1, 0], [-width / 4, height / 4]].map(([x, y]) => {
+      look(x, y);
+      // How many stars each tenth of the window's width has, behind the nebulas and in front.
+      return sky.stars.map((stars) => {
+        const at = stars.geometry.getAttribute('position'), count = new Array<number>(10).fill(0), p = stars.position.clone();
+        stars.updateWorldMatrix(true, false);
+        for (let i = 0; i < at.count; i++) {
+          p.fromBufferAttribute(at, i).applyMatrix4(stars.matrixWorld).project(r.bgCamera);
+          if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1) count[Math.floor((p.x + 1) * 5)]++;
+        }
+        return count;
+      });
+    });
+    return { columns, edges: [[look(width / 2 - 1, 0), look(1 - width / 2, 0)], [look(0, height / 2 - 1), look(0, 1 - height / 2)]] };
+  });
+  for (const count of seen.columns.flat()) expect(Math.min(...count), JSON.stringify(count)).toBeGreaterThan(5);
+  for (const [one, other] of seen.edges) expect(Math.hypot(one[0] - other[0], one[1] - other[1]), 'one step across the edge').toBeLessThan(1);
+});
+
+test("the central body's pictures are asked for before the sky's", async ({ page }) => {
+  await openGame(page);
+  const asked = await page.evaluate(() => {
+    const k = window.kirbyMelee, kinds: string[] = [], post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      kinds.push((args[0] as { job: { kind: string } }).job.kind);
+      (post as (...a: unknown[]) => void).apply(this, args);
+    } as typeof post;
+    k.setRendering(true);
+    // (Seeds until one has a planet: stars and black holes need no pictures.)
+    for (let seed = 1; seed < 50 && !kinds.includes('planet'); seed++) {
+      kinds.length = 0;
+      k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed });
+      k.tick(1 / 60);
+    }
+    Worker.prototype.postMessage = post;
+    return { planet: kinds.lastIndexOf('planet'), sky: kinds.indexOf('sky') };
+  });
+  expect(asked.planet).toBeGreaterThanOrEqual(0);
+  expect(asked.sky).toBeGreaterThan(asked.planet);
 });
 
 test('dust hides the galaxies and stars behind it, not the stars in front, and its gas adds light', async ({ page }) => {

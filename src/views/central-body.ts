@@ -4,7 +4,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FULL_TURN, turnIn } from '../angles.ts';
+import { FULL_TURN, times, turnIn } from '../angles.ts';
 import { freeTree } from '../dispose.ts';
 import { blackHoleView, starView, type BodyView } from '../fx/bodies.ts';
 import { atmosphereMaterial, planetTextures } from '../textures.ts';
@@ -104,7 +104,7 @@ export class CentralBodyView {
   update(time: number, frameDt: number): void {
     const spin = turnIn(this.body.rotationSpeed, frameDt);
     this.spin.rotation.y += spin;
-    if (this.clouds) this.clouds.rotation.y += spin * 1.35;
+    if (this.clouds) this.clouds.rotation.y += times(spin, 1.35);
     if (this.slingRing) this.slingRing.rotation.z += frameDt * 0.15;
     this.look?.update(time);
   }
