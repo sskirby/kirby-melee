@@ -323,11 +323,12 @@ test('an error after the menu is up offers a way out in its place, which the key
 });
 
 test.describe('an error in a frame', () => {
-  test.use({ allowedErrors: /Invalid typed array length/ });
+  test.use({ allowedErrors: /first frame test error/ });
 
   test('says the game stopped and offers a way out', async ({ page }) => {
     // Not with openGame, which stops the loop before its first frame.
-    await page.addInitScript(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/game.json': { render: { starCount: -1 } } }).buffer.toString()] as const);
+    await page.addInitScript(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/game.json': { render: { starCount: 100 } } }).buffer.toString()] as const);
+    await page.addInitScript(() => { WebGL2RenderingContext.prototype.clear = () => { throw new Error('first frame test error'); }; });
     await page.goto('/');
     await expect(page.locator('#fatal')).toContainText('The game stopped', { timeout: 30_000 });
     await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
