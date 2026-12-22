@@ -60,16 +60,25 @@ test('a match can be started and played', async ({ page, baseURL }) => {
     for (let i = 0; i < 120; i++) k.tick(1 / 60);
     k.setRendering(true);
     k.tick(1 / 60);
-    // How many colours the arena was just drawn in (read at once: the browser clears the picture later).
-    const small = Object.assign(document.createElement('canvas'), { width: 64, height: 40 }), g = small.getContext('2d')!;
-    g.drawImage(k.renderer.gl.domElement, 0, 0, 64, 40);
-    const colours = new Set(new Uint32Array(g.getImageData(0, 0, 64, 40).data.buffer)).size;
-    return { state: k.state, ships: k.world!.ships.length, time: k.world!.time, colours };
+    // How much of the picture is ships and planet: the same moment with them hidden, compared.
+    const picture = () => {
+      k.tick(0); // draws, and no time passes
+      const g = Object.assign(document.createElement('canvas'), { width: 160, height: 100 }).getContext('2d')!;
+      g.drawImage(k.renderer.gl.domElement, 0, 0, 160, 100); // read at once: the browser clears the picture later
+      return new Uint32Array(g.getImageData(0, 0, 160, 100).data.buffer);
+    };
+    const all = picture();
+    k.renderer.scene.visible = false;
+    const sky = picture();
+    k.renderer.scene.visible = true;
+    const colours = new Set(all).size, inScene = all.filter((c, i) => c !== sky[i]).length;
+    return { state: k.state, ships: k.world!.ships.length, time: k.world!.time, colours, inScene };
   });
   expect(played.state).toBe('playing');
   expect(played.ships).toBe(2);
   expect(played.time).toBeGreaterThan(1.9);
-  expect(played.colours, 'the arena is drawn').toBeGreaterThan(50);
+  expect(played.colours, 'the sky is drawn').toBeGreaterThan(50);
+  expect(played.inScene, 'pixels of ships and planet').toBeGreaterThan(50);
   await expect(page.locator('#hud')).toBeVisible();
   // Then with the game's own clock, as for a player (undrawn, which is slow here).
   await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.setManual(false); });

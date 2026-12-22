@@ -163,7 +163,7 @@ A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its
 ## Merging
 
 An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
-has the checks `CI passed` and `Reviewed and verified`, and no check is red. The second passes once both
+has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
 skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then.
 Never stamp a commit for work that wasn't done on it. Squash, and name the commit you checked, so that
 a later push isn't merged unseen:
