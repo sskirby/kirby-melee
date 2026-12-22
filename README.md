@@ -118,8 +118,10 @@ holding its key. The stick flies the first human player (online: your ship),
 so one phone is one player.
 
 Play with the phone held sideways. The first tap asks for full screen where
-the browser allows it (Android); on an iPhone, Share → Add to Home Screen opens
-it full screen. The controls show after a touch and hide again when a key is
+the browser allows it (Android, iPads), and a button on the menu and the pause screen asks
+again after you leave it; on an iPhone, Share → Add to Home Screen opens
+it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen.
+The controls show after a touch and hide again when a key is
 pressed, so a laptop with a touch screen keeps the keyboard.
 
 ## Modding
@@ -158,9 +160,15 @@ page, no server access needed (so it also works on the GitHub Pages copy).
   migration step there.
 - Saving and importing check the result against the schemas in `schemas/`, and say what
   is wrong: a setting that is missing, of the wrong type or out of range, or one the game
-  doesn't know. A key that starts with `_` is a note to yourself, allowed anywhere.
+  doesn't know. What the game can be played with all the same (an unknown setting or hull, a
+  key name no keyboard has, a key used twice) can be saved anyway.
+  A setting that starts with `_` is a note to yourself, allowed anywhere.
+- In the text, Tab types an indent and Shift+Tab moves out to the buttons before it. From there
+  Tab goes back in, and a second Tab goes on to the buttons after it.
 - If a tweak stops the game from starting anyway, the error screen offers to start without
-  tweaks (or add `?notweaks` to the URL) or to delete them.
+  tweaks (or add `?notweaks` to the URL) or to delete them. If it hangs the page, reload
+  (once the browser says the page is unresponsive, exit it first): the game offers the same
+  before it tries again.
 
 **[docs/config-reference.md](docs/config-reference.md)** says what every field in every
 file does (the config editor shows the same note for the field under the cursor):
@@ -264,7 +272,7 @@ Every `config/sound.json` setting outside the recipes, including every event nam
 Pick **Team battle** at the top of the menu (or press T). Each player sets a
 **budget** and gets a random team of ships whose balance scores add up to no more than
 it. There is no set team size: it follows from the budget, about one ship per 20 points
-(scores run 12 to 27), so 100 points gives 4 to 6 ships. A team can hold the same ship
+(scores run 14 to 28), so 100 points gives 5 ships as a rule, sometimes 4. A team can hold the same ship
 twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
 In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
 draws a new team, and primary marks you ready.

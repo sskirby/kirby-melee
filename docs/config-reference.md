@@ -78,7 +78,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `well` |  | Opens a gravity well where it stops: { strength, radius, duration (s), softening }. |
 | `tether` |  | Grapples the ship it hits and reels it in: { duration (s), reelSpeed, minLength }. |
 | `status` |  | A status effect on enemy ships it hits: { kind, duration (s) }. kind "invert" swaps their left and right, "freeze" stops them turning, "shutdown" cuts all their controls. |
-| `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s) }. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
+| `flak` |  | Bursts into a cloud of shrapnel at the end of its life, or as soon as it touches something: { radius, damage, duration (s), shellScale }. shellScale draws the shell at that share of the shot's `radius` (1 if left out); what it hits doesn't change. The cloud hangs where it burst for `duration` seconds, hits each enemy ship, drone or rock that touches it once for `damage`, and shreds the enemy shots that fly into it. |
 | `corrode` |  | Keeps eating the hull after a hit: { damage, ticks, interval (s) }. |
 | `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every asteroid in the blast blows up too. |
 | `spawnAt` |  | "enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it. |
@@ -134,7 +134,7 @@ An instant beam along the ship's nose that hits the first thing in its way (or e
 
 ### `channel`
 
-Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front; with trail it lays a light wall behind the ship.
+Works while the key is held, draining energy every second, and cuts out when the battery is empty until it has charged up a little (`combat.heldRestartSeconds` in `config/game.json`). It locks on to the enemy in range to pull it in (pullForce) and/or slow it (drag); with damagePerSecond it is a beam that burns whatever is in front; with trail it lays a light wall behind the ship. A ship with one in each slot works one at a time: the primary's, while both keys are held.
 
 | Field | Default | What it does |
 |---|---|---|
@@ -581,7 +581,8 @@ Team battles: each player gets a random team of ships whose balance scores add u
 | `budgetStep` | How far one key press moves the budget. |
 | `allowDuplicates` | true lets a team hold more than one of the same ship. |
 | `duplicateGap` | With duplicates allowed, at least this many other ships fight between two copies of the same ship. |
-| `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept. |
+| `drawAttempts` | Random teams tried per draw. Which one is kept depends on drawSlack. |
+| `drawSlack` | The team kept is the first one tried that comes within this many points of the one that spends the most of the budget. 0 always keeps the fullest, which gives small budgets the same few ships every time. |
 | `survivorKeepsCrew` | false repairs the winner of a duel to full crew before its next one. |
 | `survivorKeepsEnergy` | true carries the winner's energy into its next duel instead of refilling it. |
 | `intermissionSeconds` | How long the standings show before the next duel starts on its own (Enter skips the wait, and offline Esc pauses it). |

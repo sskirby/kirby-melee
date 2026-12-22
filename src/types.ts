@@ -447,6 +447,7 @@ export interface TeamsConfig {
    * @maximum 10000
    */
   drawAttempts: number;
+  drawSlack: NonNegative;
   survivorKeepsCrew: boolean;
   survivorKeepsEnergy: boolean;
   intermissionSeconds: NonNegative;

@@ -104,6 +104,9 @@ test('the timeline shows the moment, and dragging it goes there, back or on, as 
     expect((await time(page)) / length).toBeCloseTo(share, 1);
     expect(await position(page)).toBeCloseTo((await time(page)) / length, 2);
   }
+  // The sounds from before were thrown away once, not on every move: that takes too long.
+  const made = await page.evaluate(() => { const { sound } = window.kirbyMelee; let n = 0; const connect = sound['connect']; sound['connect'] = (ctx) => { n++; connect.call(sound, ctx); }; for (const at of [0.3, 0.25, 0.2]) { window.kirbyMelee.seekReplay(at); do window.kirbyMelee.tick(1 / 60); while (window.kirbyMelee.replay!.jumped); } sound['connect'] = connect; return [!!sound.ctx, sound['paused'], n]; });
+  expect(made).toEqual([true, true, 0]);
   const at = await time(page);
   await play(page, 30);
   expect(await time(page)).toBe(at);

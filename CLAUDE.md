@@ -40,7 +40,7 @@ adding to that file or writing a helper of your own.
   fails if you forget: it isn't drawn, or online play loses it.
 - **Ability type:** the steps at the top of `src/abilities/index.ts`, and a case
   in `want` (`src/ai.ts`), or the computer pilot never uses it.
-- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts`,
+- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts` and `names.ts`,
   using the toolkit from `src/models.ts`, the parts in `src/hulls/parts.ts` and
   the curved shapes in `src/hulls/shapes.ts`. Look at it in
   `/tools/ship-gallery.html?only=<ship id>` (dev server).
@@ -79,8 +79,8 @@ checked against, so the type is the check. Never edit a schema by hand.
   `kick`...
 - **Distances and positions** (`world.arena`, `src/arena.ts`): the arena wraps
   around, so never subtract coordinates or use its width and height yourself.
-- **`sin`, `cos`, `atan2` and `exp` in the simulation and the computer pilot**
-  (`src/trig.ts`): `Math`'s round differently on ARM and x64, which changes fights.
+- **`sin`, `cos`, `atan2`, `exp` and `hypot` in the simulation and the computer pilot**
+  (`src/trig.ts`): `Math`'s round differently on other processors or browsers, which changes fights.
 - **Beams and other straight paths:** `Ray` (`src/ray.ts`).
 - **Fades, pulses and smooth following** (`src/curves.ts`): `wave`, `rampUp`,
   `approach`..., not a bare `Math.sin(t * ...)` or `Math.min(1, ...)`.
@@ -90,6 +90,8 @@ floating-point operations, or the saved fights change.
 
 ### Drawing (three.js)
 
+- A frame shows the world between its last two steps (`src/between-steps.ts`): places and `angle`s are taken care
+  of. Add any other number that moves a drawn thing a little every step to `JUMPED` there, or it stutters on a 144 Hz screen.
 - Free meshes with `freeTree` and a lone material with `freeMaterial`
   (`src/dispose.ts`), never `material.dispose()`, which can throw away a compiled
   shader the next match needs. Mark any shape or material that several things

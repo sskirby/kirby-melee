@@ -17,7 +17,7 @@ import type { Config, Input, ShipConfig } from '../../src/types.ts';
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'duelChoices' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'toast' | 'recording'>;
+  | 'leaveOnline' | 'keepRoom' | 'toast' | 'holdSound' | 'recording'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -38,7 +38,7 @@ export class FakeGame implements Shared {
   online: OnlineSession | null = null;
   pauseChoice = 0;
   matchStats = null;
-  sound = { reset() {} };
+  holdSound(): void {}
   editor = { saving: false };
   /** The room this browser went on to join by itself, if any. */
   joining: string | null = null;
@@ -62,6 +62,8 @@ export class FakeGame implements Shared {
     const budget = Math.max(minBudget, Math.min(maxBudget, defaultBudget));
     this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams) }));
   }
+
+  readonly fightTweaked = 'no';
 
   render(): void {}
   trackMatch(): void {}
@@ -98,7 +100,7 @@ export class FakeGame implements Shared {
     this.online!.sendPick();
   }
 
-  useGameConfig({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): void {
+  useGameConfig({ game, ships, teams }: Parameters<Game['useGameConfig']>[0]): void {
     this.config = { ...this.config, game, ships, teams };
     this.world = null;
     this.teamMatch = null;

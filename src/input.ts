@@ -1,5 +1,7 @@
 // Keyboard state for any number of players sharing one keyboard.
 
+import { goFullScreen } from './screen.ts';
+import { boundKeys } from './key-names.ts';
 import type { ControlsConfig, Input } from './types.ts';
 import type { Radians } from './angles.ts';
 
@@ -25,7 +27,7 @@ export class Keyboard {
   /** `fighting`: whether a fight is on. Tab moves the focus between the page's buttons except then, when no button should take the keys. */
   constructor(controls: ControlsConfig, fighting: () => boolean = () => false) {
     this.controls = controls;
-    const gameKeys = new Set(controls.players.flatMap((p) => Object.values(p)));
+    const gameKeys = new Set(controls.players.flatMap((p) => boundKeys(p).map(([, key]) => key)));
     if (controls.pause) gameKeys.add(controls.pause);
     if (controls.mute) gameKeys.add(controls.mute);
     if (controls.mode) gameKeys.add(controls.mode);
@@ -143,18 +145,12 @@ export function watchTouch(onChange: (touch: boolean) => void): boolean {
   window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') set(true); }, { capture: true });
   // Typing in a text box says nothing: a phone's on-screen keyboard sends key presses too.
   window.addEventListener('keydown', (e) => { if (!isTextBox(e.target)) set(false); }, { capture: true });
-  // The first touch also asks for the whole screen, held sideways, where the
-  // browser allows it (Android; iPhones get it by adding the game to the home screen).
-  let asked = false; // once: a player who leaves full screen stays out
-  const fullscreen = () => {
-    if (asked) return;
+  // The first touch also asks for the whole screen.
+  let asked = false; // once: a player who leaves full screen stays out, until they press its button
+  window.addEventListener('pointerup', (e) => {
+    if (asked || e.pointerType !== 'touch') return;
     asked = true;
-    const el = document.documentElement;
-    if (!document.fullscreenEnabled || document.fullscreenElement || !el.requestFullscreen) return;
-    el.requestFullscreen({ navigationUI: 'hide' })
-      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
-      .catch(() => {}); // refused or unsupported: play in the page as it is
-  };
-  window.addEventListener('pointerup', (e) => { if (e.pointerType === 'touch') fullscreen(); }, { capture: true });
+    goFullScreen();
+  }, { capture: true });
   return touch;
 }

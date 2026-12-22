@@ -26,7 +26,7 @@ const BATCH = 10;
  * How scores went with win rates over the whole roster the last time the scores were set, to
  * suggest a score for ships that fly on their own. A run of the whole roster prints a new one.
  */
-const ROSTER_LINE: ScoreLine = { base: 12.1, perWin: 20.5 };
+const ROSTER_LINE: ScoreLine = { base: 12.8, perWin: 19.6 };
 
 const fail = (message: string): never => {
   console.error(message);

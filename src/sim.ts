@@ -23,6 +23,7 @@ import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { updateProjectile } from './sim/projectiles.ts';
 import { updateShip, updateTether } from './sim/ships.ts';
+import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
 import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
 
@@ -108,6 +109,8 @@ export class World {
   loads = 0;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
+  /** Called as each step begins (the renderer remembers where everything was: src/between-steps.ts). */
+  beforeStep?: () => void;
 
   /** `game` is config/game.json (with defaults applied); `ships` is one ship config per player. */
   constructor(game: GameConfig, ships: ShipConfig[], opts: WorldOptions = {}) {
@@ -198,7 +201,7 @@ export class World {
     if (this.game.match.startOrbiting) {
       // Start on a circular counter-clockwise orbit so nobody falls straight in.
       const dx = ship.x - this.centralBody.x, dy = ship.y - this.centralBody.y;
-      const r = Math.hypot(dx, dy);
+      const r = hypot(dx, dy);
       if (r > 0) {
         const v = Math.sqrt(this.GM / r);
         ship.vx = (-dy / r) * v;
@@ -322,6 +325,7 @@ export class World {
 
   /** Advance one fixed timestep. `inputs[i]` controls ships[i]. */
   step(inputs: (Partial<Input> | undefined)[] = []): void {
+    this.beforeStep?.();
     this.time += this.dt;
 
     for (const w of this.wells) {
