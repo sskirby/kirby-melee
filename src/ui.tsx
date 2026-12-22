@@ -173,7 +173,7 @@ function Menu({ g }: GameProps) {
           {note && (
             <Note id="tweaks-note" className="opacity-90 phone:min-h-0">{note}
               {/* Tweaks saved on a phone need a way back out. */}
-              {g.tweaks.saved && (!g.online || g.online.me === 0) && <Button id="btn-tweaks-saved" className="ml-1.5 px-2 py-0.5 [display:none] phone:[display:inline-block]" onClick={() => g.openEditor()}>Change</Button>}
+              {!!g.tweaks.saved && (!g.online || g.online.me === 0) && <Button id="btn-tweaks-saved" className="ml-1.5 px-2 py-0.5 [display:none] phone:[display:inline-block]" onClick={() => g.openEditor()}>Change</Button>}
             </Note>)}
           {/* (A phone has room for one of the two, or the bar would grow over the lists.) */}
           <div className={cx('contents', note && 'phone:[display:none]')}>

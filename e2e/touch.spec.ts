@@ -430,6 +430,8 @@ test('on a phone too short for the menu, Fight! stays in view as it scrolls', as
 test('online on a phone, neither the status bar nor the buttons cover any of the menu', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+  await page.evaluate(() => { const k = window.kirbyMelee; k.online!.hostTweaks = {}; k.render(); });
+  await expect(page.locator('#tweaks-note'), 'with no tweaks of one\'s own there is nothing to change').toHaveText('Playing with the host\'s config tweaks for this game.');
   for (const watchers of [0, 2]) {
     await page.evaluate((n) => { // the longest the status bar gets in the menu
       const o = window.kirbyMelee.online!;
