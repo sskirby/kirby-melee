@@ -82,6 +82,7 @@ test('the survivor keeps its damage and faces the next ship', () => {
   m.record({ crew: [0, 2] });
   assert.equal(m.over, true);
   assert.equal(m.winner, 1);
+  assert.deepEqual(m.teams.map((team) => team.map((e) => e.lost)), [[true, true], [true, false, false]]);
 });
 
 test('mutual destruction brings in both next ships, and can draw the battle', () => {
@@ -109,27 +110,40 @@ test('a world can start ships with carried-over crew and energy', () => {
   assert.equal(w.ships[0].energy, 1);
   assert.equal(w.ships[1].crew, ships[1].crew);
   assert.equal(w.ships[1].energy, ships[1].energy.max);
+  // A mod's or another player's odd numbers are held to what the ship can have.
+  const odd = new World(quiet, [ships[0], ships[1]], { seed: 1, crew: [0, 999], energy: [-5, 999] });
+  assert.deepEqual(odd.ships.map((s) => s.crew), [1, ships[1].crewMax ?? ships[1].crew]);
+  assert.deepEqual(odd.ships.map((s) => s.energy), [0, ships[1].energy.max]);
 });
 
 test('a whole AI team battle runs to the end', () => {
   const rng = makeRng(3);
   const teams = [drawTeam(ships, 60, rules, rng), drawTeam(ships, 60, rules, rng)];
   const m = new TeamMatch(teams, rules);
-  let duels = 0;
-  while (!m.over && duels < 20) {
+  /** Fights the next duel until it is over. Two pilots can circle each other for ever, so it starts again from another seed if they do. */
+  const fight = () => {
     const { ids, crew, energy } = m.nextDuel();
-    const w = new World(quiet, ids.map(byId), { seed: 100 + duels, crew, energy });
-    const pilots = w.ships.map((s) => new AIPilot(w, s));
-    for (let i = 0; i < 180 / w.dt && !w.over; i++) { w.step(pilots.map((p) => p.update())); w.events.length = 0; }
-    if (!w.over) break; // a stalemate: AI never finished, nothing to check
+    for (let seed = 100 + m.duels.length; seed < 1000; seed += 100) {
+      const w = new World(quiet, ids.map(byId), { seed, crew, energy });
+      const pilots = w.ships.map((s) => new AIPilot(w, s));
+      for (let i = 0; i < 180 / w.dt && !w.over; i++) { w.step(pilots.map((p) => p.update())); w.events.length = 0; }
+      if (w.over) return w;
+    }
+    throw new Error(`${ids.join(' vs ')} never finishes`);
+  };
+  while (!m.over) {
+    const w = fight();
     const r = TeamMatch.resultOf(w);
     // The winner's crew is what it really has left.
     if (w.winner !== null && w.winner >= 0) assert.equal(r.crew[w.winner] >= 1, true);
     m.record(r);
-    duels++;
+    assert.ok(m.duels.length < teams[0].length + teams[1].length, 'every duel costs a team a ship');
   }
-  assert.ok(duels >= 1);
-  if (m.over) assert.ok(m.winner !== null && [0, 1, -1].includes(m.winner));
+  // The winner is the team with ships left: neither, if the last two destroyed each other.
+  const left = m.teams.map((team) => team.filter((e) => !e.lost).length);
+  assert.deepEqual(left, [m.remaining(0), m.remaining(1)]);
+  assert.equal(m.winner, left[0] ? 0 : left[1] ? 1 : -1);
+  assert.ok(Math.min(...left) === 0);
 });
 
 test('crew out in crewed drones counts as aboard when a duel ends', () => {
@@ -143,6 +157,8 @@ test('crew out in crewed drones counts as aboard when a duel ends', () => {
   assert.ok(s.crew < before, 'launch took crew');
   w.damageShip(w.ships[1], 999);
   assert.equal(TeamMatch.resultOf(w).crew[0], before);
+  s.crew = s.crewMax - 1; // crew it gained while they were out
+  assert.equal(TeamMatch.resultOf(w).crew[0], s.crewMax, 'never more than the ship holds');
 });
 
 test('online: a team from the other player must be known ship ids', () => {

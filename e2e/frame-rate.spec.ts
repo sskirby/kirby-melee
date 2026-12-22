@@ -1,9 +1,10 @@
 // Things that are smoothed for the eye must move by time passed, not by frames
 // drawn, so the game looks the same on a 60 Hz and a 120 Hz display.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: only the scene's numbers are read, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 test('a ship rolls into a turn, and a transforming hull changes shape, as far in the same time at 60 or 120 frames a second', async ({ page }) => {
   await openGame(page);
@@ -175,20 +176,27 @@ test('nothing flickers in a paused picture', async ({ page }) => {
   }
 });
 
-test('a cloud whose picture arrives while the game is paused still fades into the sky', async ({ page }) => {
+test('a sky whose picture arrives while the game is paused still fades in', async ({ page }) => {
   await openGame(page);
-  const opacity = await page.evaluate(() => {
+  const shown = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
     r.composer.render = () => {};
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 3 });
     k.setRendering(true);
     k.tick(1 / 60);
     k.togglePause();
-    const material = r.nebulas[0].material as (typeof r.fadeIns)[number]['material'];
-    r.fadeIns = [{ material, opacity: 0.8, t: 0 }];
-    material.opacity = 0;
-    for (let i = 0; i < 60; i++) k.tick(1 / 60);
-    return material.opacity;
+    const sky = r.sky!, { material } = sky.picture;
+    sky.fadeIns = [{ material, opacity: 0.8, t: 0 }];
+    // What it hides, how bright it is, and how bright the stars that light it are.
+    const look = () => [material.opacity, material.color.r, sky.clusterMaterial.uniforms.light.value as number];
+    const out = [look()];
+    for (let i = 0; i < 60; i++) { k.tick(1 / 60); if (i === 17) out.push(look()); }
+    return [...out, look()];
   });
-  expect(opacity).toBeCloseTo(0.8, 5);
+  const [, half, whole] = shown;
+  for (const [i, full] of [0.8, 1, 1].entries()) {
+    expect(half[i], 'half way through').toBeCloseTo(full / 2, 1);
+    expect(whole[i]).toBeCloseTo(full, 5);
+  }
+  expect(shown[0][2], 'its stars are not there before it').toBe(0);
 });

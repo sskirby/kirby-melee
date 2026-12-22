@@ -129,7 +129,7 @@ function Menu({ g }: GameProps) {
       <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2">
         <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
           {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
-            <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
+            <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={() => g.setMode(mode)}>{label}</SwitchButton>))}
           <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi && !g.spectating ? `${keyLabel(controls.mode)} switches` : ''}</span>
         </div>
         <HazardPicker g={g} />
@@ -166,7 +166,7 @@ const HazardPicker = ({ g }: GameProps) => (
     <div className="flex flex-1">
       {HAZARD_LEVELS.map((level) => (
         <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
-                      onClick={(e) => { e.currentTarget.blur(); g.setHazardLevel(level); }}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
+                      onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
     </div>
   </div>);
 
@@ -620,7 +620,7 @@ function SoundToggle({ g }: GameProps) {
   return (
     <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
             className={cx('absolute right-3 bottom-3 z-5 flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
-                          st === 'muted' && 'border-danger text-muted', st === 'locked' && 'animate-nudge text-gold')}
+                          st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
             onClick={click} onKeyDown={(e) => e.preventDefault() /* keys belong to the game */}>
       <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
         <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />

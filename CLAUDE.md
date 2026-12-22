@@ -96,8 +96,8 @@ floating-point operations, or the saved fights change.
 - Give anything new a true bounding shape, not `frustumCulled = false`: the arena
   is drawn once per wraparound copy in view, and each copy would pay for it.
 - Don't warm up shaders by hand. `src/shader-gate.ts` does it for whatever
-  `drawScenes` draws. The composer's passes and the sky bake are outside it, and
-  are built on the menu's first frames: add a new pass there, not mid-match.
+  `drawScenes` draws. The composer's passes are outside it, and are built on
+  the menu's first frames: add a new pass there, not mid-match.
 
 ## Tests
 
@@ -112,7 +112,8 @@ CI runs these on every PR. In a new checkout, run `mise run install` first.
   their own. Run `npx playwright install chromium` once first. A server already on
   their port is tested instead, whatever it built, so set `E2E_PORT` to run them
   in two checkouts at once.
-- `mise run tla`: checks the models of online play (`tla/README.md`).
+- `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
+  the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
 
 Keep the whole wait on CI under two minutes.
 
@@ -136,6 +137,8 @@ Keep the whole wait on CI under two minutes.
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
   checks state.
+- Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
+  no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
 - Keep a test that draws under about 30 seconds on CI (its log lists each one),
   half the limit, so that a slow machine can't run it out of time.
 - Stand-ins for what tests can't use for real, such as PeerJS, each have a file in

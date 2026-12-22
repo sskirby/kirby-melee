@@ -63,7 +63,8 @@ and are bundled into the build, so the game never loads code from a CDN.
 Playwright (run `npx playwright install chromium` once first). `mise run
 typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run tla`
 model-checks the online protocol (see `tla/README.md`). GitHub Actions runs
-all four on every PR, and deploys `main` to GitHub Pages.
+them on every PR (the models only when something they are checked with changed),
+and deploys `main` to GitHub Pages.
 
 The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
 `.ts` files directly (tests and tools) and Vite bundles them for the browser,
@@ -313,7 +314,8 @@ page into a video (needs Playwright and ffmpeg).
 | `src/sim.ts`, `src/sim/` | Simulation, no DOM, runs in Node. `sim.ts` is the World (state, gravity, the order of a step); `src/sim/` holds what happens in a step, one file per topic: `ships`, `abilities`, `projectiles`, `beams`, `drones`, `fields`, `damage`, `collisions`, `hazards` (stars' flares, black holes' jets) |
 | `src/theme.ts` | Each match's look (central body type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
-| `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts`, one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`), plating textures in `src/plating.ts`, and `src/hull-merge.ts`, which joins a hull into a few meshes; asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts`, `src/skygen.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts`, one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`), plating textures in `src/plating.ts`, and `src/hull-merge.ts`, which joins a hull into a few meshes; asteroid/drone/projectile meshes, ship explosions and debris, procedural planet textures, and in `src/skygen.ts` the painted nebulas and the galaxies of the sky |
+| `src/views/` | How each thing in the arena is drawn: one view class per kind of thing, plus the sky (`sky.ts`) and the central body (`central-body.ts`) |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
 | `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
 | `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |

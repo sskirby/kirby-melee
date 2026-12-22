@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 test.use({ viewport: { width: 640, height: 400 } });
 
 /** A screenshot's RGBA pixels. Decoded in a page of its own, as decoding in the game's page would change its next frame. */
-async function pixels(page: Page, png: Buffer): Promise<number[]> {
+async function pixels(page: Page, png: Buffer): Promise<Buffer> {
   const scratch = await page.context().newPage();
   const data = await scratch.evaluate(async (data) => {
     const img = new Image();
@@ -16,10 +16,11 @@ async function pixels(page: Page, png: Buffer): Promise<number[]> {
     c.width = img.width; c.height = img.height;
     const g = c.getContext('2d')!;
     g.drawImage(img, 0, 0);
-    return Array.from(g.getImageData(0, 0, c.width, c.height).data);
+    // (As base64: a million numbers in a list take seconds to pass from the page to the test.)
+    return (new Uint8Array(g.getImageData(0, 0, c.width, c.height).data.buffer) as Uint8Array & { toBase64(): string }).toBase64();
   }, png.toString('base64'));
   await scratch.close();
-  return data;
+  return Buffer.from(data, 'base64');
 }
 
 test('pausing leaves both ships clear of the dimming, under the pause menu\'s buttons and words', async ({ page }) => {

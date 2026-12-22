@@ -1,8 +1,9 @@
 // Ship models are built while the menu is up, so that a match starts without a wait (src/ship-yard.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 /** Let the real-time loop run without drawing the menu's demo: only the building ahead is of interest. */
 async function openMenu(page: Page): Promise<void> {
@@ -65,4 +66,18 @@ test('the next duel of a team battle is built during the break before it', async
     return k.world!.ships.map((s, i) => k.renderer.modelOf(s) === ready[i]);
   });
   expect(ids).toEqual([true, true]);
+});
+
+test('a renderer replaced by another builds nothing more', async ({ page }) => {
+  await openGame(page);
+  const old = await page.evaluateHandle(() => {
+    const k = window.kirbyMelee, { shipYard } = k.renderer;
+    shipYard.order(k.config.ships.slice(3, 5));
+    // (What an online match with the host's own settings does.)
+    k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
+    if (k.renderer.shipYard === shipYard) throw new Error('the renderer was not replaced');
+    return shipYard;
+  });
+  await page.waitForTimeout(1000); // (an order waits 350 ms before building starts)
+  expect(await old.evaluate((yard) => ({ ready: yard.ready.length, waiting: yard.waiting.length }))).toEqual({ ready: 0, waiting: 0 });
 });

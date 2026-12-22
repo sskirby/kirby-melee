@@ -70,5 +70,10 @@ function startJob<J extends TextureJob>(job: J): Promise<JobResult<J>> {
   });
 }
 
-/** How many pieces to cut a planet into, so its rows are shared across the workers. */
-export const PLANET_BANDS = Math.min(POOL_SIZE, 4);
+/** How many pieces to cut a big picture into, so its rows are shared across the workers. */
+const BANDS = Math.min(POOL_SIZE, 4);
+
+/** Make a picture of `rows` rows in pieces: `job` makes rows y0 to y1. The pieces come back in order. */
+export function runBands<J extends TextureJob>(rows: number, job: (y0: number, y1: number) => J): Promise<JobResult<J>[]> {
+  return Promise.all(Array.from({ length: BANDS }, (_, b) => runJob(job(Math.round((b * rows) / BANDS), Math.round(((b + 1) * rows) / BANDS)))));
+}
