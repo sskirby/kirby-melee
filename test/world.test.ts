@@ -426,6 +426,9 @@ function playerCameras(w: World) {
     follow: () => { for (const { aspect, view } of views) follow(view, w.arena, framedShips(w), w.camera, aspect, w.dt); },
     /** The window shape that shows any of this rock, if one does. */
     seeing: (a: Asteroid) => views.find((v) => shows(v, a))?.aspect,
+    /** The window shapes that show some of the arena the simulation takes to be out of sight. */
+    beyondSight: () => views.filter(({ aspect, view: { x, y, h } }) => [[x - h * aspect / 2, y], [x + h * aspect / 2, y], [x, y - h / 2], [x, y + h / 2]]
+      .some(([ex, ey]) => outOfSight(w.arena, w.sight, { x: ex, y: ey, r: 0 }))).map((v) => v.aspect),
     /** The window shapes that show none of this ship. */
     missing: (s: Ship) => views.filter((v) => !shows(v, s)).map((v) => v.aspect),
   };
@@ -659,6 +662,20 @@ test('where a window can\'t hold a wreck and the survivor, the survivor stays on
     const { winner, cameras, untilResult } = kill({ x: -1000, y: 500 }, from, 0, 0);
     let steps = 0;
     untilResult((when) => { if (steps++ > 60) assert.deepEqual(cameras.missing(winner), [], when); }); // (the camera has a second to reach it: no window showed it while both lived)
+  }
+});
+
+test('a survivor flying far from a wreck: no window shows anything the simulation takes to be out of sight', () => {
+  for (const [from, vx, vy] of [
+    [{ x: 0, y: 1200 }, 0, 300], [{ x: 0, y: 1200 }, 0, 420], [{ x: 0, y: 1340 }, 0, 500], [{ x: 2300, y: 0 }, 500, 0],
+  ] as const) {
+    const { w, cameras, untilResult } = kill({ x: 0, y: 0 }, from, vx, vy);
+    untilResult((when) => assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${when}`));
+    for (let i = 0; i < 2 / w.dt; i++) {
+      w.step([]);
+      cameras.follow();
+      assert.deepEqual(cameras.beyondSight(), [], `from ${from.x}, ${from.y}, ${(i * w.dt).toFixed(2)} s after the result`);
+    }
   }
 });
 
