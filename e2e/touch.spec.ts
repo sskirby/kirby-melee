@@ -87,6 +87,26 @@ test('the stick turns the ship to where it points and thrusts when pushed far; b
   await expect(page.locator('#touch-controls')).toBeHidden();
 });
 
+test('the special button holds the ship\'s special for as long as it is pressed', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 7 });
+  });
+  await tick(page);
+  const special = await page.evaluate(() => window.kirbyMelee.config.ships[0].secondary!.name!);
+  await expect(page.locator('#touch-secondary')).toHaveText(special);
+  const cdp = await page.context().newCDPSession(page);
+  const energy = () => page.evaluate(() => window.kirbyMelee.world!.ships[0].energy);
+  const before = await energy();
+  await touch(cdp, 'touchStart', [{ ...await centre(page, '#touch-secondary'), id: 1 }]);
+  await expect.poll(() => held(page)).toMatchObject({ primary: false, secondary: true });
+  await tick(page, 5);
+  expect(await energy()).toBeLessThan(before); // it was used
+  await touch(cdp, 'touchEnd', []);
+  await expect.poll(() => held(page)).toMatchObject({ primary: false, secondary: false });
+});
+
 test('a phone held upright is asked to turn sideways', async ({ page }) => {
   await openGame(page);
   await expect(page.locator('#rotate-note')).toBeHidden();

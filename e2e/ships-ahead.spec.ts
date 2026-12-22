@@ -67,3 +67,17 @@ test('the next duel of a team battle is built during the break before it', async
   });
   expect(ids).toEqual([true, true]);
 });
+
+test('a renderer replaced by another builds nothing more', async ({ page }) => {
+  await openGame(page);
+  const old = await page.evaluateHandle(() => {
+    const k = window.kirbyMelee, { shipYard } = k.renderer;
+    shipYard.order(k.config.ships.slice(3, 5));
+    // (What an online match with the host's own settings does.)
+    k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
+    if (k.renderer.shipYard === shipYard) throw new Error('the renderer was not replaced');
+    return shipYard;
+  });
+  await page.waitForTimeout(1000); // (an order waits 350 ms before building starts)
+  expect(await old.evaluate((yard) => ({ ready: yard.ready.length, waiting: yard.waiting.length }))).toEqual({ ready: 0, waiting: 0 });
+});
