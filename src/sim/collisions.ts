@@ -41,9 +41,6 @@ export function collisionDamage(world: World, speed: number): number {
   return speed < c.minDamageSpeed ? 0 : Math.max(1, Math.round(speed * c.damagePerSpeed));
 }
 
-/** `collisions.asteroidDamagePerImpulse` when the config leaves it out. */
-const ASTEROID_DAMAGE_PER_IMPULSE = 0.00046;
-
 /**
  * A ship hitting a rock: the harder the knock (closing speed times the pair's
  * reduced mass), the more it hurts, so a light ship glancing off a pebble is
@@ -56,7 +53,7 @@ export function rockDamage(world: World, s: Ship, a: Asteroid, speed: number): n
   if (speed < c.minDamageSpeed) return 0;
   const ims = inverseMass(s), ima = inverseMass(a);
   const reducedMass = ims + ima > 0 ? 1 / (ims + ima) : 0;
-  return Math.round(speed * reducedMass * (c.asteroidDamagePerImpulse ?? ASTEROID_DAMAGE_PER_IMPULSE));
+  return Math.round(speed * reducedMass * c.asteroidDamagePerImpulse);
 }
 
 /** Everything touching everything else, once per step, in this order. */

@@ -4,13 +4,16 @@ import assert from 'node:assert/strict';
 import { AIPilot } from '../src/ai.ts';
 import { World } from '../src/sim.ts';
 import { hashWorld } from '../src/netstate.ts';
-import { DEFAULT_SKILL_LEVELS, skillLevel, type Skill } from '../src/skill.ts';
+import type { Skill } from '../src/skill.ts';
 import { byId, config, still } from './arena.ts';
 import { radians } from '../src/angles.ts';
 import type { GameConfig, SkillLevel } from '../src/types.ts';
 
 /** `still` with one level changed. */
-const rules = (easy: SkillLevel): GameConfig => ({ ...still, ai: { ...still.ai, skillLevels: { easy } } });
+const rules = (easy: Partial<SkillLevel>): GameConfig => {
+  const { skillLevels } = still.ai;
+  return { ...still, ai: { ...still.ai, skillLevels: { ...skillLevels, easy: { ...skillLevels.easy, ...easy } } } };
+};
 
 /** A fight to the end (or `seconds`) between two computer players. */
 function fight(game: GameConfig, ids: [string, string], skills: [Skill?, Skill?], seed: number, seconds = 120): World {
@@ -26,12 +29,6 @@ test('normal is the config as written, whatever the levels say, and so is a leve
   assert.equal(hashWorld(fight(rules({ energyShare: 0 }), ['talon_interceptor', 'hive_kraken'], ['normal', 'normal'], 4, 15)), plain);
   assert.equal(hashWorld(fight(rules(same), ['talon_interceptor', 'hive_kraken'], ['easy', 'easy'], 4, 15)), plain);
   assert.notEqual(hashWorld(fight(still, ['talon_interceptor', 'hive_kraken'], ['easy', 'normal'], 4, 15)), plain);
-});
-
-test('what the config leaves out of a level is as shipped', () => {
-  assert.deepEqual(config.ai.skillLevels, DEFAULT_SKILL_LEVELS);
-  assert.deepEqual(skillLevel(rules({ energyShare: 0.9 }), 'easy'), { ...DEFAULT_SKILL_LEVELS.easy, energyShare: 0.9 });
-  assert.deepEqual(skillLevel({ ...still, ai: { ...still.ai, skillLevels: undefined } }, 'hard'), DEFAULT_SKILL_LEVELS.hard);
 });
 
 test('a level scales how often the pilot thinks and how far its aim wanders', () => {

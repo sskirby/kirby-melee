@@ -18,8 +18,8 @@ export type HazardLevel = 'low' | 'normal' | 'high';
 /** The levels, as the menu lists them. */
 export const HAZARD_LEVELS: readonly HazardLevel[] = ['low', 'normal', 'high'];
 
-/** Multipliers used when game.json has no `hazardMultipliers` (or leaves one out). */
-export const DEFAULT_HAZARD_MULTIPLIERS: Readonly<Record<HazardLevel, number>> = { low: 0.5, normal: 1, high: 2 };
+/** What a multiplier of 0 counts as, for next to no hazards: they are divided by it. */
+const LEAST_MULTIPLIER = 0.01;
 
 export const isHazardLevel = (v: unknown): v is HazardLevel => (HAZARD_LEVELS as readonly unknown[]).includes(v);
 
@@ -28,8 +28,7 @@ const MOST_ASTEROIDS = 500;
 
 /** The multiplier a level stands for in this config. */
 export function hazardMultiplier(game: GameConfig, level: HazardLevel): number {
-  const m = game.hazardMultipliers?.[level] ?? DEFAULT_HAZARD_MULTIPLIERS[level];
-  return Number.isFinite(m) && m > 0 ? m : DEFAULT_HAZARD_MULTIPLIERS[level];
+  return game.hazardMultipliers[level] || LEAST_MULTIPLIER;
 }
 
 /**
@@ -41,16 +40,12 @@ export function withHazardLevel(game: GameConfig, level: HazardLevel): GameConfi
   if (m === 1) return game;
   const g = structuredClone(game);
   const v = g.variety;
-  if (v?.centralBodyTypes) {
-    // Only the kinds that have a hazard: planets keep their weight.
-    for (const t of v.centralBodyTypes) if (t.kind === 'star' || t.kind === 'blackHole') t.weight = (t.weight ?? 1) * m;
-  }
-  if (v?.centralBodyRadiusMultiplier) {
-    // Only how far the range reaches past 1x, and by the square root: a 2x size
-    // would be 8x the pull, and even 1.5x is more than the slowest ships can climb out of.
-    const [lo, hi] = v.centralBodyRadiusMultiplier;
-    if (hi > 1) v.centralBodyRadiusMultiplier = [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))];
-  }
+  // Only the kinds that have a hazard: planets keep their weight.
+  for (const t of v.centralBodyTypes) if (t.kind === 'star' || t.kind === 'blackHole') t.weight = (t.weight ?? 1) * m;
+  // Only how far the range reaches past 1x, and by the square root: a 2x size
+  // would be 8x the pull, and even 1.5x is more than the slowest ships can climb out of.
+  const [lo, hi] = v.centralBodyRadiusMultiplier;
+  if (hi > 1) v.centralBodyRadiusMultiplier = [lo, Math.max(lo, 1 + (hi - 1) * Math.sqrt(m))];
   // A whole cycle (calm, warning, then the flare or the jets) takes 1/m as long, so they
   // come m times as often; only the calm spell can give, and it can't go below nothing.
   const cb = g.centralBody, quicker = (interval: Range, rest: number): Range =>

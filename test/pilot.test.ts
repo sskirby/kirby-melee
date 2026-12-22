@@ -5,11 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
-import { AIPilot, DEFAULT_MINIMUM_AIM_TOLERANCE } from '../src/ai.ts';
+import { AIPilot } from '../src/ai.ts';
 import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
 import { config, still, byId, duel, ships, withAbility } from './arena.ts';
-import { degrees, fromDegrees, radians, type Degrees } from '../src/angles.ts';
+import { degrees, fromDegrees, radians } from '../src/angles.ts';
 import type { AbilityType, Input, ShipConfig, Slot } from '../src/types.ts';
 import type { Projectile, Ship } from '../src/sim.ts';
 
@@ -422,21 +422,19 @@ test('no computer pilot falls into the central body from a slow start above it',
 
 test('how far off the computer pilot may aim and still fire is a setting', () => {
   /** Does Iron Swarm's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
-  const fires = (off: number, minimumAimToleranceDegrees?: { shot: Degrees }) => {
-    const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees };
+  const fires = (off: number, shot = config.ai.minimumAimToleranceDegrees.shot) => {
+    const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees: { ...still.ai.minimumAimToleranceDegrees, shot } };
     const w = new World({ ...still, ai }, [byId('iron_swarm'), byId('talon_interceptor')], { seed: 2 });
     const [s, t] = w.ships;
     s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = fromDegrees(off);
     t.x = 400; t.y = 400; t.vx = t.vy = 0;
     return new AIPilot(w, s).update().primary;
   };
-  // Without the setting the floor is the 6 degrees it always was.
+  // The floor ships as 6 degrees.
   assert.equal(fires(4), true);
   assert.equal(fires(9), false);
-  assert.equal(fires(9, { shot: degrees(12) }), true, 'a looser floor fires');
-  assert.equal(fires(4, { shot: degrees(2) }), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
-  // The stock file spells out the code's defaults, so the editor shows them.
-  assert.deepEqual(config.ai.minimumAimToleranceDegrees, DEFAULT_MINIMUM_AIM_TOLERANCE);
+  assert.equal(fires(9, degrees(12)), true, 'a looser floor fires');
+  assert.equal(fires(4, degrees(2)), false, 'a tighter one holds fire (the target itself spans under 3 degrees)');
 });
 
 test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {

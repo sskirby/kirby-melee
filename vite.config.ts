@@ -4,6 +4,7 @@
 // The JSON in config/ is not bundled: the game fetches it at run time, so a
 // modder can edit the files of a built copy (or the player's saved tweaks can
 // patch them) without rebuilding. The build copies the folder as-is.
+// (src/shipped-config.ts has a copy of its own, for what a mod leaves out.)
 import { cpSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

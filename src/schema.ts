@@ -45,6 +45,13 @@ export interface Schema {
 const SCHEMAS = { controls, game, net, ship, shipList, sound, teams } as unknown as Record<ConfigFileKind, Schema>;
 export type ConfigFileKind = 'controls' | 'game' | 'net' | 'ship' | 'shipList' | 'sound' | 'teams';
 
+/** Which kind of config file is at this path, if any. */
+export function kindOf(path: string): ConfigFileKind | undefined {
+  const [, folder, name] = /^config\/(ships\/)?([\w-]+)\.json$/.exec(path) ?? [];
+  if (folder) return name === 'index' ? 'shipList' : 'ship';
+  return (['controls', 'game', 'net', 'sound', 'teams'] as const).find((kind) => kind === name);
+}
+
 /** What a string of each of these types should look like, for the error message. */
 const LOOKS_LIKE: Record<string, string> = {
   Color: 'a color like #ff8800',
@@ -203,6 +210,33 @@ export function checkValue(value: unknown, root: Schema, file: string): Problem[
 
   visit(value, root, '');
   return problems;
+}
+
+/**
+ * `value` with every setting the game needs that it leaves out taken from `shipped`, a file of the same
+ * kind. One the game can do without stays out: that it isn't there means something (no solar flares, no
+ * pause key).
+ */
+export function fillIn(kind: ConfigFileKind, value: unknown, shipped: unknown): unknown {
+  const root = SCHEMAS[kind];
+  const fill = (v: unknown, from: unknown, schema: Schema): unknown => {
+    if (!isObj(v) || !isObj(from)) return v;
+    let s = resolve(schema, root).schema;
+    if (s.anyOf) {
+      const choice = pick(v, s.anyOf, root);
+      if (!choice || choice !== pick(from, s.anyOf, root)) return v; // (an ability of another type)
+      s = resolve(choice, root).schema;
+    }
+    const missing = (s.required ?? []).filter((key) => !Object.hasOwn(v, key) && Object.hasOwn(from, key));
+    // What was missing goes where it is in the shipped file.
+    const keys = missing.length ? [...new Set([...Object.keys(from).filter((key) => Object.hasOwn(v, key) || missing.includes(key)), ...Object.keys(v)])] : Object.keys(v);
+    return Object.fromEntries(keys.map((key) => {
+      if (missing.includes(key)) return [key, structuredClone(from[key])];
+      const known = s.properties && Object.hasOwn(s.properties, key) ? s.properties[key] : undefined;
+      return [key, known && Object.hasOwn(from, key) ? fill(v[key], from[key], known) : v[key]];
+    }));
+  };
+  return fill(value, shipped, root);
 }
 
 /** Follow a $ref to what it stands for, and the name of its type. */

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
-import { checkFile, checkValue, ConfigError, describeProblems, type Problem, type Schema } from '../src/schema.ts';
+import { checkFile, fillIn, checkValue, ConfigError, describeProblems, type Problem, type Schema } from '../src/schema.ts';
 import { asReported } from '../src/telemetry.ts';
 import { World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
@@ -53,30 +53,65 @@ test('the checker knows every keyword the schemas use', () => {
   for (const [file, text] of Object.entries(configSchemas())) visit(JSON.parse(text), file);
 });
 
-test('a setting the game needs cannot be left out, however deep it is', async () => {
-  for (const key of ['physics', 'arena', 'centralBody', 'asteroids', 'collisions', 'combat', 'match', 'ai', 'render']) {
-    await assert.rejects(load({ [GAME]: { [key]: null } }), new RegExp(`game\\.json: ${key} is missing`), key);
+/** The files as a mod's copy of the game has them, this one changed. */
+const modded = (file: string, change: (value: Json) => Json) => async (path: string) => (path === file ? change(await fsRead(path)) : fsRead(path));
+
+test('a setting the game needs is put back as shipped when a tweak removes it, however deep it is', async () => {
+  const shipped = await load({});
+  for (const key of ['physics', 'arena', 'centralBody', 'asteroids', 'variety', 'hazardMultipliers', 'collisions', 'roasts', 'combat', 'match', 'ai', 'render']) {
+    assert.deepEqual((await load({ [GAME]: { [key]: null } })).game, shipped.game, key);
   }
-  await assert.rejects(load({ [GAME]: { match: { endDelay: null } } }), /match\.endDelay is missing/);
-  await assert.rejects(load({ [GAME]: { centralBody: { solarFlares: { interval: null } } } }), /solarFlares\.interval is missing/);
-  await assert.rejects(load({ [GAME]: { asteroids: { layouts: { belt: { width: null } } } } }), /belt\.width is missing/);
-  await assert.rejects(load({ [GAME]: { match: { startPositions: [] } } }), /startPositions needs at least 2 in its list, not 0/);
-  await assert.rejects(load({ [GAME]: { render: { quality: { high: null, low: null } } } }), /quality needs "high" or "low"/);
-  // Issue 129: it used to be accepted, and turned positions into NaN once the well opened.
-  await assert.rejects(load({ [SINGULARITY]: { secondary: { well: { strength: null } } } }), /singularity_frigate\.json: secondary\.well\.strength is missing/);
+  const { game } = await load({ [GAME]: { render: { camera: { margin: null, minViewHeight: 500 }, nebulaPalettes: null }, centralBody: { solarFlares: { interval: null, warning: 1 } } } });
+  assert.deepEqual(game.render.camera, { ...shipped.game.render.camera, minViewHeight: 500 });
+  assert.deepEqual(game.render.nebulaPalettes, shipped.game.render.nebulaPalettes);
+  assert.deepEqual(game.centralBody.solarFlares, { ...shipped.game.centralBody.solarFlares, warning: 1 });
+  assert.deepEqual((await load({ 'config/net.json': { pingSeconds: null, roomPrefix: 'x' } })).net, { ...shipped.net, roomPrefix: 'x' });
+  assert.deepEqual((await load({ 'config/teams.json': { drawSlack: null } })).teams, shipped.teams);
+  assert.deepEqual((await load({ 'config/sound.json': { master: { reverb: { send: null } }, events: null } })).sound, shipped.sound);
+  assert.deepEqual((await load({ 'config/ships/index.json': { ships: null } })).ships, shipped.ships);
+  // Issue 129: a well without a strength used to be accepted, and turned positions into NaN once it opened.
+  assert.deepEqual((await load({ [SINGULARITY]: { secondary: { well: { strength: null } } } })).ships, shipped.ships);
 });
 
-test('a setting with a default or a fallback can be left out', async () => {
-  for (const key of ['variety', 'hazardMultipliers', 'roasts']) await load({ [GAME]: { [key]: null } });
-  for (const key of ['high', 'low']) await load({ [GAME]: { render: { quality: { [key]: null } } } });
-  await load({ [GAME]: { centralBody: { solarFlares: null, ionJets: null, slingshot: null } } });
+test('a setting taken out of a file takes the value in the mod being played, not the game it came from', async () => {
+  const read = modded(GAME, (game) => ({ ...game, render: { ...game.render, starCount: 7 } }));
+  assert.equal((await loadConfig(tweakedReadJson(read, { [GAME]: { render: { starCount: null } } }))).game.render.starCount, 7);
+});
+
+test('a mod can leave out what it does not change, or a whole file', async () => {
+  const shipped = await load({});
+  const { game } = await loadConfig(modded(GAME, () => ({ arena: { width: 3000 }, render: { quality: { low: { maxPixelRatio: 1 } } } })));
+  assert.deepEqual(game.arena, { ...shipped.game.arena, width: 3000 });
+  assert.deepEqual(game.render.quality, { low: { ...shipped.game.render.quality.low, maxPixelRatio: 1 } });
+  assert.deepEqual(game.ai, shipped.game.ai);
+  assert.deepEqual(Object.keys(game), Object.keys(shipped.game), 'in the order of the shipped file');
+  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json']] as const) {
+    const gone = async (path: string) => { if (path === file) throw new Error(`Could not load ${path} (404)`); return fsRead(path); };
+    assert.deepEqual((await loadConfig(gone))[kind], shipped[kind], kind);
+  }
+  assert.equal((await loadConfig(tweakedReadJson(async (path) => { if (path === 'config/net.json') throw new Error('(404)'); return fsRead(path); }, { 'config/net.json': { pingSeconds: 3 } }))).net.pingSeconds, 3);
+});
+
+test('a setting the game needs that no shipped file has is missing', async () => {
+  await assert.rejects(load({ [GAME]: { match: { startPositions: [] } } }), /startPositions needs at least 2 in its list, not 0/);
+  await assert.rejects(load({ [GAME]: { render: { quality: { high: null, low: null } } } }), /quality needs "high" or "low"/);
+  await assert.rejects(loadConfig(modded(SINGULARITY, (ship) => { delete ship.secondary.well.strength; return ship; })), /singularity_frigate\.json: secondary\.well\.strength is missing/);
+  // Another type of ability doesn't get what the shipped one had.
+  const ship = (primary: object) => ({ id: 'x', name: 'X', primary });
+  const channel = ship({ type: 'channel', trail: {} });
+  assert.deepEqual(fillIn('ship', channel, ship({ type: 'summon', trail: { duration: 2, damage: 1 } })), channel);
+  assert.deepEqual(fillIn('ship', channel, ship({ type: 'channel', trail: { duration: 2, damage: 1 } })), ship({ type: 'channel', trail: { duration: 2, damage: 1 } }));
+});
+
+test('a setting the game can do without stays out', async () => {
+  const { game, controls } = await load({ [GAME]: { centralBody: { solarFlares: null, ionJets: null, slingshot: null }, asteroids: { layouts: { belt: null, shower: null } } }, 'config/controls.json': { pause: null } });
+  assert.deepEqual([game.centralBody.solarFlares, game.centralBody.ionJets, game.centralBody.slingshot, game.asteroids.layouts.belt, game.asteroids.layouts.shower, controls.pause], Array(6).fill(undefined));
+  for (const key of ['high', 'low'] as const) assert.equal((await load({ [GAME]: { render: { quality: { [key]: null } } } })).game.render.quality[key], undefined);
   for (const type of Object.keys(ABILITY_DEFAULTS)) assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type } }, 'x.json'), [], type);
   assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', energy: { max: 5 }, primary: { type: 'projectile', burst: { count: 3 } } }, 'x.json'), []);
   const nested = { tether: { duration: 1 }, returns: { after: 1 }, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
   for (const [field, value] of Object.entries(nested)) assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type: 'projectile', [field]: value } }, 'x.json'), [], field);
   assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type: 'channel', trail: { duration: 1, damage: 1 } }, secondary: { type: 'improbability', effects: [{ kind: 'tea' }] } }, 'x.json'), []);
-  await load({ [GAME]: { asteroids: { layouts: { shower: { spread: null } } }, render: { quality: { high: { bloom: null, multisample: null } } } } });
-  for (const kind of ['net', 'teams', 'sound'] as const) assert.deepEqual(checkFile(kind, {}, kind), []);
 });
 
 test('a bad value is refused even where the shipped files have nothing to compare it with', async () => {
@@ -123,7 +158,6 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.match(await harmless({ 'config/net.json': { minInputDelayMs: 400 } }), /minInputDelayMs \(400\) must not be more than maxInputDelayMs \(300\)/);
   assert.match(await harmless({ [GAME]: { centralBody: { solarFlares: { interval: [9, 2] } } } }), /solarFlares\.interval\[0\] \(9\) must not be more than/);
   assert.equal(await harmless({ [GAME]: { hazardMultipliers: { _why: 0 } } }), '');
-  assert.match(await harmless({ [GAME]: { hazardMultipliers: { low: 0 } } }), /hazardMultipliers\.low is 0, which the game takes as the default/);
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
 });
 
@@ -193,11 +227,11 @@ test('a sound the browser cannot play is refused', async () => {
 });
 
 test('problems the files have without the tweaks are not put down to the tweaks', async () => {
-  const modded = async (path: string) => (path === GAME ? { ...(await fsRead(path)), modField: 1 } : fsRead(path));
+  const mod = modded(GAME, (game) => ({ ...game, modField: 1 }));
   let found: Problem[] = [];
-  await loadConfig(tweakedReadJson(modded, { [GAME]: { zzz: 3 } }), (problems) => { found = problems; });
+  await loadConfig(tweakedReadJson(mod, { [GAME]: { zzz: 3 } }), (problems) => { found = problems; });
   assert.equal(found.length, 2);
-  assert.equal(describeProblems(await fromTweaks(found, modded)), `${GAME}: zzz is not a setting the game knows`);
+  assert.equal(describeProblems(await fromTweaks(found, mod)), `${GAME}: zzz is not a setting the game knows`);
 });
 
 test('a big file is checked quickly, and what is wrong with it is not lost', async () => {

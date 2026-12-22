@@ -1209,8 +1209,9 @@ export class OnlineSession {
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
       const readJson = tweakedReadJson(browserReadJson, files);
-      // Sound and connection settings stay our own (Game.useGameConfig), so do without those files.
-      loaded = await loadConfig((path) => (OWN_FILES.includes(path) ? Promise.reject(new Error(`${path} is not needed`)) : readJson(path)));
+      // Sound and connection settings stay our own (Game.useGameConfig), so don't fetch those files again.
+      const { sound, net } = g.config, own: Record<string, unknown> = { 'config/sound.json': sound, 'config/net.json': net };
+      loaded = await loadConfig(async (path) => own[path] ?? readJson(path));
     } catch (err) {
       console.error(asReported(err)); // (Sentry keeps what the console says, to send with a report)
       if (err instanceof DownloadError) missing = err;
@@ -1711,9 +1712,6 @@ export class OnlineSession {
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {
   return hashText(JSON.stringify({ game, ships, teams }));
 }
-
-/** Optional config files a guest doesn't take from the host. */
-const OWN_FILES = ['config/sound.json', 'config/net.json'];
 
 /** The highest number the guest takes for an input delay setting. */
 const MAX_TUNING = 60_000;

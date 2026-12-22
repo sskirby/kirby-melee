@@ -293,7 +293,7 @@ test('the computer pilot keeps further from a denser central body, which pulls h
 });
 
 test('a big hazard multiplier does not ask for more asteroids than can be moved in time', () => {
-  const game = withHazardLevel({ ...config, hazardMultipliers: { high: 1000 } }, 'high');
+  const game = withHazardLevel({ ...config, hazardMultipliers: { ...config.hazardMultipliers, high: 1000 } }, 'high');
   assert.deepEqual(game.asteroids.count, [500, 500]);
 });
 
@@ -324,10 +324,10 @@ test('normal hazards are the config as written; low and high scale the hazards b
     assert.deepEqual(g.physics, config.physics);
   }
   assert.equal(config.asteroids.count[0], 10, 'the config is not changed in place');
-  // A missing or broken multiplier falls back to the usual one.
-  const broken = { ...config, hazardMultipliers: { high: -1 } };
-  assert.equal(hazardMultiplier(broken, 'high'), 2);
-  assert.equal(hazardMultiplier(broken, 'low'), 0.5);
+  // Hazards can't be divided by 0: it means next to none.
+  const none = withHazardLevel({ ...config, hazardMultipliers: { low: 0, normal: 1, high: 2 } }, 'low');
+  assert.deepEqual(none.asteroids.count, [0, 0]);
+  assert.ok(none.centralBody.solarFlares!.interval[0] > 100 && Number.isFinite(none.asteroids.respawnDelay));
 });
 
 test('a world built at a hazard level plays by it: more stars and black holes, rocks and flares at high', () => {

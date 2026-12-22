@@ -3,13 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Sound } from '../src/audio.ts';
-import { fakeSound } from './fakes/synth.ts';
+import { fakeSound, soundConfig } from './fakes/synth.ts';
 import { byId, duel, run } from './arena.ts';
 import type { World } from '../src/sim.ts';
 import type { Input } from '../src/types.ts';
 
 test('a weapon hit plays the most specific sound the events list has', () => {
-  const s = new Sound({ enabled: false, events: { hit: 'thud', 'hit.kinetic': 'clang', 'hit.beam': 'sizzle', 'hit.claw': 'grab' } });
+  const s = new Sound(soundConfig({ enabled: false, events: { hit: 'thud', 'hit.kinetic': 'clang', 'hit.beam': 'sizzle', 'hit.claw': 'grab' } }));
   assert.equal(s.weaponSound('hit'), 'thud');
   assert.equal(s.weaponSound('hit', { look: 'bolt', kinetic: false }), 'thud');
   assert.equal(s.weaponSound('hit', { look: 'slug', kinetic: true }), 'clang');

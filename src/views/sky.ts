@@ -70,19 +70,14 @@ export class SkyView {
   /** `pixelRatio`, `windowHeight`: see setWindow. */
   constructor(game: GameConfig, bg: Theme['background'], pixelRatio: number, windowHeight: number) {
     this.arena = game.arena;
-    const r: Partial<GameConfig['render']> = game.render ?? {};
+    const r = game.render;
     const rng = makeRng(bg.seed);
     this.starMaterial = starMaterial();
     this.clusterMaterial = starMaterial();
     this.setWindow(pixelRatio, windowHeight);
     this.clusterMaterial.uniforms.light.value = 0;
 
-    const all = r.nebulaPalettes ?? [
-      ['#1a0b3a', '#5b2a86', '#c04f9e', '#ff9a8b'],
-      ['#06213a', '#11698e', '#19a7a8', '#b8f3e0'],
-      ['#2a0a12', '#8a1f3d', '#e0633a', '#ffd38a'],
-    ];
-    const palettes = skyPalettes(all, bg.palettes, rng);
+    const palettes = skyPalettes(r.nebulaPalettes, bg.palettes, rng);
     const spec: SkySpec = { kind: NEBULA_KINDS[Math.floor(rng() * NEBULA_KINDS.length)], palettes, seed: Math.floor(rng() * 1e6) };
     this.picture = new THREE.Mesh(new THREE.PlaneGeometry(SKY_W / SKY_H, 1), new THREE.MeshBasicMaterial({
       // Its light is added as it stands to what its dust lets through of the things behind it.
@@ -106,8 +101,8 @@ export class SkyView {
     // Distant galaxies: every type at least once, then random picks, each with its own tint, size,
     // tilt and spin. A sprinkle of tiny far-off smudges among them.
     const tints = ['#bcd4ff', '#ffd2b0', '#d8c4ff', '#b8fff0', '#ffe9c4', '#c4dcff'];
-    const count = Math.min(MAX_GALAXIES, r.galaxyCount ?? 8), placed: { x: number; y: number; share: number }[] = [];
-    for (let i = 0; i < count + Math.min(MAX_GALAXIES, r.distantGalaxyCount ?? 14); i++) {
+    const count = Math.min(MAX_GALAXIES, r.galaxyCount), placed: { x: number; y: number; share: number }[] = [];
+    for (let i = 0; i < count + Math.min(MAX_GALAXIES, r.distantGalaxyCount); i++) {
       const far = i >= count, distance = rng.range(...FAR_LAYER);
       const share = far ? rng.range(0.008, 0.022) : rng.range(0.045, 0.14); // its size, for each unit of distance
       let x = 0, y = 0;
@@ -128,7 +123,7 @@ export class SkyView {
     }
 
     // Stars: a few bright and very many faint, thicker along a band across the sky, gently twinkling.
-    const n = Math.min(MAX_STARS, r.starCount ?? 2400), tilt = rng() * FULL_TURN, across = { x: -Math.sin(tilt), y: Math.cos(tilt) };
+    const n = Math.min(MAX_STARS, r.starCount), tilt = rng() * FULL_TURN, across = { x: -Math.sin(tilt), y: Math.cos(tilt) };
     const scatter = (count: number, [near, far]: readonly [number, number]) => this.starField(Array.from({ length: count }, () => {
       const distance = rng.range(near, far);
       let x = rng() - 0.5, y = rng() - 0.5;
