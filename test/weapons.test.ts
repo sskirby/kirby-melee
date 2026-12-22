@@ -305,22 +305,48 @@ test('an identity disc bounces off the planet', () => {
   assert.ok(disc.bounces < ability(s.cfg, 'primary', 'projectile').bounces!);
 });
 
-test('a spore mine drops out the back with 80% of the ship\'s speed, lasts, drifts toward the enemy and goes off', () => {
-  const { w, s, t } = duel('mire_leech', 'dominion_wedge');
-  s.vx = 200; t.x = 1500; t.y = 900;
+test('a spore mine is thrown from the nose at 200 on top of the ship\'s speed, and lasts', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
+  const ab = ability(s.cfg, 'secondary', 'projectile');
+  s.vx = 200; t.x = 1500; t.y = 1200; // out of its way
+  w.step([{ secondary: true }]);
+  const mine = w.projectiles[0];
+  assert.ok(mine.x > s.x + s.r, 'ahead of the ship');
+  assert.ok(Math.abs(mine.vx - (200 + ab.speed)) < 3, `the throw on top of the ship's speed (${mine.vx})`);
+  t.cloak = Infinity; // nothing for it to chase
+  hold(w, 60, [{}], t, s);
+  assert.ok(mine.alive, 'still around after a minute');
+});
+
+test('a spore mine catches ships that hold their course, wherever they are heading', () => {
+  // Where the enemy is from the Leech, how fast the Leech flies (to the right), and the enemy's course.
+  for (const [what, x, leechSpeed, vx, vy] of [
+    ['flying away ahead', 300, 200, 200, 0],
+    ['flying away faster than the Leech can', 300, 250, 300, 0],
+    ['crossing in front', 300, 200, 0, 200],
+    ['crossing in front of a Leech at rest', 300, 0, 0, 200],
+    ['chasing the Leech', -300, 200, 200, 0],
+    ['meeting it head-on', 400, 150, -150, 0],
+  ] as const) {
+    const { w, s, t } = duel('mire_leech', 'talon_interceptor', { rules: weightless });
+    s.vx = leechSpeed; t.x = x; t.vx = vx; t.vy = vy;
+    const crew = t.crew;
+    w.step([{ secondary: true }]);
+    for (let i = 0; i < 6 / w.dt && t.crew === crew; i++) w.step([{}]);
+    assert.equal(t.crew, crew - ability(s.cfg, 'secondary', 'projectile').damage, what);
+  }
+});
+
+test('a drifting shot is pulled toward the enemy, but never past its top drift speed', () => {
+  const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
   const ab = ability(s.cfg, 'secondary', 'projectile');
   w.step([{ secondary: true }]);
   const mine = w.projectiles[0];
-  assert.ok(mine.x < s.x - s.r, 'behind the ship');
-  assert.ok(Math.abs(mine.vx - 160) < 2, `80% of the ship's speed (${mine.vx})`);
-  const pullBefore = mine.vy;
-  w.step([{}]);
-  const toEnemy = Math.atan2(w.arena.dy(mine, t), w.arena.dx(mine, t));
-  assert.ok(Math.abs(toEnemy) < Math.PI / 2 && mine.vy > pullBefore - 1, 'pulled toward the enemy');
-  mine.x = t.x; mine.y = t.y - 600; mine.vx = mine.vy = 0;
-  hold(w, 60, [{}], t, s);
-  assert.ok(mine.alive || w.arena.distance(mine, t) < ab.triggerRadius! + t.r + 5, 'still around after a minute, or went off on the enemy');
-  assert.ok(Math.hypot(mine.vx, mine.vy) <= ab.drift!.maxSpeed + 1, 'drifts slowly');
+  mine.x = 0; mine.y = 1200; mine.vx = mine.vy = 0; s.x = -900; t.x = 0; t.y = 0;
+  let fastest = 0;
+  for (let i = 0; i < 3 / w.dt; i++) { hold(w, w.dt, [{}], t, s); fastest = Math.max(fastest, Math.hypot(mine.vx, mine.vy)); }
+  assert.ok(mine.vy < 0 && Math.abs(mine.vx) < 1, 'straight at the enemy');
+  assert.ok(Math.abs(fastest - ab.drift!.maxSpeed) < 1, `reaches its top speed and no more (${fastest})`);
 });
 
 test('a mine that has crept up to the enemy goes off', () => {
@@ -328,7 +354,7 @@ test('a mine that has crept up to the enemy goes off', () => {
   const ab = ability(s.cfg, 'secondary', 'projectile');
   w.step([{ secondary: true }]);
   const mine = w.projectiles[0];
-  mine.x = 0; mine.y = 400; s.x = -900;
+  mine.x = 0; mine.y = 400; mine.vx = mine.vy = 0; s.x = -900;
   t.x = 0; t.y = 400 - (ab.triggerRadius! + t.r + 30);
   const crew = t.crew;
   hold(w, 3, [{}], t, s);
@@ -426,10 +452,10 @@ test('no weapon or drone that seeks a target goes for a cloaked ship', () => {
     },
     'drifting mine': (cloak) => {
       const { w, s, t } = duel('mire_leech', 'dominion_wedge', { rules: weightless });
-      t.x = 600; t.cloak = cloak;
+      t.x = 600; t.y = 1000; t.cloak = cloak; // up and to the side
       w.useAbility(s, 'secondary');
       run(w, 0.3);
-      return w.projectiles[0].vx > 0;
+      return w.projectiles[0].vy > 0;
     },
     'knife missile': (cloak) => {
       const { w, s, t } = duel('polite_disagreement', 'dominion_wedge');

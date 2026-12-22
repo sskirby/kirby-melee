@@ -78,7 +78,7 @@ export const projectile = defineAbility<ProjectileAbility>({
       card: (h) => [['Homing', `turns ${h.turnRate}°/s`]],
     },
     drift: {
-      doc: 'Pulled gently toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed.',
+      doc: 'pulled toward the enemy (or a decoy) without losing the speed it has: { acceleration, maxSpeed }. The pull never takes it past maxSpeed.',
       card: () => [['Drifts toward', 'the enemy']],
     },
     gravity: { doc: 'The central body\'s and wells\' gravity pulls the shot.', label: 'Falls in gravity' },

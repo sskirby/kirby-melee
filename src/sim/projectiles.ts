@@ -51,7 +51,7 @@ export function updateProjectile(world: World, p: Projectile): void {
     setCourse(p, heading, Math.min(p.homing.maxSpeed, speedOf(p) + p.homing.acceleration * dt));
   }
   if (p.drift) {
-    // Pulled gently toward the enemy, keeping whatever speed it already had.
+    // pulled toward the enemy, keeping whatever speed it already had.
     const target = lureOf(world, p.owner, p);
     if (target && !isCloaked(target)) {
       const d = Math.max(1e-6, world.arena.distance(p, target));
