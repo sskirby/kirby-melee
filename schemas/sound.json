@@ -927,7 +927,9 @@
      "$ref": "#/definitions/Share"
     },
     "volume": {
-     "$ref": "#/definitions/NonNegative"
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
     }
    },
    "additionalProperties": false,

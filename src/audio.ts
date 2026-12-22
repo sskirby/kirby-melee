@@ -114,7 +114,11 @@ export interface Vary {
    */
   pitch?: number;
   filter?: Share;
-  volume?: NonNegative;
+  /**
+   * @minimum 0
+   * @maximum 1000
+   */
+  volume?: number;
 }
 
 /** config/sound.json with defaults filled in. */

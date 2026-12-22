@@ -151,6 +151,7 @@ test('what a file leaves out is filled in, and more crew brings room for them', 
 test('a sound the browser cannot play is refused', async () => {
   const blaster = (patch: object) => load({ 'config/sound.json': { sounds: { blaster: patch } } });
   await assert.rejects(blaster({ repeat: { count: 64, decay: 5 } }), /repeat\.decay must be at most 2/);
+  await assert.rejects(blaster({ vary: { volume: 1e40 } }), /vary\.volume must be at most 1000/);
   await blaster({ repeat: { count: 600 }, vary: { volume: 1.5 } });
   // A note isn't checked, so it can't be played either.
   const { sound } = await load({ 'config/sound.json': { sounds: { _boom: { wave: 'custom' } }, events: { hit: '_boom' } } });
