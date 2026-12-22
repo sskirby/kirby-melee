@@ -478,8 +478,8 @@ export class ConfigEditor {
       ship = JSON.parse(this.text.value);
       index = await this.draftValue(INDEX);
     } catch (e) { this.status(`Fix this file first: ${(e as Error).message}`, true); return; }
-    // A ship of the player's own may be missing from the list. (One just deleted has an empty draft.)
-    const draft = this.drafts.get(shipPath(id)), own = draft === undefined ? shipPath(id) in this.saved : !!draft.trim();
+    // A ship of the player's own may be missing from the list, or saved by another tab. (One just deleted has an empty draft.)
+    const draft = this.drafts.get(shipPath(id)), own = draft === undefined ? shipPath(id) in this.store.load() : !!draft.trim();
     if (own || index.ships.includes(id) || (await this.serverFile(shipPath(id))) !== null) { this.status(`There is already a ship called "${id}".`, true); return; }
     ship.id = id;
     ship.name = `${ship.name ?? id} II`;
@@ -559,7 +559,7 @@ export class ConfigEditor {
   /** The tweaks saved in this browser at this moment, to save others on top of. Throws if that would lose some. */
   stored(): TweakFiles {
     const files = this.store.load();
-    if (this.store.newer) throw new Error('Your saved tweaks come from a newer version of the game, and this would overwrite them. If you don\'t need them, use Reset all tweaks first.');
+    if (this.store.newer) throw new Error('Your saved tweaks come from a newer version of the game, and this would overwrite them. To do without them, copy any edits you want to keep, then use Reset all tweaks.');
     return files;
   }
 

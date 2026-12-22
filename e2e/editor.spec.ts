@@ -505,6 +505,7 @@ test('tweaks from a newer version of the game are neither saved over nor importe
   await page.click('#tweaks .btn-save');
   await expect(page.locator('#tweaks .status')).toHaveText(/come from a newer version of the game, and this would overwrite them/);
   expect(await editorText(page)).toContain('"crew": 30');
+  await page.evaluate(() => window.kirbyMelee.editor.status('')); // so that the import's own answer is waited for
   await page.setInputFiles('#tweaks .import-file', tweaksFile({ 'config/teams.json': { budgetStep: 10 } }));
   await expect(page.locator('#tweaks .status')).toHaveText(/this would overwrite them/);
   await page.click('#tweaks .btn-export');
@@ -567,6 +568,11 @@ test('a copied ship cannot take the place of one there is', async ({ page }) => 
   await selectFile(page, TALON);
   await copyAs('my_talon');
   await expect(page.locator('#tweaks .path')).toHaveText('config/ships/my_talon.json');
+
+  // Nor of one another tab has saved since the editor opened.
+  await page.evaluate(([key, tweaks]) => localStorage.setItem(key, tweaks), [TWEAKS_KEY, tweaksFile({ 'config/ships/theirs.json': { id: 'theirs' } }).buffer.toString()] as const);
+  await copyAs('theirs');
+  await expect(page.locator('#tweaks .status')).toHaveText('There is already a ship called "theirs".');
 });
 
 test('importing tweaks from an older version says what they lost, before playing with the rest', async ({ page }) => {

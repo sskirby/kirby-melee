@@ -106,10 +106,9 @@ export function exportTweaks(files: TweakFiles, configVersion = CONFIG_VERSION) 
 export function parseTweaks(text: string, migrations?: Migration[]): { files: TweakFiles; warnings: string[] } {
   let data: Json;
   try { data = JSON.parse(text); } catch (e) { throw new Error(`That file is not valid JSON: ${(e as Error).message}`); }
-  if (!isObj(data) || data.format !== TWEAKS_FORMAT || !isObj(data.files)) {
-    throw new Error('That file is not a Kirby Melee tweaks export.');
-  }
-  if (data.version > TWEAKS_VERSION) throw new Error('Those tweaks were saved by a newer version of the game.');
+  const ours = isObj(data) && data.format === TWEAKS_FORMAT;
+  if (ours && data.version > TWEAKS_VERSION) throw new Error('Those tweaks were saved by a newer version of the game.');
+  if (!ours || !isObj(data.files)) throw new Error('That file is not a Kirby Melee tweaks export.');
   checkTweakFiles(data.files);
   const m = migrateTweaks(data.files, data.configVersion ?? 1, migrations);
   if (m.newer) throw new Error('Those tweaks were made for a newer version of the game.');
@@ -155,9 +154,9 @@ export class TweakStore {
     } catch {
       data = null;
     }
-    if (!isObj(data?.files)) { this.warnings = []; this.newer = false; return {}; }
-    const from = data.version > TWEAKS_VERSION ? Number.MAX_SAFE_INTEGER : data.configVersion ?? 1; // (saved in a newer way: newer than any config format we know)
-    const m = migrateTweaks(data.files, from, this.migrations);
+    const newerFormat = data?.version > TWEAKS_VERSION; // (then who knows how the rest is laid out)
+    if (!isObj(data?.files) && !newerFormat) { this.warnings = []; this.newer = false; return {}; }
+    const m = migrateTweaks(data.files, newerFormat ? Number.MAX_SAFE_INTEGER : data.configVersion ?? 1, this.migrations);
     this.warnings = m.warnings;
     this.newer = !!m.newer;
     if (m.changed) { try { this.save(m.files); } catch { /* the old ones are still there */ } }
