@@ -164,8 +164,9 @@ export class ConfigEditor {
     });
     $(r, '.btn-save').addEventListener('click', () => this.save());
     $(r, '.btn-close').addEventListener('click', () => this.close());
-    $(r, '.btn-default').addEventListener('click', () => this.restoreDefault());
-    $(r, '.btn-copy').addEventListener('click', () => this.copyShip());
+    const say = ({ message }: Error) => this.status(message, true); // (a file they need didn't load)
+    $(r, '.btn-default').addEventListener('click', () => this.restoreDefault().catch(say));
+    $(r, '.btn-copy').addEventListener('click', () => this.copyShip().catch(say));
     $(r, '.btn-export').addEventListener('click', () => this.exportFile());
     $(r, '.btn-import').addEventListener('click', () => $(r, '.import-file').click());
     $(r, '.import-file').addEventListener('change', (e) => this.importFile(e.target as HTMLInputElement));
@@ -177,6 +178,8 @@ export class ConfigEditor {
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); this.save(); }
     else if (e.key === 'Tab' && e.target === this.text) {
       e.preventDefault();
+      // (Read-only while a file loads, but that doesn't stop an edit made from code.)
+      if (this.text.readOnly) return;
       this.text.setRangeText('  ', this.text.selectionStart, this.text.selectionEnd, 'end');
       this.text.dispatchEvent(new Event('input'));
     }
@@ -188,7 +191,9 @@ export class ConfigEditor {
   async open(path: string = this.current ?? FIXED_FILES[0][0]): Promise<void> {
     this.root.hidden = false;
     for (const el of this.root.querySelectorAll('.save-name')) el.textContent = this.saveName;
-    this.saved = this.store.load();
+    const saved = this.store.load();
+    this.drafts = this.withNewShips(saved, this.drafts);
+    this.saved = saved;
     await this.select(path);
   }
 
@@ -201,7 +206,7 @@ export class ConfigEditor {
   async fileList(): Promise<[path: string, label: string, unlisted?: boolean][]> {
     const ids: string[] = [];
     try { ids.push(...JSON.parse(this.drafts.get(INDEX) ?? 'null').ships); } catch { /* bad draft: fall back */ }
-    if (!ids.length) ids.push(...((await this.effective(INDEX))?.ships ?? []));
+    if (!ids.length) ids.push(...((await this.effective(INDEX).catch(() => null))?.ships ?? []));
     const names = new Map(this.ships.map((s) => [s.id, s.name]));
     // Ship files that are tweaked or drafted but not listed still show, so they can be fixed or removed.
     const extra = [...new Set([...Object.keys(this.saved), ...this.drafts.keys()])]
@@ -238,7 +243,8 @@ export class ConfigEditor {
   async serverFile(path: string): Promise<Json> {
     if (!this.base.has(path)) {
       let v = null;
-      try { v = await this.readJson(path); } catch (e) { if (/not valid JSON/.test((e as Error).message)) throw e; }
+      // Only a 404 says the game has no such file. Anything else may work next time, so don't remember it.
+      try { v = await this.readJson(path); } catch (e) { if (!/\(404\)/.test((e as Error).message)) throw e; }
       this.base.set(path, v);
     }
     return structuredClone(this.base.get(path));
@@ -267,8 +273,18 @@ export class ConfigEditor {
     // Nothing can be typed while the file loads: the box still shows the previous file,
     // and an edit now would be saved as this file's draft.
     this.text.readOnly = true;
-    const base = await this.serverFile(path);
-    const saved = pretty(await this.effective(path));
+    let base: Json, saved: string;
+    try {
+      base = await this.serverFile(path);
+      saved = pretty(await this.effective(path));
+    } catch (e) {
+      if (this.current !== path) return;
+      // Stay on the file in the box, if there is one.
+      const shown = $(this.root, '.path').textContent;
+      if (shown) { this.current = shown; this.text.readOnly = false; }
+      this.status(`${(e as Error).message}. Pick the file again to retry.`, true);
+      return;
+    }
     if (this.current !== path) return; // another file was picked while this one loaded
     // Switch everything over at once, so the markers never compare one file with another.
     const ship = path.startsWith('config/ships/') && path !== INDEX;
@@ -346,8 +362,8 @@ export class ConfigEditor {
   /** Put one change back to the game's default, as an edit the player can undo (Ctrl/Cmd+Z) or save. */
   restoreHunk(k: number): void {
     const h = this.hunks?.[k];
-    if (!h) return;
     const t = this.text;
+    if (!h || t.readOnly) return;
     const before = t.value;
     const after = revertHunk(before, h);
     // Replace only the part that differs, through the editing commands so undo works.
@@ -451,9 +467,11 @@ export class ConfigEditor {
     const base = await this.serverFile(path);
     if (base === null) {
       // A ship that only exists as a tweak: remove it and take it off the ship list.
+      const index = await this.shipList(); // before anything changes
+      if (!index) return;
       this.setDraft(path, null);
-      const index = await this.draftValue(INDEX);
-      if (index?.ships) { index.ships = index.ships.filter((id: string) => shipPath(id) !== path); this.setDraft(INDEX, index); }
+      index.ships = index.ships.filter((id: string) => shipPath(id) !== path);
+      this.setDraft(INDEX, index);
       await this.select(INDEX);
       this.status(`Ship removed. ${this.saveName} to keep it that way.`);
       return;
@@ -470,14 +488,46 @@ export class ConfigEditor {
     return this.effective(path);
   }
 
+  /** The ship list as drafted or saved, to add a ship to or take one off. Null if it is broken, which the status then says. */
+  async shipList(): Promise<Json> {
+    let wrong = 'it has no "ships" list';
+    try {
+      const index = await this.draftValue(INDEX);
+      if (Array.isArray(index?.ships)) return index;
+    } catch (e) {
+      if (!(e instanceof SyntaxError)) throw e;
+      wrong = e.message;
+    }
+    this.status(`Fix the ship list first: ${wrong}.`, true);
+    return null;
+  }
+
+  /**
+   * A drafted ship list is saved whole. So that it doesn't drop ships another tab has saved since the editor
+   * last looked, these drafts with those added, given the tweaks `now` in the browser.
+   */
+  withNewShips(now: TweakFiles, drafts: Map<string, string>): Map<string, string> {
+    const text = drafts.get(INDEX), base = this.base.get(INDEX);
+    if (!text) return drafts;
+    let list: Json;
+    try { list = JSON.parse(text); } catch { return drafts; }
+    if (!Array.isArray(list?.ships)) return drafts;
+    const ids = (files: TweakFiles): string[] => (files[INDEX] as { ships?: string[] } | undefined)?.ships ?? base.ships;
+    const seen = ids(this.saved);
+    const added = ids(now).filter((id) => !seen.includes(id) && !list.ships.includes(id));
+    if (!added.length) return drafts;
+    return new Map(drafts).set(INDEX, pretty({ ...list, ships: [...list.ships, ...added] }));
+  }
+
   async copyShip(): Promise<void> {
     const id = $<HTMLInputElement>(this.root, '.new-id').value.trim();
     if (!/^[a-z0-9_-]+$/i.test(id)) { this.status('Give the new ship an id made of letters, digits, _ or -.', true); return; }
-    let ship: Json, index: Json;
+    let ship: Json;
     try {
       ship = JSON.parse(this.text.value);
-      index = await this.draftValue(INDEX);
     } catch (e) { this.status(`Fix this file first: ${(e as Error).message}`, true); return; }
+    const index = await this.shipList();
+    if (!index) return;
     // A ship of the player's own may be missing from the list, or saved by another tab. (One just deleted has an empty draft.)
     const draft = this.drafts.get(shipPath(id)), own = draft === undefined ? shipPath(id) in this.store.load() : !!draft.trim();
     if (own || index.ships.includes(id) || (await this.serverFile(shipPath(id))) !== null) { this.status(`There is already a ship called "${id}".`, true); return; }
@@ -569,7 +619,7 @@ export class ConfigEditor {
       // On top of what is saved now, not when the editor opened: another tab may have saved some since.
       // Checking takes a while, so if another tab saves meanwhile, start again from that.
       for (let saved = this.stored(), now; ; saved = now) {
-        files = await this.candidate(saved, drafts);
+        files = await this.candidate(saved, this.withNewShips(saved, drafts));
         now = this.stored();
         if (JSON.stringify(now) === JSON.stringify(saved)) break;
       }
@@ -588,6 +638,7 @@ export class ConfigEditor {
    * for this one, and when something was edited meanwhile. `done` says what was done.
    */
   async use(files: TweakFiles, done: string, live: boolean): Promise<void> {
+    this.drafts = this.withNewShips(files, this.drafts);
     this.saved = files;
     if (!live && this.mayReload() && this.savesUnderWay === 1 && !this.drafts.size) {
       this.status(`${done}. Reloading...`);
