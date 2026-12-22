@@ -79,6 +79,8 @@ export class World {
   centralBody: CentralBody;
   /** Gravitational constant times the central body's mass. */
   GM: number;
+  /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
+  loads = 0;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
 

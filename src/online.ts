@@ -56,6 +56,23 @@ const WAITING = 'Waiting for your opponent to join...';
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
 const SLOW_CONNECT_SECONDS = 6;
 
+/** The room code of the invite link this page was opened with (?join=CODE), if it still counts. */
+export function invitedTo(): string | null {
+  return new URLSearchParams(location.search).get('join');
+}
+
+/**
+ * The game the invite link led to is over, or was never reached: take the code out of the address, so that a
+ * reload, a restored tab or a bookmark opens the menu and doesn't try a room that is gone. (Until then it
+ * stays: a spectator who reloads gets back in.)
+ */
+export function forgetInvite(): void {
+  if (invitedTo() === null) return;
+  const url = new URL(location.href);
+  url.searchParams.delete('join');
+  history.replaceState(history.state, '', url.href);
+}
+
 /** Tell the reports how hosting or joining failed (never the room code): an error in Sentry, a count in GoatCounter. */
 export function reportJoinFailure(role: 'host' | 'join' | 'watch', e: JoinError): void {
   reportError(e, { where: 'online', role, stage: e.stage, kind: e.kind });
@@ -107,6 +124,7 @@ export class OnlineLobby {
   }
 
   async host(): Promise<void> {
+    forgetInvite();
     const link = this.newLink('host');
     try {
       const code = await link.host(() => this.connected(link, 0, code));
@@ -123,6 +141,7 @@ export class OnlineLobby {
   }
 
   async join(raw: string): Promise<void> {
+    if (raw !== invitedTo()) forgetInvite(); // another room than the link's
     const link = this.newLink('join');
     try {
       const { code, role } = await link.join(raw);
@@ -204,6 +223,7 @@ export class OnlineLobby {
     clearTimeout(this.slowTimer);
     Object.assign(this, { pending: null, stage: null, code: null, link: '' });
     link.close();
+    forgetInvite();
     if (e.kind !== 'empty-code') reportJoinFailure(this.role, e);
     this.setStatus(e.message, true);
   }

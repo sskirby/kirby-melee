@@ -83,7 +83,7 @@ export function saveWorld(world: World): WorldState {
   return state;
 }
 
-/** Replace the world's state with a saved one, in place (the renderer keeps its meshes, keyed by id). */
+/** Replace the world's state with a saved one, in place. The renderer sees `loads` go up, and rebuilds what it draws for any id that now means something else. */
 export function loadWorld(world: World, state: WorldState): void {
   const fields = world as unknown as Fields;
   const roots: Record<string, Json> = { game: world.game };
@@ -114,6 +114,7 @@ export function loadWorld(world: World, state: WorldState): void {
   for (const [obj, raw] of shells) for (const [k, x] of Object.entries(raw)) if (!UNSAFE.has(k)) obj[k] = dec(x);
   for (const k of STATE_KEYS) fields[k] = isList(k) ? state[k].map((raw: Fields) => byId.get(raw.id)) : dec(state[k]);
   world.rng.state = state.rng;
+  world.loads++;
   if (state.theme) world.theme = state.theme;
   if (state.centralBody) { world.centralBody.r = state.centralBody.r; world.centralBody.mass = state.centralBody.mass; world.GM = state.centralBody.GM; }
 }

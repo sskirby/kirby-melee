@@ -24,6 +24,23 @@ export function makeView(host: ViewHost, e: Drawable): EntityView<Drawable> {
   return build(host, e) as EntityView<Drawable>;
 }
 
+/**
+ * What the view of `e` is built from: everything its constructor reads, except the id. A view fits any other
+ * thing with the same id and the same answer here, and must be rebuilt for one with another (Renderer.refitViews).
+ */
+export function builtFrom(e: Drawable): string {
+  switch (e.kind) {
+    case 'ship': return e.kind; // the same ships, with the same ids, all match
+    case 'asteroid': return [e.kind, e.r].join();
+    case 'well': return [e.kind, e.color, e.radius].join();
+    case 'zone': return [e.kind, e.look, e.color, e.radius].join();
+    case 'wall': return [e.kind, e.color, e.dx, e.dy].join();
+    case 'hazard': return [e.kind, e.type].join();
+    case 'drone': return [e.kind, e.type, e.color, e.r, e.owner.id].join();
+    case 'projectile': return [e.kind, e.look, e.color, e.r, e.owner.id].join();
+  }
+}
+
 function build(host: ViewHost, e: Drawable) {
   switch (e.kind) {
     case 'ship': return new ShipView(host, e);

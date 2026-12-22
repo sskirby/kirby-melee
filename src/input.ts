@@ -24,7 +24,11 @@ export class Keyboard {
     if (controls.pause) gameKeys.add(controls.pause);
     if (controls.mute) gameKeys.add(controls.mute);
     if (controls.mode) gameKeys.add(controls.mode);
+    const binds = (key: 'Control' | 'Meta') => gameKeys.has(`${key}Left`) || gameKeys.has(`${key}Right`);
+    const ctrlIsShortcut = !binds('Control'), metaIsShortcut = !binds('Meta');
     window.addEventListener('keydown', (e) => {
+      // Ctrl+F or Cmd+D is for the browser, not a press of F or D (unless a player flies with Ctrl or Cmd itself).
+      if ((e.ctrlKey && ctrlIsShortcut) || (e.metaKey && metaIsShortcut)) return;
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
       if (!e.repeat) { this.pressed.add(e.code); this.ignored.delete(e.code); }
       this.typed.add(e.code);

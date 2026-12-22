@@ -13,7 +13,7 @@ import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
-import { OnlineLobby, OnlineSession } from './online.ts';
+import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
@@ -88,7 +88,7 @@ async function boot() {
   window.kirbyMelee = game; // handy for console tinkering and automated tests
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
-  const join = new URLSearchParams(location.search).get('join');
+  const join = invitedTo();
   if (join) game.lobby.open(join);
 }
 
@@ -851,6 +851,7 @@ export class Game {
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. */
   leaveOnline({ reason, quiet, reload }: { reason?: string; quiet?: boolean; reload?: boolean } = {}): void {
     this.lobby.cancel();
+    forgetInvite();
     const o = this.online;
     this.online = null;
     o?.close();
@@ -861,7 +862,7 @@ export class Game {
     this.picks[1].human = false;
     this.showMenu();
     // A reason that asks for a reload (two versions of the game) offers one, and stays up long enough to read and press.
-    if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: reloadLatest } : null);
+    if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: () => location.reload() } : null);
   }
 
   /**
@@ -881,14 +882,6 @@ export class Game {
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => { this.toastText = null; this.toastAction = null; this.render(); }, ms);
   }
-}
-
-/** Load the page afresh, for the latest version of the game: without an invite code, whose room is gone by now. */
-function reloadLatest(): void {
-  const url = new URL(location.href);
-  url.searchParams.delete('join');
-  history.replaceState(history.state, '', url.href);
-  location.reload();
 }
 
 boot();

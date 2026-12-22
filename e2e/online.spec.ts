@@ -778,6 +778,46 @@ test('a guest whose world drifted so its duel never ends still gets the host\'s 
   await guest.context.close();
 });
 
+test('after a resync the guest draws each thing as what it is, and leaves alone what it drew right', async ({ browser }) => {
+  const host = await player(browser);
+  const guest = await player(browser);
+  await connect(host, guest);
+  await host.page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; window.kirbyMelee.online!.sendPick(); });
+  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await run(host, guest, 5);
+  // The drift: the guest has rocks the host doesn't, with the ids that the host's next shots get.
+  const { rocks, shared } = await guest.page.evaluate(() => {
+    const k = window.kirbyMelee, w = k.world!, s = w.ships[1];
+    k.renderer.composer.render = () => {}; // (views are made and moved, but not sent to the software GPU)
+    k.setRendering(true);
+    const shared = w.asteroids[0].id;
+    const rocks = [0, 1, 2].map((i) => w.spawnAsteroid({ x: s.x + 300 + i * 100, y: s.y, vx: 0, vy: 0, r: 40 }).id);
+    k.tick(1 / 60);
+    (window as unknown as { __before: Map<number, unknown> }).__before = new Map(k.renderer.views);
+    return { rocks, shared };
+  });
+  await host.page.keyboard.down('KeyF');
+  await expect.poll(async () => { await run(host, guest, 5); return (await state(guest)).resyncs; }, { timeout: 60_000 }).toBeGreaterThan(0);
+  await host.page.keyboard.up('KeyF');
+  const drawn = await guest.page.evaluate(({ rocks, shared }) => {
+    const k = window.kirbyMelee, { views } = k.renderer;
+    k.tick(1 / 60);
+    const before = (window as unknown as { __before: Map<number, unknown> }).__before;
+    const shots = k.world!.projectiles.filter((p) => rocks.includes(p.id));
+    return {
+      shots: shots.length > 0,
+      asRocks: shots.filter((p) => views.get(p.id) === before.get(p.id)).map((p) => p.id),
+      sharedRockKept: views.get(shared) === before.get(shared),
+      shipsKept: k.world!.ships.every((s) => views.get(s.id) === before.get(s.id)),
+    };
+  }, { rocks, shared });
+  expect(drawn).toEqual({ shots: true, asRocks: [], sharedRockKept: true, shipsKept: true });
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
+});
+
 /** End the host's match with its last keys lost on the way: the guest has its ending, but is held up short of it. */
 async function endWithoutLastKeys(host: Player, guest: Player) {
   // The host's keys stop getting through. The guest can play up to the last ones it was sent, then waits.

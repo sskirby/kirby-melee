@@ -72,6 +72,50 @@ test('a failed join from an invite link: the room code in the address stays out 
   expect(sentry.join('\n')).not.toContain('QWXYZ');
 });
 
+test('an invite link\'s code leaves the address once its game is over or was never reached, and not before', async ({ page }) => {
+  await openGame(page);
+  await fakePeerJs(page);
+  const address = () => page.evaluate(() => location.pathname + location.search);
+  /** As when the page is opened with an invite link (the stand-in for PeerJS can't be in place that early). */
+  const openInvite = async () => {
+    await page.evaluate(() => { history.replaceState(null, '', '/?join=QWXYZ&notelemetry=1'); void window.kirbyMelee.lobby.open('QWXYZ'); });
+    await expect(status(page)).toHaveText('Connecting to the host...');
+    expect(await address(), 'while it is trying').toBe('/?join=QWXYZ&notelemetry=1');
+  };
+
+  await openInvite();
+  await page.click('#btn-online-cancel');
+  expect(await address(), 'cancelled').toBe('/?notelemetry=1');
+
+  await openInvite();
+  await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: '' }));
+  await expect(status(page)).toContainText('No game with that code');
+  expect(await address(), 'failed').toBe('/?notelemetry=1');
+
+  await openInvite();
+  await page.click('#online-join button[type=submit]');
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  expect(await address(), 'the same room tried again').toBe('/?join=QWXYZ&notelemetry=1');
+  await page.fill('#join-code', 'ABCDE');
+  await page.click('#online-join button[type=submit]');
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  expect(await address(), 'another room tried instead').toBe('/?notelemetry=1');
+
+  await openInvite();
+  await page.click('#btn-host');
+  await expect(page.locator('#room-code')).toBeVisible();
+  expect(await address(), 'hosting instead').toBe('/?notelemetry=1');
+
+  // The join gets through: the code stays for as long as the game lasts.
+  await openInvite();
+  await fakeLink(page, '__link', '__relay');
+  await page.evaluate(() => { window.__relay = async () => {}; const { lobby } = window.kirbyMelee; lobby.connected(window.__link as unknown as NetLink, 1, 'QWXYZ'); });
+  expect(await address(), 'playing').toBe('/?join=QWXYZ&notelemetry=1');
+  await page.evaluate(() => window.__link.deliver({ type: 'bye' }));
+  await expect(page.locator('#toast')).toContainText('Your opponent left the game.');
+  expect(await address(), 'the game is over').toBe('/?notelemetry=1');
+});
+
 test('a direct connection that cannot be made fails at once with what to try', async ({ page }) => {
   await openGame(page);
   await fakePeerJs(page);
