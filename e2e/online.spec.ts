@@ -787,6 +787,11 @@ test('on a phone the ways on from a battle the other player left between duels a
     const el = document.querySelector('#between')!, box = (id: string) => document.querySelector(id)!.getBoundingClientRect();
     return { scrolls: el.scrollHeight > el.clientHeight, bar: box('#net-info').top, ends: [box('#btn-wait-next').bottom, box('#btn-parted-menu').bottom] };
   });
+  // And so is what they answer to: nothing lies over it.
+  expect(await h.locator('#between').getByText('Your room is still open.').evaluate((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
   expect(scrolls, 'taller than the phone').toBe(true);
   for (const end of ends) expect(end).toBeLessThanOrEqual(bar);
   expect([...host.errors, ...guest.errors]).toEqual([]);

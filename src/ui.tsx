@@ -487,7 +487,6 @@ const partedNote = (g: Game): string => `${g.parted?.reason ?? ''}${g.online?.wa
 /** Online, after a match: whom or what the next one waits for. */
 function rematchNote(g: Game): string {
   const o = g.online;
-  if (g.parted) return partedNote(g);
   if (!o) return '';
   if (o.watching) return o.waiting ? 'The other player left: take their place, or stay and watch whoever does.' : 'Waiting for the players to start the next match...';
   if (g.picks[o.me].ready) return o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...';
@@ -498,14 +497,17 @@ function rematchNote(g: Game): string {
   return o.themInPicker ? 'Your opponent is back in the picker.' : '';
 }
 
-/** What to do once the other side is gone: a host's room is open for someone else. */
-function PartedButtons({ g }: GameProps) {
+/** What to do once the other side is gone: a host's room is open for someone else. `why`: say first that they are gone, and how. */
+function PartedButtons({ g, why }: GameProps & { why?: boolean }) {
   const open = !!g.online?.waiting;
   return (
-    // Always in view, as on a phone big teams are taller than the screen.
-    <div className="sticky bottom-0 z-1 flex flex-wrap items-center justify-center gap-3">
-      {open && <Button id="btn-wait-next" big onClick={() => g.waitForNext()}>Wait for someone else <Shortcut g={g}>Enter</Shortcut></Button>}
-      <Button id="btn-parted-menu" big={!open} onClick={() => g.leaveParted()}>Back to menu <Shortcut g={g}>{open ? 'Esc' : 'Enter'}</Shortcut></Button>
+    // Always in view, as on a phone big teams are taller than the screen (so it can stand over their lists).
+    <div className={cx('sticky bottom-0 z-1 flex flex-col items-center gap-2', why && 'rounded-md bg-space/85 px-3 py-2')}>
+      {why && <Note className="text-center">{partedNote(g)}</Note>}
+      <div className="flex flex-wrap items-center justify-center gap-3">
+        {open && <Button id="btn-wait-next" big onClick={() => g.waitForNext()}>Wait for someone else <Shortcut g={g}>Enter</Shortcut></Button>}
+        <Button id="btn-parted-menu" big={!open} onClick={() => g.leaveParted()}>Back to menu <Shortcut g={g}>{open ? 'Esc' : 'Enter'}</Shortcut></Button>
+      </div>
     </div>);
 }
 
@@ -527,10 +529,10 @@ function Over({ g }: GameProps) {
       <Sub>{r.sub}</Sub>
       <Roasts g={g} />
       <Teams g={g} />
-      <Note>{rematchNote(g)}</Note>
+      {!g.parted && <Note>{rematchNote(g)}</Note>}
       <TakeSeat g={g} />
       {/* (Named after the match that ended: online, the other player may have switched the mode since.) */}
-      {g.parted ? <PartedButtons g={g} /> : !g.spectating && (
+      {g.parted ? <PartedButtons g={g} why /> : !g.spectating && (
         <>
           {/* (Smaller in a narrow window, to stop short of the sound button, which lies over this row in a small one.) */}
           {again && <Button id="btn-rematch" big className="max-[640px]:px-4 max-[640px]:text-md" onClick={() => g.startMatch()}>Rematch{g.teamMatch && ' with the same teams'} <Shortcut g={g}>Enter</Shortcut></Button>}
@@ -588,13 +590,13 @@ function Between({ g }: GameProps) {
       <Roasts g={g} />
       <Teams g={g} />
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
-      <Note>{g.parted ? partedNote(g) : !o ? pausedNote : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
-        {o && !g.parted && g.leaveHint && ' Hold Esc to leave.'}</Note>
+      {!g.parted && <Note>{!o ? pausedNote : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
+        {o && g.leaveHint && ' Hold Esc to leave.'}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}
       {!o?.watching && !g.parted && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
         ? !o?.next?.me && <small>({left})</small>
         : <small>(Enter{o?.next?.me ? '' : `, ${left}`})</small>}</Button>}
-      {g.parted ? <PartedButtons g={g} />
+      {g.parted ? <PartedButtons g={g} why />
         : <HoldEscButton g={g} action="leave" id="btn-between-quit" onClick={() => g.quitMatch()}>{offlineOnline(g, 'Quit to menu', 'Leave online game')}</HoldEscButton>}
     </Overlay>);
 }

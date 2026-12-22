@@ -382,6 +382,8 @@ export class OnlineSession {
   wentAway: [boolean, boolean] = [false, false];
   /** performance.now() when keepInTouch last looked. */
   lastBeat = performance.now();
+  /** Host: the other player came while this page was out of sight, as it still is. */
+  cameUnseen = false;
   /** The other player has gone back to the picker since the last match. */
   themInPicker = false;
   /** What the last match was played with, as termsNow had it. */
@@ -447,6 +449,7 @@ export class OnlineSession {
     // Both sides start in the host's mode.
     if (me === 0) { this.sendSetting('mode'); this.sendSetting('hazards'); }
     this.sightChanged();
+    this.cameUnseen = me === 0 && game.hidden;
     if (me === 0) game.opponentJoined();
     if (this.watcherCount && me === 0) this.sendWatchers(); // they stayed on from before this guest came
     this.keepInTouch();
@@ -479,6 +482,7 @@ export class OnlineSession {
   sightChanged(): void {
     const { hidden } = this.game, { me } = this;
     if (this.gone || !isPlayer(me) || hidden === this.away[me]) return;
+    if (!hidden) this.cameUnseen = false;
     this.setAway(me, hidden);
     this.link.send({ type: 'away', who: me, away: hidden });
     if (!this.lock || this.game.state !== 'playing') return;
@@ -910,7 +914,7 @@ export class OnlineSession {
         const wasReady = pick.ready;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         if (pick.ready && !wasReady) g.notify('Opponent is ready');
-        else if (wasReady && !pick.ready) g.notify(null);
+        else if (wasReady && !pick.ready) g.notify(this.cameUnseen ? 'Opponent joined!' : null);
         this.themInPicker = msg.menu === true;
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }

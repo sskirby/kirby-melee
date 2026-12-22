@@ -1366,6 +1366,22 @@ test('the tab of a player who looks elsewhere says that the other is ready for t
   q.guest.leaveOnline();
   q.settle();
   assert.deepEqual(q.host.notices, []);
+  // One who came meanwhile is still news when they are ready no more, until the host has looked.
+  const next = await browser();
+  q.join(next);
+  await q.until(() => q.host.online!.guestConfig === q.host.online!.configHash, 'the next guest is in');
+  const readyAndNot = (ship: number) => {
+    next.online!.setReady();
+    q.settle();
+    next.pick({ ship: next.config.ships[ship].id });
+    q.settle();
+  };
+  readyAndNot(7);
+  assert.equal(q.host.notices.at(-1), 'Opponent joined!');
+  q.host.hide(false);
+  q.host.hide();
+  readyAndNot(8);
+  assert.deepEqual(q.host.notices, []);
 });
 
 test('a host waiting for a player who is away gives a silent spectator no longer than usual, and one that slept drops none', async () => {
