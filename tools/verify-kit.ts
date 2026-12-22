@@ -66,8 +66,8 @@ export interface Placement {
 /** Draws the world as it stands, `scale` pixels to a CSS pixel, without time passing. */
 const draw = (page: Page, scale: number, closeUp?: StillOptions['closeUp']) => page.evaluate(([scale, closeUp]) => {
   const k = window.kirbyMelee, r = k.renderer;
-  if (r.gl.getPixelRatio() !== scale) { r.gl.setPixelRatio(scale); r.resize(); }
-  if (r.starMaterial) r.starMaterial.uniforms.pixelRatio.value = scale; // set when the sky is built, not by resize()
+  // (resize() sets the ratio from maxPixelRatio; builds from before it did need it set by hand.)
+  if (r.gl.getPixelRatio() !== scale) { r.maxPixelRatio = scale; r.gl.setPixelRatio(scale); r.resize(); }
   if (!closeUp) { k.tick(0); return; }
   const { x, y } = k.world!.ships[closeUp.ship], was = { ...r.view };
   Object.assign(r.view, { x, y, h: closeUp.height });

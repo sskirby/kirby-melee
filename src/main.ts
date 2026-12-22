@@ -208,6 +208,8 @@ export class Game {
     this.setupEditor();
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => this.pageClosing(e.persisted));
+    // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
     this.render();
   }
 
@@ -331,7 +333,7 @@ export class Game {
         if (this.keys.consumeRepeating(k.down) || this.keys.consumeRepeating(k.right)) move(1);
       }
       if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
-      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; changed = true; }
+      if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
     });
     if (changed) this.render();
     if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
@@ -807,13 +809,15 @@ export class Game {
     }
 
     // A paused picture holds still, the camera too (and a shake would go on where it stands, never dying away),
-    // so the ships stay where the pause screen leaves them clear.
-    const still = !running || this.onlinePaused;
+    // so the ships stay where the pause screen leaves them clear. So does one waiting for an opponent gone quiet.
+    const standstill = this.onlinePaused || this.netWaiting();
+    const still = !running || standstill;
     if (still) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt);
+    if (this.rendering) this.renderer.render(this.world, still ? 0 : dt, dt);
     this.sound.setAmbient(this.state === 'menu');
-    if (running) {
+    if (standstill) this.sound.reset();
+    else if (running) {
       const v = this.renderer.view;
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }

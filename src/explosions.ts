@@ -15,6 +15,7 @@ import { freeMaterial, markShared } from './dispose.ts';
 import { partsOf } from './hull-merge.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { clamp01, lerp, rampUp, rampDown, wave } from './curves.ts';
+import { Emission } from './emission.ts';
 
 /** render.explosion in config/game.json. */
 export interface ExplosionConfig {
@@ -42,7 +43,7 @@ interface PuffSpec {
 interface Puff extends PuffSpec { obj: THREE.Sprite; t: number; spin: number }
 interface Debris {
   obj: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  vx: number; vy: number; vz: number;
+  vx: number; vy: number; vz: number; trail: Emission;
   axis: THREE.Vector3; spin: number; t: number; life: number; scale: THREE.Vector3; burn: number; size: number;
   /** Its shape is this piece's to free: a part of a merged hull, which is never drawn while the ship is whole. */
   ownShape: boolean;
@@ -72,6 +73,8 @@ const MAX_SMOKE = 1200;
 const SPARK_TAIL = 0.05;
 /** How far from its position a puff of trail smoke reaches (its sprite is 16 across). */
 const SMOKE_REACH = 16;
+/** How many puffs of fire and smoke the hottest piece of debris trails per second, before it cools. */
+const TRAIL_RATE = 54;
 
 /** Soft, noisy puffs of flame or smoke: grey on transparent, tinted per sprite. */
 function puffTextures(count = 3, N = 256) {
@@ -335,7 +338,7 @@ export class Explosions {
     mat.userData.baseColor = mat.color.clone();
     this.root.add(piece);
     this.debris.push({
-      obj: piece, vx: vx + dx * speed, vy: vy + dy * speed, vz: (rng() - 0.5) * 30,
+      obj: piece, vx: vx + dx * speed, vy: vy + dy * speed, vz: (rng() - 0.5) * 30, trail: new Emission(),
       axis: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
       spin: range(rng, c.debrisSpin) * (rng() < 0.5 ? -1 : 1),
       t: 0, life: range(rng, c.debrisLife), scale: piece.scale.clone(),
@@ -350,7 +353,6 @@ export class Explosions {
   }
 
   update(dt: number): void {
-    const rng = this.rng;
     // Secondary blasts.
     this.pending = this.pending.filter((b) => {
       b.t -= dt;
@@ -399,7 +401,7 @@ export class Explosions {
       mat.color.copy(mat.userData.baseColor).multiplyScalar(lerp(0.75, 0.25, k));
       const shrink = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;
       o.scale.copy(d.scale).multiplyScalar(shrink);
-      if (rng() < d.burn * (1 - k) * 0.9) {
+      for (let n = d.trail.due(TRAIL_RATE * d.burn * (1 - k), dt); n > 0; n--) {
         this.spawnParticles(o.position.x, o.position.y, 1, '#ff8a30', 20, 0.45, d.vx * 0.3, d.vy * 0.3);
         if (this.cfg.smoke) this.smokeAt(o.position.x, o.position.y, d.vx * 0.2, d.vy * 0.2);
       }

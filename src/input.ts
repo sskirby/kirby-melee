@@ -6,6 +6,8 @@ import type { Radians } from './angles.ts';
 export class Keyboard {
   controls: ControlsConfig;
   down = new Set<string>();
+  /** Held keys that don't count as held until they are let go: see `ignoreUntilReleased`. */
+  private ignored = new Set<string>();
   /** Keys pressed since last poll (for menus/pause). */
   pressed = new Set<string>();
   /** Keys pressed or auto-repeated by the OS (held down) since last poll, for menu lists. */
@@ -24,22 +26,31 @@ export class Keyboard {
     if (controls.mode) gameKeys.add(controls.mode);
     window.addEventListener('keydown', (e) => {
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
-      if (!e.repeat) this.pressed.add(e.code);
+      if (!e.repeat) { this.pressed.add(e.code); this.ignored.delete(e.code); }
       this.typed.add(e.code);
       this.down.add(e.code);
     });
-    window.addEventListener('keyup', (e) => this.down.delete(e.code));
+    window.addEventListener('keyup', (e) => { this.down.delete(e.code); this.ignored.delete(e.code); });
     window.addEventListener('blur', () => { this.down.clear(); this.touch = []; });
   }
 
   /** The input object the simulation expects, for player `i`. */
   player(i: number): Input {
     const k = this.controls.players[i];
-    const d = this.down, t = this.touch[i] ?? {};
+    const d = { has: (code: string) => this.down.has(code) && !this.ignored.has(code) }, t = this.touch[i] ?? {};
     return {
       thrust: d.has(k.thrust) || !!t.thrust, left: d.has(k.left) || !!t.left, right: d.has(k.right) || !!t.right,
       primary: d.has(k.primary) || !!t.primary, secondary: d.has(k.secondary) || !!t.secondary,
     };
+  }
+
+  /**
+   * A key press has done its job (it said "ready" in the picker): if it is
+   * still held when a match starts, it doesn't fly the ship until it is let go
+   * and pressed again.
+   */
+  ignoreUntilReleased(code: string): void {
+    if (this.down.has(code)) this.ignored.add(code);
   }
 
   /** Was this key pressed since the last clearPressed()? Takes the press, so only one caller sees it. An unbound key (undefined) never is. */
