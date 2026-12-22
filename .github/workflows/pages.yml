@@ -13,14 +13,17 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false # let a running deploy finish
-
 jobs:
-  build:
+  # One job, so that only this is one at a time: the check below must not hold up the next deploy.
+  deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false # let a running deploy finish
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
@@ -29,13 +32,12 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # The site players get now, played and its reports to Sentry and GoatCounter checked.
+  live:
+    needs: deploy
+    uses: ./.github/workflows/live.yml
+    with:
+      release: ${{ github.sha }}

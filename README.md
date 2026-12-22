@@ -64,7 +64,7 @@ Playwright (run `npx playwright install chromium` once first). `mise run
 typecheck` (or `npm run typecheck`) checks the TypeScript. `mise run tla`
 model-checks the online protocol (see `tla/README.md`). GitHub Actions runs
 them on every PR (the models only when something they are checked with changed),
-and deploys `main` to GitHub Pages.
+deploys `main` to GitHub Pages, and then plays the live site (`live/`).
 
 The code is TypeScript. Nothing compiles it to JavaScript files: Node runs the
 `.ts` files directly (tests and tools) and Vite bundles them for the browser,
