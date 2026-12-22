@@ -22,6 +22,7 @@ type Setup = (scene: Scene) => void;
 /** The pilot's ship far above the central body, at rest and facing right, with an enemy at rest 500 to its right facing away. */
 function scene(cfg: ShipConfig, foe = 'dominion_wedge'): Scene {
   const w = new World(exact, [cfg, byId(foe)], { seed: 2 });
+  w.time = 10; // past the start, when a pilot may hold back
   const [s, t] = w.ships;
   Object.assign(s, { x: 0, y: 1100, vx: 0, vy: 0, angle: radians(0) });
   Object.assign(t, { x: 500, y: 1100, vx: 0, vy: 0, angle: radians(0) });
@@ -90,8 +91,12 @@ const rows: Row[] = [
   // Held abilities
   { ship: 'grid_lightjet', slot: 'secondary', type: 'channel', decision: 'lays a light wall in front of a pursuer', press: enemyAt(400, 180), leave: enemyAt(400) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
-  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs an enemy in range', press: enemyAt(400, 180), leave: enemyAt(500) },
-  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'does not web a cloaked ship it can see, which the web cannot grip', press: enemyAt(150), leave: both(enemyAt(150), cloaked) },
+  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs an enemy in range', press: enemyAt(400), leave: enemyAt(500) },
+  { ship: withAbility('stasis_warden', 'secondary', { range: 200 }), slot: 'secondary', type: 'channel', decision: 'webs an enemy in the range of a shorter web', press: enemyAt(180), leave: enemyAt(220) },
+  { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs only an enemy that faces away, whose aim the web would not steady', press: enemyAt(400), leave: both(enemyAt(400), facingUs) },
+  { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not start its beam on the last of its battery', press: both(enemyAt(300), energy(5)), leave: both(enemyAt(300), energy(4)) },
+  { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'holds its beam until the battery is dry', press: both(enemyAt(300), burning, energy(1)), leave: both(enemyAt(300), energy(1)) },
+  { ship: { ...byId('dominion_wedge'), ai: { preferredRange: 50 } }, slot: 'secondary', type: 'channel', decision: 'does not try to pull in a cloaked ship it can see, which the beam cannot grip', press: enemyAt(200), leave: both(enemyAt(200), cloaked) },
   { ship: 'dominion_wedge', slot: 'secondary', type: 'channel', decision: 'reels in an enemy only from beyond the range it likes', press: enemyAt(600), leave: enemyAt(300) },
 
   // Getting out of the way
@@ -102,6 +107,7 @@ const rows: Row[] = [
   { ship: 'umbral_weaver', slot: 'secondary', type: 'blink', decision: 'blinks out of a fall only when pointing away from it', press: falling(0), leave: falling(90) },
   { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through an enemy dead ahead', press: enemyAt(250), leave: enemyAt(250, 60) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in behind a distant enemy', press: enemyAt(800), leave: enemyAt(400) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in as the fight starts', press: enemyAt(800), leave: both(enemyAt(800), startingOut) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a close enemy when badly hurt', press: both(enemyAt(250), crewLeft(0.3)), leave: both(enemyAt(250), crewLeft(0.6)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps out of a fall', press: falling(90), leave: enemyAt(400) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a shot about to hit', press: shotAt(50), leave: shotAt(400) },
@@ -122,7 +128,7 @@ const rows: Row[] = [
   { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams once its prow is on the enemy', press: enemyAt(400), leave: enemyAt(400, 30) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a shot about to hit', press: shotAt(100), leave: shotAt(500) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
-  { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: falling(90), leave: enemyAt(400) },
+  { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes to Guardian up close', press: enemyAt(300), leave: enemyAt(900) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes back to Fighter to cover distance', press: both(enemyAt(900), asGuardian), leave: both(enemyAt(300), asGuardian) },
   { ship: 'kharr_raptor', slot: 'secondary', type: 'cloak', decision: 'cloaks while the enemy is still far off', press: enemyAt(500), leave: enemyAt(300) },
@@ -131,7 +137,8 @@ const rows: Row[] = [
 
   // Fields around the ship
   { ship: 'hex_bloom', slot: 'secondary', type: 'area', decision: 'shuts down an enemy inside the field', press: enemyAt(250), leave: enemyAt(400) },
-  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns shots around once there are two worth it', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
+  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns shots around once there are two worth it', press: both(energy(10), shotAt(80), shotAt(120)), leave: both(energy(10), shotAt(80)) },
+  { ship: 'polite_disagreement', slot: 'secondary', type: 'area', decision: 'turns a single shot around with energy to spare', press: shotAt(80), leave: both(shotAt(80), energy(15)) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away a close enemy', press: enemyAt(120), leave: enemyAt(300) },
   { ship: 'concord_explorer', slot: 'secondary', type: 'area', decision: 'pushes away two shots', press: both(shotAt(80), shotAt(120)), leave: shotAt(80) },
 ];
@@ -154,6 +161,9 @@ function crystalShortOfEnemyBy(gap: number): Setup {
     w.projectiles[0].x = t.x - t.r - gap;
   };
 }
+function facingUs({ t }: Scene): void { t.angle = fromDegrees(180); }
+function startingOut({ w }: Scene): void { w.time = 1; }
+function burning({ s }: Scene): void { s.channel = ability(s.cfg, 'secondary', 'channel'); }
 function cloaked({ t }: Scene): void { t.cloak = 3; }
 function hooked({ s, t }: Scene): void { s.tether = { target: t, t: 2, reel: 0, minLength: 60, length: 300 }; }
 /** A Concord Explorer 300 to our right, its nose `degreesOff` from pointing the way we face. */
@@ -215,6 +225,34 @@ test('the computer pilot points its prow, not its guns, at an enemy it is about 
 test('the computer pilot aims ahead of a moving target', () => {
   assert.equal(steering(enemyAt(400)).left, false);
   assert.equal(steering(both(enemyAt(400), ({ t }) => { t.vy = 200; })).left, true);
+});
+
+test('the computer pilot points a held beam, which goes straight ahead, right at the enemy, and leads it with its torpedoes from further off', () => {
+  const crossing: Setup = ({ t }) => { t.vy = 100; };
+  assert.equal(steering(both(enemyAt(350), crossing), 'zealot_lantern').left, false, 'in the range of the beam');
+  assert.equal(steering(both(enemyAt(700), crossing), 'zealot_lantern').left, true, 'out of it');
+});
+
+test('the computer pilot leads with its gun while it has not the energy for its beam', () => {
+  const crossing: Setup = ({ t }) => { t.vy = 100; };
+  assert.equal(steering(both(enemyAt(350), crossing, energy(3)), 'zealot_lantern').left, true);
+});
+
+test('the computer pilot webs or pulls in the enemy itself, wherever its decoy is', () => {
+  const holds = (id: string, decoyAt: number, shipAt: number) => {
+    const at = scene(byId(id), 'red_marlin');
+    const { w, s, t } = at;
+    t.energy = 24;
+    w.useAbility(t, 'secondary');
+    assert.equal(w.drones.length, 1);
+    w.arena.placeFrom(w.drones[0], s, fromDegrees(90), decoyAt);
+    enemyAt(shipAt)(at);
+    return think(at).secondary;
+  };
+  assert.equal(holds('stasis_warden', 500, 400), true, 'in range, its decoy not');
+  assert.equal(holds('stasis_warden', 300, 500), false, 'out of range, its decoy not');
+  assert.equal(holds('dominion_wedge', 300, 600), true, 'far enough to pull in, its decoy not');
+  assert.equal(holds('dominion_wedge', 500, 1200), false, 'out of range, its decoy not');
 });
 
 test('the computer pilot goes for a decoy that looks closer than its enemy', () => {

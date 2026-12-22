@@ -157,6 +157,6 @@ test('while it holds its fire, a pilot still gets clear of the central body, and
   const boost = holding('iron_swarm', (w) => { Object.assign(w.ships[1], { x: 900 }); w.step([{ secondary: true }]); w.ships[0].cd.secondary = 0; });
   assert.deepEqual(boost.map((d) => d.secondary), [true, false]);
   // Any other special waits too.
-  const web = holding('stasis_warden', () => {});
+  const web = holding('stasis_warden', (w) => { w.ships[1].angle = radians(0); }); // facing away, as it webs no other
   assert.deepEqual(web.map((d) => d.secondary), [true, false]);
 });

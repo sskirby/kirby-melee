@@ -192,7 +192,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (pressed && s.energy < ab.drainPerSecond * TOO_SHORT) refuse(world, s, slot);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
-  if (!held || s.ranDry[slot]) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
+  if (!held || s.ranDry[slot]) { if (ab.trail) s.wallLast = null; return; }
   world.useEnergy(s, cost);
   s.channel = ab;
   if (ab.trail) layWall(world, s, ab);
@@ -202,7 +202,8 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
 
 /** A held beam burns whatever is in front of the ship, as long as it is held. */
 function burn(world: World, s: Ship, ab: ChannelAbility): void {
-  // Damage is paid out in whole crew as it builds up.
+  // Damage is paid out in whole crew as it builds up. What is left over on release counts
+  // toward the next press, so that short presses are worth the energy they take.
   s.channelAcc += ab.damagePerSecond * world.dt;
   const whole = Math.floor(s.channelAcc);
   s.channelAcc -= whole;
