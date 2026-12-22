@@ -249,6 +249,12 @@ test('on a phone the fight\'s panels are small', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 768 });
   expect((await page.locator('#hud .p0').boundingBox())!.width).toBe(260);
   await expect(page.locator('#hud .energy .label').first()).toBeVisible();
+  // By touch the names are on the fire buttons; for a keyboard they are on the panel, but not on a phone's.
+  await expect(page.locator('#hud .ability')).toHaveCount(0);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); });
+  await expect(page.locator('#hud .ability').first()).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(page.locator('#hud .ability').first()).toBeHidden();
 });
 
 test('a phone held upright is asked to turn sideways', async ({ page }) => {

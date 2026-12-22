@@ -33,7 +33,7 @@ import { isFilter, isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort }
 import type { Ui } from './ui.tsx';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import type { DuelResult } from './teams.ts';
-import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, TweakFiles } from './types.ts';
+import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, Slot, TweakFiles } from './types.ts';
 
 /** The one element matching `sel`; the page always has it (index.html). */
 function $<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -1103,6 +1103,7 @@ export class Game {
     if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
     this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
+    this.updateAbilityLabels();
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
       if (!p) return;
@@ -1120,6 +1121,16 @@ export class Game {
       const at = clock(position * length);
       document.getElementById('replay-time')!.textContent = at;
       timeline.ariaValueText = `${at} of ${clock(length)}`;
+    }
+  }
+
+  /** Dim the HUD's label of each ability there isn't the energy for (AbilityLabel in ui.tsx). */
+  updateAbilityLabels() {
+    const world = this.world;
+    if (!world) return;
+    for (const label of document.querySelectorAll<HTMLElement>('#hud .ability')) {
+      const s = world.ships[Number(label.dataset.player)];
+      if (s) label.toggleAttribute('data-no-energy', !isPowered(world, s, label.dataset.slot as Slot));
     }
   }
 
