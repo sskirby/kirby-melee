@@ -14,7 +14,7 @@ import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
-import { drawTeam, TeamMatch } from './teams.ts';
+import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText, RANDOM_SHIP } from './ui.tsx';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
@@ -390,7 +390,7 @@ export class Game {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
       // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
       const budget = Math.max(teams.minBudget, Math.min(teams.maxBudget, p.budget));
-      if (budget !== p.budget || !p.team?.every((id) => this.shipById(id))) { p.budget = budget; this.rollTeam(p); }
+      if (budget !== p.budget || !p.team || !teamFits(p.team, budget, ships, teams)) { p.budget = budget; this.rollTeam(p); }
     }
     this.render();
   }

@@ -28,7 +28,7 @@ import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts
 import type { DelayTuning, Input, NetConfig } from './types.ts';
 
 type Send = (msg: NetMessage) => void;
-type Snapshot = { n: number; s: WorldState; p?: unknown };
+type Snapshot = { n: number; s: WorldState; p?: unknown; by?: unknown };
 
 /** Ticks of input history kept, so a resync can replay from the host's snapshot. */
 const HISTORY_TICKS = 1200;
@@ -49,6 +49,9 @@ const PAUSE_BIT = 32, RESUME_BIT = 64;
 const ALL_BITS = 127;
 /** The ship's controls alone, without a pause or resume request. */
 const CONTROL_BITS = 31;
+
+/** One of the two players, by number. */
+const isPlayer = (v: unknown): v is 0 | 1 => v === 0 || v === 1;
 
 /** Lockstep.me for someone watching the match: they play neither ship. */
 export const SPECTATOR = 2;
@@ -164,10 +167,11 @@ export class Lockstep {
 
   get watching(): boolean { return this.me === SPECTATOR; }
 
-  /** Spectator joining a match already under way: the world is at tick `n` (already loaded), paused or not. */
-  startAt(n: number, paused: boolean): void {
+  /** Spectator joining a match already under way: the world is at tick `n` (already loaded), paused or not (and `by` whom, as sent). */
+  startAt(n: number, paused: boolean, by: unknown): void {
     this.tick = this.fed = n;
     this.paused = paused;
+    this.pausedBy = isPlayer(by) ? by : -1;
   }
 
   /** Spectator: ticks the host has fed us that we haven't played yet. */
@@ -322,7 +326,7 @@ export class Lockstep {
         this.compareHashes(msg.t);
         return true;
       case 'resync':
-        if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused }); }
+        if (this.me === 0) { this.flush(); this.send({ type: 'snap', n: this.tick, s: saveWorld(this.world), p: this.paused, by: this.pausedBy }); }
         return true;
       case 'snap': {
         // Only the guest (or a spectator) takes a snapshot, and only the one it asked for after a mismatch.
@@ -370,7 +374,7 @@ export class Lockstep {
    * Guest: take the host's world from tick n, then replay our own later ticks on top of it, silently.
    * A spectator also jumps forward this way, to a tick it hasn't reached yet.
    */
-  applySnapshot({ n, s, p }: Snapshot): void {
+  applySnapshot({ n, s, p, by }: Snapshot): void {
     this.pendingSnapshot = null;
     this.awaitingSnapshot = false;
     this.myHashes.clear(); this.hostHashes.clear();
@@ -382,6 +386,7 @@ export class Lockstep {
     loadWorld(w, s);
     const wasPaused = this.paused;
     this.paused = p === true;
+    this.pausedBy = isPlayer(by) ? by : -1;
     this.tick = n;
     if (n > now) {
       // Jumping ahead (a spectator): inputs before the snapshot will never be played.

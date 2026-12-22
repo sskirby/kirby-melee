@@ -392,7 +392,7 @@ export class OnlineSession {
         // Their copy drifted: the world as it is now. They get there from the feed, then replay on top.
         if (!sp.ready || !this.lock || g.state !== 'playing') break;
         this.flushFeed();
-        sp.ch.send({ type: 'snap', n: this.lock.tick, s: saveWorld(this.lock.world), p: this.lock.paused });
+        sp.ch.send({ type: 'snap', n: this.lock.tick, s: saveWorld(this.lock.world), p: this.lock.paused, by: this.lock.pausedBy });
         break;
       case 'ping': if (isNum(msg.ts)) sp.ch.send({ type: 'pong', ts: msg.ts }); break;
       case 'bye': sp.ch.close(); this.dropSpectator(sp); break;
@@ -454,7 +454,7 @@ export class OnlineSession {
   matchMessage(now = false): NetMessage {
     const lock = this.lock!;
     const mid = now && lock.tick > 0;
-    return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused };
+    return { type: 'match', start: this.start!, duels: this.results, n: mid ? lock.tick : 0, ...(mid ? { s: saveWorld(lock.world) } : {}), p: mid && lock.paused, by: lock.pausedBy };
   }
 
   /** Host: pass the inputs played since last time to the spectators. */
@@ -485,6 +485,9 @@ export class OnlineSession {
         } else {
           this.settled = true;
           if (this.watching) this.link.send({ type: 'watch' });
+          // Host: our pick again. The guest checked the one before by the config it had then, which may
+          // not know our ship or may cost our team differently.
+          if (this.me === 0 && (g.state === 'menu' || g.state === 'over')) this.sendPick();
         }
         break;
       case 'tweaks': if (this.me !== 0) this.useHostTweaks(msg); break;
@@ -509,8 +512,8 @@ export class OnlineSession {
         // If their pick changed after I readied, I haven't seen what I'd be playing against: unready.
         const changed = ship !== pick.ship || budget !== pick.budget || String(team) !== String(pick.team);
         // A "ready" from before the guest had our latest tweaks (the host knows: guestConfig), or given at
-        // another hazard level, was for another game.
-        const current = (this.me === 1 || this.guestConfig === this.configHash) && msg.hazards === g.hazardLevel;
+        // another hazard level or in the other mode, was for another game.
+        const current = (this.me === 1 || this.guestConfig === this.configHash) && msg.hazards === g.hazardLevel && msg.mode === g.mode;
         Object.assign(pick, { ship, budget, team, ready: !!msg.ready && current && (fits || g.mode !== 'team') });
         const mine = g.picks[this.me];
         if (changed && mine.ready) { mine.ready = false; this.sendPick(); }
@@ -528,11 +531,16 @@ export class OnlineSession {
         break;
       }
       case 'mode': {
-        if (this.watching || (g.state !== 'menu' && g.state !== 'over')) break;
+        if (this.watching) break;
+        this.hostMovedOn(); // or we would miss the mode
+        if (g.state !== 'menu' && g.state !== 'over') break;
         const before = g.mode;
         g.setMode(msg.mode, { fromNet: true });
-        // Our "ready" (cleared) was for the mode before: let the other side know, as one may have crossed this.
-        if (g.mode !== before) this.sendPick();
+        if (g.mode === before) break;
+        // Host: say back what it is now, so two changes that cross on the way settle on the host's last.
+        if (this.me === 0) this.link.send({ type: 'mode', mode: g.mode });
+        // Our "ready" (cleared) was for the mode before: let the other side know.
+        this.sendPick();
         break;
       }
       case 'hazards': {
@@ -677,7 +685,7 @@ export class OnlineSession {
         return;
       }
     }
-    this.lock!.startAt(n, msg.p === true);
+    this.lock!.startAt(n, msg.p === true, msg.by);
     g.render();
   }
 
@@ -703,7 +711,7 @@ export class OnlineSession {
   sendPick(): void {
     if (this.watching) return;
     const p = this.game.picks[this.me];
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, hazards: this.game.hazardLevel });
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, mode: this.game.mode, hazards: this.game.hazardLevel });
     this.syncView();
   }
 
@@ -767,6 +775,7 @@ export class OnlineSession {
       // Within what the guest accepts (checkStart), or it would ignore the start and leave us waiting.
       delayTicks: this.wantedDelay(),
       tune: pickTuning(g.config.net),
+      hashEvery: Math.max(1, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep)),
     };
     this.link.send({ type: 'start', ...start, config: this.configHash });
     this.beginMatch(start);
@@ -777,12 +786,13 @@ export class OnlineSession {
     const isShip = (id: string) => !!this.game.shipById(id);
     const ships = checkTeam(msg.ships, isShip, 2);
     if (!ships || ships.length !== 2) return null;
-    const { seed, delayTicks, hazards } = msg;
+    const { seed, delayTicks, hazards, hashEvery } = msg;
     if (!isHazardLevel(hazards)) return null;
     const tune = checkTuning(msg.tune);
     if (!tune) return null;
     if (!isInt(seed) || seed < 0 || seed > 0xffffffff) return null;
     if (!isInt(delayTicks) || delayTicks < 1 || delayTicks > MAX_DELAY_TICKS) return null;
+    if (!isInt(hashEvery) || hashEvery < 1) return null;
     let teams: string[][] | null = null;
     if (msg.mode === 'team') {
       if (!Array.isArray(msg.teams) || msg.teams.length !== 2) return null;
@@ -790,7 +800,7 @@ export class OnlineSession {
       if (teams.length !== 2) return null;
     }
     const mode: MatchMode = teams ? 'team' : 'duel';
-    return { seed, mode, ships, teams, hazards, delayTicks, tune };
+    return { seed, mode, ships, teams, hazards, delayTicks, tune, hashEvery };
   }
 
   /** Start a match on this screen; `results` are duels already fought (a spectator arriving mid-battle). */
@@ -834,7 +844,7 @@ export class OnlineSession {
       world,
       me: this.me,
       delayTicks: this.start!.delayTicks,
-      hashEvery: Math.round(g.config.net.hashCheckSeconds / world.dt),
+      hashEvery: this.start!.hashEvery,
       send: (m) => {
         this.link.send(m);
         if (m.type === 'hash') { this.flushFeed(); this.broadcast(m); } // spectators check their copy too
