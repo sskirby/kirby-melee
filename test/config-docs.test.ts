@@ -7,7 +7,7 @@ import { SHIP_FIELDS, SHIP_SUBFIELDS } from '../src/ship-fields.ts';
 import { FILE_DOCS, patternSegments, type JsonPath } from '../src/config-fields/index.ts';
 import { loadConfig } from '../src/config.ts';
 import { readJson } from './helpers.ts';
-import type { Json } from '../src/types.ts';
+import type { Ability, Json } from '../src/types.ts';
 
 const { ships } = await loadConfig(readJson);
 const index = await readJson('config/ships/index.json');
@@ -120,6 +120,8 @@ test('every ship\'s stat card has words for every setting (no [object Object])',
     if (!ab) continue;
     for (const [label, v] of cardRows(ab)) assert.ok(v === null || typeof v !== 'object', `${s.id} ${ab.type} "${label}" shows an object`);
   }
+  const ab = ships.map((s) => s.primary).find((a) => a?.type === 'projectile' && a.returns) as Extract<Ability, { type: 'projectile' }>;
+  assert.ok(cardRows({ ...ab, returns: { after: 1 } }).some(([, v]) => v === 'refunds 0'), 'a disc without a refund');
 });
 
 test('docs/config-reference.md is up to date (mise run docs)', async () => {

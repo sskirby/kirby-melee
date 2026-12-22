@@ -15,6 +15,7 @@ import { freeMaterial, markShared } from '../dispose.ts';
 import type { Arena } from '../arena.ts';
 import { flicker, lerp, wave } from '../curves.ts';
 import { Emission } from '../emission.ts';
+import { lookUp } from '../util.ts';
 
 /** How an instant beam looks. Widths are in multiples of the beam's width. */
 export interface BeamStyle {
@@ -233,7 +234,7 @@ function flare(host: FxHost, color: Color, size: number): THREE.Sprite {
 
 /** An instant beam (or a chain arc) from a 'beam' event, drawn in the shot's look. */
 export function instantBeam(host: FxHost, e: BeamShot): BeamEffect {
-  const style = LOOKS[e.look ?? 'laser'] ?? LOOKS.laser;
+  const style = lookUp(LOOKS, e.look ?? 'laser') ?? LOOKS.laser;
   const g = new THREE.Group();
   g.position.set(e.x, e.y, 6);
   g.rotation.z = e.angle;
@@ -373,7 +374,7 @@ export class HeldBeam {
       // A burning beam: a hot rippling core with two strands spiralling round it.
       projector: [0.16, 0.7, 0.2, [44, 700, 0.35], [24, 900, 0.3], [2, 40, 40], 0.45],
     };
-    const [core, white, crackle, ripple, bands, strands, glow] = knobs[look] ?? knobs.tractor;
+    const [core, white, crackle, ripple, bands, strands, glow] = lookUp(knobs, look) ?? knobs.tractor;
     u.uCore.value = core; u.uWhite.value = white; u.uCrackle.value = crackle; u.uGlow.value = glow;
     u.uRipple.value.set(ripple[0], ripple[1], ripple[2]);
     u.uBands.value.set(bands[0], bands[1], bands[2]);

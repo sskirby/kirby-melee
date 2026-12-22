@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { AIPilot } from '../src/ai.ts';
-import { ships, calm, duel, run, byId } from './arena.ts';
+import { ships, calm, weightless, duel, hold, run, byId } from './arena.ts';
 import type { Ship } from '../src/sim.ts';
 import type { Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
@@ -228,4 +228,120 @@ test('a ship charging a beam or spooling up a jump can use nothing else until it
     run(w, 0.1, [{ [other]: true }]);
     assert.equal(uses(), true, 'and can again afterwards');
   }
+});
+
+/** The ships with a held ability, all in the secondary slot. */
+const HELD = ['zealot_lantern', 'dominion_wedge', 'stasis_warden', 'grid_lightjet'];
+/** A held ability with the enemy in its sights and nothing else going on. `step` says whether the ability worked. */
+const holding = (id: string, energy: number, rules = weightless) => {
+  const { w, s, t } = duel(id, 'iron_swarm', { rules });
+  const ab = ability(s.cfg, 'secondary', 'channel');
+  s.energy = energy;
+  const step = (down: boolean) => { hold(w, w.dt, [{ secondary: down }], s, t); return s.channel === ab; };
+  return { w, s, t, ab, step, regen: s.cfg.energy.regenPerSecond };
+};
+
+test('a held ability that empties the battery cuts out, and comes back once there is a second of its drain', () => {
+  for (const id of HELD) {
+    const { w, s, ab, step, regen } = holding(id, 0);
+    const on: boolean[] = [];
+    let energyBack: number | null = null;
+    for (let i = 0; i < 20 / w.dt; i++) {
+      on.push(step(true));
+      if (energyBack === null && on[i]) energyBack = s.energy;
+    }
+    assert.equal(on[0], false, `${id}: nothing to run on`);
+    assert.ok(Math.abs(energyBack! - ab.drainPerSecond) < 0.2, `${id}: back at ${energyBack}`);
+    // It can only spend what the battery makes, and has at most a second of drain left over.
+    const seconds = on.filter(Boolean).length * w.dt;
+    assert.ok(seconds * ab.drainPerSecond <= 20 * regen + 1e-6, `${id}: on for ${seconds} s of 20`);
+    assert.ok(seconds * ab.drainPerSecond >= 20 * regen - ab.drainPerSecond - 0.2, `${id}: on for only ${seconds} s of 20`);
+    const starts = on.filter((x, i) => x && !on[i - 1]).length;
+    assert.ok(starts > 1 && starts <= 20 / (ab.drainPerSecond / regen), `${id}: ${starts} spells, no flicker`);
+  }
+});
+
+test('pressing the key of a cut-out held ability again brings it back for as long as the energy lasts', () => {
+  for (const id of HELD) {
+    const { w, s, ab, step } = holding(id, 0);
+    step(true);
+    s.energy = ab.drainPerSecond / 4;
+    assert.equal(step(true), false, `${id}: still held`);
+    step(false);
+    let steps = 0;
+    while (steps < 2 / w.dt && step(true)) steps++;
+    const lasts = 0.25 / (1 - s.cfg.energy.regenPerSecond / ab.drainPerSecond);
+    assert.ok(Math.abs(steps * w.dt - lasts) < 0.05, `${id}: ${steps * w.dt} s, not ${lasts}`);
+  }
+});
+
+test('a cut-out held ability does nothing: no burn, no pull, no web, no wall', () => {
+  const zealot = holding('zealot_lantern', 0);
+  for (let i = 0; i < 1 / zealot.w.dt; i++) zealot.step(true);
+  assert.equal(zealot.t.crew, zealot.t.cfg.crew);
+  for (const id of ['dominion_wedge', 'stasis_warden']) {
+    const { w, s, t } = holding(id, 0);
+    t.vy = 50;
+    run(w, 0.5, [{ secondary: true }]);
+    assert.equal(s.tractorTarget, null);
+    assert.deepEqual([t.vx, t.vy], [0, 50], id);
+  }
+  const { w, s } = holding('grid_lightjet', 0);
+  s.vy = 200;
+  run(w, 0.5, [{ secondary: true }]);
+  assert.equal(w.walls.length, 0);
+});
+
+test('a held ability still waits after a shutdown if its key was down all along, but not if it was pressed anew', () => {
+  for (const id of HELD) {
+    const returnsAt = (letGo: boolean) => {
+      const { w, s, step } = holding(id, 0);
+      step(true);
+      s.status.shutdown = 0.5;
+      while (s.status.shutdown > 0) step(!letGo || s.status.shutdown > 0.25);
+      for (let i = 0; i < 10 / w.dt; i++) if (step(true)) return s.energy;
+      return null;
+    };
+    const { ab, regen } = holding(id, 0);
+    assert.ok(Math.abs(returnsAt(false)! - ab.drainPerSecond) < 0.2, `${id}: held, back at ${returnsAt(false)}`);
+    assert.ok(Math.abs(returnsAt(true)! - regen / 2) < 0.2, `${id}: pressed anew, back at ${returnsAt(true)}`);
+  }
+});
+
+test('a light wall that cut out starts afresh, with no wall across the gap', () => {
+  const { w, s, ab } = holding('grid_lightjet', 2);
+  s.vx = 200;
+  run(w, 4, [{ secondary: true }]);
+  const spacing = ab.trail!.spacing!;
+  assert.ok(w.walls.length > 10);
+  let gaps = 0;
+  w.walls.forEach((p, i) => {
+    assert.ok(Math.hypot(p.dx, p.dy) < 2 * spacing, `a stretch ${Math.hypot(p.dx, p.dy)} long`);
+    const next = w.walls[i + 1];
+    if (next && w.arena.distance({ x: p.x + p.dx, y: p.y + p.dy }, next) > spacing) gaps++;
+  });
+  assert.ok(gaps >= 1, 'it did cut out and come back');
+});
+
+test('a gun held along with a cut-out ability can keep the battery too low for it; letting go of the gun brings it back', () => {
+  const { w, s, ab } = holding('zealot_lantern', 0);
+  const onFor = (seconds: number, input: Partial<Input>) => {
+    let n = 0;
+    for (let i = 0; i < seconds / w.dt; i++) { w.step([input]); if (s.channel === ab) n++; }
+    return n * w.dt;
+  };
+  assert.equal(onFor(10, { primary: true, secondary: true }), 0);
+  assert.ok(onFor(5, { secondary: true }) > 0.5);
+});
+
+test('combat.heldRestartSeconds sets how much energy a cut-out held ability waits for: 1 second of drain if left out, never more than a full battery', () => {
+  const backAt = (heldRestartSeconds?: number) => {
+    const { s, step } = holding('dominion_wedge', 0, { ...weightless, combat: { ...weightless.combat, heldRestartSeconds } });
+    for (let i = 0; i < 3000; i++) if (step(true)) return Math.round(s.energy);
+    return null;
+  };
+  const { drainPerSecond } = ability(byId('dominion_wedge'), 'secondary', 'channel');
+  assert.equal(backAt(undefined), drainPerSecond);
+  assert.equal(backAt(2), 2 * drainPerSecond);
+  assert.equal(backAt(1000), byId('dominion_wedge').energy.max);
 });

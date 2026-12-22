@@ -10,6 +10,7 @@ import type { World, Ship, Projectile } from './sim.ts';
 import type { Ability, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { isOwn } from './sim/common.ts';
 import { inHazardPath } from './sim/hazards.ts';
 import { burnEngine, statMultiplier } from './sim/ships.ts';
 import { cos, sin } from './trig.ts';
@@ -482,7 +483,7 @@ export class AIPilot {
     if (ab.explode?.hurtsOwner && enemy && distance < ab.explode.radius + s.r + 60) return false; // too close to throw a nova
     if (ab.burstOnRelease) {
       // Hold while our crystal flies; let go when it is next to the enemy.
-      const mine = w.projectiles.find((p) => p.owner === s && p.ability === ab);
+      const mine = w.projectiles.find((p) => isOwn(p, s, ab));
       if (mine) return !!enemy && w.arena.distance(mine, enemy) > 90 + enemy.r && mine.age < ab.lifetime - 0.05;
       // Our crystal is gone but the key is still down: let go so the next press fires.
       if (s.heldShot[slot]) return false;

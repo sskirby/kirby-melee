@@ -23,6 +23,9 @@ export const DEFAULT_HAZARD_MULTIPLIERS: Readonly<Record<HazardLevel, number>> =
 
 export const isHazardLevel = (v: unknown): v is HazardLevel => (HAZARD_LEVELS as readonly unknown[]).includes(v);
 
+/** However big the multiplier, no more asteroids than the config itself may ask for (Count, src/types.ts): more is too many to move in time. */
+const MOST_ASTEROIDS = 500;
+
 /** The multiplier a level stands for in this config. */
 export function hazardMultiplier(game: GameConfig, level: HazardLevel): number {
   const m = game.hazardMultipliers?.[level] ?? DEFAULT_HAZARD_MULTIPLIERS[level];
@@ -59,7 +62,7 @@ export function withHazardLevel(game: GameConfig, level: HazardLevel): GameConfi
   }
   if (cb.ionJets) cb.ionJets.interval = quicker(cb.ionJets.interval, cb.ionJets.warning + cb.ionJets.duration);
   const a = g.asteroids;
-  a.count = [Math.round(a.count[0] * m), Math.round(a.count[1] * m)];
+  a.count = [Math.min(MOST_ASTEROIDS, Math.round(a.count[0] * m)), Math.min(MOST_ASTEROIDS, Math.round(a.count[1] * m))];
   a.respawnDelay /= m;
   return g;
 }

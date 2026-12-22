@@ -2,26 +2,26 @@
 
 import { degrees, type Degrees } from '../angles.ts';
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, Count, NonNegative, Positive } from '../types.ts';
 
 export type DroneType = 'fighter' | 'leech' | 'swarmer' | 'boarder' | 'decoy';
 
 export interface SummonAbility extends AbilityBase {
   type: 'summon';
   drone: DroneType;
-  count: number;
-  maxActive: number;
-  droneCrew: number;
-  droneLifetime: number;
-  droneRadius: number;
+  count: Count;
+  maxActive: Count;
+  droneCrew: Positive;
+  droneLifetime: NonNegative;
+  droneRadius: Positive;
   speed: number;
   turnRate: Degrees;
   damage: number;
-  fireCooldown: number;
-  drainPerSecond: number;
-  drainTime: number;
-  crewPerSecond: number;
-  boardTime: number;
+  fireCooldown: NonNegative;
+  drainPerSecond: NonNegative;
+  drainTime: NonNegative;
+  crewPerSecond: NonNegative;
+  boardTime: NonNegative;
   crewFromShip: boolean;
 }
 
@@ -32,7 +32,7 @@ export const summon = defineAbility<SummonAbility>({
   fields: {
     drone: { doc: 'Which drone: fighter, leech, swarmer, boarder or decoy.', label: 'Drone' },
     count: { doc: 'Drones per launch.', label: 'Per launch' },
-    maxActive: { doc: 'Most drones out at once; more launches do nothing.', label: 'Max out' },
+    maxActive: { doc: 'Most drones out at once; more launches do nothing. Drones it stole from an enemy don\'t count.', label: 'Max out' },
     droneCrew: { doc: 'Crew on each drone: the hits it takes to destroy.', label: 'Drone crew' },
     damage: { doc: 'A fighter\'s shot damage, or a swarmer\'s ramming damage.', label: 'Damage' },
     droneLifetime: { doc: 'Seconds a drone lasts.', label: 'Lifetime', unit: 's' },

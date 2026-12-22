@@ -16,11 +16,17 @@ import type { TweakFiles } from '../src/types.ts';
 // A guest loads the host's tweaks on top of its site's config files: these.
 globalThis.fetch = (async (path: string) => new Response(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'))) as typeof fetch;
 let now = 1;
-mock.method(performance, 'now', () => now);
+performance.now = () => now; // (not mock.method, which would remember every call)
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }); // the sessions' pings, and hanging up after a goodbye
 // The host draws the same seed for every match: with a random one, a ship nobody steers would now and then hit
 // a rock while a test looks at its crew.
 mock.method(crypto, 'getRandomValues', (a: Uint32Array) => a.fill(1));
+
+/** Time goes by for every browser, whichever room it is in. No frames are played. */
+export function wait(ms: number): void {
+  now += ms;
+  mock.timers.tick(ms);
+}
 
 export const shipped = await loadConfig(readJson);
 
@@ -164,8 +170,7 @@ export class Room {
   /** `seconds` go by, with a ping (and its answer) each second. No frames are played. */
   pass(seconds: number): void {
     for (let i = 0; i < seconds; i++) {
-      now += 1000;
-      mock.timers.tick(1000);
+      wait(1000);
       this.settle();
     }
   }

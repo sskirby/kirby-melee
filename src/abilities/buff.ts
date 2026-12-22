@@ -1,22 +1,22 @@
 // Temporary boosts: afterburners, ramming prows, holo-fields.
 
 import { defineAbility, MULTIPLIER_FIELDS } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
 /** Multipliers a buff or a transformed mode applies to the ship. */
 export interface StatMultipliers {
-  thrustMultiplier: number;
-  maxSpeedMultiplier: number;
-  turnMultiplier: number;
-  damageMultiplier?: number;
+  thrustMultiplier: NonNegative;
+  maxSpeedMultiplier: NonNegative;
+  turnMultiplier: NonNegative;
+  damageMultiplier?: NonNegative;
 }
 
 export interface BuffAbility extends AbilityBase, StatMultipliers {
   type: 'buff';
-  duration: number;
+  duration: NonNegative;
   zeroVelocity: boolean;
   ignoreGravity: boolean;
-  ramDamage: number;
+  ramDamage: NonNegative;
   evadeChance: number;
 }
 

@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { kit } from './models.ts';
 import { markShared } from './dispose.ts';
+import { lookUp } from './util.ts';
 import type { Color, DroneType, ModelConfig } from './types.ts';
 import { wave } from './curves.ts';
 
@@ -410,14 +411,14 @@ function instance(key: string, build: () => THREE.Object3D): Prop {
 
 /** A drone mesh at unit size: hull in the owner ship's colors, trim in the ability's. */
 export function buildDrone(type: string, color: Color, ownerModel?: Pick<ModelConfig, 'color'>): Prop {
-  const make = drones[type] ?? drones.fighter;
+  const make = lookUp(drones, type) ?? drones.fighter;
   const hullColor = ownerModel?.color ?? '#9aa0a8';
   return instance(`drone:${type}:${color}:${hullColor}`, () => make(hullColor, color));
 }
 
 /** A projectile mesh at unit size, or null when the look has no model (bolts). */
 export function buildProjectile(look: string, color: Color, ownerModel?: Pick<ModelConfig, 'color'>): Prop | null {
-  const make = projectiles[look];
+  const make = lookUp(projectiles, look);
   if (!make) return null;
   const hullColor = ownerModel?.color ?? '#5a6a3a';
   return instance(`shot:${look}:${color}:${hullColor}`, () => make(color, hullColor));

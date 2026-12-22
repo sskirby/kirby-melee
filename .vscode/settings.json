@@ -1,0 +1,47 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "config/ships/*.json",
+        "!config/ships/index.json"
+      ],
+      "url": "./schemas/ship.json"
+    },
+    {
+      "fileMatch": [
+        "config/ships/index.json"
+      ],
+      "url": "./schemas/ship-list.json"
+    },
+    {
+      "fileMatch": [
+        "config/game.json"
+      ],
+      "url": "./schemas/game.json"
+    },
+    {
+      "fileMatch": [
+        "config/controls.json"
+      ],
+      "url": "./schemas/controls.json"
+    },
+    {
+      "fileMatch": [
+        "config/net.json"
+      ],
+      "url": "./schemas/net.json"
+    },
+    {
+      "fileMatch": [
+        "config/sound.json"
+      ],
+      "url": "./schemas/sound.json"
+    },
+    {
+      "fileMatch": [
+        "config/teams.json"
+      ],
+      "url": "./schemas/teams.json"
+    }
+  ]
+}
