@@ -196,7 +196,7 @@ export function Panel({ color, className, children, ...props }: Omit<ComponentPr
 /** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
 export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
   const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';
-  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px] phone:py-1', look, className)} />;
+  return <li aria-current={selected || undefined} {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px] phone:py-1', look, className)} />;
 }
 
 /**

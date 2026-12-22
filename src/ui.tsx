@@ -21,6 +21,7 @@ import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
+import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
@@ -71,8 +72,10 @@ export function renderFatal(container: HTMLElement, { title, message, store, rel
   const root = mounted = createRoot(container);
   flushSync(() => root.render((
     <Overlay id="fatal">
-      <Title>{title}</Title>
-      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
+      <div role="alert" className="flex flex-col items-center gap-3.5">
+        <Title>{title}</Title>
+        <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
+      </div>
       {store && (
         <div className="flex flex-col items-center gap-2">
           <p>Your saved config tweaks may be the cause.</p>
@@ -94,6 +97,7 @@ function App({ g }: GameProps) {
   const touchP = g.touchUi ? g.touchPlayer() : null, flying = touchP !== null && !g.onlinePaused;
   return (
     <>
+      <Announcer g={g} />
       <Hud g={g} hidden={!hud} />
       {ov === 'menu' && <Menu g={g} />}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
@@ -121,6 +125,47 @@ function App({ g }: GameProps) {
   );
 }
 
+/**
+ * What a screen reader reads out as it changes: messages, results, and on the menu each player's ship and whether
+ * they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
+ * Leave countdowns out, or every second is read.
+ */
+function Announcer({ g }: GameProps) {
+  const lines: Record<string, string | null | undefined> = {
+    toast: g.toastText,
+    wait: g.netWaiting() ? waitReason(g) : '',
+    screen: screenNews(g),
+    note: noteNews(g),
+  };
+  if (g.overlay === 'menu') g.picks.forEach((_, i) => { lines[`player ${i}`] = pickNews(g, i); });
+  // (Not atomic: only the line that changed is read, not all of them.)
+  return <div id="announcer" role="status" aria-atomic="false" className="sr-only">{Object.entries(lines).map(([key, line]) => <p key={key}>{line}</p>)}</div>;
+}
+
+/** Player i's column of the menu, in a few words. */
+function pickNews(g: Game, i: number): string {
+  const pick = g.picks[i], ready = !!pick.ready;
+  if (g.mode === 'team') return ready ? `Player ${i + 1} is ready.` : '';
+  return `Player ${i + 1}: ${pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name ?? ''}${ready ? ', ready' : ''}.`;
+}
+
+/** What the screen that is up says first. */
+function screenNews(g: Game): string {
+  if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${pauseNote(g)}`;
+  if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
+  if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
+  const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
+  return r ? `${r.title}${/\W$/.test(r.title) ? '' : '.'} ${r.sub}` : '';
+}
+
+/** The line under it that comes and goes. */
+function noteNews(g: Game): string {
+  if (g.overlay === 'online') return g.lobby.status;
+  if (g.overlay === 'over' || g.overlay === 'replay') return g.parted ? partedNote(g) : rematchNote(g);
+  if (g.overlay === 'between') return g.parted ? partedNote(g) : betweenNote(g);
+  return '';
+}
+
 /** Who else has the game out of sight, if anyone, as the start of a sentence. */
 function whoIsAway(g: Game): string | null {
   const o = g.online;
@@ -137,6 +182,10 @@ function whoIsLost(g: Game, short?: boolean): string | null {
   return who && `${who} lost connection${short ? '' : '. Waiting for them to come back...'}`;
 }
 
+/** Why the match stands still. `short`: see whoIsLost. */
+const waitReason = (g: Game, short?: boolean): string =>
+  whoIsLost(g, short) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...');
+
 /**
  * The match stands still for want of the other side's keys: why, how long until we give up on them, and the host's
  * way to do so now. `row`: the last two side by side, in fewer words. `leave`: with a button to leave. Esc makes it a box with a way to leave (Game.waitMenu).
@@ -145,7 +194,7 @@ const NetWait = ({ g, className, row, leave }: GameProps & { className: string; 
   <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]',
                                    g.waitMenu && 'rounded-md border border-edge bg-space/90 px-6 py-4', className)}>
     {/* (Paused, this stands where the pause's own note was, so it also says why Resume is off.) */}
-    {whoIsLost(g, row) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...')}
+    {waitReason(g, row)}
     {row && g.online?.theirAway && !g.spectating && <div className="text-base font-normal">You can go on once they are back.</div>}
     <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
       {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
@@ -349,7 +398,7 @@ function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
 /** Pops up in the corner of a player's column once they're ready. `low`: on a phone the switches are in that corner, so in the one below. */
 function ReadyTag({ shown, low }: { shown: boolean; low: boolean }) {
   return (
-    <div className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
+    <div aria-hidden={!shown} className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
                        shown ? 'scale-100 opacity-100' : 'scale-80 opacity-0')}>
       READY
     </div>);
@@ -548,10 +597,26 @@ function PauseMenu({ g }: GameProps) {
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
-      {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
+      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
+        {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
+        <ShakeSwitch />
+      </div>
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
     </>);
+}
+
+/** Whether explosions shake the camera. */
+function ShakeSwitch() {
+  const on = useSyncExternalStore(watchCameraShake, cameraShakes);
+  return (
+    <div id="camera-shake" role="group" aria-label="Camera shake" className="flex items-center gap-2.5 [--pc:var(--color-gold)]">
+      <span className="text-sm whitespace-nowrap opacity-75">Camera shake</span>
+      <div className="flex text-xs [&>button]:py-1">
+        <SwitchButton pressed={on} onClick={() => setCameraShake(true)}>On</SwitchButton>
+        <SwitchButton pressed={!on} onClick={() => setCameraShake(false)}>Off</SwitchButton>
+      </div>
+    </div>);
 }
 
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
@@ -626,7 +691,7 @@ const Stopped = ({ g }: GameProps) => (
   </Overlay>);
 
 function Over({ g }: GameProps) {
-  const r = g.teamMatch ? teamResult(g) : duelResult(g);
+  const r = matchResult(g);
   if (!r) return null;
   const again = !g.online || g.online.sameAgain;
   return (
@@ -681,6 +746,8 @@ function ReplayBar({ g }: GameProps) {
 /** The result screen's headline. */
 interface Result { title: string; sub: string; color?: Color }
 
+const matchResult = (g: Game): Result | null => (g.teamMatch ? teamResult(g) : duelResult(g));
+
 function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
@@ -701,30 +768,42 @@ function teamResult(g: Game): Result | null {
   return { title, color: g.colors[w], sub };
 }
 
+/** How the last duel of a team battle ended. */
+function betweenResult(g: Game): Result | null {
+  const duel = g.teamMatch?.duels.at(-1);
+  if (!duel) return null;
+  const names = duel.ships.map((id) => g.ship(id).name), w = duel.winner;
+  if (w < 0) return { title: 'Both ships destroyed', sub: `${names[0]} and ${names[1]} are gone.` };
+  const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
+  return { title: `${g.playerName(w)} won the duel`, color: g.colors[w], sub: `${names[w]} survives with ${duel.crew[w]} crew${repaired}. ${names[1 - w]} is lost.` };
+}
+
+/** Between duels: what the next one waits for, if not just the countdown. */
+function betweenNote(g: Game): string {
+  const o = g.online;
+  if (!o) return !g.countdownPaused ? '' : g.touchUi ? 'Countdown paused.' : 'Countdown paused. Tap Esc to go on.';
+  const lost = whoIsLost(g);
+  if (lost) return lost;
+  if (o.watching) return 'Waiting for the players...';
+  if (o.next?.me) return o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...';
+  if (o.next?.them) return 'Your opponent is ready.';
+  return o.theirAway ? 'Your opponent switched away.' : '';
+}
+
 /** Between two duels of a team battle: how the last one ended and who fights next. */
 function Between({ g }: GameProps) {
-  const tm = g.teamMatch, o = g.online;
-  if (!tm || !tm.duels.length) return null;
-  const duel = tm.duels[tm.duels.length - 1];
-  const names = duel.ships.map((id) => g.ship(id).name);
-  const w = duel.winner;
+  const tm = g.teamMatch, o = g.online, r = betweenResult(g);
+  if (!tm || !r) return null;
   const next = tm.nextDuel().ids.map((id) => g.ship(id).name);
-  const repaired = g.config.teams.survivorKeepsCrew === false ? ' and is repaired' : '';
   const left = g.countdownPaused ? 'paused' : `${Math.max(0, Math.ceil(g.betweenTimer))}s`;
-  const pausedNote = !g.countdownPaused ? '' : g.touchUi ? 'Countdown paused.' : 'Countdown paused. Tap Esc to go on.';
   return (
     <Overlay id="between" bar={!!g.online}>
-      {w < 0
-        ? <><Title>Both ships destroyed</Title><Sub>{names[0]} and {names[1]} are gone.</Sub></>
-        : (
-          <>
-            <Title color={g.colors[w]}>{g.playerName(w)} won the duel</Title>
-            <Sub>{names[w]} survives with {duel.crew[w]} crew{repaired}. {names[1 - w]} is lost.</Sub>
-          </>)}
+      <Title color={r.color}>{r.title}</Title>
+      <Sub>{r.sub}</Sub>
       <Roasts g={g} />
       <Teams g={g} />
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
-      {!g.parted && <Note>{!o ? pausedNote : whoIsLost(g) ? `${whoIsLost(g)}${o.absence === 'gone' ? ` ${o.givesUpIn}` : ''}` : o.watching ? 'Waiting for the players...' : o.next?.me ? (o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...') : o.next?.them ? 'Your opponent is ready.' : o.theirAway ? 'Your opponent switched away.' : ''}
+      {!g.parted && <Note>{betweenNote(g)}{o?.absence === 'gone' && ` ${o.givesUpIn}`}
         {o && g.leaveHint && !o.mayStopWaiting && ' Hold Esc to leave.'}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}
       {!o?.watching && !g.parted && <Button id="btn-next" big className="sticky bottom-0 z-1" onClick={() => g.nextDuelPressed()}>Next battle {g.touchUi
