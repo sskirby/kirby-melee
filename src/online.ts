@@ -33,6 +33,11 @@
 // saves new ones in the picker. Each side says which config it plays with
 // ('hello', again after loading the host's), and the host starts a match, or
 // shows one to a spectator, only once theirs is the host's.
+//
+// Releases: two copies of the game from before and after an update don't play each other, and the
+// older side is offered a reload (versionsDiffer). Only a guest who comes back to a match with a newer copy
+// plays it to its end, as a reload of the host's would lose it: the host's snapshots put right whatever goes
+// differently. Whoever is ready for another match is told then.
 
 import { loadConfig, browserReadJson, DownloadError } from './config.ts';
 import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
@@ -40,6 +45,7 @@ import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { asReported, countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
+import { otherRelease, type Release } from './release.ts';
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
@@ -463,6 +469,8 @@ export class OnlineSession {
   absent = false;
   /** The match goes on after a guest was lost, and nobody has resumed it yet. */
   resumed = false;
+  /** The release the other player named, if it isn't ours: one of us came back to the match with another copy of the game. */
+  mixed: unknown = null;
   /** performance.now() when keepInTouch last looked. */
   lastBeat = performance.now();
   /** Host: the other player came while this page was out of sight, as it still is. */
@@ -811,14 +819,14 @@ export class OnlineSession {
   get role(): 'host' | 'join' | 'watch' { return this.me === 0 ? 'host' : this.watching ? 'watch' : 'join'; }
 
   /**
-   * The other side's hello names another protocol version: one of us loaded the page before the
-   * site was updated. Say whose copy is older (protocol versions only go up), offer the older side
-   * a reload, and leave.
+   * The other side runs another version of the game: one of us loaded the page before the
+   * site was updated. Say whose copy is older, by these two numbers of ours and theirs (protocol
+   * versions, or when the releases were built), offer the older side a reload, and leave.
    */
-  versionsDiffer(v: unknown): void {
+  versionsDiffer(ours: number, theirs: unknown): void {
     const them = this.watching ? 'the host' : 'your opponent';
-    const mineOlder = isInt(v) && v > PROTOCOL_VERSION;
-    const theirsOlder = isInt(v) && v < PROTOCOL_VERSION;
+    const mineOlder = isNum(theirs) && theirs > ours;
+    const theirsOlder = isNum(theirs) && theirs < ours;
     const reason = mineOlder ? `Your copy of the game is older than ${them}'s. Reload the page for the latest version, then ${this.me === 0 ? 'host' : 'join'} again.`
       : theirsOlder ? (this.me === 0 ? 'Your opponent\'s copy of the game is older than yours. Ask them to reload the page and join again.'
         : 'The host\'s copy of the game is older than yours. Ask them to reload the page and host again.')
@@ -826,6 +834,11 @@ export class OnlineSession {
     reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
     if (this.me === 0 && theirsOlder) this.guestLeft(reason);
     else this.game.leaveOnline({ reason, reload: !theirsOlder, ...(!theirsOlder && this.mayReturn) });
+  }
+
+  /** The same, for releases that differ (Release). */
+  releasesDiffer(theirs: unknown): void {
+    this.versionsDiffer(this.game.release.at, (theirs as Partial<Release>).at);
   }
 
   /** For leaving without a goodbye: the host's room stays open, so the invite link a guest or spectator came by still works. */
@@ -863,7 +876,7 @@ export class OnlineSession {
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
-    ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash, n: 0 });
+    ch.send({ type: 'hello', v: PROTOCOL_VERSION, release: this.game.release, config: this.configHash, n: 0 });
     if (mayPlay) this.offerSeat(sp);
     return true;
   }
@@ -908,7 +921,7 @@ export class OnlineSession {
     }
     switch (msg.type) {
       case 'hello':
-        // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
+        // Different config: they watch with our tweaks. (A different version or release leaves on its own, seeing our hello.)
         // (A hello from before our latest tweaks reached them names a config they are about to leave, though we may be back on it.)
         sp.config = typeof msg.config === 'string' && msg.n === (this.tweaksSent.get(sp.ch)?.n ?? 0) ? msg.config : '';
         if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) this.sendTweaks(sp.ch);
@@ -1058,22 +1071,23 @@ export class OnlineSession {
     switch (msg.type) {
       case 'hello':
         if (this.me === 0) this.guestConfig = typeof msg.config === 'string' ? msg.config : '';
-        if (msg.v === PROTOCOL_VERSION && msg.config !== this.configHash) {
+        if (msg.v !== PROTOCOL_VERSION) { this.versionsDiffer(PROTOCOL_VERSION, msg.v); break; }
+        if (otherRelease(g.release, msg.release)) {
+          if (!this.mixed && !this.awaitsMatch && this.absence !== 'back') { this.releasesDiffer(msg.release); break; }
+          this.mixed = msg.release;
+        } else this.mixed = null; // (they may be back once more, with a copy like ours)
+        if (msg.config !== this.configHash) {
           // Different config: the host sends its tweaks and the guest plays with them for this session.
           // (A guest that has just loaded tweaks we have changed since was sent the newer ones as we saved them.)
           if (this.me === 0) this.sendTweaks(this.link);
           break;
         }
-        if (msg.v !== PROTOCOL_VERSION) {
-          this.versionsDiffer(msg.v);
-        } else {
-          this.settled = true;
-          if (this.watching) this.link.send({ type: 'watch' });
-          // Host: our pick again. The guest checked the one before by the config it had then, which may
-          // not know our ship or may cost our team differently.
-          if (this.me === 0 && this.betweenMatches) this.sendPick();
-          if (this.absence === 'back') this.sendGame();
-        }
+        this.settled = true;
+        if (this.watching) this.link.send({ type: 'watch' });
+        // Host: our pick again. The guest checked the one before by the config it had then, which may
+        // not know our ship or may cost our team differently.
+        if (this.me === 0 && this.betweenMatches) this.sendPick();
+        if (this.absence === 'back') this.sendGame();
         break;
       case 'tweaks':
         // The host changes them only in the picker. (A spectator behind it is there too by now: showNewestView, above.)
@@ -1192,7 +1206,8 @@ export class OnlineSession {
         break;
       case 'over': if (this.me !== 0 && !g.teamMatch) this.hostEnded(msg); break;
       case 'bye':
-        if (this.me === 0 && msg.closing === true) this.lost('Your opponent left the game.'); // perhaps a reload
+        if (this.mixed && msg.outdated === true) this.releasesDiffer(this.mixed);
+        else if (this.me === 0 && msg.closing === true) this.lost('Your opponent left the game.'); // perhaps a reload
         else if (this.me === 0) this.guestLeft('Your opponent left the game.');
         else if (this.me === 1 && msg.stopped === true) this.endHere('The host stopped waiting for you. Join again with the same code to play on.', this.mayReturn);
         else this.endHere(this.watching ? 'The host left, so the game is over.' : 'Your opponent left the game.');
@@ -1242,6 +1257,7 @@ export class OnlineSession {
     }
     // A match began meanwhile, which a real host starts only under the config it last sent us.
     if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
+    if (loaded && hash !== config && this.mixed) { this.releasesDiffer(this.mixed); return; } // that is why
     if (!loaded || hash !== config) {
       const them = this.watching ? 'the host' : 'your opponent';
       const reason = missing ? `${missing.message}, so you left the game. Check your internet connection, then reload the page to join again.`
@@ -1389,7 +1405,7 @@ export class OnlineSession {
 
   /** Tell the other side which version and config we play with. */
   sayHello(): void {
-    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash, n: this.tweaksLoaded });
+    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, release: this.game.release, config: this.configHash, n: this.tweaksLoaded });
   }
 
   /** This player changed the mode or the hazard level in the menu: tell the other side, and that we are no longer ready. */
@@ -1470,6 +1486,11 @@ export class OnlineSession {
   /** Host: once both players are ready, pick a seed and start the same match on both screens. */
   maybeStart(): void {
     const g = this.game;
+    if (this.mixed && g.picks[this.me].ready && !this.awaitsMatch) { // there won't be another until one of us reloads
+      this.link.send({ type: 'bye', outdated: true });
+      this.releasesDiffer(this.mixed);
+      return;
+    }
     if (this.me !== 0 || !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash) return;
     // The host is changing the config (see Game.openEditor), or what it saved is still loading: ConfigEditor.onSettled asks again.
     if (g.overlay === 'tweaks' || g.editor.saving) return;

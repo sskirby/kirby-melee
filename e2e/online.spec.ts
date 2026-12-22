@@ -7,7 +7,6 @@ import { test, expect, openGame, noPixels } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
-import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { TweakFiles } from '../src/types.ts';
 import { fakeLink, type FakeLink, type SpecName, type RelayName } from './fakes/relay-link.ts';
@@ -263,9 +262,11 @@ test('players on different game versions are turned away', async ({ browser }) =
   await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours/);
 
   // The guest's build is older: it is offered a reload, which joins the host's room again (it stays open).
-  await connect(host, guest);
+  // (The same goes for one from before an update that left the protocol alone, as here.)
+  for (const [i, p] of [guest, host].entries()) await p.page.evaluate((at) => { window.kirbyMelee.release = { id: `built at ${at}`, at }; }, i + 1);
   await guest.page.evaluate(() => history.replaceState(null, '', '/?join=ABCDE&notelemetry'));
-  await guest.page.evaluate((v) => window.kirbyMelee.online!.receive({ type: 'hello', v, config: 'x' }), PROTOCOL_VERSION + 1);
+  await connect(host, guest);
+  await expect(host.page.locator('#online-status')).toHaveText(/Your opponent's copy of the game is older than yours. Ask them to reload/);
   await expect(guest.page.locator('#toast')).toHaveText(/Your copy of the game is older than your opponent's. Reload the page/);
   const reloaded = guest.page.waitForEvent('load');
   await guest.page.click('#btn-toast-action');

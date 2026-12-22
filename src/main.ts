@@ -31,6 +31,7 @@ import { clock } from './util.ts';
 import { isFilter, isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { BrokerState, Channel, NetLink } from './net.ts';
+import { RELEASE, type Release } from './release.ts';
 import type { DuelResult } from './teams.ts';
 import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, TweakFiles } from './types.ts';
 
@@ -178,6 +179,8 @@ function showFatal(err: unknown, store: TweakStore | null, { title = 'Could not 
 const savingReadJson = readJsonWithin(20);
 
 export class Game {
+  /** Which release this page runs, as the other player of an online game is told. (A field for the tests, which set it.) */
+  release: Release = RELEASE;
   config: Config;
   tweaks: TweakInfo;
   ownConfig: GameFiles;

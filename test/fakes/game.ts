@@ -11,13 +11,14 @@ import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.
 import { isHazardLevel, type HazardLevel } from '../../src/hazard-level.ts';
 import type { Game, GameState, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
 import type { BrokerState, Channel } from '../../src/net.ts';
+import type { Release } from '../../src/release.ts';
 import type { Config, Input, ShipConfig } from '../../src/types.ts';
 
 /** What the session uses as it is in the Game. (Of the sound, keys and editor it uses only a little, below.) */
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'withinBudgets' | 'pickKeys' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld'>;
+  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld' | 'release'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -69,6 +70,8 @@ export class FakeGame implements Shared {
     this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams), sort: 'score' as const, filter: '' }));
   }
 
+  /** The release this page runs: the tests' own, unless one says otherwise before it goes online. */
+  release: Release = { id: 'one', at: 1 };
   readonly fightTweaked = 'no';
 
   render(): void {}
