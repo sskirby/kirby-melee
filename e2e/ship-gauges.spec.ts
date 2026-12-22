@@ -1,5 +1,5 @@
 // Crew and energy gauges: thin arcs just outside each ship's player ring (src/views/ship.ts).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Small: these tests read a few pixels and draw calls, and software GL pays per pixel.
@@ -23,6 +23,7 @@ async function startStill(page: Page): Promise<void> {
 }
 
 test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no brighter than its ring', async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   await startStill(page);
   const seen = await page.evaluate(() => {
@@ -99,6 +100,7 @@ test('crew lights the left of the ring and energy the right, from the bottom up,
 });
 
 test('each ship\'s gauges are one draw call a frame', async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   await startStill(page);
   const draws = await page.evaluate(() => {
@@ -118,6 +120,7 @@ test('each ship\'s gauges are one draw call a frame', async ({ page }) => {
 });
 
 test('the gauges are half as thick as the player ring, the same for every ship', async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   await startStill(page);
   const widths = await page.evaluate(() => {
@@ -134,6 +137,7 @@ test('the gauges are half as thick as the player ring, the same for every ship',
 });
 
 test('render.showShipGauges false leaves them out', async ({ page }) => {
+  await noPixels(page);
   await openGame(page, { tweaks: { 'config/game.json': { render: { showShipGauges: false } } } });
   await startStill(page);
   const gauges = await page.evaluate(() => {

@@ -109,8 +109,8 @@ CI runs these on every PR. In a new checkout, run `mise run install` first.
   their own. Run `npx playwright install chromium` once first. A server already on
   their port is tested instead, whatever it built, so set `E2E_PORT` to run them
   in two checkouts at once.
-- `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only on PRs
-  that change the models or what checks them (the `changes` job in `.github/workflows/test.yml`).
+- `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
+  the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
 
 Keep the whole wait on CI under two minutes.
 

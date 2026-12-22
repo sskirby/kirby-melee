@@ -1,6 +1,6 @@
 // The player ring closing in onto each ship at the start of a duel
 // (src/fx/start-highlight.ts), so players can find their ships.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: these tests check what is drawn when, not how it looks, and software GL pays per pixel.
@@ -60,6 +60,7 @@ test('each ship\'s ring starts wide and closes in at the start of a duel, then g
 });
 
 test('the start ring follows its setting, needs the player rings, and hides a cloaked ship', async ({ page }) => {
+  await noPixels(page);
   await openGame(page);
   const set = (field: string, value: unknown) => `k.config.game.render.${field} = ${JSON.stringify(value)};`;
   const longer = await ringsAfter(page, 1.5, set('startHighlightSeconds', 3));

@@ -1,6 +1,6 @@
 // Things that leave the arena give back what they held on the GPU: fight after
 // fight, the renderer's count of geometries and textures stays where it was.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: this counts what is built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
@@ -13,6 +13,7 @@ const FIGHTS: [string, string][] = [
 ];
 
 test('geometries and textures stay level over many fights', async ({ page }) => {
+  await noPixels(page);
   test.setTimeout(120_000);
   await openGame(page);
   const rounds = await page.evaluate((fights) => {
@@ -23,11 +24,11 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
       for (const ships of fights) {
         k.startMatch({ ships, humans: [false, false], seed: 5 });
         let seen = new Set<number>();
-        // A long stretch of fighting, drawing every eighth step. Halfway, one
+        // A long stretch of fighting, drawing every fourth step. Halfway, one
         // ship is left with a single crew, so it dies and breaks up.
         for (let i = 0; i < 240; i++) {
           if (i === 120) k.world!.ships[1].crew = 1;
-          k.setRendering(i % 8 === 0);
+          k.setRendering(i % 4 === 0);
           k.tick(1 / 30);
           const now = new Set([...k.world!.drones, ...k.world!.projectiles].map((e) => e.id));
           for (const id of seen) if (!now.has(id)) removed++;
@@ -55,6 +56,7 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
 });
 
 test('starting the same fight again compiles no shaders', async ({ page }) => {
+  await noPixels(page);
   // Freeing the last material that uses a shader throws the compiled shader
   // away, so the next match would compile it again: a hitch as it starts.
   await page.addInitScript(() => {

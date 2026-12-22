@@ -33,9 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2 # HEAD merges the pull request into main, so its first parent is main without it
+          fetch-depth: 0
       - id: diff # (test/ci.test.ts checks this list)
-        run: git diff --quiet HEAD^ -- tla tools/tla.ts mise.toml .github/workflows/test.yml || echo models=true >> "$GITHUB_OUTPUT"
+        env: # For a pull request HEAD merges it into main, so its first parent is main without it. A push can be several commits.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^' }}
+        run: git diff --quiet "$BEFORE" -- tla tools/tla.ts mise.toml .github/workflows/test.yml || echo models=true >> "$GITHUB_OUTPUT"
 
   # The TLA+ models of online play (tla/), checked by TLC. The answer depends on nothing but the files above,
   # so without a change to them there is nothing to check.

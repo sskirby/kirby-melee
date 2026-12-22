@@ -1,7 +1,7 @@
 // What a frame costs to draw, counted rather than timed (the test machines
 // have no GPU): how often the arena and the sky are sent to it, and how much
 // of the particle batches. Slow phones and laptops pay for each of these.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: this counts what is drawn, not how it looks, and software GL pays per pixel.
@@ -36,6 +36,7 @@ async function startFight(page: Page): Promise<void> {
 }
 
 test('copies of the arena that are out of view cost no draw calls, even with sparks flying', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const passes = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
@@ -70,6 +71,7 @@ test('copies of the arena that are out of view cost no draw calls, even with spa
 });
 
 test('a ship wrapping across the edge still shows on both sides', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const calls = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl;
@@ -91,6 +93,7 @@ test('a ship wrapping across the edge still shows on both sides', async ({ page 
 });
 
 test('only the live particles are drawn and sent to the GPU', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
@@ -179,6 +182,7 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
 });
 
 test('the sky picture is taken again for a window of another shape or a reset GPU, and never for a window with no size', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const count = () => page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer as typeof k.renderer & { bakes?: number };
@@ -217,6 +221,7 @@ test('the sky picture is taken again for a window of another shape or a reset GP
 });
 
 test('the canvas has no antialiasing of its own, and the slingshot ring is one shape', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const seen = await page.evaluate(() => {
     const r = window.kirbyMelee.renderer;
@@ -290,6 +295,7 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
 });
 
 test('the arena is drawn at the screen\'s own sharpness when that changes, with or without a resize', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
   const size = () => page.evaluate(() => {
@@ -311,6 +317,7 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
 });
 
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {
+  await noPixels(page);
   await startFight(page);
   const cdp = await page.context().newCDPSession(page);
   await page.evaluate(() => {

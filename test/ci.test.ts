@@ -19,9 +19,9 @@ test('CI checks every TLA+ model, each on one machine', () => {
 });
 
 test('CI checks the TLA+ models again whenever something they are checked with changes', () => {
-  assert.deepEqual(/git diff --quiet HEAD\^ -- (.*?) \|\|/.exec(workflow)![1].split(' '), ['tla', 'tools/tla.ts', 'mise.toml', '.github/workflows/test.yml']);
+  assert.deepEqual(/git diff --quiet "\$BEFORE" -- (.*?) \|\|/.exec(workflow)![1].split(' '), ['tla', 'tools/tla.ts', 'mise.toml', '.github/workflows/test.yml']);
   // The tool stands alone: a file of ours it imported would have to be on the list too.
-  const imports = [...read('tools/tla.ts').matchAll(/^import\b.*?['"](.+?)['"]|\bimport\(\s*['"](.+?)['"]/gm)].map((m) => m[1] ?? m[2]);
+  const imports = [...read('tools/tla.ts').matchAll(/\bfrom\s+['"](.+?)['"]|\bimport\s*\(?\s*['"](.+?)['"]/g)].map((m) => m[1] ?? m[2]);
   assert.ok(imports.length > 3);
   assert.deepEqual(imports.filter((i) => !i.startsWith('node:')), []);
 });
