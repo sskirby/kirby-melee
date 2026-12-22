@@ -7,6 +7,7 @@ import { fakeSound } from './fakes/synth.ts';
 import { readJson } from './helpers.ts';
 import { byId, duel, ships } from './arena.ts';
 import { loadConfig } from '../src/config.ts';
+import { Synth } from '../src/audio.ts';
 import type { SimEvent } from '../src/sim.ts';
 
 const { sound: shipped } = await loadConfig(readJson);
@@ -15,8 +16,8 @@ const { sound: shipped } = await loadConfig(readJson);
 function listening() {
   const d = duel('iron_swarm', 'starwing_brawler');
   const { sound } = fakeSound(shipped);
-  const names: string[] = [], times: (number | undefined)[] = [];
-  sound.play = (name, _x, ev) => { if (name) { names.push(name); times.push(ev?.time); } return null; };
+  const names: string[] = [];
+  sound.play = (name) => { if (name) names.push(name); return null; };
   const loopSound = sound.loopSound.bind(sound);
   sound.loopSound = (name, _ship, key = name) => { if (name) names.push(name); return key; };
   sound.ownShips = new Set([d.s.id]);
@@ -25,7 +26,7 @@ function listening() {
     for (const e of events) sound.onEvent(e, d.w);
     return names.splice(0);
   };
-  return { ...d, sound, names, times, hear, loopSound };
+  return { ...d, sound, names, hear, loopSound };
 }
 
 test('each kind of event plays its sound', () => {
@@ -123,9 +124,20 @@ test('each kind of weapon and ability plays its sound', () => {
 });
 
 test('a hazard\'s sound lasts as long as what it announces', () => {
-  const { s, hear, times } = listening();
-  hear({ type: 'hazard', hazard: 'flare', phase: 'warning', angle: s.angle, time: 2.5, x: 0, y: 0, color: '#fff' });
-  assert.deepEqual(times, [2.5]);
+  const { w, s } = duel('iron_swarm', 'starwing_brawler');
+  const { sound, synth } = fakeSound(shipped);
+  // The warning's length reaches the synth...
+  sound.onEvent({ type: 'hazard', hazard: 'flare', phase: 'warning', angle: s.angle, time: 2.5, x: 0, y: 0, color: '#fff' }, w);
+  assert.deepEqual(synth.played.map((p) => p.end - p.start), [2.5]);
+  // ...which makes a "time" layer that long...
+  const lasts = Synth.prototype.voice.call({ note: (_v: unknown, _out: unknown, t0: number, dur: number) => t0 + dur } as unknown as Synth,
+    { duration: 'time' }, null as never, 0, 0, { time: 2.5 });
+  assert.equal(lasts, 2.5);
+  // ...and every build-up has one.
+  for (const event of ['hazard.flare.warning', 'hazard.jets.warning', 'charge', 'spool']) {
+    const recipe = shipped.sounds![shipped.events![event] as string];
+    assert.ok((recipe.layers ?? [recipe]).some((layer) => layer.duration === 'time'), event);
+  }
 });
 
 test('the end of a fight, a guest joining and sound coming on each have their sound', () => {
