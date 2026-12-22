@@ -241,9 +241,9 @@ test("the central body's pictures are asked for before the sky's", async ({ page
       k.tick(1 / 60);
     }
     Worker.prototype.postMessage = post;
-    return { planet: kinds.lastIndexOf('planet'), sky: kinds.indexOf('sky') };
+    return { planet: kinds.lastIndexOf('planet'), faces: kinds.filter((k) => k === 'planet').length, sky: kinds.indexOf('sky') };
   });
-  expect(asked.planet).toBeGreaterThanOrEqual(0);
+  expect(asked.faces, 'all of it: with few workers, what is asked for later waits for the sky').toBe(6);
   expect(asked.sky).toBeGreaterThan(asked.planet);
 });
 

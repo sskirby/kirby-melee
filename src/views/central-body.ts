@@ -4,34 +4,35 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FULL_TURN, times, turnIn } from '../angles.ts';
+import { FULL_TURN, turnIn } from '../angles.ts';
 import { freeTree } from '../dispose.ts';
 import { blackHoleView, starView, type BodyView } from '../fx/bodies.ts';
-import { atmosphereMaterial, planetTextures } from '../textures.ts';
+import { PlanetLook } from '../fx/planet.ts';
 import type { Theme } from '../theme.ts';
-import type { Color, GameConfig } from '../types.ts';
-import type { SolidMesh } from './view.ts';
+import type { GameConfig } from '../types.ts';
 
 export class CentralBodyView {
   obj = new THREE.Group();
   body: Theme['centralBody'];
   /** What turns at the body's rotationSpeed: a planet's surface, a star's, a black hole's horizon. */
   spin: THREE.Object3D;
-  /** A planet's clouds, once they arrive. */
-  clouds: SolidMesh | null = null;
+  /** A planet's look (src/fx/planet.ts); null for a star or a black hole. */
+  planet: PlanetLook | null = null;
   /** A star's or black hole's animated look (src/fx/bodies.ts); null for a planet. */
   look: BodyView | null = null;
   /** The dashed ring marking the slingshot zone (turns slowly). */
   slingRing: THREE.Mesh | null = null;
-  disposed = false;
 
-  constructor(game: GameConfig, p: Theme['centralBody']) {
+  /** `lowPower`: make a planet's pictures smaller, for a phone or tablet. */
+  constructor(game: GameConfig, p: Theme['centralBody'], lowPower: boolean) {
     const at = game.centralBody;
     this.body = p;
     this.obj.position.set(at.x, at.y, 0);
     const atmoColor = p.atmosphereColor ?? '#6ab8ff';
     if (p.kind === 'planet') {
-      this.spin = this.buildPlanet(p, atmoColor);
+      this.planet = new PlanetLook(p, lowPower);
+      this.obj.add(this.planet.obj);
+      this.spin = this.planet.spin;
     } else {
       this.look = p.kind === 'star' ? starView(p) : blackHoleView(p);
       this.obj.add(this.look.obj);
@@ -68,49 +69,17 @@ export class CentralBodyView {
     }
   }
 
-  /** A planet: a textured sphere (made in workers), clouds, and its atmosphere. */
-  buildPlanet(p: Theme['centralBody'], atmoColor: Color): THREE.Object3D {
-    const tilt = new THREE.Group();
-    tilt.rotation.x = 0.45;
-    tilt.rotation.y = 0.2;
-    const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, envMapIntensity: 0.15 });
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.radius, 96, 64), material);
-    // The surface is made in workers: until it arrives only the atmosphere shows (a moment at most).
-    mesh.visible = false;
-    tilt.add(mesh);
-    planetTextures(p).then(({ surface, clouds, emissive }) => {
-      if (this.disposed) { surface.dispose(); clouds?.dispose(); emissive?.dispose(); return; } // a newer body replaced this one
-      material.map = surface;
-      if (emissive) Object.assign(material, { emissiveMap: emissive, emissive: new THREE.Color('#ffffff'), emissiveIntensity: p.glow || 1 });
-      material.needsUpdate = true;
-      mesh.visible = true;
-      if (clouds) {
-        this.clouds = new THREE.Mesh(
-          new THREE.SphereGeometry(p.radius * 1.02, 96, 64),
-          new THREE.MeshStandardMaterial({ map: clouds, color: p.cloudColor ?? '#ffffff', transparent: true, depthWrite: false, roughness: 1, metalness: 0, envMapIntensity: 0.1 }),
-        );
-        this.clouds.rotation.y = mesh.rotation.y;
-        tilt.add(this.clouds);
-      }
-    }, (err) => console.error('Could not make the planet textures', err));
-
-    this.obj.add(tilt);
-    this.obj.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.15, 64, 48), atmosphereMaterial(atmoColor, { halo: true, strength: 0.9, power: 2.2, shell: 1.15 })));
-    this.obj.add(new THREE.Mesh(new THREE.SphereGeometry(p.radius * 1.025, 64, 48), atmosphereMaterial(atmoColor, { strength: 0.8, power: 3.5 })));
-    return mesh;
-  }
-
   /** `time`: seconds since the renderer started. `frameDt`: seconds since the last drawn frame. */
   update(time: number, frameDt: number): void {
     const spin = turnIn(this.body.rotationSpeed, frameDt);
-    this.spin.rotation.y += spin;
-    if (this.clouds) this.clouds.rotation.y += times(spin, 1.35);
+    if (this.planet) this.planet.update(time, spin);
+    else this.spin.rotation.y += spin;
     if (this.slingRing) this.slingRing.rotation.z += frameDt * 0.15;
     this.look?.update(time);
   }
 
   dispose(): void {
-    this.disposed = true;
-    freeTree(this.obj, { pictures: true });
+    this.planet?.dispose();
+    freeTree(this.obj);
   }
 }

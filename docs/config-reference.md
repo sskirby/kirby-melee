@@ -401,13 +401,14 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].look` | Which texture generator draws a planet: terran, water, ice, magma or gas (default: the type's name). |
 | `variety.centralBodyTypes[].weight` | How often this type comes up, against the others' weights (default 1). |
 | `variety.centralBodyTypes[].names` | Names to pick from, for the roasts ({body}) (default: the type's name). |
-| `variety.centralBodyTypes[].palettes` | Colour sets, one picked per match: [low, mid, high, accent] for a planet, [deep, mid, bright, sunspot] for a star, and a black hole's accretion disc [hot, warm, cool, photon ring] (default: greys). |
+| `variety.centralBodyTypes[].palettes` | Colour sets, one picked per match: [low, mid, high, accent] for a planet, and for a gas giant three more: [great spot, warm belts, cool belts] (default: a red spot, and belts of high and low), [deep, mid, bright, sunspot] for a star, and a black hole's accretion disc [hot, warm, cool, photon ring] (default: greys). |
 | `variety.centralBodyTypes[].atmosphereColors` | Glow colours (#hex): the one at the same position as the picked palette is used (wrapping round; default white). |
 | `variety.centralBodyTypes[].cloudColor` | Cloud colour (#hex, default white). |
 | `variety.centralBodyTypes[].clouds` | How cloudy, 0 to 1 (default 0.75). |
 | `variety.centralBodyTypes[].land` | Shifts the coastline of terran and water planets: higher is more land. |
 | `variety.centralBodyTypes[].iceCaps` | Where polar ice starts on terran and water planets, as the sine of the latitude (1 = none). |
 | `variety.centralBodyTypes[].glow` | How brightly a magma planet's lava glows. |
+| `variety.centralBodyTypes[].rings` | How likely a planet is to have rings, 0 to 1 (default 0; looks only: ships and shots pass over them). |
 | `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default 6; looks only). |
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex, default grey). |
 | `hazardMultipliers` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |

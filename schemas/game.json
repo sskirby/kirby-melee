@@ -826,6 +826,10 @@
     "glow": {
      "type": "number"
     },
+    "rings": {
+     "$ref": "#/definitions/NonNegative",
+     "maximum": 1
+    },
     "rotationSpeed": {
      "$ref": "#/definitions/Degrees"
     },
@@ -858,7 +862,7 @@
    "items": {
     "$ref": "#/definitions/Color"
    },
-   "description": "A central body's four colours (what each one is for depends on its kind).",
+   "description": "A central body's colours (what each one is for depends on its kind).",
    "minItems": 4
   },
   "RoastsConfig": {
