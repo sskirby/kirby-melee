@@ -2,7 +2,7 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NetLink, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
+import { NetLink, PeerChannel, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { withoutInviteCode, withoutInviteCodes } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
@@ -279,6 +279,56 @@ test('the host answers only once the joiner asks: Chromium can lose what it says
   link.close();
 });
 
+test('a host whose guest has gone gives the seat to the next to join, on the same code, and passes on nothing of the first', async () => {
+  const link = new TestLink({ ...NET, connectTimeoutSeconds: 60 });
+  let joins = 0;
+  FakePeer.made = [];
+  await link.host(() => joins++);
+  const peer = FakePeer.made.at(-1)!;
+  /** Someone joins, and the host's session (if any) has yet to begin. */
+  const knock = async () => {
+    const conn = new FakeConn();
+    peer.emit('connection', conn);
+    conn.opens();
+    link.send({ type: 'watchers', n: 1 }); // (the host's room has spectators): not before the welcome, which the joiner waits for
+    conn.emit('data', { type: 'ask' });
+    await tick();
+    return conn;
+  };
+  const got: string[] = [], soFar = () => got.slice();
+  const first = await knock();
+  link.onMessage = (m) => got.push(`first ${m.type}`);
+  link.onClose = () => got.push('first closed');
+  assert.equal(link.freeSeat(), 'back');
+  first.emit('data', { type: 'ping', ts: 1 }); // still on its way
+
+  assert.equal(link.seatFree, true);
+  const second = await knock();
+  assert.equal(link.seatFree, false);
+  assert.equal(joins, 2);
+  assert.deepEqual(second.sent, [{ type: 'welcome', role: 'play' }]);
+  second.emit('data', { type: 'hello', v: 1, config: '' });
+  await sleep(250);
+  assert.equal(first.open, false, 'hung up on, once what it was told had time to arrive');
+  assert.equal(link.conn, second as unknown);
+  assert.deepEqual(soFar(), []);
+  link.onMessage = (m) => got.push(`second ${m.type}`);
+  link.onClose = () => got.push('second closed');
+  assert.deepEqual(soFar(), ['second hello'], 'what came before its session began was kept for it');
+
+  // A guest whose connection closes; and the matchmaking server lost during a game.
+  peer.drop();
+  second.close();
+  await tick();
+  assert.deepEqual(soFar(), ['second hello', 'second closed']);
+  assert.equal(link.freeSeat(), 'lost');
+  peer.emit('open');
+  assert.equal(link.broker, 'back');
+  await knock();
+  assert.equal(joins, 3);
+  link.close();
+});
+
 test('a joiner who leaves while the host waits for them to ask frees the seat at once, and says they left', async () => {
   const link = new TestLink();
   const failed: JoinError[] = [];
@@ -318,9 +368,35 @@ test('the keys channel closing ends the link, as the connection closing does', a
   let closed = 0;
   link.onClose = () => closed++;
   keys.closes();
+  await tick();
   assert.equal(closed, 1);
   assert.equal(link.conn, null);
   assert.equal(conn.open, false, 'the connection beside it is closed too');
+});
+
+test('a connection found closed during a send says so once the sender is done, to a player and to a spectator\'s host', async () => {
+  const { link, conn } = await joined();
+  const spectator = new FakeConn();
+  const channel = new PeerChannel(spectator as never);
+  spectator.open = true;
+  for (const [ch, c] of [[link, conn], [channel, spectator]] as const) {
+    const order: string[] = [];
+    ch.onClose = () => order.push('closed');
+    c.send = () => c.close(); // as PeerJS does when its data channel throws
+    ch.send({ type: 'ping', ts: 1 });
+    order.push('sent');
+    await tick();
+    assert.deepEqual(order, ['sent', 'closed']);
+  }
+});
+
+test('a spectator\'s link passes on that the seat is free', async () => {
+  const { link, conn } = await joined();
+  const got: string[] = [];
+  link.onMessage = (m) => got.push(m.type);
+  conn.emit('data', { type: 'seat', free: true });
+  assert.deepEqual(got, ['seat']);
+  link.close();
 });
 
 test('keys are not queued behind a choked link: the next frame\'s message says it all again', async () => {
