@@ -486,6 +486,18 @@ test('a stat card opened between two duels closes when the next one starts, not 
   await expect(tip).toHaveCount(0);
 });
 
+test('on a phone the running score stands beside the result, not over the buttons\' room', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+    k.world!.damageShip(k.world!.ships[1], 999);
+  });
+  await tick(page, 200);
+  const middle = async (sel: string) => { const b = (await page.locator(sel).boundingBox())!; return b.y + b.height / 2; };
+  expect(Math.abs(await middle('#tally') - await middle('#over p:has-text("crew left")'))).toBeLessThan(4);
+});
+
 test('the mode and hazards switches share a line on a phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 734, height: 343 });
   await openGame(page);

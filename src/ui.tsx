@@ -719,8 +719,11 @@ function Over({ g }: GameProps) {
   return (
     <Overlay id="over" bar={!!g.online}>
       <Title color={r.color}>{r.title}</Title>
-      <Sub>{r.sub}</Sub>
-      <TallyLine g={g} />
+      {/* (Side by side on a phone, to leave more of its low screen to the buttons.) */}
+      <div className="flex flex-col items-center gap-3.5 phone:flex-row phone:flex-wrap phone:justify-center phone:gap-x-6 phone:gap-y-1">
+        <Sub>{r.sub}</Sub>
+        <TallyLine g={g} />
+      </div>
       <Roasts g={g} />
       <Teams g={g} />
       {!g.parted && <Note>{rematchNote(g)}</Note>}
