@@ -17,6 +17,7 @@ import { PLATING_SIZE, PLATING_KINDS, type PlatingKind } from './plating.ts';
 import { markLive, markMoving, mergeHull } from './hull-merge.ts';
 import { runJob } from './texture-jobs.ts';
 import { HULLS } from './hulls/index.ts';
+import { FALLBACK_HULL, isHullType } from './hulls/names.ts';
 import type { Color, ModelConfig, ShipConfig } from './types.ts';
 import type { Ship } from './sim.ts';
 import { lerp } from './curves.ts';
@@ -403,8 +404,6 @@ function toolkit(m: ModelConfig, seed: number) {
   return k;
 }
 
-export const MODEL_TYPES = Object.keys(HULLS);
-
 /** Shared building blocks for other procedural meshes (drones, projectiles: see props.ts). */
 export const kit = { hull, organic, plain, dark, glass, glow, lathe, slab, outline, mirrored, taperTube, lumpy, mesh };
 
@@ -416,7 +415,7 @@ const seedOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0))
 
 /** A ship's hull just as its builder makes it, every part still separate: buildShipModel goes on from here. */
 export function buildHull(cfg: Pick<ShipConfig, 'model' | 'id'>): Hull & { blinkers: THREE.Mesh[] } {
-  const type = Object.hasOwn(HULLS, cfg.model.type) ? cfg.model.type : 'fighter';
+  const type = isHullType(cfg.model.type) ? cfg.model.type : FALLBACK_HULL;
   const k = toolkit(cfg.model, seedOf(cfg.id ?? type));
   return { ...HULLS[type](cfg.model, k), blinkers: k.blinkers };
 }

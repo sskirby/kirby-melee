@@ -16,6 +16,7 @@
 // has `update(time, life)`, where life runs 0..1 from creation to the end.
 
 import * as THREE from 'three';
+import { SQ } from './glsl.ts';
 import { makeRng, type Rng } from '../util.ts';
 import { boltGeometry, boltMaterial } from './lightning.ts';
 import { freeMaterial, freeTree } from '../dispose.ts';
@@ -26,6 +27,7 @@ import { Emission } from '../emission.ts';
 
 /** Value noise and fbm, shared by the shaders below. */
 const NOISE = /* glsl */ `
+  ${SQ}
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -81,7 +83,7 @@ const WELL_DISC = /* glsl */ `
     float streaks = smoothstep(0.55, 0.95, grain) * (1.0 - smoothstep(0.35, 1.0, r)) * 0.6;
     float lum = disc * (0.08 + 1.1 * arms * arms * grain) + streaks * 0.5;
     // The photon ring: a thin white-hot circle hugging the horizon, brighter on one side (Doppler beaming).
-    float ring = exp(-pow((r - horizon * 1.15) / (horizon * 0.08), 2.0)) * (1.1 + 0.6 * sin(th - time * 3.0));
+    float ring = exp(-sq((r - horizon * 1.15) / (horizon * 0.08))) * (1.1 + 0.6 * sin(th - time * 3.0));
     vec3 hotc = mix(color, vec3(1.0, 0.92, 1.0), 0.5 * smoothstep(0.4, 0.12, r));
     vec3 c = hotc * lum * 1.1 + vec3(1.0, 0.96, 1.0) * ring * 1.4;
     gl_FragColor = vec4(c * fade, 1.0);
@@ -144,7 +146,7 @@ const STORM = /* glsl */ `
     // A crackling rim, broken up along its length.
     float th = atan(vUv.y, vUv.x);
     float crack = fbm(vec2(th * 6.0, time * 4.0));
-    float rim = exp(-pow((r - 0.95) / 0.035, 2.0)) * (0.35 + 1.2 * smoothstep(0.45, 0.75, crack));
+    float rim = exp(-sq((r - 0.95) / 0.035)) * (0.35 + 1.2 * smoothstep(0.45, 0.75, crack));
     // Lightning lights up the clouds around where it struck.
     float lit = flash * exp(-dot(vUv - flashAt, vUv - flashAt) * 6.0);
     vec3 deep = color * 0.55;
@@ -317,7 +319,7 @@ const PULSE = /* glsl */ `
     float th = atan(vUv.y, vUv.x);
     float front = k;                       // where the wave has reached
     float fadeOut = 1.0 - smoothstep(0.55, 1.0, k);
-    float edge = exp(-pow((r - front) / 0.03, 2.0));
+    float edge = exp(-sq((r - front) / 0.03));
     float wake = smoothstep(front - 0.35, front, r) * step(r, front);   // the band just behind the front
     vec3 c = vec3(0.0);
     if (look == 0) {
@@ -327,7 +329,7 @@ const PULSE = /* glsl */ `
     } else if (look == 1) {
       // EMP: a ragged, flickering front with static crawling behind it.
       float jitter = (fbm(vec2(th * 8.0, time * 20.0)) - 0.5) * 0.06;
-      float e2 = exp(-pow((r - front - jitter) / 0.025, 2.0));
+      float e2 = exp(-sq((r - front - jitter) / 0.025));
       float stat = smoothstep(0.62, 0.9, noise(vec2(th * 40.0, r * 40.0 - time * 30.0)));
       c = mix(color, vec3(1.0), 0.25) * (e2 * 2.2 + wake * (0.05 + stat * 0.7));
     } else if (look == 2) {
@@ -336,7 +338,7 @@ const PULSE = /* glsl */ `
       for (int i = 0; i < 3; i++) {
         float fi = float(i);
         float rr = front - fi * 0.14;
-        float band = exp(-pow((r - rr) / 0.022, 2.0)) * step(0.0, rr);
+        float band = exp(-sq((r - rr) / 0.022)) * step(0.0, rr);
         float dir = mod(fi, 2.0) < 0.5 ? 1.0 : -1.0;
         float dash = step(0.45, fract(th * (10.0 + fi * 4.0) / 6.2831853 + dir * time * 0.6));
         sum += band * (0.4 + dash) * (1.0 - fi * 0.25);
