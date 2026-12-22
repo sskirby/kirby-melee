@@ -798,12 +798,14 @@ test('when the guest leaves mid-match the room stays open: the next one to join 
 
 test('a guest whose browser crashed, and who comes back before the host has noticed, gets the seat once it has', async () => {
   const r = await duelUnderway();
-  const fan = await browser(), back = await browser();
+  const fan = await browser(), dead = await browser(), back = await browser();
   r.watch(fan);
   r.settle();
   r.pass(2);
   r.guestLink.loses = () => true; // nothing comes from the crashed browser, and nothing says it has gone
   r.pass(2);
+  r.watch(dead); // a first try, which crashed too
+  r.pass(1);
   r.watch(back); // the old connection still holds the seat
   r.pass(3);
   assert.equal(back.online!.watching, true);
@@ -812,6 +814,7 @@ test('a guest whose browser crashed, and who comes back before the host has noti
   assert.deepEqual([back.online, back.joining, back.left], [null, 'TEST', { keepInvite: true }], 'it joins again by itself, and there is a seat for it');
   assert.match(back.toastText!, /you are joining to play/);
   assert.deepEqual([fan.online!.waiting, fan.joining], [true, null], 'who came to watch stays');
+  assert.equal(dead.joining, null, 'only one is sent: two at once would throw each other out');
 });
 
 test('someone who knocked before the guest left, and gets in after, is sent to the free seat', async () => {

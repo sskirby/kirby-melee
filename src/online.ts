@@ -386,10 +386,11 @@ export class OnlineSession {
   lost(reason: string): void {
     if (this.me !== 0) { this.game.leaveOnline({ reason, ...this.mayReturn }); return; }
     // Whoever came after we last heard from the guest is most likely that same guest (their browser
-    // crashed, and they opened the link again). We can't tell which, so the first to join again plays.
-    const back = this.spectators.filter((sp) => sp.came > this.heard);
+    // crashed, and they opened the link again). Of several, the latest: the ones before may be tries
+    // that died too. Only one, as two who knock at once would throw each other out (NetLink.host).
+    const back = this.spectators.filter((sp) => sp.came > this.heard).at(-1);
     this.guestLeft(reason);
-    if (this.game.online?.waiting) for (const sp of back) sp.ch.send({ type: 'seat' });
+    if (this.game.online?.waiting) back?.ch.send({ type: 'seat' });
   }
 
   /**
