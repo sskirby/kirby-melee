@@ -108,12 +108,12 @@ test('ships that destroy each other with beams in the same step both blow up, on
   assert.deepEqual(bothWays(byId('mire_leech'), byId('mire_leech'), [FIRE, {}], crewOf, oneCrewEach), same({ a: 2, b: 0 }));
 });
 
-test('a shield counts from the step after it is raised, and to the end of the one it runs out in, whichever player is first', () => {
+test('a shield counts from the step it is raised in, whichever player is first', () => {
   const scythe = byId('tomb_scythe'), leech = byId('mire_leech');
-  assert.deepEqual(bothWays(scythe, scythe, [BOTH, BOTH], crewOf, oneCrewEach), same({ a: 0, b: 0 }), 'raised by both as they fire');
-  assert.deepEqual(bothWays(scythe, leech, [BOTH, FIRE], crewOf, oneCrewEach), same({ a: 0, b: 0 }), 'raised by one');
+  assert.deepEqual(bothWays(scythe, scythe, [BOTH, BOTH], crewOf, oneCrewEach), same({ a: 1, b: 1 }), 'raised by both as they fire');
+  assert.deepEqual(bothWays(scythe, leech, [BOTH, FIRE], crewOf, oneCrewEach), same({ a: 1, b: 0 }), 'raised by one');
   const ending = (s: Ship, t: Ship, w: World) => { oneCrewEach(s, t); s.shield = t.shield = w.dt / 2; };
-  assert.deepEqual(bothWays(leech, leech, [FIRE, FIRE], crewOf, ending), same({ a: 1, b: 1 }), 'running out');
+  assert.deepEqual(bothWays(leech, leech, [FIRE, FIRE], crewOf, ending), same({ a: 0, b: 0 }), 'run out by the time they fire');
 });
 
 test('a hit that drains, shuts down or uncloaks a ship leaves it its turn in that step, whichever player is first', () => {
@@ -133,6 +133,20 @@ test('a hit that drains, shuts down or uncloaks a ship leaves it its turn in tha
     const shot = ability(byId('kharr_raptor'), 'primary', 'projectile').damage * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier!;
     assert.deepEqual(raptor.map((r) => r.b), same({ cloak: 0, shot }), `with ${crew} crew`);
   }
+});
+
+test('a shot let go of bursts in the step it is shot down in, and a pulse turns what it bursts into, whichever player is first', () => {
+  const lattice = byId('shard_lattice');
+  const shards = (foe: string, key: Partial<Input>, whose: 'a' | 'b') => bothWays(lattice, byId(foe), [{}, key], (s, w) => w.projectiles.filter((p) => p.look === 'shard' && p.owner === s && p.lifetime < 1).length, (a, b, w) => {
+    w.useAbility(a, 'primary');
+    a.prev = FIRE;
+    a.heldShot.primary = true;
+    b.x = a.x + (b.x > a.x ? 160 : -160);
+    w.projectiles[0].x = (a.x + b.x) / 2;
+  }).map((r) => r[whose]);
+  const { count } = ability(lattice, 'primary', 'projectile').burst!;
+  assert.deepEqual(shards('nova_ascendant', FIRE, 'a'), [count, count], 'shot down by a laser');
+  assert.deepEqual(shards('polite_disagreement', { secondary: true }, 'b'), [count, count], 'turned by an effector');
 });
 
 test('a cloak put on in the step of a hit stays on, whichever player is first', () => {

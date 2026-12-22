@@ -3,7 +3,7 @@
 
 import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
-import { isCloaked, type ShotLaunch } from './common.ts';
+import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
 import { countActive } from './abilities.ts';
@@ -207,7 +207,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   if (ab.recoil && ab.mass) {
     // Momentum goes both ways: the shot's push shoves the ship backwards.
     const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
-    kick(s, kickX, kickY, -k);
+    afterTurns(world, () => kick(s, kickX, kickY, -k));
   }
 }
 

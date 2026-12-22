@@ -11,18 +11,18 @@ import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { withHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { EMPTY_INPUT, TRAIL_STEP, isCloaked, type BeamSpec } from './sim/common.ts';
+import { EMPTY_INPUT, TRAIL_STEP, isNew, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
-import { damage, damageShip, damageAsteroid, isGuarded, settleTurns } from './sim/damage.ts';
+import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
 import { followSight, framedShips, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
 import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { updateProjectile } from './sim/projectiles.ts';
-import { updateShip, updateTether } from './sim/ships.ts';
+import { takeTurns, updateTether } from './sim/ships.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
 import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
@@ -107,7 +107,7 @@ export class World {
   energyUsed: number[] = [];
   /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
   loads = 0;
-  /** What waits until every ship has had its turn, while they take them. Null at any other time, when it happens at once. */
+  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns). Null at any other time, when it happens at once. */
   turns: Turns | null = null;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
@@ -316,11 +316,11 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side. */
+  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.player !== owner.player) out.push(s);
-    for (const d of this.drones) if (d.alive && d.owner.player !== owner.player) out.push(d);
+    for (const d of this.drones) if (d.alive && d.owner.player !== owner.player && !isNew(this, d)) out.push(d);
     return out;
   }
 
@@ -340,11 +340,7 @@ export class World {
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
-    // The ships take their turns in order, so what a hit does besides damage waits until all have had theirs, or player 1's would
-    // have the better of it. (Player 1 still moves, pushes and raises a holo-field first.)
-    this.turns = { guarded: new Set(this.ships.filter(isGuarded)), cloaked: new Set(this.ships.filter(isCloaked)), dying: new Set(), after: [] };
-    this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
-    settleTurns(this);
+    takeTurns(this, inputs);
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
     for (const d of this.drones) if (d.alive) updateDrone(this, d);
     followSight(this.sight, this.arena, framedShips(this), this.camera, this.dt);

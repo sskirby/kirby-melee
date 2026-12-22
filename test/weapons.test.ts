@@ -70,7 +70,7 @@ test('a transporter charge appears beside the enemy, drifts with it and blows up
   assert.equal(w.projectiles.length, 1);
   const bomb = w.projectiles[0];
   assert.ok(w.arena.distance(bomb, t) < t.r + bomb.r + 20);
-  assert.equal(bomb.vx, 30);
+  assert.equal(bomb.vx, t.vx);
   const crew = t.crew;
   run(w, ab.lifetime - 0.1);
   assert.equal(t.crew, crew, 'nothing until the fuse runs out');

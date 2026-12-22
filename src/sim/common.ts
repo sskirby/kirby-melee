@@ -2,6 +2,7 @@
 
 import type { Radians } from '../angles.ts';
 import type { Ability, BeamAbility, DroneType, Input, ProjectileAbility, TeleportAbility } from '../types.ts';
+import type { World } from '../sim.ts';
 import type { Asteroid, Drone, CentralBody, Projectile, Ship, ShotSpec } from '../entities.ts';
 
 export const EMPTY_INPUT: Readonly<Input> = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
@@ -44,5 +45,14 @@ export type BeamTarget = CentralBody | Ship | Drone | Asteroid | Projectile;
  */
 export const isOwn = (e: Projectile | Drone, s: Ship, ab: Ability) =>
   e.owner === s && (e.launcher ?? s) === s && (e.kind === 'drone' ? e.ab : e.ability) === ab;
+
+/** Do something at once or, while the ships take their turns, when every ship has done this part of its own. */
+export function afterTurns(world: World, act: () => void): void {
+  if (world.turns) world.turns.after.push(act);
+  else act();
+}
+
+/** Whether a shot or drone was launched in the turns the ships are taking: the ship that comes later doesn't see it either. */
+export const isNew = (world: World, e: { id: number }) => !!world.turns && e.id >= world.turns.firstNew;
 
 export const isCloaked = (t: { kind: string } & Partial<Pick<Ship, 'cloak'>>) => t.kind === 'ship' && (t.cloak ?? 0) > 0;

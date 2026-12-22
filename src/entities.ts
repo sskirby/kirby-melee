@@ -173,16 +173,18 @@ export interface Projectile extends Body {
   look: string;
 }
 
-/** While the ships take their turns, what must be the same for all of them, and what counts only once all have had theirs (World.turns). */
+/**
+ * While the ships take their turns (takeTurns, src/sim/ships.ts): what keeps the order they take them in from mattering.
+ * What one does to anything the others could notice waits here until all have done the same part of their turn.
+ */
 export interface Turns {
-  /** The ships whose shield or invulnerability was up before the first turn: only those stop a hit. */
-  guarded: Set<Ship>;
-  /** The ships cloaked before the first turn: a hit takes only those cloaks off, not one put on in the same step. */
-  cloaked: Set<Ship>;
-  /** The ships out of crew, which fight on until then. */
-  dying: Set<Ship>;
-  /** What else their hits do: crew and energy taken, status effects, cloaks coming off. */
   after: (() => void)[];
+  /** What was switched on that hits others, to do with the attacks: a dive's damage, an improbable swap. */
+  strikes: (() => void)[];
+  /** The ships out of crew: they blow up once every hit of this part has landed. */
+  dying: Set<Ship>;
+  /** Shots and drones from this id on were launched in these turns, and can't be hit in them. */
+  firstNew: number;
 }
 
 /** A short-lived pocket of gravity (singularity). */
