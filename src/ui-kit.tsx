@@ -22,11 +22,12 @@ export const playerColor = (color: Color) => ({ '--pc': color }) as CSSPropertie
 /**
  * A full-screen layer over the arena: the menu, pause, results, online dialog. The menu dims more.
  * On a short screen (a phone held sideways) it scrolls, and its top never goes out of reach.
+ * `bar`: a status bar (a Float) is at the bottom of the screen, so what the overlay holds ends above it.
  */
-export function Overlay({ id, dim = 'light', clear, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[] }) {
+export function Overlay({ id, dim = 'light', clear, bar, children }: Children & { id: string; dim?: 'light' | 'dark'; clear?: readonly Spot[]; bar?: boolean }) {
   const veil = dim === 'dark' ? 'bg-veil/55' : 'bg-veil/45';
   return (
-    <div id={id} className="isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto py-3">
+    <div id={id} className={cx('isolate absolute inset-0 flex flex-col items-center justify-center-safe gap-3.5 overflow-y-auto pt-3', bar ? 'pb-14' : 'pb-3')}>
       {/* The dimming, behind what the overlay holds; `clear` cuts holes in it (and only in it). */}
       <div className={cx('veil fixed inset-0 -z-10 backdrop-blur-[1px]', veil)} style={clear?.length ? holes(clear) : undefined} />
       {children}
