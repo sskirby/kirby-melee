@@ -54,6 +54,7 @@
     "shieldDown": "shieldDown",
     "lowCrew": "lowCrewAlarm",
     "unlock": "blip",
+    "joined": "duelOver",
     "bump": "bump",
     "thrust": "engine",
     "tractor": "tractorHum",

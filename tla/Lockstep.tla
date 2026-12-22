@@ -49,7 +49,7 @@ CONSTANTS
   History,     \* HISTORY_TICKS: input history kept, and the "near tick" window
   FeedAhead,   \* how far ahead of its tick a spectator takes fed inputs (4 * HISTORY_TICKS)
   MaxTick,     \* ticks in the match (the model stops there)
-  MaxPresses,  \* pause / resume key presses, in all
+  MaxPresses,  \* pause / resume key presses, and pages going out of sight, in all
   MaxDrift,    \* times a copy may drift, in all
   Spectating,  \* whether a spectator joins
   Drifters     \* the copies that may drift: a subset of {G, S} (fewer keeps a check quick)
@@ -183,6 +183,25 @@ Press(p) ==
   /\ node' = [node EXCEPT ![p].req = IF node[p].paused THEN "R" ELSE "P"]
   /\ presses' = presses + 1
   /\ UNCHANGED <<chan, specReady, joined, sent, delay, retunes, feedHigh, drifts>>
+
+(* A player's page goes out of sight: Lockstep.pauseNow. It asks for a pause with this tick's input at once, as
+   it plays no more until it is back. With that input scheduled already, the request waits for the next one. *)
+LookAway(p) ==
+  LET s   == node[p]
+      t   == s.tick + delay[p]
+      from == sent[p]
+  IN /\ presses < MaxPresses
+     /\ s.tick < MaxTick
+     /\ IF from <= t
+          THEN /\ node' = [node EXCEPT ![p].req = "N",
+                                      ![p].inp[p] = [k \in TickRange |-> IF k = t THEN "P"
+                                                                        ELSE IF from <= k /\ k < t THEN "N"
+                                                                        ELSE s.inp[p][k]]]
+               /\ sent' = [sent EXCEPT ![p] = t + 1]
+          ELSE /\ node' = [node EXCEPT ![p].req = "P"]
+               /\ UNCHANGED sent
+     /\ presses' = presses + 1
+     /\ UNCHANGED <<chan, specReady, joined, delay, retunes, feedHigh, drifts>>
 
 (* Lockstep.advance for a player: schedule this frame's input, then play a tick if the other's input is in.
    After the delay grew, the ticks between the last one scheduled and this one get the input held last,
@@ -336,7 +355,7 @@ Done ==
   /\ ~joined \/ node[S].tick = MaxTick
 
 Next ==
-  \/ \E p \in {H, G} : Press(p) \/ Advance(p) \/ Lengthen(p) \/ Shorten(p)
+  \/ \E p \in {H, G} : Press(p) \/ LookAway(p) \/ Advance(p) \/ Lengthen(p) \/ Shorten(p)
   \/ \E p \in {H, G}, t \in TickRange : RecvKey(p, t)
   \/ Watch \/ Join
   \/ \E n \in Copies : Drift(n)

@@ -744,6 +744,9 @@ export class Sound {
     this.play(cue in map ? map[cue] : map.over);
   }
 
+  /** Online, someone has joined this player's room. It plays in a hidden tab too, which is where the host often waits. */
+  joined(): void { this.play(this.cfg.events.joined); }
+
   /** The sound for being struck by a weapon: the most specific of "<type>.<look>", "<type>.kinetic|energy", "<type>" in events. */
   weaponSound(type: string, by?: HitBy): string | false | null | undefined {
     const map = this.cfg.events;
