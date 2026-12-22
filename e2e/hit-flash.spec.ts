@@ -29,7 +29,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
     };
     // Frames that only let time pass are not put on the screen: the software GPU takes so long over
     // them that a CI machine nearly ran out of the test's limit. three.js still does all its own work.
-    const draws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'] as const;
+    const draws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'clear', 'blitFramebuffer'] as const;
     const passTime = (frames: number) => {
       const gl = r.gl.getContext() as WebGL2RenderingContext;
       for (const d of draws) gl[d] = () => {};
