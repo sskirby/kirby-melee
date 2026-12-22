@@ -25,8 +25,8 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.url), 'utf8'));
 
-async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
-  const context = await browser.newContext({ viewport: { width: 480, height: 320 } });
+async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
+  const context = await browser.newContext({ viewport: { width: 480, height: 320 }, hasTouch: phone, isMobile: phone });
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
   await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, adaptiveDelay, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();
@@ -1243,6 +1243,71 @@ async function saveTalonAndClose(h: Page, change: (talon: Record<string, unknown
 
 const talonCrew = (p: Player) => p.page.evaluate(() => window.kirbyMelee.ship('talon_interceptor').crew);
 const readyUp = (p: Player) => p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+
+test('flying by touch online: no Leave button among the controls, and the buttons are your own ship\'s', async ({ browser }) => {
+  const host = await player(browser, undefined, { phone: true }), guest = await player(browser, undefined, { phone: true });
+  const g = guest.page;
+  await connect(host, guest);
+  await g.setViewportSize({ width: 568, height: 320 });
+  await run(host, guest, 2);
+  for (const [i, p] of [host, guest].entries()) await p.page.evaluate((i) => { const k = window.kirbyMelee; k.picks[i].ship = k.config.ships[i].id; k.online!.sendPick(); }, i);
+  await run(host, guest, 2);
+  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
+  await expect.poll(async () => { await run(host, guest, 1); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = false; k.render(); });
+  await expect(g.locator('#btn-leave')).toBeVisible(); // with a keyboard it stays
+  await g.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.online!.rtt = 238; k.render(); });
+
+  await expect(g.locator('#net-info')).toHaveText('238 ms ping');
+  await expect(g.locator('#btn-leave')).toHaveCount(0);
+  const name = await g.evaluate(() => window.kirbyMelee.world!.ships[1].cfg.primary!.name!);
+  await expect(g.locator('#touch-primary')).toHaveText(name);
+  const colors = await g.evaluate(() => [getComputedStyle(document.querySelector('#touch-controls')!).getPropertyValue('--pc'), ...window.kirbyMelee.colors]);
+  expect(colors[0]).toBe(colors[2]);
+  const [bar, stick, special] = await Promise.all(['#net-info', '#touch-rest', '#touch-secondary'].map(async (sel) => (await g.locator(sel).boundingBox())!));
+  expect(bar.x).toBeGreaterThanOrEqual(stick.x + stick.width);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(special.x);
+
+  // An opponent gone quiet can't be asked for a pause, so leaving is offered up with that notice, clear of the thumbs.
+  await expect(g.locator('#btn-wait-leave')).toHaveCount(0);
+  const stall = (page: Page, stalled: number) => page.evaluate((stalled) => { const k = window.kirbyMelee; Object.assign(k.online!, { waitShown: stalled, stalled }); k.render(); }, stalled);
+  await stall(g, 1);
+  await expect(g.locator('#net-wait')).toBeVisible();
+  await expect(g.locator('#btn-wait-leave')).toHaveCount(0); // it may be a mere hiccup
+  await host.page.setViewportSize({ width: 568, height: 320 });
+  await host.page.evaluate(() => {
+    const k = window.kirbyMelee, o = k.online!;
+    Object.defineProperty(o, 'givesUpIn', { configurable: true, get: () => 20 });
+    k.touchUi = true;
+    o.rtt = 238;
+  });
+  for (const p of [g, host.page]) { // the host has more there: a countdown, and "Stop waiting"
+    await stall(p, 3);
+    const leave = (await p.locator('#btn-wait-leave').boundingBox())!, ping = (await p.locator('#net-info').boundingBox())!;
+    expect(leave.y + leave.height).toBeLessThanOrEqual(ping.y);
+    expect(leave.y + leave.height).toBeLessThanOrEqual((await p.locator('#touch-secondary').boundingBox())!.y); // nor on the ability buttons
+    await stall(p, 0);
+  }
+  await expect(host.page.locator('#net-wait')).toHaveCount(0);
+  await host.page.evaluate(() => { const k = window.kirbyMelee; delete (k.online as { givesUpIn?: unknown }).givesUpIn; });
+
+  // Paused, the bar is whole again.
+  await g.evaluate(() => window.kirbyMelee.togglePause());
+  await run(host, guest, 30);
+  await expect(g.locator('#btn-quit')).toBeVisible();
+  await expect(g.locator('#btn-leave')).toBeVisible();
+
+  // Between duels that screen has its own button, except that a spectator, whose thumbs are idle, keeps the bar's.
+  await g.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.online!.lock!.paused = false;
+    k.setOverlay('between');
+  });
+  await expect(g.locator('#btn-leave')).toHaveCount(0);
+  await g.evaluate(() => { const k = window.kirbyMelee; Object.defineProperty(k, 'spectating', { get: () => true }); k.render(); });
+  await expect(g.locator('#btn-leave')).toBeVisible();
+  for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
+});
 
 test('the host saves tweaks and closes the editor before they have loaded: no match starts until they apply', async ({ browser }) => {
   const host = await player(browser);
