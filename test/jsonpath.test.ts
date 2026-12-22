@@ -24,3 +24,12 @@ test('jsonPathAt reads the escapes in a key', () => {
   assert.deepEqual(at(String.raw`{ "a\"\\\/": { "\t": |1 } }`), ['a"\\/', '\t']);
   assert.deepEqual(at(String.raw`{ "\u00": { "crew": |1 } }`), [String.raw`\u00`, 'crew']); // half-typed: as it stands
 });
+
+test('jsonPathAt: a missing closing quote does not upset the lines below', () => {
+  const below = (first: string) => ['"crew": |12', '"cr|ew": 12', '"crew": 12,\n  "mass": |5'].map((rest) => at(`{\n  ${first}\n  ${rest}\n}`));
+  const right = [['crew'], ['crew'], ['mass']];
+  assert.deepEqual(below('"name": "Marlin,'), right);
+  assert.deepEqual(below('"name": "Marlin\\'), right); // a backslash last on its line
+  assert.deepEqual(below('"name": Marlin",'), right);
+  assert.deepEqual(at('{ "name": "Mar|lin,\n  "crew": 12 }'), ['name']);
+});

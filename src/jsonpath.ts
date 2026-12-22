@@ -10,10 +10,11 @@ export function jsonPathAt(text: string, offset: number): (string | number)[] {
   /** Read the string starting at the quote at i; returns its value and the index after it. */
   const readString = (from: number): [string, number] => {
     let j = from + 1;
-    while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
-    const raw = text.slice(from + 1, j);
-    if (!raw.includes('\\')) return [raw, j + 1];
-    try { return [JSON.parse(`"${raw}"`), j + 1]; } catch { return [raw, j + 1]; } // half-typed escape: as it stands
+    // A string can't hold a line break: at one, the closing quote is missing.
+    while (j < text.length && text[j] !== '"' && text[j] !== '\n') j += text[j] === '\\' && text[j + 1] !== '\n' ? 2 : 1;
+    const raw = text.slice(from + 1, j), end = text[j] === '\n' ? j : j + 1;
+    if (!raw.includes('\\')) return [raw, end];
+    try { return [JSON.parse(`"${raw}"`), end]; } catch { return [raw, end]; } // half-typed escape: as it stands
   };
   /** Is the next non-space character a colon (so the string just read was a key)? */
   const colonAfter = (j: number) => { while (/\s/.test(text[j] ?? '')) j++; return text[j] === ':'; };
