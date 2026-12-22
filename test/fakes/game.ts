@@ -16,7 +16,7 @@ import type { Config, Input, ShipConfig } from '../../src/types.ts';
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'duelChoices' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'toast' | 'holdSound'>;
+  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -48,6 +48,12 @@ export class FakeGame implements Shared {
   toastText: string | null = null;
   /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
   left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
+  /** Why the other side is gone, while the fight or its result stays on screen, and whether their invite link still leads to the game. */
+  parted: { reason: string; keepInvite?: boolean } | null = null;
+  /** This browser's page is out of sight (see hide). */
+  hidden = false;
+  /** What the tab's title would have told a player looking elsewhere. */
+  notices: string[] = [];
   /** Host: why the room is waiting for another player, and whether they can reach it; null once one has come. */
   awaiting: { reason: string; broker: BrokerState } | null = null;
   /** The world as each match ended, when its result came up. */
@@ -64,7 +70,14 @@ export class FakeGame implements Shared {
   readonly fightTweaked = 'no';
 
   render(): void {}
-  trackMatch(): void {}
+  /** How many matches it has counted. */
+  tracked = 0;
+  trackMatch(): void { this.tracked++; }
+  notify(text: string | null): void {
+    if (text === null) this.notices = [];
+    else if (this.hidden) this.notices.push(text);
+  }
+  opponentJoined(): void { this.notify('Opponent joined!'); }
   toast(text: string): void { this.toastText = text; }
   humanInput(_i: number, keys: Input = NO_KEYS): Input { return keys; }
 
@@ -111,6 +124,7 @@ export class FakeGame implements Shared {
 
   /** (The menu's demo is left out.) */
   showMenu(): void {
+    this.parted = null;
     this.teamMatch = null;
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
     if (this.online) this.online.lock = null;
@@ -147,19 +161,41 @@ export class FakeGame implements Shared {
     this.left = this.awaiting = null;
     if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this as unknown as Game, link, me, code);
     const session = this.online;
+    const reading = this.state === 'over' && !!this.parted;
+    if (reading) this.parted = null;
     session.begin();
-    if (this.online === session) this.showMenu();
+    if (session.gone) return;
+    if (reading) session.sendPick();
+    else this.showMenu();
   }
 
-  keepRoom(room: OnlineSession, reason: string, broker: BrokerState): void {
+  get showsMatch(): boolean { return this.state !== 'menu'; }
+
+  keepRoom(room: OnlineSession, reason: string, broker: BrokerState, stay: boolean): void {
     this.online = room;
+    this.notify(null);
     this.hazardLevel = 'normal';
-    this.world = null;
     for (const p of this.picks) p.ready = false;
-    this.showMenu();
-    if (this.online !== room) return;
-    this.overlay = 'online';
     this.awaiting = { reason, broker };
+    if (stay) { this.stayBehind(reason); room.syncView(); }
+    else this.waitForNext();
+  }
+
+  waitForNext(): void {
+    this.world = null;
+    this.showMenu();
+    this.overlay = 'online';
+  }
+
+  stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
+    this.parted = { reason, keepInvite };
+    if (this.state === 'playing') this.state = this.overlay = 'stopped';
+  }
+
+  /** The player looks elsewhere, or (`hidden` false) back at the page. */
+  hide(hidden = true): void {
+    this.hidden = hidden;
+    this.online?.sightChanged();
   }
 
   leaveOnline(how: { reason?: string; reload?: boolean; keepInvite?: boolean } = {}): void {
@@ -174,6 +210,7 @@ export class FakeGame implements Shared {
 
   /** One frame, as the real loop plays an online match. */
   tick(dt: number): void {
+    if (this.hidden) return; // the browser asks for no frames then
     const lock = this.online?.lock;
     if (lock && this.state === 'over') lock.flush();
     if (lock && this.state === 'playing') this.online!.step(lock, dt);

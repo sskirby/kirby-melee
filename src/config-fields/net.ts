@@ -20,6 +20,7 @@ export const NET_DOCS: FileDocs = {
     waitingNoticeSeconds: 'Show "Waiting for opponent...", and silence the ships, after the game has stalled this long.',
     connectTimeoutSeconds: 'Give up connecting after this long.',
     pingSeconds: 'How often to measure the round trip (shown at the bottom of the screen, and setting the delay).',
+    awaySeconds: 'A player whose tab or app is hidden, such as on a phone gone to sleep, is waited for this long after the last word from them, where others are given up on after half of connectTimeoutSeconds.',
     maxSpectators: 'How many people can watch a game. Each one costs the host a little upload.',
   },
 };

@@ -65,6 +65,7 @@ function eavesdrop(): Record<Way, Msg[]> {
   r.guest.setMode('duel');
   r.settle();
   r.guest.setMode('team');
+  for (const g of [r.host, r.guest]) for (const hidden of [true, false]) g.hide(hidden);
   r.settle();
   r.ready();
   fight();
@@ -275,7 +276,7 @@ for (const way of WAYS) {
       wait(100); // (a spectator may draw the picker a moment later)
       for (const s of sent) assert.ok(isReceived(s) && !(s.type === 'pong' && !Number.isFinite(s.ts)), `sent ${JSON.stringify(s)}`);
       if (me !== 0 || (way === 'spectator to host' && !watching)) assert.ok(!sent.some((s) => s.type === 'snap'), 'gave away the world');
-      if (!g.online) {
+      if (!g.online || g.parted) {
         assert.ok(LEAVES[way].includes(m.type), `${m.type} ended the game`);
         return;
       }
