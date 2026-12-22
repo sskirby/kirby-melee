@@ -138,7 +138,11 @@ test('a renderer that hands its canvas on leaves nothing of its own on the GPU',
       old.flash(0, 0, 100, '#ffffff', 5); // (its simple shapes reach the GPU only once something is drawn with them)
       old.explosions.fireball(0, 0, 40, 12, 0, 0, 0);
       old.explosions.wave(0, 0, 100, '#ffffff', 5);
-      k.tick(1 / 60);
+      for (let i = 0; i < 10; i++) { // (the puffs appear a moment apart, each with one of a few pictures)
+        old.explosions.sparkBurst(0, 0, 20, 50, 0, 0);
+        old.explosions.smokeAt(0, 0, 0, 0);
+        k.tick(1 / 60);
+      }
       k.useGameConfig({ ...k.config, game: structuredClone(k.config.game) });
       if (k.renderer === old) throw new Error('the renderer was not replaced');
     });
