@@ -50,7 +50,8 @@ export const TEAM_DEFAULTS: TeamsConfig = {
   budgetStep: 5,
   allowDuplicates: true,    // may a team hold two of the same ship?
   duplicateGap: 3,          // ...only with at least this many other ships between the copies
-  drawAttempts: 40,         // random teams tried per draw; the one closest to the budget is kept
+  drawAttempts: 40,         // random teams tried per draw; one of those closest to the budget is kept
+  drawSlack: 2,             // points a drawn team may fall short of the fullest one tried
   survivorKeepsCrew: true,  // the winner of a duel carries its damage into the next one
   survivorKeepsEnergy: false,
   intermissionSeconds: 4,   // pause between duels before the next one starts on its own

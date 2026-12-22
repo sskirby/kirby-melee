@@ -43,6 +43,32 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
   expect(seen.at120.swing / seen.at60.swing, 'shape change').toBeCloseTo(1, 1);
 });
 
+test('ships move evenly on a 90 Hz screen, and hold still while the game is paused', async ({ page }) => {
+  await openGame(page);
+  const { moves, paused, spots } = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['talon_interceptor', 'bastion_carrier'], humans: [true, true], seed: 3 });
+    k.setRendering(true);
+    const s = k.world!.ships[0];
+    Object.assign(s, { x: -1500, y: 1200, vx: 400, vy: 0 });
+    for (let i = 0; i < 2; i++) k.tick(1 / 90); // (the first drawn frame has no step before it to go by)
+    const at = () => k.renderer.views.get(s.id)!.obj.position.x;
+    const moves: number[] = [];
+    for (let i = 0; i < 30; i++) { const was = at(); k.tick(1 / 90); moves.push(at() - was); }
+    const was = at();
+    k.togglePause();
+    for (let i = 0; i < 5; i++) k.tick(1 / 90);
+    const paused = at() - was, spot = () => k.renderer.shipSpots(k.world!)[0].x, spots = [spot()];
+    s.x += 200; // (not drawn there)
+    spots.push(spot());
+    return { moves, paused, spots };
+  });
+  // (One step more or less a frame would be 3.3 of these 4.4 units; the planet's pull changes the speed only a little.)
+  expect(Math.max(...moves) - Math.min(...moves), moves.join()).toBeLessThan(0.5);
+  expect(paused).toBe(0);
+  expect(spots[1], 'the pause screen leaves clear where the ship is drawn').toBe(spots[0]);
+});
+
 /**
  * Everything that gives off sparks, smoke or arcs steadily: what keeps it going, called before every frame.
  * (These run in the page, from their source text.)

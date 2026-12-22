@@ -4,7 +4,7 @@
   "inspiration": "Warhammer 40,000 (Necron crescent ship)",
   "role": "Energy denial",
   "description": "Ancient living metal. Its gauss flayer strips energy along with crew; quantum shielding shrugs off a volley.",
-  "score": 25,
+  "score": 23,
   "crew": 22,
   "crewMax": 22,
   "energy": {
