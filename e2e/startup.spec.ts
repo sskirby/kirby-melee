@@ -13,6 +13,8 @@ test('the title and "Loading" show until the game has its files', async ({ page 
   const held = new Promise<void>((resolve) => { arrive = resolve; });
   await page.route('**/config/game.json', async (route) => { await held; await route.continue(); });
   await openGame(page, { wait: false });
+  // An error in a browser extension's script is no failure of the game's.
+  await page.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'x', filename: 'chrome-extension://x/y.js' })));
   await expect(page.locator('#loading')).toHaveText(/^\s*KIRBY MELEE\s*Loading\.\.\.\s*$/, { useInnerText: true });
   arrive();
   await waitForGame(page);
@@ -267,6 +269,20 @@ test.describe('saved tweaks that hang the page', () => {
     await page.reload();
     await page.waitForFunction(() => window.kirbyMelee, null, { polling: 100 });
     await expect(page.locator('#fatal')).toHaveCount(0);
+  });
+
+  test('are suspected when a game that crawls is reloaded', async ({ page }) => {
+    // Every frame takes over a second, by its clock.
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('crawled')) return;
+      const { requestAnimationFrame } = window;
+      let now = performance.now();
+      window.requestAnimationFrame = (run) => requestAnimationFrame(() => { run(now += 1500); sessionStorage.setItem('crawled', '1'); });
+    });
+    await start(page, TWEAKS);
+    await page.waitForFunction(() => window.kirbyMelee.played > 2, null, { polling: 100 });
+    await page.reload();
+    await expect(page.locator('#fatal')).toContainText('Start without your tweaks?');
   });
 
   test('a game that got going is not taken for one that hung', async ({ page }) => {

@@ -49,7 +49,7 @@ const STEADY_SECONDS = 1;
 const MOST_REPORTED = 5;
 /** The game is up once a frame comes this soon after the one before, in milliseconds: slower than that, its buttons can hardly be pressed. */
 const UP_WITHIN_MS = 1000;
-/** Someone who leaves the page this soon after its last frame, in milliseconds, wasn't driven away by a page that hung. */
+/** Someone who leaves the page this soon after the game started, in milliseconds, wasn't driven away by a page that hung. */
 const LEFT_WITHIN_MS = 5000;
 
 /** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
@@ -200,8 +200,8 @@ export class Game {
   onStopped?: (err: unknown) => void;
   /** Called once the game runs well enough to be used. */
   onUp?: () => void;
-  /** A frame has been played to its end. */
-  played = false;
+  /** How many frames have been played to their end. */
+  played = 0;
   /** Frames that failed since the last steady spell, and the seconds of good ones since the last of them. */
   failedFrames = 0;
   steady = 0;
@@ -258,7 +258,7 @@ export class Game {
     this.setupEditor();
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => {
-      if (performance.now() - this.last < LEFT_WITHIN_MS) this.isUp();
+      if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
       this.pageClosing(e.persisted);
     });
     // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
@@ -867,7 +867,7 @@ export class Game {
     try {
       if (this.redraw) { this.render(); this.redraw = false; }
       if (!this.manual) this.tick(dt);
-      this.played = true;
+      this.played++;
       this.steady += dt;
       if (this.steady >= STEADY_SECONDS) this.failedFrames = 0;
     } catch (err) {

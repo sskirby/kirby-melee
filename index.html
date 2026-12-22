@@ -24,7 +24,8 @@
     // The game's own code did not arrive, or did not run, so nothing in it can say so.
     addEventListener('error', (e) => {
       const wait = document.getElementById('loading-wait');
-      if (!wait || (e.target !== window && !(e.target instanceof HTMLScriptElement))) return;
+      const ours = e.target === window ? e.filename === document.querySelector('script[type=module]').src : e.target instanceof HTMLScriptElement; // (not a browser extension's)
+      if (!wait || !ours) return;
       wait.hidden = true;
       document.getElementById('loading-failed').hidden = false;
       document.getElementById('loading-why').textContent = location.protocol === 'file:'
