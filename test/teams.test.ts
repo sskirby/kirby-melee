@@ -37,6 +37,18 @@ test('a drawn team fits its budget and uses most of it', () => {
   }
 });
 
+test('a small budget does not get the same ships every time', () => {
+  const rng = makeRng(7), draws = 300;
+  for (let budget = rules.minBudget; budget <= 45; budget += rules.budgetStep) {
+    const times = new Map<string, number>();
+    for (let k = 0; k < draws; k++) {
+      const team = drawTeam(ships, budget, rules, rng).sort().join();
+      times.set(team, (times.get(team) ?? 0) + 1);
+    }
+    assert.ok(Math.max(...times.values()) < draws / 2, `${budget} points: ${JSON.stringify([...times])}`);
+  }
+});
+
 test('draws are random but repeatable from a seed', () => {
   const a = drawTeam(ships, 100, rules, makeRng(1));
   const b = drawTeam(ships, 100, rules, makeRng(1));
