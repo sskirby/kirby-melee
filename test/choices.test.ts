@@ -1,0 +1,15 @@
+// The remembered menu choices (src/choices.ts): whatever a browser hands back, only what makes sense is used.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseLocalChoices } from '../src/choices.ts';
+
+test('local choices read back as they were saved', () => {
+  const saved = { mode: 'team' as const, players: [{ ship: 'a', human: true, budget: 60 }, { ship: 'random', human: false, budget: 100 }] };
+  assert.deepEqual(parseLocalChoices(JSON.stringify(saved)), saved);
+});
+
+test('saved choices that make no sense are left out, and the rest kept', () => {
+  for (const text of [null, '', '[broken', 'null', '7', '"duel"', '[]', '{"mode":"race","players":{}}']) assert.deepEqual(parseLocalChoices(text), { players: [] }, String(text));
+  assert.deepEqual(parseLocalChoices('{"mode":"duel","players":[null,{"ship":5,"human":"no","budget":"60"},{"ship":"b","budget":1e999}]}'),
+    { mode: 'duel', players: [{}, {}, { ship: 'b' }] });
+});
