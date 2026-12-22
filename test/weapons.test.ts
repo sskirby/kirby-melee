@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent, World } from '../src/sim.ts';
-import type { ShipConfig } from '../src/types.ts';
+import type { ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
 import { shootDown } from '../src/sim/projectiles.ts';
-import { radians, toDegrees, toRadians } from '../src/angles.ts';
+import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
   const { w, s, t } = duel('veiled_crescent', 'iron_swarm');
@@ -148,6 +148,47 @@ test('a new knife missile takes the place of one that is gone, not one that is t
     s.angle = radians(s.angle + 1); // where the ship points now makes no difference
     fill();
     evenlySpaced(knifeGaps(w), places);
+  }
+});
+
+test('knives from both slots share the places on one circle, and keep to themselves on two', () => {
+  const knives = ability(byId('polite_disagreement'), 'primary', 'projectile'), max = knives.maxActive!;
+  /** Knives in both slots, the secondary's changed a little, and a way to throw all of one slot's. */
+  const both = (change: Partial<typeof knives> = {}) => {
+    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'secondary', { ...knives, ...change }) });
+    t.x = 2000;
+    const fill = (slot: Slot) => { do { s.energy = s.cfg.energy.max; s.cd[slot] = 0; } while (w.projectiles.length < 40 && w.useAbility(s, slot)); };
+    const places = () => w.projectiles.map((p) => Math.round(toDegrees(normAngle(p.theta - w.projectiles[0].theta))));
+    return { w, fill, places };
+  };
+  const one = both();
+  one.fill('primary');
+  evenlySpaced(knifeGaps(one.w), max); // on its own, a slot has the circle to itself
+  one.fill('secondary');
+  evenlySpaced(knifeGaps(one.w), max * 2);
+
+  const uneven = both({ maxActive: 2 });
+  uneven.fill('secondary'); uneven.fill('primary');
+  assert.equal(new Set(uneven.places()).size, max + 2, 'different limits, and still no two in one place');
+
+  // Knives spaced for one slot are between the places of both. (1 and 2 throw from a slot, x loses the first knife, y the last.)
+  for (const [limits, order] of [[[4, 5], '1111x222221'], [[3, 6], '22222y22111']] as const) {
+    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: { ...byId('polite_disagreement'), primary: { ...knives, maxActive: limits[0] }, secondary: { ...knives, maxActive: limits[1] } } });
+    t.x = 2000;
+    for (const act of order) {
+      s.energy = s.cfg.energy.max; s.cd.primary = s.cd.secondary = 0;
+      if (act === 'x') w.projectiles.shift();
+      else if (act === 'y') w.projectiles.pop();
+      else assert.ok(w.useAbility(s, act === '1' ? 'primary' : 'secondary'));
+    }
+    assert.ok(Math.min(...knifeGaps(w)) > 5, `limits ${limits}: gaps ${knifeGaps(w).map(Math.round)}`);
+  }
+
+  for (const orbit of [{ ...knives.orbit!, radius: knives.orbit!.radius + 30 }, { ...knives.orbit!, degPerSecond: degrees(knives.orbit!.degPerSecond + 40) }]) {
+    const two = both({ orbit });
+    two.fill('primary'); two.fill('secondary');
+    const places = two.places();
+    assert.deepEqual(places.slice(0, max), places.slice(max), 'each circle starts behind the ship');
   }
 });
 
