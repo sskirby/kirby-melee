@@ -12,6 +12,8 @@ export class Keyboard {
   private shortcutKeys = new Set<string>();
   /** Keys pressed since last poll (for menus/pause). */
   pressed = new Set<string>();
+  /** Keys let go since last poll. One that is only no longer in `down` may still be held: losing the focus empties that. */
+  released = new Set<string>();
   /** Keys pressed or auto-repeated by the OS (held down) since last poll, for menu lists. */
   typed = new Set<string>();
   /**
@@ -43,6 +45,7 @@ export class Keyboard {
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => {
+      this.released.add(e.code);
       for (const keys of [this.down, this.ignored, this.shortcutKeys]) keys.delete(e.code);
       // Ctrl comes up with a flight key still down: from now on it flies.
       if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
@@ -71,6 +74,9 @@ export class Keyboard {
     if (this.down.has(code)) this.ignored.add(code);
   }
 
+  /** Is this key down now? An unbound key (undefined) never is. */
+  isDown(code: string | undefined): boolean { return code !== undefined && this.down.has(code); }
+
   /** Was this key pressed since the last clearPressed()? Takes the press, so only one caller sees it. An unbound key (undefined) never is. */
   consume(code: string | undefined): boolean {
     if (code === undefined) return false;
@@ -92,7 +98,7 @@ export class Keyboard {
     return had;
   }
 
-  clearPressed() { this.pressed.clear(); this.typed.clear(); }
+  clearPressed() { this.pressed.clear(); this.released.clear(); this.typed.clear(); }
 }
 
 /** Human-readable key name for the help text. */
@@ -107,6 +113,17 @@ export function keyLabel(code: string): string {
     .replace('Semicolon', ';')
     .replace('Minus', '-')
     .replace('Equal', '=');
+}
+
+/**
+ * Calls `onAway` when whoever is playing here can't be any more: the page is hidden, its window loses
+ * the focus, or a touch screen turns upright (where RotateNote covers the game). One of these often comes
+ * with another, so it may be called twice.
+ */
+export function watchLookAway(onAway: () => void): void {
+  window.addEventListener('blur', onAway);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') onAway(); });
+  window.matchMedia('(orientation: portrait) and (pointer: coarse)').addEventListener('change', (e) => { if (e.matches) onAway(); });
 }
 
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */

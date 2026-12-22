@@ -83,6 +83,9 @@ test('a replay can show the whole fight, and Esc and a rematch leave it', async 
   expect(await time(page)).toBeLessThan(0.1);
   await expect(page.locator('#btn-replay-whole')).toBeHidden();
   await expect(page.locator('#btn-replay-slow')).toHaveAttribute('aria-pressed', 'true');
+  // Looking away pauses it.
+  await page.evaluate(() => { for (let i = 0; i < 2; i++) window.dispatchEvent(new Event('blur')); });
+  await expect(page.locator('#btn-replay-pause')).toHaveText(/Play/);
   await press(page, 'Escape');
   await expect(result(page)).toBeVisible();
   expect(await page.evaluate(() => window.kirbyMelee.world!.over)).toBe(true);

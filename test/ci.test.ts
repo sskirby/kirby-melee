@@ -80,3 +80,8 @@ test('no workflow uses pull_request_target, which GitHub blocks in public reposi
 test('a PR is judged by main\'s copy of the stamps tool', () => {
   assert.match(code('stamps.yml'), /uses: actions\/checkout@\S+\s+with:\s+ref: main\s/);
 });
+
+test('a deploy that is run again finds the site it uploaded, not the first try\'s too', () => {
+  const names = [...read('.github/workflows/pages.yml').matchAll(/^          (?:artifact_)?name: ([^#\n]*[^#\n ])/gm)].map((m) => m[1]);
+  assert.deepEqual(names, Array(3).fill('github-pages-${{ github.run_attempt }}')); // the upload, and both tries at deploying it
+});

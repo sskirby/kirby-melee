@@ -9,7 +9,7 @@ import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
-import { Keyboard, watchTouch } from './input.ts';
+import { Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { headingOff, steerToward } from './touch.ts';
 import { statMultiplier } from './sim/ships.ts';
 import { times, turnIn } from './angles.ts';
@@ -19,6 +19,7 @@ import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, repor
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { Recording, Replay, type FightSetup } from './replay.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
+import { rampUp } from './curves.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
@@ -40,6 +41,8 @@ const NO_SHIPS: ReadonlySet<number> = new Set();
 const REPLAY_CATCH_UP_MS = 40;
 /** How fast a replay in slow motion plays. */
 const SLOW_MOTION = 0.5;
+/** How long Esc is held between duels to leave the battle: a tap there only pauses the countdown. */
+const LEAVE_HOLD_SECONDS = 1;
 
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over';
 export type Overlay = 'menu' | 'pause' | 'over' | 'replay' | 'between' | 'online' | 'tweaks' | null;
@@ -171,6 +174,12 @@ export class Game {
   manual = false;
   rendering = true;
   betweenTimer = 0;
+  /** The countdown between duels is stopped (never online, where both sides' run on their own). */
+  countdownPaused = false;
+  /** How long Esc has been held between duels, in seconds. Null while it isn't. */
+  leaveHold: number | null = null;
+  /** Online, Esc was only tapped between duels: say that it has to be held. */
+  leaveHint = false;
   live?: string;
   toastText: string | null = null;
   /** A button on the toast, if it offers one. */
@@ -197,6 +206,7 @@ export class Game {
     this.renderer = new Renderer($('#view'), config.game);
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
+    watchLookAway(() => this.lookedAway());
     this.sound = new Sound(config.sound);
     this.state = 'menu'; // 'between': a team battle, between duels
     this.world = null;
@@ -652,6 +662,8 @@ export class Game {
     if (tm.over) { this.showResult(); return; }
     this.state = 'between';
     this.betweenTimer = this.config.teams.intermissionSeconds;
+    this.countdownPaused = false;
+    this.leaveHint = false;
     if (this.online) this.online.next = null;
     this.setOverlay('between');
   }
@@ -724,6 +736,19 @@ export class Game {
     }
     else if (this.state === 'paused') { this.state = 'playing'; this.setOverlay(null); this.last = performance.now(); }
   }
+
+  /** Whoever plays here can't just now (see watchLookAway): a local match, or a replay, waits until they say to go on. */
+  lookedAway(): void {
+    if (this.replay) { if (!this.replay.paused) this.pauseReplay(); return; } // (online too: it is this player's own)
+    if (this.online || !this.controllers.some((c) => 'human' in c)) return;
+    if (this.state === 'playing') this.togglePause();
+    else if (this.state === 'between') { this.countdownPaused = true; this.leaveHold = null; this.render(); }
+    else if (this.state !== 'paused') return;
+    this.keys.clearPressed(); // an Esc pressed just before must not end the pause
+  }
+
+  /** How far Esc has been held towards leaving the battle between duels, 0 to 1. */
+  get leaveProgress(): number { return rampUp(this.leaveHold ?? 0, LEAVE_HOLD_SECONDS); }
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
@@ -880,6 +905,33 @@ export class Game {
     return this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape');
   }
 
+  /**
+   * Esc, pressed between duels, leaves the battle once it has been held long enough, even if the next duel
+   * started meanwhile (online the other player may start it). Let go sooner it was a tap, which pauses the countdown or lets it go on.
+   */
+  holdToLeave(dt: number): void {
+    if (this.leaveHold === null) return;
+    const keys = [this.config.controls.pause, 'Escape'];
+    if (keys.some((k) => this.keys.isDown(k))) {
+      this.leaveHold += dt;
+      if (this.leaveProgress < 1) return;
+      this.leaveHold = null;
+      if (this.state === 'between' || this.state === 'playing') this.quitMatch();
+      return;
+    }
+    this.leaveHold = null;
+    if (this.state !== 'between' || !keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
+    if (this.online) this.leaveHint = true;
+    else this.countdownPaused = !this.countdownPaused;
+  }
+
+  /** The countdown between two duels. */
+  countDown(dt: number): void {
+    if (!this.online && (this.countdownPaused || this.leaveHold !== null)) return; // no duel starts by itself under a held Esc
+    this.betweenTimer -= dt;
+    if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
+  }
+
   tick(dt: number): void {
     // The config editor owns the keyboard (it closes itself on Esc).
     if (this.editor.isOpen) {
@@ -897,7 +949,7 @@ export class Game {
       if (this.state === 'playing' || this.state === 'paused') this.togglePause();
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
-      else if (this.state === 'between') this.quitMatch();
+      else if (this.state === 'between') this.leaveHold = 0;
     }
     if (this.state === 'paused' || this.onlinePaused) this.pauseKeys();
     if (this.replay) {
@@ -910,10 +962,8 @@ export class Game {
       else if (this.state === 'between') this.nextDuelPressed();
     }
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
-    if (this.state === 'between') {
-      this.betweenTimer -= dt;
-      if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
-    }
+    this.holdToLeave(dt);
+    if (this.state === 'between') this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
     if (this.state === 'menu') this.menuKeys();
@@ -973,8 +1023,8 @@ export class Game {
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: the countdown between duels, the online status line.
-    const live = [this.state === 'between' && Math.ceil(this.betweenTimer), this.online && netInfoText(this.online), this.netWaiting()].join('|');
+    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the online status line.
+    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.leaveProgress], this.online && netInfoText(this.online), this.netWaiting()].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

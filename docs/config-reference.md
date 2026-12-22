@@ -502,7 +502,7 @@ The keyboard keys. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowU
 | `players[].right` | Turn right (clockwise). In the menu: pick the next ship (in a team battle, draw a new team). |
 | `players[].primary` | Use the ship's first ability. In the menu: ready (press again to un-ready). |
 | `players[].secondary` | Use the ship's second (special) ability. In the menu: switch the player between human and computer. |
-| `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, it quits the battle (online: leaves the game). Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
+| `pause` | Pause and resume the match (online, for both players); after a match, back to the menu. Between duels of a team battle, a tap pauses the countdown (not online) and holding it for a second quits the battle (online: leaves the game). Also closes the config editor and the online dialog. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mute` | Turn sound off and on. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 | `mode` | In the menu: switch between a single duel and a team battle. Key codes are KeyboardEvent.code values, like "KeyW", "ArrowUp" or "Period" (https://developer.mozilla.org/docs/Web/API/UI_Events/Keyboard_event_code_values). |
 
@@ -574,7 +574,7 @@ Team battles: each player gets a random team of ships whose balance scores add u
 | `drawAttempts` | Random teams tried per draw; the one that spends the most of the budget is kept. |
 | `survivorKeepsCrew` | false repairs the winner of a duel to full crew before its next one. |
 | `survivorKeepsEnergy` | true carries the winner's energy into its next duel instead of refilling it. |
-| `intermissionSeconds` | How long the standings show before the next duel starts on its own (Enter skips the wait). |
+| `intermissionSeconds` | How long the standings show before the next duel starts on its own (Enter skips the wait, and offline Esc pauses it). |
 
 ## `config/ships/index.json`
 
