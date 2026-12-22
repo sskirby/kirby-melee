@@ -360,6 +360,16 @@ export function endShot(world: World, p: Projectile): void {
   else if (p.zone) openZone(world, p);
 }
 
+/** A shot that has just shot another down is used up, as on anything else it hits. */
+export function spendOnShot(world: World, p: Projectile): void {
+  // Piercing shots and flak fly on, and so do a mine and a fused bomb, which go off in their own time.
+  if (!p.alive || p.pierces || p.destroysProjectiles || p.triggerRadius || p.fuse) return;
+  if (p.explode) detonate(world, p);
+  else if (p.flak) burstFlak(world, p);
+  else if (p.returns) p.returning = true;
+  else endShot(world, p);
+}
+
 /** Bounce a shot off a round body (central body or rock), mirror-like. */
 export function ricochet(world: World, p: Projectile, body: Body | CentralBody): void {
   const dx = world.arena.dx(body, p), dy = world.arena.dy(body, p);

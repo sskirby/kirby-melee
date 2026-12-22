@@ -5,6 +5,7 @@ import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
+import type { Color } from '../types.ts';
 import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
 
 /** A shot, as the sound tells hits apart. */
@@ -41,13 +42,34 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   if (s.shield > 0 || s.invuln > 0) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
+  if (s.crew > 0) {
+    if (s.cloak > 0) decloak(world, s);
+  } else if (!world.turns) destroyShip(world, s, crash);
+  else if (!world.turns.dying.has(s)) world.turns.dying.set(s, crash);
+}
+
+/** Take crew off another ship, once every ship has had its turn: it can't save the thief from a hit in the same step. */
+export function stealCrew(world: World, s: Ship, amount: number, color: Color): void {
+  if (world.turns) { world.turns.stolen.push({ s, amount, color }); return; }
+  if (!s.alive || s.crew >= s.crewMax) return;
+  s.crew = Math.min(s.crewMax, s.crew + amount);
+  world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color });
+}
+
+/** Every ship has had its turn (World.turns): the ones that ran out of crew blow up, and the others get the crew they stole. */
+export function settleTurns(world: World): void {
+  const { dying, stolen } = world.turns!;
+  world.turns = null;
+  dying.forEach((crash, s) => destroyShip(world, s, crash));
+  for (const { s, amount, color } of stolen) stealCrew(world, s, amount, color);
+}
+
+function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
   if (s.cloak > 0) decloak(world, s);
-  if (s.crew <= 0) {
-    s.alive = false;
-    s.crashedInto = crash;
-    s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.spool = null;
-    world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
-  }
+  s.alive = false;
+  s.crashedInto = crash;
+  s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.spool = null;
+  world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
 }
 
 export function damageAsteroid(world: World, a: Asteroid, amount: number): void {

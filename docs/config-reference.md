@@ -99,7 +99,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
-| `shootable` |  | Enemy shots can shoot it down. |
+| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce or are flak. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |

@@ -173,6 +173,14 @@ export interface Projectile extends Body {
   look: string;
 }
 
+/** What the ships did in their turns that counts only once all have had theirs (World.turns). */
+export interface Turns {
+  /** The ships out of crew, which fight on until then, and what each crashed into. */
+  dying: Map<Ship, Ship['crashedInto']>;
+  /** Crew taken off other ships, and by which. */
+  stolen: { s: Ship; amount: number; color: Color }[];
+}
+
 /** A short-lived pocket of gravity (singularity). */
 export interface Well extends Moving {
   id: number;

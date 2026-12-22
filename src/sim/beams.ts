@@ -4,7 +4,7 @@ import { isCloaked, type BeamSpec, type BeamTarget } from './common.ts';
 import { beamReach } from '../beam-shape.ts';
 import { applyStatus } from './ships.ts';
 import { shootDown } from './projectiles.ts';
-import { evades, damage, damageAsteroid, BEAM } from './damage.ts';
+import { evades, damage, damageAsteroid, stealCrew, BEAM } from './damage.ts';
 import { angleOf, type Radians } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -50,12 +50,10 @@ export function fireBeam(
       damage(world, h.t, dmg, hx, hy, s, BEAM);
       applyStatus(world, h.t, ab.status, ab.color);
       if (h.t.kind === 'ship' && !blocked) {
-        if (ab.crewStolen && s.crew < s.crewMax) {
-          s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen);
-          world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color: ab.color });
-        }
+        if (ab.crewStolen) stealCrew(world, s, ab.crewStolen, ab.color);
         if (ab.energyDrain) {
-          h.t.energy = Math.max(0, h.t.energy - ab.energyDrain * mult);
+          // One that the beam has just destroyed keeps what it needs for its last turn.
+          if (!world.turns?.dying.has(h.t)) h.t.energy = Math.max(0, h.t.energy - ab.energyDrain * mult);
           world.emit({ type: 'drain', id: h.t.id, x: hx, y: hy, color: ab.color });
         }
       }

@@ -36,7 +36,6 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   s.wallHitCooldown = Math.max(0, s.wallHitCooldown - dt);
   for (const k of Object.keys(s.status) as (keyof Ship['status'])[]) s.status[k] = Math.max(0, s.status[k] - dt);
   updateDots(world, s);
-  if (!s.alive) return;
   // Status effects scramble or cut the pilot's controls.
   const keys = input;
   if (s.status.shutdown > 0) {
@@ -129,7 +128,7 @@ export function updateDots(world: World, s: Ship): void {
 
 /** Put a status effect ({ kind, duration }) on a ship that a hit got through to. */
 export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
-  if (!st || t.kind !== 'ship' || !t.alive || t.shield > 0 || t.invuln > 0) return;
+  if (!st || t.kind !== 'ship' || !t.alive || t.shield > 0 || t.invuln > 0 || world.turns?.dying.has(t)) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
   if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.spool = null; }
   world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });

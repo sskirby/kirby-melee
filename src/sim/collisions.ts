@@ -3,7 +3,7 @@
 import { inverseMass, kick, moveApart, speedAlong } from '../motion.ts';
 import { LATCHING } from './common.ts';
 import { attachTether } from './ships.ts';
-import { shootDown, detonate, burstFlak, endShot, afflict, stopShot, ricochet, push } from './projectiles.ts';
+import { shootDown, detonate, burstFlak, endShot, afflict, stopShot, ricochet, push, spendOnShot } from './projectiles.ts';
 import { killDrone } from './drones.ts';
 import { collideWalls } from './fields.ts';
 import { evades, damage, damageShip, damageAsteroid, destroyAsteroid, shotBy } from './damage.ts';
@@ -163,7 +163,7 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
   }
 }
 
-/** Shots against shots: flak, and missiles or mines that can be shot down. */
+/** Shots against shots: flak, and missiles or mines that can be shot down, which uses up the shot that did it. */
 function shotsHitShots(world: World): void {
   const shots = world.projectiles;
   for (let i = 0; i < shots.length; i++) {
@@ -177,7 +177,10 @@ function shotsHitShots(world: World): void {
         const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
         world.emit({ type: 'impact', x: a.x, y: a.y, color: '#ffffff' });
         if (killB) shootDown(world, b);
-        if (killA) { shootDown(world, a); break; }
+        if (killA) shootDown(world, a);
+        else spendOnShot(world, a);
+        if (!killB) spendOnShot(world, b);
+        if (!a.alive) break;
       }
     }
   }
