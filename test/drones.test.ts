@@ -46,6 +46,11 @@ test('a drone sent to replace a lost one goes to its side', () => {
     launch();
     assert.deepEqual(sides(), [-1, -1, 1, 1]);
   }
+  // Those on their way home don't count.
+  w.drones.splice(0, 4, ...w.drones.filter((d) => d.side > 0));
+  for (const d of w.drones) d.returning = true;
+  launch();
+  assert.deepEqual(w.drones.slice(2).map((d) => d.side).sort(), [-1, 1]);
 });
 
 test('spore swarmers fly into the enemy and burst', () => {

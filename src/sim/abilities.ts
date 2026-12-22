@@ -402,8 +402,8 @@ function launchSize(world: World, s: Ship, ab: SummonAbility): number {
 
 export function summon(world: World, s: Ship, ab: SummonAbility): void {
   const size = launchSize(world, s, ab);
-  // Each goes to the side with fewer out, so that fighters circle both ways.
-  let balance = world.drones.reduce((sum, d) => (d.alive && isOwn(d, s, ab) ? sum + d.side : sum), 0);
+  // Each goes to the side with fewer out, so that fighters circle both ways. (Those on their way home circle no more.)
+  let balance = world.drones.reduce((sum, d) => (d.alive && !d.returning && isOwn(d, s, ab) ? sum + d.side : sum), 0);
   for (let i = 0; i < size; i++) {
     const side = balance > 0 ? -1 : 1;
     balance += side;
