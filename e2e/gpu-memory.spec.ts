@@ -1,10 +1,11 @@
 // Things that leave the arena give back what they held on the GPU: fight after
 // fight, the renderer's count of geometries and textures stays where it was.
 import type { Page } from '@playwright/test';
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: this counts what is built, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 // Ships that launch decoys and drones and fire modelled shots, against each other.
 const FIGHTS: [string, string][] = [

@@ -2,10 +2,11 @@
 // cloud drawn where it went off, its shaders compile, it looks the same at any
 // point in a match, its smoke never dims the burst, and the cloud's picture
 // is freed when it goes.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: this checks what is drawn when, not how it looks, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 test('a flak shell bursts into a cloud that is drawn while it hangs and freed when it goes', async ({ page }) => {
   const errors: string[] = [];

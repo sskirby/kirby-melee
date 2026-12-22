@@ -1,9 +1,10 @@
 // Things that are smoothed for the eye must move by time passed, not by frames
 // drawn, so the game looks the same on a 60 Hz and a 120 Hz display.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: only the scene's numbers are read, and software GL pays per pixel.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noPixels(page));
 
 test('a ship rolls into a turn, and a transforming hull changes shape, as far in the same time at 60 or 120 frames a second', async ({ page }) => {
   await openGame(page);
