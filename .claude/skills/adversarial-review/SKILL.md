@@ -137,7 +137,17 @@ again only if that took more than a few lines.
 
 ## 6. Finish
 
-Push the fixes and wait for CI. Then run `/verify` last, so its pictures show the code that will be merged.
+Push the fixes and wait for CI. When the fixes have been checked too and no finding is left without a
+fix or a reply, stamp the PR's last commit as reviewed, which shows with its checks:
+
+```sh
+node tools/stamp.ts review <number> "7 findings, 4 stood, all fixed"
+```
+
+Then run `/verify` last, so its pictures show the code that will be merged.
+
+A stamp belongs to one commit, so the next push needs a new one. Before giving it, have a fresh agent read what
+was pushed, as in step 5. If the push only merged `main` in, read how the two changes meet yourself instead.
 
 In the report that says the PR is ready, give one line on the review: how many findings survived,
 what was fixed, and anything left for someone to decide. List every bug you put on the backlog, with a link

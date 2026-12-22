@@ -73,3 +73,19 @@ jobs:
             playwright-report/
             test-results/
           retention-days: 7
+
+  # The one check the rules for main ask for, so that they needn't change when the jobs above do.
+  # needs has to name every other job here (test/ci.test.ts checks).
+  passed:
+    name: CI passed
+    needs: [unit, tla, ui]
+    if: always() # (a skipped check would count as passed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every other job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do test "$r" = success; done

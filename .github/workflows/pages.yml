@@ -39,3 +39,10 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # The site players get now, played and its reports to Sentry and GoatCounter checked.
+  live:
+    needs: deploy
+    uses: ./.github/workflows/live.yml
+    with:
+      release: ${{ github.sha }}

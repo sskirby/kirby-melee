@@ -16,6 +16,7 @@ test('counts the page view and each match started, only when reporting is on', a
   await expect.poll(() => hits.length).toBe(1);
   expect(hits[0].searchParams.get('p')).toBe('/');
   expect(hits[0].searchParams.get('e')).toBeNull();
+  expect(hits[0].searchParams.get('b'), 'a test browser says so, and GoatCounter leaves it out').toBe('153');
 
   await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.startMatch(); });
   await expect.poll(() => hits.length).toBe(2);

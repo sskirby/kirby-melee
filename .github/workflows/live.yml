@@ -1,0 +1,33 @@
+name: Check the live site
+
+# Plays the game at https://sskirby.github.io/kirby-melee/ (live/site.spec.ts). pages.yml calls it
+# after each deploy; a PR that changes the check runs it on the site as it is.
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: The commit the site should have been built from
+        type: string
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - live/**
+      - playwright.live.config.ts
+      - .github/workflows/live.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - run: npm ci
+      - run: npx playwright install chromium --only-shell
+      - run: npx playwright test --config playwright.live.config.ts
+        env:
+          LIVE_RELEASE: ${{ inputs.release }}

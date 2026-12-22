@@ -5,7 +5,7 @@
 Node is pinned in `mise.toml` and managed with mise. Run Node tools through it
 (`mise run <task>` or `mise exec -- node ...`) so you get the pinned version;
 if Node is missing, `mise install` fetches it. Tasks: `serve`, `build`,
-`preview`, `test`, `typecheck`, `simulate`, `bench`, `e2e`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
+`preview`, `test`, `typecheck`, `simulate`, `bench`, `e2e`, `live`, `stamp`, `tla`, `record-replays`, `docs` (the ones that need packages run `npm ci`
 first when the lockfile changed).
 
 The game is built with Vite (`vite.config.ts`) into `dist/`, which GitHub
@@ -101,7 +101,7 @@ floating-point operations, or the saved fights change.
 Every bug you fix, whoever found it, needs a test that fails without the fix.
 Changing an existing test is fine as long as it still covers what it did.
 
-CI runs these on every PR. In a new checkout, run `mise run install` first.
+CI runs these on every PR, except where noted. In a new checkout, run `mise run install` first.
 
 - `mise run typecheck`
 - `mise run test`: unit tests (`test/*.test.ts`).
@@ -109,6 +109,8 @@ CI runs these on every PR. In a new checkout, run `mise run install` first.
   their own. Run `npx playwright install chromium` once first. A server already on
   their port is tested instead, whatever it built, so set `E2E_PORT` to run them
   in two checkouts at once.
+- `mise run live`: plays the live site and checks that Sentry and GoatCounter take its reports
+  (`live/site.spec.ts`). CI runs it after each deploy, and on PRs that change it.
 - `mise run tla`: checks the models of online play (`tla/README.md`).
 
 Keep the whole wait on CI under two minutes.
@@ -157,6 +159,17 @@ reporting it ready: play the change in a real browser, look at it, and attach
 stills or a short clip to the report. It runs on `tools/verify-kit.ts`, with
 throwaway scripts and pictures in `.verify/` (git-ignored; never commit them).
 A PR that changes nothing the page loads (docs, tests, CI) only says so.
+
+## Merging
+
+A PR is ready to merge when its last commit has the check `CI passed` and the stamps `review` and
+`verify`, which the two skills put on it (`tools/stamp.ts`). Never stamp a commit for work that wasn't done on it.
+Squash, and name the commit you checked, so that a later push isn't merged unseen:
+`gh api -X PUT repos/sskirby/kirby-melee/pulls/<number>/merge -f merge_method=squash -f sha=<commit>`
+
+A merge deploys, and then the site itself is checked (`live/site.spec.ts`, the `live` job of
+`pages.yml`). Whoever merges waits for that job. If it fails, read why and run it once more. If
+players have a broken game, open a PR that reverts the merge at once; if only GoatCounter or Sentry failed, find out why first.
 
 ## Trying the game in a browser
 
@@ -212,4 +225,5 @@ load times and per-match frame rate (Sentry, project `kirby-melee`). Only the
 live site reports, never under a test browser (`navigator.webdriver`); add
 `?telemetry` to the address to try it elsewhere. The UI tests' `context`
 fixture (`e2e/fixtures.ts`) answers every GoatCounter and Sentry request, so
-no test sends a real report even with `?telemetry`. Count a new kind of event with `countEvent(name)`.
+no test sends a real report even with `?telemetry`. Only the check of the live site does, under
+Sentry's environment `live-check`. Count a new kind of event with `countEvent(name)`.
