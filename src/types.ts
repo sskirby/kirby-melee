@@ -52,7 +52,7 @@ export type NonNegativeRange = [NonNegative, NonNegative];
 /** [min, max] */
 export type CountRange = [Count, Count];
 
-/** The ways a match's asteroids can be laid out (config `asteroids.layouts`). There is always a shower to fall back on, for an arena with no belt or no room for one. */
+/** The ways a match's asteroids can be laid out (config `asteroids.layouts`). */
 export type AsteroidLayout = 'belt' | 'shower';
 
 export interface AsteroidLayouts {
@@ -67,7 +67,7 @@ export interface AsteroidLayouts {
     orbitalFraction: NonNegativeRange;
   };
   /** Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
-  shower: {
+  shower?: {
     weight: NonNegative;
     /** How fast they fly, at random in this range. */
     speed: NonNegativeRange;

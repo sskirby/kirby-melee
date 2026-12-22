@@ -20,7 +20,7 @@ import type { Point } from '../src/entities.ts';
 import type { CameraConfig, CentralBodyType } from '../src/types.ts';
 import { makeRng } from '../src/util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, normAngle, radians, toRadians, within } from '../src/angles.ts';
-import { separationAfter, speedToward, timeOfClosestApproach } from '../src/motion.ts';
+import { separationAfter, speedToward, timeOfClosestApproach, speedOf } from '../src/motion.ts';
 
 test('the arena wraps: the short way between points, and positions folded back in', () => {
   const arena = new Arena(1600, 1000);
@@ -541,6 +541,14 @@ test('with the belt taken out of the config, every match is a shower', () => {
     const w = new World(showersOnly, [ships[0], ships[1]], { seed });
     w.step([]);
   }
+});
+
+test('a layout taken out of the config is never rolled, and with neither left the rocks still fly', () => {
+  const only = (layouts: typeof config.asteroids.layouts) => ({ ...config, asteroids: { ...config.asteroids, layouts } });
+  const beltOnly = only({ belt: config.asteroids.layouts.belt });
+  for (let seed = 1; seed <= 20; seed++) assert.equal(rollTheme(beltOnly, seed).asteroidField.layout, 'belt');
+  const w = new World(only({}), [ships[0], ships[1]], { seed: 1 });
+  assert.ok(w.asteroids.length && w.asteroids.every((a) => speedOf(a) >= 200 - 1e-9 && speedOf(a) <= 300 + 1e-9));
 });
 
 test('a meteor shower streaks one way, and its rocks leave only once they have wrapped and are out of sight', () => {

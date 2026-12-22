@@ -173,11 +173,11 @@ test('migration 9: a saved ship list becomes the ships added to it and removed f
 test('migration 10: a setting removed to turn something off stays off', () => {
   const r = migrateTweaks({
     'config/game.json': { combat: { friendlyFire: null }, match: { startOrbiting: null, endDelay: null }, render: { showGravityRings: null, quality: { high: { multisample: null }, low: { bloom: null } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: null } } } },
-    'config/sound.json': { vary: null, master: { reverb: null, compressor: null, lowpass: null, bassBoost: null }, events: null },
+    'config/sound.json': { vary: null, master: { reverb: null, lowpass: null, bassBoost: null }, events: null },
   }, 9);
   assert.deepEqual(r.files, {
     'config/game.json': { combat: { friendlyFire: false }, match: { startOrbiting: false, endDelay: null }, render: { showGravityRings: false, quality: { high: { multisample: false }, low: { bloom: false } }, showPlayerRings: null }, asteroids: { layouts: { shower: { spread: 0 } } } },
-    'config/sound.json': { vary: false, master: { reverb: false, compressor: false, lowpass: 0, bassBoost: 0 }, events: null, enabled: false },
+    'config/sound.json': { vary: false, master: { reverb: false, lowpass: 0, bassBoost: 0 }, events: null, enabled: false },
   });
   assert.match(r.warnings.join(), /all sound is switched off/);
   const sound = migrateTweaks({ 'config/sound.json': { master: null } }, 9);
@@ -189,8 +189,8 @@ test('migration 10: removed asteroid layouts and central body types stay as they
   const game = async (patch: object) => (await loadConfig(tweakedReadJson(fsRead, migrateTweaks({ 'config/game.json': patch }, 9).files))).game;
   const shipped = await game({});
   const { belt } = shipped.asteroids.layouts;
-  assert.deepEqual((await game({ asteroids: { layouts: null } })).asteroids.layouts, { shower: { weight: 1, speed: [200, 300], spread: 0 } });
-  assert.deepEqual((await game({ asteroids: { layouts: { shower: null } } })).asteroids.layouts, { belt, shower: { weight: 0, speed: [200, 300], spread: 0 } });
+  assert.deepEqual((await game({ asteroids: { layouts: null } })).asteroids.layouts, {});
+  assert.deepEqual((await game({ asteroids: { layouts: { shower: null } } })).asteroids.layouts, { belt });
   const look = ({ variety }: typeof shipped) => [variety.centralBodyTypes, variety.centralBodyRadiusMultiplier];
   assert.deepEqual(look(await game({ variety: null })), [[], [1, 1]]);
   assert.deepEqual(look(await game({ variety: { centralBodyTypes: null } })), [[], shipped.variety.centralBodyRadiusMultiplier]);

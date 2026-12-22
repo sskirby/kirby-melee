@@ -80,7 +80,7 @@ export const GAME_DOCS: FileDocs = {
     'asteroids.layouts.belt.width': 'How wide the ring is.',
     'asteroids.layouts.belt.orbitalFraction': 'Each rock\'s speed as a share of a circular orbit\'s there: [min, max]. Under 1 drifts inward, over 1 outward.',
     'asteroids.layouts.shower': 'Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; shot rocks come back there too, following respawn and respawnDelay.',
-    'asteroids.layouts.shower.weight': 'How often "random" picks the shower, against the other layouts\' weights: 0 for none, as long as there is a belt and room for it.',
+    'asteroids.layouts.shower.weight': 'How often "random" picks the shower, against the other layouts\' weights.',
     'asteroids.layouts.shower.speed': 'How fast the rocks fly: a [min, max] range.',
     'asteroids.layouts.shower.spread': 'How far, in degrees, each rock\'s course may stray from the shower\'s heading, either way.',
 

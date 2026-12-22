@@ -104,8 +104,8 @@ test('a setting the game needs that no shipped file has is missing', async () =>
 });
 
 test('a setting the game can do without stays out', async () => {
-  const { game, controls } = await load({ [GAME]: { centralBody: { solarFlares: null, ionJets: null, slingshot: null }, asteroids: { layouts: { belt: null } } }, 'config/controls.json': { pause: null } });
-  assert.deepEqual([game.centralBody.solarFlares, game.centralBody.ionJets, game.centralBody.slingshot, game.asteroids.layouts.belt, controls.pause], Array(5).fill(undefined));
+  const { game, controls } = await load({ [GAME]: { centralBody: { solarFlares: null, ionJets: null, slingshot: null }, asteroids: { layouts: { belt: null, shower: null } } }, 'config/controls.json': { pause: null } });
+  assert.deepEqual([game.centralBody.solarFlares, game.centralBody.ionJets, game.centralBody.slingshot, game.asteroids.layouts.belt, game.asteroids.layouts.shower, controls.pause], Array(6).fill(undefined));
   for (const key of ['high', 'low'] as const) assert.equal((await load({ [GAME]: { render: { quality: { [key]: null } } } })).game.render.quality[key], undefined);
   for (const type of Object.keys(ABILITY_DEFAULTS)) assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', primary: { type } }, 'x.json'), [], type);
   assert.deepEqual(checkFile('ship', { id: 'x', name: 'X', energy: { max: 5 }, primary: { type: 'projectile', burst: { count: 3 } } }, 'x.json'), []);

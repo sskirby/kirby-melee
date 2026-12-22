@@ -5,7 +5,7 @@
 // in upwind; destroyed rocks come back after a while if the
 // config says so (in a shower too, at the upwind edge). Breaking rocks up is in damage.ts.
 
-import { FULL_TURN, radians, toRadians, turned, times } from '../angles.ts';
+import { FULL_TURN, degrees, radians, toRadians, turned, times } from '../angles.ts';
 import { beltReachAt } from '../theme.ts';
 import type { World } from '../sim.ts';
 import type { Moving, Point } from '../entities.ts';
@@ -24,6 +24,8 @@ const START_CLEARANCE = 100;
 const START_MIN_BODY_RADII = 3;
 /** Tries at finding a clear spot before taking the last one. */
 const PLACE_TRIES = 30;
+/** How rocks fly in a config without a shower, when there is no belt either or no room for one. */
+const PLAIN_SHOWER = { speed: [200, 300], spread: degrees(0) } as const;
 
 /**
  * Where a new asteroid of radius `r` goes and how fast it moves, for the
@@ -92,7 +94,7 @@ function clearSpot(world: World, rock: Point & { r: number }): boolean {
 /** A shower rock's velocity: the shower's heading, strayed by up to its spread, at a speed in its range. */
 function showerVelocity(world: World): { vx: number; vy: number } {
   const field = world.theme.asteroidField;
-  const shower = world.game.asteroids.layouts.shower;
+  const shower = world.game.asteroids.layouts.shower ?? PLAIN_SHOWER;
   const heading = field.layout === 'shower' ? field.heading : radians(0);
   const spread = toRadians(shower.spread);
   const [lo, hi] = shower.speed;

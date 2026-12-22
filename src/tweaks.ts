@@ -83,7 +83,7 @@ export function applyTweak(path: string, base: Json, patch: Json): Json {
   const kind = kindOf(path);
   // (A list, as in tweaks written by hand, takes the place of the whole list. Any other object does too, and is refused.)
   const file = kind === 'shipList' && isObj(patch) && isShipListChange(patch.ships)
-    ? { ...mergePatch(base, { ...patch, ships: undefined }), ships: changeShips(base?.ships ?? [], patch.ships) }
+    ? { ...mergePatch(base, { ...patch, ships: undefined }), ships: changeShips(Array.isArray(base?.ships) ? base.ships : [], patch.ships) }
     : mergePatch(base, patch);
   return kind ? fillIn(kind, file, base) : file;
 }

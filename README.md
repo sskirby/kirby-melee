@@ -194,7 +194,7 @@ Any field you leave out of a ship falls back to a default (all but `id` and `nam
 In a built copy, a setting the game needs that another file leaves out is as the game shipped
 with it, and so is all of `net.json`, `sound.json` or `teams.json` if you delete that file (for
 a silent mod, set `enabled` to `false` in `sound.json`). In a checkout, the files in `config/`
-are themselves the defaults, so keep every file and setting there: without them the build fails.
+are themselves the defaults, so keep every file and setting there.
 
 `schemas/` has a [JSON Schema](https://json-schema.org/) for each kind of file, made from the
 types in `src/types.ts`, `src/abilities/` and `src/audio.ts` (`mise run docs`). The game checks

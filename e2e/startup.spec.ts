@@ -58,7 +58,7 @@ test('with the shipped copy of the config out of reach, a mistake is still named
   await expect(page.locator('#btn-fatal-notweaks')).toBeVisible();
   await page.route('**/config/net.json', (route) => route.fulfill({ status: 404 }));
   await page.reload();
-  await expect(page.locator('#fatal pre')).toHaveText(/^Could not download config\/net\.json \(.*\)\s*Check your internet connection, then reload\.$/);
+  await expect(page.locator('#fatal pre')).toHaveText(/^Could not download what config\/net\.json leaves out \(.*\)\s*Check your internet connection, then reload\.$/);
 });
 
 test('a file that never arrives is named, with a reload and no blame for the tweaks', async ({ page }) => {

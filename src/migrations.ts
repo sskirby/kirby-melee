@@ -214,9 +214,7 @@ export const MIGRATIONS: Migration[] = [
       const off: [file: string, field: string, value: Json][] = [
         ['config/game.json', 'combat.friendlyFire', false],
         ['config/game.json', 'match.startOrbiting', false],
-        // A missing layout was never rolled, but a shower still came where there was no belt.
-        ['config/game.json', 'asteroids.layouts', { belt: null, shower: SHOWER_THEN }],
-        ['config/game.json', 'asteroids.layouts.shower', { weight: 0, ...SHOWER_THEN }],
+        ['config/game.json', 'asteroids.layouts', { belt: null, shower: null }],
         ['config/game.json', 'asteroids.layouts.shower.spread', 0],
         // No types: a plain planet.
         ['config/game.json', 'variety', { centralBodyTypes: [], centralBodyRadiusMultiplier: [1, 1] }],
@@ -227,7 +225,6 @@ export const MIGRATIONS: Migration[] = [
         ['config/sound.json', 'vary', false],
         ['config/sound.json', 'master', { reverb: false }],
         ['config/sound.json', 'master.reverb', false],
-        ['config/sound.json', 'master.compressor', false],
         ['config/sound.json', 'master.lowpass', 0],
         ['config/sound.json', 'master.bassBoost', 0],
       ];
@@ -242,9 +239,6 @@ export const MIGRATIONS: Migration[] = [
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;
-
-/** How the rocks of a shower flew when no settings for one were there. */
-const SHOWER_THEN = { speed: [200, 300], spread: 0 };
 
 const isObj = (v: unknown): v is Record<string, Json> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const split = (field: string): string[] => (field ? field.split('.') : []);
