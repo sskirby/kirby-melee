@@ -113,12 +113,12 @@ test('only the live particles are drawn and sent to the GPU', async ({ page }) =
 test('the sky clouds are blended into one picture, which looks the same as drawing each', async ({ page }) => {
   await startFight(page);
   // From the first frame the clouds are only ever in the picture, so they never jump from their own places into it.
-  expect(await page.evaluate(() => { const r = window.kirbyMelee.renderer; return r.sky.visible && r.nebulas.every((m) => !m.layers.isEnabled(0)); })).toBe(true);
+  expect(await page.evaluate(() => { const r = window.kirbyMelee.renderer; return r.sky!.picture.visible && r.sky!.nebulas.every((m) => !m.layers.isEnabled(0)); })).toBe(true);
   // The clouds are made in workers and fade in over the next frames.
   await expect.poll(() => page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
     k.tick(1 / 10);
-    return r.nebulas.every((m) => m.visible) && !r.fadeIns.length && !r.skyStale;
+    return r.sky!.nebulas.every((m) => m.visible) && !r.sky!.fadeIns.length && !r.sky!.stale;
   }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
   // Big enough to compare pictures.
   await resizeTo(page, 480, 300);
@@ -143,12 +143,12 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
     };
     const settled = await draw();
     // A frame in which the picture is taken again must look no different.
-    r.skyStale = true;
+    r.sky!.stale = true;
     const baking = await draw();
     // What the picture replaces: every cloud drawn by itself.
-    for (const m of r.nebulas) m.layers.set(0);
-    r.sky.visible = false;
-    r.bakeSky = () => {};
+    for (const m of r.sky!.nebulas) m.layers.set(0);
+    r.sky!.picture.visible = false;
+    r.sky!.bake = () => {};
     const each = await draw();
     const differ = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
       let sum = 0, max = 0;
@@ -158,7 +158,7 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
     let lit = 0;
     for (let i = 0; i < each.pixels.length; i += 4) if (each.pixels[i] + each.pixels[i + 1] + each.pixels[i + 2] > 120) lit++;
     return {
-      calls: { baked: settled.calls, each: each.calls }, clouds: r.nebulas.length, height: r.skyTarget.height,
+      calls: { baked: settled.calls, each: each.calls }, clouds: r.sky!.nebulas.length, height: r.sky!.target.height,
       litShare: lit / (each.pixels.length / 4), bakeFrame: differ(settled.pixels, baking.pixels), bakedVsEach: differ(settled.pixels, each.pixels),
     };
   });
@@ -177,18 +177,18 @@ test('the sky picture is taken again for a window of another shape or a reset GP
     const k = window.kirbyMelee, r = k.renderer as typeof k.renderer & { bakes?: number };
     if (r.bakes === undefined) {
       r.bakes = 0;
-      const setSize = r.skyTarget.setSize.bind(r.skyTarget);
-      r.skyTarget.setSize = (w, h) => { r.bakes!++; setSize(w, h); };
+      const setSize = r.sky!.target.setSize.bind(r.sky!.target);
+      r.sky!.target.setSize = (w, h) => { r.bakes!++; setSize(w, h); };
     }
-    for (const f of r.fadeIns) f.t = 1; // (no fades in progress, which also retake it)
+    for (const f of r.sky!.fadeIns) f.t = 1; // (no fades in progress, which also retake it)
     r.render(k.world, 1 / 60);
     r.render(k.world, 1 / 60);
     const n = r.bakes;
     r.bakes = 0;
-    return { n, aspect: r.skyAspect, wide: r.sky.scale.x / r.sky.scale.y, size: [r.skyTarget.width, r.skyTarget.height] };
+    return { n, aspect: r.sky!.bakedAspect, wide: r.sky!.picture.scale.x / r.sky!.picture.scale.y, size: [r.sky!.target.width, r.sky!.target.height] };
   });
   // Every cloud has arrived (each arrival retakes the picture too).
-  await expect.poll(() => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 10); return k.renderer.nebulas.every((m) => m.visible); }), { timeout: 40_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 10); return k.renderer.sky!.nebulas.every((m) => m.visible); }), { timeout: 40_000 }).toBe(true);
   await count();
   expect((await count()).n, 'nothing changed: the picture is kept').toBe(0);
 
@@ -204,16 +204,25 @@ test('the sky picture is taken again for a window of another shape or a reset GP
 
   // A window with no height or no size at all has no shape to take a picture for.
   for (const aspect of [Infinity, NaN, 0]) {
-    const none = await page.evaluate((aspect) => { const r = window.kirbyMelee.renderer; r.aspect = aspect; r.skyStale = true; r.bakeSky(); return [r.skyTarget.width, r.skyTarget.height]; }, aspect);
+    const none = await page.evaluate((aspect) => { const r = window.kirbyMelee.renderer; r.bgCamera.aspect = aspect; r.sky!.stale = true; r.sky!.bake(r.gl, r.bgScene, r.bgCamera); return [r.sky!.target.width, r.sky!.target.height]; }, aspect);
     expect(none, `aspect ${aspect}`).toEqual(tall.size);
   }
+  // Nor does a frame drawn in one lose the camera once there is a window again.
+  const height = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, { aspect } = r;
+    for (const none of [Infinity, NaN, 0]) { r.aspect = none; r.updateCamera(k.world, 1 / 60); }
+    r.aspect = aspect;
+    r.updateCamera(k.world, 0, true);
+    return r.view.h;
+  });
+  expect(height).toBeGreaterThan(0);
 });
 
 test('the canvas has no antialiasing of its own, and the slingshot ring is one shape', async ({ page }) => {
   await startFight(page);
   const seen = await page.evaluate(() => {
     const r = window.kirbyMelee.renderer;
-    return { antialias: r.gl.getContext().getContextAttributes()!.antialias, ring: r.slingRing?.type, parts: r.slingRing?.children.length };
+    return { antialias: r.gl.getContext().getContextAttributes()!.antialias, ring: r.centralBody!.slingRing?.type, parts: r.centralBody!.slingRing?.children.length };
   });
   expect(seen).toEqual({ antialias: false, ring: 'Mesh', parts: 0 });
 });
@@ -223,7 +232,7 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
   await expect.poll(() => page.evaluate(() => {
     const k = window.kirbyMelee;
     k.tick(1 / 10);
-    return k.renderer.nebulas.every((m) => m.visible) && !k.renderer.fadeIns.length && k.renderer.texturesPending === 0;
+    return k.renderer.sky!.nebulas.every((m) => m.visible) && !k.renderer.sky!.fadeIns.length && k.renderer.texturesPending === 0;
   }), { timeout: 40_000 }).toBe(true);
   /** How bright the middle of a ship is, and the picture with nothing in it but what it is cleared to. */
   const look = () => page.evaluate(() => {
@@ -291,7 +300,7 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   const cdp = await page.context().newCDPSession(page);
   const size = () => page.evaluate(() => {
     const r = window.kirbyMelee.renderer;
-    return { canvas: r.canvas.width / innerWidth, composer: r.composer.renderTarget1.width / innerWidth, stars: r.starMaterial!.uniforms.pixelRatio.value as number };
+    return { canvas: r.canvas.width / innerWidth, composer: r.composer.renderTarget1.width / innerWidth, stars: r.sky!.starMaterial.uniforms.pixelRatio.value as number };
   });
   expect(await size()).toEqual({ canvas: 1, composer: 1, stars: 1 });
   const change = async (density: number, width: number, how: string) => {
@@ -305,6 +314,14 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   // Another screen may not: then only the change of density tells it, each time.
   await page.evaluate(() => window.removeEventListener('resize', window.kirbyMelee.renderer.onResize));
   for (const [i, density] of [1.5, 1, 2].entries()) await change(density, 316 - 2 * i, 'told by the density alone');
+  // The next match's sky starts out right.
+  expect(await page.evaluate(() => {
+    const k = window.kirbyMelee, last = k.renderer.sky;
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 77 });
+    k.tick(1 / 60);
+    return k.renderer.sky !== last;
+  }), 'a new sky').toBe(true);
+  expect(await size()).toEqual({ canvas: 2, composer: 2, stars: 2 });
 });
 
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {

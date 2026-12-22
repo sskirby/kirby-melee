@@ -31,7 +31,7 @@ async function drawWarning(page: Page, kind: CentralBodyKind, shoots: Shoot[]) {
     mesh.removeFromParent();
     mesh.visible = true; // the shader gate may still be holding it back
     const reach = mesh.scale.x, { width, height } = gl.domElement;
-    const camera = k.renderer.skyCamera.clone();
+    const camera = k.renderer.sky!.camera.clone();
     // Straight above, seeing from the body's centre (left) to the hazard's full reach (right).
     camera.layers.set(0); // the sky's camera sees only the sky
     camera.aspect = width / height;

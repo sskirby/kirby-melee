@@ -5,9 +5,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
-import { still, byId, duel, run, hold, withAbility } from './arena.ts';
+import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import type { SimEvent } from '../src/sim.ts';
-import { degrees, radians } from '../src/angles.ts';
+import { degrees, radians, toRadians } from '../src/angles.ts';
+import { speedOf } from '../src/motion.ts';
+import { jump } from '../src/sim/abilities.ts';
 
 test('cloak hides the ship and attacking reveals it', () => {
   const { w, s } = duel('kharr_raptor', 'iron_swarm');
@@ -104,10 +106,11 @@ test('a transformation flips once per press and changes how the ship flies and h
   w.step([{ left: true }]);
   assert.ok(Math.abs(s.angle - a0 - s.cfg.turnRate * ab.turnMultiplier * Math.PI / 180 * w.dt) < 1e-9);
   s.angle = radians(0);
-  const crew = t.crew;
+  const hits: number[] = [];
+  w.onEvent = (e: SimEvent) => { if (e.type === 'hit') hits.push(e.amount); };
   hold(w, 0.4, [{ primary: true }], s, t);
-  assert.equal((crew - t.crew) % (gun.damage * ab.damageMultiplier), 0);
-  assert.ok(crew - t.crew >= gun.damage * ab.damageMultiplier);
+  assert.ok(hits.length > 0);
+  for (const amount of hits) assert.equal(amount, gun.damage * ab.damageMultiplier);
   w.step([{}]);
   w.step([{ secondary: true }]);
   assert.equal(s.mode, 0);
@@ -175,4 +178,159 @@ test('every blink says which ability caused it, whatever else the ship did in th
   assert.deepEqual(causes('teardrop_probe', 'secondary'), ['self: blink']);
   assert.deepEqual(causes('golden_improbability', 'secondary', { effects: [{ kind: 'swap', weight: 1 }] }), ['self: improbability', 'enemy: improbability']);
   assert.deepEqual(causes('golden_improbability', 'secondary', { effects: [{ kind: 'jump', weight: 1 }] }), ['self: improbability']);
+});
+
+test('a cloak runs out after its time', () => {
+  const { w, s } = duel('kharr_raptor', 'dominion_wedge', { rules: weightless });
+  w.step([{ secondary: true }]);
+  const { duration } = ability(s.cfg, 'secondary', 'cloak');
+  let shown = 0;
+  w.onEvent = (e: SimEvent) => { if (e.type === 'decloak') shown++; };
+  run(w, duration - 0.1);
+  assert.ok(s.cloak > 0 && shown === 0);
+  run(w, 0.2);
+  assert.deepEqual([s.cloak, shown], [0, 1]);
+});
+
+test('being hit reveals a cloaked ship', () => {
+  const { w, t } = duel('iron_swarm', 'kharr_raptor');
+  w.step([{}, { secondary: true }]);
+  run(w, 1, [{ primary: true }]);
+  assert.ok(t.crew < t.cfg.crew);
+  assert.equal(t.cloak, 0);
+});
+
+test('the first shot out of a cloak hits harder, and only the first', () => {
+  const { w, s } = duel('kharr_raptor', 'dominion_wedge');
+  const { damage } = ability(s.cfg, 'primary', 'projectile');
+  const { firstShotMultiplier } = ability(s.cfg, 'secondary', 'cloak');
+  const volley = () => { w.projectiles = []; w.step([{}]); s.cd.primary = 0; w.step([{ primary: true }]); return w.projectiles.map((p) => p.damage); };
+  w.step([{ secondary: true }]);
+  const [first, second] = [volley(), volley()];
+  assert.ok(first.length > 0 && second.length > 0);
+  assert.ok(first.every((d) => d === damage * firstShotMultiplier), `${first}`);
+  assert.ok(second.every((d) => d === damage), `${second}`);
+});
+
+test('a buff multiplies thrust, top speed, turning and damage while it lasts', () => {
+  const boost = { thrustMultiplier: 3, maxSpeedMultiplier: 1.6, turnMultiplier: 2, damageMultiplier: 4, duration: 1.5 };
+  const { w, s } = duel('iron_swarm', 'dominion_wedge', { aCfg: withAbility('iron_swarm', 'secondary', boost), rules: weightless });
+  const { thrust, turnRate, maxSpeed } = s.cfg;
+  /** One step of thrust and one of turning, from rest: how much faster and how far round, and the damage of a shot. */
+  const measure = () => {
+    s.vx = s.vy = 0; s.angle = radians(0); s.cd.primary = 0; w.projectiles = [];
+    w.step([{ thrust: true }]);
+    const gained = speedOf(s);
+    w.step([{ left: true }]);
+    const turned = s.angle;
+    w.step([{ primary: true }]);
+    return [gained / (thrust * w.dt), turned / (toRadians(turnRate) * w.dt), w.projectiles[0].damage / ability(s.cfg, 'primary', 'projectile').damage]
+      .map((x) => Math.round(x * 1e6) / 1e6);
+  };
+  /** The speed a second of thrust reaches. */
+  const topSpeed = () => { s.x = -1500; s.y = 900; s.vx = maxSpeed * 0.9; s.vy = 0; s.angle = radians(0); run(w, 1, [{ thrust: true }]); return s.vx; };
+  assert.deepEqual(measure(), [1, 1, 1]);
+  assert.ok(Math.abs(topSpeed() - maxSpeed) < 1e-6);
+  w.step([{ secondary: true }]);
+  assert.deepEqual(measure(), [3, 2, 4]);
+  assert.ok(Math.abs(topSpeed() - maxSpeed * 1.6) < 1e-6);
+  run(w, 0.6);
+  assert.equal(s.buff, null);
+  assert.deepEqual(measure(), [1, 1, 1], 'back to normal');
+});
+
+test('phasing out stops the ship dead and lets it hang there, whatever the gravity', () => {
+  const { w, s } = duel('veiled_crescent', 'dominion_wedge');
+  s.vx = 200; s.vy = -100;
+  w.useAbility(s, 'secondary');
+  const { x, y } = s;
+  run(w, ability(s.cfg, 'secondary', 'buff').duration - 0.1);
+  assert.deepEqual([s.x, s.y], [x, y]);
+  run(w, 0.5);
+  assert.ok(s.y < y, 'falls again afterwards');
+});
+
+test('a blink always lands clear of the central body, and wraps round the arena', () => {
+  const { w, s } = duel('umbral_weaver', 'dominion_wedge');
+  const { distance } = ability(s.cfg, 'secondary', 'blink');
+  let carried = 0;
+  for (let from = 130; from <= 560; from += 10) {
+    for (let off = -30; off <= 30; off += 5) {
+      Object.assign(s, { x: -from, y: 0, vx: 0, vy: 0, angle: toRadians(degrees(off)), energy: 99 });
+      s.cd.secondary = 0;
+      assert.ok(w.useAbility(s, 'secondary'));
+      const gap = w.arena.distance(s, w.centralBody) - w.centralBody.r - s.r;
+      assert.ok(gap > 0, `from ${from} away, ${off} degrees off: ${gap}`);
+      const jumped = Math.hypot(s.x + from, s.y);
+      assert.ok(jumped > distance - 1e-6);
+      if (jumped > distance + 1) carried++;
+    }
+  }
+  assert.ok(carried > 50, `${carried} would have landed in it`);
+  Object.assign(s, { x: w.arena.width / 2 - 100, y: 600, angle: radians(0), energy: 99 });
+  s.cd.secondary = 0;
+  w.useAbility(s, 'secondary');
+  assert.ok(Math.abs(s.x - (-w.arena.width / 2 + distance - 100)) < 1e-6, `${s.x}`);
+});
+
+test('a ship is untouchable for a moment after a blink or a rewind', () => {
+  for (const [id, type] of [['umbral_weaver', 'blink'], ['paradox_box', 'rewind']] as const) {
+    const { w, s } = duel(id, 'dominion_wedge');
+    run(w, 1);
+    s.energy = 99;
+    w.useAbility(s, 'secondary');
+    w.damageShip(s, 5);
+    assert.equal(s.crew, s.cfg.crew, id);
+    run(w, ability(s.cfg, 'secondary', type).invulnerableTime + 0.05);
+    w.damageShip(s, 5);
+    assert.equal(s.crew, s.cfg.crew - 5, `${id}, once it wears off`);
+  }
+});
+
+test('jumps land clear of the central body, and random ones away from the enemy too', () => {
+  const { w, s, t } = duel('chrome_raider', 'dominion_wedge');
+  const random = ability(s.cfg, 'secondary', 'teleport');
+  const clear = () => w.arena.distance(s, w.centralBody) - w.centralBody.r - s.r;
+  for (let i = 0; i < 3000; i++) {
+    Object.assign(t, { x: w.rng.range(-2400, 2400), y: w.rng.range(-1350, 1350) });
+    jump(w, s, random, random);
+    assert.ok(clear() > 100, `jump ${i}: ${clear()} from the central body`);
+    assert.ok(w.arena.distance(s, t) >= random.minDistanceFromEnemy, `jump ${i}: ${w.arena.distance(s, t)} from the enemy`);
+  }
+  // Behind an enemy flying away from the planet is inside the planet: the jump goes somewhere else instead.
+  const fold = ability(byId('fold_navigator'), 'secondary', 'teleport');
+  for (let deg = 0; deg < 360; deg += 10) {
+    const out = toRadians(degrees(deg));
+    for (const from of [150, 220, 300]) {
+      Object.assign(t, { ...w.arena.pointFrom(w.centralBody, out, from), angle: out });
+      jump(w, s, fold, fold);
+      assert.ok(clear() > 0, `enemy ${from} out at ${deg} degrees: ${clear()}`);
+      assert.ok(w.arena.distance(s, t) >= fold.minDistanceFromEnemy);
+    }
+  }
+});
+
+test('rewinding wipes out the stretch of history it undid', () => {
+  const { w, s } = duel('paradox_box', 'dominion_wedge', { rules: weightless });
+  s.x = -1000; s.y = 600; s.vx = 200;
+  run(w, 4);
+  s.energy = 99;
+  w.useAbility(s, 'secondary');
+  const landed = { x: s.x, y: s.y };
+  s.vx = 0; s.vy = 200;
+  run(w, 1);
+  s.energy = 99;
+  w.useAbility(s, 'secondary');
+  // Only a second has passed since, so it goes back to where it landed, not into the undone flight.
+  assert.ok(w.arena.distance(s, landed) < 30, `${w.arena.distance(s, landed)} from where it landed`);
+});
+
+test('the improbability drive picks its effects by their weights', () => {
+  const effects = [{ kind: 'tea', weight: 0 }, { kind: 'spin', weight: 3 }, { kind: 'petunias', weight: 1 }];
+  const { w, s } = duel('golden_improbability', 'dominion_wedge', { aCfg: withAbility('golden_improbability', 'secondary', { effects }) });
+  const seen: Record<string, number> = { tea: 0, spin: 0, petunias: 0 };
+  w.onEvent = (e: SimEvent) => { if (e.type === 'improbable') seen[e.kind]++; };
+  for (let i = 0; i < 400; i++) { s.energy = 99; s.cd.secondary = 0; w.useAbility(s, 'secondary'); }
+  assert.equal(seen.tea, 0);
+  assert.ok(seen.petunias > 60 && seen.petunias < 140, `a quarter of 400: ${seen.petunias}`);
 });

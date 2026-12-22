@@ -314,6 +314,7 @@ page into a video (needs Playwright and ffmpeg).
 | `src/theme.ts` | Each match's look (central body type, size and gravity, asteroids, sky), rolled from the match seed |
 | `src/ai.ts` | Computer pilot; produces the same input as a keyboard |
 | `src/render.ts`, `src/models.ts`, `src/hulls/`, `src/props.ts`, `src/explosions.ts`, `src/textures.ts` | three.js view (bloom, camera, effects); ship meshes: the shared toolkit in `models.ts`, one file per hull in `src/hulls/` (registered in `src/hulls/index.ts`), plating textures in `src/plating.ts`, and `src/hull-merge.ts`, which joins a hull into a few meshes; asteroid/drone/projectile meshes, ship explosions and debris, procedural planet/nebula/galaxy textures |
+| `src/views/` | How each thing in the arena is drawn: one view class per kind of thing, plus the sky (`sky.ts`) and the central body (`central-body.ts`) |
 | `src/main.ts`, `src/ui.tsx`, `src/input.ts` | Game state and loop; menus, overlays and HUD (React); keyboard |
 | `src/touch.ts`, `src/touch-ui.tsx` | Touch controls: the aiming stick's geometry and steering (no DOM); the on-screen stick and buttons |
 | `src/ui-layout.ts` | Where floating UI goes (the ship stat card), as plain geometry with no DOM |

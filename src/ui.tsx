@@ -131,7 +131,7 @@ function Menu({ g }: GameProps) {
       <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2">
         <div id="mode-tabs" className="flex w-80 items-center [--pc:var(--color-gold)]">
           {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
-            <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={(e) => { e.currentTarget.blur(); g.setMode(mode); }}>{label}</SwitchButton>))}
+            <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={() => g.setMode(mode)}>{label}</SwitchButton>))}
           <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi && !g.spectating ? `${keyLabel(controls.mode)} switches` : ''}</span>
         </div>
         <HazardPicker g={g} />
@@ -168,7 +168,7 @@ const HazardPicker = ({ g }: GameProps) => (
     <div className="flex flex-1">
       {HAZARD_LEVELS.map((level) => (
         <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
-                      onClick={(e) => { e.currentTarget.blur(); g.setHazardLevel(level); }}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
+                      onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
     </div>
   </div>);
 
