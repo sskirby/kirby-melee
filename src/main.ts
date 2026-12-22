@@ -77,7 +77,8 @@ async function boot() {
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     await afterPaint();
     // Once it runs, an error in a frame ends the loop for good: the same way out. (The error goes on to the browser, so it is reported as any other.)
-    game.start((err) => showFatal(err, game.tweaks.tweaked ? store : null, 'The game stopped'));
+    // The player's own tweaks are only to blame if they are in use, and not the host's.
+    game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, 'The game stopped'));
   } catch (err) {
     const noWebGL = err instanceof NoWebGLError; // no fault of the tweaks
     showFatal(err, tweaked && !noWebGL ? store : null);
@@ -159,6 +160,8 @@ export class Game {
   editor!: ConfigEditor;
   last = 0;
   onStopped?: (err: unknown) => void;
+  /** A frame failed while the config editor was open: says so, once the player has finished there. */
+  stoppedBehindEditor?: () => void;
   manual = false;
   rendering = true;
   betweenTimer = 0;
@@ -350,7 +353,7 @@ export class Game {
       apply: (files) => this.applyTweaks(files),
       // The 'online' overlay: hosting or joining, perhaps with a connection on its way.
       mayReload: () => !this.online && this.state === 'menu' && this.overlay !== 'online',
-      onClose: () => this.showMenu(),
+      onClose: () => { if (this.stoppedBehindEditor) this.stoppedBehindEditor(); else this.showMenu(); },
       onFailed: (reason) => this.saveFailed(reason),
       onSettled: () => { this.online?.maybeStart(); this.render(); },
     });
@@ -687,7 +690,8 @@ export class Game {
       if (!this.manual) this.tick(dt);
     } catch (err) {
       this.sound.reset();
-      this.onStopped?.(err);
+      if (this.editor.isOpen) this.stoppedBehindEditor = () => this.onStopped?.(err); // there may be unsaved edits in it
+      else this.onStopped?.(err);
       throw err;
     }
     requestAnimationFrame((t) => this.frame(t));

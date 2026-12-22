@@ -45,6 +45,8 @@ test('a config that breaks only one asteroid layout is refused', () => {
   for (const field of ['radius', 'width'] as const) {
     assert.throws(() => checkPlayable(withGame((game) => { delete (game.asteroids.layouts!.belt as Partial<{ radius: unknown; width: unknown }>)[field]; })), /trial fight/, field);
   }
+  // Also when nothing is left to roll.
+  assert.throws(() => checkPlayable(withGame((game) => { delete game.variety; game.asteroids.layout = 'belt'; delete (game.asteroids.layouts!.belt as Partial<{ width: unknown }>).width; })), /trial fight/);
 });
 
 test('a missing number that leaves the fight without positions or time is refused', () => {

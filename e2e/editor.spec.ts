@@ -334,6 +334,43 @@ test.describe('an error in a frame', () => {
   });
 });
 
+test.describe('an error in a later frame', () => {
+  test.use({ allowedErrors: /later test error/ });
+
+  /** Let the loop run, without drawing, into a step that throws. */
+  const breakLoop = (page: Page) => page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.world!.step = () => { throw new Error('later test error'); };
+    k.setManual(false);
+  });
+
+  test('waits for the config editor to close, whose keys still work', async ({ page }) => {
+    await openGame(page);
+    await openEditor(page, TALON);
+    const thrown = page.waitForEvent('pageerror');
+    await breakLoop(page);
+    await thrown;
+    await expect(page.locator('#fatal')).toHaveCount(0);
+    await page.locator('#tweaks textarea').press('Escape');
+    await expect(page.locator('#tweaks')).toBeHidden();
+    await expect(page.locator('#fatal')).toContainText('later test error');
+  });
+
+  test("does not blame a guest's own tweaks while it plays with the host's", async ({ page }) => {
+    await openGame(page, { tweaks: { [TALON]: { crew: 30 } } });
+    await page.evaluate(() => { const k = window.kirbyMelee; k.useGameConfig({ ...k.ownConfig, game: structuredClone(k.ownConfig.game) }); k.startDemo(); });
+    await breakLoop(page);
+    await expect(page.locator('#fatal')).toContainText('later test error');
+    await expect(page.locator('#fatal button')).toHaveCount(0);
+  });
+});
+
+test('a config with only one render quality draws with that one', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { render: { quality: { high: null } } } } });
+  expect(await page.evaluate(() => window.kirbyMelee.renderer.gl.getPixelRatio())).toBe(1);
+});
+
 test('an error in drawing the menu shows the way out, not a blank page', async ({ page }) => {
   // The menu names Player 1's keys with String.replace: make that throw. React keeps such errors to itself unless told otherwise.
   await page.addInitScript(() => {
