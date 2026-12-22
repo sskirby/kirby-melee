@@ -208,7 +208,7 @@ test('the host hears about a caller who could not get through, and the seat stay
   first.emit('error', { type: 'negotiation-failed', message: 'failed' });
   await tick();
   assert.deepEqual(failed.map((e) => [e.stage, e.kind]), [['connect', 'negotiation-failed']]);
-  assert.equal(link.seat, null);
+  assert.equal(link.seatFree, true);
 
   const second = new FakeConn();
   peer.emit('connection', second);
@@ -236,9 +236,60 @@ test('a joiner who tries again while their first knock is still opening gets the
   await tick();
   assert.deepEqual([joined, second.sent], [1, [{ type: 'welcome', role: 'play' }]]);
   first.opens(); // the abandoned try gets through after all: it doesn't take over
-  first.emit('data', { type: 'ask' });
   await tick();
   assert.deepEqual([joined, first.sent, failed], [1, [], []]);
+  assert.equal(link.conn, second as unknown);
+  link.close();
+});
+
+test('two who join at the same moment both get in: the first to get through plays, the other watches', async () => {
+  const link = new TestLink();
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  const spectators: Channel[] = [];
+  let joined = 0;
+  FakePeer.made = [];
+  // (A session takes spectators only once it has begun.)
+  await link.host(() => { joined++; link.onSpectator = (ch) => { spectators.push(ch); return true; }; });
+  const peer = FakePeer.made.at(-1)!;
+  const first = new FakeConn(), second = new FakeConn();
+  peer.emit('connection', first);
+  peer.emit('connection', second);
+  // PeerJS's channel opens before the one for the keys, and the other joiner asks in between.
+  for (const conn of [first, second]) {
+    conn.open = true;
+    conn.emit('open');
+    conn.emit('data', { type: 'ask' });
+  }
+  assert.deepEqual([first.sent, second.sent], [[{ type: 'welcome', role: 'play' }], []]);
+  first.keys!.opens();
+  await tick();
+  assert.deepEqual([joined, spectators.length, failed], [1, 1, []]);
+  assert.equal(link.conn, first as unknown);
+  spectators[0].send({ type: 'welcome', role: 'watch' });
+  assert.deepEqual([second.open, second.sent], [true, [{ type: 'welcome', role: 'watch' }]]);
+  link.close();
+});
+
+test('someone who asked while another was taking the seat gets it if that one goes', async () => {
+  const link = new TestLink();
+  const failed: JoinError[] = [];
+  link.onKnockFailed = (e) => failed.push(e);
+  let joined = 0;
+  FakePeer.made = [];
+  await link.host(() => joined++);
+  const peer = FakePeer.made.at(-1)!;
+  const first = new FakeConn(), second = new FakeConn();
+  peer.emit('connection', first);
+  peer.emit('connection', second);
+  first.open = true;
+  first.emit('open');
+  first.emit('data', { type: 'ask' });
+  second.opens();
+  second.emit('data', { type: 'ask' });
+  first.close(); // before its keys channel opened
+  await tick();
+  assert.deepEqual([joined, second.sent, failed], [1, [{ type: 'welcome', role: 'play' }], []]);
   assert.equal(link.conn, second as unknown);
   link.close();
 });
@@ -340,7 +391,7 @@ test('a joiner who leaves while the host waits for them to ask frees the seat at
   guest.opens();
   guest.close();
   await tick();
-  assert.deepEqual([failed.map((e) => [e.stage, e.kind]), link.seat, link.conn], [[['connect', 'closed']], null, null]);
+  assert.deepEqual([failed.map((e) => [e.stage, e.kind]), link.seatFree], [[['connect', 'closed']], true]);
   link.close();
 });
 

@@ -218,6 +218,34 @@ test('a "ready" or a "watch" from before the host\'s latest tweaks does not coun
   assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
 });
 
+test('a spectator still loading tweaks the host changed and put back sees the match that begins meanwhile, under them', async () => {
+  const r = await room();
+  const theirs = r.watch(await browser());
+  r.settle();
+  const [watcher] = r.watchers;
+  // The spectator loads these, but its hello is still on its way when the host saves others, and then these again.
+  const { deliver } = theirs, hold = () => false;
+  theirs.deliver = hold;
+  for (const w of [3000, 3200]) {
+    await hostSaves(r, width(w));
+    await r.until(() => watcher.config.game.arena.width === w, 'the spectator has them');
+  }
+  theirs.other.deliver = hold;
+  await hostSaves(r, width(3000));
+  theirs.deliver = deliver;
+  await r.until(() => r.guest.config.game.arena.width === 3000 && r.host.online!.guestConfig === r.host.online!.configHash, 'the guest has them');
+  r.ready();
+  assert.deepEqual([r.host.state, r.guest.state], ['playing', 'playing']);
+  theirs.other.deliver = deliver;
+  r.settle();
+  assert.equal(watcher.state, 'menu', 'still loading them');
+  await r.until(() => watcher.state === 'playing', 'the spectator sees the match');
+  assert.equal(watcher.world!.game.arena.width, 3000);
+  r.run(150);
+  inStep(r);
+  assert.deepEqual([...watcher.online!.odd], []);
+});
+
 test('a guest shows the host\'s own team once it has tweaks that allow it', async () => {
   const r = await room({ host: { 'config/teams.json': { maxBudget: 500, defaultBudget: 500 } } }); // more than the guest's config allows
   r.settle();
@@ -273,7 +301,7 @@ test('hazard level changes that cross settle on one level, and a "ready" given a
   guest.setHazardLevel('low');
   host.setHazardLevel('high');
   while (r.hostLink.deliver());
-  assert.equal(guest.hazardLevel, 'high');
+  assert.equal(guest.hazardLevel, 'low', 'its own, which the host has yet to hear of');
   r.settle();
   // Both end on the guest's Low, which reached the host last, not one on each.
   assert.deepEqual(levels(), ['low', 'low']);
@@ -314,11 +342,50 @@ test('switches between duel and team battle that cross settle on one, for a spec
   r.guest.setMode('duel');
   r.host.setMode('team');
   while (r.hostLink.deliver());
-  assert.equal(r.guest.mode, 'team');
+  assert.equal(r.guest.mode, 'duel', 'its own latest, which the host has yet to hear of');
   r.settle();
   assert.deepEqual(r.all((g) => g.mode), ['duel', 'duel', 'duel']);
   r.ready(); // both can play it
   assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+});
+
+test('the guest\'s latest mode and hazard level stand, and so does its "ready", however late the host hears of the ones before', async () => {
+  for (const change of [
+    (g: FakeGame, first: boolean) => g.setMode(first ? 'team' : 'duel'),
+    (g: FakeGame, first: boolean) => g.setHazardLevel(first ? 'high' : 'normal'),
+  ]) {
+    const r = await room();
+    r.settle();
+    change(r.guest, true);
+    r.guestLink.deliver(); // the host has the first change only, and whatever it says to that is on its way
+    change(r.guest, false);
+    r.guest.online!.setReady();
+    while (r.hostLink.deliver());
+    assert.deepEqual([r.guest.mode, r.guest.hazardLevel, readies(r.guest)[1]], ['duel', 'normal', true]);
+    r.settle();
+    assert.deepEqual([r.host.mode, r.host.hazardLevel, readies(r.host)[1]], ['duel', 'normal', true]);
+    // The host's next change is news again.
+    change(r.host, true);
+    r.settle();
+    assert.deepEqual([r.guest.mode, r.guest.hazardLevel], [r.host.mode, r.host.hazardLevel]);
+    assert.deepEqual(readies(r.guest), [false, false]);
+  }
+});
+
+test('a change of mode that reaches the host once the match has begun does not deafen the guest to the host\'s next', async () => {
+  const r = await room();
+  r.guest.online!.setReady();
+  r.settle();
+  r.host.online!.setReady(); // the match begins, and the guest changes its mind before it hears
+  r.guest.setMode('team');
+  r.settle();
+  assert.deepEqual([states(r), r.guest.mode], [['playing', 'playing'], 'duel']);
+  r.host.showMenu(); // (as after the match)
+  r.guest.showMenu();
+  r.settle();
+  r.host.setMode('team');
+  r.settle();
+  assert.equal(r.guest.mode, 'team');
 });
 
 test('spectators see the picker as the players do, and what they send changes nothing', async () => {
@@ -1031,6 +1098,30 @@ test('a host whose guest has gone silent mid-match sees how long is left, and ca
   assert.deepEqual([r.host.online!.waiting, r.host.awaiting], [true, { reason: 'You stopped waiting for your opponent.', broker: 'back' }]);
   r.settle();
   assert.equal(back.joining, 'TEST');
+});
+
+test('an opponent whose page runs only once a second is one long wait, which ends once play has run on for a while', async () => {
+  const r = await duelUnderway();
+  const s = r.host.online!;
+  const shown: boolean[] = [];
+  const second = (slow: boolean) => {
+    for (let i = 0; i < 60; i++) {
+      r.host.tick(1 / 60);
+      if (!slow || i === 0) r.guest.tick(slow ? 1 : 1 / 60);
+      r.settle();
+      shown.push(s.waitShown > 0);
+    }
+  };
+  second(false);
+  assert.ok(!shown.includes(true), 'none while both run');
+  second(true);
+  second(true);
+  shown.length = 0;
+  for (let i = 0; i < 5; i++) second(true);
+  assert.ok(!shown.includes(false), 'without a break');
+  shown.length = 0;
+  second(false);
+  assert.deepEqual([shown[10], shown.at(-1)], [true, false]);
 });
 
 test('a guest who was still there after all hears that the host stopped waiting, and that the code still works', async () => {

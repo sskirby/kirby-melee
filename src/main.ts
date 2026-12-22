@@ -268,7 +268,7 @@ export class Game {
     if (mode !== this.mode) {
       this.mode = mode;
       for (const p of this.picks) p.ready = false;
-      if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+      if (!fromNet) this.online?.settingChanged('mode');
       this.rememberChoices();
     }
     this.render();
@@ -288,7 +288,7 @@ export class Game {
       this.hazardLevel = level;
       for (const p of this.picks) p.ready = false;
       if (!fromNet) saveHazardLevel(level);
-      if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
+      if (!fromNet) this.online?.settingChanged('hazards');
     }
     this.render();
   }
@@ -973,7 +973,7 @@ export class Game {
 
   /** Online, the other browser has gone quiet for a while mid-match. */
   netWaiting() {
-    return !!this.online && this.state === 'playing' && this.online.stalled > this.config.net.waitingNoticeSeconds;
+    return !!this.online && this.state === 'playing' && this.online.waitShown > 0;
   }
 
   // ---------------------------------------------------------------- online (see online.ts)

@@ -551,8 +551,8 @@ test('while the other player\'s game has gone quiet, the ships standing still ma
   });
   expect(quiet).toEqual({ waiting: true, hiccup: 1, after: 0, puffs: 0 });
 
-  // It comes back, and so does the engine.
-  await run(host, guest, 20);
+  // It comes back, and so does the engine, once play has run on for half a second.
+  await run(host, guest, 50);
   expect(await engines()).toBe(1);
   expect(host.errors).toEqual([]);
   expect(guest.errors).toEqual([]);
@@ -654,7 +654,7 @@ test('a match whose guest has gone silent counts down on the host\'s screen, and
       expect(notice.x).toBeGreaterThanOrEqual(left.x + left.width);
       expect(notice.x + notice.width).toBeLessThanOrEqual(right.x);
     }
-    await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = 0; k.live = ''; k.render(); }); // the guest's keys came
+    await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = k.online!.waitShown = 0; k.live = ''; k.render(); }); // the guest's keys came
     await expect(wait).toHaveCount(0);
     expect(await box('#btn-resume')).toEqual(resume);
     await h.evaluate(() => { window.kirbyMelee.online!.stalled = 5; });

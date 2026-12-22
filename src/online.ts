@@ -58,7 +58,7 @@ interface Spectator {
 /** A silence this long is no mere hiccup: say when we give up on the other side, and let the host do so at once. */
 const SILENT_SECONDS = 2;
 
-/** The free seat is kept this long for the spectator it was offered to, whose page has to join again: two at once would throw each other out (NetLink.host). */
+/** The free seat is kept this long for the spectator it was offered to, whose page has to join again: of two at once, one would only get to watch. */
 const SEAT_KEPT_MS = 5000;
 
 /** A spectator redraws the host's picker at most this often, however fast it changes. */
@@ -295,8 +295,14 @@ export class OnlineSession {
   /** Spectator: the host's picker as last sent, if it is still to be drawn, and the wait until the next may be. */
   newestView: Extract<Received, { type: 'view' }> | null = null;
   viewTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Seconds spent waiting on the other side mid-match. */
+  /** Seconds spent waiting on the other side mid-match, since the last tick played. */
   stalled = 0;
+  /**
+   * Seconds of play until the wait on the other side counts as over; 0 when it isn't shown (Game.netWaiting).
+   * Play that comes in bursts, as when their page is slowed down in a hidden tab, is one long wait,
+   * not one after another, or the engines and the notice would come and go with each.
+   */
+  waitShown = 0;
   /** Hash of the game, ship and team config in use: both sides must match. */
   configHash: string;
   /** Host: the config the guest last said it plays with (its hello); a match starts only once it is ours. */
@@ -305,6 +311,8 @@ export class OnlineSession {
   hostTweaks?: number;
   /** Guest and spectators: host tweaks received so far; only the latest is loaded. */
   tweaksSeen = 0;
+  /** Guest and spectators: the number the tweaks last loaded came with, for our hello. */
+  tweaksLoaded = 0;
   /** Guest and spectators: playing with the host's config (theirs matched, or its tweaks are loaded). */
   settled = false;
   /** Guest: a start that came while the host's tweaks for it were still loading. */
@@ -313,8 +321,10 @@ export class OnlineSession {
   start?: StartInfo;
   /** Team battles: how each duel of this match ended so far. */
   results: DuelResult[] = [];
-  /** Host: the config whose tweaks each connection was last sent. */
-  tweaksSent = new WeakMap<Channel, string>();
+  /** Host: the config whose tweaks each connection was last sent, and how often it was sent any. */
+  tweaksSent = new WeakMap<Channel, { config: string; n: number }>();
+  /** How often the guest changed each of these in the menu: its own count, or on the host the latest it has taken. */
+  guestChanges = { mode: 0, hazards: 0 };
   /** Host: the spectators. */
   spectators: Spectator[] = [];
   /** Host and spectators: the other player left, and the host waits for someone else to take the seat. */
@@ -354,7 +364,7 @@ export class OnlineSession {
     this.tweaksSent.delete(link); // (any we saved while waiting went to nobody)
     // Hello first: what the other side said before we listened is taken in as soon as we do, and
     // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
-    link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
+    this.sayHello();
     link.onMessage = (msg) => this.receive(msg);
     if (game.online !== this) return; // that was their goodbye
     link.onPart = () => { this.heard = performance.now(); };
@@ -371,7 +381,7 @@ export class OnlineSession {
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
     // Both sides start in the host's mode.
-    if (me === 0) { link.send({ type: 'mode', mode: game.mode }); link.send({ type: 'hazards', level: game.hazardLevel }); }
+    if (me === 0) { this.sendSetting('mode'); this.sendSetting('hazards'); }
     if (this.watcherCount && me === 0) this.sendWatchers(); // they stayed on from before this guest came
     this.keepInTouch();
   }
@@ -423,7 +433,7 @@ export class OnlineSession {
     if (this.me !== 0) { this.game.leaveOnline({ reason, ...this.mayReturn }); return; }
     // Whoever came after we last heard from the guest is most likely that same guest (their browser
     // crashed, and they opened the link again). Of several, the latest: the ones before may be tries
-    // that died too. Only one, as two who knock at once would throw each other out (NetLink.host).
+    // that died too. Only one, as the seat goes to one of those who knock at once (NetLink.host).
     const back = this.spectators.filter((sp) => sp.came > this.heard).at(-1);
     this.guestLeft(reason);
     const room = this.game.online;
@@ -553,7 +563,7 @@ export class OnlineSession {
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
-    ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
+    ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash, n: 0 });
     if (mayPlay) this.offerSeat(sp);
     return true;
   }
@@ -599,7 +609,8 @@ export class OnlineSession {
     switch (msg.type) {
       case 'hello':
         // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
-        sp.config = typeof msg.config === 'string' ? msg.config : '';
+        // (A hello from before our latest tweaks reached them names a config they are about to leave, though we may be back on it.)
+        sp.config = typeof msg.config === 'string' && msg.n === (this.tweaksSent.get(sp.ch)?.n ?? 0) ? msg.config : '';
         if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) this.sendTweaks(sp.ch);
         break;
       case 'watch':
@@ -637,9 +648,11 @@ export class OnlineSession {
    * (They can be big, so a page that keeps asking must not make us queue them again and again.)
    */
   sendTweaks(ch: Channel): void {
-    if (this.tweaksSent.get(ch) === this.configHash) return;
-    this.tweaksSent.set(ch, this.configHash);
-    ch.send({ type: 'tweaks', files: this.game.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash });
+    const last = this.tweaksSent.get(ch);
+    if (last?.config === this.configHash) return;
+    const n = (last?.n ?? 0) + 1;
+    this.tweaksSent.set(ch, { config: this.configHash, n });
+    ch.send({ type: 'tweaks', files: this.game.tweaks.files ?? {}, configVersion: CONFIG_VERSION, config: this.configHash, n });
   }
 
   /**
@@ -796,26 +809,26 @@ export class OnlineSession {
       case 'mode': {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the mode
-        if (!this.betweenMatches) break;
+        if (!this.settingCounts('mode', msg.n) || !this.betweenMatches) break;
         const before = g.mode;
         g.setMode(msg.mode, { fromNet: true });
-        if (g.mode === before) break;
-        // Host: say back what it is now, so two changes that cross on the way settle on the host's last.
-        if (this.me === 0) this.link.send({ type: 'mode', mode: g.mode });
-        // Our "ready" (cleared) was for the mode before: let the other side know.
+        if (this.me !== 0 && g.mode === before) break;
+        // Host: say it back, changed or not: the guest may have passed over our last word on it, or be off it
+        // again (it changed just as we started a match, which put it back).
+        if (this.me === 0) this.sendSetting('mode');
+        // Our "ready" (cleared, if it changed) was for the mode before: let the other side know.
         this.sendPick();
         break;
       }
       case 'hazards': {
         if (this.watching) break;
         if (!this.hostMovedOn()) break; // or we would miss the level
-        if (!this.betweenMatches) break;
+        if (!this.settingCounts('hazards', msg.n) || !this.betweenMatches) break;
         const before = g.hazardLevel;
         g.setHazardLevel(msg.level, { fromNet: true });
-        if (g.hazardLevel === before) break;
-        // Host: say back what it is now, so two changes that cross on the way settle on the host's last.
-        if (this.me === 0) this.link.send({ type: 'hazards', level: g.hazardLevel });
-        // Our "ready" (cleared) was for the level before: let the other side know.
+        if (this.me !== 0 && g.hazardLevel === before) break;
+        if (this.me === 0) this.sendSetting('hazards'); // as with the mode
+        // Our "ready" (cleared, if it changed) was for the level before: let the other side know.
         this.sendPick();
         break;
       }
@@ -855,7 +868,7 @@ export class OnlineSession {
    * Guest or spectator: load the game with the host's tweaks (on top of this site's files) and play
    * with that, on joining or whenever the host changes them. Then say so, and go to the picker.
    */
-  async useHostTweaks({ files: sent, configVersion, config }: Extract<Received, { type: 'tweaks' }>): Promise<void> {
+  async useHostTweaks({ files: sent, configVersion, config, n: number }: Extract<Received, { type: 'tweaks' }>): Promise<void> {
     const g = this.game;
     const n = ++this.tweaksSeen;
     const changed = this.settled; // the host changed them after we joined
@@ -876,10 +889,11 @@ export class OnlineSession {
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
+    this.tweaksLoaded = isInt(number) ? number : 0;
     if (loaded && hash === this.configHash && this.settled) {
       // Tweaks we already play with (the host sent them again, or saved the same config): just say so,
       // and whether we are ready, which the host forgot when it saved.
-      this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash });
+      this.sayHello();
       this.sendPick();
       if (this.watching) this.link.send({ type: 'watch' });
       return;
@@ -904,7 +918,7 @@ export class OnlineSession {
     this.configHash = hash;
     this.hostTweaks = Object.keys(files).length;
     this.settled = true;
-    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: hash }); // before our pick (showMenu), so the host counts it
+    this.sayHello(); // before our pick (showMenu), so the host counts it
     const waiting = this.waitingStart;
     this.waitingStart = null;
     if (waiting?.config === hash) { this.beginMatch(waiting.start); return; }
@@ -1022,6 +1036,35 @@ export class OnlineSession {
       keys.consume(k.secondary); // no human/computer switch online
     }
     return changed;
+  }
+
+  /** Tell the other side which version and config we play with. */
+  sayHello(): void {
+    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash, n: this.tweaksLoaded });
+  }
+
+  /** This player changed the mode or the hazard level in the menu: tell the other side, and that we are no longer ready. */
+  settingChanged(what: 'mode' | 'hazards'): void {
+    if (this.me === 1) this.guestChanges[what]++;
+    this.sendSetting(what);
+    this.sendPick();
+  }
+
+  sendSetting(what: 'mode' | 'hazards'): void {
+    const g = this.game, n = this.guestChanges[what];
+    this.link.send(what === 'mode' ? { type: 'mode', mode: g.mode, n } : { type: 'hazards', level: g.hazardLevel, n });
+  }
+
+  /**
+   * The other side's mode or hazard level came, with this count of the guest's changes. The host takes the
+   * guest's whenever it comes. The guest takes the host's only if the host had the guest's latest by then:
+   * otherwise that one is about to replace it.
+   */
+  settingCounts(what: 'mode' | 'hazards', n: unknown): boolean {
+    const count = isInt(n) ? n : 0;
+    if (this.me !== 0) return count >= this.guestChanges[what];
+    this.guestChanges[what] = count;
+    return true;
   }
 
   /** Tell the other side what this player has picked. */
@@ -1178,7 +1221,7 @@ export class OnlineSession {
       };
       this.broadcast(this.matchMessage());
     }
-    this.stalled = 0;
+    this.stalled = this.waitShown = 0;
     g.beginPlaying();
   }
 
@@ -1214,6 +1257,9 @@ export class OnlineSession {
     lock.flush();
     this.flushFeed();
     this.stalled = waiting && !steps ? this.stalled + dt : 0;
+    const notice = g.config.net.waitingNoticeSeconds;
+    if (this.stalled > notice) this.waitShown = Math.max(notice, dt);
+    else if (!this.stalled) this.waitShown = Math.max(0, this.waitShown - dt);
     // Paused time is left out of the match stats (Game.frame).
     if (!lock.paused) g.matchStats?.net?.frame(dt * 1000, steps * world.dt * 1000, waiting, lock.delayTicks * world.dt * 1000, lock);
     if (!g.teamMatch) {
