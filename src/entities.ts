@@ -66,6 +66,8 @@ export interface Ship extends Body {
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
   channel: ChannelAbility | null;
   tractorTarget: Ship | null;
+  /** Held abilities the battery cut out, waiting for it to charge up a little or for a fresh press. */
+  ranDry: Record<Slot, boolean>;
   /** Damage owed by a held beam, paid in whole crew. */
   channelAcc: number;
   /** How far a held beam reaches this step (for drawing). */
@@ -105,6 +107,8 @@ export interface Drone extends Body {
   type: DroneType;
   owner: Ship;
   ab: SummonAbility;
+  /** Who launched it, once an effector has turned it. Until then that is its owner. */
+  launcher?: Ship;
   /** Which way a fighter circles its target. */
   side: number;
   angle: Radians;
@@ -130,6 +134,8 @@ export interface Projectile extends Body {
   owner: Ship;
   /** The ability that fired it (null for burst shards and drone bolts). */
   ability: ProjectileAbility | null;
+  /** Who launched it, once an effector has turned it. Until then that is its owner. */
+  launcher?: Ship;
   angle: Radians;
   damage: number;
   age: number;

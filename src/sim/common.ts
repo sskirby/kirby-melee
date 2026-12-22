@@ -1,7 +1,7 @@
 // Small pieces shared by the simulation's systems (src/sim/*.ts).
 
 import type { Radians } from '../angles.ts';
-import type { BeamAbility, DroneType, Input, ProjectileAbility, TeleportAbility } from '../types.ts';
+import type { Ability, BeamAbility, DroneType, Input, ProjectileAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Drone, CentralBody, Projectile, Ship, ShotSpec } from '../entities.ts';
 
 export const EMPTY_INPUT: Readonly<Input> = Object.freeze({ thrust: false, left: false, right: false, primary: false, secondary: false });
@@ -37,5 +37,12 @@ export type JumpSpec = Pick<TeleportAbility, 'destination' | 'color'> & Partial<
  * `damage`), asteroids, shots it can shoot down, and the central body, which only blocks it.
  */
 export type BeamTarget = CentralBody | Ship | Drone | Asteroid | Projectile;
+
+/**
+ * Whether a shot or drone is one the ship launched itself with this ability. Its owner and ability
+ * alone don't say so: two ships of a kind share the ability, and an effector changes the owner.
+ */
+export const isOwn = (e: Projectile | Drone, s: Ship, ab: Ability) =>
+  e.owner === s && (e.launcher ?? s) === s && (e.kind === 'drone' ? e.ab : e.ability) === ab;
 
 export const isCloaked = (t: { kind: string } & Partial<Pick<Ship, 'cloak'>>) => t.kind === 'ship' && (t.cloak ?? 0) > 0;

@@ -150,7 +150,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     shootable: { doc: 'Enemy shots can shoot it down.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
-    maxActive: { doc: 'Most of these shots the ship can have out at once; more uses do nothing.' },
+    maxActive: { doc: 'Most of these shots the ship can have out at once; more uses do nothing. Shots it stole from an enemy don\'t count.' },
     burstOnRelease: { doc: 'With burst: one shot per press, held until the key is let go, then it bursts.' },
     fuse: { doc: 'With explode: goes off only at the end of its life, not on contact.' },
   },

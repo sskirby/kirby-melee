@@ -182,7 +182,9 @@ twice), so energy capacity and regen are
 what limit how long a ship can keep firing; there are no per-ability cooldowns. An
 ability that lasts a while (shield, buff, cloak, a grapple's hold) can't be renewed
 while it is still on: pressing or holding does nothing until it runs out, and a held
-key fires it again the moment it does, if there is energy.
+key fires it again the moment it does, if there is energy. An ability that works
+while its key is held (tractor beam, stasis web, held beam, light wall) cuts out on an
+empty battery until it has charged up a little (`combat.heldRestartSeconds`).
 
 Everything about one ability type is in `src/abilities/<type>.ts`: its config shape,
 defaults, a description of each field (the type checker insists every field has one)

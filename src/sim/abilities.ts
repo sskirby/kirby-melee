@@ -5,7 +5,7 @@ import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../an
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
-import { TRAIL_STEP, isCloaked, type JumpSpec } from './common.ts';
+import { TRAIL_STEP, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
@@ -157,28 +157,36 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
 export function release(world: World, s: Ship, slot: Slot): void {
   const ab = s.cfg[slot];
   if (ab?.type === 'projectile' && ab.burst && ab.burstOnRelease) {
-    for (const p of world.projectiles) if (p.alive && p.owner === s && p.ability === ab) { p.alive = false; burst(world, p); }
+    for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) { p.alive = false; burst(world, p); }
   }
 }
 
+/** How many of the shots and drones it launched with an ability a ship has out, for maxActive. Stolen ones don't count. */
 export function countActive(world: World, s: Ship, ab: Ability): number {
   let n = 0;
-  for (const p of world.projectiles) if (p.alive && p.owner === s && p.ability === ab) n++;
-  for (const d of world.drones) if (d.alive && d.owner === s && d.ab === ab) n++;
+  for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) n++;
+  for (const d of world.drones) if (d.alive && isOwn(d, s, ab)) n++;
   return n;
 }
 
 /**
  * Held abilities, which drain energy for as long as the key is down: a light
  * wall laid behind the ship (trail), a burning beam (damagePerSecond), or a
- * tractor beam or stasis web.
+ * tractor beam or stasis web. A battery that can't pay for a step cuts the ability
+ * out. A key still held brings it back once there is combat.heldRestartSeconds of
+ * drain in the battery (or it is full), so it doesn't flicker on every drop of
+ * regen; a fresh press (`pressed`: the key went down on this step) brings it back on
+ * whatever there is.
  */
-export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean): void {
+export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean, pressed: boolean): void {
   s.channel = null;
   s.tractorTarget = null;
-  if (held && s.energy <= 0) refuse(world, s, slot);
-  if (!held || s.energy <= 0) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
-  s.energy = Math.max(0, s.energy - ab.drainPerSecond * world.dt);
+  const cost = ab.drainPerSecond * world.dt;
+  const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
+  if (pressed || s.energy >= restart) s.ranDry[slot] = false;
+  if (held && s.energy < cost) { s.ranDry[slot] = true; refuse(world, s, slot); }
+  if (!held || s.ranDry[slot]) { s.channelAcc = 0; if (ab.trail) s.wallLast = null; return; }
+  s.energy -= cost;
   s.channel = ab;
   if (ab.trail) layWall(world, s, ab);
   else if (ab.damagePerSecond > 0) burn(world, s, ab);
@@ -428,6 +436,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
 
 /** Effector: an enemy shot changes sides and turns on its maker, or just turns back if its maker is cloaked. */
 export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbility): void {
+  p.launcher ??= p.owner;
   p.owner = s;
   p.noFriendly = true;
   p.missed = null;
@@ -445,6 +454,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
 
 /** Effector: an enemy drone defects. A crewed one docks its crew with its new side. */
 export function subvertDrone(world: World, s: Ship, d: Drone): void {
+  d.launcher ??= d.owner;
   d.owner = s;
   d.attached = null;
   d.color = s.cfg.secondary?.color ?? d.color;
