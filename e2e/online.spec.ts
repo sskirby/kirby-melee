@@ -346,7 +346,15 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   const guest = await player(browser, { 'config/game.json': { arena: { width: 3000 } } });
   await connect(host, guest);
   const g = guest.page;
-  await expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
+  /** The host's own tweaks have arrived: any still on their way would replace the bad ones the test sends next. */
+  const joined = () => expect.poll(() => g.evaluate(() => window.kirbyMelee.ship('talon_interceptor').name), CONFIG_SWITCH).toBe(XSS);
+  await joined();
+  /** Join again once the host knows the guest left: a goodbye still on its way would end the new game too. */
+  const rejoin = async () => {
+    await expect.poll(() => host.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
+    await connect(host, guest);
+    await joined();
+  };
   await g.evaluate(() => window.kirbyMelee.setMode('team'));
   await g.evaluate(() => window.kirbyMelee.setMode('duel'));
   await expect(g.locator('#players .ship-card img')).toHaveCount(0);
@@ -358,14 +366,12 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
   await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // ...so are tweaks without a section the game needs...
-  await connect(host, guest);
-  await expect.poll(() => g.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await rejoin();
   await g.evaluate(() => { const k = window.kirbyMelee; k.toastText = null; k.render(); void k.online!.receive({ type: 'tweaks', files: { 'config/game.json': { render: null } }, config: 'x' }); });
   await expect(g.locator('#toast')).toHaveText(/could not be used/, CONFIG_SWITCH);
   expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // ...and so is a file outside config/.
-  await connect(host, guest);
-  await expect.poll(() => g.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+  await rejoin();
   await g.evaluate(() => window.kirbyMelee.online!.receive({ type: 'tweaks', files: { 'index.html': {} }, config: 'x' }));
   await expect.poll(() => g.evaluate(() => window.kirbyMelee.online)).toBeNull();
 
