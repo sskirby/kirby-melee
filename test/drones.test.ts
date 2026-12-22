@@ -64,6 +64,16 @@ test('a damaged drone returns only the crew that survived', () => {
   assert.equal(c.crew, before - crew * 2 + (crew - 1));
 });
 
+test('crew coming home never takes a ship past its maximum', () => {
+  const { w, c } = carrierWorld();
+  w.useAbility(c, 'secondary');
+  c.crew = c.crewMax; // made up its losses while they were out
+  for (const d of w.drones) d.life = 0;
+  for (let i = 0; i < 10 / w.dt && w.drones.length; i++) { c.vx = c.vy = 0; w.step([]); }
+  assert.equal(w.drones.length, 0);
+  assert.equal(c.crew, c.crewMax);
+});
+
 test('a ship will not launch its last crew as drones', () => {
   const { w, c } = carrierWorld();
   const ab = ability(c.cfg, 'secondary', 'summon');
@@ -116,6 +126,28 @@ test('a boarder whose time runs out while latched on lets go, so the planet can 
   d.x = w.centralBody.x + w.centralBody.r; d.y = w.centralBody.y;
   w.collide();
   assert.equal(d.alive, false);
+});
+
+test('a boarder flying home does not latch on again', () => {
+  const { w, t } = duel('ravager_hulk', 'dominion_wedge');
+  w.step([{ secondary: true }]);
+  const d = w.drones[0];
+  d.returning = true;
+  d.x = t.x; d.y = t.y;
+  w.collide();
+  assert.ok(!d.attached);
+});
+
+test('a latched drone is not killed by the edge of the planet', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge');
+  t.x = 400;
+  w.step([{ secondary: true }]);
+  hold(w, 1.5, [{}], s, t);
+  const d = w.drones[0];
+  assert.equal(d.attached, t);
+  d.x = w.centralBody.x + w.centralBody.r; d.y = w.centralBody.y;
+  w.collide();
+  assert.ok(d.alive);
 });
 
 test('a latched leech drains energy through a shield', () => {

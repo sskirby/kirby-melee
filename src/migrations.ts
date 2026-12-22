@@ -139,6 +139,23 @@ export const MIGRATIONS: Migration[] = [
       m.drop(game, 'asteroids.color', 'rock colours come from variety.centralBodyTypes[].asteroidColors now');
     },
   },
+  {
+    note: 'the sound "flame", which nothing played, is gone (flame throwers play flameRoar)',
+    run: (m) => {
+      const sound = 'config/sound.json';
+      m.drop(sound, 'sounds.flame', 'nothing in the game played it: tweak sounds.flameRoar instead');
+      // An event pointed at it would have nothing to play, so it goes back to its usual sound.
+      m.transform(sound, 'events', (events) => {
+        if (!isObj(events)) return events;
+        for (const [event, name] of Object.entries(events)) {
+          if (name !== 'flame') continue;
+          delete events[event];
+          m.warn(`The sound "flame" is gone, so the event ${event} plays its usual sound again`);
+        }
+        return events;
+      });
+    },
+  },
 ];
 
 export const CONFIG_VERSION = 1 + MIGRATIONS.length;

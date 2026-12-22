@@ -617,17 +617,17 @@ function NetInfo({ g }: GameProps) {
 
 // ---------------------------------------------------------------- HUD and sound
 
-/**
- * The two players' HUD panels. Only the frame is drawn here: the crew and energy
- * bars and the "dead" fade change every frame, so Game.updateHud writes those
- * straight into the page and React leaves them alone.
- */
 /** Who flies player i's ship, after its name: " (CPU)", or its skill if not normal (no longer than CPU: with a long name it must fit the panel), or online " (you)" / " (online)". */
 function playerTag(g: Game, i: number) {
   const c = g.controllers[i];
   return c && 'ai' in c ? ` (${c.ai.skill === 'normal' ? 'CPU' : SKILL_NAMES[c.ai.skill]})` : g.online && !g.spectating ? (i === g.online.me ? ' (you)' : ' (online)') : '';
 }
 
+/**
+ * The two players' HUD panels. Only the frame is drawn here: the crew and energy
+ * bars and the "dead" fade change every frame, so Game.updateHud writes those
+ * straight into the page and React leaves them alone.
+ */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   const tm = g.teamMatch;
   return (

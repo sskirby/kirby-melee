@@ -386,7 +386,6 @@ function addFlame(g: THREE.Object3D, at: [number, number, number], r: number, le
 }
 
 /** Looks with a detailed model; anything else is drawn by the renderer as before. */
-export const PROJECTILE_LOOKS = Object.keys(projectiles);
 /** Model size relative to the projectile's collision radius. */
 export const PROJECTILE_SCALE: Record<string, number> = { missile: 0.9, shard: 2, claw: 1.1, spit: 1, plasma: 1, singularity: 1, knife: 1.6, needle: 2.2, disc: 1, caustic: 1.1, bomb: 1, nova: 1, storm: 1, disruptor: 1, flame: 0.8 };
 export const DRONE_TYPES = Object.keys(drones) as DroneType[];

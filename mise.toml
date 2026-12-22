@@ -23,7 +23,7 @@ depends = ["install"]
 run = "node tools/serve.ts --built"
 
 [tasks.test]
-description = "Run the simulation tests"
+description = "Run the unit tests (test/*.test.ts)"
 depends = ["install"]
 run = "node --test test/*.test.ts"
 
@@ -69,7 +69,7 @@ depends = ["install"]
 run = "node tools/before-after.ts"
 
 [tasks.tla]
-description = "Model-check the online protocol (tla/Lockstep.tla) with TLC, the TLA+ model checker"
+description = "Model-check online play (tla/*.tla) with TLC, the TLA+ model checker"
 tools = { java = "temurin-21" } # only this task needs Java
 run = "node tools/tla.ts"
 

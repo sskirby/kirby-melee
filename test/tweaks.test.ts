@@ -307,6 +307,12 @@ test('migration 7: a player who switched variety off still gets their old fixed 
   }
 });
 
+test('migration 8: tweaks to the removed "flame" sound are dropped, and events pointed at it go back to their usual sound', () => {
+  const r = migrateTweaks({ 'config/sound.json': { sounds: { flame: { reverb: 1 } }, events: { bump: 'flame', over: 'transporter' } } }, 7);
+  assert.deepEqual(r.files['config/sound.json'], { events: { over: 'transporter' } });
+  assert.equal(r.warnings.length, 2);
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);
