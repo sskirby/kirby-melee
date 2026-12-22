@@ -3,6 +3,7 @@
 import { FULL_TURN, radians } from '../angles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
+import { cos, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
 
@@ -69,8 +70,8 @@ export function destroyAsteroid(world: World, a: Asteroid, canSplit: boolean): v
       world.spawnAsteroid({
         r,
         ...world.arena.pointFrom(a, th, r),
-        vx: a.vx + Math.cos(th) * kick,
-        vy: a.vy + Math.sin(th) * kick,
+        vx: a.vx + cos(th) * kick,
+        vy: a.vy + sin(th) * kick,
       });
     }
   }

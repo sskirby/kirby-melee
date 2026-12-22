@@ -10,6 +10,7 @@ import { statMultiplier, applyStatus, decloak } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
+import { cos, exp, sin } from '../trig.ts';
 import type { World } from '../sim.ts';
 import type { Ability, AreaAbility, BlinkAbility, ChannelAbility, ImprobabilityAbility, ProjectileAbility, RewindAbility, Slot, SummonAbility, TeleportAbility } from '../types.ts';
 import type { Asteroid, Body, Drone, Point, Projectile, Ship, Target } from '../entities.ts';
@@ -123,7 +124,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       if (ab.velocity === 'stop') { s.vx = 0; s.vy = 0; }
       else if (ab.velocity === 'reverse') { s.vx = -s.vx; s.vy = -s.vy; }
       else if (ab.velocity === 'rotate') {
-        const c = Math.cos(turn), sn = Math.sin(turn);
+        const c = cos(turn), sn = sin(turn);
         [s.vx, s.vy] = [s.vx * c - s.vy * sn, s.vx * sn + s.vy * c];
       }
       world.emit({ type: 'impact', x: s.x, y: s.y, color: ab.color });
@@ -197,7 +198,7 @@ function tractor(world: World, s: Ship, ab: ChannelAbility): void {
   s.tractorTarget = t;
   if (ab.drag) {
     // Stasis web: the target loses speed as if it flew through syrup.
-    const k = Math.exp(-ab.drag * world.dt);
+    const k = exp(-ab.drag * world.dt);
     t.vx *= k; t.vy *= k;
   }
   if (!ab.pullForce) return;
@@ -240,7 +241,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
       const d = ab.whaleDistance ?? 260, r = ab.whaleRadius ?? 40;
       const at = world.arena.pointFrom(t!, dir, d);
       if (world.arena.distance(at, world.centralBody) < world.centralBody.r + r + 20) { s.energy = s.cfg.energy.max; kind = 'tea'; break; }
-      world.spawnAsteroid({ ...at, r, vx: t!.vx - Math.cos(dir) * 120, vy: t!.vy - Math.sin(dir) * 120 });
+      world.spawnAsteroid({ ...at, r, vx: t!.vx - cos(dir) * 120, vy: t!.vy - sin(dir) * 120 });
       break;
     }
     case 'spin':
@@ -368,7 +369,7 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
     if (ab.drone === 'decoy') {
       // A decoy looks just like the ship and flies off ahead of it.
       Object.assign(d, { x: s.x, y: s.y, angle: s.angle, r: s.r, mass: s.mass,
-        vx: s.vx + Math.cos(s.angle) * ab.speed, vy: s.vy + Math.sin(s.angle) * ab.speed });
+        vx: s.vx + cos(s.angle) * ab.speed, vy: s.vy + sin(s.angle) * ab.speed });
     }
     world.drones.push(d);
   }
@@ -411,7 +412,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   const t = world.enemyOf(s, p);
   const sp = Math.max(Math.hypot(p.vx - s.vx, p.vy - s.vy), p.speed || 0, 200);
   const a = t ? world.arena.bearing(p, t) : turned(courseOf(p), HALF_TURN);
-  p.vx = s.vx + Math.cos(a) * sp; p.vy = s.vy + Math.sin(a) * sp;
+  p.vx = s.vx + cos(a) * sp; p.vy = s.vy + sin(a) * sp;
   p.angle = a;
   p.color = ab.color;
   p.age = Math.min(p.age, p.lifetime * 0.5); // fresh legs for the trip back

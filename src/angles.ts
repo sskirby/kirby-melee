@@ -8,6 +8,8 @@
 // two angles is an angle), so do it with the helpers here, which say what the
 // result is. `radians(n)` and `degrees(n)` label a number whose unit you know.
 
+import { atan2 } from './trig.ts';
+
 declare const unit: unique symbol;
 
 /** An angle in radians, counterclockwise from the +x axis. */
@@ -52,14 +54,14 @@ export function times<A extends Radians | Degrees>(angle: A, factor: number): A 
 export function turned(angle: Radians, by: Radians): Radians { return (angle + by) as Radians; }
 
 /** The direction of the vector (x, y). */
-export function angleOf(x: number, y: number): Radians { return Math.atan2(y, x) as Radians; }
+export function angleOf(x: number, y: number): Radians { return atan2(y, x) as Radians; }
 
 /**
  * How much of your view something takes up: the angle between the line to the
  * centre of a thing of `radius` and the line to its edge, seen from `distance`
  * away. Aim closer than this and you are pointing at it.
  */
-export function angularRadius(radius: number, distance: number): Radians { return Math.atan2(radius, distance) as Radians; }
+export function angularRadius(radius: number, distance: number): Radians { return atan2(radius, distance) as Radians; }
 
 /** Whether `angle` is less than `limit` away from zero, either way round. */
 export function within(angle: Radians, limit: number): boolean { return Math.abs(angle) < limit; }

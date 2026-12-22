@@ -11,6 +11,7 @@ import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, Projectil
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { inHazardPath } from './sim/hazards.ts';
+import { cos, sin } from './trig.ts';
 
 // Distances are in arena units, times in seconds.
 /** A cloaked enemy is noticed only when this close (plus its own radius). */
@@ -243,7 +244,7 @@ export class AIPilot {
       sit.danger = sit.hazard = true;
       // Across the path, toward whichever side of its centre line we are on already.
       const dx = w.arena.dx(h, s), dy = w.arena.dy(h, s);
-      const leftOfLine = dy * Math.cos(h.angle) - dx * Math.sin(h.angle) > 0;
+      const leftOfLine = dy * cos(h.angle) - dx * sin(h.angle) > 0;
       steer.heading = turned(h.angle, leftOfLine ? QUARTER_TURN : times(QUARTER_TURN, -1));
       steer.thrust = true;
       return;
