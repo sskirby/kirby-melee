@@ -26,7 +26,7 @@ import { ShipYard } from './ship-yard.ts';
 import type { BrokenRock } from './views/view.ts';
 import { drawables, makeView, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type GlowMesh, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
-import { SKY_DRIFT, SkyView } from './views/sky.ts';
+import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
@@ -226,10 +226,9 @@ export class Renderer {
     this.onResize = () => this.resize();
     this.resize();
     window.addEventListener('resize', this.onResize);
-    // A GPU that was reset has lost what was drawn into textures, the sky picture and the environment
+    // A GPU that was reset has lost what was drawn into textures, the environment
     // map, and three.js has forgotten its shaders and the clear colour: the next frame makes them again.
     this.onContextRestored = () => {
-      if (this.sky) this.sky.stale = true;
       this.scene.environment = null;
       this.prepared = false;
       this.gl.setClearColor(CLEAR_COLOR);
@@ -279,7 +278,7 @@ export class Renderer {
   followDensity(): void {
     const density = window.devicePixelRatio, ratio = Math.min(density, this.maxPixelRatio);
     if (ratio !== this.gl.getPixelRatio()) this.gl.setPixelRatio(ratio);
-    this.sky?.setPixelRatio(ratio);
+    this.sky?.setWindow(ratio, window.innerHeight);
     // A new screen can come without a resize. The query matches only this density, so each change needs a new one.
     this.densityChange?.removeEventListener('change', this.onResize);
     this.densityChange = window.matchMedia(`(resolution: ${density}dppx)`);
@@ -334,12 +333,13 @@ export class Renderer {
     const key = JSON.stringify([theme.centralBody, theme.background]);
     if (key === this.themeKey) return;
     this.themeKey = key;
-    if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
-    this.sky = new SkyView(this.game, theme.background, this.sprite, this.gl.getPixelRatio());
-    this.bgScene.add(this.sky.obj);
+    // The central body first: its picture is the one that matters, and a machine with few cores makes them in turn.
     if (this.centralBody) { this.root.remove(this.centralBody.obj); this.centralBody.dispose(); }
     this.centralBody = new CentralBodyView(this.game, theme.centralBody);
     this.root.add(this.centralBody.obj);
+    if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
+    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), window.innerHeight);
+    this.bgScene.add(this.sky.obj);
   }
 
   buildParticles(): void {
@@ -678,7 +678,7 @@ export class Renderer {
     prepareRocks(this.gl);
   }
 
-  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: clouds appearing as their textures arrive. */
+  /** Draw a frame. `frameDt` is how far the picture moves on: 0 while the game stands still. `realDt` is the time since the last frame, for what goes on regardless: the sky's pictures fading in as they arrive. */
   render(world: World | null | undefined, frameDt: number, realDt = frameDt): void {
     this.prepare();
     this.buildTheme();
@@ -699,9 +699,10 @@ export class Renderer {
     this.camera.position.set(this.view.x + sx, this.view.y + sy, height);
     this.camera.lookAt(this.view.x + sx, this.view.y + sy, 0);
     // Stars drift slowly with the camera for a hint of parallax.
-    this.bgCamera.position.set(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 1000);
-    this.bgCamera.lookAt(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 0);
-    this.sky?.bake(this.gl, this.bgScene, this.bgCamera);
+    const bx = skyDrift(this.view.x, this.arena.width), by = skyDrift(this.view.y, this.arena.height);
+    this.bgCamera.position.set(bx, by, 1000);
+    this.bgCamera.lookAt(bx, by, 0);
+    this.sky?.fit(this.bgCamera);
 
     this.composer.render(frameDt);
   }

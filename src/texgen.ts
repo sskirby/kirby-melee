@@ -1,4 +1,4 @@
-// The pixel math behind the procedural planet and nebula textures: plain
+// The pixel math behind the procedural planet textures: plain
 // numbers in, RGBA pixel arrays out, with no DOM or WebGL. That lets it run
 // in Web Workers (src/texture-worker.ts), several textures at once and off
 // the main thread, so making a match's sky never freezes the page.
@@ -8,11 +8,11 @@ import { Color } from 'three';
 import { makeRng } from './util.ts';
 import type { Theme } from './theme.ts';
 import type { Color as ColorString } from './types.ts';
+import { galaxyPixels, skyPixels, type GalaxySpec, type SkySpec } from './skygen.ts';
 import { skinPixels, type SkinKind, type SkinPixels } from './surfacegen.ts';
 import { platingPixels, type PlatingKind, type PlatingPixels } from './plating.ts';
 import { rockPixels, type RockPixels, type RockSpec } from './rockgen.ts';
 import { FULL_TURN } from './angles.ts';
-import { clamp01 } from './curves.ts';
 
 /** Seeded noise: noise() in [-1, 1], fbm() a fractal sum of it. */
 export interface Noise {
@@ -31,7 +31,7 @@ export function makeNoise(seed = 1): Noise {
   for (let i = 255; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
   for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
   for (let i = 0; i < 256; i++) vals[i] = rng() * 2 - 1;
-  // Written out by hand (no helper calls or closures): the sky and planet
+  // Written out by hand (no helper calls or closures): the planet
   // textures call this millions of times while the page loads. Same
   // arithmetic, in the same order, as fade(t) = t³(t(6t - 15) + 10) and
   // lerp(a, b, t) = a + (b - a)t, so the textures come out identical.
@@ -210,58 +210,13 @@ export function planetPixels(spec: Partial<Theme['centralBody']>, seed = spec.se
   return { y0, y1, surface, clouds, glow };
 }
 
-// ---------------------------------------------------------------- nebulas
-
-/** Cloud density (0-1) and color position (0-1) of a nebula at texture point (u, v). */
-function nebulaSample(fbm: Noise['fbm'], u: number, v: number, seed: number): [number, number] {
-  // Fade out toward the edges so the plane has no visible border.
-  const dx = u - 0.5, dy = v - 0.5;
-  const edge = 1 - smooth(0.25, 0.5, Math.sqrt(dx * dx + dy * dy));
-  const warp = fbm(u * 3, v * 3, seed, 3) * 1.5;
-  const n = fbm(u * 2.5 + warp, v * 2.5 - warp, seed * 0.37, 6);
-  const filaments = Math.abs(fbm(u * 6 + warp, v * 6, seed + 1, 4));
-  const density = Math.max(0, smooth(-0.05, 0.45, n) * 0.85 + (0.12 - filaments) * 1.4) * edge;
-  return [density, clamp01(n * 1.6 + 0.5)];
-}
-
-/**
- * How much cloud a nebula seed makes, as a fraction of the brightest seeds
- * (some seeds come out almost empty). Cheap: samples a coarse grid.
- */
-export function nebulaFullness(seed: number, grid = 40): number {
-  const { fbm } = makeNoise(seed);
-  let sum = 0;
-  for (let y = 0; y < grid; y++) for (let x = 0; x < grid; x++) sum += nebulaSample(fbm, (x + 0.5) / grid, (y + 0.5) / grid, seed)[0];
-  return sum / (grid * grid) / 0.12; // ~0.12 mean density is a rich, full cloud
-}
-
-/** Wispy colored nebula clouds with transparent gaps, for additive blending: size x size RGBA pixels. */
-export function nebulaPixels(palette: ColorString[], seed = 3, size = 512): Uint8ClampedArray {
-  const { fbm } = makeNoise(seed);
-  const data = new Uint8ClampedArray(size * size * 4);
-  const cols = palette.map(hex);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const [density, t] = nebulaSample(fbm, x / size, y / size, seed);
-      const k = t * (cols.length - 1);
-      const i0 = Math.floor(k), i1 = Math.min(cols.length - 1, i0 + 1);
-      const col = mix(cols[i0], cols[i1], k - i0);
-      const i = (y * size + x) * 4;
-      data[i] = col[0] * 255 * density;
-      data[i + 1] = col[1] * 255 * density;
-      data[i + 2] = col[2] * 255 * density;
-      data[i + 3] = 255;
-    }
-  }
-  return data;
-}
-
 // ---------------------------------------------------------------- jobs
 
 /** One texture (or part of one) to make. */
 export type TextureJob =
   | { kind: 'planet'; spec: Partial<Theme['centralBody']>; seed: number; y0: number; y1: number }
-  | { kind: 'nebula'; palette: ColorString[]; seed: number; size: number }
+  | { kind: 'sky'; sky: SkySpec; y0: number; y1: number }
+  | { kind: 'galaxy'; galaxy: GalaxySpec }
   | { kind: 'plating'; plating: PlatingKind }
   | { kind: 'skin'; skin: SkinKind }
   | { kind: 'rock'; rock: RockSpec };
@@ -278,7 +233,8 @@ export type JobReply = { id: number; result: AnyResult } | { id: number; error: 
 export function runHere(job: TextureJob): AnyResult {
   switch (job.kind) {
     case 'planet': return planetPixels(job.spec, job.seed, job.y0, job.y1);
-    case 'nebula': return nebulaPixels(job.palette, job.seed, job.size);
+    case 'sky': return skyPixels(job.sky, job.y0, job.y1);
+    case 'galaxy': return galaxyPixels(job.galaxy);
     case 'plating': return platingPixels(job.plating);
     case 'skin': return skinPixels(job.skin);
     case 'rock': return rockPixels(job.rock);
