@@ -131,6 +131,21 @@ test('a jump draws its burst even when the ship is firing as it lands', async ({
   expect(await blinks(page)).toEqual([{ drawn: true, by: 'teleport', effects: 2 }]);
 });
 
+test('a drone named like something every object has is drawn as a fighter', async ({ page }) => {
+  await openGame(page);
+  const drones = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'talon_interceptor'], humans: [true, true], seed: 2 });
+    const s = k.world!.ships[0];
+    Object.assign(s.cfg.secondary!, { drone: 'constructor' });
+    k.world!.useAbility(s, 'secondary');
+    k.setRendering(true);
+    k.tick(1 / 60);
+    return k.world!.drones.map((d) => d.type as string);
+  });
+  expect(drones).toEqual(['constructor', 'constructor']);
+});
+
 test('an improbable swap draws a rainbow burst where each ship was and is', async ({ page }) => {
   await openGame(page);
   await watchBlinks(page);
