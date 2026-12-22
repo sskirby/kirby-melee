@@ -12,6 +12,8 @@ export class Keyboard {
   private shortcutKeys = new Set<string>();
   /** Keys pressed since last poll (for menus/pause). */
   pressed = new Set<string>();
+  /** Keys let go since last poll. One that is only no longer in `down` may still be held: losing the focus empties that. */
+  released = new Set<string>();
   /** Keys pressed or auto-repeated by the OS (held down) since last poll, for menu lists. */
   typed = new Set<string>();
   /**
@@ -40,6 +42,7 @@ export class Keyboard {
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => {
+      this.released.add(e.code);
       for (const keys of [this.down, this.ignored, this.shortcutKeys]) keys.delete(e.code);
       // Ctrl comes up with a flight key still down: from now on it flies.
       if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
@@ -92,7 +95,7 @@ export class Keyboard {
     return had;
   }
 
-  clearPressed() { this.pressed.clear(); this.typed.clear(); }
+  clearPressed() { this.pressed.clear(); this.released.clear(); this.typed.clear(); }
 }
 
 /** Human-readable key name for the help text. */

@@ -314,9 +314,13 @@ test('the buttons that say Esc answer to it when the pause key is another one', 
   expect(await state()).toBe('playing');
   await kill(0);
   await expect(page.locator('#btn-between-quit')).toContainText('(hold Esc)');
-  await page.keyboard.down('Escape');
-  await tick(page, 65);
-  await page.keyboard.up('Escape');
+  for (const key of ['KeyP', 'Escape']) {
+    if (await state() === 'menu') { await start(); await kill(0); }
+    await page.keyboard.down(key);
+    await tick(page, 65);
+    await page.keyboard.up(key);
+    expect(await state(), key).toBe('menu');
+  }
   expect(await state()).toBe('menu');
   await start();
   await kill(1);

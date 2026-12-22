@@ -327,6 +327,25 @@ test('between duels a tap of Esc pauses the countdown, and another lets it go on
   expect(await state(page)).toBe('between');
   await press(page, 'Enter');
   expect(await state(page)).toBe('playing');
+
+  // Cmd empties the keys that are down: Esc is still held, so that is no tap. Nor is one let go in the next duel.
+  await toBetween(page);
+  await page.keyboard.down('Escape');
+  await tick(page);
+  await page.keyboard.press('Meta');
+  await tick(page);
+  await page.keyboard.up('Escape');
+  await tick(page);
+  await expect(next).not.toContainText('paused');
+  await page.keyboard.down('Escape');
+  await tick(page);
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+  await page.keyboard.up('Escape');
+  await tick(page);
+  await toBetween(page);
+  await tick(page);
+  await expect(next).not.toContainText('paused');
 });
 
 test('a local fight pauses when its window loses focus or its page is hidden, and waits to be resumed', async ({ page }) => {
@@ -351,6 +370,7 @@ test('a local fight pauses when its window loses focus or its page is hidden, an
     await away[how]();
     await expect(page.locator('#pause'), how).toBeVisible();
     const at = await time();
+    await page.keyboard.press('Escape');
     await away[how](); // once more, already paused
     await page.evaluate(() => { window.dispatchEvent(new Event('focus')); });
     await tick(page, 30);
@@ -370,6 +390,11 @@ test('a local fight pauses when its window loses focus or its page is hidden, an
 
     // Between duels the countdown waits instead, even with Esc on its way down.
     await toBetween(page);
+    await away[how]();
+    await tick(page, 300);
+    expect(await state(page), how).toBe('between');
+    await expect(page.locator('#btn-next'), how).toContainText('paused');
+    await toBetween(page);
     await page.keyboard.down('Escape');
     await tick(page);
     await away[how]();
@@ -378,8 +403,12 @@ test('a local fight pauses when its window loses focus or its page is hidden, an
     expect(await state(page), how).toBe('between');
     await expect(page.locator('#btn-next'), how).toContainText('paused');
     await toBetween(page, [false, false]);
+    await page.keyboard.down('Escape');
+    await tick(page);
+    await away.blur();
     await away[how]();
     await tick(page, 300);
+    await page.keyboard.up('Escape');
     expect(await state(page), how).toBe('playing');
   }
 });

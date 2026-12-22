@@ -732,6 +732,7 @@ test('a team battle online: each player hears that the other is ready, the secon
   await run(host, guest, 2, spectator);
   await expect(between(host)).toContainText('Hold Esc to leave.');
   await expect(between(guest)).not.toContainText('Hold Esc to leave.');
+  for (const p of [host, guest]) await expect(between(p)).not.toContainText('paused');
   await host.page.keyboard.press('Enter');
   await run(host, guest, 2, spectator);
   await expect(between(host)).toContainText('Waiting for your opponent... Hold Esc to leave.');
@@ -1478,4 +1479,42 @@ test('the input delay follows the ping: a quick link starts and plays with a sho
   expect(await guest.page.evaluate(() => !!window.kirbyMelee.matchStats?.net)).toBe(true);
   for (const p of [host, guest]) expect(p.errors).toEqual([]);
   for (const p of [host, guest]) await p.context.close();
+});
+
+test('losing the focus pauses nothing online, and Esc held between duels leaves, whoever starts the next one meanwhile', async ({ browser }) => {
+  const { host, guest } = await duelUnderway(browser);
+  await host.page.evaluate(() => { window.dispatchEvent(new Event('blur')); });
+  await run(host, guest, 30);
+  expect(await host.page.evaluate(() => window.kirbyMelee.onlinePaused)).toBe(false);
+
+  // A team battle seen from the guest's page alone, between two duels.
+  const g = guest.page;
+  await g.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.setRendering(false);
+    k.startMatch({ teams: [ids.slice(0, 3), ids.slice(3, 6)], seed: 1 });
+    k.endDuel({ crew: [5, 0], energy: [5, 0] });
+  });
+  const tick = (n: number) => g.evaluate((n) => { for (let i = 0; i < n; i++) window.kirbyMelee.tick(1 / 60); }, n);
+  const left = () => g.evaluate(() => window.kirbyMelee.betweenTimer);
+  await g.keyboard.press('Escape');
+  await tick(1);
+  await expect(g.locator('#between')).toContainText('Hold Esc to leave.');
+  await g.evaluate(() => { const k = window.kirbyMelee; k.startDuel(); k.endDuel({ crew: [5, 0], energy: [5, 0] }); });
+  await expect(g.locator('#between'), 'said for that countdown only').not.toContainText('Hold Esc to leave.');
+
+  const before = await left();
+  await g.keyboard.down('Escape');
+  await tick(30);
+  expect(before - await left(), 'the countdown runs on, as the other side\'s does').toBeCloseTo(0.5);
+  await g.evaluate(() => window.kirbyMelee.startDuel()); // as when the other player is ready
+  await tick(10);
+  expect((await state(guest)).state).toBe('playing');
+  await tick(25);
+  await g.keyboard.up('Escape');
+  expect((await state(guest)).state).toBe('menu');
+  expect(await g.evaluate(() => window.kirbyMelee.online)).toBeNull();
+  expect([...host.errors, ...guest.errors]).toEqual([]);
+  await host.context.close();
+  await guest.context.close();
 });

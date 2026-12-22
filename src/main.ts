@@ -17,6 +17,7 @@ import { forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts
 import { MatchStats, NetStats, countEvent, loadErrorReporting, reportDuel, reportError, reportMatch, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
+import { rampUp } from './curves.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Ui } from './ui.tsx';
 import type { Channel } from './net.ts';
@@ -618,7 +619,6 @@ export class Game {
     this.state = 'between';
     this.betweenTimer = this.config.teams.intermissionSeconds;
     this.countdownPaused = false;
-    this.leaveHold = null;
     this.leaveHint = false;
     if (this.online) this.online.next = { me: false, them: this.online.next?.them ?? false };
     this.setOverlay('between');
@@ -698,12 +698,12 @@ export class Game {
     if (this.online || !this.controllers.some((c) => 'human' in c)) return;
     if (this.state === 'playing') this.togglePause();
     else if (this.state === 'between') { this.countdownPaused = true; this.leaveHold = null; this.render(); }
-    else return;
-    this.keys.clearPressed(); // an Esc pressed just before must not undo it
+    else if (this.state !== 'paused') return;
+    this.keys.clearPressed(); // an Esc pressed just before must not end the pause
   }
 
   /** How far Esc has been held towards leaving the battle between duels, 0 to 1. */
-  get leaveProgress(): number { return Math.min(1, (this.leaveHold ?? 0) / LEAVE_HOLD_SECONDS); }
+  get leaveProgress(): number { return rampUp(this.leaveHold ?? 0, LEAVE_HOLD_SECONDS); }
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
   playersShips(): ReadonlySet<number> {
@@ -795,19 +795,29 @@ export class Game {
     return this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape');
   }
 
-  /** A tick between two duels: Esc held leaves, a tap of it pauses the countdown or lets it go on, and the countdown runs. */
-  countDown(dt: number): void {
-    if (this.leaveHold !== null) {
-      if (this.keys.isDown(this.config.controls.pause) || this.keys.isDown('Escape')) {
-        this.leaveHold += dt;
-        if (this.leaveProgress >= 1) { this.quitMatch(); return; }
-      } else {
-        this.leaveHold = null;
-        if (this.online) this.leaveHint = true;
-        else this.countdownPaused = !this.countdownPaused;
-      }
+  /**
+   * Esc, pressed between duels, leaves the battle once it has been held long enough, even if the next duel
+   * started meanwhile (online the other player may start it). Let go sooner it was a tap, which pauses the countdown or lets it go on.
+   */
+  holdToLeave(dt: number): void {
+    if (this.leaveHold === null) return;
+    const keys = [this.config.controls.pause, 'Escape'];
+    if (keys.some((k) => this.keys.isDown(k))) {
+      this.leaveHold += dt;
+      if (this.leaveProgress < 1) return;
+      this.leaveHold = null;
+      if (this.state === 'between' || this.state === 'playing') this.quitMatch();
+      return;
     }
-    if (!this.online && (this.countdownPaused || this.leaveHold !== null)) return; // no duel starts under a held Esc
+    this.leaveHold = null;
+    if (this.state !== 'between' || !keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
+    if (this.online) this.leaveHint = true;
+    else this.countdownPaused = !this.countdownPaused;
+  }
+
+  /** The countdown between two duels. */
+  countDown(dt: number): void {
+    if (!this.online && (this.countdownPaused || this.leaveHold !== null)) return; // no duel starts by itself under a held Esc
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
   }
@@ -837,6 +847,7 @@ export class Game {
     }
     const modeKey = this.config.controls.mode;
     if (modeKey && this.keys.consume(modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
+    this.holdToLeave(dt);
     if (this.state === 'between') this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.toggleMute();
