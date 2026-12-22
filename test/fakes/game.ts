@@ -52,8 +52,8 @@ export class FakeGame implements Shared {
   toastText: string | null = null;
   /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
   left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
-  /** Why the other side is gone, while the fight or its result stays on screen, and whether their invite link still leads to the game. */
-  parted: { reason: string; keepInvite?: boolean } | null = null;
+  /** Why the other side is gone, while the fight or its result stays on screen, whether their invite link still leads to the game, and whether they are offered a reload. */
+  parted: { reason: string; keepInvite?: boolean; reload?: boolean } | null = null;
   /** This browser's page is out of sight (see hide). */
   hidden = false;
   /** What the tab's title would have told a player looking elsewhere. */
@@ -199,8 +199,8 @@ export class FakeGame implements Shared {
     this.overlay = 'online';
   }
 
-  stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
-    this.parted = { reason, keepInvite };
+  stayBehind(reason: string, may: { keepInvite?: boolean; reload?: boolean } = {}): void {
+    this.parted = { reason, keepInvite: may.keepInvite, ...may };
     if (this.state === 'playing') this.state = this.overlay = 'stopped';
   }
 

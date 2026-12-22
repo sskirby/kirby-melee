@@ -216,7 +216,7 @@ export class Game {
   /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom), nor any key for `parted`. The dialog takes no focus then either. */
   dialogGrace = 0;
   /** Online, the other side is gone (`reason`) but the fight, or its result, stays on screen until the player moves on. */
-  parted: { reason: string; keepInvite?: boolean } | null = null;
+  parted: { reason: string; keepInvite?: boolean; reload?: boolean } | null = null;
   /** Online, while the match stands still: Esc has opened the box to leave from. */
   waitMenu = false;
   /** The page's own title, while the tab says something else (notify). */
@@ -1400,11 +1400,11 @@ export class Game {
   }
 
   /** The other side is gone (`reason`) while a fight or its result is on screen: leave it there, the fight at a standstill. */
-  stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
+  stayBehind(reason: string, may: { keepInvite?: boolean; reload?: boolean } = {}): void {
     this.endTracking('quit');
     this.notify(null);
-    if (!keepInvite) forgetInvite();
-    this.parted = { reason, keepInvite };
+    if (!may.keepInvite) forgetInvite();
+    this.parted = { reason, keepInvite: may.keepInvite, ...may };
     this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, as above
     this.hold = null;
     this.waitMenu = false;

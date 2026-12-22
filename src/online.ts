@@ -735,7 +735,7 @@ export class OnlineSession {
   }
 
   /** The game is over and no room is left. A fight or its result stays on screen. */
-  endHere(reason: string, may: { keepInvite?: boolean } = {}): void {
+  endHere(reason: string, may: { keepInvite?: boolean; reload?: boolean } = {}): void {
     const g = this.game;
     if (!this.hostMovedOn()) return; // the ending may be here already, though this screen has not played up to it
     if (!g.showsMatch) { g.leaveOnline({ reason, ...may }); return; }
@@ -821,7 +821,7 @@ export class OnlineSession {
   /**
    * The other side runs another version of the game: one of us loaded the page before the
    * site was updated. Say whose copy is older, by these two numbers of ours and theirs (protocol
-   * versions, or when the releases were built), offer the older side a reload, and leave.
+   * versions, or when the releases were built), offer the older side a reload, and leave. A fight or its result stays on screen.
    */
   versionsDiffer(ours: number, theirs: unknown): void {
     const them = this.watching ? 'the host' : 'your opponent';
@@ -831,14 +831,21 @@ export class OnlineSession {
       : theirsOlder ? (this.me === 0 ? 'Your opponent\'s copy of the game is older than yours. Ask them to reload the page and join again.'
         : 'The host\'s copy of the game is older than yours. Ask them to reload the page and host again.')
         : `You and ${them} are running different versions of the game. Both reload the page, then host and join again.`;
-    reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
+    if (this.mixed) countEvent(`online/outdated/${this.role}`); // (they did play)
+    else reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
     if (this.me === 0 && theirsOlder) this.guestLeft(reason);
-    else this.game.leaveOnline({ reason, reload: !theirsOlder, ...(!theirsOlder && this.mayReturn) });
+    else this.endHere(reason, { reload: !theirsOlder, ...(!theirsOlder && this.mayReturn) });
   }
 
   /** The same, for releases that differ (Release). */
   releasesDiffer(theirs: unknown): void {
     this.versionsDiffer(this.game.release.at, (theirs as Partial<Release>).at);
+  }
+
+  /** With two releases in the room, this is as far as we can play together: tell the other side so, and this player. */
+  endMixed(): void {
+    this.link.send({ type: 'bye', outdated: true });
+    this.releasesDiffer(this.mixed);
   }
 
   /** For leaving without a goodbye: the host's room stays open, so the invite link a guest or spectator came by still works. */
@@ -876,7 +883,9 @@ export class OnlineSession {
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
-    ch.send({ type: 'hello', v: PROTOCOL_VERSION, release: this.game.release, config: this.configHash, n: 0 });
+    // (The guest of our match, whom we have yet to miss, only waits for its seat here, and may go on with another release.)
+    const guest = this.inMatch && !!ch.token && ch.token === this.link.token;
+    ch.send({ type: 'hello', v: PROTOCOL_VERSION, ...(!guest && { release: this.game.release }), config: this.configHash, n: 0 });
     if (mayPlay) this.offerSeat(sp);
     return true;
   }
@@ -1257,7 +1266,7 @@ export class OnlineSession {
     }
     // A match began meanwhile, which a real host starts only under the config it last sent us.
     if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
-    if (loaded && hash !== config && this.mixed) { this.releasesDiffer(this.mixed); return; } // that is why
+    if (this.mixed && !missing && hash !== config) { this.endMixed(); return; } // that is why
     if (!loaded || hash !== config) {
       const them = this.watching ? 'the host' : 'your opponent';
       const reason = missing ? `${missing.message}, so you left the game. Check your internet connection, then reload the page to join again.`
@@ -1487,8 +1496,7 @@ export class OnlineSession {
   maybeStart(): void {
     const g = this.game;
     if (this.mixed && g.picks[this.me].ready && !this.awaitsMatch) { // there won't be another until one of us reloads
-      this.link.send({ type: 'bye', outdated: true });
-      this.releasesDiffer(this.mixed);
+      this.endMixed();
       return;
     }
     if (this.me !== 0 || !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash) return;

@@ -35,8 +35,8 @@ export interface PickView { ship: string; ready: boolean; budget: number; team: 
 
 /** The session around matches (online.ts). */
 export type SessionMessage =
-  /** First thing each side says: protocol version, release and a hash of its game and ship config. A guest or spectator says it again after loading the host's tweaks, with the number `n` they came with (0: none so far). */
-  | { type: 'hello'; v: number; release: Release; config: string; n: number }
+  /** First thing each side says: protocol version, release (left out where it may be another) and a hash of its game and ship config. A guest or spectator says it again after loading the host's tweaks, with the number `n` they came with (0: none so far). */
+  | { type: 'hello'; v: number; release?: Release; config: string; n: number }
   /** Host: its config tweaks, for a guest or spectator whose config differs, and to everyone whenever it saves new ones. `n` counts the times it sent any on this connection. */
   | { type: 'tweaks'; files: TweakFiles; configVersion: number; config: string; n: number }
   | { type: 'ping'; ts: number }

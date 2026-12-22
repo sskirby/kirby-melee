@@ -697,7 +697,8 @@ function PartedButtons({ g, why }: GameProps & { why?: boolean }) {
       {why && <Note className="text-center">{partedNote(g)}</Note>}
       <div className="flex flex-wrap items-center justify-center gap-3">
         {open && <Button id="btn-wait-next" big onClick={() => g.waitForNext()}>Wait for someone else <Shortcut g={g}>Enter</Shortcut></Button>}
-        <Button id="btn-parted-menu" big={!open} onClick={() => g.leaveParted()}>Back to menu <Shortcut g={g}>{open ? 'Esc' : 'Enter'}</Shortcut></Button>
+        {g.parted?.reload && <Button id="btn-parted-reload" big onClick={() => location.reload()}>Reload</Button>}
+        <Button id="btn-parted-menu" big={!open && !g.parted?.reload} onClick={() => g.leaveParted()}>Back to menu <Shortcut g={g}>{open ? 'Esc' : 'Enter'}</Shortcut></Button>
       </div>
     </div>);
 }

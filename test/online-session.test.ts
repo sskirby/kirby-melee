@@ -74,6 +74,12 @@ test('players who loaded the page before and after an update are told to reload,
   // Built at the same moment, or saying nonsense: nobody knows whose is older.
   ({ r } = await meet('guest', { id: 'two', at: 1 }));
   for (const g of [r.host, r.guest]) assert.match(g.left!.reason!, /running different versions of the game\. Both reload/);
+  ({ r } = await meet('guest', { id: 'two', at: '9' } as unknown as Release));
+  assert.match(r.host.left!.reason!, /running different versions of the game\. Both reload/);
+  // Talk of releases from one like ours is only a goodbye.
+  r = await room();
+  r.host.online!.receive({ type: 'bye', outdated: true });
+  assert.match(r.host.awaiting!.reason, /^Your opponent left the game/);
   // A spectator leaves alone.
   const { r: watched, page } = await meet('watcher', TWO);
   assert.match(page.left!.reason!, /^The host's copy of the game is older than yours/);
@@ -1110,9 +1116,12 @@ test('a guest who comes back to a match with a newer release plays it to its end
     assert.deepEqual([r.host.left, guest.left], [null, null]);
     r[first].online!.setReady();
     r.settle();
-    assert.match(r.host.left!.reason!, /^Your copy of the game is older than your opponent's\. Reload the page .* then host again/);
-    assert.equal(r.host.left!.reload, true);
-    assert.match(guest.left!.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again/);
+    // Whoever was still looking at the result can.
+    assert.deepEqual([r.host.state, guest.state, r.host.left, guest.left], ['over', 'over', null, null]);
+    assert.match(r.host.parted!.reason, /^Your copy of the game is older than your opponent's\. Reload the page .* then host again/);
+    assert.equal(r.host.parted!.reload, true);
+    assert.match(guest.parted!.reason, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again/);
+    assert.equal(guest.parted!.reload, false);
   }
 });
 
@@ -1162,6 +1171,24 @@ test('a guest who comes back with a release whose config files changed is told w
     await r.until(() => guest.left !== null, 'the guest gave up');
   } finally { globalThis.fetch = real; }
   assert.match(guest.left!.reason!, /^The host's copy of the game is older than yours/);
+  r.settle();
+  assert.equal(r.host.state, 'stopped');
+  assert.match(r.host.parted!.reason, /^Your copy of the game is older than your opponent's/);
+  assert.equal(r.host.parted!.reload, true);
+});
+
+test('a guest who comes back with an older release that can\'t read the host\'s tweaks is offered a reload', async () => {
+  const r = await withToken();
+  r.guest.online!.close(true);
+  r.settle();
+  const guest = await browser(width(3100));
+  guest.release = { id: 'zero', at: 0 };
+  r.rejoin(guest);
+  guest.online!.receive({ type: 'hello', v: PROTOCOL_VERSION, release: r.host.release, config: 'x' });
+  guest.online!.receive({ type: 'tweaks', files: {}, configVersion: 999, config: 'x', n: 1 });
+  await r.until(() => guest.left !== null, 'the guest gave up');
+  assert.match(guest.left!.reason!, /^Your copy of the game is older than your opponent's/);
+  assert.equal(guest.left!.reload, true);
 });
 
 test('a guest lost several times, or at the very start of a match, or while it is paused, still gets it back', async () => {
@@ -1294,6 +1321,18 @@ test('the guest\'s seat is given back before the host has noticed only if nothin
   r.watch(early, { token: 'secret' });
   r.pass(11);
   assert.deepEqual([r.host.online!.absence, early.joining, r.watchers[0].joining], ['gone', 'TEST', null]);
+  // Also if it is a newer release by now, which others are told of.
+  await backAgain(r);
+  r.run(20);
+  r.guestLink.loses = () => true;
+  wait(500);
+  const [updated, other] = [await browser(), await browser()];
+  updated.release = other.release = TWO;
+  r.watch(updated, { token: 'secret' });
+  r.watch(other, { token: 'another' });
+  r.pass(11);
+  assert.deepEqual([r.host.online!.absence, updated.joining, updated.left?.reason, other.joining], ['gone', 'TEST', undefined, null]);
+  assert.match(other.left!.reason!, /^The host's copy of the game is older/);
 });
 
 test('a match sent to a guest who has begun one, or without saying how many had begun, is not taken', async () => {

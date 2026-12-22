@@ -1306,6 +1306,18 @@ test('each player is told when the other wants a rematch, and a "ready" outlasts
     await other.page.keyboard.press('KeyF'); // ready, by the fire key
     await expect.poll(async () => { await run(host, guest, 2); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
   }
+
+  // The guest came back to this one with a newer release, say: they can't play another. Both keep the result, and the older side is offered a reload.
+  await bothOver();
+  for (const [at, p] of [host, guest].entries()) await p.page.evaluate((at) => { const k = window.kirbyMelee; k.release = { id: `built at ${at}`, at }; k.online!.mixed = { id: 'other', at: 1 - at }; }, at);
+  await guest.page.click('#btn-rematch');
+  await expect(host.page.locator('#over')).toContainText("Your copy of the game is older than your opponent's.");
+  await expect(host.page.locator('#over button')).toHaveText(['Reload', 'Back to menu (Enter)', 'Watch replay (R)']);
+  await expect(guest.page.locator('#over')).toContainText("The host's copy of the game is older than yours.");
+  await expect(guest.page.locator('#over button')).toHaveText(['Back to menu (Enter)', 'Watch replay (R)']);
+  const reloaded = host.page.waitForEvent('load');
+  await host.page.click('#btn-parted-reload');
+  await reloaded;
   expect([...host.errors, ...guest.errors]).toEqual([]);
   await host.context.close();
   await guest.context.close();
