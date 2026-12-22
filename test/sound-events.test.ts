@@ -15,8 +15,9 @@ const { sound: shipped } = await loadConfig(readJson);
 function listening() {
   const d = duel('iron_swarm', 'starwing_brawler');
   const { sound } = fakeSound(shipped);
-  const names: string[] = [];
-  sound.play = (name) => { if (name) names.push(name); return null; };
+  const names: string[] = [], times: (number | undefined)[] = [];
+  sound.play = (name, _x, ev) => { if (name) { names.push(name); times.push(ev?.time); } return null; };
+  const loopSound = sound.loopSound.bind(sound);
   sound.loopSound = (name, _ship, key = name) => { if (name) names.push(name); return key; };
   sound.ownShips = new Set([d.s.id]);
   /** What these events, one after another, play. */
@@ -24,7 +25,7 @@ function listening() {
     for (const e of events) sound.onEvent(e, d.w);
     return names.splice(0);
   };
-  return { ...d, sound, names, hear };
+  return { ...d, sound, names, times, hear, loopSound };
 }
 
 test('each kind of event plays its sound', () => {
@@ -99,6 +100,34 @@ test('each kind of event plays its sound', () => {
   }
 });
 
+test('each kind of weapon and ability plays its sound', () => {
+  const { s, hear } = listening();
+  const uses: [key: string, plays: string[]][] = [
+    ['projectile', ['blaster']], ['projectile.bolt', ['blaster']], ['projectile.slug', ['railgun']], ['projectile.crystal', ['railgun']],
+    ['projectile.needle', ['railgun']], ['projectile.missile', ['missile']], ['projectile.mine', ['mine']], ['projectile.shard', ['shard']],
+    ['projectile.claw', ['klaw']], ['projectile.spit', ['spit']], ['projectile.caustic', ['spit']], ['projectile.plasma', ['plasmaTorpedo']],
+    ['projectile.storm', ['plasmaTorpedo']], ['projectile.singularity', ['singularityLaunch']], ['projectile.nova', ['singularityLaunch']],
+    ['projectile.disruptor', ['singularityLaunch']], ['projectile.knife', ['knife']], ['projectile.disc', ['disc']], ['projectile.bomb', ['transporter']],
+    ['shield', ['shield']], ['buff', ['boost']], ['summon', ['launch']], ['maneuver', ['flip']], ['transform', ['transform']],
+    ['improbability', []], // the "improbable" event says what came of it
+  ];
+  for (const [key, plays] of uses) {
+    const [type, look] = key.split('.');
+    s.cfg = { ...s.cfg, primary: { type, look } as typeof s.cfg.primary };
+    assert.deepEqual(hear({ type: 'ability', id: s.id, slot: 'primary', ability: 'projectile' }), plays, key);
+  }
+  for (const what of ['mine', 'blast'] as const) assert.deepEqual(hear({ type: 'explosion', what, size: 10, x: 0, y: 0, color: '#fff' }), ['explosion'], what);
+  // A new "ability." entry fails here until it is listed above (the flamethrower's loops: see below).
+  const listed = [...uses.map(([key]) => `ability.${key}`), 'ability.projectile.flame'];
+  assert.deepEqual(Object.keys(shipped.events!).filter((k) => k.startsWith('ability.')).sort(), listed.sort());
+});
+
+test('a hazard\'s sound lasts as long as what it announces', () => {
+  const { s, hear, times } = listening();
+  hear({ type: 'hazard', hazard: 'flare', phase: 'warning', angle: s.angle, time: 2.5, x: 0, y: 0, color: '#fff' });
+  assert.deepEqual(times, [2.5]);
+});
+
 test('the end of a fight, a guest joining and sound coming on each have their sound', () => {
   const { sound, names } = listening();
   for (const cue of ['over', 'over.loss', 'over.draw', 'over.duel'] as const) sound.result(cue);
@@ -108,7 +137,7 @@ test('the end of a fight, a guest joining and sound coming on each have their so
 });
 
 test('engines, held abilities, a looping weapon, a shield running out and low crew are heard', () => {
-  const { w, s, t, sound, names } = listening();
+  const { w, s, t, sound, names, loopSound } = listening();
   const heardNow = () => { sound.update(w); return names.splice(0).sort(); };
   s.shield = 1;
   assert.deepEqual(heardNow(), []);
@@ -130,6 +159,12 @@ test('engines, held abilities, a looping weapon, a shield running out and low cr
   s.cfg = flame;
   sound.onEvent({ type: 'ability', id: s.id, slot: 'primary', ability: 'projectile' }, w);
   assert.deepEqual(heardNow(), ['flameRoar']);
+
+  // And it catches light first: the loop's own "start" sound, once.
+  sound.loopSound = loopSound;
+  sound.synth!.startLoop = () => ({ node: { gain: { setTargetAtTime() {} } }, sources: [], pan: { pan: { setTargetAtTime() {} } } }) as never;
+  assert.deepEqual(heardNow(), ['flameIgnite']);
+  assert.deepEqual(heardNow(), []);
 });
 
 test('every sound the config names is in its list of sounds', async () => {

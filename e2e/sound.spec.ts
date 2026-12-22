@@ -420,7 +420,7 @@ test('a shot fired with its key is heard, and the mute key is remembered', async
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.setRendering(false));
   await page.keyboard.press('Shift'); // browsers only start audio after a key press or click
-  await page.waitForFunction(() => window.kirbyMelee.sound.ready);
+  await page.waitForFunction(() => window.kirbyMelee.sound.ready && window.kirbyMelee.sound.chimed); // past the "sound on" blip
   const fire = await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, true], seed: 1 });
