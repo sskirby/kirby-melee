@@ -16,6 +16,7 @@
 // along it, with a small shader; colours are over-bright so the bloom glows.
 
 import * as THREE from 'three';
+import { SQ } from '../fx/glsl.ts';
 import { freeTree } from '../dispose.ts';
 import { toRadians } from '../angles.ts';
 import { clamp01, quickening } from '../curves.ts';
@@ -24,6 +25,7 @@ import type { Hazard, World } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
 
 const NOISE = /* glsl */ `
+  ${SQ}
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -82,8 +84,8 @@ const FLARE = /* glsl */ `
       // flowing outward, the far edge, and a swelling glow on the limb.
       float pulse = 0.85 - 0.15 * cos(beat);
       float fill = wedge * outside * countdown(r, k, inner, line, pulse);
-      float edges = exp(-pow(off * r / line, 2.0)) * outside * step(0.45, fract(r * 18.0 - time * 1.5)) * (0.25 + 0.75 * k) * (1.0 - 0.5 * r);
-      float far = exp(-pow((r - 1.0) / line, 2.0)) * wedge * (0.2 + 0.5 * k);
+      float edges = exp(-sq(off * r / line)) * outside * step(0.45, fract(r * 18.0 - time * 1.5)) * (0.25 + 0.75 * k) * (1.0 - 0.5 * r);
+      float far = exp(-sq((r - 1.0) / line)) * wedge * (0.2 + 0.5 * k);
       vec2 d = vP - vec2(inner, 0.0);
       float swell = exp(-dot(d, d) / (0.0004 + 0.004 * k * k)) * (0.6 + 2.6 * k) * pulse;
       c = color * (fill + edges + far) + mix(color, vec3(1.0), 0.5) * swell;
@@ -110,7 +112,7 @@ const JETS = /* glsl */ `
     float x = abs(vP.x), y = abs(vP.y);
     if (x < inner || x > 1.0 || y > halfWidth + line * 6.0) discard; // nothing is drawn beside the jets
     float taper = 1.0 - x;
-    float axis = exp(-pow(y / line, 2.0));
+    float axis = exp(-sq(y / line));
     vec3 c;
     if (phase < 0.5) {
       // Calm: just a faint line along the axis, so players can watch it turn.
@@ -119,8 +121,8 @@ const JETS = /* glsl */ `
       // Building: faint bands that fill outward with a bright leading edge, dashed edges flowing
       // outward, the far ends, and the axis brightening and pulsing with sparks running along it.
       float pulse = 0.8 - 0.2 * cos(beat);
-      float sparks = smoothstep(0.75, 0.95, noise(vec2(x * 40.0 - time * 8.0, 0.0))) * exp(-pow(y / (line * 3.0), 2.0));
-      float edges = exp(-pow((y - halfWidth) / line, 2.0)) * step(0.5, fract(x * 22.0 - time * 2.0)) * (0.15 + 0.6 * k);
+      float sparks = smoothstep(0.75, 0.95, noise(vec2(x * 40.0 - time * 8.0, 0.0))) * exp(-sq(y / (line * 3.0)));
+      float edges = exp(-sq((y - halfWidth) / line)) * step(0.5, fract(x * 22.0 - time * 2.0)) * (0.15 + 0.6 * k);
       float band = 1.0 - smoothstep(0.0, line, y - halfWidth);
       float end = (1.0 - x) / line;
       float far = exp(-end * end) * (0.2 + 0.5 * k);
@@ -129,7 +131,7 @@ const JETS = /* glsl */ `
       // Firing: two beams of plasma flowing outward, a white-hot core, fading in and out.
       float body = 1.0 - smoothstep(halfWidth * 0.55, halfWidth, y);
       float flow = fbm(vec2(x * 10.0 - time * 7.0, y / halfWidth * 2.5));
-      float core = exp(-pow(y / (halfWidth * 0.18), 2.0));
+      float core = exp(-sq(y / (halfWidth * 0.18)));
       float fade = smoothstep(0.0, 0.08, k) * (1.0 - smoothstep(0.8, 1.0, k));
       c = (color * body * (0.15 + 0.6 * flow) + vec3(1.0) * core * 0.5) * pow(taper, 0.8) * fade;
     }

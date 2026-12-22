@@ -40,7 +40,7 @@ adding to that file or writing a helper of your own.
   fails if you forget: it isn't drawn, or online play loses it.
 - **Ability type:** the steps at the top of `src/abilities/index.ts`, and a case
   in `want` (`src/ai.ts`), or the computer pilot never uses it.
-- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts`,
+- **Hull type:** a file in `src/hulls/`, registered in `src/hulls/index.ts` and `names.ts`,
   using the toolkit from `src/models.ts`, the parts in `src/hulls/parts.ts` and
   the curved shapes in `src/hulls/shapes.ts`. Look at it in
   `/tools/ship-gallery.html?only=<ship id>` (dev server).
@@ -126,6 +126,9 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
 
 Keep the whole wait on CI under two minutes. To wait for a PR's CI, run `mise run pr ci <number>` instead of polling GitHub or
 reading logs: it ends when CI does, and shows each failed test with its error, and whether it is flaky.
+
+Whatever a command prints stays in an agent's context, so ours print little when all is well: the tests, only
+their failures and totals. Keep new tools that way. If you don't know how much another command prints, send it to a file and read the end.
 
 ### When a change needs more than a test
 

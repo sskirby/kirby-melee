@@ -25,9 +25,9 @@
 // shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
-import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
+import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, joinError, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
@@ -120,6 +120,8 @@ export class OnlineLobby {
   /** The invite link for `code`. */
   link = '';
   joinCode = '';
+  /** The last code that came from an invite link, followed or pasted. */
+  linked = '';
   status = '';
   error = false;
   /** The connection being made, until it connects or fails. */
@@ -134,14 +136,31 @@ export class OnlineLobby {
 
   /** Show the dialog afresh (optionally joining a code straight away). */
   open(code?: string): void {
-    Object.assign(this, { code: null, link: '', joinCode: code ?? '', status: '', error: false });
+    Object.assign(this, { code: null, link: '', joinCode: code ?? '', linked: normalizeCode(code ?? ''), status: '', error: false });
     this.game.setOverlay('online');
     if (code) this.join(code);
   }
 
-  setJoinCode(code: string): void {
-    this.joinCode = code;
+  /**
+   * What was typed or pasted in the code box. Of an invite link only its code stays. The rest is left as it is until
+   * Join: rewriting it as it is typed moves the cursor, and doubles the letters of a keyboard that composes words.
+   */
+  setJoinCode(text: string): void {
+    const code = linkCode(text);
+    if (code) this.linked = code;
+    this.joinCode = code ?? text;
     this.game.render();
+  }
+
+  /**
+   * Join the code in the box, by its letters and digits. One of the wrong length is not looked up, unless an invite
+   * link gave it: its host's codes may be another length than ours.
+   */
+  submit(): void {
+    const code = this.joinCode = normalizeCode(this.joinCode), want = this.game.config.net.roomCodeLength;
+    if (!code || code.length === want || code === this.linked) { this.game.render(); void this.join(code); return; }
+    this.cancel(false); // whatever was still connecting would write over this
+    this.setStatus(`A room code has ${want} letters and digits.`, true);
   }
 
   setStatus(text: string, isError = false): void {
@@ -312,7 +331,7 @@ export class OnlineSession {
   configHash: string;
   /** Host: the config the guest last said it plays with (its hello); a match starts only once it is ours. */
   guestConfig = '';
-  /** Guest playing with the host's tweaks: how many files they change. */
+  /** Guest playing with the host's tweaks: how many files they change (not counting what only the host uses, such as its controls). */
   hostTweaks?: number;
   /** Guest and spectators: host tweaks received so far; only the latest is loaded. */
   tweaksSeen = 0;
@@ -493,9 +512,9 @@ export class OnlineSession {
   }
 
   /** If this error is a limit the game went over, count it: too many would mean that honest matches meet it. */
-  countOverLimit(err: unknown, kind: string, tweaked: unknown = this.hostTweaks ?? this.game.tweaks.tweaked): void {
+  countOverLimit(err: unknown, kind: string): void {
     const limit = err instanceof WorldFullError ? 'things' : err instanceof TooSlowError ? 'time' : null;
-    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? { mode: this.game.mode }, { role: this.role, kind, tweaked: tweaked ? 'yes' : 'no' });
+    if (limit) reportOverLimit(limit, this.game.matchStats?.info ?? { mode: this.game.mode }, { role: this.role, kind, tweaked: this.game.fightTweaked });
   }
 
   /**
@@ -916,9 +935,9 @@ export class OnlineSession {
   /** Guest or spectator: switch to the host's config, with these of its tweaks, and say so. `changed`: we were already playing with an earlier one. */
   playWith(config: Config, hash: string, files: TweakFiles, changed: boolean): void {
     const g = this.game;
-    g.useGameConfig(config);
+    this.hostTweaks = countFightFiles(files);
+    g.useGameConfig({ ...config, tweaks: this.hostTweaks });
     this.configHash = hash;
-    this.hostTweaks = Object.keys(files).length;
     this.settled = true;
     this.sayHello(); // before our pick (showMenu), so the host counts it
     const waiting = this.waitingStart;
