@@ -95,7 +95,7 @@ const SHIELD_WARNING = 0.3;
 const JUMP_WARNING = 0.2;
 /** ...and an evasive buff sooner, since a shot may still get through it. */
 const EVADE_WARNING = 0.4;
-/** The enemy's beam is a threat when its nose is this near to pointing at us... */
+/** The enemy's beam is a threat when its nose is this near to pointing at us (or further off, if the beam sweeps or aims itself)... */
 const BEAM_THREAT_AIM = fromDegrees(10);
 /** ...and it is firing or charging already, or has the energy to and is ready within this many seconds. */
 const BEAM_THREAT_TIME = 0.05;
@@ -543,7 +543,7 @@ export class AIPilot {
       case 'shield':
         if (affordable && sit.flareArriving) return true;
         if (!affordable || !enemy) return false;
-        return this.incoming(SHIELD_WARNING) || this.beamOnMe(enemy, distance);
+        return this.incoming(SHIELD_WARNING) || this.beamOnMe(enemy);
       case 'blink':
         return affordable && this.wantBlink(ab, sit, other);
       case 'teleport':
@@ -613,7 +613,7 @@ export class AIPilot {
       if (s.energy >= ab.energyCost + RAM_SPARE_ENERGY) sit.ramming = true;
       return sit.noseWithin(RAM_AIM);
     }
-    if (ab.evadeChance) return this.incoming(EVADE_WARNING) || this.beamOnMe(enemy, distance);
+    if (ab.evadeChance) return this.incoming(EVADE_WARNING) || this.beamOnMe(enemy);
     if (ab.zeroVelocity) return sit.fallingIntoCentralBody(1);
     if (danger) { sit.thrustOverride = true; return true; }
     return !!enemy && distance > BOOST_DISTANCE && sit.aimedWithin(BOOST_AIM);
@@ -748,21 +748,35 @@ export class AIPilot {
     return threats;
   }
 
-  /** Is a beam of the enemy's pointed at us, in range and able to fire? */
-  beamOnMe(enemy: Ship | null, dist: number): boolean {
+  /** Is a beam of the enemy's bearing on us, in range and able to fire? */
+  beamOnMe(enemy: Ship | null): boolean {
     if (!enemy) return false;
     const w = this.world, s = this.ship;
-    const bears = (['primary', 'secondary'] as const).some((slot) => {
+    const distance = w.arena.distance(s, enemy);
+    return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
-      if (dist > beam.range + s.r) return false;
-      if (enemy.charging?.ab === beam || enemy.sweep?.ab === beam) return true;
+      if (distance > beam.range + s.r || !this.beamBears(enemy, beam)) return false;
+      if (enemy.charging?.ab === beam) return true;
+      if (enemy.sweep?.ab === beam) return !enemy.sweep.hit.has(s.id); // it hits each ship only once
       if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;
       return isPowered(w, enemy, slot) && enemy.cd[slot] <= BEAM_THREAT_TIME;
     });
-    if (!bears) return false;
-    const toMe = w.arena.bearing(enemy, s);
-    return within(normAngle(toMe - enemy.angle), BEAM_THREAT_AIM);
+  }
+
+  /**
+   * Would this beam, fired now, go our way? Most go where the enemy's nose points, and one that sweeps
+   * covers its arc to each side of it. One that aims itself picks its own target, which may be a shot
+   * or a drone of ours. (One that charges first does neither, as in `useAbility`.)
+   */
+  beamBears(enemy: Ship, beam: BeamAbility | ChannelAbility): boolean {
+    const w = this.world, s = this.ship;
+    let reach: number = BEAM_THREAT_AIM;
+    if (isBeam(beam) && beam.chargeTime <= 0) {
+      if (beam.sweepArc > 0) reach = Math.max(reach, toRadians(degrees(beam.sweepArc / 2)));
+      else if (beam.autoAim) return w.autoTarget(enemy, beam) === s;
+    }
+    return within(normAngle(w.arena.bearing(enemy, s) - enemy.angle), reach);
   }
 
   /**
