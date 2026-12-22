@@ -1,0 +1,998 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "enabled": {
+   "type": "boolean"
+  },
+  "masterVolume": {
+   "$ref": "#/definitions/Amount"
+  },
+  "menuVolume": {
+   "$ref": "#/definitions/Amount"
+  },
+  "stereoWidth": {
+   "$ref": "#/definitions/Amount"
+  },
+  "events": {
+   "type": "object",
+   "additionalProperties": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "boolean",
+      "const": false
+     }
+    ]
+   },
+   "description": "Event name -> sound name (false or missing = silent).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "sounds": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/definitions/Recipe"
+   },
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "bumpMaxVolumeSpeed": {
+   "$ref": "#/definitions/Amount"
+  },
+  "vary": {
+   "anyOf": [
+    {
+     "$ref": "#/definitions/Vary"
+    },
+    {
+     "type": "boolean",
+     "const": false
+    }
+   ],
+   "description": "Per-play randomness for every one-shot that doesn't set its own."
+  },
+  "hitMaxVolumeDamage": {
+   "$ref": "#/definitions/Amount",
+   "description": "A shot doing this much damage hits at full volume; a 0-damage one at hitMinVolume."
+  },
+  "hitMinVolume": {
+   "$ref": "#/definitions/Amount"
+  },
+  "master": {
+   "$ref": "#/definitions/MasterSettings"
+  }
+ },
+ "additionalProperties": false,
+ "description": "config/sound.json: src/audio.ts has a default for whatever it leaves out.",
+ "definitions": {
+  "Amount": {
+   "type": "number",
+   "description": "Any number a sound uses: the browser's audio stops the game with an error at far bigger ones.",
+   "minimum": -1000000,
+   "maximum": 1000000
+  },
+  "Recipe": {
+   "type": "object",
+   "properties": {
+    "wave": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "sine",
+        "square",
+        "sawtooth",
+        "triangle"
+       ],
+       "description": "(Not \"custom\", which needs a wave table.)"
+      },
+      {
+       "type": "string",
+       "enum": [
+        "noise",
+        "pink",
+        "brown"
+       ]
+      }
+     ]
+    },
+    "freq": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Amount"
+      },
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Amount"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Amount"
+       },
+       "minItems": 1,
+       "maxItems": 1
+      }
+     ],
+     "description": "A frequency in Hz, or [start, end] for a sweep."
+    },
+    "duration": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Amount"
+      },
+      {
+       "type": "string",
+       "const": "time"
+      }
+     ],
+     "description": "Seconds, or \"time\" to last as long as the event's `time` (charge-ups)."
+    },
+    "delay": {
+     "$ref": "#/definitions/Amount",
+     "description": "Seconds after the sound starts before this layer starts."
+    },
+    "attack": {
+     "$ref": "#/definitions/Duration"
+    },
+    "hold": {
+     "$ref": "#/definitions/Amount",
+     "description": "Seconds held at full volume before the fade-out."
+    },
+    "volume": {
+     "$ref": "#/definitions/Amount"
+    },
+    "unison": {
+     "$ref": "#/definitions/Amount",
+     "description": "Copies played together, detuned across `spread` cents and panned across `width`."
+    },
+    "spread": {
+     "$ref": "#/definitions/Amount"
+    },
+    "width": {
+     "$ref": "#/definitions/Amount"
+    },
+    "fm": {
+     "type": "object",
+     "properties": {
+      "ratio": {
+       "$ref": "#/definitions/Amount"
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "depth": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "sine",
+        "square",
+        "sawtooth",
+        "triangle"
+       ],
+       "description": "(Not \"custom\", which needs a wave table.)"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Frequency modulation: a second oscillator at `ratio` x the pitch (or at `freq`) wobbling the pitch by `depth` Hz.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "vibrato": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "$ref": "#/definitions/Amount"
+      },
+      "depth": {
+       "$ref": "#/definitions/Amount"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "tremolo": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "$ref": "#/definitions/Amount"
+      },
+      "depth": {
+       "$ref": "#/definitions/Amount"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Volume wobble: `depth` 0 to 1.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "drive": {
+     "$ref": "#/definitions/Amount",
+     "description": "Saturation: 0 is clean, 1 is gritty, more is fuzz."
+    },
+    "sweep": {
+     "$ref": "#/definitions/Duration",
+     "description": "Seconds the `freq` sweep takes (default: the whole layer), then it holds: a fast \"pew\" drop."
+    },
+    "filter": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "allpass",
+        "bandpass",
+        "highpass",
+        "highshelf",
+        "lowpass",
+        "lowshelf",
+        "notch",
+        "peaking"
+       ]
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "q": {
+       "$ref": "#/definitions/Amount"
+      },
+      "sweep": {
+       "$ref": "#/definitions/Duration"
+      },
+      "lfo": {
+       "type": "object",
+       "properties": {
+        "rate": {
+         "$ref": "#/definitions/Amount"
+        },
+        "depth": {
+         "$ref": "#/definitions/Amount"
+        }
+       },
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "description": "`sweep`: seconds the cutoff sweep takes; `lfo`: cutoff wobble, `depth` in cents (1200 = an octave each way).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "ring": {
+     "type": "object",
+     "properties": {
+      "freq": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "ratio": {
+       "$ref": "#/definitions/Amount"
+      },
+      "mix": {
+       "$ref": "#/definitions/Amount"
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "sine",
+        "square",
+        "sawtooth",
+        "triangle"
+       ],
+       "description": "(Not \"custom\", which needs a wave table.)"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Ring modulation: multiply by an oscillator at `freq` (or `ratio` x the pitch); `mix` 0 to 1. Metallic, robotic, bell-like.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "crush": {
+     "$ref": "#/definitions/Amount",
+     "description": "Bitcrush: round the wave to this many bits (2 is harsh, 6 is a light grit)."
+    },
+    "resonate": {
+     "type": "object",
+     "properties": {
+      "freqs": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Amount"
+       }
+      },
+      "q": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "freqs"
+     ],
+     "additionalProperties": false,
+     "description": "Struck-metal body: narrow band-pass filters ringing at these frequencies (Hz), `q` how narrow (default 40).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "pan": {
+     "$ref": "#/definitions/Amount",
+     "description": "Stereo offset of this layer, -1 (left) to 1 (right)."
+    },
+    "repeat": {
+     "type": "object",
+     "properties": {
+      "count": {
+       "$ref": "#/definitions/WholeNumber"
+      },
+      "every": {
+       "$ref": "#/definitions/Duration"
+      },
+      "jitter": {
+       "$ref": "#/definitions/Share"
+      },
+      "decay": {
+       "type": "number",
+       "description": "How loud each repeat is next to the one before. (Much more than 2 gets too loud for a number.)",
+       "minimum": 0,
+       "maximum": 2
+      },
+      "detune": {
+       "$ref": "#/definitions/Amount"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "fade": {
+     "$ref": "#/definitions/Duration",
+     "description": "Looped sounds: fade in and out over this long."
+    },
+    "layers": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Voice"
+     }
+    },
+    "sequence": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Voice"
+     }
+    },
+    "step": {
+     "$ref": "#/definitions/Duration"
+    },
+    "detune": {
+     "$ref": "#/definitions/Amount"
+    },
+    "minInterval": {
+     "$ref": "#/definitions/Duration"
+    },
+    "positional": {
+     "type": "boolean"
+    },
+    "loop": {
+     "type": "boolean"
+    },
+    "holdFor": {
+     "$ref": "#/definitions/Duration",
+     "description": "Loops played for a held trigger (an ability's sound): keep going this long after the last shot (default 0.3 s)."
+    },
+    "start": {
+     "type": "string",
+     "description": "Loops: a one-shot sound to play when the loop starts (a whoosh before a roar)."
+    },
+    "reverb": {
+     "$ref": "#/definitions/Amount",
+     "description": "How much goes to the space reverb, 0 to 1 (default master.reverb.send)."
+    },
+    "vary": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Vary"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ],
+     "description": "Per-play randomness (default: the file's top-level `vary`); false for none."
+    },
+    "sizePitch": {
+     "$ref": "#/definitions/Amount",
+     "description": "Loops: pitch follows ship size, (30 / radius) ^ sizePitch, so small ships whine and big ones rumble."
+    }
+   },
+   "additionalProperties": false,
+   "description": "A named sound: one voice, layers played together, or a sequence played one after another.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Duration": {
+   "type": "number",
+   "description": "Seconds.",
+   "minimum": 0,
+   "maximum": 1000000
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "WholeNumber": {
+   "type": "integer",
+   "description": "How many times, where a big number costs nothing.",
+   "minimum": 0
+  },
+  "Share": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 1
+  },
+  "Voice": {
+   "type": "object",
+   "properties": {
+    "wave": {
+     "anyOf": [
+      {
+       "type": "string",
+       "enum": [
+        "sine",
+        "square",
+        "sawtooth",
+        "triangle"
+       ],
+       "description": "(Not \"custom\", which needs a wave table.)"
+      },
+      {
+       "type": "string",
+       "enum": [
+        "noise",
+        "pink",
+        "brown"
+       ]
+      }
+     ]
+    },
+    "freq": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Amount"
+      },
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Amount"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      },
+      {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Amount"
+       },
+       "minItems": 1,
+       "maxItems": 1
+      }
+     ],
+     "description": "A frequency in Hz, or [start, end] for a sweep."
+    },
+    "duration": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/Amount"
+      },
+      {
+       "type": "string",
+       "const": "time"
+      }
+     ],
+     "description": "Seconds, or \"time\" to last as long as the event's `time` (charge-ups)."
+    },
+    "delay": {
+     "$ref": "#/definitions/Amount",
+     "description": "Seconds after the sound starts before this layer starts."
+    },
+    "attack": {
+     "$ref": "#/definitions/Duration"
+    },
+    "hold": {
+     "$ref": "#/definitions/Amount",
+     "description": "Seconds held at full volume before the fade-out."
+    },
+    "volume": {
+     "$ref": "#/definitions/Amount"
+    },
+    "unison": {
+     "$ref": "#/definitions/Amount",
+     "description": "Copies played together, detuned across `spread` cents and panned across `width`."
+    },
+    "spread": {
+     "$ref": "#/definitions/Amount"
+    },
+    "width": {
+     "$ref": "#/definitions/Amount"
+    },
+    "fm": {
+     "type": "object",
+     "properties": {
+      "ratio": {
+       "$ref": "#/definitions/Amount"
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "depth": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "sine",
+        "square",
+        "sawtooth",
+        "triangle"
+       ],
+       "description": "(Not \"custom\", which needs a wave table.)"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Frequency modulation: a second oscillator at `ratio` x the pitch (or at `freq`) wobbling the pitch by `depth` Hz.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "vibrato": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "$ref": "#/definitions/Amount"
+      },
+      "depth": {
+       "$ref": "#/definitions/Amount"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "tremolo": {
+     "type": "object",
+     "properties": {
+      "rate": {
+       "$ref": "#/definitions/Amount"
+      },
+      "depth": {
+       "$ref": "#/definitions/Amount"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Volume wobble: `depth` 0 to 1.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "drive": {
+     "$ref": "#/definitions/Amount",
+     "description": "Saturation: 0 is clean, 1 is gritty, more is fuzz."
+    },
+    "sweep": {
+     "$ref": "#/definitions/Duration",
+     "description": "Seconds the `freq` sweep takes (default: the whole layer), then it holds: a fast \"pew\" drop."
+    },
+    "filter": {
+     "type": "object",
+     "properties": {
+      "type": {
+       "type": "string",
+       "enum": [
+        "allpass",
+        "bandpass",
+        "highpass",
+        "highshelf",
+        "lowpass",
+        "lowshelf",
+        "notch",
+        "peaking"
+       ]
+      },
+      "freq": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "q": {
+       "$ref": "#/definitions/Amount"
+      },
+      "sweep": {
+       "$ref": "#/definitions/Duration"
+      },
+      "lfo": {
+       "type": "object",
+       "properties": {
+        "rate": {
+         "$ref": "#/definitions/Amount"
+        },
+        "depth": {
+         "$ref": "#/definitions/Amount"
+        }
+       },
+       "additionalProperties": false,
+       "patternProperties": {
+        "^_": {}
+       }
+      }
+     },
+     "additionalProperties": false,
+     "description": "`sweep`: seconds the cutoff sweep takes; `lfo`: cutoff wobble, `depth` in cents (1200 = an octave each way).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "ring": {
+     "type": "object",
+     "properties": {
+      "freq": {
+       "anyOf": [
+        {
+         "$ref": "#/definitions/Amount"
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 2,
+         "maxItems": 2
+        },
+        {
+         "type": "array",
+         "items": {
+          "$ref": "#/definitions/Amount"
+         },
+         "minItems": 1,
+         "maxItems": 1
+        }
+       ],
+       "description": "A frequency in Hz, or [start, end] for a sweep."
+      },
+      "ratio": {
+       "$ref": "#/definitions/Amount"
+      },
+      "mix": {
+       "$ref": "#/definitions/Amount"
+      },
+      "wave": {
+       "type": "string",
+       "enum": [
+        "sine",
+        "square",
+        "sawtooth",
+        "triangle"
+       ],
+       "description": "(Not \"custom\", which needs a wave table.)"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Ring modulation: multiply by an oscillator at `freq` (or `ratio` x the pitch); `mix` 0 to 1. Metallic, robotic, bell-like.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "crush": {
+     "$ref": "#/definitions/Amount",
+     "description": "Bitcrush: round the wave to this many bits (2 is harsh, 6 is a light grit)."
+    },
+    "resonate": {
+     "type": "object",
+     "properties": {
+      "freqs": {
+       "type": "array",
+       "items": {
+        "$ref": "#/definitions/Amount"
+       }
+      },
+      "q": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "freqs"
+     ],
+     "additionalProperties": false,
+     "description": "Struck-metal body: narrow band-pass filters ringing at these frequencies (Hz), `q` how narrow (default 40).",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "pan": {
+     "$ref": "#/definitions/Amount",
+     "description": "Stereo offset of this layer, -1 (left) to 1 (right)."
+    },
+    "repeat": {
+     "type": "object",
+     "properties": {
+      "count": {
+       "$ref": "#/definitions/WholeNumber"
+      },
+      "every": {
+       "$ref": "#/definitions/Duration"
+      },
+      "jitter": {
+       "$ref": "#/definitions/Share"
+      },
+      "decay": {
+       "type": "number",
+       "description": "How loud each repeat is next to the one before. (Much more than 2 gets too loud for a number.)",
+       "minimum": 0,
+       "maximum": 2
+      },
+      "detune": {
+       "$ref": "#/definitions/Amount"
+      }
+     },
+     "additionalProperties": false,
+     "description": "Play this layer `count` times, `every` seconds apart (randomized by `jitter`, 0 to 1), each `decay` x as loud and up to `detune` cents off.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "fade": {
+     "$ref": "#/definitions/Duration",
+     "description": "Looped sounds: fade in and out over this long."
+    }
+   },
+   "additionalProperties": false,
+   "description": "One oscillator or noise source (see config/sound.json and the README's Sound section).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Vary": {
+   "type": "object",
+   "properties": {
+    "pitch": {
+     "type": "number",
+     "minimum": 0,
+     "exclusiveMaximum": 1
+    },
+    "filter": {
+     "$ref": "#/definitions/Share"
+    },
+    "volume": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1000
+    }
+   },
+   "additionalProperties": false,
+   "description": "Each play picks a factor within ± these fractions: 0.08 = ±8%.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "MasterSettings": {
+   "type": "object",
+   "properties": {
+    "lowpass": {
+     "$ref": "#/definitions/Amount"
+    },
+    "bassBoost": {
+     "$ref": "#/definitions/Amount"
+    },
+    "compressor": {
+     "type": "boolean"
+    },
+    "reverb": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/ReverbSettings"
+      },
+      {
+       "type": "boolean",
+       "const": false
+      }
+     ]
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ReverbSettings": {
+   "type": "object",
+   "properties": {
+    "seconds": {
+     "type": "number",
+     "description": "(Longer takes the page too long to work out.)",
+     "minimum": 0,
+     "maximum": 10
+    },
+    "damping": {
+     "$ref": "#/definitions/Amount"
+    },
+    "send": {
+     "$ref": "#/definitions/Amount"
+    },
+    "volume": {
+     "$ref": "#/definitions/Amount"
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

@@ -1,106 +1,225 @@
-// Checks a loaded config before the game uses it. Config can come from places a
+// Checks a config file before the game uses it. Config can come from places a
 // player doesn't control (an imported tweaks file, an online host's tweaks), so
-// every value must have the type the game expects: numbers are finite numbers,
-// colors are #hex, ids and key codes are plain words. Anything else is refused
-// with an error naming the field. (HTML is escaped as well; this is the first wall.)
+// each file must match its JSON schema: every setting the game needs is there, and each
+// has a type and a value the game can work with. Anything else is refused with an error
+// naming the field. (HTML is escaped as well; this is the first wall.)
+//
+// The schemas in schemas/ are made from the types in src/types.ts, src/abilities/ and
+// src/audio.ts by `mise run docs` (tools/config-schemas.ts). This is a small checker for
+// the part of JSON Schema they use, rather than a library, for errors a player can act on.
 
-import type { Config } from './types.ts';
+import controls from '../schemas/controls.json' with { type: 'json' };
+import game from '../schemas/game.json' with { type: 'json' };
+import net from '../schemas/net.json' with { type: 'json' };
+import ship from '../schemas/ship.json' with { type: 'json' };
+import shipList from '../schemas/ship-list.json' with { type: 'json' };
+import sound from '../schemas/sound.json' with { type: 'json' };
+import teams from '../schemas/teams.json' with { type: 'json' };
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
-const kind = (v: unknown) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
+/** The JSON Schema keywords the checker knows. test/schema.test.ts fails if a schema uses another. */
+export interface Schema {
+  $schema?: string;
+  $ref?: string;
+  definitions?: Record<string, Schema>;
+  description?: string;
+  type?: string;
+  const?: unknown;
+  enum?: unknown[];
+  anyOf?: Schema[];
+  properties?: Record<string, Schema>;
+  patternProperties?: Record<string, Schema>;
+  additionalProperties?: Schema | false;
+  required?: string[];
+  minProperties?: number;
+  items?: Schema;
+  minItems?: number;
+  maxItems?: number;
+  uniqueItems?: boolean;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  pattern?: string;
+}
 
-export const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-export const SHIP_ID = /^[a-z0-9_-]{1,64}$/i;
-const KEY_CODE = /^[A-Za-z0-9]{1,32}$/;
-/** Keys whose values (or array items) are colors. */
-const COLOR_KEY = /(?:colou?rs?|palettes?|accent|engine|tint)$/i;
+const SCHEMAS = { controls, game, net, ship, shipList, sound, teams } as unknown as Record<ConfigFileKind, Schema>;
+export type ConfigFileKind = 'controls' | 'game' | 'net' | 'ship' | 'shipList' | 'sound' | 'teams';
+
+/** What a string of each of these types should look like, for the error message. */
+const LOOKS_LIKE: Record<string, string> = {
+  Color: 'a color like #ff8800',
+  KeyCode: 'a key code like "KeyW"',
+  ShipId: 'a ship id made of letters, digits, _ or -',
+};
 const MAX_STRING = 2000;
+
+/** Something wrong with a config file. */
+export interface Problem {
+  /** 'config/game.json: arena.width' */
+  where: string;
+  message: string;
+  /** The game can be played all the same: a setting it doesn't know, which it ignores. */
+  harmless?: boolean;
+}
 
 /** A config value the game refuses (as opposed to a file that's simply missing). */
 export class ConfigError extends Error {}
 
-function fail(where: string, msg: string): never {
-  throw new ConfigError(`${where}: ${msg}`);
+const MOST_LISTED = 3;
+/** The checker looks no further once a file has this many serious problems, and notes no more harmless ones than this. */
+const MOST_FOUND = 100;
+
+/** 'config/game.json: arena.width must be a number, not "wide"', for the first few problems. */
+export function describeProblems(problems: Problem[]): string {
+  const more = problems.length - MOST_LISTED;
+  return problems.slice(0, MOST_LISTED).map((p) => `${p.where} ${p.message}`).join('\n') + (more > 0 ? `\n(and ${more} more)` : '');
 }
 
-/**
- * Every leaf: no nulls, numbers finite, strings short, colors as #hex.
- * Under a color key (a string, or arrays of them), every string is a color.
- */
-function checkLeaves(value: unknown, where: string, inColor = false): void {
-  switch (kind(value)) {
-    case 'number': if (!Number.isFinite(value as number)) fail(where, 'must be a number'); return;
-    case 'string': {
-      const value_ = value as string;
-      if (value_.length > MAX_STRING) fail(where, 'is too long');
-      if ((inColor || value_.startsWith('#')) && !HEX_COLOR.test(value_)) fail(where, `"${value_.slice(0, 40)}" is not a color like #ff8800`);
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** A value, as short as an error message needs it. */
+function show(v: unknown): string {
+  if (Array.isArray(v)) return `a list of ${v.length}`;
+  if (isObj(v)) return 'an object';
+  const text = JSON.stringify(v) ?? String(v);
+  return short(text);
+}
+
+const short = (text: string): string => (text.length > 40 ? `${text.slice(0, 40)}...` : text);
+
+const TYPES: Record<string, { is: (v: unknown) => boolean; name: string }> = {
+  number: { is: Number.isFinite, name: 'a number' },
+  integer: { is: Number.isInteger, name: 'a whole number' },
+  string: { is: (v) => typeof v === 'string', name: 'text' },
+  boolean: { is: (v) => typeof v === 'boolean', name: 'true or false' },
+  array: { is: Array.isArray, name: 'a list' },
+  object: { is: isObj, name: 'an object' },
+};
+
+/** Everything wrong with a config file's contents, before defaults are filled in. */
+export function checkFile(kind: ConfigFileKind, value: unknown, file: string): Problem[] {
+  return checkValue(value, SCHEMAS[kind], file);
+}
+
+export function checkValue(value: unknown, root: Schema, file: string): Problem[] {
+  const problems: Problem[] = [];
+  /** How many of each kind there are: enough is enough. */
+  const found = { serious: 0, harmless: 0 };
+
+  const visit = (v: unknown, from: Schema, at: string): void => {
+    if (found.serious >= MOST_FOUND) return;
+    const add = (message: string, harmless = false, where = at) => {
+      if (found[harmless ? 'harmless' : 'serious']++ < MOST_FOUND) problems.push({ where: `${file}:${where && ` ${where}`}`, message, ...(harmless && { harmless }) });
+    };
+    const { schema: s, name } = resolve(from, root);
+
+    if (s.anyOf) {
+      const choice = pick(v, s.anyOf, root);
+      const types = s.anyOf.map((c) => typeOf(c, root));
+      if (choice) visit(v, choice, at);
+      else if (isObj(v) && !types.includes(undefined)) add(v.type === undefined ? 'is missing, and the game needs it' : `must be ${oneOf(types.map(show))}, not ${show(v.type)}`, false, `${at}.type`);
+      else add(`must be ${oneOf(s.anyOf.map((c) => expected(c, root)))}, not ${show(v)}`);
       return;
     }
-    case 'boolean': return;
-    case 'array': (value as unknown[]).forEach((v, i) => checkLeaves(v, `${where}[${i}]`, inColor)); return;
-    case 'object': for (const [k, v] of Object.entries(value as Obj)) checkLeaves(v, `${where}.${k}`, !isObj(v) && COLOR_KEY.test(k)); return;
-    default: fail(where, `${kind(value)} is not allowed here`);
-  }
-}
-
-/** Where `defaults` has a value, `value` must have the same type (recursively into objects). */
-export function checkTypes(value: unknown, defaults: unknown, where: string): void {
-  if (defaults === undefined || value === undefined) return;
-  const want = kind(defaults), got = kind(value);
-  if (want !== got) fail(where, `must be ${want === 'object' ? 'an object' : `a ${want}`}, not ${got === 'object' ? 'an object' : `a ${got}`}`);
-  if (want === 'object') for (const [k, v] of Object.entries(value as Obj)) checkTypes(v, (defaults as Obj)[k], `${where}.${k}`);
-}
-
-/** The keys every player needs (`down` is optional). */
-const PLAYER_KEYS = ['thrust', 'left', 'right', 'primary', 'secondary'];
-
-function checkControls(controls: unknown): void {
-  if (!isObj(controls) || !Array.isArray(controls.players) || controls.players.length < 2) fail('config/controls.json', 'needs "players" with two key sets');
-  controls.players.forEach((p, i) => {
-    if (!isObj(p)) fail(`config/controls.json players[${i}]`, 'must be an object');
-    for (const k of PLAYER_KEYS) if (!(k in p)) fail(`config/controls.json players[${i}]`, `needs a "${k}" key`);
-    for (const [k, v] of Object.entries(p)) if (typeof v !== 'string' || !KEY_CODE.test(v)) fail(`config/controls.json players[${i}].${k}`, 'must be a key code like "KeyW"');
-  });
-  for (const [k, v] of Object.entries(controls)) {
-    if (k === 'players' || k.startsWith('_')) continue;
-    if (typeof v !== 'string' || !KEY_CODE.test(v)) fail(`config/controls.json ${k}`, 'must be a key code like "Escape"');
-  }
-}
-
-/** The defaults checkConfig() type-checks against. */
-export interface ConfigDefaults { ship: object; abilities: Record<string, object>; net: object; teams: object }
-
-/** Throws if any part of a loaded config (what loadConfig() builds) is not what the game expects. */
-export function checkConfig(config: Config, d: ConfigDefaults): void {
-  const { game, controls, ships, sound, net, teams } = config;
-  for (const [name, part] of Object.entries({ game, sound, net, teams })) {
-    if (!isObj(part)) fail(`config/${name}.json`, 'must be an object');
-    checkLeaves(part, `config/${name}.json`);
-  }
-  checkTypes(net, d.net, 'config/net.json');
-  checkTypes(teams, d.teams, 'config/teams.json');
-  checkControls(controls);
-  if (!Array.isArray(ships) || !ships.length) fail('config/ships/index.json', 'lists no ships');
-  const seen = new Set();
-  for (const ship of ships) {
-    const where = `config/ships/${ship.id}.json`;
-    if (typeof ship.id !== 'string' || !SHIP_ID.test(ship.id)) fail('ship', `id "${String(ship.id).slice(0, 40)}" must be letters, digits, _ or -`);
-    if (seen.has(ship.id)) fail(where, 'is listed twice');
-    seen.add(ship.id);
-    checkLeaves(ship, where);
-    const { primary, secondary, ...rest } = ship;
-    checkTypes(rest, d.ship, where);
-    for (const [slot, ab] of Object.entries({ primary, secondary })) {
-      if (ab === undefined) continue;
-      checkTypes(ab, d.abilities[ab.type], `${where} ${slot}`);
+    if (s.const !== undefined ? v !== s.const : s.enum ? !s.enum.includes(v) : s.type && !TYPES[s.type].is(v)) {
+      add(`must be ${expected(s, root)}, not ${show(v)}`);
+      return;
     }
-  }
+
+    if (typeof v === 'number') {
+      if (s.exclusiveMinimum !== undefined && v <= s.exclusiveMinimum) add(`must be more than ${s.exclusiveMinimum}, not ${v}`);
+      if (s.minimum !== undefined && v < s.minimum) add(`must be at least ${s.minimum}, not ${v}`);
+      if (s.maximum !== undefined && v > s.maximum) add(`must be at most ${s.maximum}, not ${v}`);
+      if (s.exclusiveMaximum !== undefined && v >= s.exclusiveMaximum) add(`must be less than ${s.exclusiveMaximum}, not ${v}`);
+    } else if (typeof v === 'string') {
+      if (v.length > MAX_STRING) add(`is too long (${MAX_STRING} characters at most)`);
+      if (s.pattern && !new RegExp(s.pattern).test(v)) add(`must be ${(name && LOOKS_LIKE[name]) ?? `text that matches ${s.pattern}`}, not ${show(v)}`);
+    } else if (Array.isArray(v)) {
+      const { minItems: least = 0, maxItems: most = Infinity } = s;
+      if (v.length < least || v.length > most) add(`needs ${least === most ? '' : v.length < least ? 'at least ' : 'at most '}${v.length < least ? least : most} in its list, not ${v.length}`);
+      if (s.uniqueItems) {
+        const seen = new Set<unknown>();
+        v.forEach((x, i) => { if (seen.has(x)) add(`is in the list twice: ${show(x)}`, false, `${at}[${i}]`); seen.add(x); });
+      }
+      if (s.items) v.forEach((x, i) => visit(x, s.items!, `${at}[${i}]`));
+    } else if (isObj(v) && s.type === 'object') {
+      const inside = (key: string) => (at ? `${at}.${short(key)}` : short(key));
+      const known = s.properties ?? {};
+      const patterns = Object.entries(s.patternProperties ?? {}).map(([p, schema]) => ({ matches: new RegExp(p), schema }));
+      for (const key of s.required ?? []) if (!Object.hasOwn(v, key)) add('is missing, and the game needs it', false, inside(key));
+      if (Object.keys(v).length < (s.minProperties ?? 0)) add(`needs ${oneOf(Object.keys(known).map((k) => `"${k}"`))}`);
+      for (const [key, x] of Object.entries(v)) {
+        const pattern = patterns.find((p) => p.matches.test(key));
+        if (Object.hasOwn(known, key)) visit(x, known[key], inside(key));
+        else if (pattern) visit(x, pattern.schema, inside(key));
+        else if (s.additionalProperties) visit(x, s.additionalProperties, inside(key));
+        else if (s.additionalProperties === false && found.harmless < MOST_FOUND) add(`is not a setting the game knows${suggest(key, Object.keys(known))}`, true, inside(key));
+      }
+    }
+  };
+
+  visit(value, root, '');
+  return problems;
 }
 
-/** Ship ids from the ship list, checked before they're used in file paths. */
-export function checkShipIndex(index: unknown): string[] {
-  if (!isObj(index) || !Array.isArray(index.ships)) fail('config/ships/index.json', 'needs a "ships" list');
-  for (const id of index.ships) if (typeof id !== 'string' || !SHIP_ID.test(id)) fail('config/ships/index.json', `ship id "${String(id).slice(0, 40)}" must be letters, digits, _ or -`);
-  return index.ships as string[];
+/** Follow a $ref to what it stands for, and the name of its type. */
+function resolve(schema: Schema, root: Schema): { schema: Schema; name?: string } {
+  let name: string | undefined;
+  while (schema.$ref) {
+    name ??= schema.$ref.replace('#/definitions/', '');
+    schema = root.definitions![schema.$ref.replace('#/definitions/', '')];
+  }
+  return { schema, name };
+}
+
+/** The one of `choices` that `v` is meant to be, so that what is wrong inside it can be named: the ability with its `type`, or else the only list, or object, or whatever `v` is. */
+function pick(v: unknown, choices: Schema[], root: Schema): Schema | undefined {
+  const fits = choices.filter((c) => {
+    const s = resolve(c, root).schema;
+    if (s.const !== undefined) return s.const === v;
+    if (s.enum) return s.enum.includes(v);
+    if (s.type === 'array' && Array.isArray(v)) return v.length >= (s.minItems ?? 0) && v.length <= (s.maxItems ?? Infinity);
+    if (s.type && !TYPES[s.type].is(v)) return false;
+    const type = typeOf(c, root);
+    return type === undefined || (v as Obj).type === type;
+  });
+  return fits[0];
+}
+
+/** The "type" an object has to have to be this one of several (an ability's). */
+const typeOf = (schema: Schema, root: Schema): unknown => resolve(schema, root).schema.properties?.type?.const;
+
+/** 'a number', '"keep" or "stop"'... */
+function expected(schema: Schema, root: Schema): string {
+  const { schema: s } = resolve(schema, root);
+  if (s.anyOf) return oneOf(s.anyOf.map((c) => expected(c, root)));
+  if (s.const !== undefined) return show(s.const);
+  if (s.enum) return oneOf(s.enum.map(show));
+  if (s.type === 'array' && s.minItems !== undefined && s.minItems === s.maxItems) return `a list of ${s.minItems}`;
+  return s.type ? TYPES[s.type].name : 'something else';
+}
+
+/** 'a, b or c' */
+function oneOf(choices: string[]): string {
+  const all = [...new Set(choices)];
+  return all.length > 1 ? `${all.slice(0, -1).join(', ')} or ${all.at(-1)}` : all[0];
+}
+
+/** ' (did you mean "strength"?)', if one of `known` is a slip or two away. */
+function suggest(key: string, known: string[]): string {
+  const near = known.map((k) => [editDistance(key.toLowerCase(), k.toLowerCase()), k] as const).sort(([a], [b]) => a - b)[0];
+  return near && near[0] <= Math.max(1, Math.floor(near[1].length / 4)) ? ` (did you mean "${near[1]}"?)` : '';
+}
+
+/** How many letters to add, drop, change or swap with a neighbour to turn `a` into `b`. */
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 3) return Infinity;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => i || j));
+  for (let i = 0; i <= a.length; i++) d[i][0] = i;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
 }

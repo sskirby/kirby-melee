@@ -34,8 +34,13 @@ test('every sound plays live and held loops start and stop', async ({ page }) =>
     const k = window.kirbyMelee;
     const s = k.sound;
     if (s.muted) s.toggleMute();
-    for (const name of Object.keys(s.cfg.sounds)) if (!s.cfg.sounds[name].loop) s.play(name, 100, { time: 0.3 });
     const ship = k.world!.ships[0];
+    // Every hit at full volume: no divide by zero.
+    const cfg = s.cfg;
+    s.cfg = { ...cfg, hitMaxVolumeDamage: 0, hitMinVolume: 1 };
+    s.onEvent({ type: 'hit', id: ship.id, amount: 0, by: { look: 'bolt', kinetic: false } } as unknown as Parameters<typeof s.onEvent>[0], k.world!);
+    s.cfg = cfg;
+    for (const name of Object.keys(s.cfg.sounds)) if (!s.cfg.sounds[name].loop) s.play(name, 100, { time: 0.3 });
     for (const ev of ['thrust', 'tractor', 'channelBeam', 'lightWall']) s.loop(ev, ship);
     const running = s.loops.size;
     s.reset();

@@ -1,14 +1,55 @@
 // The shapes of the JSON in config/, after src/config.ts has filled in defaults.
 // The files are fetched at run time (so mods work on a built copy), which means
-// these types describe what the game expects, not what it is guaranteed to get:
-// src/schema.ts checks loaded values against the defaults before the game uses them.
+// these types describe what the game expects, not what it is guaranteed to get.
+// `mise run docs` turns them into the JSON schemas in schemas/, which src/schema.ts
+// checks every loaded file against before the game uses it. So a type here is also a
+// rule for players: a field without `?` has to be there (or have a default in src/config-defaults.ts),
+// and a number that breaks the game out of some range needs a type below that says so.
 
 import type { Degrees } from './angles.ts';
+import type { SoundSettings } from './audio.ts';
 import type { ExplosionConfig } from './explosions.ts';
 
+/** @pattern ^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$ */
 export type Color = string;
+/**
+ * A central body's four colours (what each one is for depends on its kind).
+ * @minItems 4
+ */
+export type BodyPalette = Color[];
+/**
+ * A KeyboardEvent.code value.
+ * @pattern ^[A-Za-z0-9]{1,32}$
+ */
+export type KeyCode = string;
+/** @pattern ^[A-Za-z0-9_-]{1,64}$ */
+export type ShipId = string;
+
+/** @exclusiveMinimum 0 */
+export type Positive = number;
+/** @minimum 0 */
+export type NonNegative = number;
+/**
+ * How many of something. The limit is far above any use, and there so that a slip can't freeze the page.
+ * @asType integer
+ * @minimum 0
+ * @maximum 500
+ */
+export type Count = number;
+
+/**
+ * How many times, where a big number costs nothing.
+ * @asType integer
+ * @minimum 0
+ */
+export type WholeNumber = number;
+
 /** [min, max] */
 export type Range = [number, number];
+/** [min, max] */
+export type NonNegativeRange = [NonNegative, NonNegative];
+/** [min, max] */
+export type CountRange = [Count, Count];
 
 /** The ways a match's asteroids can be laid out (config `asteroids.layouts`). */
 export type AsteroidLayout = 'belt' | 'shower';
@@ -16,33 +57,33 @@ export type AsteroidLayout = 'belt' | 'shower';
 export interface AsteroidLayouts {
   /** A ring round the central body, all orbiting the same way. */
   belt?: {
-    weight?: number;
+    weight?: NonNegative;
     /** The ring's middle, in arena units from the central body's centre: rolled per match in this range. */
-    radius: Range;
+    radius: NonNegativeRange;
     /** How wide the ring is. */
-    width: number;
+    width: NonNegative;
     /** Speed as a share of the speed for a circular orbit there. */
-    orbitalFraction: Range;
+    orbitalFraction: NonNegativeRange;
   };
   /** Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
   shower?: {
-    weight?: number;
+    weight?: NonNegative;
     /** How fast they fly, at random in this range. */
-    speed: Range;
+    speed: NonNegativeRange;
     /** How far each one's course may stray from the shower's heading, either way. */
-    spread: Degrees;
+    spread?: Degrees;
   };
 }
 
 // ---------------------------------------------------------------- abilities
 
 export type StatusKind = 'invert' | 'freeze' | 'shutdown';
-export interface StatusConfig { kind: StatusKind; duration: number }
+export interface StatusConfig { kind: StatusKind; duration: NonNegative }
 
 /** Fields every ability has. */
 export interface AbilityBase {
   name?: string;
-  energyCost: number;
+  energyCost: NonNegative;
   color: Color;
   /** Sound to play (a name from config/sound.json), or false for silence. */
   sound?: string | false;
@@ -93,26 +134,26 @@ export interface ModelConfig {
   accent: Color;
   engine: Color;
   windows?: Color;
-  scale: number;
+  scale: Positive;
 }
 
 export interface ShipConfig {
-  id: string;
+  id: ShipId;
   name: string;
   inspiration?: string;
   role?: string;
   description?: string;
-  score: number;
-  crew: number;
-  crewMax?: number;
-  energy: { max: number; regenPerSecond: number };
-  mass: number;
-  radius: number;
-  thrust: number;
-  maxSpeed: number;
+  score: NonNegative;
+  crew: Positive;
+  crewMax?: Positive;
+  energy: { max: NonNegative; regenPerSecond: NonNegative };
+  mass: Positive;
+  radius: Positive;
+  thrust: NonNegative;
+  maxSpeed: NonNegative;
   turnRate: Degrees;
   model: ModelConfig;
-  ai: { preferredRange: number };
+  ai: { preferredRange: NonNegative };
   primary?: Ability;
   secondary?: Ability;
 }
@@ -125,34 +166,34 @@ export type CentralBodyKind = 'planet' | 'star' | 'blackHole';
 /** game.json centralBody.solarFlares: what a star throws at ships (src/sim/hazards.ts). */
 export interface SolarFlareConfig {
   /** Seconds of calm between one flare and the next warning: [min, max]. */
-  interval: Range;
+  interval: NonNegativeRange;
   /** Seconds the flare builds up on the star's surface, where everyone can see it, before it erupts. */
-  warning: number;
+  warning: NonNegative;
   /** How wide the flare's wedge is, edge to edge. */
   spreadDegrees: Degrees;
   /** How far from the star's centre the flare's front travels before it fades. */
-  reach: number;
+  reach: NonNegative;
   /** How fast the front travels outward, units per second. */
-  speed: number;
+  speed: Positive;
   /** How deep the front is: a ship inside this band behind the front is caught. */
-  thickness: number;
+  thickness: NonNegative;
   /** Seconds a caught ship is disabled (every system off: no steering, thrust or weapons). A shield or invulnerability keeps it out. */
-  disableSeconds: number;
+  disableSeconds: NonNegative;
   color: Color;
 }
 
 /** game.json centralBody.ionJets: what a black hole throws at ships (src/sim/hazards.ts). */
 export interface IonJetConfig {
   /** Seconds of calm between one burst and the next warning: [min, max]. */
-  interval: Range;
+  interval: NonNegativeRange;
   /** Seconds the jets glow faintly along their axis before they fire. */
-  warning: number;
+  warning: NonNegative;
   /** Seconds the jets fire. */
-  duration: number;
+  duration: NonNegative;
   /** How wide each jet is. */
-  width: number;
+  width: NonNegative;
   /** How far from the black hole's centre each jet reaches. */
-  reach: number;
+  reach: Positive;
   /** Push at the base of a jet, units per second per second; it falls in a straight line to 0 at the far end. */
   push: number;
   /** How fast the jets' axis turns, degrees per second (they point both ways along it). */
@@ -165,11 +206,11 @@ export interface CentralBodyType {
   /** planet (default), star or blackHole. Stars fire solar flares, black holes ion jets. */
   kind?: CentralBodyKind;
   /** Mass multiplier on top of the size rule: denser bodies pull harder without being bigger (default 1). */
-  densityMultiplier?: number;
+  densityMultiplier?: NonNegative;
   look?: string;
-  weight?: number;
+  weight?: NonNegative;
   names?: string[];
-  palettes?: Color[][];
+  palettes?: BodyPalette[];
   atmosphereColors?: Color[];
   cloudColor?: Color;
   clouds?: number;
@@ -180,24 +221,40 @@ export interface CentralBodyType {
   asteroidColors?: Color[];
 }
 
-export interface CameraConfig { minViewHeight: number; margin: number; followSpeed: number }
+export interface CameraConfig { minViewHeight: Positive; margin: NonNegative; followSpeed: NonNegative }
 
-export interface StartPosition { x: number; y: number; angle: Degrees }
+export interface StartPosition { x: number; y: number; angle?: Degrees }
 
 export interface GameConfig {
-  physics: { timestep: number; gravitationalConstant: number; gravitySoftening: number; absoluteMaxSpeed: number };
-  arena: { width: number; height: number };
+  physics: {
+    /**
+     * Seconds. Much less and the page can't keep up; much more and shots jump over ships.
+     * @minimum 0.001
+     * @maximum 0.05
+     */
+    timestep: number;
+    gravitationalConstant: NonNegative;
+    gravitySoftening: NonNegative;
+    absoluteMaxSpeed: Positive;
+  };
+  /** Smaller than the limit, and more copies of it are in view than can be drawn. */
+  arena: {
+    /** @minimum 500 */
+    width: number;
+    /** @minimum 500 */
+    height: number;
+  };
   /** Where the central body is, how it pulls and hits, and its hazards. How it looks (and its kind) comes from variety.centralBodyTypes. */
   centralBody: {
-    radius: number;
-    mass: number;
+    radius: NonNegative;
+    mass: NonNegative;
     x: number;
     y: number;
-    restitution: number;
-    damagePerSpeed: number;
-    minDamage: number;
+    restitution: NonNegative;
+    damagePerSpeed: NonNegative;
+    minDamage: NonNegative;
     /** Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
-    slingshot?: { radiusMultiplier: number; maxSpeedMultiplier: number };
+    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative };
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;
     /** Black holes' jets. */
@@ -205,38 +262,56 @@ export interface GameConfig {
   };
   asteroids: {
     /** How many asteroids a match starts with: a [min, max] range rolled per match ([n, n] for exactly n). */
-    count: Range;
-    minRadius: number;
-    maxRadius: number;
-    density: number;
-    hpPerRadius: number;
+    count: CountRange;
+    minRadius: Positive;
+    maxRadius: Positive;
+    density: Positive;
+    hpPerRadius: NonNegative;
+    /**
+     * (Much smaller, and every rock turns into a cloud of crumbs too many to move.)
+     * @minimum 5
+     */
     splitMinRadius: number;
+    /**
+     * @asType integer
+     * @minimum 0
+     * @maximum 20
+     */
     fragments: number;
-    respawnDelay: number;
+    respawnDelay: NonNegative;
     /** A shower's rocks start the match at least this far from the central body. */
-    spawnMinDistanceFromCentralBody: number;
+    spawnMinDistanceFromCentralBody: NonNegative;
     respawn?: boolean;
     /** How the asteroids are laid out: one of `layouts`, or "random" to roll one per match by weight. */
     layout?: AsteroidLayout | 'random';
     layouts?: AsteroidLayouts;
   };
   variety?: {
-    centralBodyRadiusMultiplier?: Range;
+    centralBodyRadiusMultiplier?: [Positive, Positive];
+    /**
+     * @minimum -10
+     * @maximum 10
+     */
     massExponent?: number;
-    nebulaPalettes?: number;
+    nebulaPalettes?: Count;
     centralBodyTypes?: CentralBodyType[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
-  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', number>>;
-  collisions: { restitution: number; damagePerSpeed: number; minDamageSpeed: number; asteroidDamagePerImpulse?: number };
+  hazardMultipliers?: Partial<Record<'low' | 'normal' | 'high', NonNegative>>;
+  collisions: { restitution: NonNegative; damagePerSpeed: NonNegative; minDamageSpeed: NonNegative; asteroidDamagePerImpulse?: NonNegative };
   roasts?: RoastsConfig;
-  combat: { friendlyFire?: boolean; projectileArmTime: number; repeatsPerSecond?: number; secondaryRepeatsPerSecond?: number };
-  match: { startPositions: StartPosition[]; startOrbiting?: boolean; endDelay: number };
+  combat: { friendlyFire?: boolean; projectileArmTime: NonNegative; repeatsPerSecond?: Positive; secondaryRepeatsPerSecond?: Positive };
+  match: {
+    /** @minItems 2 */
+    startPositions: StartPosition[];
+    startOrbiting?: boolean;
+    endDelay: NonNegative;
+  };
   ai: {
     aimErrorDegrees: Degrees;
-    reactionTime: number;
+    reactionTime: NonNegative;
     centralBodySafetyMargin: number;
-    lookAheadTime: number;
+    lookAheadTime: NonNegative;
     /** How full the battery must be before a battery-draining beam fires (default 0.8). */
     superweaponCharge?: number;
     /**
@@ -247,20 +322,34 @@ export interface GameConfig {
     minimumAimToleranceDegrees?: { shot?: Degrees; chargedShot?: Degrees; beam?: Degrees; burn?: Degrees; dive?: Degrees };
   };
   render: {
-    cameraFov: number;
-    starCount: number;
+    /**
+     * @minimum 1
+     * @maximum 150
+     */
+    cameraFov?: number;
+    /**
+     * @asType integer
+     * @minimum 0
+     * @maximum 100000
+     */
+    starCount?: number;
     showGravityRings?: boolean;
-    playerColors: Color[];
+    /** @minItems 2 */
+    playerColors?: Color[];
     showPlayerRings?: boolean;
     showShipGauges?: boolean;
     /** Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off. */
     startHighlightSeconds?: number;
     camera?: Partial<CameraConfig>;
     bloom?: Partial<{ strength: number; radius: number; threshold: number }>;
-    /** How to draw on desktops (high) and on phones and tablets (low); see Renderer drawSettings. */
-    quality: { high: QualityConfig; low: QualityConfig };
-    galaxyCount?: number;
-    distantGalaxyCount?: number;
+    /**
+     * How to draw on desktops (high) and on phones and tablets (low), or either for both; see Renderer drawSettings.
+     * @minProperties 1
+     */
+    quality: { high?: QualityConfig; low?: QualityConfig };
+    galaxyCount?: Count;
+    distantGalaxyCount?: Count;
+    /** None, or none with a colour in it: a sky without a nebula. */
     nebulaPalettes?: Color[][];
     explosion?: Partial<ExplosionConfig>;
   };
@@ -269,11 +358,11 @@ export interface GameConfig {
 /** game.json render.quality.high / .low: how the arena is drawn. */
 export interface QualityConfig {
   /** Most screen pixels drawn per page (CSS) pixel. */
-  maxPixelRatio: number;
+  maxPixelRatio: Positive;
   /** The bloom glow (a few full-screen blurs every frame). */
-  bloom: boolean;
+  bloom?: boolean;
   /** Draw into a 4x multisampled HDR buffer, for smooth edges. */
-  multisample: boolean;
+  multisample?: boolean;
 }
 
 /** game.json "roasts": end-of-round jokes about a ship that crashed itself to death (src/roast.ts). */
@@ -289,14 +378,14 @@ export interface RoastsConfig {
 // ---------------------------------------------------------------- the other files
 
 /** One player's keys (KeyboardEvent.code values). Without `down`, the menu uses `right` to move down. */
-export type PlayerKeys = Record<'thrust' | 'left' | 'right' | 'primary' | 'secondary', string> & { down?: string };
+export type PlayerKeys = Record<'thrust' | 'left' | 'right' | 'primary' | 'secondary', KeyCode> & { down?: KeyCode };
 
 export interface ControlsConfig {
+  /** @minItems 2 */
   players: PlayerKeys[];
-  pause?: string;
-  mute?: string;
-  mode?: string;
-  [key: string]: unknown;
+  pause?: KeyCode;
+  mute?: KeyCode;
+  mode?: KeyCode;
 }
 
 /** The net.json settings that decide the input delay: the host's apply to both players (StartInfo.tune). */
@@ -305,38 +394,59 @@ export type DelayTuning = Pick<NetConfig, 'adaptiveDelay' | 'minInputDelayMs' | 
 export interface NetConfig {
   peerjs: Record<string, unknown>;
   roomPrefix: string;
+  /**
+   * @asType integer
+   * @minimum 1
+   * @maximum 20
+   */
   roomCodeLength: number;
+  /**
+   * A typed code loses anything but capital letters and digits.
+   * @pattern ^[A-Z0-9]+$
+   */
   roomCodeAlphabet: string;
-  inputDelayMs: number;
+  inputDelayMs: NonNegative;
   adaptiveDelay: boolean;
-  minInputDelayMs: number;
-  maxInputDelayMs: number;
-  delayMarginMs: number;
-  delayWindowSeconds: number;
-  hashCheckSeconds: number;
-  waitingNoticeSeconds: number;
-  connectTimeoutSeconds: number;
-  pingSeconds: number;
-  maxSpectators: number;
+  minInputDelayMs: NonNegative;
+  maxInputDelayMs: NonNegative;
+  delayMarginMs: NonNegative;
+  delayWindowSeconds: NonNegative;
+  hashCheckSeconds: Positive;
+  waitingNoticeSeconds: NonNegative;
+  connectTimeoutSeconds: Positive;
+  pingSeconds: Positive;
+  maxSpectators: Count;
 }
 
 export interface TeamsConfig {
-  defaultBudget: number;
-  minBudget: number;
-  maxBudget: number;
-  budgetStep: number;
+  defaultBudget: NonNegative;
+  minBudget: NonNegative;
+  maxBudget: Positive;
+  budgetStep: Positive;
   allowDuplicates: boolean;
-  duplicateGap: number;
+  duplicateGap: WholeNumber;
+  /**
+   * @asType integer
+   * @minimum 0
+   * @maximum 10000
+   */
   drawAttempts: number;
   survivorKeepsCrew: boolean;
   survivorKeepsEnergy: boolean;
-  intermissionSeconds: number;
+  intermissionSeconds: NonNegative;
 }
 
-/** config/sound.json: recipes are free-form (see src/audio.ts). */
-export interface SoundConfig {
-  enabled?: boolean;
-  [key: string]: unknown;
+/** config/sound.json: src/audio.ts has a default for whatever it leaves out. */
+export type SoundConfig = Partial<SoundSettings>;
+
+/** config/ships/index.json. (300: the most ships the picker has room for.) */
+export interface ShipList {
+  /**
+   * @minItems 1
+   * @maxItems 300
+   * @uniqueItems true
+   */
+  ships: ShipId[];
 }
 
 /** Everything loadConfig() returns. */

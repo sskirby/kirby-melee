@@ -19,7 +19,6 @@
 // shows one to a spectator, only once theirs is the host's.
 
 import { loadConfig, browserReadJson } from './config.ts';
-import { checkPlayable } from './playable.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
@@ -28,7 +27,7 @@ import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type R
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
-import { MAX_BODIES, WorldFullError } from './sim.ts';
+import { WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { RANDOM_SHIP } from './picks.ts';
@@ -688,20 +687,16 @@ export class OnlineSession {
     let files: TweakFiles = {};
     try {
       // Treat the host's tweaks like an imported file: checked shape, then loaded through the
-      // same type checks as any config (loadConfig). They are only kept in memory, never saved.
+      // same checks as any config (loadConfig). They are only kept in memory, never saved.
       files = checkTweakFiles(sent);
       if (configVersion !== undefined && !isInt(configVersion)) throw new Error('bad configVersion');
       // A host on an older build may send tweaks in an older format: update them the same way saved ones are.
       const m = migrateTweaks(files, configVersion ?? 1);
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
-      const config = await loadConfig(tweakedReadJson(browserReadJson, files));
-      if (g.online !== this || n !== this.tweaksSeen) return; // as below, before the trial fights
-      if (Object.keys(files).length) this.work.run(() => checkPlayable(config, MAX_BODIES));
-      loaded = config;
+      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
     } catch (err) {
       console.error(err);
-      this.countOverLimit((err as Error).cause ?? err, 'tweaks', true);
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
