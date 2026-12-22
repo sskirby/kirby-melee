@@ -114,6 +114,8 @@ const rows: Row[] = [
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a sweep that has hit it already', press: sweeping(false, 0), leave: sweeping(true, 0) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields after a sweep has hit it if the enemy has the energy for the next', press: sweeping(true, 7), leave: sweeping(true, 6) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam it is only just in reach of, which starts at the enemy\'s nose', press: beamBears(180, 'concord_explorer', 505), leave: beamBears(180, 'concord_explorer', 525) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that would clip its hull from right beside it', press: beamBears(180 - 35, 'concord_explorer', 60), leave: beamBears(180 - 45, 'concord_explorer', 60) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that is wider for charging with a whole battery', press: waveCannon(4), leave: waveCannon(1) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'counts a beam with a tiny sweep like a straight one', press: tinySweep(171), leave: tinySweep(169) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against a beam that aims itself at one of our shots, when we are in the way', press: aimedAtOurShot(0), leave: aimedAtOurShot(90) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'counts a beam that charges first as going straight ahead, though it would sweep or aim itself', press: chargesFirst(180), leave: chargesFirst(160) },
@@ -198,6 +200,10 @@ function beamBears(degreesOff: number, foe = 'concord_explorer', distance = 300)
 /** An Umbral Weaver in the middle of its sweep, which has or hasn't hit us yet, with this much energy left. */
 function sweeping(hitUs: boolean, left: number): Setup {
   return both(beamBears(180, 'umbral_weaver'), ({ s, t }) => { t.energy = left; t.sweep = { ab: ability(t.cfg, 'primary', 'beam'), t: 0.2, hit: new Set(hitUs ? [s.id] : []), mult: 1 }; });
+}
+/** A Dawnstar Battleship 200 to our right, its nose 15 degrees off us, charging its cannon to this many times its damage. */
+function waveCannon(mult: number): Setup {
+  return both(beamBears(180 - 15, 'dawnstar_battleship', 200), ({ t }) => { t.charging = { ab: ability(t.cfg, 'secondary', 'beam'), slot: 'secondary', t: 0.5, mult }; });
 }
 /** An enemy whose beam sweeps a mere 2 degrees. */
 function tinySweep(degreesOff: number): Setup {

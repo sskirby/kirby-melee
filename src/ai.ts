@@ -772,7 +772,9 @@ export class AIPilot {
   beamBears(enemy: Ship, beam: BeamAbility | ChannelAbility, distance: number): boolean {
     const { arena } = this.world, s = this.ship;
     const toUs = arena.bearing(enemy, s);
-    const hull = angularRadius(s.r + beamReach(beam.look, beam.width, distance - enemy.r, beam.range), distance);
+    const width = beam.width * Math.sqrt(enemy.charging?.ab === beam ? enemy.charging.mult ?? 1 : 1); // the whole battery makes it wider, as in `updateOngoing`
+    const touch = s.r + beamReach(beam.look, width, distance - enemy.r, beam.range);
+    const hull = angularRadius(touch, Math.sqrt(Math.max(0, distance * distance - touch * touch))); // to the line that just touches us
     const instant = isBeam(beam) && beam.chargeTime <= 0 ? beam : null;
     if (instant?.autoAim && !instant.sweepArc) {
       const target = this.world.autoTarget(enemy, instant);
