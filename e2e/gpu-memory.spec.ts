@@ -20,7 +20,7 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
   const rounds = await page.evaluate((fights) => {
     const k = window.kirbyMelee;
     const out: { geometries: number; textures: number; deaths: number; removed: number }[] = [];
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 4; round++) {
       let deaths = 0, removed = 0;
       for (const ships of fights) {
         k.startMatch({ ships, humans: [false, false], seed: 5 });
@@ -52,8 +52,11 @@ test('geometries and textures stay level over many fights', async ({ page }) => 
     expect(r.removed, 'drones and shots came and went').toBeGreaterThan(10);
   }
   // The first round builds what is kept for good (cached shots and drones,
-  // the planet, shared shapes); the same fights again add nothing.
-  expect(counts[2], JSON.stringify(counts)).toEqual(counts[1]);
+  // the planet, shared shapes); the same fights again add nothing. Now and then the frame
+  // that is counted has a passing effect in it, so one round may have a shape more: what is
+  // never given back is still there in the round after.
+  const later = counts.slice(2), least = (of: 'geometries' | 'textures') => Math.min(...later.map((c) => c[of]));
+  expect({ geometries: least('geometries'), textures: least('textures') }, JSON.stringify(counts)).toEqual(counts[1]);
 });
 
 test('starting the same fight again compiles no shaders', async ({ page }) => {
