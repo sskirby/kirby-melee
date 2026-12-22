@@ -71,6 +71,8 @@ export class World {
   camera: CameraConfig;
   /** Least time between two uses of each ability, seconds. */
   repeatInterval: Record<Slot, number>;
+  /** How many seconds of its drain a held ability that ran the battery dry waits for before it comes back. */
+  heldRestartSeconds: number;
   seed: number;
   rng: Rng;
   theme: Theme;
@@ -119,6 +121,7 @@ export class World {
       primary: 1 / (game.combat?.repeatsPerSecond ?? 8),
       secondary: 1 / (game.combat?.secondaryRepeatsPerSecond ?? 4),
     };
+    this.heldRestartSeconds = game.combat?.heldRestartSeconds ?? 1;
     this.seed = (opts.seed ?? Math.random() * 2 ** 32) >>> 0;
     this.rng = makeRng(this.seed);
     // This match's central body, asteroids and sky (see src/theme.ts).
@@ -168,7 +171,7 @@ export class World {
       cd: { primary: 0, secondary: 0 },
       shield: 0, invuln: 0, cloak: 0, cloakBonus: 1,
       buff: null, charging: null, sweep: null, spool: null,
-      channel: null, tractorTarget: null, channelAcc: 0, channelLength: 0,
+      channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0,
       tether: null,
       // Invert swaps left and right, freeze locks the helm, shutdown kills every system.
       status: { invert: 0, freeze: 0, shutdown: 0 },

@@ -1,9 +1,9 @@
 // Going back in time a few seconds.
 
 import { defineAbility } from './kind.ts';
-import type { AbilityBase } from '../types.ts';
+import type { AbilityBase, NonNegative } from '../types.ts';
 
-export interface RewindAbility extends AbilityBase { type: 'rewind'; seconds: number; invulnerableTime: number }
+export interface RewindAbility extends AbilityBase { type: 'rewind'; seconds: NonNegative; invulnerableTime: NonNegative }
 
 export const rewind = defineAbility<RewindAbility>({
   type: 'rewind',

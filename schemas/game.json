@@ -1,0 +1,938 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "physics": {
+   "type": "object",
+   "properties": {
+    "timestep": {
+     "type": "number",
+     "description": "Seconds. Much less and the page can't keep up; much more and shots jump over ships.",
+     "minimum": 0.001,
+     "maximum": 0.05
+    },
+    "gravitationalConstant": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "gravitySoftening": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "absoluteMaxSpeed": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "required": [
+    "timestep",
+    "gravitationalConstant",
+    "gravitySoftening",
+    "absoluteMaxSpeed"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "arena": {
+   "type": "object",
+   "properties": {
+    "width": {
+     "type": "number",
+     "minimum": 500
+    },
+    "height": {
+     "type": "number",
+     "minimum": 500
+    }
+   },
+   "required": [
+    "width",
+    "height"
+   ],
+   "additionalProperties": false,
+   "description": "Smaller than the limit, and more copies of it are in view than can be drawn.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "centralBody": {
+   "type": "object",
+   "properties": {
+    "radius": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "mass": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "x": {
+     "type": "number"
+    },
+    "y": {
+     "type": "number"
+    },
+    "restitution": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damagePerSpeed": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "minDamage": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "slingshot": {
+     "type": "object",
+     "properties": {
+      "radiusMultiplier": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "maxSpeedMultiplier": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "radiusMultiplier",
+      "maxSpeedMultiplier"
+     ],
+     "additionalProperties": false,
+     "description": "Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "solarFlares": {
+     "$ref": "#/definitions/SolarFlareConfig",
+     "description": "Stars' flares."
+    },
+    "ionJets": {
+     "$ref": "#/definitions/IonJetConfig",
+     "description": "Black holes' jets."
+    }
+   },
+   "required": [
+    "radius",
+    "mass",
+    "x",
+    "y",
+    "restitution",
+    "damagePerSpeed",
+    "minDamage"
+   ],
+   "additionalProperties": false,
+   "description": "Where the central body is, how it pulls and hits, and its hazards. How it looks (and its kind) comes from variety.centralBodyTypes.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "asteroids": {
+   "type": "object",
+   "properties": {
+    "count": {
+     "$ref": "#/definitions/CountRange",
+     "description": "How many asteroids a match starts with: a [min, max] range rolled per match ([n, n] for exactly n)."
+    },
+    "minRadius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "maxRadius": {
+     "$ref": "#/definitions/Positive"
+    },
+    "density": {
+     "$ref": "#/definitions/Positive"
+    },
+    "hpPerRadius": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "splitMinRadius": {
+     "type": "number",
+     "description": "(Much smaller, and every rock turns into a cloud of crumbs too many to move.)",
+     "minimum": 5
+    },
+    "fragments": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 20
+    },
+    "respawnDelay": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "spawnMinDistanceFromCentralBody": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "A shower's rocks start the match at least this far from the central body."
+    },
+    "respawn": {
+     "type": "boolean"
+    },
+    "layout": {
+     "anyOf": [
+      {
+       "$ref": "#/definitions/AsteroidLayout"
+      },
+      {
+       "type": "string",
+       "const": "random"
+      }
+     ],
+     "description": "How the asteroids are laid out: one of `layouts`, or \"random\" to roll one per match by weight."
+    },
+    "layouts": {
+     "$ref": "#/definitions/AsteroidLayouts"
+    }
+   },
+   "required": [
+    "count",
+    "minRadius",
+    "maxRadius",
+    "density",
+    "hpPerRadius",
+    "splitMinRadius",
+    "fragments",
+    "respawnDelay",
+    "spawnMinDistanceFromCentralBody"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "variety": {
+   "type": "object",
+   "properties": {
+    "centralBodyRadiusMultiplier": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Positive"
+     },
+     "minItems": 2,
+     "maxItems": 2
+    },
+    "massExponent": {
+     "type": "number",
+     "minimum": -10,
+     "maximum": 10
+    },
+    "nebulaPalettes": {
+     "$ref": "#/definitions/Count"
+    },
+    "centralBodyTypes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/CentralBodyType"
+     }
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "hazardMultipliers": {
+   "type": "object",
+   "properties": {
+    "low": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "normal": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "high": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "additionalProperties": false,
+   "description": "The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "collisions": {
+   "type": "object",
+   "properties": {
+    "restitution": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "damagePerSpeed": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "minDamageSpeed": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "asteroidDamagePerImpulse": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "restitution",
+    "damagePerSpeed",
+    "minDamageSpeed"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "roasts": {
+   "$ref": "#/definitions/RoastsConfig"
+  },
+  "combat": {
+   "type": "object",
+   "properties": {
+    "friendlyFire": {
+     "type": "boolean"
+    },
+    "projectileArmTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "repeatsPerSecond": {
+     "$ref": "#/definitions/Positive"
+    },
+    "secondaryRepeatsPerSecond": {
+     "$ref": "#/definitions/Positive"
+    },
+    "heldRestartSeconds": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "projectileArmTime"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "match": {
+   "type": "object",
+   "properties": {
+    "startPositions": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/StartPosition"
+     },
+     "minItems": 2
+    },
+    "startOrbiting": {
+     "type": "boolean"
+    },
+    "endDelay": {
+     "$ref": "#/definitions/NonNegative"
+    }
+   },
+   "required": [
+    "startPositions",
+    "endDelay"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "ai": {
+   "type": "object",
+   "properties": {
+    "aimErrorDegrees": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "reactionTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "centralBodySafetyMargin": {
+     "type": "number"
+    },
+    "lookAheadTime": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "superweaponCharge": {
+     "type": "number",
+     "description": "How full the battery must be before a battery-draining beam fires (default 0.8)."
+    },
+    "minimumAimToleranceDegrees": {
+     "type": "object",
+     "properties": {
+      "shot": {
+       "$ref": "#/definitions/Degrees"
+      },
+      "chargedShot": {
+       "$ref": "#/definitions/Degrees"
+      },
+      "beam": {
+       "$ref": "#/definitions/Degrees"
+      },
+      "burn": {
+       "$ref": "#/definitions/Degrees"
+      },
+      "dive": {
+       "$ref": "#/definitions/Degrees"
+      }
+     },
+     "additionalProperties": false,
+     "description": "How far off the pilot's aim is always allowed to be when it fires, per kind of weapon. A big or close target allows more; this is the floor for a small or distant one. Defaults: `DEFAULT_MINIMUM_AIM_TOLERANCE` in src/ai.ts.",
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "aimErrorDegrees",
+    "reactionTime",
+    "centralBodySafetyMargin",
+    "lookAheadTime"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "render": {
+   "type": "object",
+   "properties": {
+    "cameraFov": {
+     "type": "number",
+     "minimum": 1,
+     "maximum": 150
+    },
+    "starCount": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 100000
+    },
+    "showGravityRings": {
+     "type": "boolean"
+    },
+    "playerColors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Color"
+     },
+     "minItems": 2
+    },
+    "showPlayerRings": {
+     "type": "boolean"
+    },
+    "showShipGauges": {
+     "type": "boolean"
+    },
+    "startHighlightSeconds": {
+     "type": "number",
+     "description": "Seconds the player ring takes to close in onto each ship at the start of a duel; 0 turns it off."
+    },
+    "camera": {
+     "type": "object",
+     "properties": {
+      "minViewHeight": {
+       "$ref": "#/definitions/Positive"
+      },
+      "margin": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "followSpeed": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "bloom": {
+     "type": "object",
+     "properties": {
+      "strength": {
+       "type": "number"
+      },
+      "radius": {
+       "type": "number"
+      },
+      "threshold": {
+       "type": "number"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "quality": {
+     "type": "object",
+     "properties": {
+      "high": {
+       "$ref": "#/definitions/QualityConfig"
+      },
+      "low": {
+       "$ref": "#/definitions/QualityConfig"
+      }
+     },
+     "additionalProperties": false,
+     "description": "How to draw on desktops (high) and on phones and tablets (low), or either for both; see Renderer drawSettings.",
+     "minProperties": 1,
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "galaxyCount": {
+     "$ref": "#/definitions/Count"
+    },
+    "distantGalaxyCount": {
+     "$ref": "#/definitions/Count"
+    },
+    "nebulaPalettes": {
+     "type": "array",
+     "items": {
+      "type": "array",
+      "items": {
+       "$ref": "#/definitions/Color"
+      }
+     },
+     "description": "None, or none with a colour in it: a sky without a nebula."
+    },
+    "explosion": {
+     "type": "object",
+     "properties": {
+      "maxPieces": {
+       "$ref": "#/definitions/Count"
+      },
+      "extraShards": {
+       "$ref": "#/definitions/Count"
+      },
+      "debrisSpeed": {
+       "$ref": "#/definitions/Range"
+      },
+      "debrisSpin": {
+       "$ref": "#/definitions/Range"
+      },
+      "debrisLife": {
+       "$ref": "#/definitions/NonNegativeRange"
+      },
+      "fireballPuffs": {
+       "$ref": "#/definitions/Count"
+      },
+      "secondaryBlasts": {
+       "$ref": "#/definitions/Count"
+      },
+      "sparks": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 10000
+      },
+      "smoke": {
+       "type": "boolean"
+      }
+     },
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "quality"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  }
+ },
+ "required": [
+  "physics",
+  "arena",
+  "centralBody",
+  "asteroids",
+  "collisions",
+  "combat",
+  "match",
+  "ai",
+  "render"
+ ],
+ "additionalProperties": false,
+ "definitions": {
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  },
+  "SolarFlareConfig": {
+   "type": "object",
+   "properties": {
+    "interval": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "Seconds of calm between one flare and the next warning: [min, max]."
+    },
+    "warning": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Seconds the flare builds up on the star's surface, where everyone can see it, before it erupts."
+    },
+    "spreadDegrees": {
+     "$ref": "#/definitions/Degrees",
+     "description": "How wide the flare's wedge is, edge to edge."
+    },
+    "reach": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "How far from the star's centre the flare's front travels before it fades."
+    },
+    "speed": {
+     "$ref": "#/definitions/Positive",
+     "description": "How fast the front travels outward, units per second."
+    },
+    "thickness": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "How deep the front is: a ship inside this band behind the front is caught."
+    },
+    "disableSeconds": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Seconds a caught ship is disabled (every system off: no steering, thrust or weapons). A shield or invulnerability keeps it out."
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "interval",
+    "warning",
+    "spreadDegrees",
+    "reach",
+    "speed",
+    "thickness",
+    "disableSeconds",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "game.json centralBody.solarFlares: what a star throws at ships (src/sim/hazards.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "NonNegativeRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/NonNegative"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  },
+  "Degrees": {
+   "type": "number",
+   "description": "An angle in degrees (or a turn rate in degrees per second), as the config files give it."
+  },
+  "Color": {
+   "type": "string",
+   "pattern": "^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"
+  },
+  "IonJetConfig": {
+   "type": "object",
+   "properties": {
+    "interval": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "Seconds of calm between one burst and the next warning: [min, max]."
+    },
+    "warning": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Seconds the jets glow faintly along their axis before they fire."
+    },
+    "duration": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Seconds the jets fire."
+    },
+    "width": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "How wide each jet is."
+    },
+    "reach": {
+     "$ref": "#/definitions/Positive",
+     "description": "How far from the black hole's centre each jet reaches."
+    },
+    "push": {
+     "type": "number",
+     "description": "Push at the base of a jet, units per second per second; it falls in a straight line to 0 at the far end."
+    },
+    "precessionDegreesPerSecond": {
+     "$ref": "#/definitions/Degrees",
+     "description": "How fast the jets' axis turns, degrees per second (they point both ways along it)."
+    },
+    "color": {
+     "$ref": "#/definitions/Color"
+    }
+   },
+   "required": [
+    "interval",
+    "warning",
+    "duration",
+    "width",
+    "reach",
+    "push",
+    "precessionDegreesPerSecond",
+    "color"
+   ],
+   "additionalProperties": false,
+   "description": "game.json centralBody.ionJets: what a black hole throws at ships (src/sim/hazards.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CountRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/Count"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  },
+  "Count": {
+   "type": "integer",
+   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
+   "minimum": 0,
+   "maximum": 500
+  },
+  "AsteroidLayout": {
+   "type": "string",
+   "enum": [
+    "belt",
+    "shower"
+   ],
+   "description": "The ways a match's asteroids can be laid out (config `asteroids.layouts`)."
+  },
+  "AsteroidLayouts": {
+   "type": "object",
+   "properties": {
+    "belt": {
+     "type": "object",
+     "properties": {
+      "weight": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "radius": {
+       "$ref": "#/definitions/NonNegativeRange",
+       "description": "The ring's middle, in arena units from the central body's centre: rolled per match in this range."
+      },
+      "width": {
+       "$ref": "#/definitions/NonNegative",
+       "description": "How wide the ring is."
+      },
+      "orbitalFraction": {
+       "$ref": "#/definitions/NonNegativeRange",
+       "description": "Speed as a share of the speed for a circular orbit there."
+      }
+     },
+     "required": [
+      "radius",
+      "width",
+      "orbitalFraction"
+     ],
+     "additionalProperties": false,
+     "description": "A ring round the central body, all orbiting the same way.",
+     "patternProperties": {
+      "^_": {}
+     }
+    },
+    "shower": {
+     "type": "object",
+     "properties": {
+      "weight": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "speed": {
+       "$ref": "#/definitions/NonNegativeRange",
+       "description": "How fast they fly, at random in this range."
+      },
+      "spread": {
+       "$ref": "#/definitions/Degrees",
+       "description": "How far each one's course may stray from the shower's heading, either way."
+      }
+     },
+     "required": [
+      "speed"
+     ],
+     "additionalProperties": false,
+     "description": "Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CentralBodyType": {
+   "type": "object",
+   "properties": {
+    "type": {
+     "type": "string"
+    },
+    "kind": {
+     "$ref": "#/definitions/CentralBodyKind",
+     "description": "planet (default), star or blackHole. Stars fire solar flares, black holes ion jets."
+    },
+    "densityMultiplier": {
+     "$ref": "#/definitions/NonNegative",
+     "description": "Mass multiplier on top of the size rule: denser bodies pull harder without being bigger (default 1)."
+    },
+    "look": {
+     "type": "string"
+    },
+    "weight": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "names": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "palettes": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/BodyPalette"
+     }
+    },
+    "atmosphereColors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Color"
+     }
+    },
+    "cloudColor": {
+     "$ref": "#/definitions/Color"
+    },
+    "clouds": {
+     "type": "number"
+    },
+    "land": {
+     "type": "number"
+    },
+    "iceCaps": {
+     "type": "number"
+    },
+    "glow": {
+     "type": "number"
+    },
+    "rotationSpeed": {
+     "$ref": "#/definitions/Degrees"
+    },
+    "asteroidColors": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/Color"
+     }
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "CentralBodyKind": {
+   "type": "string",
+   "enum": [
+    "planet",
+    "star",
+    "blackHole"
+   ],
+   "description": "What sits in the middle of the arena."
+  },
+  "BodyPalette": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/Color"
+   },
+   "description": "A central body's four colours (what each one is for depends on its kind).",
+   "minItems": 4
+  },
+  "RoastsConfig": {
+   "type": "object",
+   "properties": {
+    "enabled": {
+     "type": "boolean"
+    },
+    "topSpeedFraction": {
+     "type": "number",
+     "description": "Only a crash at least this share of the ship's own top speed (maxSpeed) gets a roast: 0.5 = half."
+    },
+    "centralBody": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Lines for crashing into the central body / an asteroid. {ship}, {body} and {speed} are filled in."
+    },
+    "asteroid": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "additionalProperties": false,
+   "description": "game.json \"roasts\": end-of-round jokes about a ship that crashed itself to death (src/roast.ts).",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "StartPosition": {
+   "type": "object",
+   "properties": {
+    "x": {
+     "type": "number"
+    },
+    "y": {
+     "type": "number"
+    },
+    "angle": {
+     "$ref": "#/definitions/Degrees"
+    }
+   },
+   "required": [
+    "x",
+    "y"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "QualityConfig": {
+   "type": "object",
+   "properties": {
+    "maxPixelRatio": {
+     "$ref": "#/definitions/Positive",
+     "description": "Most screen pixels drawn per page (CSS) pixel."
+    },
+    "bloom": {
+     "type": "boolean",
+     "description": "The bloom glow (a few full-screen blurs every frame)."
+    },
+    "multisample": {
+     "type": "boolean",
+     "description": "Draw into a 4x multisampled HDR buffer, for smooth edges."
+    }
+   },
+   "required": [
+    "maxPixelRatio"
+   ],
+   "additionalProperties": false,
+   "description": "game.json render.quality.high / .low: how the arena is drawn.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Range": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

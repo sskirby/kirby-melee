@@ -350,7 +350,7 @@ test('spectators see the picker as the players do, and what they send changes no
 // ---------------------------------------------------------------- starting a match
 
 test('a match starts on both screens however odd the host\'s input delay settings', async () => {
-  const r = await room({ host: { 'config/net.json': { delayMarginMs: -10, maxInputDelayMs: 100_000 } } });
+  const r = await room({ host: { 'config/net.json': { delayMarginMs: 100_000, maxInputDelayMs: 100_000 } } });
   r.ready();
   assert.deepEqual(states(r), ['playing', 'playing']);
 });

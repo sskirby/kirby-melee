@@ -6,6 +6,7 @@ import { World } from '../src/sim.ts';
 import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { beamReach } from '../src/beam-shape.ts';
+import { attachTether } from '../src/sim/ships.ts';
 import type { Drone, SimEvent } from '../src/sim.ts';
 import type { Ability, Input } from '../src/types.ts';
 import { radians, degrees, toRadians } from '../src/angles.ts';
@@ -125,6 +126,14 @@ test('the grabba klaw hooks the enemy and reels it in', () => {
   assert.ok(w.arena.distance(s, t) < d0 - 50, `${w.arena.distance(s, t)} vs ${d0}`);
   for (let i = 0; i < ability(s.cfg, 'secondary', 'projectile').tether!.duration / w.dt; i++) w.step([{}]);
   assert.equal(s.tether, null);
+});
+
+test('a grapple without a reel speed holds the enemy where it is', () => {
+  const { w, s, t } = duel('scrap_krusha', 'zealot_lantern');
+  attachTether(w, s, t, { duration: 1 });
+  const d0 = w.arena.distance(s, t);
+  for (let i = 0; i < 30; i++) w.step([{}]);
+  assert.ok(Math.abs(w.arena.distance(s, t) - d0) < 50, `${w.arena.distance(s, t)} vs ${d0}`);
 });
 
 test('a held energy projector burns crew over time and costs energy', () => {
