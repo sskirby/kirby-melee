@@ -96,7 +96,7 @@ and Enter confirms. A local match that someone is flying in also pauses by itsel
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the
 countdown to the next one, as does tapping Esc; holding Esc for a second leaves. (Online the countdown can't be
 paused, but holding Esc leaves there too.) Enter rematches, and M toggles sound (`mute` in `controls.json`). The
-pause screen, and the speaker button while the mouse is over it, have a volume slider. The pause screen also
+speaker button in the corner shows a volume slider while the mouse is over it, also on the pause screen. The pause screen
 turns **Camera shake** on or off; it starts off if your system asks for reduced motion. All of these
 are remembered between visits. Some keyboards can't register many keys at once
 (ghosting); if one player's keys stop responding, try different bindings.

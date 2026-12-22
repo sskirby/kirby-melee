@@ -623,10 +623,7 @@ function PauseMenu({ g }: GameProps) {
         <FullScreenButton g={g} className="whitespace-nowrap">Full screen</FullScreenButton>
       </div>
       <HomeScreenHint g={g} />
-      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
-        {g.sound.status !== 'off' && <div id="pause-volume" onFocus={() => { if (!g.spectating) choose(0); }} className="flex items-center gap-2.5"><span className="text-sm opacity-75">Volume</span><VolumeSlider g={g} /></div>}
-        <ShakeSwitch />
-      </div>
+      <ShakeSwitch />
       {!g.spectating && !g.touchUi && <Hint>{up} and {down} choose, Enter confirms.</Hint>}
       {!g.touchUi && <PauseKeys g={g} />}
     </>);
@@ -1032,7 +1029,7 @@ const CLICK_WAIT = 400;
 /**
  * Corner speaker icon: shows muted / waiting-for-a-key / on, and toggles on click. Its volume slider shows above it
  * while the mouse is over it. By touch, once sound is on, the first tap opens the slider and the next one mutes, except
- * in a fight, where the fire buttons are over that corner: there a tap mutes, and the pause screen has the slider.
+ * in a fight, where the fire buttons are over that corner: there a tap mutes, and the slider waits for a pause.
  */
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
@@ -1089,7 +1086,9 @@ function SoundToggle({ g }: GameProps) {
         <span>{label}</span>
       </Button>
       {/* The gap below it is padding, so the mouse can cross to it without leaving. */}
-      <div id="volume" className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
+      {/* (Enter presses nothing on a slider, so on the pause screen it is the menu's: to go on, not to quit.) */}
+      <div id="volume" onFocus={() => { if (g.pauseChoice && !g.spectating) { g.pauseChoice = 0; g.render(); } }}
+           className={cx('absolute right-0 bottom-full pb-1.5 group-hover:visible group-focus-within:visible', !tapped && 'invisible')}>
         <div className="rounded-md border border-edge bg-space/90 px-2.5 py-1"><VolumeSlider g={g} /></div>
       </div>
     </div>);

@@ -261,7 +261,8 @@ test.describe('a pause', () => {
     });
     await pause(page);
     await audio(page, 'suspended');
-    const slider = (await page.locator('#pause-volume input').boundingBox())!;
+    await page.locator('#sound-toggle').hover();
+    const slider = (await page.locator('#volume input').boundingBox())!;
     await page.mouse.click(slider.x + slider.width / 2, slider.y + slider.height / 2);
     const blips = await page.evaluate(() => (window as unknown as { blips: string[] }).blips);
     expect(blips.length).toBeGreaterThan(0);
@@ -409,9 +410,9 @@ test('the volume slider over the speaker button works at once, mutes at the bott
     k.togglePause();
   });
   expect(await sound()).toEqual({ volume: 0.5, muted: true });
-  const inPause = page.locator('#pause-volume input');
-  await expect(inPause).toHaveValue('0');
-  const b = (await inPause.boundingBox())!;
+  await button.hover();
+  await expect(slider).toHaveValue('0');
+  const b = (await slider.boundingBox())!;
   await page.mouse.click(b.x + b.width - 2, b.y + b.height / 2);
   expect(await sound()).toEqual({ volume: 1, muted: false });
 });
@@ -505,8 +506,9 @@ test('Enter after setting the volume by keyboard on the pause screen resumes, no
     k.togglePause();
   });
   await page.locator('#btn-quit').focus();
-  await page.keyboard.press('Tab');
-  await expect(page.locator('#pause-volume input')).toBeFocused();
+  await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-quit');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab'); // past the camera shake switch and the speaker button
+  await expect(page.locator('#volume input')).toBeFocused();
   await page.keyboard.press('ArrowLeft');
   await expect(page.locator('#pause .sel')).toHaveAttribute('id', 'btn-resume');
   await page.keyboard.press('Enter');
