@@ -177,7 +177,7 @@ test('a big file is checked quickly, and what is wrong with it is not lost', asy
   const start = performance.now();
   const many = <T>(n: number, make: (i: number) => T) => Array.from({ length: n }, (_, i) => make(i));
   await harmless({ [TALON]: { primary: Object.fromEntries(many(40_000, (i) => [`k${i}abcd`, 1])) } });
-  await assert.rejects(load({ 'config/ships/index.json': { ships: many(75_000, (i) => `s${i}`) } }), /ships needs at most 500 in its list, not 75000/);
+  await assert.rejects(load({ 'config/ships/index.json': { ships: many(75_000, (i) => `s${i}`) } }), /ships needs at most 300 in its list, not 75000/);
   await assert.rejects(load({ 'config/sound.json': { sounds: { blaster: { layers: many(170_000, () => 0) } } } }), /layers\[0\] must be an object, not 0/);
   assert.ok(performance.now() - start < 2000, `${performance.now() - start} ms`); // (10 seconds and more, before)
   // A serious problem still counts after a hundred harmless ones; after a hundred serious ones, it stops looking.
@@ -238,6 +238,11 @@ test('a new ship file is checked too', async () => {
   const ship = { ...(await fsRead(TALON)), id: 'evil', crew: XSS };
   await assert.rejects(load({ 'config/ships/index.json': { ships: [...index.ships, 'evil'] }, 'config/ships/evil.json': ship }), /evil\.json: crew must be a number/);
   await assert.rejects(load({ 'config/ships/evil.json': { ...ship, crew: 5, primary: { ...ship.primary, damage: XSS } }, 'config/ships/index.json': { ships: ['evil'] } }), /primary\.damage must be a number/);
+});
+
+test('a list of more ships than the picker has room for is refused before any is read', async () => {
+  const ships = Array.from({ length: 5000 }, (_, i) => `ship_${i}`);
+  await assert.rejects(load({ 'config/ships/index.json': { ships } }), /ships needs at most 300 in its list, not 5000/);
 });
 
 test('colors must be #hex', async () => {

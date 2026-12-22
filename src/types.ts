@@ -439,11 +439,11 @@ export interface TeamsConfig {
 /** config/sound.json: src/audio.ts has a default for whatever it leaves out. */
 export type SoundConfig = Partial<SoundSettings>;
 
-/** config/ships/index.json. */
+/** config/ships/index.json. (300: the most ships the picker has room for.) */
 export interface ShipList {
   /**
    * @minItems 1
-   * @maxItems 500
+   * @maxItems 300
    * @uniqueItems true
    */
   ships: ShipId[];

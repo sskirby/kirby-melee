@@ -17,6 +17,12 @@ test('teams.json loads with defaults', () => {
   assert.ok(rules.minBudget <= rules.defaultBudget && rules.defaultBudget <= rules.maxBudget);
 });
 
+test('rules that ask for endless draws still get a team soon', () => {
+  const began = performance.now();
+  assert.ok(drawTeam(ships, 100, { ...rules, drawAttempts: 1e9 }, makeRng(1)).length);
+  assert.ok(performance.now() - began < 5000);
+});
+
 test('a drawn team fits its budget and uses most of it', () => {
   const rng = makeRng(7);
   const cheapest = Math.min(...ships.map((s) => s.score));

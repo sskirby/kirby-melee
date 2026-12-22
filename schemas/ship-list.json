@@ -8,7 +8,7 @@
     "$ref": "#/definitions/ShipId"
    },
    "minItems": 1,
-   "maxItems": 500,
+   "maxItems": 300,
    "uniqueItems": true
   }
  },
@@ -16,7 +16,7 @@
   "ships"
  ],
  "additionalProperties": false,
- "description": "config/ships/index.json.",
+ "description": "config/ships/index.json. (300: the most ships the picker has room for.)",
  "definitions": {
   "ShipId": {
    "type": "string",

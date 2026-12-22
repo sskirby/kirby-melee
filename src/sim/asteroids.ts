@@ -184,7 +184,7 @@ export function updateAsteroidSupply(world: World): void {
   const cfg = world.game.asteroids;
   if (cfg.respawn === false) return;
   const pending = world.asteroidRespawnTimers.length;
-  for (let i = inPlay(world) + pending; i < world.theme.asteroidCount; i++) world.asteroidRespawnTimers.push(cfg.respawnDelay);
+  for (let i = inPlay(world) + pending; i < world.theme.asteroidCount; i++) world.add(world.asteroidRespawnTimers, cfg.respawnDelay);
   world.asteroidRespawnTimers = world.asteroidRespawnTimers.map((t) => t - world.dt);
   while (world.asteroidRespawnTimers.length && world.asteroidRespawnTimers[0] <= 0) {
     world.asteroidRespawnTimers.shift();
