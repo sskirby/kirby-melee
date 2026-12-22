@@ -154,8 +154,9 @@ export const valkyrie: HullBuilder = (m, k) => {
       const shape = ship?.mode ? 1 : 0, passed = lastTime === undefined ? Infinity : t - lastTime;
       lastTime = t;
       // First seen, or a replay went to another moment: it has long had its shape.
-      if (passed < 0 || passed > LONGEST_FRAME) f = shape;
-      else f = approach(f, shape, TRANSFORM_RATE, passed);
+      // (A frame is drawn up to a step behind the last of a jump's run-in.)
+      if (Math.abs(passed) > LONGEST_FRAME) f = shape;
+      else f = approach(f, shape, TRANSFORM_RATE, Math.max(0, passed));
       // Swept back in fighter mode, out wide and a little forward in guardian.
       for (const { w, side } of wings) w.rotation.z = side * (0.4 - f * 0.65);
       for (const leg of legs) { leg.rotation.y = f * -1.2; leg.scale.setScalar(0.4 + f * 0.6); }

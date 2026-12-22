@@ -203,7 +203,18 @@ test('after a jump, a ship has its shape and a broken rock\'s pieces the look th
   // Played through from the start, undisturbed, to late in the fight.
   const start = await look(0);
   const { length } = await page.evaluate(() => ({ length: window.kirbyMelee.replay!.length }));
-  const played = await look(null, Math.floor((length - 0.3) * 60));
+  // On the way, note when the ship changes shape and when each piece of a rock is first seen, and its look.
+  const seen = await page.evaluate((frames) => {
+    const k = window.kirbyMelee, world = k.world!, pieces: Record<number, { time: number; look: string }> = {};
+    let changed = 0;
+    for (let i = 0; i < frames; i++) {
+      k.tick(1 / 60);
+      if (!changed && world.ships[0].mode) changed = world.time;
+      for (const { id } of world.asteroids) if (k.replay!.rockOrigins.has(id) && !pieces[id]) { const v = k.renderer.views.get(id) as AsteroidView; pieces[id] = { time: world.time, look: `${id} ${v.kind} ${v.fullColor.getHexString()}` }; }
+    }
+    return { changed, dt: world.dt, pieces: Object.values(pieces) };
+  }, Math.floor((length - 0.3) * 60));
+  const played = await look(null, 0);
   expect(start.mode).toBe(false);
   expect(played.mode).toBe(true);
   expect(played.shape).not.toBe(start.shape);
@@ -211,6 +222,14 @@ test('after a jump, a ship has its shape and a broken rock\'s pieces the look th
   await press();
   const now = await page.evaluate(() => window.kirbyMelee.world!.time);
   expect((await look(now)).rocks).toEqual(played.rocks);
+  // A rock that breaks on the first steps a jump plays to the picture, and a ship halfway through its change.
+  for (const { time, look: was } of seen.pieces) {
+    const { rocks } = await look(time + 118 * seen.dt), id = was.split(' ')[0];
+    if (rocks.some((r) => r.startsWith(`${id} `))) expect(rocks).toContain(was);
+  }
+  const halfway = (await look(seen.changed + 0.1)).shape.split(',').map(Number).filter((turn) => turn < 0);
+  expect(halfway.length).toBeGreaterThan(0);
+  for (const turn of halfway) expect(turn).toBeGreaterThan(-1100);
   expect(await look(0)).toEqual(start);
 });
 

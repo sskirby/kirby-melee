@@ -151,6 +151,7 @@ export class Replay {
   /** Once `ready`: play the last steps to the part to show, unheard. `show` is called for each frame of them, with its seconds. */
   land(show?: (dt: number) => void): void {
     this.unheard(() => {
+      show?.(0); // what is there before the first step, or a rock that breaks on it was never seen
       while (this.step < this.target) {
         const from = this.step;
         while (this.step < this.target && this.step < from + RUN_IN_FRAME) this.advance();
