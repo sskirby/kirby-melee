@@ -102,7 +102,7 @@ const JUMP_WARNING = 0.2;
 const EVADE_WARNING = 0.4;
 /** The enemy's beam is a threat when its nose is this near to pointing at us... */
 const BEAM_THREAT_AIM = fromDegrees(10);
-/** ...and either of its abilities is ready within this many seconds. */
+/** ...and, unless the beam is a held one or already charging, either of its abilities is ready within this many seconds. */
 const BEAM_THREAT_TIME = 0.05;
 /** Dive through an enemy only when dead on for this share of its radius, not just its edge. */
 const DIVE_TARGET_SHARE = 0.8;

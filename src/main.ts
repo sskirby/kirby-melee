@@ -226,6 +226,8 @@ export class Game {
   manual = false;
   rendering = true;
   betweenTimer = 0;
+  /** Each ship's crew when the result came up, boarders still flying home included. The fight goes on behind that screen, so it isn't worked out again. */
+  crewLeft: number[] = [];
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
   /** What Esc is being held for, and for how many seconds so far. */
@@ -861,6 +863,7 @@ export class Game {
 
   showResult() {
     this.endTracking('finished');
+    this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
     this.state = 'over';
     this.setOverlay('over');
     this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));

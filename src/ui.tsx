@@ -14,7 +14,7 @@ import type { ComponentProps, CSSProperties, MouseEvent as ReactMouseEvent, Poin
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
-import { scoreText, TeamMatch, teamScore } from './teams.ts';
+import { scoreText, teamScore } from './teams.ts';
 import { roasts } from './roast.ts';
 import { cardRows } from './abilities/index.ts';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
@@ -532,9 +532,8 @@ function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
-  const crew = TeamMatch.resultOf(world).crew[w]; // boarders still flying home count
   const title = !g.online || g.spectating ? `Player ${w + 1} wins!` : w === g.online.me ? 'You win!' : 'You lose';
-  return { title, color: g.colors[w], sub: `${world.ships[w].cfg.name} with ${crew} crew left` };
+  return { title, color: g.colors[w], sub: `${world.ships[w].cfg.name} with ${g.crewLeft[w]} crew left` };
 }
 
 function teamResult(g: Game): Result | null {

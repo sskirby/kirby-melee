@@ -209,6 +209,11 @@ test('the result screen counts boarders still on their way home', async ({ page 
   await tick(page, 160);
   await expect(page.locator('#over')).toContainText(`with ${crew} crew left`);
   expect(await page.evaluate(() => window.kirbyMelee.world!.drones.length)).toBeGreaterThan(0);
+  // The fight goes on behind the screen, but what happens there doesn't change the result.
+  await page.evaluate(() => { const k = window.kirbyMelee, w = k.world!; for (const d of w.drones) w.damage(d, 99); k.render(); });
+  await tick(page, 2);
+  expect(await page.evaluate(() => window.kirbyMelee.world!.drones.length)).toBe(0);
+  await expect(page.locator('#over')).toContainText(`with ${crew} crew left`);
 });
 
 test('ships that destroy each other end a duel, and a team battle on its last ships, in a draw', async ({ page }) => {
