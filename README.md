@@ -283,8 +283,8 @@ pause or play. The players see how many people are watching.
 
 If your opponent leaves, reloads the page or loses the connection, your room stays open: you
 go back to the dialog with the same code, and whoever opens it next is your new opponent (the
-old one too, with the same link). Spectators stay and watch the next match; one who wants to play
-leaves and joins again. When the host leaves, the game ends for everyone.
+old one too, with the same link). Spectators stay and watch the next match, and any
+of them can take the free place with a button. When the host leaves, the game ends for everyone.
 
 How it works: the two browsers talk directly over WebRTC. A signalling broker only
 introduces them; by default that's the free public [PeerJS](https://peerjs.com) cloud

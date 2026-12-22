@@ -13,8 +13,8 @@
 // like the guest's. They never send input, so they can't change the game.
 //
 // When the guest leaves, the room stays: the host goes back to the dialog, which shows the same
-// code, and the spectators to the picker, until someone joins and takes the seat. (A spectator who
-// wants it leaves and joins again.) Each guest gets a session of its own on the host, made when the
+// code, and the spectators to the picker, until someone joins and takes the seat, or a spectator
+// asks for it ('sit'): their page then joins again by itself, as a guest. Each guest gets a session of its own on the host, made when the
 // one before left (guestLeft), so nothing of the last game reaches the next. When the host leaves,
 // everyone's game is over.
 //
@@ -54,6 +54,9 @@ interface Spectator {
   heard: number;
   flood: FloodGuard;
 }
+
+/** The free seat is kept this long for the spectator it was offered to, whose page has to join again: two at once would throw each other out (NetLink.host). */
+const SEAT_KEPT_MS = 5000;
 
 /** A spectator redraws the host's picker at most this often, however fast it changes. */
 const VIEW_MS = 50;
@@ -309,6 +312,10 @@ export class OnlineSession {
   spectators: Spectator[] = [];
   /** Host and spectators: the other player left, and the host waits for someone else to take the seat. */
   waiting = false;
+  /** Host: performance.now() when the free seat was last offered to a spectator. */
+  seatOffered = -Infinity;
+  /** Spectator: we asked for the free seat. */
+  askedForSeat = false;
   /** Guest and spectators: how many are watching, as the host last said. */
   watchers = 0;
   /** Host: inputs played since the last feed to spectators, in pairs, from tick feedStart. */
@@ -390,7 +397,8 @@ export class OnlineSession {
     // that died too. Only one, as two who knock at once would throw each other out (NetLink.host).
     const back = this.spectators.filter((sp) => sp.came > this.heard).at(-1);
     this.guestLeft(reason);
-    if (this.game.online?.waiting) back?.ch.send({ type: 'seat' });
+    const room = this.game.online;
+    if (back && room?.maySit) room.offerSeat(back);
   }
 
   /**
@@ -510,15 +518,26 @@ export class OnlineSession {
   addSpectator(ch: Channel): boolean {
     if (this.game.online !== this) return false;
     // They knocked while the last guest was still here, who has left since: they are only passing through.
-    const mayPlay = this.waiting && !!this.link.seatFree;
+    const mayPlay = this.maySit;
     if (!mayPlay && this.spectators.length >= this.game.config.net.maxSpectators) return false;
     const sp: Spectator = { ch, ready: false, config: '', came: performance.now(), heard: performance.now(), flood: new FloodGuard() };
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
     ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
-    if (mayPlay) ch.send({ type: 'seat' });
+    if (mayPlay) this.offerSeat(sp);
     return true;
+  }
+
+  /** Host: nobody has the seat, is on their way to it, or was just offered it. */
+  get maySit(): boolean {
+    return this.waiting && !!this.link.seatFree && performance.now() - this.seatOffered > SEAT_KEPT_MS;
+  }
+
+  /** Host: this spectator gets the free seat. */
+  offerSeat(sp: Spectator): void {
+    this.seatOffered = performance.now();
+    sp.ch.send({ type: 'seat', free: true });
   }
 
   /** Host: this session takes what a spectator says (one who stayed on from the last guest's session too). */
@@ -536,7 +555,7 @@ export class OnlineSession {
     if (sp.ready) this.sendWatchers();
   }
 
-  /** Host: a message from a spectator. They can only ask to watch, ask for a snapshot, ping, or leave. */
+  /** Host: a message from a spectator. They can only ask to watch, ask for a snapshot, ask for a free seat, ping, or leave. */
   fromSpectator(sp: Spectator, msg: Received): void {
     const g = this.game;
     if (g.online !== this || !this.spectators.includes(sp)) return;
@@ -568,6 +587,10 @@ export class OnlineSession {
         if (!sp.ready || !this.lock || g.state !== 'playing') break;
         this.flushFeed();
         sp.ch.send({ type: 'snap', n: this.lock.tick, s: saveWorld(this.lock.world), p: this.lock.paused, by: this.lock.pausedBy });
+        break;
+      case 'sit':
+        if (this.maySit) this.offerSeat(sp);
+        else sp.ch.send({ type: 'seat', free: false });
         break;
       case 'ping': if (isNum(msg.ts)) sp.ch.send({ type: 'pong', ts: msg.ts }); break;
       case 'bye': sp.ch.close(); this.dropSpectator(sp); break;
@@ -759,7 +782,11 @@ export class OnlineSession {
         g.render();
         this.maybeNextDuel();
         break;
-      case 'seat': if (this.watching) this.takeSeat(); break;
+      case 'seat':
+        if (!this.watching) break;
+        if (msg.free === true) this.takeSeat();
+        else g.toast('Someone else is already taking that place.');
+        break;
       case 'over': if (this.me !== 0 && !g.teamMatch) this.hostEnded(msg); break;
       case 'bye':
         if (this.me === 0) this.guestLeft('Your opponent left the game.');
@@ -907,12 +934,18 @@ export class OnlineSession {
     g.render();
   }
 
-  /** Spectator who came to play: the seat is free now. Join again, as a newcomer. */
+  /** Spectator: play in the place of the player who left, if nobody was quicker. */
+  askForSeat(): void {
+    this.askedForSeat = true;
+    this.link.send({ type: 'sit' });
+  }
+
+  /** Spectator: the free seat is ours. Join again, as a newcomer. */
   takeSeat(): void {
     const g = this.game;
     g.leaveOnline({ ...this.mayReturn });
     g.lobby.open(this.code);
-    g.toast('The other player left, so you are joining to play.');
+    if (!this.askedForSeat) g.toast('The other player left, so you are joining to play.');
   }
 
   /** The picker keys: either set of keys drives this player's own column. Returns whether anything changed. */

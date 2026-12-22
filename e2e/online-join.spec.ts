@@ -329,12 +329,48 @@ test('a spectator told that the seat is free joins again, with the same code', a
   await page.evaluate(() => {
     window.__relay = async () => {};
     history.replaceState(null, '', '/?join=QWXYZ&notelemetry=1');
-    window.__link.deliver({ type: 'seat' }); // already there as its session begins
+    window.__link.deliver({ type: 'seat', free: true }); // already there as its session begins
     window.kirbyMelee.connectOnline(window.__link as unknown as NetLink, 2, 'QWXYZ');
   });
   await expect(status(page)).toHaveText('Connecting to the host...');
   await expect(page.locator('#online')).toBeVisible();
   expect(await page.evaluate(() => [window.kirbyMelee.lobby.joinCode, location.search])).toEqual(['QWXYZ', '?join=QWXYZ&notelemetry=1']);
+});
+
+test('a spectator has a button for the free seat only while there is one, and pressing it joins again as the player', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await fakePeerJs(page);
+  await fakeLink(page, '__link', '__relay');
+  const sent: string[] = [];
+  await page.exposeFunction('__relay', (m: unknown) => { sent.push(JSON.stringify(m)); });
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.connectOnline(window.__link as unknown as NetLink, 2, 'QWXYZ');
+  });
+  const view = (waiting: boolean) => page.evaluate((waiting) => {
+    const k = window.kirbyMelee;
+    window.__link.deliver({ type: 'view', mode: 'duel', hazards: 'normal', menu: true, waiting, picks: k.picks.map((p) => ({ ship: p.ship, ready: false, budget: p.budget, team: p.team })) });
+  }, waiting);
+  const button = page.locator('#btn-take-seat');
+  await view(false);
+  await expect(page.locator('.spectating')).toContainText('when both players are ready');
+  await expect(button).toHaveCount(0);
+  await view(true);
+  await expect(button).toBeVisible();
+  // Someone else was quicker: still watching.
+  await button.click();
+  await page.evaluate(() => window.__link.deliver({ type: 'seat', free: false }));
+  await expect(page.locator('#toast')).toHaveText('Someone else is already taking that place.');
+  await view(false);
+  await expect(button).toHaveCount(0);
+  await view(true);
+  await button.click();
+  await expect.poll(() => sent.filter((m) => m.includes('sit')).length, 'both presses ask the host').toBe(2);
+  await page.evaluate(() => window.__link.deliver({ type: 'seat', free: true }));
+  await expect(status(page)).toHaveText('Connecting to the host...');
+  expect(await page.evaluate(() => window.kirbyMelee.lobby.joinCode)).toBe('QWXYZ');
 });
 
 test('Cancel closes a room that was waiting for its next guest, saying goodbye to the spectators first', async ({ page }) => {

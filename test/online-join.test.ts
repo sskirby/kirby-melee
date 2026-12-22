@@ -392,7 +392,7 @@ test('a spectator\'s link passes on that the seat is free', async () => {
   const { link, conn } = await joined();
   const got: string[] = [];
   link.onMessage = (m) => got.push(m.type);
-  conn.emit('data', { type: 'seat' });
+  conn.emit('data', { type: 'seat', free: true });
   assert.deepEqual(got, ['seat']);
   link.close();
 });

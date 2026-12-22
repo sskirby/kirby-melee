@@ -828,6 +828,7 @@ test('someone who knocked before the guest left, and gets in after, is sent to t
   // However many are watching: this one is only passing through.
   r.host.config = { ...r.host.config, net: { ...r.host.config.net, maxSpectators: 0 } };
   const another = await browser();
+  r.pass(6); // (the seat is no longer kept for the first)
   r.watch(another);
   r.settle();
   assert.equal(another.joining, 'TEST');
@@ -837,6 +838,43 @@ test('someone who knocked before the guest left, and gets in after, is sent to t
   r.watch(watcher);
   r.settle();
   assert.deepEqual([watcher.online!.waiting, watcher.joining], [true, null]);
+});
+
+test('a spectator who asks for the free seat gets it; one who asks a moment later, or while a player has it, goes on watching', async () => {
+  const r = await room();
+  const [first, second, late] = [await browser(), await browser(), await browser()];
+  r.watch(first);
+  r.watch(second);
+  r.settle();
+  const refused = /already taking that place/;
+  first.online!.askForSeat();
+  r.settle();
+  assert.deepEqual([first.online!.watching, first.joining], [true, null], 'nobody has left');
+  assert.match(first.toastText!, refused);
+
+  r.guest.leaveOnline();
+  r.settle();
+  first.online!.askForSeat();
+  second.online!.askForSeat();
+  r.settle();
+  assert.deepEqual([first.online, first.joining, first.left], [null, 'TEST', { keepInvite: true }]);
+  assert.doesNotMatch(first.toastText!, /you are joining/, 'they asked, so they know');
+  assert.deepEqual([second.online!.waiting, second.joining], [true, null]);
+  assert.match(second.toastText!, refused);
+  // Nor is a newcomer who knocked before the guest left sent to it meanwhile.
+  r.watch(late);
+  r.settle();
+  assert.deepEqual([late.online!.waiting, late.joining], [true, null]);
+
+  // The first never gets there (their network failed, say): the seat is free again.
+  r.pass(6);
+  second.online!.askForSeat();
+  r.settle();
+  assert.equal(second.joining, 'TEST');
+  r.join(second);
+  r.settle();
+  r.ready();
+  assert.deepEqual([r.host.state, second.state, late.state], ['playing', 'playing', 'playing']);
 });
 
 test('a guest who was ready in the picker as it left is not shown as ready while the host waits', async () => {

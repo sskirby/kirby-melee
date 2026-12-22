@@ -150,6 +150,7 @@ function Menu({ g }: GameProps) {
       <div id="players" className="flex max-w-[96vw] gap-7" style={{ minHeight: leastPickerHeight(g) }}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
         {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+        {g.spectating && g.online?.waiting && <Button id="btn-take-seat" big onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>}
         {!g.online && <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>}
         {/* Online, the host's tweaks are everyone's: only the host changes them. */}
         {(!g.online || g.online.me === 0) && <Button id="btn-tweaks" onClick={() => g.openEditor()}>Tweak config</Button>}
@@ -157,7 +158,7 @@ function Menu({ g }: GameProps) {
       {note && <Note id="tweaks-note" className="opacity-90">{note}</Note>}
       {g.spectating
         ? <Hint className="spectating">You're watching this game. {g.online?.waiting
-          ? 'The host is waiting for another player. To play yourself, leave and join again with the same code.'
+          ? 'The other player left: take their place, or stay and watch whoever does.'
           : 'The match starts when both players are ready.'}</Hint>
         : g.online
         ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
