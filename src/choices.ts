@@ -1,7 +1,7 @@
 // The menu choices this browser remembers between visits: the hazard level, and for local play the
 // mode and each player's ship, budget and whether a person or the computer flies it. Read and written
-// here; the Game (main.ts) says when, and checks them against the config. What is picked while playing
-// online isn't remembered: that was only for playing together.
+// here; the Game (main.ts) says when, and checks them against the config. Nothing of
+// that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
 // everything read is checked, and whatever doesn't fit is left out.

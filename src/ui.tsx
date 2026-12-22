@@ -21,7 +21,7 @@ import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { placeShipTip, scrollToShow } from './ui-layout.ts';
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { RANDOM_SHIP } from './picks.ts';
-import type { Game } from './main.ts';
+import type { Game, Mode } from './main.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig } from './types.ts';
@@ -50,11 +50,11 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
     try { flushSync(() => root.render(<App g={game} />)); } finally { drawing = false; }
     if (thrown) { const { err } = thrown; thrown = null; throw err; }
   };
-  const buttonOf = (e: Event) => (e.target as Element | null)?.closest?.('button');
+  const onButton = (e: Event) => !!(e.target as Element | null)?.closest?.('button');
   // Enter presses the button that Tab moved to, but once: held down, it would go on to press what the next screen puts there.
-  container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && buttonOf(e)) e.preventDefault(); });
-  // A click (`detail` counts them; a button pressed by a key has none) doesn't leave the focus on the button, or Enter and Space would press it again.
-  container.addEventListener('click', (e) => { if (e.detail > 0) buttonOf(e)?.blur(); });
+  container.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.repeat && onButton(e)) e.preventDefault(); });
+  // The mouse never gives a button the focus (and takes it from where it was), or Enter and Space would press that button again.
+  container.addEventListener('mousedown', (e) => { if (onButton(e)) { e.preventDefault(); (document.activeElement as HTMLElement | null)?.blur(); } });
   // Once the "could not start" screen has taken over, whatever the game still does draws nothing.
   return { render: () => { if (mounted === root) draw(); } };
 }
@@ -136,7 +136,7 @@ function Menu({ g }: GameProps) {
         <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)]', g.touchUi ? 'w-80' : 'w-88' /* room for the key hint */)}>
           {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
             <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={() => g.setMode(mode)}>{label}</SwitchButton>))}
-          <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{controls.mode && !g.touchUi && !g.spectating ? `${keyLabel(controls.mode)} switches` : ''}</span>
+          <span className="ml-2.5 text-xs whitespace-nowrap opacity-60">{g.modeKey && !g.touchUi && !g.spectating ? `${keyLabel(g.modeKey)} switches` : ''}</span>
         </div>
         <HazardPicker g={g} />
       </div>
@@ -147,7 +147,7 @@ function Menu({ g }: GameProps) {
         : <p className="m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px]">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
-      <div id="players" className={cx('flex max-w-[96vw] gap-7', g.touchUi ? 'shrink-0' : 'min-h-80')}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
+      <div id="players" className="flex max-w-[96vw] gap-7" style={{ minHeight: leastPickerHeight(g) }}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       <div className="flex items-center gap-3">
         {!g.spectating && <Button id="btn-fight" big onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
         {!g.online && <Button id="btn-online" onClick={() => g.lobby.open()}>Play online</Button>}
@@ -197,9 +197,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
   const k = g.config.controls.players[i];
   const o = g.online;
   const mine = !o || i === o.me;
-  const down = k.down ?? k.right;
   const keys = 'm-0 mb-2 text-xs';
-  const help = cx(keys, 'help opacity-80'); // one line in both modes
   return (
     <Panel color={g.colors[i]} className={cx('player flex w-[380px] flex-col px-3.5 py-3', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
       <h2 className="m-0 mb-2 text-lg text-(--pc)">Player {i + 1}<span>{!o || o.watching ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
@@ -209,9 +207,12 @@ function PlayerColumn({ g, i }: PlayerProps) {
             <SwitchButton pressed={pick.human} onClick={() => g.setHuman(i, true)}>Human</SwitchButton>
             <SwitchButton pressed={!pick.human} onClick={() => g.setHuman(i, false)}>Computer</SwitchButton>
           </div>
-          {g.touchUi ? null : g.mode === 'team'
-            ? <p className={help}>Budget: <Key code={k.thrust} />/<Key code={down} /> · <Key code={k.left} />/<Key code={k.right} /> new team · <Key code={k.secondary} /> human/CPU · <Key code={k.primary} /> ready</p>
-            : <p className={help}>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down · <Key code={k.secondary} /> human/CPU · <Key code={k.primary} /> ready</p>}
+          {!g.touchUi && (
+            // Every line that can stand here is in this one place, so that its height never changes, however long the names of the keys.
+            <div className={cx(keys, 'grid opacity-80')}>
+              {g.config.controls.players.flatMap((_, p) => (['duel', 'team'] as const).map((mode) => (
+                <p key={`${p} ${mode}`} className="col-start-1 row-start-1 m-0" style={{ visibility: p === i && mode === g.mode ? 'visible' : 'hidden' }}><PickerKeys g={g} i={p} mode={mode} /></p>)))}
+            </div>)}
         </>)}
       {!g.touchUi && <p className={cx('keys fly', keys, 'opacity-55')} style={{ visibility: pick.human && mine ? 'visible' : 'hidden' }}>
         In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
@@ -219,6 +220,18 @@ function PlayerColumn({ g, i }: PlayerProps) {
       <ReadyTag shown={!!pick.ready} />
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
+}
+
+/** What player i's keys do in their column of the picker. */
+function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
+  const k = g.config.controls.players[i], down = k.down ?? k.right;
+  return (
+    <>
+      {mode === 'team'
+        ? <>Budget: <Key code={k.thrust} />/<Key code={down} /> · <Key code={k.left} />/<Key code={k.right} /> new team</>
+        : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
+      {' '}· <Key code={k.secondary} /> human/CPU · <Key code={k.primary} /> ready
+    </>);
 }
 
 /** Pops up in the corner of a player's column once they're ready. */
@@ -232,6 +245,12 @@ function ReadyTag({ shown }: { shown: boolean }) {
 
 /** The height of a column's ship list or team. In a short window the lists give way, so that the buttons under the picker stay on screen. */
 const LIST_HEIGHT = 'h-[46vh] min-h-0';
+
+/** ...down to this much of the picker, which leaves the lists 180 px. In a window shorter still the menu scrolls. */
+function leastPickerHeight(g: Game): string {
+  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? 0 : g.online ? 25 : 50 /* a line or two about the keys */);
+  return `calc(min(46vh, 180px) + ${rest}px)`;
+}
 
 function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
@@ -340,12 +359,15 @@ function PauseMenu({ g }: GameProps) {
   const players = g.config.controls.players;
   const keys = (codes: (string | undefined)[]) => codes.filter((c): c is string => !!c).map(keyLabel).join(' / ');
   const up = keys(players.map((k) => k.thrust)), down = keys(players.map((k) => k.down));
-  // One highlight: Tab moves it along with the focus, and when the up / down keys move it, the focus doesn't stay behind to take Enter.
+  // One highlight: Tab moves it along with the focus, and the up / down keys take it back from whichever button has the focus, or that button would get the Enter.
   const choose = (choice: number) => { if (g.pauseChoice !== choice) { g.pauseChoice = choice; g.render(); } };
-  useLayoutEffect(() => {
-    const el = document.activeElement;
-    if (el instanceof HTMLButtonElement && el.id === (g.pauseChoice === 0 ? 'btn-quit' : 'btn-resume')) el.blur();
-  }, [g.pauseChoice]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (players.some((k) => e.code === k.thrust || e.code === k.down) && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [players]);
   return (
     <>
       <Title>Paused</Title>
@@ -635,7 +657,7 @@ function SoundToggle({ g }: GameProps) {
     <button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
             className={cx('absolute right-3 bottom-3 z-5 flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                           st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
-            onClick={click} onKeyDown={() => { unlocking.current = st === 'locked'; }}>
+            onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>
       <svg className="size-5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]" viewBox="0 0 24 24" aria-hidden="true">
         <path className="fill-current" d="M4 9h4l5-4v14l-5-4H4z" />
         {st === 'muted'

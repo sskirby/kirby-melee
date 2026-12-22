@@ -271,15 +271,39 @@ test('in a fight Tab moves nothing and no button keeps the focus', async ({ page
   await tabTo(page, 'sound-toggle');
   await page.evaluate(() => window.kirbyMelee.startMatch());
   expect(await focused(page)).toBe('BODY');
-  await press(page, 'Tab');
-  expect(await focused(page)).toBe('BODY');
+  for (let i = 0; i < 3; i++) { await press(page, 'Tab'); expect(await focused(page)).toBe('BODY'); }
+});
+
+test('pressing the mouse on a button and letting go elsewhere leaves no focus on it', async ({ page }) => {
+  await openGame(page);
+  for (const start of [false, true]) {
+    if (start) await page.evaluate(() => window.kirbyMelee.startMatch());
+    const box = (await page.locator('#sound-toggle').boundingBox())!;
+    await page.mouse.move(box.x + 8, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(300, 300);
+    await page.mouse.up();
+    expect(await focused(page)).toBe('BODY');
+  }
+});
+
+test('a player who flies with T uses it on the menu, where it no longer switches modes', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/controls.json': { players: [
+    { thrust: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', primary: 'KeyT', secondary: 'KeyG' },
+    { thrust: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', primary: 'Period', secondary: 'Slash' }] } } });
+  await clickPilot(page, 1, 'Human');
+  await expect(page.locator('#mode-tabs')).not.toContainText('switches');
+  await press(page, 'KeyT');
+  expect(await ready(page)).toEqual([true, false]);
+  expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
 });
 
 test('the sound button can be pressed by key, and the key that turns the sound on does not mute it', async ({ page }) => {
   await openGame(page);
   const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
   await page.locator('#sound-toggle').focus(); // (Tab would be a key press already)
-  await page.keyboard.press('Space', { delay: 300 });
+  for (let i = 0; i < 4; i++) { await page.keyboard.down('Space'); await page.waitForTimeout(100); } // held, so it repeats
+  await page.keyboard.up('Space');
   await expect.poll(() => page.evaluate(() => window.kirbyMelee.sound.status)).toBe('on');
   expect(await muted()).toBe(false);
   await press(page, 'Enter');
@@ -295,10 +319,14 @@ test('the pause screen has one highlight, which Tab and the flight keys both mov
   await pause();
   await tabTo(page, 'btn-quit');
   await expect(selected).toHaveText('Quit to menu');
-  await press(page, 'KeyW');
-  await expect(selected).toContainText('Resume');
-  await press(page, 'Enter');
-  expect(await state(page)).toBe('playing');
+  for (const past of ['btn-quit', 'sound-toggle']) { // whichever button Tab got to, a flight key takes over
+    await tabTo(page, past);
+    await press(page, 'KeyW');
+    await expect(selected).toContainText('Resume');
+    await press(page, 'Enter');
+    expect(await state(page), past).toBe('playing');
+    await press(page, 'Escape');
+  }
   await page.evaluate(() => window.kirbyMelee.showMenu());
   await pause();
   await tabTo(page, 'btn-quit');
