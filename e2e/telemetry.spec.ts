@@ -1,5 +1,5 @@
 // Visitor counting (src/telemetry.ts): off in tests unless ?telemetry turns it on.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, waitForGame } from './fixtures.ts';
 
 test('counts the page view and each match started, only when reporting is on', async ({ page }) => {
   const hits: URL[] = [];
@@ -125,5 +125,27 @@ test.describe('an error while the game starts, after the config has loaded', () 
     await page.addInitScript(() => { window.requestAnimationFrame = () => { throw new Error('startup test error'); }; });
     await openGame(page, { query: '?telemetry', wait: false });
     await expect.poll(() => bodies.some((b) => b.includes('startup test error')), { timeout: 15000 }).toBe(true);
+    await expect(page.locator('#fatal pre')).toHaveText('startup test error');
+    await expect(page.locator('#fatal button')).toHaveCount(0); // no tweaks to blame
   });
+});
+
+test('opening an invite link sends its room code to neither GoatCounter nor Sentry', async ({ page, baseURL }) => {
+  const sent: string[] = [], bodies: string[] = [];
+  await page.route(/^https:\/\/([\w-]+\.)*(goatcounter\.com|sentry\.io)\//, async (route) => {
+    const request = route.request();
+    bodies.push(request.postData() ?? '');
+    sent.push(request.url(), JSON.stringify(await request.allHeaders()), request.postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  await page.route(/peerjs\.com/, (route) => route.abort()); // no matchmaking server: joining fails, which is reported too
+  // Reached from another page with the code in its address, as after a reload without it.
+  await page.goto('/?telemetry&join=QWXYZ', { referer: `${baseURL}?join=QWXYZ` });
+  await waitForGame(page);
+  expect(await page.evaluate(() => document.referrer)).toContain('QWXYZ');
+  // Sentry has sent the page load (its span ends once the page has been quiet for a while) and what a match measured.
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.trackMatch(); for (let i = 0; i < 40; i++) k.matchStats!.frame(16); k.endTracking('quit'); });
+  await expect.poll(() => ['pageload', 'game.match'].filter((op) => !bodies.some((b) => b.includes(`"${op}"`))), { timeout: 45_000 }).toEqual([]);
+  expect(sent.some((s) => s.includes('goatcounter.com'))).toBe(true);
+  expect(sent.flatMap((s) => s.match(/.{0,80}QWXYZ/g) ?? [])).toEqual([]);
 });

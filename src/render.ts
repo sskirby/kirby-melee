@@ -35,6 +35,21 @@ import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts'
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
 
+/** The browser can't draw 3D graphics, whatever the config says. */
+export class NoWebGLError extends Error {}
+
+/** A WebGL context on `canvas`. Throws a NoWebGLError if the browser has none to give. */
+function openGpu(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+  try {
+    // No antialiasing on the canvas itself: everything reaches it through the
+    // composer's last pass, one flat picture with no edges to smooth (the
+    // arena's edges are smoothed in the composer's buffer: quality.multisample).
+    return new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+  } catch (cause) {
+    throw new NoWebGLError('This browser can\'t show 3D graphics (WebGL 2), which the game needs. Turn on hardware acceleration in the browser\'s settings and restart it, or try another browser.', { cause });
+  }
+}
+
 /** A short-lived mesh (beam, flash, ring); `update` gets 0..1 through its life. */
 interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k: number) => void; dispose?: () => void }
 
@@ -66,13 +81,14 @@ function disposeTree(obj: THREE.Object3D): void {
 /**
  * How to draw on this device: game.json render.quality.low on phones and
  * tablets, whose GPUs can't fill a high-density screen through bloom and
- * multisampling at a steady frame rate, and .high elsewhere. ?quality=low or
+ * multisampling at a steady frame rate, and .high elsewhere (or whichever one there is). ?quality=low or
  * ?quality=high in the address forces either.
  */
 function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
   const q = new URLSearchParams(location.search).get('quality');
   const lowPower = q ? q === 'low' : window.matchMedia('(pointer: coarse)').matches;
-  return { lowPower, ...game.render.quality[lowPower ? 'low' : 'high'] };
+  const { low, high } = game.render.quality;
+  return { lowPower, ...(lowPower ? low ?? high : high ?? low) };
 }
 
 /** The longest thing drawn out from a ship (a beam), so a copy of the arena just out of view still shows it. */
@@ -187,10 +203,7 @@ export class Renderer {
     this.arena = new Arena(game.arena.width, game.arena.height);
     this.canvas = canvas;
 
-    // No antialiasing on the canvas itself: everything reaches it through the
-    // composer's last pass, one flat picture with no edges to smooth (the
-    // arena's edges are smoothed in the composer's buffer: quality.multisample).
-    this.gl = gpu?.gl ?? new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: false });
+    this.gl = gpu?.gl ?? openGpu(canvas);
     keepShadersOf(this.gl);
     const draw = drawSettings(game);
     this.gl.setPixelRatio(Math.min(window.devicePixelRatio, draw.maxPixelRatio));

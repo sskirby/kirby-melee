@@ -52,10 +52,14 @@ export function checkTypes(value: unknown, defaults: unknown, where: string): vo
   if (want === 'object') for (const [k, v] of Object.entries(value as Obj)) checkTypes(v, (defaults as Obj)[k], `${where}.${k}`);
 }
 
+/** The keys every player needs (`down` is optional). */
+const PLAYER_KEYS = ['thrust', 'left', 'right', 'primary', 'secondary'];
+
 function checkControls(controls: unknown): void {
   if (!isObj(controls) || !Array.isArray(controls.players) || controls.players.length < 2) fail('config/controls.json', 'needs "players" with two key sets');
   controls.players.forEach((p, i) => {
     if (!isObj(p)) fail(`config/controls.json players[${i}]`, 'must be an object');
+    for (const k of PLAYER_KEYS) if (!(k in p)) fail(`config/controls.json players[${i}]`, `needs a "${k}" key`);
     for (const [k, v] of Object.entries(p)) if (typeof v !== 'string' || !KEY_CODE.test(v)) fail(`config/controls.json players[${i}].${k}`, 'must be a key code like "KeyW"');
   });
   for (const [k, v] of Object.entries(controls)) {
