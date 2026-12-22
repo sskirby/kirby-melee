@@ -167,7 +167,9 @@ export const MIGRATIONS: Migration[] = [
         m.drop(file, 'sounds.flame', 'nothing played it: tweak sounds.flameRoar instead');
         return;
       }
-      // Then it has to go on playing, so the tweaks take over the recipe as it was, with any changes of theirs.
+      // A tweak that deleted the sound (or all of them) keeps it deleted.
+      if (isObj(patch) && patch.sounds !== undefined && (!isObj(patch.sounds) || patch.sounds.flame === null)) return;
+      // Otherwise it has to go on playing, so the tweaks take over the recipe as it was, with any changes of theirs.
       if (!isObj(m.files[file])) m.files[file] = {};
       const mine = m.files[file];
       if (!isObj(mine.sounds)) mine.sounds = {};

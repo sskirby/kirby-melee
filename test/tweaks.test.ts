@@ -331,6 +331,13 @@ test('migration 8: tweaks that play the removed "flame" sound keep it, with thei
   assert.equal((reworked.files['config/sound.json'] as { sounds: { flame: { reverb: number } } }).sounds.flame.reverb, 1);
 });
 
+test('migration 8: a tweak that deleted the "flame" sound, or every sound, does not get it back', () => {
+  for (const sounds of [{ flame: null }, null]) {
+    const files = { 'config/sound.json': { sounds, events: { bump: 'flame' } } };
+    assert.deepEqual(migrateTweaks(structuredClone(files), 7).files, files);
+  }
+});
+
 test('tweaks from a newer build are switched off, not overwritten', () => {
   const r = migrateTweaks({ 'config/game.json': { a: 1 } }, 9, TEST_MIGRATIONS);
   assert.ok(r.newer);
