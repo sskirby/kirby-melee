@@ -576,12 +576,12 @@ test('a world from the host that cannot be loaded is reported, for a spectator a
       tune: { adaptiveDelay, minInputDelayMs, maxInputDelayMs, delayMarginMs, delayWindowSeconds },
     };
   });
-  await page.evaluate((start) => window.kirbyMelee.online!.receive({ type: 'match', start, duels: [], n: 5, s: {}, p: false, by: -1 }), start);
+  await page.evaluate((start) => window.kirbyMelee.online!.receive({ type: 'match', start, duels: [], n: 5, s: {}, p: false, by: -1, tally: [0, 0, 0] }), start);
   await expect(page.locator('#toast')).toHaveText('Could not load the match from the host.');
   await page.evaluate((start) => {
     const k = window.kirbyMelee;
     k.connectOnline(window.__link as unknown as NetLink, 2, 'ABCDE');
-    k.online!.receive({ type: 'match', start, duels: [], n: 0, p: false, by: -1 });
+    k.online!.receive({ type: 'match', start, duels: [], n: 0, p: false, by: -1, tally: [0, 0, 0] });
     k.online!.receive({ type: 'over', n: 0, s: {} });
   }, start);
   await expect(page.locator('#toast')).toHaveText('Could not load the end of the match from the host.');
@@ -896,7 +896,7 @@ test('a guest who loses touch mid-match gets back into the fight by itself, tryi
   await expect(status(page)).toHaveText(/Connecting to the host/);
   expect(await letIn()).toBe(token);
   await hello();
-  await host({ type: 'match', start, duels: [], n: 0, p: false, by: -1, ended: false, round: 1, budgets: [100, 100] });
+  await host({ type: 'match', start, duels: [], n: 0, p: false, by: -1, tally: [0, 0, 0], ended: false, round: 1, budgets: [100, 100] });
   expect(await overlay(page)).toEqual(['playing', null]);
   await play(page, 0.1);
   await expect(page.locator('#pause')).toContainText('You are back in the fight. Either of you can resume.');

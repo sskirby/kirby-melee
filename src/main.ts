@@ -24,6 +24,7 @@ import { resultCue } from './fight-cues.ts';
 import { DIALOG_GRACE_SECONDS, forgetInvite, invitedTo, OnlineLobby, OnlineSession } from './online.ts';
 import { MatchStats, NetStats, asReported, countEvent, loadErrorReporting, reportDuel, reportedShip, reportError, reportMatch, setOwnShips, startTelemetry } from './telemetry.ts';
 import { drawTeam, teamFits, TeamMatch } from './teams.ts';
+import { forSeats, NO_TALLY, withResult, type Tally } from './tally.ts';
 import { Recording, Replay, type FightSetup } from './replay.ts';
 import { mountUi, renderFatal, netInfoText } from './ui.tsx';
 import { rampUp } from './curves.ts';
@@ -33,7 +34,7 @@ import type { Ui } from './ui.tsx';
 import type { BrokerState, Channel, NetLink } from './net.ts';
 import { RELEASE, type Release } from './release.ts';
 import type { DuelResult } from './teams.ts';
-import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, TweakFiles } from './types.ts';
+import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, Slot, TweakFiles } from './types.ts';
 
 /** The one element matching `sel`; the page always has it (index.html). */
 function $<T extends HTMLElement = HTMLElement>(sel: string): T {
@@ -259,6 +260,8 @@ export class Game {
   betweenTimer = 0;
   /** Each ship's crew when the result came up, boarders still flying home included. The fight goes on behind that screen, so it isn't worked out again. */
   crewLeft: number[] = [];
+  /** Who won how many matches since a seat last went from human to computer or back, or someone joined online (a guest who reloads between two matches too). A match someone leaves counts for nobody. */
+  tally: Tally = NO_TALLY;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
   /** What Esc is being held for, and for how many seconds so far. */
@@ -751,6 +754,7 @@ export class Game {
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     for (const p of this.picks) p.ready = false;
+    this.tally = forSeats(this.tally, [this.picks[0].human, this.picks[1].human]);
     this.trackMatch();
     if (this.mode === 'team') {
       this.teamMatch = new TeamMatch(this.picks.map((p) => p.team), this.config.teams);
@@ -881,9 +885,15 @@ export class Game {
   /** Online, only watching: someone who joined after the other player. */
   get spectating(): boolean { return !!this.online?.watching; }
 
+  /** The player to speak to as "you": the only one flying from this screen. Null if two do, or nobody. */
+  get you(): number | null {
+    const here = this.playersHere();
+    return here.length === 1 ? here[0] : null;
+  }
+
   playerName(p: number): string {
-    if (!this.online || this.online.watching) return `Player ${p + 1}`;
-    return p === this.online.me ? 'You' : 'Your opponent';
+    if (this.you === null) return `Player ${p + 1}`;
+    return p === this.you ? 'You' : this.online ? 'Your opponent' : 'The computer';
   }
 
   togglePause() {
@@ -1010,9 +1020,11 @@ export class Game {
   showResult() {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
+    const winner = (this.teamMatch ?? this.world)?.winner ?? null;
+    if (winner !== null) this.tally = withResult(this.tally, winner);
     this.state = 'over';
     this.setOverlay('over');
-    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
+    this.sound.result(resultCue(winner, this.playersHere()));
   }
 
   // ---------------------------------------------------------------- replay
@@ -1108,6 +1120,7 @@ export class Game {
     if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
     this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
+    this.updateAbilityLabels();
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
       if (!p) return;
@@ -1125,6 +1138,16 @@ export class Game {
       const at = clock(position * length);
       document.getElementById('replay-time')!.textContent = at;
       timeline.ariaValueText = `${at} of ${clock(length)}`;
+    }
+  }
+
+  /** Dim the HUD's label of each ability there isn't the energy for (AbilityLabel in ui.tsx). */
+  updateAbilityLabels() {
+    const world = this.world;
+    if (!world) return;
+    for (const label of document.querySelectorAll<HTMLElement>('#hud .ability')) {
+      const s = world.ships[Number(label.dataset.player)];
+      if (s) label.toggleAttribute('data-no-energy', !isPowered(world, s, label.dataset.slot as Slot));
     }
   }
 
@@ -1464,6 +1487,7 @@ export class Game {
     const o = this.online;
     this.online = null;
     o?.close();
+    if (o) this.tally = NO_TALLY; // it was against them
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
     if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo
     // A guest who played with the host's config goes back to their own.

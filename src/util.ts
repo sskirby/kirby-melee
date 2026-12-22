@@ -5,6 +5,9 @@ export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/** A number to at most two decimal places, as the player reads it: 2.5, or 0.3 for 0.1 + 0.2. */
+export const short = (v: number): string => String(+v.toFixed(2));
+
 /** A time in seconds as a clock shows it, such as 1:05. */
 export function clock(seconds: number): string {
   const whole = Math.floor(seconds);

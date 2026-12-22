@@ -102,7 +102,7 @@ test('a duel shows the HUD, pauses on Esc, and ends on the result screen', async
   // Blow up player 2's ship: player 1 wins.
   await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
   await tick(page, 200);
-  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over h1')).toHaveText('You win!');
   await page.getByRole('button', { name: /Change ships/ }).click();
   await expect(page.locator('#menu')).toBeVisible();
 });
@@ -177,7 +177,7 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
     s.x = w.centralBody.x - w.centralBody.r - s.r - 2; s.y = w.centralBody.y; s.vx = 500; s.vy = 0;
   });
   await tick(page, 200);
-  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over h1')).toHaveText('You win!');
   const name = await page.evaluate(() => window.kirbyMelee.config.ships[1].name);
   const body = await page.evaluate(() => window.kirbyMelee.world!.theme.centralBody.name);
   await expect(page.locator('#over .roast')).toHaveCount(1);
@@ -190,8 +190,79 @@ test('crashing to death at speed gets roasted on the result screen', async ({ pa
   await page.getByRole('button', { name: /Rematch/ }).click();
   await page.evaluate(() => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[1], 999); });
   await tick(page, 200);
-  await expect(page.locator('#over h1')).toHaveText('Player 1 wins!');
+  await expect(page.locator('#over h1')).toHaveText('You win!');
   await expect(page.locator('#over .roast')).toHaveCount(0);
+});
+
+test('the result screen keeps score over rematches, and speaks to the only human as "you"', async ({ page }) => {
+  await openGame(page);
+  const title = page.locator('#over h1'), tally = page.locator('#tally');
+  /** Destroy these players' ships and play on until the match is over. */
+  const lose = async (...losers: number[]) => {
+    await page.evaluate((losers) => { const w = window.kirbyMelee.world!; for (const i of losers) w.damageShip(w.ships[i], 999); }, losers);
+    await tick(page, 200);
+  };
+  const rematch = () => page.getByRole('button', { name: /Rematch/ }).click();
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], seed: 1 });
+  });
+  await lose(0);
+  await expect(title).toHaveText('You lose');
+  await expect(tally).toHaveText('You 0 – 1 The computer');
+  await rematch();
+  await lose(1);
+  await expect(title).toHaveText('You win!');
+  await expect(tally).toHaveText('You 1 – 1 The computer');
+  await rematch();
+  await lose(0, 1);
+  await expect(tally).toHaveText('You 1 – 1 The computer, 1 draw');
+  await expect(page.locator('#announcer')).toContainText('Score: You 1, The computer 1, 1 draw.');
+
+  // Another ship keeps the count.
+  await page.getByRole('button', { name: /Change ships/ }).click();
+  const p2 = page.locator('#players .player').nth(1), fight = page.locator('#btn-fight');
+  await p2.locator('.ships li').nth(5).click();
+  await fight.click();
+  await lose(1);
+  await expect(tally).toHaveText('You 2 – 1 The computer, 1 draw');
+
+  // Watching the replay is no reason to read the score out again.
+  await page.locator('#announcer').evaluate((el) => {
+    new MutationObserver((all) => { for (const m of all) if (m.target.textContent?.includes('Score:')) el.dataset.again = 'yes'; }).observe(el, { subtree: true, childList: true, characterData: true });
+  });
+  await page.evaluate(() => window.kirbyMelee.watchReplay());
+  await expect.poll(async () => { await tick(page, 5); return page.evaluate(() => window.kirbyMelee.overlay); }).toBe('replay');
+  await page.evaluate(() => window.kirbyMelee.endReplay());
+  await expect(tally).toBeVisible();
+  await expect(page.locator('#announcer')).not.toHaveAttribute('data-again');
+
+  // A friend in the computer's seat is someone else to play.
+  await page.getByRole('button', { name: /Change ships/ }).click();
+  await p2.getByRole('button', { name: 'Human' }).click();
+  await fight.click();
+  await lose(0);
+  await expect(title).toHaveText('Player 2 wins!');
+  await expect(tally).toHaveText('Player 1 0 – 1 Player 2');
+});
+
+test('a team battle against the computer speaks to the only human as "you" too', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, ids = k.config.ships.map((s) => s.id);
+    k.startMatch({ teams: [[ids[0]], [ids[1], ids[2]]], humans: [true, false], seed: 1 });
+  });
+  const destroy = async (i: number) => {
+    await page.evaluate((i) => { const w = window.kirbyMelee.world!; w.damageShip(w.ships[i], 999); }, i);
+    await tick(page, 200);
+  };
+  await destroy(1);
+  await expect(page.locator('#between h1')).toHaveText('You won the duel');
+  await expect(page.locator('#between .teams h3')).toHaveText(['Your team · 1 left', 'The computer\'s team · 1 left']);
+  await page.locator('#btn-next').click();
+  await destroy(0);
+  await expect(page.locator('#over h1')).toHaveText('Your team lost');
+  await expect(page.locator('#tally')).toHaveText('You 0 – 1 The computer');
 });
 
 test('the result screen counts boarders still on their way home', async ({ page }) => {
@@ -445,6 +516,71 @@ test('fire held through the countdown between duels still fires as the next one 
   expect(after.state).toBe('playing');
   expect(after.shots).toBeGreaterThan(0);
   await page.keyboard.up('KeyF');
+});
+
+test('the HUD names each player\'s abilities, with keys and energy costs, and dims what there isn\'t the energy for', async ({ page }) => {
+  await openGame(page);
+  const start = (humans: [boolean, boolean]) => page.evaluate((humans) => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['talon_interceptor', 'dawnstar_battleship'], humans, seed: 1 });
+  }, humans);
+  const label = (i: number, slot: string) => page.locator(`#hud .p${i} .ability[data-slot="${slot}"]`);
+  const setEnergy = async (energy: number) => {
+    await page.evaluate((energy) => { for (const s of window.kirbyMelee.world!.ships) s.energy = energy; }, energy);
+    await tick(page);
+  };
+  await start([true, true]);
+  await tick(page);
+  const abilities = await page.evaluate(() => window.kirbyMelee.world!.ships.map((s) => [s.cfg.primary!, s.cfg.secondary!].map((a) => ({ name: a.name!, cost: a.energyCost, pours: 'scalesWithEnergy' in a && a.scalesWithEnergy }))));
+  const keys = [['F', 'G'], ['.', '/']];
+  for (const i of [0, 1]) {
+    for (const [n, slot] of ['primary', 'secondary'].entries()) {
+      const { name, cost, pours } = abilities[i][n];
+      await expect(label(i, slot).locator('.key')).toHaveText(keys[i][n]);
+      await expect(label(i, slot).locator('.name')).toHaveText(name);
+      await expect(label(i, slot).locator('.cost')).toHaveText(`${cost}${pours ? '+' : ''}`);
+    }
+  }
+  await setEnergy(0);
+  for (const i of [0, 1]) await expect(label(i, 'secondary')).toHaveCSS('opacity', '0.45');
+  // New ones (here as a player goes from touch to keys) come up dimmed, before the next frame.
+  await page.evaluate(() => { const k = window.kirbyMelee; for (const touch of [true, false]) { k.touchUi = touch; k.render(); } });
+  await expect(label(0, 'secondary')).toHaveCSS('opacity', '0.45');
+  await setEnergy(await page.evaluate(() => Math.min(...window.kirbyMelee.world!.ships.map((s) => s.cfg.energy.max))));
+  for (const i of [0, 1]) await expect(label(i, 'secondary')).toHaveCSS('opacity', '1');
+
+  // Nothing for the computer's ship, nor in a replay, where the keys do nothing.
+  await start([true, false]);
+  await tick(page);
+  await expect(page.locator('#hud .p0 .ability')).toHaveCount(2);
+  await expect(page.locator('#hud .p1 .ability')).toHaveCount(0);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.world!.damageShip(k.world!.ships[1], 999); });
+  await tick(page, 300);
+  await page.locator('#btn-replay').click();
+  await tick(page, 5);
+  await expect(page.locator('#replay-timeline')).toBeVisible();
+  await expect(page.locator('#hud .ability')).toHaveCount(0);
+});
+
+test('the HUD dims a held ability, and names one that has no name', async ({ page }) => {
+  await openGame(page);
+  const slot = await page.evaluate(() => {
+    const k = window.kirbyMelee, jet = k.ship('grid_lightjet');
+    const held = jet.primary?.type === 'channel' ? 'primary' : 'secondary', other = held === 'primary' ? 'secondary' : 'primary';
+    jet[other]!.name = '';
+    k.startMatch({ ships: [jet.id, jet.id], humans: [true, false], seed: 1 });
+    k.world!.ships[0].energy = 0;
+    return { held, other };
+  });
+  await tick(page);
+  const held = page.locator(`#hud .ability[data-slot="${slot.held}"]`);
+  await expect(held.locator('.cost')).toHaveText(/^\d+\/s$/);
+  await expect(held).toHaveCSS('opacity', '0.45');
+  const fallback = slot.other === 'primary' ? 'Primary' : 'Special';
+  await expect(page.locator(`#hud .ability[data-slot="${slot.other}"] .name`)).toHaveText(fallback);
+  await page.keyboard.press('Escape');
+  await tick(page);
+  await expect(page.locator('#pause-keys dd', { hasText: fallback })).toHaveCount(1);
 });
 
 test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {
