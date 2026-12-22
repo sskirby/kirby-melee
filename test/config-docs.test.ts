@@ -127,3 +127,7 @@ test('every ship\'s stat card has words for every setting (no [object Object])',
 test('docs/config-reference.md is up to date (mise run docs)', async () => {
   assert.equal(await readFile(new URL('../docs/config-reference.md', import.meta.url), 'utf8'), configReference());
 });
+
+test('every ship says what it is like on its stat card', () => {
+  assert.deepEqual(ships.filter((s) => !s.description?.trim()).map((s) => s.id), []);
+});
