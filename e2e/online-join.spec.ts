@@ -221,11 +221,10 @@ test('a host that loses the matchmaking server says nobody can join, then that i
   await expect.poll(() => counted).toContain('online/failed/host/server/lost');
 });
 
-/** Someone joins the room this page hosts, through the scripted PeerJS; they are window.__guests' newest. */
 /**
- * Someone joins the newest peer: they connect and ask. `press` is clicked first, in the same
- * turn of the page, so no timer the click starts can run before the knock. Returns whether the
- * peer was destroyed by then.
+ * Someone joins the room this page hosts, through the scripted PeerJS; they are window.__guests'
+ * newest. `press` is clicked first, in the same turn of the page, so no timer the click starts can
+ * run before the knock. Returns whether the peer was destroyed by then.
  */
 const knock = (page: Page, press?: string) => page.evaluate((press) => {
   if (press) document.querySelector<HTMLElement>(press)!.click();
