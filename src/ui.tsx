@@ -827,8 +827,9 @@ function Between({ g }: GameProps) {
       <Title color={r.color}>{r.title}</Title>
       <Sub>{r.sub}</Sub>
       <Roasts g={g} />
-      <Teams g={g} />
+      {/* Above the teams: below them, a phone's Next battle button would cover it. */}
       {!g.parted && <p className="m-0 text-lg">Next: <b style={{ color: g.colors[0] }}>{next[0]}</b> vs <b style={{ color: g.colors[1] }}>{next[1]}</b></p>}
+      <Teams g={g} />
       {!g.parted && <Note>{betweenNote(g)}{o?.absence === 'gone' && ` ${o.givesUpIn}`}
         {leaveHintNote(g) && ` ${leaveHintNote(g)}`}</Note>}
       {/* Always in view: on a phone, big teams are taller than the screen, and a paused countdown waits for this. */}

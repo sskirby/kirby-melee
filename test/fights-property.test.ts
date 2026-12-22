@@ -8,6 +8,7 @@ import { byId, calm, config, ships } from './arena.ts';
 import { World } from '../src/sim.ts';
 import { HAZARD_LEVELS } from '../src/hazard-level.ts';
 import { countActive } from '../src/sim/abilities.ts';
+import { isOwn } from '../src/sim/common.ts';
 import { unpackInput } from '../src/net.ts';
 import { radians } from '../src/angles.ts';
 import type { Ability, ShipConfig, Slot } from '../src/types.ts';
@@ -53,7 +54,12 @@ function rules(w: World, was: { crew: number; alive: boolean; safe: boolean }[],
     if (s.tether) assert.ok(was[s.tether.target.player].alive, 'a line to a dead ship');
     for (const ab of abilities(s.cfg)) {
       if (ab.type === 'cloak') assert.ok(s.cloak <= ab.duration, `cloaked for ${s.cloak} more`);
-      if ('maxActive' in ab && ab.maxActive) assert.ok(countActive(w, s, ab) <= ab.maxActive, `${countActive(w, s, ab)} out, at most ${ab.maxActive}`);
+      if ('maxActive' in ab && ab.maxActive) {
+        // Those stolen and turned back can take it past the limit.
+        const back = [...w.projectiles, ...w.drones].filter((e) => e.alive && e.launcher && isOwn(e, s, ab)).length;
+        const out = countActive(w, s, ab) - back;
+        assert.ok(out <= ab.maxActive, `${out} out, at most ${ab.maxActive}`);
+      }
     }
   });
   for (const d of w.drones) assert.ok(was[d.owner.player].alive, 'a drone outlives its ship'); // (it goes on the next step)

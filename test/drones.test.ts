@@ -7,7 +7,7 @@ import { TeamMatch } from '../src/teams.ts';
 import { ability } from './helpers.ts';
 import { ships, still, byId, duel, run, hold, weightless, withAbility } from './arena.ts';
 import type { Drone } from '../src/sim.ts';
-import { angleOf, normAngle, QUARTER_TURN, radians, within } from '../src/angles.ts';
+import { angleOf, fromDegrees, normAngle, QUARTER_TURN, radians, within } from '../src/angles.ts';
 import { aimAgainstDrift } from '../src/motion.ts';
 import { cos, sin } from '../src/trig.ts';
 
@@ -329,4 +329,120 @@ test('fighters circle the enemy and shoot at it rather than ramming it', () => {
   assert.ok(nearest > 40, `came within ${nearest} of the hull`);
   assert.ok(seen.size > 12, `${seen.size} shots`);
   assert.ok(t.crew < t.cfg.crew);
+});
+
+test('a drone on its way home flies round the planet rather than into it', () => {
+  for (const id of ['ravager_hulk', 'bastion_carrier']) for (const across of [0, 40, -40]) {
+    const { w, s, t } = duel(id, 'dominion_wedge', { rules: weightless });
+    const { centralBody: body } = w;
+    w.arena.place(s, body.x - body.r - 200, body.y);
+    t.x = 1500; t.y = 1000;
+    w.useAbility(s, 'secondary');
+    for (const d of w.drones) {
+      w.arena.place(d, body.x + body.r + 150, body.y + across);
+      d.returning = true;
+      d.vx = -d.ab.speed;
+    }
+    hold(w, 6, [{}], s, t);
+    assert.equal(s.crew, s.crewMax, `${id}, ${across} to the side: everyone is home`);
+  }
+});
+
+test('a drone comes home to a ship right beside the planet', () => {
+  for (const place of [0, 90, 180]) {
+    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
+    const { centralBody: body } = w;
+    w.arena.placeFrom(s, body, fromDegrees(place), body.r + s.r + 1);
+    t.x = 1500; t.y = 1000;
+    w.useAbility(s, 'secondary');
+    for (const d of w.drones) { w.arena.place(d, body.x + body.r + 300, body.y); d.returning = true; d.vx = -d.ab.speed; }
+    hold(w, 8, [{}], s, t);
+    assert.equal(s.crew, s.crewMax, `ship at ${place} degrees`);
+  }
+});
+
+test('a drone beside the planet turns straight for a ship on its own side', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
+  const { centralBody: body } = w;
+  w.useAbility(s, 'secondary');
+  const [d] = w.drones;
+  w.drones.length = 1;
+  w.arena.place(s, body.x + 400, body.y);
+  t.x = 1500; t.y = 1000;
+  w.arena.place(d, body.x + 118, body.y - 1);
+  Object.assign(d, { returning: true, vx: cos(fromDegrees(230)) * 330, vy: sin(fromDegrees(230)) * 330 });
+  const { crew } = s;
+  hold(w, 3, [{}], s, t);
+  assert.ok(s.crew > crew, 'it docked');
+});
+
+test('a drone goes round the planet by the shorter side, and one bigger than its ship does not cut the corner', () => {
+  for (const aside of [30, -30]) {
+    const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
+    const { centralBody: body } = w;
+    w.useAbility(s, 'secondary');
+    const [d] = w.drones;
+    w.arena.place(s, body.x - 600, body.y);
+    t.x = 1500; t.y = 1000;
+    w.drones.length = 1;
+    w.arena.place(d, body.x + 400, body.y + aside);
+    Object.assign(d, { returning: true, vx: -330, vy: 0 });
+    hold(w, 1.2, [{}], s, t);
+    assert.ok((d.y - body.y) * aside > 0 && Math.abs(d.y - body.y) > body.r, `${d.y - body.y}, from ${aside}`);
+  }
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { aCfg: withAbility('ravager_hulk', 'secondary', { droneRadius: 60 }), rules: weightless });
+  const { centralBody: body } = w;
+  w.useAbility(s, 'secondary');
+  w.drones.length = 1;
+  const [d] = w.drones, { crew } = s;
+  w.arena.place(s, body.x, body.y + body.r + s.r + 1);
+  t.x = 1500; t.y = 1000;
+  w.arena.place(d, body.x + 500, body.y);
+  Object.assign(d, { returning: true, vx: -330, vy: 0 });
+  hold(w, 4, [{}], s, t);
+  assert.ok(s.crew > crew, 'the big one docked');
+});
+
+test('a boarder let go by a ship beside the planet gets home, wherever on the hull it was', () => {
+  for (const enemy of ['dominion_wedge', 'grid_lightjet']) for (const gap of [1, 15, 40]) for (const side of [0, 90, 180, 270]) {
+    const { w, s, t } = duel('ravager_hulk', enemy, { rules: weightless });
+    const { centralBody: body } = w;
+    w.useAbility(s, 'secondary');
+    w.drones.length = 1;
+    const [d] = w.drones, { crew } = s;
+    w.arena.place(s, body.x - 900, body.y);
+    w.arena.place(t, body.x - body.r - t.r - gap, body.y);
+    Object.assign(d, { attached: t, offX: cos(fromDegrees(side)) * t.r, offY: sin(fromDegrees(side)) * t.r, life: 0 });
+    hold(w, 5, [{}], s, t);
+    assert.ok(s.crew > crew, `${enemy} ${gap} from the planet, at ${side} degrees`);
+  }
+});
+
+test('a boarder leaving a ship that touches the planet is not put inside it', () => {
+  const { w, s, t } = duel('ravager_hulk', 'dominion_wedge', { rules: weightless });
+  w.useAbility(s, 'secondary');
+  const { centralBody: body } = w, [d] = w.drones;
+  w.arena.place(t, body.x + body.r + t.r, body.y);
+  Object.assign(d, { attached: t, offX: -t.r, offY: 0, life: 0 });
+  w.step([{}]);
+  assert.ok(d.alive && !d.attached && !w.arena.touching(d, body));
+});
+
+test('a fighter holds its fire while its bolt would fall short', () => {
+  const fires = (speed: number, distance: number, away: number) => {
+    const { w, s, t } = duel('bastion_carrier', 'iron_swarm', { aCfg: withAbility('bastion_carrier', 'secondary', { speed, count: 1 }), rules: weightless });
+    w.useAbility(s, 'secondary');
+    const [d] = w.drones;
+    w.arena.place(d, 0, 600);
+    d.vx = -speed; d.vy = 0; // flying away from it
+    w.arena.place(t, distance, 600);
+    t.vx = away;
+    d.fireCd = 0;
+    w.step([{}]);
+    return w.projectiles.length > 0;
+  };
+  assert.deepEqual([fires(260, 150, 0), fires(260, 300, 0)], [true, false], 'flying away from it');
+  assert.equal(fires(260, 215, 0), true, 'the edge of the ship is in reach, though its middle is not');
+  assert.deepEqual([fires(260, 150, 250), fires(260, 180, 0)], [false, true], 'and it from the fighter');
+  assert.equal(fires(550, 150, 0), false, 'a fast fighter');
 });

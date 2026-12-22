@@ -6,6 +6,7 @@ import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward 
 import { isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
+import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -169,17 +170,24 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   const ring = spread >= FULL_TURN - 1e-6;
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
-  for (const sideDegrees of ab.sides?.length ? ab.sides : [degrees(0)]) {
+  const sides = ab.sides?.length ? ab.sides : [degrees(0)];
+  const groups = sides.length * (ab.alternateMuzzles ? 1 : ab.muzzles?.length || 1);
+  // No more than it may have out, shared among the sides and muzzles. (One is always let go: a charged shot is paid for
+  // before a stolen one, turned back, may take the last place.)
+  const volley = ab.maxActive ? Math.min(count * groups, Math.max(1, ab.maxActive - countActive(world, s, ab))) : count * groups;
+  let group = 0;
+  for (const sideDegrees of sides) {
     const side = toRadians(sideDegrees), fc = cos(side), fs = sin(side);
     let muzzles = ab.muzzles?.length ? ab.muzzles : [{ x: s.r * fc, y: s.r * fs }];
     if (ab.alternateMuzzles) muzzles = [muzzles[s.muzzleIndex++ % muzzles.length]];
     for (const m of muzzles) {
-      for (let i = 0; i < count; i++) {
+      const shots = Math.floor(volley / groups) + (group++ < volley % groups ? 1 : 0);
+      for (let i = 0; i < shots; i++) {
         let off = 0, lateral = 0;
-        if (count > 1) {
-          if (ring) off = (i * FULL_TURN) / count;
-          else if (spread > 0) off = -spread / 2 + (spread * i) / (count - 1);
-          else lateral = (i - (count - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
+        if (shots > 1) {
+          if (ring) off = (i * FULL_TURN) / shots;
+          else if (spread > 0) off = -spread / 2 + (spread * i) / (shots - 1);
+          else lateral = (i - (shots - 1) / 2) * (ab.spacing ?? Math.min(10, s.r * 0.5));
         }
         if (ab.jitter) off += toRadians(times(ab.jitter, world.rng() * 2 - 1));
         // Side-by-side shots line up across the firing direction.
