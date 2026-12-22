@@ -34,13 +34,16 @@ export class FakePeer extends Emitter {
   disconnected = false;
   reconnects = 0;
   conns: FakeConn[] = [];
+  /** The ids it called (connect), oldest first. */
+  called: string[] = [];
   constructor(id?: unknown) {
     super();
     this.id = typeof id === 'string' ? id : undefined;
     FakePeer.made.push(this);
     queueMicrotask(() => FakePeer.server(this));
   }
-  connect(): FakeConn {
+  connect(id: string): FakeConn {
+    this.called.push(id);
     const c = new FakeConn();
     this.conns.push(c);
     return c;

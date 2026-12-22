@@ -31,7 +31,7 @@ import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
 import { MAX_BODIES, WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
-import { RANDOM_SHIP } from './ui.tsx';
+import { RANDOM_SHIP } from './picks.ts';
 import type { Game, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
