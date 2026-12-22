@@ -17,3 +17,10 @@ test('jsonPathAt finds the key or value under the cursor', () => {
   assert.deepEqual(at('{ "a": { "b": "x\\"y|" } }'), ['a', 'b']); // escaped quotes
   assert.deepEqual(at('{ "a": [ { "k": |'), ['a', 0, 'k']);     // half-typed
 });
+
+test('jsonPathAt reads the escapes in a key', () => {
+  assert.deepEqual(at(String.raw`{ "a\nb": |1 }`), ['a\nb']);
+  assert.deepEqual(at(String.raw`{ "\u0063rew": |1 }`), ['crew']);
+  assert.deepEqual(at(String.raw`{ "a\"\\\/": { "\t": |1 } }`), ['a"\\/', '\t']);
+  assert.deepEqual(at(String.raw`{ "\u00": { "crew": |1 } }`), [String.raw`\u00`, 'crew']); // half-typed: as it stands
+});

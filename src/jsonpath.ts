@@ -9,11 +9,11 @@ export function jsonPathAt(text: string, offset: number): (string | number)[] {
   let i = 0;
   /** Read the string starting at the quote at i; returns its value and the index after it. */
   const readString = (from: number): [string, number] => {
-    let j = from + 1, out = '';
-    while (j < text.length && text[j] !== '"') {
-      if (text[j] === '\\') { out += text[j + 1] ?? ''; j += 2; } else out += text[j++];
-    }
-    return [out, j + 1];
+    let j = from + 1;
+    while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+    const raw = text.slice(from + 1, j);
+    if (!raw.includes('\\')) return [raw, j + 1];
+    try { return [JSON.parse(`"${raw}"`), j + 1]; } catch { return [raw, j + 1]; } // half-typed escape: as it stands
   };
   /** Is the next non-space character a colon (so the string just read was a key)? */
   const colonAfter = (j: number) => { while (/\s/.test(text[j] ?? '')) j++; return text[j] === ':'; };
