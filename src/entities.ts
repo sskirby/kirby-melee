@@ -107,6 +107,8 @@ export interface Drone extends Body {
   type: DroneType;
   owner: Ship;
   ab: SummonAbility;
+  /** Turned by an effector: it doesn't count towards its new owner's maxActive. */
+  turned?: boolean;
   /** Which way a fighter circles its target. */
   side: number;
   angle: Radians;
@@ -132,6 +134,8 @@ export interface Projectile extends Body {
   owner: Ship;
   /** The ability that fired it (null for burst shards and drone bolts). */
   ability: ProjectileAbility | null;
+  /** Turned by an effector: it doesn't count towards its new owner's maxActive. */
+  turned?: boolean;
   angle: Radians;
   damage: number;
   age: number;

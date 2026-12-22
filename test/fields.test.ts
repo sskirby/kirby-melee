@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { byId, duel, run, hold, weightless } from './arena.ts';
-import type { SimEvent } from '../src/sim.ts';
-import type { Ability, ShipConfig } from '../src/types.ts';
+import type { Ship, SimEvent } from '../src/sim.ts';
+import type { Ability, Input, ShipConfig } from '../src/types.ts';
+import { ABILITIES } from '../src/abilities/index.ts';
 import { radians } from '../src/angles.ts';
 import { fireProjectiles, shootDown } from '../src/sim/projectiles.ts';
 
@@ -73,6 +74,41 @@ test('the effector turns enemy missiles and drones on their owner', () => {
   for (let i = 0; i < 4 / w.dt && torp.alive; i++) w.step([{}]);
   assert.ok(t.crew < crew, 'its own torpedo came back for it');
   assert.equal(s.crew, s.cfg.crew);
+});
+
+test('shots and drones turned by the effector do not use up the limit of a ship of the same kind', () => {
+  const launches = (cfg: ShipConfig, steal: boolean) => {
+    const { w, s, t } = duel(cfg.id, cfg.id, { aCfg: cfg, bCfg: cfg, rules: weightless });
+    const { maxActive } = cfg.primary as { maxActive: number };
+    t.x = 2000;
+    const fill = (i: number, ship: Ship) => {
+      const input: Partial<Input>[] = [{}, {}];
+      input[i] = { primary: true };
+      for (let k = 0; k < 2 / w.dt; k++) { ship.energy = ship.cfg.energy.max; w.step(input); }
+    };
+    const out = () => [...w.projectiles, ...w.drones].filter((e) => e.alive);
+    fill(1, t);
+    const theirs = out();
+    assert.equal(theirs.length, maxActive);
+    if (steal) {
+      for (const e of theirs) { e.x = s.x + 50; e.y = s.y; }
+      s.energy = s.cfg.energy.max;
+      w.useAbility(s, 'secondary');
+      assert.ok(theirs.every((e) => e.owner === s), 'all turned');
+      for (const e of theirs) { e.x = 1000; e.y = 1000; e.vx = e.vy = 0; }
+    }
+    let launched = 0;
+    while (launched <= maxActive) {
+      s.energy = s.cfg.energy.max;
+      s.cd.primary = 0;
+      if (!w.useAbility(s, 'primary')) break;
+      launched++;
+    }
+    assert.equal(launched, maxActive, `${cfg.primary!.type}, ${steal ? 'after stealing' : 'nothing stolen'}`);
+  };
+  const knives = byId('polite_disagreement');
+  const drones: ShipConfig = { ...knives, primary: { ...ABILITIES.summon.defaults, name: 'Drones', type: 'summon', crewFromShip: false } as Ability };
+  for (const cfg of [knives, drones]) for (const steal of [false, true]) launches(cfg, steal);
 });
 
 test('a pulse catches a shot whose edge is inside it, as it does a ship', () => {

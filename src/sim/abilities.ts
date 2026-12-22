@@ -154,10 +154,14 @@ export function release(world: World, s: Ship, slot: Slot): void {
   }
 }
 
+/**
+ * How many of an ability's shots and drones a ship has out, for maxActive. Only those it launched
+ * itself: two ships of a kind share the ability, so ones turned by an effector have to be left out.
+ */
 export function countActive(world: World, s: Ship, ab: Ability): number {
   let n = 0;
-  for (const p of world.projectiles) if (p.alive && p.owner === s && p.ability === ab) n++;
-  for (const d of world.drones) if (d.alive && d.owner === s && d.ab === ab) n++;
+  for (const p of world.projectiles) if (p.alive && p.owner === s && p.ability === ab && !p.turned) n++;
+  for (const d of world.drones) if (d.alive && d.owner === s && d.ab === ab && !d.turned) n++;
   return n;
 }
 
@@ -429,6 +433,7 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
 /** Effector: an enemy shot changes sides and turns on its maker, or just turns back if its maker is cloaked. */
 export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbility): void {
   p.owner = s;
+  p.turned = true;
   p.noFriendly = true;
   p.missed = null;
   if (p.orbit && !p.launched) p.launched = true;
@@ -446,6 +451,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
 /** Effector: an enemy drone defects. A crewed one docks its crew with its new side. */
 export function subvertDrone(world: World, s: Ship, d: Drone): void {
   d.owner = s;
+  d.turned = true;
   d.attached = null;
   d.color = s.cfg.secondary?.color ?? d.color;
   world.emit({ type: 'subvert', x: d.x, y: d.y, color: d.color });
