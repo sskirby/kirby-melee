@@ -2,8 +2,10 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NetLink, PeerChannel, JoinError, joinError, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
+import { NetLink, PeerChannel, JoinError, joinError, typedCode, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
+import { OnlineLobby } from '../src/online.ts';
+import type { Game } from '../src/main.ts';
 import { withoutInviteCode, withoutInviteCodes } from '../src/telemetry.ts';
 import type { Peer as PeerType } from 'peerjs';
 import type { NetMessage } from '../src/protocol.ts';
@@ -503,4 +505,27 @@ test('invite codes stay out of addresses sent in reports', () => {
 test('invite codes stay out of everything else in a report, however deep', () => {
   const span = { name: '/', attributes: { 'url.full': { value: 'https://x/?join=ABCDE' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-ABCDE' }], release: 'kirby-melee-tweaks' };
   assert.deepEqual(withoutInviteCodes(span), { name: '/', attributes: { 'url.full': { value: 'https://x/' } }, breadcrumbs: [{ message: 'Could not connect to peer kirby-melee-(room)' }], release: 'kirby-melee-tweaks' });
+});
+
+test('what is typed or pasted as a room code keeps its letters and digits, or the code an invite link carries', () => {
+  assert.equal(typedCode(' ab-c d2 '), 'ABCD2');
+  assert.equal(typedCode('https://x.io/kirby-melee/?join=QWXYZ'), 'QWXYZ');
+  assert.equal(typedCode('Join me: http://localhost:8000/?quality=low&Join=qwxyz&telemetry#top now'), 'QWXYZ');
+  assert.equal(typedCode('https://x.io/kirby-melee/?join=QWXYZ.'), 'QWXYZ', 'the full stop after it');
+});
+
+test('only a code of the right length is looked up, though a link that is followed is taken as it is', () => {
+  const lobby = new OnlineLobby({ config: { net: NET }, render() {}, setOverlay() {} } as unknown as Game);
+  const asked: string[] = [];
+  lobby.join = async (code) => { asked.push(code); };
+  for (const typed of ['abcd', 'abcdef', 'https://x.io/?join=AB']) {
+    lobby.setJoinCode(typed);
+    lobby.submit();
+    assert.deepEqual([lobby.status, lobby.error], ['A room code has 5 letters and digits.', true], typed);
+  }
+  assert.deepEqual(asked, []);
+  lobby.setJoinCode('abcde');
+  lobby.submit();
+  lobby.open('ABCDEFGH'); // the host's codes are longer than ours
+  assert.deepEqual(asked, ['ABCDE', 'ABCDEFGH']);
 });

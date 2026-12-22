@@ -568,6 +568,11 @@ export function normalizeCode(code: unknown): string {
   return String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
+/** The room code in what was typed or pasted: the one an invite link carries, or else its letters and digits. */
+export function typedCode(text: string): string {
+  return normalizeCode(/[?&]join=([^&#\s]*)/i.exec(text)?.[1] ?? text);
+}
+
 /**
  * The connection to the other player, through a PeerJS broker. The host's
  * NetLink also takes later callers as spectators (onSpectator), each on its

@@ -262,6 +262,61 @@ test('a guest that drifts is corrected from the host', () => {
   assert.equal(hashWorld(g.world), hashWorld(h.world));
 });
 
+/** A guest a few ticks past the host's world from `n`, which it has asked for and not had yet. */
+function awaitingSnapshot(between: (sides: Lockstep[], run: (frames: number) => void) => void = () => {}) {
+  const { sides, run, land } = pair({ latency: 4 });
+  run(200);
+  const [host, guest] = sides;
+  const snap = { type: 'snap' as const, n: host.tick, s: JSON.parse(JSON.stringify(saveWorld(host.world))), p: host.paused, by: host.pausedBy };
+  guest.awaitingSnapshot = true;
+  between(sides, run);
+  run(100);
+  land();
+  catchUp(host, guest);
+  return { host, guest, snap };
+}
+
+test('the moments a guest replays after a resync make no sound or explosions', () => {
+  const { host, guest, snap } = awaitingSnapshot();
+  const heard: unknown[] = [];
+  const listen = (e: unknown) => { heard.push(e); };
+  guest.world.onEvent = listen;
+  guest.world.events.length = 0;
+  guest.world.events.push({ type: 'over', winner: null }); // one not yet drawn
+  // Something to hear and see in the replayed ticks, whatever the players did in them.
+  snap.s.ships[0].crew = 0;
+  guest.receive(snap);
+  assert.equal(guest.resyncs, 1);
+  assert.equal(guest.tick, host.tick);
+  assert.notEqual(hashWorld(guest.world), hashWorld(host.world), 'the snapshot was taken');
+  assert.deepEqual(heard, []);
+  assert.deepEqual(guest.world.events, [{ type: 'over', winner: null }]);
+  assert.equal(guest.world.onEvent, listen, 'and listens again');
+});
+
+test('a pause pressed after the snapshot a guest is put right from survives it, and is not announced again', () => {
+  const { host, guest, snap } = awaitingSnapshot(([, g], run) => { g.request = 'pause'; run(30); });
+  assert.deepEqual([snap.p, guest.paused], [false, true]);
+  let told = 0;
+  guest.onPause = () => { told++; };
+  guest.receive(snap);
+  assert.equal(guest.resyncs, 1);
+  assert.deepEqual([guest.paused, guest.pausedBy, told], [true, 1, 0]);
+  assert.equal(hashWorld(guest.world), hashWorld(host.world));
+});
+
+test('a guest put right while the match is paused stays paused, and the world still', () => {
+  const { host, guest, snap } = awaitingSnapshot(([h], run) => { h.request = 'pause'; run(30); });
+  assert.ok(guest.paused);
+  const paused = { ...snap, n: host.tick, s: JSON.parse(JSON.stringify(saveWorld(host.world))), p: true, by: 0 };
+  guest.world.ships[0].x += 1;
+  let told = 0;
+  guest.onPause = () => { told++; };
+  guest.receive(paused);
+  assert.deepEqual([guest.resyncs, guest.paused, guest.pausedBy, told], [1, true, 0, 0]);
+  assert.equal(hashWorld(guest.world), hashWorld(host.world));
+});
+
 test('a snapshot is only taken by a guest that asked for one', () => {
   const { sides, run } = pair();
   run(100);

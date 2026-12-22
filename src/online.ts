@@ -27,7 +27,7 @@
 import { loadConfig, browserReadJson } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, joinError, normalizeCode, typedCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { isHazardLevel } from './hazard-level.ts';
@@ -136,9 +136,21 @@ export class OnlineLobby {
     if (code) this.join(code);
   }
 
-  setJoinCode(code: string): void {
-    this.joinCode = code;
+  /** What was typed or pasted in the code box: only the code stays. */
+  setJoinCode(text: string): void {
+    this.joinCode = typedCode(text);
     this.game.render();
+  }
+
+  /**
+   * Join the code in the box. One of the wrong length is not looked up. (An invite link that is followed is taken as
+   * it is: its host's codes may be another length than ours.)
+   */
+  submit(): void {
+    const code = this.joinCode, want = this.game.config.net.roomCodeLength;
+    if (!code || code.length === want) { void this.join(code); return; }
+    this.cancel(false); // whatever was still connecting would write over this
+    this.setStatus(`A room code has ${want} letters and digits.`, true);
   }
 
   setStatus(text: string, isError = false): void {
