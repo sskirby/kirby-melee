@@ -13,17 +13,27 @@ test('a property that breaks fails, and so does one cut off before every case is
 });
 
 test('seldom gives a value one time in n', async () => {
-  let given = 0;
-  await check(seldom(fc.constant(1), 10), (x) => { given += x ?? 0; }, { runs: 2000 });
-  assert.ok(given > 120 && given < 280, `${given} of 2000`);
+  let given = 0, tried = 0;
+  await check(seldom(fc.constant(1), 10), (x) => { given += x ?? 0; tried++; }, { runs: 2000 });
+  assert.ok(given > 0.06 * tried && given < 0.14 * tried, `${given} of ${tried}`);
+});
+
+test('a smallest case is rid of the seldom things that had nothing to do with it', async () => {
+  let smallest: unknown;
+  const eight = fc.array(seldom(fc.constant(1), 2), { minLength: 8, maxLength: 8 });
+  await assert.rejects(check(fc.tuple(fc.nat(99), eight), (x) => {
+    if (x[0] > 50) { smallest = x; throw new Error('over 50'); }
+  }));
+  assert.deepEqual(smallest, [51, Array(8).fill(undefined)]);
 });
 
 /** Runs a property that fails above 500 (or, once "fixed", never) in a Node of its own, with these PROPS_ settings. */
 function runWith(env: Record<string, string>, limit = 500) {
+  const outer = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('PROPS_')));
   const code = `import * as fc from 'fast-check'; import { check } from './test/property.ts';
     const tried = []; const done = () => console.log(JSON.stringify(tried));
     await check(fc.nat(1000), (n) => { tried.push(n); if (n > ${limit}) throw new Error('too big'); }).finally(done);`;
-  const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: new URL('..', import.meta.url), env: { ...process.env, ...env }, encoding: 'utf8' });
+  const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: new URL('..', import.meta.url), env: { ...outer, ...env }, encoding: 'utf8', timeout: 20_000 });
   return { ok: status === 0, tried: JSON.parse(stdout || '[]') as number[], stderr };
 }
 
@@ -39,5 +49,9 @@ test('PROPS_SEED and PROPS_PATH from a failure run its smallest case again, and 
 });
 
 test('PROPS_ settings that would quietly try nothing, or something else, are refused', () => {
-  for (const env of [{ PROPS_SEED: '' }, { PROPS_SEED: 'abc' }, { PROPS_TIMES: '0' }, { PROPS_TIMES: 'Infinity' }, { PROPS_PATH: '0:9999' }]) assert.ok(!runWith(env as unknown as Record<string, string>).ok, JSON.stringify(env));
+  const said = (env: Record<string, string>) => runWith(env, 1000).stderr; // (a property that holds, so only the setting can fail it)
+  assert.equal(said({ PROPS_SEED: '7', PROPS_TIMES: '0.5' }), '');
+  for (const seed of ['', 'abc', '1.5']) assert.match(said({ PROPS_SEED: seed }), /want a whole number/, `seed "${seed}"`);
+  for (const times of ['0', 'abc', 'Infinity']) assert.match(said({ PROPS_TIMES: times }), /and a number above 0/, `times "${times}"`);
+  assert.match(said({ PROPS_PATH: '0:9999' }), /leads to no case/);
 });

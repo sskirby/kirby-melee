@@ -43,5 +43,5 @@ export async function check<T>(cases: fc.Arbitrary<T>, rule: (x: T) => void, { r
 
 /** `arb` in one case of `n`, and undefined in the rest. (fc.option's `freq` is the other way round: how seldom it gives nothing.) */
 export function seldom<T>(arb: fc.Arbitrary<T>, n: number): fc.Arbitrary<T | undefined> {
-  return fc.oneof({ weight: n - 1, arbitrary: fc.constant(undefined) }, { weight: 1, arbitrary: arb });
+  return fc.oneof({ withCrossShrink: true }, { weight: n - 1, arbitrary: fc.constant(undefined) }, { weight: 1, arbitrary: arb });
 }
