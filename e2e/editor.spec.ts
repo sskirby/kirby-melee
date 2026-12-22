@@ -487,6 +487,47 @@ test('ships added in two tabs are both kept in the ship list', async ({ page, co
   expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
 });
 
+test('a ship deleted while its save is under way stays deleted', async ({ page }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  await page.evaluate(() => { window.kirbyMelee.editor.mayReload = () => false; });
+  const release = await holdConfig(page);
+  await page.click('#tweaks .btn-save');
+  await page.click('#tweaks .btn-default'); // Delete ship
+  await release();
+  await expect(page.locator('#tweaks .status')).toHaveText(/Saved/);
+  await page.click('#tweaks .btn-save');
+  await expect.poll(() => savedTweaks(page)).toBeNull(); // nothing left that differs from the game
+});
+
+test("a ship another tab added and took away again doesn't stop this one saving", async ({ page, context }) => {
+  await openGame(page);
+  await openEditor(page, TALON);
+  await copyShip(page, 'mine');
+  const other = await context.newPage();
+  await openGame(other);
+  await openEditor(other, TALON);
+  await copyShip(other, 'theirs');
+  await saveAndReload(other);
+  await page.click('#tweaks .btn-close'); // the editor reads what is saved again as it opens
+  await openEditor(page);
+  await openEditor(other, 'config/ships/theirs.json');
+  await other.click('#tweaks .btn-default');
+  await saveAndReload(other);
+  await saveAndReload(page);
+  expect((await shipCfg(page, 'mine'))?.name).toBe('Talon Interceptor II');
+  expect(await shipCfg(page, 'theirs')).toBeUndefined();
+});
+
+test('a first load that fails still lists the files to pick from', async ({ page }) => {
+  await openGame(page);
+  await page.route('**/config/game.json', (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.click('#btn-tweaks');
+  await expect(page.locator('#tweaks .status')).toHaveText(/game\.json \(503\)/);
+  await selectFile(page, 'config/game.json');
+});
+
 test('a file that fails to load once is not taken for a ship of your own', async ({ page }) => {
   await openGame(page);
   await openEditor(page, TALON);

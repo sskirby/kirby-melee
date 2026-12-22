@@ -32,6 +32,14 @@ const pretty = (value: Json) => (value === null || value === undefined ? '' : `$
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ESCAPES[c]);
 
+/** The ships of a ship list's text. None if it is broken. */
+function shipsIn(text: string | undefined): string[] {
+  try {
+    const ships = JSON.parse(text || 'null')?.ships;
+    return Array.isArray(ships) ? ships : [];
+  } catch { return []; }
+}
+
 /** How many values a merge patch changes (each leaf counts once). */
 function countChanges(patch: Json): number {
   if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return 1;
@@ -79,6 +87,8 @@ export class ConfigEditor {
   base = new Map<string, Json>();
   /** Path -> unsaved text. */
   drafts = new Map<string, string>();
+  /** The ships the drafted ship list has had to choose from: any other that turns up saved is another tab's. */
+  listSeen: string[] = [];
   /** The file being edited. */
   current: string | null = null;
   /** The saved tweaks, as of the last open(). */
@@ -152,7 +162,7 @@ export class ConfigEditor {
     // The game listens for keys on window: typing here must not fly ships or drive the picker.
     for (const type of ['keydown', 'keyup']) r.addEventListener(type, (e) => e.stopPropagation());
     r.addEventListener('keydown', (e) => this.onKey(e));
-    this.text.addEventListener('input', () => { this.drafts.set(this.current!, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
+    this.text.addEventListener('input', () => { if (this.current === INDEX) this.startList(this.savedText); this.drafts.set(this.current!, this.text.value); this.status(''); this.renderFiles(); this.scheduleMarks(); });
     this.text.addEventListener('scroll', () => this.syncScroll());
     // Explain the field under the cursor (src/config-docs.ts).
     for (const type of ['click', 'keyup', 'input', 'focus']) this.text.addEventListener(type, () => this.showHelp());
@@ -191,9 +201,7 @@ export class ConfigEditor {
   async open(path: string = this.current ?? FIXED_FILES[0][0]): Promise<void> {
     this.root.hidden = false;
     for (const el of this.root.querySelectorAll('.save-name')) el.textContent = this.saveName;
-    const saved = this.store.load();
-    this.drafts = this.withNewShips(saved, this.drafts);
-    this.saved = saved;
+    this.saved = this.store.load();
     await this.select(path);
   }
 
@@ -283,6 +291,7 @@ export class ConfigEditor {
       const shown = $(this.root, '.path').textContent;
       if (shown) { this.current = shown; this.text.readOnly = false; }
       this.status(`${(e as Error).message}. Pick the file again to retry.`, true);
+      await this.renderFiles(); // (on the first load there is no list yet to pick from)
       return;
     }
     if (this.current !== path) return; // another file was picked while this one loaded
@@ -458,7 +467,13 @@ export class ConfigEditor {
     el.classList.toggle('error', isError);
   }
 
+  /** About to draft the ship list, which reads `from` as it was saved: note its ships, unless it is drafted already. */
+  startList(from: string | undefined): void {
+    if (!this.drafts.has(INDEX)) this.listSeen = shipsIn(from);
+  }
+
   setDraft(path: string, value: Json): void {
+    if (path === INDEX) this.startList(pretty(this.savedList(this.saved)));
     this.drafts.set(path, value === null ? '' : `${JSON.stringify(value, null, 2)}\n`);
   }
 
@@ -502,21 +517,22 @@ export class ConfigEditor {
     return null;
   }
 
+  /** The ship list as these tweaks save it. */
+  savedList(files: TweakFiles): { ships?: string[] } {
+    return { ships: (files[INDEX] as { ships?: string[] } | undefined)?.ships ?? this.base.get(INDEX)?.ships };
+  }
+
   /**
-   * A drafted ship list is saved whole. So that it doesn't drop ships another tab has saved since the editor
-   * last looked, these drafts with those added, given the tweaks `now` in the browser.
+   * A drafted ship list is saved whole. So that it doesn't drop ships another tab has saved meanwhile, these
+   * drafts with those added, given the tweaks `now` in the browser. Only what is saved gets them, not the draft:
+   * the other tab may yet remove them again.
    */
   withNewShips(now: TweakFiles, drafts: Map<string, string>): Map<string, string> {
-    const text = drafts.get(INDEX), base = this.base.get(INDEX);
-    if (!text) return drafts;
-    let list: Json;
-    try { list = JSON.parse(text); } catch { return drafts; }
-    if (!Array.isArray(list?.ships)) return drafts;
-    const ids = (files: TweakFiles): string[] => (files[INDEX] as { ships?: string[] } | undefined)?.ships ?? base.ships;
-    const seen = ids(this.saved);
-    const added = ids(now).filter((id) => !seen.includes(id) && !list.ships.includes(id));
-    if (!added.length) return drafts;
-    return new Map(drafts).set(INDEX, pretty({ ...list, ships: [...list.ships, ...added] }));
+    const text = drafts.get(INDEX);
+    const ships = shipsIn(text);
+    const added = (this.savedList(now).ships ?? []).filter((id) => !this.listSeen.includes(id) && !ships.includes(id));
+    if (!text || !ships.length || !added.length) return drafts;
+    return new Map(drafts).set(INDEX, pretty({ ...JSON.parse(text), ships: [...ships, ...added] }));
   }
 
   async copyShip(): Promise<void> {
@@ -628,6 +644,8 @@ export class ConfigEditor {
       this.failed(e as Error);
       return;
     }
+    // A list drafted on from this one has had its ships too: one taken off since stays off.
+    this.listSeen = [...this.listSeen, ...shipsIn(drafts.get(INDEX))];
     this.forget(drafts);
     await this.use(files, 'Saved', live);
   }
@@ -638,7 +656,6 @@ export class ConfigEditor {
    * for this one, and when something was edited meanwhile. `done` says what was done.
    */
   async use(files: TweakFiles, done: string, live: boolean): Promise<void> {
-    this.drafts = this.withNewShips(files, this.drafts);
     this.saved = files;
     if (!live && this.mayReload() && this.savesUnderWay === 1 && !this.drafts.size) {
       this.status(`${done}. Reloading...`);
