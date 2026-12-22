@@ -577,11 +577,13 @@ export class AIPilot {
     if (ab.trail) return distance < 650 && sit.noseBeyond(fromDegrees(100));
     if (ab.damagePerSecond > 0) return distance < ab.range + enemy.r && sit.aimedWithin(sit.hitTolerance(this.minimumAim.burn, enemy.r));
     if (enemy.cloak > 0) return false; // neither a web nor a tractor can grip a cloaked ship
-    if (!ab.pullForce) return this.world.arena.distance(s, enemy) < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY); // a web grips the enemy itself, never a decoy
+    // Both grip the enemy itself, never the decoy we may be aiming at.
+    const gap = this.world.arena.distance(s, enemy);
+    if (!ab.pullForce) return gap < ab.range && !within(normAngle(this.world.arena.bearing(enemy, s) - enemy.angle), WEB_FACING_AWAY);
     if (sit.fromCentralBody()) return false; // the beam pulls us too, harder than a big ship's engine
     // A tractor reels the enemy in to where we like to fight, and no closer, so it
     // keeps the energy for the guns once they are there.
-    return distance < ab.range && distance > Math.max(s.r + enemy.r + 60, sit.preferredRange);
+    return gap < ab.range && gap > Math.max(s.r + enemy.r + 60, sit.preferredRange);
   }
 
   /** Is any enemy shot or drone within `range` of us? */

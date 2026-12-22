@@ -92,6 +92,7 @@ const rows: Row[] = [
   { ship: 'grid_lightjet', slot: 'secondary', type: 'channel', decision: 'lays a light wall in front of a pursuer', press: enemyAt(400, 180), leave: enemyAt(400) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'burns an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
   { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs an enemy in range', press: enemyAt(400), leave: enemyAt(500) },
+  { ship: withAbility('stasis_warden', 'secondary', { range: 200 }), slot: 'secondary', type: 'channel', decision: 'webs an enemy in the range of a shorter web', press: enemyAt(180), leave: enemyAt(220) },
   { ship: 'stasis_warden', slot: 'secondary', type: 'channel', decision: 'webs only an enemy that faces away, whose aim the web would not steady', press: enemyAt(400), leave: both(enemyAt(400), facingUs) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'does not start its beam on the last of its battery', press: both(enemyAt(300), energy(5)), leave: both(enemyAt(300), energy(4)) },
   { ship: 'zealot_lantern', slot: 'secondary', type: 'channel', decision: 'holds its beam until the battery is dry', press: both(enemyAt(300), burning, energy(1)), leave: both(enemyAt(300), energy(1)) },
@@ -237,9 +238,9 @@ test('the computer pilot leads with its gun while it has not the energy for its 
   assert.equal(steering(both(enemyAt(350), crossing, energy(3)), 'zealot_lantern').left, true);
 });
 
-test('the computer Stasis Warden webs the enemy itself, wherever its decoy is', () => {
-  const webs = (decoyAt: number, shipAt: number) => {
-    const at = scene(byId('stasis_warden'), 'red_marlin');
+test('the computer pilot webs or pulls in the enemy itself, wherever its decoy is', () => {
+  const holds = (id: string, decoyAt: number, shipAt: number) => {
+    const at = scene(byId(id), 'red_marlin');
     const { w, s, t } = at;
     t.energy = 24;
     w.useAbility(t, 'secondary');
@@ -248,8 +249,10 @@ test('the computer Stasis Warden webs the enemy itself, wherever its decoy is', 
     enemyAt(shipAt)(at);
     return think(at).secondary;
   };
-  assert.equal(webs(500, 400), true, 'in range, its decoy not');
-  assert.equal(webs(300, 500), false, 'out of range, its decoy not');
+  assert.equal(holds('stasis_warden', 500, 400), true, 'in range, its decoy not');
+  assert.equal(holds('stasis_warden', 300, 500), false, 'out of range, its decoy not');
+  assert.equal(holds('dominion_wedge', 300, 600), true, 'far enough to pull in, its decoy not');
+  assert.equal(holds('dominion_wedge', 500, 1200), false, 'out of range, its decoy not');
 });
 
 test('the computer pilot goes for a decoy that looks closer than its enemy', () => {
