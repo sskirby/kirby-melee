@@ -8,7 +8,6 @@
 import { fromTweaks, loadConfig } from './config.ts';
 import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, tweakedReadJson, diffPatch, findNull, exportTweaks, parseTweaks } from './tweaks.ts';
-import { tryOut } from './trial.ts';
 import { diffLines, diffHunks, revertHunk, type Hunk } from './linediff.ts';
 import { jsonPathAt } from './jsonpath.ts';
 import { fieldHelp } from './config-docs.ts';
@@ -585,7 +584,7 @@ export class ConfigEditor {
   async check(files: TweakFiles): Promise<Problem[]> {
     let harmless: Problem[] = [];
     try {
-      tryOut(await loadConfig(tweakedReadJson(this.readJson, files), (problems) => { harmless = problems; }));
+      await loadConfig(tweakedReadJson(this.readJson, files), (problems) => { harmless = problems; });
     } catch (e) {
       throw new Error(`The game couldn't load this config: ${(e as Error).message}`);
     }

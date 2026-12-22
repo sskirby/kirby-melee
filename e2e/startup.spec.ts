@@ -29,6 +29,20 @@ test('when the code itself does not arrive, the page says so and offers a reload
   await waitForGame(page);
 });
 
+test.describe('code that does not run', () => {
+  test.use({ allowedErrors: /Invalid or unexpected token/ });
+  test('is said so, not waited for', async ({ page }) => {
+    await page.route(/\/assets\/index.*\.js$/, (route) => route.fulfill({ contentType: 'text/javascript', body: 'let a = @;' }));
+    await openGame(page, { wait: false });
+    await expect(page.locator('#loading')).toHaveText(/^\s*KIRBY MELEE\s*The game does not run in this browser.*Reload\s*$/s, { useInnerText: true });
+  });
+});
+
+test('opened from disk, the page says how to serve it', async ({ page }) => {
+  await page.goto(new URL('../dist/index.html', import.meta.url).href);
+  await expect(page.locator('#loading')).toContainText('Run "mise run serve"');
+});
+
 test('one dropped request does not stop the game from starting', async ({ page }) => {
   await page.route('**/config/game.json', (route) => route.abort(), { times: 1 });
   await openGame(page);
@@ -83,6 +97,97 @@ test.describe('a frame that fails', () => {
     await waitForGame(page);
   });
 
+  test('after five other kinds of error is still reported if it stops the game', async ({ page }) => {
+    const reports: string[] = [];
+    page.on('pageerror', (e) => reports.push(e.message));
+    await openGame(page);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      let n = 0;
+      k.setRendering(false);
+      k.tick = () => { throw new Error(`frame test error ${Math.min(++n, 7)}`); };
+      k.setManual(false);
+    });
+    await expect(page.locator('#fatal pre')).toHaveText('frame test error 7');
+    expect(reports.map((m) => m.at(-1))).toEqual(['1', '2', '3', '4', '5', '7']);
+  });
+
+  test('now and then does not stop the game, and neither does a key whose action fails', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      // Frames by hand, a second and more of good ones between two that fail.
+      const { tick } = k;
+      let now = k.last, n = 0;
+      k.tick = () => { if (n++ % 15 === 0) throw new Error('frame test error'); };
+      k.manual = false;
+      const { requestAnimationFrame } = window;
+      window.requestAnimationFrame = () => 0;
+      for (let i = 0; i < 15 * 12; i++) k.frame(now += 100);
+      // The key is dropped with the frame, or every frame would try it again.
+      k.tick = tick;
+      k.setMode = () => { throw new Error('frame test error'); };
+      window.requestAnimationFrame = requestAnimationFrame;
+      k.last = performance.now();
+      k.frame(performance.now());
+    });
+    await page.keyboard.press('KeyT');
+    await page.waitForFunction(() => window.kirbyMelee.failedFrames === 1 && window.kirbyMelee.steady > 0.3);
+    await expect(page.locator('#fatal')).toHaveCount(0);
+    await expect(page.locator('#menu')).toBeVisible();
+  });
+
+  test('in drawing the menus has them drawn again', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      k.tick(0); // (the first draws the menus again anyway)
+      let left = 2; // (React tries once more by itself)
+      Object.defineProperty(k, 'spectating', { configurable: true, get: () => { if (left-- > 0) throw new Error('frame test error'); return false; } });
+      const { tick } = k;
+      k.tick = () => { k.tick = tick; k.render(); };
+      k.setManual(false);
+    });
+    await expect.poll(() => page.evaluate(() => window.kirbyMelee.reported.size)).toBe(1);
+    await expect(page.locator('#menu')).toBeVisible();
+  });
+
+  test('at the end of a team duel does not record it twice', async ({ page }) => {
+    await openGame(page);
+    const duels = await page.evaluate(() => {
+      const k = window.kirbyMelee;
+      k.setRendering(false);
+      k.startMatch({ teams: [['talon_interceptor', 'bastion_carrier'], ['bastion_carrier', 'talon_interceptor']], humans: [false, false], seed: 1 });
+      const { result } = k.sound;
+      k.sound.result = () => { k.sound.result = result; throw new Error('frame test error'); };
+      const world = k.world!;
+      world.over = true;
+      world.winner = 0;
+      window.requestAnimationFrame = () => 0;
+      k.manual = false;
+      for (let i = 1; i < 10; i++) k.frame(k.last + 20);
+      return k.teamMatch!.duels.length;
+    });
+    expect(duels).toBe(1);
+    await expect(page.locator('#between')).toBeVisible();
+  });
+
+  test('again and again in an online room tells the other side goodbye', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, sent: string[] = [];
+      Object.assign(window, { sent });
+      k.setRendering(false);
+      k.connectOnline({ send: (m: { type: string }) => { sent.push(m.type); }, close() {} } as unknown as NetLink, 0, 'TEST');
+      k.tick = () => { throw new Error('frame test error'); };
+      k.setManual(false);
+    });
+    await expect(page.locator('#fatal')).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { sent: string[] }).sent)).toContain('bye');
+  });
+
   test('ends an online match, with a message', async ({ page }) => {
     await openGame(page);
     const sent = await page.evaluate(() => {
@@ -102,19 +207,20 @@ test.describe('a frame that fails', () => {
 });
 
 test.describe('saved tweaks that hang the page', () => {
-  /** The page never gets a frame once the game runs, as if the first had never ended. */
+  /** The page never gets a frame once the game runs, as if the first had never ended, and is thrown away without a goodbye. */
   const hang = (page: Page) => page.addInitScript(() => {
     if (sessionStorage.getItem('hung')) return;
     sessionStorage.setItem('hung', '1');
     const { requestAnimationFrame } = window;
     window.requestAnimationFrame = (run) => { window.requestAnimationFrame = () => 0; return requestAnimationFrame(run); };
+    window.addEventListener('pagehide', (e) => e.stopImmediatePropagation());
   });
 
   // Not with openGame, which takes over the clock.
-  const start = async (page: Page, tweaks: object) => {
+  const start = async (page: Page, tweaks: object, query = '') => {
     await noPixels(page);
     await page.addInitScript(([key, files]) => localStorage.setItem(key, JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: 1, files })), [TWEAKS_KEY, tweaks] as const);
-    await page.goto('/');
+    await page.goto(`/${query}`);
     await page.waitForFunction(() => window.kirbyMelee, null, { polling: 100 }); // (not on frames, as there may be none)
   };
 
@@ -126,6 +232,41 @@ test.describe('saved tweaks that hang the page', () => {
     await expect(page.locator('#fatal button')).toHaveText(['Start without tweaks', 'Delete all tweaks', 'Try again with them']);
     await page.click('#btn-fatal-reload');
     await page.waitForFunction(() => window.kirbyMelee?.tweaks.tweaked === 1);
+  });
+
+  test('are left out without losing an invite', async ({ page }) => {
+    await page.addInitScript(() => { if (!location.search.includes('notweaks')) sessionStorage.setItem('kirbyMelee.starting', '1'); });
+    await openGame(page, { tweaks: TWEAKS, query: '?join=ABCDE', wait: false });
+    await page.route(/peerjs\.com/, (route) => route.abort());
+    await Promise.all([page.waitForURL(/notweaks/), page.click('#btn-fatal-notweaks')]);
+    expect(new URL(page.url()).searchParams.get('join')).toBe('ABCDE');
+  });
+
+  test('are found out while the game is being set up too', async ({ page }) => {
+    // Building the game needs a WebGL context: look at the mark as it asks for one.
+    await page.addInitScript(() => {
+      const { getContext } = HTMLCanvasElement.prototype;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
+        (window as { markThen?: string | null }).markThen ??= sessionStorage.getItem('kirbyMelee.starting');
+        return getContext.apply(this, args);
+      } as typeof getContext;
+    });
+    await openGame(page, { tweaks: TWEAKS });
+    expect(await page.evaluate(() => (window as { markThen?: string | null }).markThen)).toBe('1');
+  });
+
+  test('are not suspected when a healthy game is reloaded at once', async ({ page }) => {
+    // No second frame comes before the reload.
+    await page.addInitScript(() => {
+      const { requestAnimationFrame } = window;
+      window.requestAnimationFrame = (run) => { window.requestAnimationFrame = () => 0; return requestAnimationFrame(run); };
+    });
+    await start(page, TWEAKS);
+    expect(await page.evaluate(() => sessionStorage.getItem('kirbyMelee.starting'))).toBe('1');
+    await page.evaluate(() => { window.kirbyMelee.last = performance.now(); }); // (however slow this machine is)
+    await page.reload();
+    await page.waitForFunction(() => window.kirbyMelee, null, { polling: 100 });
+    await expect(page.locator('#fatal')).toHaveCount(0);
   });
 
   test('a game that got going is not taken for one that hung', async ({ page }) => {

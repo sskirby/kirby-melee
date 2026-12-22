@@ -7,7 +7,6 @@ import { fromTweaks, loadConfig } from '../src/config.ts';
 import { ABILITY_DEFAULTS } from '../src/config-defaults.ts';
 import { checkFile, checkValue, describeProblems, type Problem, type Schema } from '../src/schema.ts';
 import { World } from '../src/sim.ts';
-import { tryOut } from '../src/trial.ts';
 import { AIPilot } from '../src/ai.ts';
 import { makeRng } from '../src/util.ts';
 import { configSchemas } from '../tools/config-schemas.ts';
@@ -229,16 +228,17 @@ test('whatever the checks let through can be fought with', async () => {
   }
 });
 
-test('numbers so big that ships and shots end up nowhere fail a trial fight', async () => {
-  tryOut(await load({}));
-  const nowhere = async (files: TweakFiles, ship: RegExp) => { const config = await load(files); assert.throws(() => tryOut(config), ship); };
-  await nowhere({ [TALON]: { radius: 1e308 } }, /trial fight with Talon Interceptor.*far too big/);
-  await nowhere({ [TALON]: { primary: { mass: 1e308 } } }, /Talon Interceptor/); // (only once a shot lands)
-  await nowhere({ [GAME]: { physics: { gravitationalConstant: 1e308 } } }, /config\/game\.json/);
-  await nowhere({ [GAME]: { hazardMultipliers: { high: 1e308 } } }, /config\/game\.json/);
-  const { variety } = await fsRead(GAME);
-  variety.centralBodyTypes.at(-1).densityMultiplier = 1e308; // one that few matches roll
-  await nowhere({ [GAME]: { variety } }, /config\/game\.json/);
+test('numbers so big that ships and shots would end up nowhere are refused', async () => {
+  await assert.rejects(load({ [TALON]: { mass: 1e308 } }), /talon_interceptor\.json: mass is too big a number for the game: 1e\+308/);
+  await assert.rejects(load({ [GAME]: { hazardMultipliers: { high: 1e31 } } }), /hazardMultipliers\.high is too big/);
+  // The biggest allowed can be fought with.
+  for (const patch of [{ mass: 1e30 }, { thrust: 1e30 }, { radius: 1e30 }, { primary: { mass: 1e30 } }]) {
+    const { game, ships } = await load({ [TALON]: patch });
+    const ship = ships.find((s) => s.id === 'talon_interceptor')!;
+    const world = new World(game, [ship, ship], { seed: 2 }), pilots = world.ships.map((s) => new AIPilot(world, s));
+    for (let i = 0; i < 2000; i++) world.step(pilots.map((p) => p.update()));
+    for (const o of [...world.ships, ...world.asteroids, ...world.projectiles]) assert.ok([o.x, o.y].every(Number.isFinite), `${JSON.stringify(patch)}: a ${o.kind} is nowhere`);
+  }
 });
 
 test('a number field cannot become a string of HTML', async () => {

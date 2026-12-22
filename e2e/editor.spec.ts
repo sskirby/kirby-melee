@@ -314,7 +314,7 @@ test('saving numbers too big to fight with is refused', async ({ page }) => {
   await openEditor(page, TALON);
   await setEditorText(page, JSON.stringify({ ...JSON.parse(await editorText(page)), radius: 1e308 }));
   await page.click('#tweaks .btn-save');
-  await expect(page.locator('#tweaks .status')).toHaveText(/In a trial fight with Talon Interceptor.*far too big/);
+  await expect(page.locator('#tweaks .status')).toHaveText(/radius is too big a number for the game/);
   expect(await savedTweaks(page)).toBeNull();
 });
 

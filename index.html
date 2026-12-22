@@ -21,12 +21,16 @@
   <link rel="stylesheet" href="styles.css">
   <noscript><style>#loading-wait { display: none }</style></noscript>
   <script>
-    // The game's own code did not arrive, so nothing in it can say so.
+    // The game's own code did not arrive, or did not run, so nothing in it can say so.
     addEventListener('error', (e) => {
       const wait = document.getElementById('loading-wait');
-      if (!wait || !(e.target instanceof HTMLScriptElement)) return;
+      if (!wait || (e.target !== window && !(e.target instanceof HTMLScriptElement))) return;
       wait.hidden = true;
       document.getElementById('loading-failed').hidden = false;
+      document.getElementById('loading-why').textContent = location.protocol === 'file:'
+        ? 'Browsers don\'t run games like this from a file. Run "mise run serve" in the game\'s folder and open the address it prints.'
+        : e.target === window ? 'The game does not run in this browser. Try an up-to-date Chrome, Firefox or Safari.'
+        : 'The game could not be downloaded. Check your internet connection, then reload.';
     }, true);
   </script>
 </head>
@@ -41,7 +45,7 @@
         <p id="loading-wait" class="m-0 opacity-80">Loading...</p>
         <noscript><p class="m-0">The game needs JavaScript. Turn it on for this site, then reload the page.</p></noscript>
         <div id="loading-failed" hidden>
-          <p class="mb-3.5">The game could not be downloaded. Check your internet connection, then reload.</p>
+          <p id="loading-why" class="mb-3.5"></p>
           <button onclick="location.reload()">Reload</button>
         </div>
       </div>

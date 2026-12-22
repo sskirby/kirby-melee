@@ -168,6 +168,25 @@ test('tweaks that cannot be used, or that give another config than the host\'s, 
   assert.deepEqual([guest.keepInvite, watcher.keepInvite], [true, true], 'the host\'s room stays open');
 });
 
+test('a guest loading the host\'s tweaks does without files it keeps its own of, and is told if another does not arrive', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'setTimeout', (run: () => void) => { queueMicrotask(run); }); // no waits between tries
+  const real = globalThis.fetch;
+  const failing = (file: string) => { globalThis.fetch = (async (path: string, init) => (path === file ? new Response('', { status: 503 }) : real(path, init))) as typeof fetch; };
+  try {
+    const r = await room();
+    failing('config/sound.json');
+    const g = r.guest;
+    await g.online!.useHostTweaks({ type: 'tweaks', files: width(3100), configVersion: 1, config: 'not-this-one' });
+    assert.match(g.left!.reason!, /different versions/, 'everything loaded: only the made-up fingerprint is wrong');
+    const other = (await room()).guest;
+    failing('config/teams.json');
+    await other.online!.useHostTweaks({ type: 'tweaks', files: width(3100), configVersion: 1, config: 'not-this-one' });
+    assert.match(other.left!.reason!, /^Could not download config\/teams\.json \(503\), so you left the game\./);
+    assert.deepEqual([other.left!.reload, other.left!.keepInvite], [true, true]);
+  } finally { globalThis.fetch = real; }
+});
+
 test('a guest stays ready when the host changes its tweaks and puts them back before the guest has loaded them', async () => {
   const r = await room();
   r.guest.online!.setReady();

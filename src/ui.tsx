@@ -62,9 +62,6 @@ export function mountUi(container: HTMLElement, game: Game): Ui {
 
 /** The "could not start" screen (or "the game stopped"), for when there is no game to show. It takes the place of a menu that is already up. */
 export function renderFatal(container: HTMLElement, { title, message, store, reload, onReload, onNoTweaks, onReset }: { title: string; message: string; store: TweakStore | null; reload: string; onReload: () => void; onNoTweaks: () => void; onReset: () => void }): void {
-  const fileHint = location.protocol === 'file:'
-    ? '\n\nBrowsers block loading JSON from file:// pages. Serve it over HTTP instead: run `mise run serve` in the game\'s folder and open the URL it prints.'
-    : '';
   // The game's keys mean nothing here, and would keep Enter from pressing a button.
   for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => e.stopImmediatePropagation(), { capture: true });
   mounted?.unmount();
@@ -72,7 +69,7 @@ export function renderFatal(container: HTMLElement, { title, message, store, rel
   flushSync(() => root.render((
     <Overlay id="fatal">
       <Title>{title}</Title>
-      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}{fileHint}</pre>
+      <pre className="max-w-[80vw] rounded-md border border-danger bg-fatal p-3.5 whitespace-pre-wrap">{message}</pre>
       {store && (
         <div className="flex flex-col items-center gap-2">
           <p>Your saved config tweaks may be the cause.</p>

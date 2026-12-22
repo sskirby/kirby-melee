@@ -24,7 +24,7 @@
 // ('hello', again after loading the host's), and the host starts a match, or
 // shows one to a spectator, only once theirs is the host's.
 
-import { loadConfig, browserReadJson } from './config.ts';
+import { loadConfig, browserReadJson, DownloadError } from './config.ts';
 import { tweakedReadJson, checkTweakFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, joinError, normalizeCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
@@ -876,6 +876,7 @@ export class OnlineSession {
     const changed = this.settled; // the host changed them after we joined
     let loaded: Config | undefined;
     let files: TweakFiles = {};
+    let missing: DownloadError | undefined;
     try {
       // Treat the host's tweaks like an imported file: checked shape, then loaded through the
       // same checks as any config (loadConfig). They are only kept in memory, never saved.
@@ -885,9 +886,12 @@ export class OnlineSession {
       const m = migrateTweaks(files, configVersion ?? 1);
       if (m.newer) throw new Error('tweaks from a newer build');
       files = m.files;
-      loaded = await loadConfig(tweakedReadJson(browserReadJson, files));
+      const readJson = tweakedReadJson(browserReadJson, files);
+      // Sound and connection settings stay our own (Game.useGameConfig), so do without those files.
+      loaded = await loadConfig((path) => (OWN_FILES.includes(path) ? Promise.reject(new Error(`${path} is not needed`)) : readJson(path)));
     } catch (err) {
       console.error(err);
+      if (err instanceof DownloadError) missing = err;
     }
     if (g.online !== this || n !== this.tweaksSeen) return; // left while loading, or newer tweaks came meanwhile
     const hash = loaded ? configHash(loaded) : '';
@@ -904,10 +908,11 @@ export class OnlineSession {
     if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
     if (!loaded || hash !== config) {
       const them = this.watching ? 'the host' : 'your opponent';
-      const reason = !loaded ? `The host's config tweaks could not be used, so you left their game.`
+      const reason = missing ? `${missing.message}, so you left the game. Check your internet connection, then reload the page to join again.`
+        : !loaded ? `The host's config tweaks could not be used, so you left their game.`
         : `You and ${them} are running different versions of the game (or of its config files). Reload the page to join again. If that doesn't help, the host has to reload it too, and host again.`;
-      reportJoinFailure(this.role, new JoinError('hello', loaded ? 'config' : 'tweaks', reason));
-      g.leaveOnline({ reason, reload: !!loaded, ...this.mayReturn });
+      reportJoinFailure(this.role, new JoinError('hello', missing ? 'download' : loaded ? 'config' : 'tweaks', reason));
+      g.leaveOnline({ reason, reload: !!(loaded || missing), ...this.mayReturn });
       return;
     }
     this.playable(() => this.playWith(loaded, hash, files, changed));
@@ -1349,6 +1354,9 @@ export class OnlineSession {
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {
   return hashText(JSON.stringify({ game, ships, teams }));
 }
+
+/** Optional config files a guest doesn't take from the host. */
+const OWN_FILES = ['config/sound.json', 'config/net.json'];
 
 /** The highest number the guest takes for an input delay setting. */
 const MAX_TUNING = 60_000;

@@ -378,7 +378,7 @@ test('a store that held tweaks from a newer build can be saved to once they are 
 test('the editor gives up on a config file that never comes, and says which', async (t) => {
   t.mock.method(globalThis, 'fetch', (_path: string, { signal }: RequestInit) => new Promise((_, reject) => { signal!.addEventListener('abort', () => reject(signal!.reason)); }));
   const alive = setTimeout(() => {}, 5000); // the time limit alone doesn't keep Node running
-  await assert.rejects(readJsonWithin(0.01)('config/net.json'), /config\/net\.json: no answer for 0\.01 seconds/);
+  await assert.rejects(readJsonWithin(0.01)('config/net.json'), (e: Error) => e instanceof DownloadError && /config\/net\.json: no answer for 0\.01 seconds/.test(e.message));
   clearTimeout(alive);
   t.mock.method(globalThis, 'fetch', async () => new Response('{"a":1}'));
   assert.deepEqual(await readJsonWithin(5)('config/net.json'), { a: 1 });
@@ -410,6 +410,15 @@ test('a config file that never arrives stops the load by name, even one the game
     await assert.rejects(loadConfig(browserReadJson), says);
     assert.equal(seen.asked, 3);
     await assert.rejects(loadConfig(tweakedReadJson(browserReadJson, { [path]: { enabled: false } })), says);
+    t.mock.restoreAll();
+  }
+});
+
+test('a server too busy to answer is asked again', async (t) => {
+  for (const code of [408, 429, 500]) {
+    const seen = network(t, 'config/net.json', [status(code), () => new Response('{"a":1}')]);
+    assert.deepEqual(await browserReadJson('config/net.json'), { a: 1 });
+    assert.equal(seen.asked, 2);
     t.mock.restoreAll();
   }
 });

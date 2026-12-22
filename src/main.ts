@@ -45,10 +45,12 @@ const HOLD_SECONDS = 1;
 /** The game stops for good once this many frames have failed without STEADY_SECONDS of good ones since. (Not in a row: many a frame does nothing that could fail.) */
 const MOST_FAILED_FRAMES = 10;
 const STEADY_SECONDS = 1;
-/** No more kinds of error than this are reported from failed frames. */
+/** No more kinds of error than this are reported from failed frames, besides the one that stops the game. */
 const MOST_REPORTED = 5;
 /** The game is up once a frame comes this soon after the one before, in milliseconds: slower than that, its buttons can hardly be pressed. */
 const UP_WITHIN_MS = 1000;
+/** Someone who leaves the page this soon after its last frame, in milliseconds, wasn't driven away by a page that hung. */
+const LEFT_WITHIN_MS = 5000;
 
 /** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
 export type HeldAction = 'leave' | 'stopWaiting';
@@ -143,10 +145,11 @@ function showFatal(err: unknown, store: TweakStore | null, { title = 'Could not 
   console.error(err);
   clearStarting(); // the player gets a say now
   // A saved tweak broke the config: offer a way out without opening the console.
-  const go = (change: (u: URL) => void) => { const u = new URL(location.href); change(u); u.searchParams.delete('join'); location.assign(u.href); };
+  // (An invite in the address stays: it is dropped as soon as it leads nowhere, see forgetInvite.)
+  const go = (change: (u: URL) => void) => { const u = new URL(location.href); change(u); location.assign(u.href); };
   renderFatal($('#ui'), {
     title,
-    message: String((err as Error)?.message ?? err) + (err instanceof DownloadError && location.protocol !== 'file:' ? '\n\nCheck your internet connection, then reload.' : ''),
+    message: String((err as Error)?.message ?? err) + (err instanceof DownloadError ? '\n\nCheck your internet connection, then reload.' : ''),
     store,
     reload,
     onReload: () => location.reload(),
@@ -204,6 +207,8 @@ export class Game {
   steady = 0;
   /** What went wrong in frames so far, each reported once. */
   reported = new Set<string>();
+  /** A frame failed, perhaps in drawing the UI, which React then takes down: draw it again. */
+  redraw = false;
   /** A frame failed while the config editor was open: says so, once the player has finished there. */
   stoppedBehindEditor?: () => void;
   manual = false;
@@ -252,7 +257,10 @@ export class Game {
     this.ui = mountUi($('#ui'), this);
     this.setupEditor();
     this.sound.onChange = () => this.render();
-    window.addEventListener('pagehide', (e) => this.pageClosing(e.persisted));
+    window.addEventListener('pagehide', (e) => {
+      if (performance.now() - this.last < LEFT_WITHIN_MS) this.isUp();
+      this.pageClosing(e.persisted);
+    });
     // Nothing is drawn while the page is hidden, so nothing else would stop an engine or a beam sounding. They start again by themselves on return (a charge or spool-up under way stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.sound.reset(); });
     this.render();
@@ -691,13 +699,13 @@ export class Game {
     const tm = this.teamMatch!;
     tm.record(result);
     if (tm.over) { this.showResult(); return; }
-    this.sound.result(resultCue(null, [], true));
-    this.state = 'between';
+    this.state = 'between'; // (at once: if a frame fails after this, the next must not record the duel again)
     this.betweenTimer = this.config.teams.intermissionSeconds;
     this.countdownPaused = false;
     this.leaveHint = false;
     if (this.online) this.online.next = null;
     this.setOverlay('between');
+    this.sound.result(resultCue(null, [], true));
   }
 
   /** Enter / Next battle, or the intermission running out. */
@@ -820,9 +828,9 @@ export class Game {
 
   showResult() {
     this.endTracking('finished');
-    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
     this.state = 'over';
     this.setOverlay('over');
+    this.sound.result(resultCue(this.teamMatch ? this.teamMatch.winner : this.world?.winner ?? null, this.playersHere()));
   }
 
   // ---------------------------------------------------------------- HUD
@@ -857,6 +865,7 @@ export class Game {
       f.since = now;
     }
     try {
+      if (this.redraw) { this.render(); this.redraw = false; }
       if (!this.manual) this.tick(dt);
       this.played = true;
       this.steady += dt;
@@ -875,7 +884,7 @@ export class Game {
   goesOn(err: unknown): boolean {
     this.failedFrames++;
     this.steady = 0;
-    this.acc = 0;
+    this.redraw = true;
     this.keys.clearPressed(); // a key whose action fails doesn't get to do it again
     if (this.online && this.state !== 'menu') {
       try {
@@ -883,12 +892,12 @@ export class Game {
         return true;
       } catch (leaving) { err = leaving; }
     }
-    const what = String(err);
-    if (!this.reported.has(what) && this.reported.size < MOST_REPORTED) {
+    const what = String(err), stopped = this.failedFrames >= MOST_FAILED_FRAMES;
+    if (!this.reported.has(what) && (stopped || this.reported.size < MOST_REPORTED)) {
       this.reported.add(what);
       globalThis.reportError(err); // to the browser, as if nobody had caught it
     }
-    if (this.failedFrames < MOST_FAILED_FRAMES) return true;
+    if (!stopped) return true;
     this.sound.reset();
     const stop = () => { this.online?.close(); this.onStopped?.(err); };
     if (this.editor.isOpen) this.stoppedBehindEditor = stop; // there may be unsaved edits in it
