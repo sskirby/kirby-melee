@@ -175,7 +175,7 @@ test('nothing flickers in a paused picture', async ({ page }) => {
   }
 });
 
-test('a cloud whose picture arrives while the game is paused still fades into the sky', async ({ page }) => {
+test('a sky whose picture arrives while the game is paused still fades in', async ({ page }) => {
   await openGame(page);
   const opacity = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
@@ -184,7 +184,7 @@ test('a cloud whose picture arrives while the game is paused still fades into th
     k.setRendering(true);
     k.tick(1 / 60);
     k.togglePause();
-    const sky = r.sky!, material = sky.nebulas[0].material as (typeof sky.fadeIns)[number]['material'];
+    const sky = r.sky!, { material } = sky.picture;
     sky.fadeIns = [{ material, opacity: 0.8, t: 0 }];
     material.opacity = 0;
     for (let i = 0; i < 60; i++) k.tick(1 / 60);

@@ -157,6 +157,6 @@ test('a planet whose picture arrives after the next match has begun is never sho
     return { sky: sky!, body: centralBody! };
   }, [planet, star]);
   await page.waitForFunction(() => window.kirbyMelee.renderer.texturesPending === 0, null, { timeout: 40_000 });
-  expect(await late.evaluate(({ sky, body }) => ({ clouds: sky.nebulas.filter((m) => m.visible).length, fading: sky.fadeIns.length, planet: body.spin.visible })))
-    .toEqual({ clouds: 0, fading: 0, planet: false });
+  expect(await late.evaluate(({ sky, body }) => ({ pictures: [sky.picture, ...sky.galaxies].filter((m) => m.visible).length, fading: sky.fadeIns.length, planet: body.spin.visible })))
+    .toEqual({ pictures: 0, fading: 0, planet: false });
 });

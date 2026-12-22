@@ -219,10 +219,9 @@ export class Renderer {
     this.onResize = () => this.resize();
     this.resize();
     window.addEventListener('resize', this.onResize);
-    // A GPU that was reset has lost what was drawn into textures, the sky picture and the environment
+    // A GPU that was reset has lost what was drawn into textures, the environment
     // map, and three.js has forgotten its shaders and the clear colour: the next frame makes them again.
     this.onContextRestored = () => {
-      if (this.sky) this.sky.stale = true;
       this.scene.environment = null;
       this.prepared = false;
       this.gl.setClearColor(CLEAR_COLOR);
@@ -326,7 +325,7 @@ export class Renderer {
     if (key === this.themeKey) return;
     this.themeKey = key;
     if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
-    this.sky = new SkyView(this.game, theme.background, this.sprite, this.gl.getPixelRatio());
+    this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio());
     this.bgScene.add(this.sky.obj);
     if (this.centralBody) { this.root.remove(this.centralBody.obj); this.centralBody.dispose(); }
     this.centralBody = new CentralBodyView(this.game, theme.centralBody);
@@ -683,7 +682,7 @@ export class Renderer {
     // Stars drift slowly with the camera for a hint of parallax.
     this.bgCamera.position.set(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 1000);
     this.bgCamera.lookAt(this.view.x * SKY_DRIFT, this.view.y * SKY_DRIFT, 0);
-    this.sky?.bake(this.gl, this.bgScene, this.bgCamera);
+    this.sky?.fit(this.bgCamera);
 
     this.composer.render(frameDt);
   }

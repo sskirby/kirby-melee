@@ -475,7 +475,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `render.quality.low.multisample` | A 4x multisampled HDR buffer, for smooth edges. |
 | `render.galaxyCount` | Galaxies in the sky. |
 | `render.distantGalaxyCount` | Small, faint, far-off galaxies in the sky. |
-| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match (all of them when that is 0). |
+| `render.nebulaPalettes` | Colour sets for the nebula clouds, each [darkest .. brightest] (#hex). variety.nebulaPalettes of them are picked per match (all of them when that is 0): the first colours the main nebula, the second the gas nearest its stars, the third a fainter cloud across the sky. |
 | `render.explosion` | How a ship explodes. |
 | `render.explosion.maxPieces` | The biggest parts of the ship that fly off. |
 | `render.explosion.extraShards` | Extra jagged hull fragments. |
