@@ -222,13 +222,15 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   await says(page, 1, { type: 'watch' });
   expect(await page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
 
+  await page.evaluate(() => { window.kirbyMelee.picks[1].ready = true; });
   await says(page, 0, { type: 'bye' });
   await expect(status(page)).toHaveText('Your opponent left the game. Your room is still open: waiting for someone to join with the same code...');
   await expect(page.locator('#room-code')).toHaveText(code!);
   await expect(page.locator('#invite-link')).toHaveValue(link);
   await expect(page.locator('#room-watchers')).toHaveText('1 person is still watching.');
   await expect(page.locator('#net-info')).toHaveCount(0);
-  expect((await sentTypes(page, 1)).at(-1)).toBe('view');
+  expect(await page.evaluate(() => (window as unknown as { __guests: { sent: { type: string; picks: { ready: boolean }[] }[] }[] }).__guests[1].sent.at(-1)), 'the spectator sees nobody ready')
+    .toMatchObject({ type: 'view', waiting: true, picks: [{ ready: false }, { ready: false }] });
   // On a small phone held sideways the status keeps clear of the line below it.
   await page.setViewportSize({ width: 568, height: 320 });
   const [above, below] = [await status(page).evaluate((e) => e.getBoundingClientRect().top + e.scrollHeight), (await page.locator('#room-watchers').boundingBox())!.y];

@@ -422,6 +422,10 @@ export interface Channel {
   send(msg: NetMessage): void;
   close(): void;
   onMessage: (msg: Received) => void;
+  /**
+   * The connection is gone. Never called during a send(), though PeerJS may only notice then that it
+   * is: whoever sends can finish what they are doing.
+   */
   onClose: () => void;
   /** Part of a long message came, with more to follow: nothing to read yet, but the other side is there. */
   onPart?: () => void;
@@ -476,7 +480,7 @@ export class PeerChannel implements Channel {
       if (data === undefined) this.onPart();
       else if (isReceived(data)) this.onMessage(data);
     });
-    conn.on('close', () => { if (!this.closed) { this.closed = true; this.onClose(); } });
+    conn.on('close', () => { if (!this.closed) { this.closed = true; queueMicrotask(() => this.onClose()); } });
     conn.on('error', (err) => { if (!this.closed) this.onError(errorKind(err)); });
   }
 
@@ -828,7 +832,7 @@ export class NetLink implements Channel {
         this.conn = null;
         this.keys = null;
         try { conn.close(); } catch { /* already gone */ }
-        this.onClose();
+        queueMicrotask(() => this.onClose());
       });
       keys.addEventListener('message', (e: MessageEvent) => {
         if (this.conn !== conn || this.keys !== keys || typeof e.data !== 'string') return;
@@ -858,7 +862,7 @@ export class NetLink implements Channel {
       });
       conn.on('close', () => {
         if (settled) {
-          if (this.conn === conn) { this.conn = null; this.keys = null; this.onClose(); }
+          if (this.conn === conn) { this.conn = null; this.keys = null; queueMicrotask(() => this.onClose()); }
           return;
         }
         // Closed before the link was ready: before it ever opened (PeerJS 1.5 doesn't say so

@@ -822,6 +822,13 @@ test('someone who knocked before the guest left, and gets in after, is sent to t
   r.watch(late); // (as NetLink does with a caller who knocked while the seat was taken)
   r.settle();
   assert.deepEqual([late.online, late.joining], [null, 'TEST']);
+  // However many are watching: this one is only passing through.
+  r.host.config = { ...r.host.config, net: { ...r.host.config.net, maxSpectators: 0 } };
+  const another = await browser();
+  r.watch(another);
+  r.settle();
+  assert.equal(another.joining, 'TEST');
+  r.host.config = shipped;
   // While the next guest is still connecting, whoever comes watches.
   r.hostLink.seatFree = false;
   r.watch(watcher);
@@ -838,34 +845,6 @@ test('a guest who was ready in the picker as it left is not shown as ready while
   r.guest.leaveOnline();
   r.settle();
   assert.deepEqual(readies(r.watchers[0]), [false, false]);
-});
-
-test('a connection that turns out to be closed as the host starts a match, ends a duel or says how one ended leaves it waiting for another player', async () => {
-  /** The host's next message of this type finds the connection closed, as PeerJS notices only then. */
-  const closesOn = (r: Room, type: NetMessage['type']) => {
-    r.hostLink.loses = (m) => { if (m.type === type) { r.hostLink.loses = () => false; r.hostLink.drop(); return true; } return false; };
-  };
-  const reason = 'Your opponent left the game.';
-  const starting = await room();
-  closesOn(starting, 'start');
-  starting.ready();
-  waitsForGuest(starting.host, reason);
-
-  const ending = await duelUnderway();
-  closesOn(ending, 'over');
-  destroy(ending.host, 1);
-  ending.run(3);
-  waitsForGuest(ending.host, reason);
-
-  const battle = await room();
-  battle.host.setMode('team');
-  battle.settle();
-  battle.ready();
-  battle.run(5);
-  closesOn(battle, 'duel');
-  destroy(battle.host, 1);
-  battle.run(3);
-  waitsForGuest(battle.host, reason);
 });
 
 test('a guest whose goodbye came before the host\'s session with it began leaves the room waiting for the next', async () => {

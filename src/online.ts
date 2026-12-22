@@ -385,11 +385,11 @@ export class OnlineSession {
   /** The other side is gone without a goodbye: the host keeps its room open, anyone else leaves (and may come back to it). */
   lost(reason: string): void {
     if (this.me !== 0) { this.game.leaveOnline({ reason, ...this.mayReturn }); return; }
-    // Who came to watch after we last heard from the guest came for the seat, most likely as that
-    // same guest (their browser crashed, and they opened the link again).
-    const back = this.spectators.find((sp) => sp.came > this.heard);
+    // Whoever came after we last heard from the guest is most likely that same guest (their browser
+    // crashed, and they opened the link again). We can't tell which, so the first to join again plays.
+    const back = this.spectators.filter((sp) => sp.came > this.heard);
     this.guestLeft(reason);
-    if (this.game.online?.waiting) back?.ch.send({ type: 'seat' });
+    if (this.game.online?.waiting) for (const sp of back) sp.ch.send({ type: 'seat' });
   }
 
   /**
@@ -507,14 +507,16 @@ export class OnlineSession {
 
   /** Host: someone joined after the other player. False turns them away (the room is full). */
   addSpectator(ch: Channel): boolean {
-    if (this.game.online !== this || this.spectators.length >= this.game.config.net.maxSpectators) return false;
+    if (this.game.online !== this) return false;
+    // They knocked while the last guest was still here, who has left since: they are only passing through.
+    const mayPlay = this.waiting && !!this.link.seatFree;
+    if (!mayPlay && this.spectators.length >= this.game.config.net.maxSpectators) return false;
     const sp: Spectator = { ch, ready: false, config: '', came: performance.now(), heard: performance.now(), flood: new FloodGuard() };
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
     ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash });
-    // They knocked while the last guest was still here, who has left since.
-    if (this.waiting && this.link.seatFree) ch.send({ type: 'seat' });
+    if (mayPlay) ch.send({ type: 'seat' });
     return true;
   }
 
@@ -1001,7 +1003,6 @@ export class OnlineSession {
       hashEvery: Math.max(1, Math.min(Number.MAX_SAFE_INTEGER, Math.round(g.config.net.hashCheckSeconds / g.config.game.physics.timestep))),
     };
     this.link.send({ type: 'start', ...start, config: this.configHash });
-    if (g.online !== this) return; // the connection turned out to be closed (PeerJS says so during the send), and the guest gone
     this.playable(() => this.beginMatch(start));
   }
 
@@ -1128,7 +1129,6 @@ export class OnlineSession {
       if (this.me !== 0) { this.playable(() => this.reachFinal()); return; }
       if (!world.over) return;
       this.link.send({ type: 'over', n: lock.tick, s: saveWorld(world) });
-      if (g.online !== this) return; // as in maybeStart
       this.flushFeed(); // spectators play every tick up to the end first
       this.broadcast({ type: 'over', n: lock.tick, s: saveWorld(world) });
       g.showResult();
@@ -1141,7 +1141,6 @@ export class OnlineSession {
       const r = TeamMatch.resultOf(world);
       const duel: NetMessage = { type: 'duel', k: g.teamMatch.duels.length, crew: r.crew, energy: r.energy };
       this.link.send(duel);
-      if (g.online !== this) return; // as in maybeStart
       this.flushFeed();
       this.broadcast(duel);
       this.duelOver(r);
