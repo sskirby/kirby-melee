@@ -12,6 +12,7 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { cameraShakes } from './camera-shake.ts';
 import { prepareSurfaces, type ShipModel } from './models.ts';
 import { prepareRocks, type Rock } from './rocks.ts';
 import { jobsInFlight } from './texture-jobs.ts';
@@ -399,9 +400,9 @@ export class Renderer {
     this.effects.push({ obj: glow, t: 0, duration, update: (k) => { glow.scale.setScalar(2 * radius * (0.3 + k)); glow.material.opacity = 0.9 * (1 - k); } });
   }
 
-  /** Shake the camera this hard, unless it is already shaking harder. It dies away by itself. */
+  /** Shake the camera this hard, unless it is already shaking harder. It dies away by itself. Not at all for players who have that off. */
   shakeAtLeast(amount: number): void {
-    this.shake = Math.max(this.shake, amount);
+    if (cameraShakes()) this.shake = Math.max(this.shake, amount);
   }
 
   /** Something blew up: a ship, a bomb, a mine or a rock. */

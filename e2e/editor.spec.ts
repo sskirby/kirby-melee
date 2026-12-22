@@ -69,7 +69,7 @@ test('invalid JSON and configs the game cannot load are refused', async ({ page 
   const text = await editorText(page);
   await setEditorText(page, text.replace('"width": 4800', '"width": 4800,,'));
   await page.click('#tweaks .btn-save');
-  await expect(page.locator('#tweaks .status')).toHaveText(/not valid JSON/);
+  await expect(page.locator('#tweaks').getByRole('status'), 'read out by a screen reader').toHaveText(/not valid JSON/);
 
   await selectFile(page, TALON);
   await setEditorText(page, (await editorText(page)).replace(/"type": "projectile"/, '"type": "bogus"'));

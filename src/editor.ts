@@ -162,7 +162,7 @@ export class ConfigEditor {
               <button class="btn-copy">Copy ship</button>
             </div>
             <details class="mine"><summary>Your saved changes to this file</summary><pre></pre></details>
-            <p class="status"></p>
+            <p class="status" role="status"></p>
             <button class="btn-anyway" hidden>Save anyway</button>
           </section>
         </div>

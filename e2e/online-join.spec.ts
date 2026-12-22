@@ -282,6 +282,7 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   await expect(page.locator('#room-code')).toHaveText(code!);
   await expect(page.locator('#invite-link')).toHaveValue(link);
   await expect(page.locator('#room-watchers')).toHaveText('1 person is still watching.');
+  await expect(page.locator('#announcer')).toContainText('1 person is still watching.');
   await expect(page.locator('#net-info')).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __guests: { sent: { type: string; picks: { ready: boolean }[] }[] }[] }).__guests[1].sent.at(-1)), 'the spectator sees nobody ready')
     .toMatchObject({ type: 'view', waiting: true, picks: [{ ready: false }, { ready: false }] });
@@ -733,11 +734,13 @@ test('a guest whose host is gone for good hears so in the end, and only a count 
   await expect(status(page)).toHaveText(/Waiting for the host to answer/);
   await page.evaluate(() => window.__peers!.at(-1)!.conns[0].emit('data', { type: 'full' }));
   await expect(status(page)).toHaveText(/trying again/);
+  await expect(page.locator('#announcer'), 'a screen reader is not read every step of every try').toHaveText('Lost the connection, so getting you back into the fight.');
   // The next try goes to the same room, whatever is in the box by then.
   await page.fill('#join-code', 'zzzzz');
   await fails('peer-unavailable');
   expect(await page.evaluate(() => window.__peers!.at(-1)!.conns[0].to)).toMatch(/ABCDE$/);
   await expect(status(page)).toHaveText('Could not get back into the fight. The host\'s game is gone.');
+  await expect(page.locator('#announcer')).toHaveText('Could not get back into the fight. The host\'s game is gone.');
   await expect.poll(() => counted).toContain('online/not-back/join');
   expect(counted.filter((c) => c.includes('online/failed'))).toEqual([]);
 

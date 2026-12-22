@@ -142,6 +142,15 @@ export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & {
                           'aria-pressed:border-(--pc) aria-pressed:bg-(--pc) aria-pressed:font-semibold aria-pressed:text-black')} />);
 }
 
+/** A switch with its name in front, lit up in gold. */
+export function SwitchRow({ label, className, children, ...props }: ComponentProps<'div'> & { label: string }) {
+  return (
+    <div {...props} role="group" aria-label={label} className={cx('flex items-center gap-2.5 [--pc:var(--color-gold)]', className)}>
+      <span className="text-sm whitespace-nowrap opacity-75">{label}</span>
+      <div className="flex flex-1">{children}</div>
+    </div>);
+}
+
 /**
  * A horizontal slider from 0 to 1, in steps of `step / max`. `onStart`: it was taken hold of, or focused for its keys.
  * `onSettle`: it was let go, or a key moved it.
@@ -196,7 +205,7 @@ export function Panel({ color, className, children, ...props }: Omit<ComponentPr
 /** A ship's card in a list. Selected cards get the player's colour (--pc, set by the Panel around them). */
 export function Card({ selected, className, ...props }: ComponentProps<'li'> & { selected?: boolean }) {
   const look = selected ? 'sel border-(--pc) bg-white/6 shadow-[inset_3px_0_0_var(--pc)]' : 'border-line hover:border-card-hover';
-  return <li {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px] phone:py-1', look, className)} />;
+  return <li aria-current={selected || undefined} {...props} className={cx('ship-card flex-none rounded-md border px-2.5 py-[7px] phone:py-1', look, className)} />;
 }
 
 /**
