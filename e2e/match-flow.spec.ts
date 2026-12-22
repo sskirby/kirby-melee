@@ -70,7 +70,7 @@ test('switching both players to Computer starts nothing', async ({ page }) => {
 test('a key pressed just before the click on Computer still counts', async ({ page }) => {
   await openGame(page);
   await clickPilot(page, 1, 'Human');
-  for (const key of ['KeyF', 'KeyG', 'KeyW', 'Tab']) { // not ready after all, computer, another ship, team battle
+  for (const key of ['KeyF', 'KeyG', 'KeyW', 'KeyT']) { // not ready after all, computer, another ship, team battle
     await press(page, 'KeyF');
     expect(await ready(page), key).toEqual([true, false]);
     await page.keyboard.press(key);
@@ -224,15 +224,100 @@ test('Enter and the buttons start a match, a rematch, and go back to the picker'
   }
 });
 
-test('Tab switches between duel and team battle', async ({ page }) => {
+test('T switches between duel and team battle', async ({ page }) => {
   await openGame(page);
   const pressed = page.locator('#mode-tabs button[aria-pressed="true"]');
-  await press(page, 'Tab');
+  await press(page, 'KeyT');
   await expect(pressed).toHaveText('Team battle');
   await expect(page.locator('#players .team-list')).toHaveCount(2);
-  await press(page, 'Tab');
+  await press(page, 'KeyT');
   await expect(pressed).toHaveText('Duel');
   await expect(page.locator('#players .ships')).toHaveCount(2);
+});
+
+/** What has the focus: a button's id or else its words, or BODY for nothing. */
+const focused = (page: Page) => page.evaluate(() => { const el = document.activeElement!; return el === document.body ? 'BODY' : el.id || el.textContent; });
+/** Press Tab until the button with this id has the focus. */
+const tabTo = async (page: Page, id: string) => {
+  for (let i = 0; i < 40; i++) { if (await focused(page) === id) return; await press(page, 'Tab'); }
+  throw new Error(`Tab never reached #${id}`);
+};
+
+test('Tab reaches the menu\'s buttons, and Enter and Space press the one it is on', async ({ page }) => {
+  await openGame(page);
+  const mode = () => page.evaluate(() => window.kirbyMelee.mode);
+  await press(page, 'Tab');
+  expect(await focused(page)).toBe('Duel');
+  await press(page, 'Tab');
+  await press(page, 'Enter');
+  expect(await mode()).toBe('team');
+  expect(await state(page), 'Enter pressed the button only').toBe('menu');
+  await page.keyboard.press('Shift+Tab');
+  await press(page, 'Space');
+  expect(await mode()).toBe('duel');
+  await tabTo(page, 'btn-tweaks');
+  await press(page, 'Enter');
+  await expect(page.locator('#tweaks')).toBeVisible();
+  expect(await state(page)).toBe('menu');
+  await press(page, 'Escape');
+  await expect(page.locator('#menu')).toBeVisible();
+  await tabTo(page, 'btn-fight');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+});
+
+test('in a fight Tab moves nothing and no button keeps the focus', async ({ page }) => {
+  await openGame(page);
+  await tabTo(page, 'sound-toggle');
+  await page.evaluate(() => window.kirbyMelee.startMatch());
+  expect(await focused(page)).toBe('BODY');
+  await press(page, 'Tab');
+  expect(await focused(page)).toBe('BODY');
+});
+
+test('the sound button can be pressed by key, and the key that turns the sound on does not mute it', async ({ page }) => {
+  await openGame(page);
+  const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+  await page.locator('#sound-toggle').focus(); // (Tab would be a key press already)
+  await page.keyboard.press('Space', { delay: 300 });
+  await expect.poll(() => page.evaluate(() => window.kirbyMelee.sound.status)).toBe('on');
+  expect(await muted()).toBe(false);
+  await press(page, 'Enter');
+  expect(await muted()).toBe(true);
+  await press(page, 'Space');
+  expect(await muted()).toBe(false);
+});
+
+test('the pause screen has one highlight, which Tab and the flight keys both move, and Enter presses it', async ({ page }) => {
+  await openGame(page);
+  const selected = page.locator('#pause button.sel');
+  const pause = async () => { await page.evaluate(() => window.kirbyMelee.startMatch()); await tick(page); await press(page, 'Escape'); };
+  await pause();
+  await tabTo(page, 'btn-quit');
+  await expect(selected).toHaveText('Quit to menu');
+  await press(page, 'KeyW');
+  await expect(selected).toContainText('Resume');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await pause();
+  await tabTo(page, 'btn-quit');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('menu');
+});
+
+test('Space does not press the last clicked budget or team button again', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => window.kirbyMelee.setMode('team'));
+  await clickPilot(page, 1, 'Human'); // or being ready would start the match
+  for (const name of ['+', '−', 'New team']) {
+    await column(page, 0).getByRole('button', { name, exact: true }).click();
+    await press(page, 'KeyF');
+    const before = await teams(page);
+    await press(page, 'Space');
+    expect(await teams(page), name).toEqual(before);
+    expect(await ready(page), name).toEqual([true, false]);
+  }
 });
 
 test('Random draws different ships from match to match, and stays the pick', async ({ page }) => {

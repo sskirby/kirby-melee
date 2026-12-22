@@ -71,6 +71,67 @@ test('the hazards switch sets the arena\'s hazards for the next match, and the b
   await expect(pressed).toHaveText('High');
 });
 
+test('the Fight button is on screen in short windows, and nothing moves between Duel and Team battle', async ({ page }) => {
+  await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } }); // the note about tweaks takes a line too
+  for (const [width, height] of [[1366, 650], [1280, 720], [1100, 700], [1536, 730], [1440, 790], [1400, 850]]) {
+    await page.setViewportSize({ width, height });
+    const tops: string[] = [];
+    for (const [mode, list] of [['duel', '.ships'], ['team', '.team-list']]) {
+      await page.evaluate((m) => window.kirbyMelee.setMode(m), mode);
+      const at = `${mode} at ${width}x${height}`;
+      const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
+      const fight = await box('#btn-fight'), players = await box('#players');
+      expect(fight.y + fight.height, at).toBeLessThanOrEqual(height);
+      expect(players.y + players.height, at).toBeLessThanOrEqual(fight.y);
+      expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight), `${at}: scrolls`).toBe(0);
+      expect((await box(`#players ${list}`)).height, `${at}: at least two cards`).toBeGreaterThan(140);
+      tops.push([players, fight].map((b) => b.y).join());
+    }
+    expect(tops[1], `${width}x${height}`).toBe(tops[0]);
+  }
+});
+
+test('the next visit starts with the mode, ships, opponents and budgets of the last', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openGame(page);
+  const tick = () => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); });
+  const shown = () => page.evaluate(() => { const k = window.kirbyMelee; return { mode: k.mode, picks: k.picks.map(({ ship, human, budget }) => ({ ship, human, budget })) }; });
+  const again = async () => { await page.reload(); await waitForGame(page); return shown(); };
+  const start = await shown();
+  const column = (i: number) => page.locator('#players .player').nth(i);
+
+  await column(0).locator('li[data-id="red_marlin"]').click(); // by mouse
+  await page.keyboard.press('ArrowUp'); // by key
+  await tick();
+  await column(1).getByRole('button', { name: 'Human' }).click();
+  await page.keyboard.press('KeyT');
+  await tick();
+  await column(1).getByTitle('Smaller budget').click();
+  const set = await shown();
+  expect(set).toEqual({ mode: 'team', picks: [
+    { ship: 'red_marlin', human: true, budget: start.picks[0].budget },
+    { ship: await page.evaluate(() => window.kirbyMelee.config.ships[0].id), human: true, budget: start.picks[1].budget - 5 },
+  ] });
+  expect(await again()).toEqual(set);
+  const spent = await page.evaluate(() => { const k = window.kirbyMelee; return k.picks[1].team.reduce((n, id) => n + k.ship(id).score, 0); });
+  expect(spent, 'the team drawn fits the budget').toBeLessThanOrEqual(set.picks[1].budget);
+
+  // Random is remembered; a ship that is gone and a budget out of range are not.
+  await page.evaluate(() => localStorage.setItem('kirbyMelee.picks', JSON.stringify({ mode: 'duel', players: [{ ship: 'random', budget: 1e9 }, { ship: 'scrapped', human: false }] })));
+  expect(await again()).toEqual({ mode: 'duel', picks: [
+    { ship: 'random', human: true, budget: await page.evaluate(() => window.kirbyMelee.config.teams.maxBudget) },
+    start.picks[1],
+  ] });
+  await page.evaluate(() => localStorage.setItem('kirbyMelee.picks', '[broken'));
+  expect(await again()).toEqual(start);
+});
+
+test('Cancel in Play online leaves the picks as they were', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => { const k = window.kirbyMelee; k.choose(1, 'red_marlin'); k.setHuman(1, true); k.lobby.open(); k.leaveOnline(); });
+  expect(await page.evaluate(() => { const { ship, human } = window.kirbyMelee.picks[1]; return { ship, human }; })).toEqual({ ship: 'red_marlin', human: true });
+});
+
 test('the mode and hazards switches fit across a small phone held sideways', async ({ page }) => {
   await page.setViewportSize({ width: 667, height: 375 });
   await openGame(page);

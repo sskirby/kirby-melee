@@ -246,6 +246,13 @@ test('a stat card opened between two duels closes when the next one starts, not 
   await expect(tip).toHaveCount(0);
 });
 
+test('the mode and hazards switches share a line on a phone held sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 734, height: 343 });
+  await openGame(page);
+  const [mode, hazards] = await Promise.all(['#mode-tabs', '#hazard-level'].map((sel) => page.locator(sel).boundingBox()));
+  expect(hazards!.y).toBeLessThan(mode!.y + mode!.height);
+});
+
 test('typing a room code is not switching to a keyboard', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => window.kirbyMelee.lobby.open());
