@@ -29,15 +29,15 @@ export function drawTeam(ships: Scored[], budget: number, rules: Partial<TeamsCo
   for (let a = 0; a < attempts; a++) {
     let pool = ships.slice();
     const team: string[] = [];
-    let left = budget, total = 0;
+    let total = 0;
     while (team.length < MAX_TEAM_SHIPS) {
       // With duplicates allowed, a ship can't come back until `duplicateGap` other ships have fought.
       const recent = new Set(team.slice(Math.max(0, team.length - (rules.duplicateGap ?? 0))));
-      const fits = pool.filter((s) => s.score <= left && !recent.has(s.id));
+      // Added up in the same order as teamFits does it: scores in tenths round differently any other way.
+      const fits = pool.filter((s) => total + s.score <= budget && !recent.has(s.id));
       if (!fits.length) break;
       const s = fits[Math.floor(rng() * fits.length)];
       team.push(s.id);
-      left -= s.score;
       total += s.score;
       if (!rules.allowDuplicates) pool = pool.filter((x) => x !== s);
     }

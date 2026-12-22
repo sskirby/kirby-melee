@@ -7,7 +7,7 @@
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Projectile } from './sim.ts';
-import type { Ability, BeamAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
+import type { Ability, BeamAbility, BlinkAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, Slot } from './types.ts';
 import { beamReach } from './beam-shape.ts';
 import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -52,6 +52,8 @@ const REVERSE_SPEED = 0.6;
 const REVERSE_TOO_CLOSE = 0.6;
 /** ...or when falling toward the central body inside this share of the safe distance. */
 const REVERSE_FALL_SHARE = 0.8;
+/** Don't blink to within this much of the central body's safe distance: the jump leaves no time to turn away. */
+const BLINK_LANDING_ROOM = 60;
 /** With nobody to fight, cruise at this share of the speed of a circular orbit. */
 const CRUISE_ORBIT_SPEED = 0.9;
 /** Don't bother turning for less than this. */
@@ -283,7 +285,8 @@ export class AIPilot {
     const target = lure?.kind === 'drone' ? lure : enemy;
     const dx = w.arena.dx(s, target), dy = w.arena.dy(s, target);
     const distance = Math.hypot(dx, dy);
-    const weapon = isWeapon(c.primary) ? c.primary : c.secondary;
+    // A beam that is charging goes off where the nose points when it's ready, so aim that and not the main gun.
+    const weapon = s.charging?.ab ?? (isWeapon(c.primary) ? c.primary : c.secondary);
 
     let aimX = dx, aimY = dy;
     if (weapon?.type === 'projectile' && weapon.speed > 0) {
@@ -344,7 +347,7 @@ export class AIPilot {
         if (!affordable || !enemy) return false;
         return this.incoming(0.3) || this.beamOnMe(enemy, distance);
       case 'blink':
-        if (!affordable) return false;
+        if (!affordable || !this.safeLanding(ab, sit)) return false;
         // A damaging dive goes straight through an enemy dead ahead.
         if (ab.pathDamage && enemy && !danger && distance < ab.distance - enemy.r && sit.noseWithin(sit.hitTolerance(this.minimumAim.dive, enemy.r * 0.8))) return true;
         // In danger from the central body: jump if we are pointing roughly away from it.
@@ -400,6 +403,17 @@ export class AIPilot {
       default:
         return false;
     }
+  }
+
+  /**
+   * Would a blink leave us clear of the central body? If we are already falling
+   * into it, anywhere will do: want() then only jumps when pointed away from it. (A blink that would end
+   * inside the body comes out right beside it, so that is no safer.)
+   */
+  safeLanding(ab: BlinkAbility, sit: Situation): boolean {
+    const w = this.world, s = this.ship;
+    const landing = w.arena.distance(w.arena.pointFrom(s, s.angle, ab.distance), w.centralBody);
+    return landing >= sit.bodySafeDistance + BLINK_LANDING_ROOM || sit.fromCentralBody();
   }
 
   /**

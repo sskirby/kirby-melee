@@ -208,3 +208,14 @@ test('online: a duel result must be whole crew and energy within each ship\'s li
     { crew: [5, 0], energy: [Infinity, 0] },
   ]) assert.equal(checkDuelResult(bad, limits), null, JSON.stringify(bad));
 });
+
+test('every drawn team fits its budget when scores are in tenths', () => {
+  const rng = makeRng(5);
+  const tenths = ships.map((s, i) => ({ id: s.id, score: s.score + (i % 10) / 10 }));
+  for (const budget of [60, 75, 100, 150]) {
+    for (let k = 0; k < 200; k++) {
+      const team = drawTeam(tenths, budget, rules, rng);
+      assert.ok(teamFits(team, budget, tenths, rules), `${team} for ${budget}`);
+    }
+  }
+});

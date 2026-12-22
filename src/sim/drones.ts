@@ -32,6 +32,7 @@ export function updateDrone(world: World, d: Drone): void {
   if (d.life <= 0) {
     // Crewed drones fly home when their time is up; the rest just expire.
     if (!d.ab.crewFromShip) { killDrone(world, d, false); return; }
+    if (d.attached) letGo(world, d, d.attached);
     d.returning = true;
   }
   if (d.returning) { flyHome(world, d); return; }
@@ -64,11 +65,15 @@ function board(world: World, d: Drone, t: Ship): void {
   if (whole > 0) { d.acc -= whole; damageShip(world, t, whole, d.x, d.y); }
   d.drain -= dt;
   if (d.drain <= 0 && t.alive) {
-    d.attached = null;
+    letGo(world, d, t);
     d.returning = true;
-    // Push off the hull so it doesn't latch straight back on.
-    world.arena.placeFrom(d, t, angleOf(d.offX!, d.offY!), t.r + d.r + 6);
   }
+}
+
+/** Come off the hull it latched on to, and push clear so it isn't still touching it. */
+function letGo(world: World, d: Drone, t: Ship): void {
+  d.attached = null;
+  world.arena.placeFrom(d, t, angleOf(d.offX!, d.offY!), t.r + d.r + 6);
 }
 
 /** A latched leech drains the enemy's energy until its time runs out. */

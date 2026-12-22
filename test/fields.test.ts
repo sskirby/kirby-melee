@@ -194,3 +194,18 @@ test('a flak shell that is shot down bursts', () => {
   assert.equal(w.zones[0].look, 'flak');
   assert.equal(w.zones[0].x, shell.x);
 });
+
+test('a singularity charge that hits a drone opens its well there', () => {
+  const { w, t } = duel('singularity_frigate', 'red_marlin');
+  t.x = 300;
+  w.useAbility(t, 'secondary');
+  const decoy = w.drones[0];
+  Object.assign(decoy, { x: 150, y: 400, vx: 0, vy: 0 });
+  t.y = 1000; // only the decoy is in the way
+  w.step([{ secondary: true }]);
+  const charge = w.projectiles[0];
+  while (charge.alive) w.step([{}]);
+  assert.ok(charge.age < charge.lifetime, 'it hit something');
+  assert.equal(w.wells.length, 1);
+  assert.ok(w.arena.distance(w.wells[0], decoy) < decoy.r + charge.r + 10);
+});
