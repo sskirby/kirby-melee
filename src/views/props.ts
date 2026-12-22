@@ -2,10 +2,10 @@
 // ship for a decoy, or a plain glowing bolt.
 
 import * as THREE from 'three';
-import { buildShipModel, type ShipModel } from '../models.ts';
+import { copyShipModel, type ShipModel } from '../models.ts';
 import { buildDrone, buildProjectile, animateParts, PROJECTILE_SCALE } from '../props.ts';
 import { flicker, wave } from '../curves.ts';
-import { freeTree } from '../dispose.ts';
+import { freeMaterial, freeTree } from '../dispose.ts';
 import type { Drone, Projectile, World } from '../sim.ts';
 import type { EntityView, ViewHost } from './view.ts';
 
@@ -17,14 +17,12 @@ export class DecoyView implements EntityView<Drone> {
 
   constructor(host: ViewHost, e: Drone) {
     this.host = host;
-    const model = buildShipModel(e.owner.cfg);
-    model.root.traverse((o) => {
-      if (!(o instanceof THREE.Mesh)) return;
-      const mat = (o.material as THREE.Material).clone();
+    const model = copyShipModel(host.modelOf(e.owner), (of) => {
+      const mat = of.clone();
       mat.transparent = true;
       mat.opacity = Math.min(mat.opacity ?? 1, 0.55);
       mat.depthWrite = false;
-      o.material = mat;
+      return mat;
     });
     model.shield.visible = false;
     host.root.add(model.root);
@@ -39,7 +37,10 @@ export class DecoyView implements EntityView<Drone> {
     this.obj.visible = wave(world.time, 31, e.id) > -0.85; // a faint flicker gives it away
   }
 
-  dispose(): void { freeTree(this.obj); }
+  /** (Its shapes are the ship's: only the materials are its own.) */
+  dispose(): void {
+    this.obj.traverse((o) => { if (o instanceof THREE.Mesh) freeMaterial(o.material); });
+  }
 }
 
 /** Any other drone, or a shot: it points the way it is heading, and its moving parts move. */

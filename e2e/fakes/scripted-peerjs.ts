@@ -5,7 +5,7 @@
 //
 // These classes run in the page from their source text (`scriptedPeerJsScript`, with the
 // emitter's): no static fields, nothing imported but the emitter.
-import { Emitter } from './emitter.ts';
+import { Emitter, JsonConnection } from './emitter.ts';
 
 /** The keys channel NetLink adds on a connection: it opens as soon as it is made. */
 class OpeningChannel extends EventTarget {
@@ -18,12 +18,12 @@ class OpeningChannel extends EventTarget {
 }
 
 /** PeerJS's DataConnection: it opens (and says so) only when the test emits 'open'. */
-class ScriptedConnection extends Emitter {
+class ScriptedConnection extends JsonConnection {
   open = false;
   /** Every message sent on it. */
   sent: unknown[] = [];
   peerConnection = { createDataChannel: () => new OpeningChannel() };
-  send(m: unknown) { this.sent.push(m); }
+  send(m: unknown) { if (this.encode(m) !== null) this.sent.push(m); }
   close() {}
 }
 
@@ -60,4 +60,4 @@ declare global {
 }
 
 /** The classes above, to run in the page (page.addScriptTag or page.addInitScript). */
-export const scriptedPeerJsScript = `${Emitter}\n${OpeningChannel}\n${ScriptedConnection}\n${ScriptedPeer}\nwindow.ScriptedPeer = ScriptedPeer;\nwindow.ScriptedConnection = ScriptedConnection;`;
+export const scriptedPeerJsScript = `${Emitter}\n${JsonConnection}\n${OpeningChannel}\n${ScriptedConnection}\n${ScriptedPeer}\nwindow.ScriptedPeer = ScriptedPeer;\nwindow.ScriptedConnection = ScriptedConnection;`;
