@@ -279,7 +279,12 @@ export class OnlineSession {
     this.reportErrors(link, this.watching ? 'host' : 'player');
     // (Not once we have left: the link stays open a moment longer, and the other side closing it then
     // must not replace what we told the player.)
-    link.onClose = () => { if (game.online === this) game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' }); };
+    link.onClose = () => {
+      if (game.online !== this) return;
+      // They said no goodbye: a closed tab, a crash, or a send that failed (PeerJS closes the connection over one without a word).
+      countEvent(`online/closed/${this.role}`);
+      game.leaveOnline({ reason: this.watching ? 'Lost the connection to the host.' : 'Your opponent left the game.' });
+    };
     if (me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
     // Host is always player 1 (left column), the guest player 2.
     game.picks.forEach((p) => { p.human = true; p.ready = false; });
@@ -299,7 +304,7 @@ export class OnlineSession {
     }, game.config.net.pingSeconds * 1000);
   }
 
-  /** Tell the reports what goes wrong on this connection: each kind of error once, as one can come with every message. */
+  /** Tell the reports what goes wrong on this connection: each kind of error at most once, as one can come with every message. */
   reportErrors(ch: Channel, to: 'player' | 'host' | 'spectator'): void {
     const seen = new Set<string>();
     ch.onError = (kind) => {
@@ -307,6 +312,11 @@ export class OnlineSession {
       seen.add(kind);
       reportError(new LinkError(kind, to), { where: 'online', role: this.role, to, kind });
     };
+  }
+
+  /** A world the host sent could not be loaded, so we are leaving its game. */
+  reportBadWorld(err: unknown, kind: 'load-match' | 'load-ending'): void {
+    reportError(err, { where: 'online', role: this.role, kind });
   }
 
   /** Who we are, as the reports name it. */
@@ -681,6 +691,7 @@ export class OnlineSession {
         loadWorld(g.world!, s as Parameters<typeof loadWorld>[1]);
       } catch (err) {
         console.error(err);
+        this.reportBadWorld(err, 'load-match');
         g.leaveOnline({ reason: 'Could not load the match from the host.' });
         return;
       }
@@ -941,6 +952,7 @@ export class OnlineSession {
       loadWorld(g.world!, f.s as Parameters<typeof loadWorld>[1]);
     } catch (err) {
       console.error(err);
+      this.reportBadWorld(err, 'load-ending');
       g.leaveOnline({ reason: 'Could not load the end of the match from the host.' });
       return;
     }
