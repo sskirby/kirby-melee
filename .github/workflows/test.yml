@@ -24,7 +24,7 @@ jobs:
       - name: Unit tests
         run: npm test
 
-  # Four machines, each running a quarter of the tests one at a time: software GL uses every core,
+  # Eight machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
     runs-on: ubuntu-latest
@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
@@ -41,7 +41,12 @@ jobs:
         run: npx playwright install chromium --only-shell # (the headless browser is all the tests use; without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
-        run: npx playwright test --shard ${{ matrix.part }}/${{ strategy.job-total }} --workers 1
+        # Dealt out one by one, as slow tests come in runs: --shard would give one machine all of ability-fx and draw-cost.
+        run: |
+          npx playwright test --list > all-tests.txt
+          grep ' › ' all-tests.txt | awk 'NR % ${{ strategy.job-total }} == ${{ strategy.job-index }}' > my-tests.txt
+          npx playwright test --test-list my-tests.txt --list | grep "^Total: $(wc -l < my-tests.txt) tests" # none lost on the way
+          npx playwright test --test-list my-tests.txt --workers 1
       # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
       - name: Run the failed tests again, recording traces (the job still fails)
         if: failure() && steps.ui.conclusion == 'failure'

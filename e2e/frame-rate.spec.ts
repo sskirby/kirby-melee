@@ -9,6 +9,7 @@ test('a ship rolls into a turn, and a transforming hull changes shape, as far in
   await openGame(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee;
+    k.renderer.composer.render = () => {}; // worked out in full, but not sent to the (software) GPU
     const none = { thrust: false, left: false, right: false, primary: false, secondary: false };
     const transformer = k.config.ships.find((s) => s.model.type === 'valkyrie')!;
     const run = (fps: number) => {

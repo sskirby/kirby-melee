@@ -81,6 +81,7 @@ for (const kind of ['invert', 'freeze', 'shutdown'] as const) {
         halo: (k.renderer.views.get(s.id) as unknown as { model: { halo: { visible: boolean } } }).model.halo.visible,
       });
       const during = look();
+      k.renderer.composer.render = () => {}; // drawn once, which is enough: the rest is only worked out
       for (let i = 0; i < 70; i++) k.tick(1 / 20); // runs out, then the look fades
       return { during, after: look() };
     }, kind);

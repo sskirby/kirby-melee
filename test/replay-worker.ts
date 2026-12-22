@@ -1,7 +1,7 @@
-// Worker for net.test.ts: replays some matchups and reports, for each one,
+// Worker for replays.test.ts: replays some matchups and reports, for each one,
 //   - whether a world saved mid-fight and loaded into another World carries on
 //     exactly like the original (online play depends on it), and
-//   - the world's fingerprint at the end, which net.test.ts compares with the
+//   - the world's fingerprint at the end, which replays.test.ts compares with the
 //     recorded ones in test/golden/replays.json (see there).
 // Each worker also flies the AI-vs-AI matchups it is given, so the AI's decisions
 // are covered by the recording too. The test spreads every matchup over one worker
