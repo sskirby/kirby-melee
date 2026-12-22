@@ -762,6 +762,7 @@ test('one that has to leave as the picker comes up, as its demo fight cannot be 
   late.state = 'over';
   leavesAtPicker(late);
   session.newestView = { type: 'view', mode: 'duel', hazards: 'normal', menu: true, picks: [{}, {}] } as never;
-  session.take({ type: 'mode', mode: 'team' });
-  assert.deepEqual([late.online, late.mode], [null, 'duel']);
+  session.take({ type: 'bye' });
+  assert.equal(late.online, null);
+  assert.equal(late.left!.reason, 'too much', 'still told why, and not that the players left');
 });
