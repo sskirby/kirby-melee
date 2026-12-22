@@ -143,7 +143,7 @@ const nearly = (way: Way): fc.Arbitrary<Msg> => {
 };
 
 /** Where the game stands when the junk starts. */
-const PLACES = ['picker', 'ready for a duel', 'ready for a team battle', 'duel', 'team battle', 'between duels', 'ready for the next duel', 'result'] as const;
+const PLACES = ['picker', 'ready for a duel', 'ready for a duel, the guest with another config', 'ready for a team battle', 'duel', 'team battle', 'between duels', 'ready for the next duel', 'result'] as const;
 type Place = typeof PLACES[number];
 interface Case { place: Place; msgs: { m: Msg; frames: number | undefined }[] }
 const cases = (way: Way): fc.Arbitrary<Case> => fc.record({
@@ -165,7 +165,8 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
     const ch = channel();
     assert.ok(link.onSpectator!(ch));
     tell = (m) => ch.onMessage(m as Received);
-    if (place !== 'picker') for (const type of ['hello', 'watch'] as const) tell(heard(way, type));
+    if (place !== 'picker') tell(heard(way, 'hello'));
+    if (place !== 'picker' && place !== 'duel') tell(heard(way, 'watch')); // (in the duel, not watching yet)
   }
   const from: Way = me === 0 ? 'guest to host' : way;
   hear(heard(from, 'hello'));
@@ -176,6 +177,7 @@ function online(way: Way, place: Place): { g: FakeGame; sent: NetMessage[]; tell
     hear({ type: 'mode', mode });
     g.pick({ ready: place.startsWith('ready for a ') });
   }
+  if (place.endsWith('another config') && me === 0) hear({ ...heard(from, 'hello'), config: 'old' });
   if (place.startsWith('ready for a ')) return { g, sent, tell };
   if (me === 0) {
     hear({ ...heard(from, 'pick'), mode, hazards: g.hazardLevel, ready: true, round: 0 });
@@ -219,12 +221,12 @@ const MOST_CREW = Math.max(...config.ships.map((c) => c.crewMax ?? c.crew)), MOS
 const whole = (v: unknown, least: number, most = Infinity) => Number.isInteger(v) && (v as number) >= least && (v as number) <= most;
 
 /** What the session keeps of what it was told is what it can use. */
-function keepsOnlySense({ online: session, world }: FakeGame) {
+function keepsOnlySense({ online: session, world, teamMatch }: FakeGame) {
   const { lock, start, watchers, rtts, guestConfig, final, results, me } = session!;
   assert.ok(whole(watchers, 0), `${watchers} watching`);
   assert.ok(rtts.every(Number.isFinite), `round trips ${rtts}`);
   assert.equal(typeof guestConfig, 'string');
-  if (final) assert.ok(whole(final.n, 0) && typeof final.s === 'object', `the match ends at ${final.n}`);
+  if (final) assert.ok(!teamMatch && whole(final.n, 0) && typeof final.s === 'object', `the match ends at ${final.n}`);
   for (const { crew, energy } of results) {
     assert.ok(crew.length === 2 && crew.every((c) => whole(c, 0, MOST_CREW)), `crew ${crew}`);
     assert.ok(energy.length === 2 && energy.every((e) => e === null || (e >= 0 && e <= MOST_ENERGY)), `energy ${energy}`);
@@ -274,7 +276,6 @@ for (const way of WAYS) {
         if (m.type === 'next' || me === 0) assert.ok(session.matches > matches ? picks[me].ready : saidNext, 'I had not said ready');
       } else {
         if (g.state !== state) assert.ok(ENDS[way].includes(m.type), `${m.type} went from ${state} to ${g.state}`);
-        if (m.type === 'over' && g.state !== state) assert.equal(g.teamMatch, null, 'a team battle ends with its duels');
         if (lock && session.lock) {
           assert.equal(lock.tick, tick, `${m.type} moved the match`);
           assert.ok(lock.acked >= acked, 'they have fewer of our keys than before');
