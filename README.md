@@ -112,8 +112,10 @@ holding its key. The stick flies the first human player (online: your ship),
 so one phone is one player.
 
 Play with the phone held sideways. The first tap asks for full screen where
-the browser allows it (Android); on an iPhone, Share → Add to Home Screen opens
-it full screen. The controls show after a touch and hide again when a key is
+the browser allows it (Android, iPads), and a button on the menu and the pause screen asks
+again after you leave it; on an iPhone, Share → Add to Home Screen opens
+it full screen. On a phone the menu leaves out the config editor, which needs a bigger screen.
+The controls show after a touch and hide again when a key is
 pressed, so a laptop with a touch screen keeps the keyboard.
 
 ## Modding
