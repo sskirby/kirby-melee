@@ -84,8 +84,8 @@ In the ship picker each player uses their own keys: thrust (W / ↑) or left mov
 the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
 ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
 The match starts when every human player is ready (Enter also starts it).
-Each ship list sorts by score, name or role, and its filter box finds ships by name, role or ability (Enter picks the first one found).
-The picked ship's stat card stands beside its player's column, or, in a window less than 1340 px wide, its row in the list says what it does. On a touch screen, tap a ship for its card.
+Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
+The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
 T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
@@ -268,7 +268,7 @@ Every `config/sound.json` setting outside the recipes, including every event nam
 Pick **Team battle** at the top of the menu (or press T). Each player sets a
 **budget** and gets a random team of ships whose balance scores add up to no more than
 it. There is no set team size: it follows from the budget, about one ship per 20 points
-(scores run 12 to 27), so 100 points gives 4 to 6 ships. A team can hold the same ship
+(scores run 14 to 28), so 100 points gives 5 ships as a rule, sometimes 4. A team can hold the same ship
 twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
 In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
 draws a new team, and primary marks you ready.

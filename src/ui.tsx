@@ -6,8 +6,9 @@
 // there is no "build this screen" + "update this screen" pair to keep in step,
 // and text is always escaped.
 //
-// Two things stay outside React on purpose: the HUD bars, which Game.updateHud
-// writes directly every frame, and the config editor (editor.ts).
+// Two things stay outside React on purpose: what changes every frame, which
+// Game.updateHud writes directly (the HUD bars, and what dims or hides the touch
+// controls), and the config editor (editor.ts).
 
 import { useLayoutEffect, useRef, useState, useEffect, useSyncExternalStore } from 'react';
 import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
@@ -89,7 +90,7 @@ function App({ g }: GameProps) {
   // A button left with the focus as a fight starts (Leave, the sound button) would take Enter and Space from the players, and the volume slider their arrow keys.
   const { fighting } = g;
   useLayoutEffect(() => { const el = document.activeElement; if (fighting && (el instanceof HTMLButtonElement || el instanceof HTMLInputElement)) el.blur(); }, [fighting]);
-  const touchP = g.touchUi ? g.touchPlayer() : null;
+  const touchP = g.touchUi ? g.touchPlayer() : null, flying = touchP !== null && !g.onlinePaused;
   return (
     <>
       <Hud g={g} hidden={!hud} />
@@ -98,9 +99,9 @@ function App({ g }: GameProps) {
       {ov === 'over' && <Over g={g} />}
       {ov === 'between' && <Between g={g} />}
       {ov === 'online' && <Online g={g} />}
-      {g.online && ov !== 'online' && <NetInfo g={g} />}
+      {g.online && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place in the pause menu.) */}
-      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} className="pointer-events-none top-[40%] z-20" />}
+      {g.netWaiting() && !g.onlinePaused && <NetWait g={g} leave={flying} className="pointer-events-none top-[40%] z-20 phone:top-18" />}
       {g.toastText && (
         <Float id="toast" at="top" className={cx('flex max-w-[560px] items-center gap-3 border-danger bg-toast px-3.5 py-2', ov === 'menu' && (g.online ? 'phone:top-auto phone:bottom-26' : 'phone:top-auto phone:bottom-14') /* clear of the switches */)}>
           <span className="whitespace-pre-line">{g.toastText}</span>
@@ -108,20 +109,22 @@ function App({ g }: GameProps) {
         </Float>)}
       {g.sound.status !== 'off' && <SoundToggle g={g} />}
       <ShipCards g={g} />
-      {touchP !== null && !g.onlinePaused && <TouchControls key={touchP} g={g} p={touchP} />}
+      {flying && <TouchControls key={touchP} g={g} p={touchP} />}
       <RotateNote />
       {g.fps.on && <div id="fps" className="pointer-events-none fixed top-16 left-1/2 z-30 -translate-x-1/2 font-mono text-md font-bold text-gold [text-shadow:0_0_4px_#000]"></div>}
     </>
   );
 }
 
-/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. `row`: the last two side by side, in fewer words. */
-const NetWait = ({ g, className, row }: GameProps & { className: string; row?: boolean }) => (
+/** The match stands still for want of the other side's keys: how long until we give up on them, and the host's way to do so now. `row`: the last two side by side, in fewer words. `leave`: with a button to leave. */
+const NetWait = ({ g, className, row, leave }: GameProps & { className: string; row?: boolean; leave?: boolean }) => (
   <div id="net-wait" className={cx('absolute left-1/2 flex w-max max-w-[96vw] -translate-x-1/2 flex-col items-center gap-2 text-center text-2xl font-bold text-gold [text-shadow:0_0_10px_#000]', className)}>
     {g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...'}
-    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && 'flex-col')}>
-      {g.online?.givesUpIn != null && <div id="net-wait-left" className="text-lg">{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
+    <div className={cx('flex items-center gap-x-3 gap-y-2', !row && (leave ? 'flex-wrap justify-center' : 'flex-col'))}>
+      {g.online?.givesUpIn != null && <div id="net-wait-left" className={cx('text-lg', leave && 'basis-full')}>{g.spectating ? 'Leaving' : row ? 'Ending' : 'Ending the match'} in {g.online.givesUpIn}</div>}
       {g.online?.mayStopWaiting && <HoldEscButton g={g} action="stopWaiting" id="btn-stop-waiting" className="pointer-events-auto text-base font-normal" onClick={() => g.online?.stopWaiting()}>Stop waiting</HoldEscButton>}
+      {/* No pause gets through to an opponent gone quiet, so by touch this is the way out. Not at a mere hiccup: a thumb may be coming down there. */}
+      {leave && g.online?.longStalled && <Button id="btn-wait-leave" className="pointer-events-auto text-base font-normal" onClick={() => g.leaveOnline()}>Leave</Button>}
     </div>
   </div>);
 
@@ -140,11 +143,12 @@ function Menu({ g }: GameProps) {
       {/* On a phone the name, the switches and the full-screen button share one row. */}
       <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:px-2">
         <Logo />
-        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 phone:flex-nowrap phone:gap-x-3">
-          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] phone:w-auto', g.touchUi ? 'w-80' : 'w-88' /* room for the key hint */)}>
+        <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 min-[960px]:max-[1110px]:gap-x-4 phone:flex-nowrap phone:gap-x-3">
+          {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
+          <div id="mode-tabs" className={cx('flex items-center [--pc:var(--color-gold)] min-[960px]:max-[1110px]:w-72 phone:w-auto', g.touchUi ? 'w-80' : 'w-88' /* room for the key hint */)}>
             {([['duel', 'Duel'], ['team', 'Team battle']] as const).map(([mode, label]) => (
               <SwitchButton key={mode} pressed={g.mode === mode} disabled={g.spectating} onClick={() => g.setMode(mode)}>{label}</SwitchButton>))}
-            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] phone:[display:none]">{g.modeKey && !g.touchUi && !g.spectating ? `${keyLabel(g.modeKey)} switches` : ''}</span>
+            <span className="ml-2.5 text-xs whitespace-nowrap opacity-60 empty:[display:none] min-[960px]:max-[1110px]:[display:none] phone:[display:none]">{g.modeKey && !g.touchUi && !g.spectating ? `${keyLabel(g.modeKey)} switches` : ''}</span>
           </div>
           <HazardPicker g={g} />
         </div>
@@ -157,7 +161,7 @@ function Menu({ g }: GameProps) {
         : <p className="intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px] phone:[display:none]">{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
-      <div id="players" className="flex max-w-[96vw] gap-7 min-[1340px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2" style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
+      <div id="players" className="flex max-w-[96vw] gap-7 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2" style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{g.picks.map((_, i) => <PlayerColumn key={i} g={g} i={i} />)}</div>
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
       <div id="menu-bar" className="flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3">
         <div className="flex items-center gap-3 phone:col-start-2">
@@ -253,7 +257,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
   const mine = !o || i === o.me;
   const keys = 'm-0 mb-2 text-xs';
   return (
-    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
+    <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col min-[960px]:max-[1110px]:w-[calc(50vw-175px)] px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
       {/* On a phone these share a row. On one too narrow for that the skill has its own, which goes to the list while a person plays. */}
       <div className="phone:mb-1.5 phone:flex phone:shrink-0 phone:flex-wrap phone:items-center phone:gap-x-2 phone:gap-y-1">
         <h2 className="m-0 mb-2 text-lg whitespace-nowrap text-(--pc) phone:mb-0 phone:text-sm">Player {i + 1}<span>{!o || o.watching ? '' : mine ? ' (you)' : ' (online)'}</span></h2>
@@ -323,8 +327,8 @@ function leastPickerHeight(g: Game): string {
   return `calc(min(46vh, 180px) + ${rest}px)`;
 }
 
-/** Is the window wide enough for the picked ships' cards beside the columns (ShipCards)? */
-const roomQuery = window.matchMedia(`(min-width: ${ROOM_FOR_CARDS}px)`);
+/** Is the window wide enough for the picked ships' cards beside the columns (ShipCards)? (On a phone the columns take the whole width: `phone` in styles.css.) */
+const roomQuery = window.matchMedia(`(min-width: ${ROOM_FOR_CARDS}px) and (not ((pointer: coarse) and (max-height: 500px)))`);
 const useRoomForCards = () => useSyncExternalStore(
   (changed) => { roomQuery.addEventListener('change', changed); return () => roomQuery.removeEventListener('change', changed); },
   () => roomQuery.matches);
@@ -337,8 +341,6 @@ function ShipList({ g, i }: PlayerProps) {
   const pick = g.picks[i];
   const mine = !g.online || i === g.online.me;
   const ids = g.duelChoices(pick);
-  // With no room for its card beside the column, the picked ship's row says what it does instead. (By touch, a tap shows the card.)
-  const roomy = useRoomForCards(), openUp = !roomy && !g.touchUi;
   const selected = useRef<HTMLLIElement>(null);
   const ships = useRef<HTMLUListElement>(null);
   const showFirst = () => { if (ships.current) ships.current.scrollTop = 0; };
@@ -352,7 +354,7 @@ function ShipList({ g, i }: PlayerProps) {
     if (card && list) list.scrollTop += scrollToShow(card.getBoundingClientRect(), list.getBoundingClientRect());
     if (drawn.current !== null && drawn.current !== pick.ship && mine && !g.touchUi) card?.scrollIntoView({ block: 'nearest' });
     drawn.current = pick.ship;
-  }, [pick.ship, pick.sort, pick.filter, openUp]);
+  }, [pick.ship, pick.sort, pick.filter]);
   return (
     <div className={cx('flex flex-col gap-2', LIST_HEIGHT)}>
       {/* (A tablet's keyboard can leave the page as low as a phone's. Then the row must not go while someone uses it, or it takes the box away, or moves the list under a tap: most tablets are wider than 960 px, and the rest keep it for a box in use.) */}
@@ -366,14 +368,14 @@ function ShipList({ g, i }: PlayerProps) {
             <SwitchButton key={sort} data-sort={sort} pressed={pick.sort === sort} onClick={() => g.setSort(i, sort)}>{sort[0].toUpperCase() + sort.slice(1)}</SwitchButton>))}
         </div>
       </div>
-      <CardList ref={ships} className="ships min-h-0 flex-1 [container-type:size]">
+      <CardList ref={ships} className="ships min-h-0 flex-1">
         {ids.map((id) => {
           const sel = id === pick.ship;
           const s = id === RANDOM_SHIP ? null : g.shipById(id);
           return (
             <Card key={id} ref={sel ? selected : null} data-id={id} data-tip-ship={s?.id} selected={sel}
                   className={mine ? 'cursor-pointer' : ''} onClick={() => g.choose(i, id)}>
-              {s ? <ShipCard s={s} open={sel && openUp} /> : <RandomCard />}
+              {s ? <ShipCard s={s} /> : <RandomCard />}
             </Card>);
         })}
         {!ids.length && <li className="none px-2.5 py-2 text-sm opacity-70">No ship's name, role or abilities match.</li>}
@@ -412,33 +414,14 @@ function TeamPick({ g, i }: PlayerProps) {
     </div>);
 }
 
-/** A ship's row in the duel picker and the team lists: the same card in both modes. `open`: it also says what the ship and its abilities do. */
-function ShipCard({ s, open }: { s: ShipConfig; open?: boolean }) {
-  const abilities = <Detail>{s.primary?.name ?? '-'} · {s.secondary?.name ?? '-'}</Detail>;
-  return (
-    <>
-      <CardHead name={s.name} role={s.role} score={s.score} />
-      <Detail>Crew {s.crew} · Energy {s.energy.max} (+{s.energy.regenPerSecond}/s) · Turn {s.turnRate}°/s · Thrust {s.thrust}</Detail>
-      {open
-        ? (
-          <div className="about">
-            {/* (In the shortest lists, such as a phone's when a keyboard is used with it, there is no room for the description either.) */}
-            {s.description && <p className="my-1 text-xs opacity-85 [@container_(height<140px)]:hidden">{s.description}</p>}
-            {/* In a list too short for the abilities' stats, their names alone, so that the row still fits. */}
-            <div className="[@container_(height<210px)]:hidden">{[s.primary, s.secondary].map((ab, j) => ab && <AbilityLine key={j} ab={ab} />)}</div>
-            <div className="[@container_(height>=210px)]:hidden">{abilities}</div>
-          </div>)
-        : abilities}
-    </>
-  );
-}
-
-/** An ability's stats run together, where there is no room for its sheet. */
-const AbilityLine = ({ ab }: { ab: Ability }) => (
-  <p className="m-0 text-xs wrap-anywhere">
-    <span className="text-gold">{ab.name ?? ab.type}</span>
-    <span className="opacity-70"> {[['Energy', ab.energyCost] as const, ...cardRows(ab)].map(([label, v, unit]) => (v === true ? label : `${label} ${fmt(v, unit)}`)).join(' · ')}</span>
-  </p>);
+/** A ship's row in the duel picker and the team lists: the same card in both modes. */
+const ShipCard = ({ s }: { s: ShipConfig }) => (
+  <>
+    <CardHead name={s.name} role={s.role} score={s.score} />
+    <Detail>Crew {s.crew} · Energy {s.energy.max} (+{s.energy.regenPerSecond}/s) · Turn {s.turnRate}°/s · Thrust {s.thrust}</Detail>
+    <Detail>{s.primary?.name ?? '-'} · {s.secondary?.name ?? '-'}</Detail>
+  </>
+);
 
 /** The duel picker's Random card, shaped like a ship card. */
 function RandomCard() {
@@ -714,9 +697,11 @@ function Online({ g }: GameProps) {
     </Overlay>);
 }
 
+const pingText = (rtt: number) => `${Math.round(rtt)} ms ping`;
+
 export function netInfoText(o: OnlineSession): string {
   const parts = [`${o.watching ? 'Watching' : 'Online'}${o.code ? ` · room ${o.code}` : ''}`];
-  if (o.rtt != null) parts.push(`${Math.round(o.rtt)} ms ping`);
+  if (o.rtt != null) parts.push(pingText(o.rtt));
   // How long after a key press it takes effect (it follows the ping: net.adaptiveDelay).
   if (o.lock && !o.lock.watching) parts.push(`${Math.round(o.lock.delayTicks * o.lock.world.dt * 1000)} ms delay`);
   const n = o.watcherCount;
@@ -725,12 +710,18 @@ export function netInfoText(o: OnlineSession): string {
   return parts.join(' · ');
 }
 
-function NetInfo({ g }: GameProps) {
+/**
+ * The online status line. While you fly by touch it is only the ping: a stray thumb on Leave would end the match for
+ * both players, and the pause screen has that button. So has the screen between duels, which comes up under the thumbs.
+ */
+function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
   if (!g.online) return null;
+  const { rtt } = g.online;
+  if (flying) return rtt == null ? null : <Float id="net-info" at="bottom" className="border-line bg-space/65 px-2.5 py-1 text-xs">{pingText(rtt)}</Float>;
   return (
     // One line if it fits between the screen's edges and the sound button, so that button and Leave never overlap.
     <Float id="net-info" at="bottom" className="flex w-max max-w-[calc(100vw-16rem)] items-center gap-2 border-line bg-space/65 py-1 pr-1.5 pl-2.5 text-xs">
-      <span>{netInfoText(g.online)}</span> <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>
+      <span>{netInfoText(g.online)}</span> {!(g.touchUi && g.overlay === 'between' && !g.spectating) && <Button id="btn-leave" className="px-2 py-0.5 text-xs" onClick={() => g.leaveOnline()}>Leave</Button>}
     </Float>);
 }
 
@@ -748,7 +739,6 @@ function playerTag(g: Game, i: number) {
  * straight into the page and React leaves them alone.
  */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
-  const tm = g.teamMatch;
   return (
     <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
@@ -756,25 +746,19 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship ? `${ship.cfg.name}${tag}` : ''}</span></div>
+            <div className="phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
-            <div className={cx('roster mt-1 flex flex-wrap gap-[3px] text-2xs empty:hidden', i > 0 && 'justify-end')}>
-              {tm?.teams[i].map((e, j) => {
-                const name = g.ship(e.id).name;
-                return <RosterChip key={j} state={e.lost ? 'lost' : j === tm.next[i] ? 'current' : 'waiting'} title={name}>{shortName(name)}</RosterChip>;
-              })}
-            </div>
           </HudPanel>);
       })}
     </div>);
 }
 
-/** One player's HUD box, mirrored for Player 2. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
+/** One player's HUD box, mirrored for Player 2. On a phone it is small (and clear of the pause button), just the name and two thin bars, so that it covers less of the fight. Game.updateHud finds it as `.p0` / `.p1` and adds `dead`. */
 function HudPanel({ i, color, children }: { i: number; color: Color; children: ReactNode }) {
   const edge = i ? 'border-r-3 border-r-(--pc) text-right' : 'border-l-3 border-l-(--pc)';
   return (
-    <div className={cx(`p${i} w-[260px] rounded-md border border-line bg-space/60 px-2 py-1.5 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
+    <div className={cx(`p${i} w-[260px] rounded-md border border-line bg-space/60 px-2 py-1.5 phone:w-max phone:max-w-[calc(50vw-36px)] phone:min-w-[150px] phone:wrap-anywhere phone:py-1 transition-opacity duration-500 [&.dead]:opacity-35`, edge)}
          style={playerColor(color)}>
       {children}
     </div>);
@@ -784,21 +768,12 @@ function HudPanel({ i, color, children }: { i: number; color: Color; children: R
 function HudBar({ kind, right }: { kind: 'crew' | 'energy'; right: boolean }) {
   const colors = kind === 'crew' ? 'from-[#2f9e5a] to-[#5fd68a]' : 'from-[#2a5fb8] to-[#5fa8ff]';
   return (
-    <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5')}>
+    <div className={cx(kind, 'relative mt-1 h-3.5 overflow-hidden rounded-[3px] bg-track text-2xs leading-3.5 phone:mt-0.5 phone:h-1.5')}>
       {/* Dark at the label's end, on both sides. */}
       <div className={cx('fill absolute inset-y-0 transition-[width] duration-100 ease-linear', right ? 'right-0 bg-linear-to-l' : 'left-0 bg-linear-to-r', colors)}></div>
-      <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000]"></span>
+      <span className="label relative px-1.5 [text-shadow:0_1px_2px_#000] phone:[display:none]"></span>
     </div>);
 }
-
-/** A ship in the HUD's team list: struck out once lost, in the player's colour while fighting. */
-function RosterChip({ state, title, children }: { state: 'lost' | 'current' | 'waiting'; title: string; children: ReactNode }) {
-  const look = { lost: 'lost border-line line-through opacity-35', current: 'border-(--pc) text-(--pc) opacity-85', waiting: 'border-line opacity-85' }[state];
-  return <span className={cx('rounded-[3px] border bg-track px-1', look)} title={title}>{children}</span>;
-}
-
-/** First word of a ship name, for the HUD's compact team list ("Talon Interceptor" -> "Talon"). */
-const shortName = (name: string) => String(name).split(/\s+/)[0];
 
 /** The volume, from silent to as loud as the config allows, with its percentage. */
 function VolumeSlider({ g }: GameProps) {
@@ -971,6 +946,9 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
     const screen = { width: window.innerWidth, height: window.innerHeight };
     const { left, width } = pickedCardSide({ column, screen });
     Object.assign(el.style, { left: `${left}px`, width: `${width}px` });
+    // One too tall for the window keeps to the numbers. (If they don't fit either, it scrolls.)
+    delete el.dataset.brief;
+    if (el.scrollHeight > el.clientHeight) el.dataset.brief = '';
     el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen })}px`;
   };
   useLayoutEffect(place);
@@ -981,7 +959,7 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
   }, []);
   return (
     <SheetBox ref={box} color={g.colors[i]} data-ship={s.id} className={cx('picked-sheet fixed z-4 max-h-[calc(100dvh-68px)] overflow-y-auto', `p${i}`, hovered && 'hovered')}>
-      <ShipSheet s={s} />
+      <div className="@container"><ShipSheet s={s} /></div>
     </SheetBox>);
 }
 
@@ -993,20 +971,20 @@ const COLUMN_CHARS = 18;
 function Stat({ label, v, unit }: { label: string; v: unknown; unit?: string }) {
   const value = fmt(v, unit);
   return (
-    <div className={cx('stat flex justify-between gap-2 border-b border-rule leading-[18px]', label.length + value.length > COLUMN_CHARS && 'col-span-2')}>
+    <div className={cx('stat flex justify-between gap-2 border-b border-rule leading-[18px]', label.length + value.length > COLUMN_CHARS && 'col-span-2 @max-[240px]:col-span-1')}>
       <span className="opacity-65">{label}</span>
       <span className={cx('min-w-0 text-right wrap-anywhere', value.length <= COLUMN_CHARS && 'font-bold')}>{value}</span>
     </div>);
 }
-/** Dense: a short stat moves up into the gap that a full-width one leaves beside the stat before it. */
-const STATS = 'grid grid-flow-dense grid-cols-2 gap-x-3.5';
+/** Dense: a short stat moves up into the gap that a full-width one leaves beside the stat before it. A narrow card (PickedSheet, the only one that is a container) has one column. */
+const STATS = 'grid grid-flow-dense grid-cols-2 gap-x-3.5 @max-[240px]:grid-cols-1';
 
 function AbilitySheet({ slot, ab }: { slot: string; ab: Ability | undefined }) {
   if (!ab) return null;
   return (
     <>
       <h4 className="mt-2 mb-0.5 text-xs text-gold">
-        {slot}: {ab.name ?? ab.type} <small className="font-normal text-ink opacity-50">{ab.type}</small>
+        {slot}: {ab.name ?? ab.type} <small className="font-normal text-ink opacity-50 in-data-brief:[display:none]">{ab.type}</small>
       </h4>
       <div className={STATS}>
         <Stat label="Energy" v={ab.energyCost} />
@@ -1021,8 +999,8 @@ function ShipSheet({ s }: { s: ShipConfig }) {
   return (
     <>
       <h3 className="m-0 flex items-center justify-between gap-2 text-md"><span className="min-w-0 wrap-anywhere">{s.name}</span> <Badge className="flex-none font-semibold">{s.score}</Badge></h3>
-      <p className="mt-0.5 opacity-60">{[s.role, s.inspiration].filter(Boolean).join(' · ')}</p>
-      {s.description && <p className="mt-1.5 opacity-85">{s.description}</p>}
+      <p className="mt-0.5 opacity-60 in-data-brief:[display:none]">{[s.role, s.inspiration].filter(Boolean).join(' · ')}</p>
+      {s.description && <p className="about mt-1.5 opacity-85 in-data-brief:[display:none]">{s.description}</p>}
       <div className={cx(STATS, 'mt-1.5')}>
         <Stat label="Crew" v={s.crewMax ?? s.crew} /><Stat label="Energy" v={s.energy.max} />
         <Stat label="Regen" v={s.energy.regenPerSecond} unit="/s" /><Stat label="Turn" v={s.turnRate} unit="°/s" />

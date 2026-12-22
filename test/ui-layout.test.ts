@@ -1,7 +1,7 @@
 // Where the ship stat card goes, and how far a list scrolls to a card (src/ui-layout.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from '../src/ui-layout.ts';
+import { circleMeetsBox, pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from '../src/ui-layout.ts';
 
 const screen = { width: 1400, height: 900 }, card = { width: 300, height: 400 };
 const row = (top: number) => ({ left: 0, top, width: 380, height: 80 });
@@ -36,14 +36,23 @@ test('a picked ship\'s card stays beside its column, in what room there is, and 
   assert.deepEqual(pickedCardSide({ column: box(406), screen: wide }), { left: 94, width: 300 });
   assert.deepEqual(pickedCardSide({ column: box(814), screen: wide }), { left: 1206, width: 300 });
   // The narrowest window that has them: two columns 12 px apart in the middle.
-  const least = { width: ROOM_FOR_CARDS, height: 700 }, side = (ROOM_FOR_CARDS - 772) / 2;
-  for (const left of [side, side + 392]) {
-    const card = pickedCardSide({ column: box(left), screen: least });
-    assert.ok(card.width >= 260, `${card.width} px wide`);
+  const least = { width: ROOM_FOR_CARDS, height: 700 }, column = 305, side = (ROOM_FOR_CARDS - 2 * column - 12) / 2;
+  for (const left of [side, side + column + 12]) {
+    const card = pickedCardSide({ column: { ...box(left), width: column }, screen: least });
+    assert.ok(card.width >= 150, `${card.width} px wide`);
     assert.ok(card.left >= 8 && card.left + card.width <= least.width - 8, 'on screen');
-    assert.ok(card.left + card.width < left || card.left > left + 380, 'not over its column');
+    assert.ok(card.left + card.width < left || card.left > left + column, 'not over its column');
   }
   assert.equal(pickedCardTop({ height: 400, column: box(0), screen: wide }), 200); // level with the column
   assert.equal(pickedCardTop({ height: 480, column: box(0), screen: least }), 700 - 56 - 480); // too tall for that
   assert.equal(pickedCardTop({ height: 900, column: box(0), screen: least }), 12);
+});
+
+test('a circle meets a box from inside it, over an edge, and at a corner only once it reaches the corner itself', () => {
+  const box = { left: 100, top: 100, width: 50, height: 50 };
+  assert.equal(circleMeetsBox({ x: 125, y: 125, r: 5 }, box), true);
+  assert.equal(circleMeetsBox({ x: 92, y: 125, r: 10 }, box), true);
+  assert.equal(circleMeetsBox({ x: 88, y: 125, r: 10 }, box), false);
+  assert.equal(circleMeetsBox({ x: 157, y: 157, r: 11 }, box), true);
+  assert.equal(circleMeetsBox({ x: 159, y: 159, r: 11 }, box), false);
 });

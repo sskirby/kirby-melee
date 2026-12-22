@@ -3,7 +3,7 @@ import { test, expect, openGame, waitForGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
 
-const WIDE = { width: 1366, height: 650 }, NARROW = { width: 1280, height: 720 };
+const WIDE = { width: 1366, height: 650 }, NARROW = { width: 940, height: 720 };
 
 const tick = (page: Page) => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); });
 const press = async (page: Page, key: string) => { await page.keyboard.press(key); await tick(page); };
@@ -55,7 +55,7 @@ test('each picked ship\'s card stands beside its own column, follows the keys, a
 
 test('every ship\'s card fits beside the columns, over nothing else', async ({ page }) => {
   await openGame(page);
-  for (const [width, height] of [[1340, 650], [1366, 650], [1440, 900], [1920, 1080]]) {
+  for (const [width, height] of [[960, 768], [1024, 768], [1100, 768], [1280, 720], [1340, 650], [1366, 650], [1440, 900], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     const wrong = await page.evaluate(() => {
       const k = window.kirbyMelee, wrong: string[] = [];
@@ -64,7 +64,7 @@ test('every ship\'s card fits beside the columns, over nothing else', async ({ p
         for (const i of [0, 1]) k.choose(i, s.id);
         for (const i of [0, 1]) {
           const el = document.querySelector<HTMLElement>(`.picked-sheet.p${i}`)!, c = el.getBoundingClientRect();
-          if (c.width < 265) wrong.push(`${s.id} ${i}: ${c.width} px wide`);
+          if (c.width < (innerWidth < 1340 ? 150 : 265)) wrong.push(`${s.id} ${i}: ${c.width} px wide`);
           if (c.left < 0 || c.top < 0 || c.right > innerWidth || c.bottom > innerHeight || el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) wrong.push(`${s.id} ${i}: cut short`);
           for (const sel of ['[data-player="0"]', '[data-player="1"]', '#mode-tabs', '#hazard-level', '#btn-fight', '#sound-toggle']) {
             const b = box(sel);
@@ -82,35 +82,24 @@ test('every ship\'s card fits beside the columns, over nothing else', async ({ p
   }
 });
 
-test('in a narrower window the picked ship\'s row says what it does instead', async ({ page }) => {
-  await page.setViewportSize(NARROW);
+test('a narrow card has its stats in one column, and leaves out the words in a window too short for them', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openGame(page);
-  await press(page, 'KeyS');
-  await expect(page.locator('.picked-sheet')).toHaveCount(0);
-  const { description, ability } = await page.evaluate(() => { const k = window.kirbyMelee, s = k.ship(k.picks[0].ship); return { description: s.description!, ability: s.secondary!.name! }; });
-  const about = column(page, 0).locator('.ships .about');
-  await expect(about).toHaveCount(1);
-  await expect(about).toContainText(description);
-  await expect(about).toContainText(`${ability} Energy `);
-  await expect(about).toBeInViewport({ ratio: 0.95 });
-  const names = about.getByText(/^[^·]+ · [^·]+$/); // the abilities' names alone, in place of their stats in a short list
-  await expect(names).toBeHidden();
-  const words = await page.evaluate(() => { const k = window.kirbyMelee; return k.config.ships.map((s) => { k.choose(0, s.id); return document.querySelector('.about')!.textContent; }); });
-  for (const text of words) expect(text).not.toMatch(/\[object|undefined|NaN/);
-  // Whatever the ship and the window, its row fits in the list (or nearly: a wide font can add a line).
-  for (const height of [720, 600, 500]) {
-    await page.setViewportSize({ width: 1280, height });
-    const cut = await page.evaluate(() => { const k = window.kirbyMelee; return k.config.ships.filter((s) => { k.choose(0, s.id); const list = document.querySelector<HTMLElement>('.ships')!; return list.querySelector<HTMLElement>('.sel')!.offsetHeight > list.clientHeight + 20; }).map((s) => s.id); });
-    expect(cut, `${height} px high`).toEqual([]);
-    await expect(names).toBeVisible({ visible: height < 720 });
-    await expect(about.getByText(/ Energy /).first()).toBeVisible({ visible: height === 720 });
-  }
-  // The window gets room for the card, and back.
+  await choose(page, 'bastion_carrier', 'iron_swarm');
+  const lefts = () => card(page, 0).locator('.stat').evaluateAll((stats) => new Set(stats.map((s) => Math.round(s.getBoundingClientRect().left))).size);
+  expect(await lefts()).toBe(1);
+  await expect(card(page, 0).locator('.about')).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 600 });
+  await expect(card(page, 0).locator('.about')).toBeHidden();
+  await expect(card(page, 0)).toBeInViewport({ ratio: 1 });
   await page.setViewportSize(WIDE);
-  await expect(card(page, 0)).toBeVisible();
-  await expect(about).toHaveCount(0);
+  await expect(card(page, 0).locator('.about')).toBeVisible();
+  expect(await lefts()).toBe(2);
+  // Without room for them, the card is the one under the mouse, as in a team list.
   await page.setViewportSize(NARROW);
-  await expect(about).toHaveCount(1);
+  await expect(page.locator('.picked-sheet')).toHaveCount(0);
+  await row(page, 0, 'bastion_carrier').hover();
+  await expect(page.locator('#ship-tip')).toContainText('Bastion Carrier');
 });
 
 test('each list has its own order, which the keys follow and the browser remembers', async ({ page }) => {
@@ -225,7 +214,7 @@ test('online, sorting and filtering are this browser\'s own, and leave the oppon
   const before = await sent();
   await page.evaluate(() => { window.kirbyMelee.picks[0].ready = true; });
   for (const i of [0, 1]) {
-    await column(page, i).getByRole('button', { name: 'Role' }).click();
+    await column(page, i).getByRole('button', { name: 'Name' }).click();
     await column(page, i).getByPlaceholder('Find a ship').fill('marlin');
   }
   expect(await sent()).toBe(before);
@@ -283,12 +272,12 @@ test('the cards keep to their columns as the window changes and the menu scrolls
   expect(await tops(), 'a redraw moves nothing').toEqual([sheet, player]);
 });
 
-test('by touch, neither the cards nor the open row show', async ({ page }) => {
+test('by touch, no picked ship\'s card shows', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => { const k = window.kirbyMelee; k.touchUi = true; k.render(); });
-  for (const size of [WIDE, NARROW]) {
+  for (const size of [WIDE, { width: 1024, height: 768 }]) {
     await page.setViewportSize(size);
-    await expect(page.locator('.picked-sheet, .about')).toHaveCount(0);
+    await expect(page.locator('.picked-sheet')).toHaveCount(0);
   }
 });
 

@@ -10,16 +10,14 @@ import type { ShipConfig } from './types.ts';
 export const RANDOM_SHIP = 'random';
 
 /** What a ship list can be sorted by. */
-export const SHIP_SORTS = ['score', 'name', 'role'] as const;
+export const SHIP_SORTS = ['score', 'name'] as const;
 export type ShipSort = (typeof SHIP_SORTS)[number];
 export const isShipSort = (v: unknown): v is ShipSort => SHIP_SORTS.includes(v as ShipSort);
 
 const byName = (a: ShipConfig, b: ShipConfig) => a.name.localeCompare(b.name);
-/** Each falls back on the next best thing, so that ships that tie are in an order too. */
 const ORDER: Record<ShipSort, (a: ShipConfig, b: ShipConfig) => number> = {
   score: (a, b) => a.score - b.score || byName(a, b),
   name: byName,
-  role: (a, b) => (a.role ?? '').localeCompare(b.role ?? '') || a.score - b.score || byName(a, b),
 };
 
 /** A text's words, without capitals or accents. */

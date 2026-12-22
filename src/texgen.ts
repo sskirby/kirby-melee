@@ -9,6 +9,7 @@ import { galaxyPixels, skyPixels, type GalaxySpec, type SkySpec } from './skygen
 import { skinPixels, type SkinKind, type SkinPixels } from './surfacegen.ts';
 import { platingPixels, type PlatingKind, type PlatingPixels } from './plating.ts';
 import { rockPixels, type RockPixels, type RockSpec } from './rockgen.ts';
+import { puffPixels } from './puffgen.ts';
 import { planetPixels, type PlanetPixels, type PlanetSpec } from './planetgen.ts';
 
 /** Seeded noise: noise() in [-1, 1], fbm() a fractal sum of it. */
@@ -73,7 +74,8 @@ export type TextureJob =
   | { kind: 'galaxy'; galaxy: GalaxySpec }
   | { kind: 'plating'; plating: PlatingKind }
   | { kind: 'skin'; skin: SkinKind }
-  | { kind: 'rock'; rock: RockSpec };
+  | { kind: 'rock'; rock: RockSpec }
+  | { kind: 'puff'; which: number };
 
 /** What a job makes: one face of a planet, a hull surface's maps, a rock, or one texture's pixels. */
 export type JobResult<J extends TextureJob> = J extends { kind: 'planet' } ? PlanetPixels : J extends { kind: 'plating' } ? PlatingPixels : J extends { kind: 'skin' } ? SkinPixels : J extends { kind: 'rock' } ? RockPixels : Uint8ClampedArray;
@@ -92,6 +94,7 @@ export function runHere(job: TextureJob): AnyResult {
     case 'plating': return platingPixels(job.plating);
     case 'skin': return skinPixels(job.skin);
     case 'rock': return rockPixels(job.rock);
+    case 'puff': return puffPixels(job.which);
   }
 }
 

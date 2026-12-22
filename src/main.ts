@@ -15,7 +15,9 @@ import { Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
+import { circleMeetsBox } from './ui-layout.ts';
 import { statMultiplier } from './sim/ships.ts';
+import { isPowered } from './sim/abilities.ts';
 import { times, turnIn } from './angles.ts';
 import { Sound } from './audio.ts';
 import { resultCue } from './fight-cues.ts';
@@ -186,6 +188,8 @@ export class Game {
   world: World | null;
   controllers: Controller[];
   acc: number;
+  /** How far between the world's last two steps the picture shows it: 0 to 1 (Renderer.render). It holds still when the game does. */
+  stepShare = 1;
   picks: PlayerPick[];
   /** What the menu was last set to for local play: remembered in this browser, and put back after playing online. */
   localChoices: LocalChoices = loadLocalChoices();
@@ -909,6 +913,7 @@ export class Game {
   updateHud() {
     if (this.fps.on) { const el = document.getElementById('fps'); if (el) el.textContent = this.fps.text; }
     if (!this.world || this.state === 'menu') return;
+    this.updateTouchControls(); // (first: it measures the page, which is slow after a change to it)
     this.world.ships.forEach((s, i) => {
       const p = document.querySelector(`#hud .p${i}`);
       if (!p) return;
@@ -919,6 +924,21 @@ export class Game {
       part('.energy .label').textContent = `Energy ${Math.floor(s.energy)}`;
       p.classList.toggle('dead', !s.alive);
     });
+  }
+
+  /** Dim each on-screen ability button there isn't the energy for, and hide the resting stick from over a ship (see touch-ui.tsx). */
+  updateTouchControls() {
+    const world = this.world, s = world?.ships[this.playersHere()[0]];
+    if (!world || !s) return;
+    const rest = document.getElementById('touch-rest');
+    if (rest) {
+      const box = rest.getBoundingClientRect();
+      // (Your own cloaked ship counts, anyone else's would be given away.)
+      rest.toggleAttribute('data-over-ship', this.renderer.shipSpots(world, new Set([s.id])).some((spot) => circleMeetsBox(spot, box)));
+    }
+    for (const slot of ['primary', 'secondary'] as const) {
+      document.getElementById(`touch-${slot}`)?.setAttribute('aria-disabled', String(!isPowered(world, s, slot)));
+    }
   }
 
   // ---------------------------------------------------------------- loop
@@ -1105,7 +1125,9 @@ export class Game {
     const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
-    if (this.rendering) this.renderer.render(this.world, passed, dt);
+    // What is left over of a step says how far between the last two to draw. (Online, waiting for keys can leave more.)
+    if (passed && this.world) this.stepShare = rampUp(this.acc, this.world.dt);
+    if (this.rendering) this.renderer.render(this.world, passed, dt, this.stepShare);
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
     if (this.onlinePaused) { /* the sound is held */ }
@@ -1115,8 +1137,8 @@ export class Game {
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line.
-    const live = [this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.mayStopWaiting, this.holdProgress('stopWaiting')]].join('|');
+    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
+    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.countdownPaused, this.leaveHint, this.holdProgress('leave')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 

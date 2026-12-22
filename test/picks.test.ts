@@ -11,11 +11,10 @@ const ship = (id: string, name: string, role: string, score: number, special = '
 const ships = [ship('z', 'Zed Kingdom', 'Sniper', 9), ship('a', 'Apex', 'Sniper', 21), ship('m', 'Dominion', 'Brawler', 21), ship('c', 'Light-Jet', 'Racer', 9.5, 'Wall')];
 const list = (sort: (typeof SHIP_SORTS)[number], filter = '') => listShips(ships, { sort, filter });
 
-test('a list is sorted by score, name or role, with Random on top and the config left alone', () => {
+test('a list is sorted by score or name, with Random on top and the config left alone', () => {
   const before = ships.slice();
   assert.deepEqual(list('score'), [RANDOM_SHIP, 'z', 'c', 'a', 'm']);
   assert.deepEqual(list('name'), [RANDOM_SHIP, 'a', 'm', 'c', 'z']);
-  assert.deepEqual(list('role'), [RANDOM_SHIP, 'm', 'c', 'z', 'a']);
   assert.deepEqual(ships, before);
 });
 

@@ -2,11 +2,17 @@
 // components so it can be read and tested on its own. No DOM in here, so it
 // also runs under Node for the tests.
 
-/** From this window width the menu has room for each picked ship's full stat card, about 270 px wide, beside its player's column. */
-export const ROOM_FOR_CARDS = 1340;
+/** From this window width the menu has room for each picked ship's stat card beside its player's column: about 150 px wide at first, with its stats in one column. */
+export const ROOM_FOR_CARDS = 960;
 
 /** A box on screen in px, as getBoundingClientRect gives it. */
 export interface Box { left: number; top: number; width: number; height: number }
+
+/** Does a circle (centre and radius in px) reach into the box? */
+export function circleMeetsBox({ x, y, r }: { x: number; y: number; r: number }, { left, top, width, height }: Box): boolean {
+  const dx = Math.max(left - x, 0, x - (left + width)), dy = Math.max(top - y, 0, y - (top + height));
+  return Math.hypot(dx, dy) < r;
+}
 
 /** How far to scroll a list (added to its scrollTop) to just show `row`: 0 if it shows in full already. */
 export function scrollToShow(row: Pick<Box, 'top' | 'height'>, list: Pick<Box, 'top' | 'height'>): number {
