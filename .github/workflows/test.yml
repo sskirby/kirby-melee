@@ -69,7 +69,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
-      - run: npm ci
+      # npm leaves out a package for this kind of machine that it fails to download, and says nothing. The build then
+      # can't start, so see that what it builds with loads, and install again if not.
+      - run: npm ci && node -e 'import("vite"); import("@tailwindcss/vite")' || npm ci
       - name: Install Chromium for Playwright
         run: npx playwright install chromium --only-shell # (the headless browser is all the tests use; without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
