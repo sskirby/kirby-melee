@@ -1,15 +1,15 @@
 name: Stamps
 
 # Whether a PR's last commit is stamped as reviewed and verified (tools/stamp.ts, which writes the stamps
-# in the PR's description). It runs only when the description changes: until then the check is missing,
-# not failed, and a push makes it go missing again.
+# in the PR's description). It runs when the description, title or base branch is edited, and fails until both
+# stamps are there. A push makes the check go missing, as nobody has looked at that commit yet.
 #
 # pull_request_target runs main's copy of this file and of the tool, so a PR can't change what it is
 # judged by. Never check out or run the PR's own code here.
 
 on:
   pull_request_target:
-    types: [edited]
+    types: [edited] # (don't skip the job when there is nothing to check: GitHub counts a skipped check as passed)
 
 permissions:
   contents: read

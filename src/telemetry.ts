@@ -7,7 +7,7 @@
 // previews and the browser tests stay out of the numbers. ?telemetry in the
 // address turns reporting on anywhere (to try it), ?notelemetry turns it off.
 // A test browser that turns it on (the check of the live site after a deploy,
-// live/site.spec.ts) is kept apart from the players: see whoReports and pageView.
+// live/site.spec.ts) is kept apart from the players: see whoReports and send.
 //
 // The build stamps the commit it was made from (GITHUB_SHA in CI, see
 // vite.config.ts) as Sentry's release, so an error names the version it came

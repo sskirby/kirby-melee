@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 
 test('CI model-checks every TLA+ module', () => {
@@ -9,9 +10,18 @@ test('CI model-checks every TLA+ module', () => {
   assert.deepEqual(listed?.[1].split(', ').sort(), modules);
 });
 
+const jobs = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8').split(/^jobs:\n/m)[1];
+const passed = jobs.slice(jobs.search(/^  passed:/m));
+
 test('the "CI passed" job waits for every other job of the tests', () => {
-  const jobs = readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8').split(/^jobs:\n/m)[1];
-  const names = [...jobs.matchAll(/^  ([\w-]+):$/gm)].map((m) => m[1]).filter((n) => n !== 'passed');
-  const needs = /^  passed:\n(?:    .*\n)*?    needs: \[(.*?)\]/m.exec(jobs);
-  assert.deepEqual(needs?.[1].split(', ').sort(), names.sort());
+  const names = [...jobs.matchAll(/^  ([\w-]+):\s*(#.*)?$/gm)].map((m) => m[1]).filter((n) => n !== 'passed');
+  assert.deepEqual(/^    needs: \[(.*?)\]/m.exec(passed)?.[1].split(', ').sort(), names.sort());
+});
+
+test('the "CI passed" job always runs, and passes only if all the others did', () => {
+  assert.match(passed, /^    if: always\(\)/m); // GitHub counts a skipped check as passed
+  const script = /^        run: \|\n((?:          .*\n)+)/m.exec(passed)![1];
+  const exit = (RESULTS: string) => spawnSync('bash', ['-e', '-c', script], { env: { ...process.env, RESULTS } }).status;
+  assert.equal(exit('success success success'), 0);
+  for (const bad of ['failure', 'cancelled', 'skipped']) assert.notEqual(exit(`success ${bad} success`), 0, bad);
 });

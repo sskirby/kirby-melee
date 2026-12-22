@@ -22,6 +22,9 @@ export type Stamp = keyof typeof WORDS;
 /** The start of a stamp's line, up to the commit. */
 const start = (stamp: Stamp) => `**${WORDS[stamp]}** at `;
 
+/** Whether a line is a stamp of this kind, for any commit. */
+const isStamp = (line: string, stamp: Stamp) => line.startsWith(start(stamp)) && /^[0-9a-f]{40}: /.test(line.slice(start(stamp).length));
+
 /** Whether a PR description has this stamp for this commit. */
 export function hasStamp(body: string, stamp: Stamp, commit: string): boolean {
   return body.split(/\r?\n/).some((line) => line.startsWith(`${start(stamp)}${commit}: `));
@@ -30,22 +33,28 @@ export function hasStamp(body: string, stamp: Stamp, commit: string): boolean {
 /** The description with this stamp, in place of an older one of its kind or as a new paragraph at the top. */
 export function withStamp(body: string, stamp: Stamp, commit: string, note: string): string {
   const stamped = `${start(stamp)}${commit}: ${note.replace(/\s+/g, ' ').trim()}`;
-  const lines = body.split(/\r?\n/), old = lines.findIndex((line) => line.startsWith(start(stamp)));
+  const lines = body.split(/\r?\n/), old = lines.findIndex((line) => isStamp(line, stamp));
   if (old < 0) return `${stamped}\n\n${body}`;
   lines[old] = stamped;
   return lines.join('\n');
 }
 
 /** What a PR's last commit still lacks, in words (nothing: it is ready). */
-export function missing(body: string, commit: string, reviews: string[]): string[] {
+export function missing(body: string, commit: string, reviews: Review[]): string[] {
   const out: string[] = [];
   if (!reviews.some(isReview)) out.push('no review that starts with "Adversarial review" is posted (/adversarial-review, step 4)');
   for (const stamp of ['review', 'verify'] as const) if (!hasStamp(body, stamp, commit)) out.push(`no "${WORDS[stamp]}" stamp for ${commit.slice(0, 7)}`);
   return out;
 }
 
-/** Whether the text of a review posted on a PR is one of /adversarial-review's. */
-export function isReview(text: string): boolean { return /^\W*adversarial review/i.test(text); }
+/** Something posted on GitHub, and what its author is to the repository. */
+export interface Review { body: string; author_association: string }
+
+/** Whether whoever wrote this belongs to the project: anyone can open a PR here and post on it. */
+export const byUs = (x: { author_association: string }): boolean => ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(x.author_association);
+
+/** Whether a review posted on a PR is one of /adversarial-review's. */
+export function isReview(r: Review): boolean { return byUs(r) && /^\W*adversarial review/i.test(r.body); }
 
 const run = (cmd: string, ...args: string[]): string => execFileSync(cmd, args, { encoding: 'utf8' }).trim();
 
@@ -59,11 +68,13 @@ function main([what, number, ...words]: string[]): void {
   if (!/^\d+$/.test(number ?? '') || !(what === 'check' || ((what === 'review' || what === 'verify') && note))) {
     fail('Usage: node tools/stamp.ts review|verify <PR number> "<what came of it, in a line>"\n       node tools/stamp.ts check <PR number>');
   }
-  const pr = JSON.parse(run('gh', 'api', `${PULLS}/${number}`)) as { head: { sha: string }; body: string | null };
+  const pr = JSON.parse(run('gh', 'api', `${PULLS}/${number}`)) as { head: { sha: string }; body: string | null; author_association: string };
   const commit = pr.head.sha, body = pr.body ?? '';
-  const reviews = (JSON.parse(run('gh', 'api', `${PULLS}/${number}/reviews?per_page=100`)) as { body: string }[]).map((r) => r.body);
+  const reviews = JSON.parse(run('gh', 'api', `${PULLS}/${number}/reviews?per_page=100`)) as Review[];
 
   if (what === 'check') {
+    // Whoever opened a PR can write anything in its description, stamps included.
+    if (!byUs(pr)) fail('This PR comes from outside the project, so its stamps prove nothing: the owner decides about it.');
     const lacks = missing(body, commit, reviews);
     if (lacks.length) fail(`Not ready to merge: ${lacks.join('; ')}.`);
     console.log(`${commit.slice(0, 7)} is reviewed and verified.`);
@@ -75,7 +86,9 @@ function main([what, number, ...words]: string[]): void {
   const here = run('git', 'rev-parse', 'HEAD');
   if (here !== commit) fail(`The PR's last commit is ${commit.slice(0, 7)}, but ${here.slice(0, 7)} is checked out here: push or pull first.`);
   if (stamp === 'review' && !reviews.some(isReview)) fail('No review that starts with "Adversarial review" is posted on the PR (/adversarial-review, step 4).');
-  run('gh', 'api', '-X', 'PATCH', `${PULLS}/${number}`, '-f', `body=${withStamp(body, stamp, commit, note)}`);
+  const stamped = withStamp(body, stamp, commit, note);
+  if (stamped === body) fail('The description already has exactly this stamp. To repeat the check, run its job again on GitHub.');
+  run('gh', 'api', '-X', 'PATCH', `${PULLS}/${number}`, '-f', `body=${stamped}`);
   console.log(`Stamped ${commit.slice(0, 7)}: ${WORDS[stamp].toLowerCase()}.`);
 }
 

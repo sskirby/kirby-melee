@@ -158,19 +158,23 @@ Run the `/verify` skill (`.claude/skills/verify/SKILL.md`) on every PR before
 reporting it ready: play the change in a real browser, look at it, and attach
 stills or a short clip to the report. It runs on `tools/verify-kit.ts`, with
 throwaway scripts and pictures in `.verify/` (git-ignored; never commit them).
-A PR that changes nothing the page loads (docs, tests, CI) only says so.
+A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its stamp says so.
 
 ## Merging
 
-A PR is ready to merge when its last commit has two checks: `CI passed`, and `Reviewed and verified`, which
-passes once both skills have stamped that commit (`tools/stamp.ts`). It fails after the first stamp, while the second
-is missing. Never stamp a commit for work that wasn't done on it.
-Squash, and name the commit you checked, so that a later push isn't merged unseen:
+An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
+has the checks `CI passed` and `Reviewed and verified`, and no check is red. The second passes once both
+skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then.
+Never stamp a commit for work that wasn't done on it. Squash, and name the commit you checked, so that
+a later push isn't merged unseen:
 `gh api -X PUT repos/sskirby/kirby-melee/pulls/<number>/merge -f merge_method=squash -f sha=<commit>`
 
-A merge deploys, and then the site itself is checked (`live/site.spec.ts`, the `live` job of
-`pages.yml`). Whoever merges waits for that job. If it fails, read why and run it once more. If
-players have a broken game, open a PR that reverts the merge at once; if only GoatCounter or Sentry failed, find out why first.
+A merge deploys, and then the site itself is played (`live/site.spec.ts`, the `live` job of `pages.yml`).
+Whoever merges waits for that job. If a later merge's deploy replaced yours, wait for that one's. If it fails, read
+why and run the failed job once more, not the whole run, which would put the old version back. If players have a
+broken game, open a PR at once that only reverts the merge (`git revert`). It needs no reviewers and no playing:
+post "Adversarial review: skipped, only reverts #<number>" as its review, and say the same in both stamps.
+If only GoatCounter or Sentry failed, find out why first.
 
 ## Trying the game in a browser
 

@@ -105,5 +105,5 @@ belongs in `e2e/`.
 - Never commit them, and don't put them in the PR; `.verify/` stays out of git.
 - Then stamp the PR's last commit as verified, saying in words what was played and seen. This writes a "Verified"
   line in the PR's description:
-  `node tools/stamp.ts verify <number> "Fired the flak gun on two ships; the shells burst where they should"`
+  `mise exec -- node tools/stamp.ts verify <number> "Fired the flak gun on two ships; the shells burst where they should"` (plain `node` where mise is missing)
 - The next push needs a new stamp. If you change the code the page runs after this (review fixes included), run the script again before saying it's ready.

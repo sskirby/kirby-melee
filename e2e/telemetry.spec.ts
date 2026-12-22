@@ -54,6 +54,20 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai', 'human']);
 });
 
+test('on the live site, a test browser\'s reports are filed apart from the players\'', async ({ page, baseURL }) => {
+  const bodies: string[] = [];
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  // This build, at the live site's address.
+  await page.route('https://sskirby.github.io/**', async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('https://sskirby.github.io/', baseURL!) }) }));
+  await page.goto('https://sskirby.github.io/?telemetry');
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  await expect.poll(() => bodies.join('\n'), { timeout: 15000 }).toContain('live-check');
+  expect(bodies.join('\n')).not.toContain('"production"');
+});
+
 /** The error messages in what was sent to Sentry: one per error event (envelope lines: header, then item header + payload pairs). */
 function errorsSent(bodies: string[]): string[] {
   const out: string[] = [];

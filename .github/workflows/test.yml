@@ -74,7 +74,7 @@ jobs:
             test-results/
           retention-days: 7
 
-  # The one check the rules for main ask for, so that they needn't change when the jobs above do.
+  # One check for the rules for main to ask for, so that they needn't change when the jobs above do.
   # needs has to name every other job here (test/ci.test.ts checks).
   passed:
     name: CI passed

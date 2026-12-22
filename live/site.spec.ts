@@ -5,7 +5,7 @@
 // What this sends is kept apart from players' (src/telemetry.ts): Sentry gets it under the
 // environment "live-check", and GoatCounter counts it as a bot.
 import { test, expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 
 /** Open the game with its clock stopped (as openGame does in e2e/fixtures.ts, but at any address). */
 async function open(page: Page, query: string): Promise<void> {
@@ -17,11 +17,19 @@ async function open(page: Page, query: string): Promise<void> {
       set: (g: Window['kirbyMelee']) => { game = g; g.setManual(true); },
     });
   });
-  await page.goto(query);
+  await page.goto(`${query}&fresh=${Date.now()}`); // (an address no server has an old copy of)
   await page.waitForFunction(() => window.kirbyMelee);
 }
 
-test('the site serves the version just deployed', async ({ request, baseURL }) => {
+/** Whether the commit `served` holds `release`: it is that one, or a later one on main. */
+async function holds(request: APIRequestContext, served: string, release: string): Promise<boolean> {
+  if (served === release) return true;
+  const token = process.env.GH_TOKEN; // (without one, GitHub answers only 60 questions an hour)
+  const r = await request.get(`https://api.github.com/repos/sskirby/kirby-melee/compare/${release}...${served}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  return r.ok() && (await r.json() as { status: string }).status === 'ahead';
+}
+
+test('the site serves the version just deployed, or a later one', async ({ request, baseURL }) => {
   const release = process.env.LIVE_RELEASE;
   test.skip(!release, 'LIVE_RELEASE does not say which commit to expect');
   // The commit is in the game's script, for error reports. Old copies can linger on GitHub's servers for a while.
@@ -29,13 +37,16 @@ test('the site serves the version just deployed', async ({ request, baseURL }) =
     const html = await (await request.get(`?fresh=${Date.now()}`)).text();
     const script = /<script[^>]* src="([^"]+)"/.exec(html)?.[1];
     if (!script) return 'a page with no script';
-    return (await (await request.get(new URL(script, baseURL).href)).text()).includes(release!) ? release : 'another version';
-  }, { timeout: 80_000, intervals: [2000, 5000] }).toBe(release);
+    const commits = (await (await request.get(new URL(script, baseURL).href)).text()).match(/\b[0-9a-f]{40}\b/g) ?? [];
+    for (const c of new Set(commits)) if (await holds(request, c, release!)) return 'up to date';
+    return `built from ${commits.join() || 'no commit'}, which does not hold ${release}`;
+  }, { timeout: 80_000, intervals: [2000, 5000] }).toBe('up to date');
 });
 
 test('a match can be started and played', async ({ page, baseURL }) => {
   const problems: string[] = [];
   page.on('pageerror', (e) => problems.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); }); // three.js reports a broken shader here
   page.on('response', (r) => { if (r.url().startsWith(baseURL!) && r.status() >= 400) problems.push(`${r.status()} ${r.url()}`); });
   page.on('requestfailed', (r) => { if (r.url().startsWith(baseURL!)) problems.push(`${r.failure()?.errorText} ${r.url()}`); });
 
@@ -49,12 +60,20 @@ test('a match can be started and played', async ({ page, baseURL }) => {
     for (let i = 0; i < 120; i++) k.tick(1 / 60);
     k.setRendering(true);
     k.tick(1 / 60);
-    return { state: k.state, ships: k.world!.ships.length, time: k.world!.time };
+    // How many colours the arena was just drawn in (read at once: the browser clears the picture later).
+    const small = Object.assign(document.createElement('canvas'), { width: 64, height: 40 }), g = small.getContext('2d')!;
+    g.drawImage(k.renderer.gl.domElement, 0, 0, 64, 40);
+    const colours = new Set(new Uint32Array(g.getImageData(0, 0, 64, 40).data.buffer)).size;
+    return { state: k.state, ships: k.world!.ships.length, time: k.world!.time, colours };
   });
   expect(played.state).toBe('playing');
   expect(played.ships).toBe(2);
   expect(played.time).toBeGreaterThan(1.9);
+  expect(played.colours, 'the arena is drawn').toBeGreaterThan(50);
   await expect(page.locator('#hud')).toBeVisible();
+  // Then with the game's own clock, as for a player (undrawn, which is slow here).
+  await page.evaluate(() => { window.kirbyMelee.setRendering(false); window.kirbyMelee.setManual(false); });
+  await expect.poll(() => page.evaluate(() => window.kirbyMelee.world!.time), 'the game runs by itself').toBeGreaterThan(played.time + 0.5);
   expect(problems).toEqual([]);
 });
 

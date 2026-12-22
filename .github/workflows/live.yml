@@ -30,4 +30,6 @@ jobs:
       - run: npx playwright install chromium --only-shell
       - run: npx playwright test --config playwright.live.config.ts
         env:
-          LIVE_RELEASE: ${{ inputs.release }}
+          # By hand: the newest commit of the branch. On a PR: none, as the site doesn't have it yet.
+          LIVE_RELEASE: ${{ inputs.release || (github.event_name == 'workflow_dispatch' && github.sha) || '' }}
+          GH_TOKEN: ${{ github.token }}
