@@ -13,6 +13,17 @@ async function resizeTo(page: Page, width: number, height: number): Promise<void
   await page.waitForFunction((aspect) => Math.abs(window.kirbyMelee.renderer.aspect - aspect) < 1e-6, width / height);
 }
 
+/** Play on until every sky cloud has come from the workers and faded in, and the picture of them is up to date. */
+async function cloudsArrive(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, compose = r.composer.render;
+    r.composer.render = () => {}; // these frames are not looked at, and drawing them holds up the workers
+    k.tick(1 / 10);
+    r.composer.render = compose;
+    return r.nebulas.every((m) => m.visible) && !r.fadeIns.length && !r.skyStale && r.texturesPending === 0;
+  }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
+}
+
 /** Start a duel between two computer pilots and draw its first frame. */
 async function startFight(page: Page): Promise<void> {
   await openGame(page);
@@ -115,11 +126,7 @@ test('the sky clouds are blended into one picture, which looks the same as drawi
   // From the first frame the clouds are only ever in the picture, so they never jump from their own places into it.
   expect(await page.evaluate(() => { const r = window.kirbyMelee.renderer; return r.sky.visible && r.nebulas.every((m) => !m.layers.isEnabled(0)); })).toBe(true);
   // The clouds are made in workers and fade in over the next frames.
-  await expect.poll(() => page.evaluate(() => {
-    const k = window.kirbyMelee, r = k.renderer;
-    k.tick(1 / 10);
-    return r.nebulas.every((m) => m.visible) && !r.fadeIns.length && !r.skyStale;
-  }), { timeout: 40_000 }).toBe(true); // (seven textures from the workers, which every other test running is also keeping busy)
+  await cloudsArrive(page);
   // Big enough to compare pictures.
   await resizeTo(page, 480, 300);
   const sky = await page.evaluate(async () => {
@@ -188,7 +195,7 @@ test('the sky picture is taken again for a window of another shape or a reset GP
     return { n, aspect: r.skyAspect, wide: r.sky.scale.x / r.sky.scale.y, size: [r.skyTarget.width, r.skyTarget.height] };
   });
   // Every cloud has arrived (each arrival retakes the picture too).
-  await expect.poll(() => page.evaluate(() => { const k = window.kirbyMelee; k.tick(1 / 10); return k.renderer.nebulas.every((m) => m.visible); }), { timeout: 40_000 }).toBe(true);
+  await cloudsArrive(page);
   await count();
   expect((await count()).n, 'nothing changed: the picture is kept').toBe(0);
 
@@ -220,11 +227,7 @@ test('the canvas has no antialiasing of its own, and the slingshot ring is one s
 
 test('after a real reset of the GPU the sky and the ships are as bright as before', async ({ page }) => {
   await startFight(page);
-  await expect.poll(() => page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.tick(1 / 10);
-    return k.renderer.nebulas.every((m) => m.visible) && !k.renderer.fadeIns.length && k.renderer.texturesPending === 0;
-  }), { timeout: 40_000 }).toBe(true);
+  await cloudsArrive(page);
   /** How bright the middle of a ship is, and the picture with nothing in it but what it is cleared to. */
   const look = () => page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, s = k.world!.ships[1];

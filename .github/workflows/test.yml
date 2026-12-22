@@ -24,6 +24,37 @@ jobs:
       - name: Unit tests
         run: npm test
 
+  # Whether a pull request (or a push to main) changes anything the TLA+ models are checked with.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      models: ${{ steps.diff.outputs.models }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # HEAD merges the pull request into main, so its first parent is main without it
+      - id: diff # (test/ci.test.ts checks this list)
+        run: git diff --quiet HEAD^ -- tla tools/tla.ts mise.toml .github/workflows/test.yml || echo models=true >> "$GITHUB_OUTPUT"
+
+  # The TLA+ models of online play (tla/), checked by TLC. The answer depends on nothing but the files above,
+  # so without a change to them there is nothing to check.
+  tla:
+    needs: changes
+    if: needs.changes.outputs.models
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # Shared out so that each machine takes about as long. Every tla/*.cfg is in one of them (test/ci.test.ts checks).
+        models: [Lockstep.Players, Lockstep.Resync Lockstep.Retune Lockstep.Spectator, Match]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node from mise.toml; the tla task adds Java
+      - name: Model-check the online protocol
+        run: mise run tla ${{ matrix.models }}
+
   # Eight machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
@@ -41,12 +72,7 @@ jobs:
         run: npx playwright install chromium --only-shell # (the headless browser is all the tests use; without --with-deps: the machine has all it needs but some fonts, and apt's servers fail now and then)
       - name: UI tests # builds the game first (playwright.config.ts webServer)
         id: ui
-        # Dealt out one by one, as slow tests come in runs: --shard would give one machine all of ability-fx and draw-cost.
-        run: |
-          npx playwright test --list > all-tests.txt
-          grep ' › ' all-tests.txt | awk 'NR % ${{ strategy.job-total }} == ${{ strategy.job-index }}' > my-tests.txt
-          npx playwright test --test-list my-tests.txt --list | grep "^Total: $(wc -l < my-tests.txt) tests" # none lost on the way
-          npx playwright test --test-list my-tests.txt --workers 1
+        run: node tools/e2e-part.ts ${{ matrix.part }} ${{ strategy.job-total }}
       # Recording a trace makes drawing tests take about half as long again, so only failed tests get one.
       - name: Run the failed tests again, recording traces (the job still fails)
         if: failure() && steps.ui.conclusion == 'failure'

@@ -41,8 +41,8 @@ async function check(page: Page, name: string, want: (typeof CASES)[number][1]):
       const cfg = k.config.ships.find((s) => s.primary?.name === name || s.secondary?.name === name)!;
       const enemy = k.config.ships.find((s) => s.id !== cfg.id)!;
       k.startMatch({ ships: [cfg.id, enemy.id], humans: [true, true], seed: 2 });
+      for (let i = 0; i < 4; i++) { k.setRendering(i === 0); k.tick(1 / 10); } // a little history for a rewind
       k.setRendering(true);
-      for (let i = 0; i < 4; i++) k.tick(1 / 10); // a little history for a rewind
       const s = k.world!.ships[0];
       s.energy = s.cfg.energy.max;
       k.world!.useAbility(s, cfg.primary?.name === name ? 'primary' : 'secondary');
