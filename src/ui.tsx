@@ -777,13 +777,13 @@ function playerTag(g: Game, i: number) {
  */
 function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
   return (
-    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex justify-between" hidden={hidden}>
+    <div id="hud" className="pointer-events-none absolute inset-x-2.5 top-2.5 flex items-start justify-between" hidden={hidden}>
       {[0, 1].map((i) => {
         const ship = g.world?.ships[i];
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div className="phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
+            <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
           </HudPanel>);

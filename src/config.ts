@@ -3,7 +3,7 @@
 
 import { deepMerge } from './util.ts';
 import { ABILITY_DEFAULTS, BURST_DEFAULTS, NET_DEFAULTS, SHIP_DEFAULTS, TEAM_DEFAULTS } from './config-defaults.ts';
-import { checkFile, ConfigError, describeProblems, problemText, suggest, type ConfigFileKind, type Problem } from './schema.ts';
+import { checkFile, ConfigError, describeProblems, problemText, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES } from './abilities/index.ts';
@@ -49,7 +49,7 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   };
   const refuse = () => {
     const serious = problems.filter((p) => !p.harmless);
-    if (serious.length) throw new ConfigError(describeProblems(serious));
+    if (serious.length) throw new ConfigError(describeProblems(serious), describeProblems(serious.map(withoutTyped)));
   };
   const [game, controls, index, sound, net, teams] = await Promise.all([
     read<Config['game']>('game', 'config/game.json'),
@@ -85,7 +85,7 @@ function sharedIds(files: string[], ships: unknown[]): Problem[] {
   return ships.flatMap((ship, i) => {
     const { id } = ship as ShipConfig, first = owner.get(id);
     if (first === undefined) { owner.set(id, files[i]); return []; }
-    return [{ where: `config/ships/${files[i]}.json: id`, message: `must be this ship's own: config/ships/${first}.json has "${id}" too` }];
+    return [{ where: `config/ships/${files[i]}.json: id`, message: `must be this ship's own: config/ships/${first}.json has "${id}" too`, typed: `"${id}"` }];
   });
 }
 

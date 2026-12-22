@@ -436,3 +436,25 @@ test('fire held through the countdown between duels still fires as the next one 
   expect(after.shots).toBeGreaterThan(0);
   await page.keyboard.up('KeyF');
 });
+
+test('a ship name too long for the HUD stays inside its panel', async ({ page }) => {
+  await openGame(page);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, [a, b] = k.config.ships;
+    a.name = b.name = 'W'.repeat(60); // as a mod might
+    k.setRendering(false);
+    k.startMatch({ ships: [a.id, b.id], humans: [true, false], seed: 1 });
+    k.tick(1 / 60);
+    k.world!.ships[1].cfg = { ...k.world!.ships[1].cfg, name: 'Talon' };
+    k.togglePause(); // draws the HUD with the second player's name short again
+  });
+  // The other player's panel keeps its own height.
+  const height = async (p: string) => (await page.locator(`#hud ${p}`).boundingBox())!.height;
+  expect(await height('.p1')).toBeLessThan(await height('.p0'));
+  for (const p of ['.p0', '.p1']) {
+    const panel = (await page.locator(`#hud ${p}`).boundingBox())!;
+    const box = (await page.locator(`#hud ${p} .ship`).boundingBox())!;
+    expect(box.x, p).toBeGreaterThanOrEqual(panel.x);
+    expect(box.x + box.width, p).toBeLessThanOrEqual(panel.x + panel.width);
+  }
+});
