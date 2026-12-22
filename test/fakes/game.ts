@@ -80,14 +80,14 @@ export class FakeGame implements Shared {
     if ((mode !== 'duel' && mode !== 'team') || mode === this.mode || (this.online?.watching && !fromNet)) return;
     this.mode = mode;
     for (const p of this.picks) p.ready = false;
-    if (this.online && !fromNet) { this.online.link.send({ type: 'mode', mode }); this.online.sendPick(); }
+    if (!fromNet) this.online?.settingChanged('mode');
   }
 
   setHazardLevel(level: unknown, { fromNet = false } = {}): void {
     if (!isHazardLevel(level) || level === this.hazardLevel || (this.online?.watching && !fromNet)) return;
     this.hazardLevel = level;
     for (const p of this.picks) p.ready = false;
-    if (this.online && !fromNet) { this.online.link.send({ type: 'hazards', level }); this.online.sendPick(); }
+    if (!fromNet) this.online?.settingChanged('hazards');
   }
 
   /** A player changed their own pick in the picker. */

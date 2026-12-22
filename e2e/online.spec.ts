@@ -551,8 +551,22 @@ test('while the other player\'s game has gone quiet, the ships standing still ma
   });
   expect(quiet).toEqual({ waiting: true, hiccup: 1, after: 0, puffs: 0 });
 
-  // It comes back, and so does the engine.
-  await run(host, guest, 20);
+  // Its page runs again, but only once a second: the picture, and so the camera, keeps up with the match.
+  const at = () => host.page.evaluate(() => { const k = window.kirbyMelee; return { waiting: k.netWaiting(), drawn: k.renderer.time, played: k.online!.lock!.tick * k.world!.dt }; });
+  await host.page.evaluate(() => window.kirbyMelee.setRendering(true));
+  const before = await at();
+  for (let s = 0; s < 3; s++) {
+    await guest.page.evaluate(() => { for (let i = 0; i < 15; i++) window.kirbyMelee.tick(1 / 60); });
+    await host.page.evaluate(() => { for (let i = 0; i < 60; i++) window.kirbyMelee.tick(1 / 60); });
+  }
+  const after = await at();
+  expect(after.waiting).toBe(true);
+  expect(after.played - before.played).toBeGreaterThan(0.4);
+  expect(after.drawn - before.drawn).toBeCloseTo(after.played - before.played, 5);
+  await host.page.evaluate(() => window.kirbyMelee.setRendering(false));
+
+  // It comes back, and so does the engine, once play has run on for half a second.
+  await run(host, guest, 50);
   expect(await engines()).toBe(1);
   expect(host.errors).toEqual([]);
   expect(guest.errors).toEqual([]);
@@ -654,7 +668,7 @@ test('a match whose guest has gone silent counts down on the host\'s screen, and
       expect(notice.x).toBeGreaterThanOrEqual(left.x + left.width);
       expect(notice.x + notice.width).toBeLessThanOrEqual(right.x);
     }
-    await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = 0; k.live = ''; k.render(); }); // the guest's keys came
+    await h.evaluate(() => { const k = window.kirbyMelee; k.online!.stalled = k.online!.waitShown = 0; k.live = ''; k.render(); }); // the guest's keys came
     await expect(wait).toHaveCount(0);
     expect(await box('#btn-resume')).toEqual(resume);
     await h.evaluate(() => { window.kirbyMelee.online!.stalled = 5; });

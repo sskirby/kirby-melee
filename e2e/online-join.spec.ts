@@ -251,7 +251,7 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   await knock(page);
   await page.evaluate(() => {
     const o = window.kirbyMelee.online!, [sp] = o.spectators;
-    o.fromSpectator(sp, { type: 'hello', v: 0, config: o.configHash });
+    o.fromSpectator(sp, { type: 'hello', v: 0, config: o.configHash, n: 0 });
   });
   await says(page, 1, { type: 'watch' });
   expect(await page.evaluate(() => window.kirbyMelee.online!.watcherCount)).toBe(1);
