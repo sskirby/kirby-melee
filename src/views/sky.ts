@@ -49,8 +49,9 @@ export class SkyView {
   obj = new THREE.Group();
   /** The painting of nebulas. */
   picture: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  /** Where each galaxy belongs, before `fit` spreads them over the view, is its `userData.at`. */
   galaxies: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  /** Where each galaxy belongs and how big it is, before `fit` spreads them over the view. */
+  galaxyPlaces: { x: number; y: number; size: number }[] = [];
   /** Pictures fading in after their textures arrive, `t` seconds ago. */
   fadeIns: { material: THREE.MeshBasicMaterial; opacity: number; t: number }[] = [];
   /** The stars behind the nebulas and those in front. */
@@ -111,10 +112,9 @@ export class SkyView {
       if (!far) placed.push({ x, y, share });
       const type = !far && i < GALAXY_TYPES.length ? GALAXY_TYPES[i] : GALAXY_TYPES[Math.floor(rng() * GALAXY_TYPES.length)];
       const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-      m.scale.setScalar(distance * share);
       m.rotation.z = rng() * FULL_TURN;
       m.position.z = CAMERA_Z - distance;
-      m.userData.at = { x: x * distance, y: y * distance };
+      this.galaxyPlaces.push({ x: x * distance, y: y * distance, size: distance * share });
       m.renderOrder = BEHIND;
       this.galaxies.push(m);
       this.obj.add(m);
@@ -203,7 +203,13 @@ export class SkyView {
     const far = spreadOf(FAR_LAYER[0]), near = spreadOf(NEAR_LAYER[0]);
     this.stars[0].scale.set(far.x, far.y, 1);
     this.stars[1].scale.set(near.x, near.y, 1);
-    for (const m of this.galaxies) m.position.set(m.userData.at.x * far.x, m.userData.at.y * far.y, m.position.z);
+    // Closer together in a narrower window, so smaller, or they would run into each other.
+    const shrink = Math.min(1, camera.aspect / USUAL_SHAPE);
+    this.galaxies.forEach((m, i) => {
+      const { x, y, size } = this.galaxyPlaces[i];
+      m.position.set(x * far.x, y * far.y, m.position.z);
+      m.scale.setScalar(size * shrink);
+    });
   }
 
   dispose(): void {

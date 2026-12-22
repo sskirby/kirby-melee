@@ -132,8 +132,20 @@ function horsehead(rng: Rng): Shape {
   };
 }
 
+/** The texture of a painting's dust and gas: lumps like a cauliflower's, with round tops and creases between them, and a fine grain. */
+export function texture(seed: number) {
+  const f1 = gradientNoise(seed + 5), f2 = gradientNoise(seed + 6);
+  return {
+    f1, f2,
+    lumps: (x: number, y: number): number => { const a = f1(x * 11, y * 11), b = f2(x * 24, y * 24); return 0.5 - Math.sqrt(a * a + 0.03) - Math.sqrt(b * b + 0.03) * 0.5; },
+    fine: (x: number, y: number): number => f1(x * 50 + 7, y * 50) + f2(x * 105, y * 105) * 0.5,
+  };
+}
+/** How far the texture is dragged along by the broad swirls (see Broad's warp). */
+export const TEXTURE_WARP = 0.1;
+
 /** Everything about a painting that its seed settles, and the broad strokes made from it. */
-function plan({ kind, seed }: SkySpec) {
+export function plan({ kind, seed }: SkySpec) {
   const rng = makeRng(seed);
   const n1 = gradientNoise(seed + 1), n2 = gradientNoise(seed + 2);
   const aspect = SKY_W / SKY_H;
@@ -225,7 +237,7 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
     return lerp(p[i][k], p[Math.min(p.length - 1, i + 1)][k], at - i);
   };
 
-  const f1 = gradientNoise(seed + 5), f2 = gradientNoise(seed + 6);
+  const { f1, f2, lumps: lumpsAt, fine: fineAt } = texture(seed);
   const out = new Uint8ClampedArray(W * (y1 - y0) * 4);
   const f = new Float32Array(FIELDS);
   const sample = (px: number, py: number) => {
@@ -245,10 +257,9 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
       sample(px, py);
       into.empty[px] = f[1] < 0.002 && f[3] < 0.002 && (f[0] < -0.12 || f[10] > 0.998) ? 1 : 0;
       if (into.empty[px]) { into.lumps[px] = into.fine[px] = 0; continue; }
-      const x = (px / W - 0.5) * aspect + f[4] * 0.1, y = py / H - 0.5 + f[5] * 0.1;
-      const a = f1(x * 11, y * 11), b = f2(x * 24, y * 24);
-      into.lumps[px] = 0.5 - Math.sqrt(a * a + 0.03) - Math.sqrt(b * b + 0.03) * 0.5;
-      into.fine[px] = f1(x * 50 + 7, y * 50) + f2(x * 105, y * 105) * 0.5;
+      const x = (px / W - 0.5) * aspect + f[4] * TEXTURE_WARP, y = py / H - 0.5 + f[5] * TEXTURE_WARP;
+      into.lumps[px] = lumpsAt(x, y);
+      into.fine[px] = fineAt(x, y);
     }
   };
   let below = row(), here = row();

@@ -197,6 +197,25 @@ test('stars reach every part of the widest window, and the sky stays put when th
   for (const [one, other] of seen.edges) expect(Math.hypot(one[0] - other[0], one[1] - other[1]), 'one step across the edge').toBeLessThan(1);
 });
 
+test('the big galaxies stay clear of each other in a window taller than wide', async ({ page }) => {
+  await openGame(page);
+  await resizeTo(page, 200, 320);
+  const overlaps = await page.evaluate(() => {
+    const k = window.kirbyMelee, r = k.renderer, out: string[] = [];
+    r.composer.render = () => {};
+    k.setRendering(true);
+    for (let seed = 1; seed <= 12; seed++) {
+      k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed });
+      k.tick(1 / 60);
+      // Where each is on the screen and how big, both in shares of its distance.
+      const big = r.sky!.galaxies.slice(0, k.config.game.render.galaxyCount).map((m) => { const d = r.bgCamera.position.z - m.position.z; return { x: m.position.x / d, y: m.position.y / d, r: m.scale.x / d / 2 }; });
+      big.forEach((a, i) => big.slice(i + 1).forEach((b) => { if (Math.hypot(a.x - b.x, a.y - b.y) < 0.8 * (a.r + b.r)) out.push(`seed ${seed}`); }));
+    }
+    return out;
+  });
+  expect(overlaps).toEqual([]);
+});
+
 test("the central body's pictures are asked for before the sky's", async ({ page }) => {
   await openGame(page);
   const asked = await page.evaluate(() => {
@@ -332,13 +351,13 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   const cdp = await page.context().newCDPSession(page);
   const size = () => page.evaluate(() => {
     const r = window.kirbyMelee.renderer;
-    return { canvas: r.canvas.width / innerWidth, composer: r.composer.renderTarget1.width / innerWidth, stars: r.sky!.starMaterial.uniforms.pixelRatio.value as number };
+    return { canvas: r.canvas.width / innerWidth, composer: r.composer.renderTarget1.width / innerWidth, stars: r.sky!.starMaterial.uniforms.pixelRatio.value as number, cluster: r.sky!.clusterMaterial.uniforms.pixelRatio.value as number };
   });
-  expect(await size()).toEqual({ canvas: 1, composer: 1, stars: 1 });
+  expect(await size()).toEqual({ canvas: 1, composer: 1, stars: 1, cluster: 1 });
   const change = async (density: number, width: number, how: string) => {
     // (The window narrows a little each time, or this emulated screen tells the page nothing at all.)
     await cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 200, deviceScaleFactor: density, mobile: false });
-    await expect.poll(size, { message: `${density} pixels a CSS pixel, ${how}` }).toEqual({ canvas: density, composer: density, stars: density });
+    await expect.poll(size, { message: `${density} pixels a CSS pixel, ${how}` }).toEqual({ canvas: density, composer: density, stars: density, cluster: density });
   };
   // Zooming the browser resizes the page.
   await page.evaluate(() => { const r = window.kirbyMelee.renderer; r.densityChange?.removeEventListener('change', r.onResize); });
@@ -346,6 +365,14 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
   // Another screen may not: then only the change of density tells it, each time.
   await page.evaluate(() => window.removeEventListener('resize', window.kirbyMelee.renderer.onResize));
   for (const [i, density] of [1.5, 1, 2].entries()) await change(density, 316 - 2 * i, 'told by the density alone');
+  // The next match's sky starts out right.
+  expect(await page.evaluate(() => {
+    const k = window.kirbyMelee, last = k.renderer.sky;
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 77 });
+    k.tick(1 / 60);
+    return k.renderer.sky !== last;
+  }), 'a new sky').toBe(true);
+  expect(await size()).toEqual({ canvas: 2, composer: 2, stars: 2, cluster: 2 });
 });
 
 test('a renderer that has handed its canvas to the next one no longer follows the screen\'s sharpness', async ({ page }) => {

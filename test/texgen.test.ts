@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planetPixels, PLANET_H, PLANET_W } from '../src/texgen.ts';
-import { facing, galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, skyPixels, towards } from '../src/skygen.ts';
+import { facing, galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, plan, skyPixels, texture, TEXTURE_WARP, towards } from '../src/skygen.ts';
 import { makeRng } from '../src/util.ts';
 import { skyPalettes } from '../src/views/sky.ts';
 
@@ -53,6 +53,28 @@ test('a slope is lit when it faces the stars', () => {
   assert.ok(facing(to, 0, -1) > 0, 'its top side');
   assert.ok(facing(to, 1, 0) < 0, 'its left side');
 });
+
+for (const kind of ['pillars', 'horsehead'] as const) {
+  test(`the lumps in the dust of a sky of ${kind} are painted brighter on the side that faces the stars`, () => {
+    const H = 270, W = 480, spec = { kind, palettes: [['#1a0b3a', '#c04f9e', '#ff9a8b']], seed: 5 };
+    const px = skyPixels(spec, 0, H, H), { broad, light, aspect } = plan(spec), { lumps } = texture(spec.seed);
+    // Does brightness go with facing the stars, among the dust that light reaches? (1: always, -1: the other way round.)
+    let n = 0, a = 0, b = 0, aa = 0, bb = 0, ab = 0;
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const o = (j * W + i) * 4, bright = px[o] + px[o + 1] + px[o + 2];
+      if (px[o + 3] < 235 || bright < 60) continue;
+      const at = (i: number, j: number) => {
+        const x = (i / W - 0.5) * aspect, y = j / H - 0.5, { warpX, warpY } = broad(x, y);
+        return lumps(x + warpX * TEXTURE_WARP, y + warpY * TEXTURE_WARP);
+      };
+      const here = at(i, j), faces = facing(towards(light, (i / W - 0.5) * aspect, j / H - 0.5), at(i + 1, j) - here, at(i, j + 1) - here);
+      n++; a += bright; b += faces; aa += bright * bright; bb += faces * faces; ab += bright * faces;
+    }
+    const together = (n * ab - a * b) / Math.sqrt((n * aa - a * a) * (n * bb - b * b));
+    assert.ok(n > 500, `${n} pixels to go by`);
+    assert.ok(together > 0.15, `brightness goes with facing the stars: ${together}`);
+  });
+}
 
 test('with no colour sets picked for a match, all of them get their turn in every part of the sky', () => {
   const all = ['#100000', '#200000', '#300000', '#400000', '#500000'].map((c) => [c]), rng = makeRng(1);
