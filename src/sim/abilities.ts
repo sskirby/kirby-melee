@@ -5,7 +5,7 @@ import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../an
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
-import { TRAIL_STEP, isCloaked, type JumpSpec } from './common.ts';
+import { TRAIL_STEP, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
@@ -150,18 +150,15 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
 export function release(world: World, s: Ship, slot: Slot): void {
   const ab = s.cfg[slot];
   if (ab?.type === 'projectile' && ab.burst && ab.burstOnRelease) {
-    for (const p of world.projectiles) if (p.alive && p.owner === s && p.ability === ab) { p.alive = false; burst(world, p); }
+    for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) { p.alive = false; burst(world, p); }
   }
 }
 
-/**
- * How many of an ability's shots and drones a ship has out, for maxActive. Only those it launched
- * itself: two ships of a kind share the ability, so ones turned by an effector have to be left out.
- */
+/** How many of the shots and drones it launched with an ability a ship has out, for maxActive. Stolen ones don't count. */
 export function countActive(world: World, s: Ship, ab: Ability): number {
   let n = 0;
-  for (const p of world.projectiles) if (p.alive && p.owner === s && p.ability === ab && !p.turned) n++;
-  for (const d of world.drones) if (d.alive && d.owner === s && d.ab === ab && !d.turned) n++;
+  for (const p of world.projectiles) if (p.alive && isOwn(p, s, ab)) n++;
+  for (const d of world.drones) if (d.alive && isOwn(d, s, ab)) n++;
   return n;
 }
 
@@ -432,8 +429,8 @@ export function pulse(world: World, s: Ship, ab: AreaAbility): void {
 
 /** Effector: an enemy shot changes sides and turns on its maker, or just turns back if its maker is cloaked. */
 export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbility): void {
+  p.launcher ??= p.owner;
   p.owner = s;
-  p.turned = true;
   p.noFriendly = true;
   p.missed = null;
   if (p.orbit && !p.launched) p.launched = true;
@@ -450,8 +447,8 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
 
 /** Effector: an enemy drone defects. A crewed one docks its crew with its new side. */
 export function subvertDrone(world: World, s: Ship, d: Drone): void {
+  d.launcher ??= d.owner;
   d.owner = s;
-  d.turned = true;
   d.attached = null;
   d.color = s.cfg.secondary?.color ?? d.color;
   world.emit({ type: 'subvert', x: d.x, y: d.y, color: d.color });

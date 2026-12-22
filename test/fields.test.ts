@@ -7,6 +7,7 @@ import { ability } from './helpers.ts';
 import { byId, duel, run, hold, weightless } from './arena.ts';
 import type { Ship, SimEvent } from '../src/sim.ts';
 import type { Ability, Input, ShipConfig } from '../src/types.ts';
+import { AIPilot } from '../src/ai.ts';
 import { ABILITIES } from '../src/abilities/index.ts';
 import { radians } from '../src/angles.ts';
 import { fireProjectiles, shootDown } from '../src/sim/projectiles.ts';
@@ -76,8 +77,8 @@ test('the effector turns enemy missiles and drones on their owner', () => {
   assert.equal(s.crew, s.cfg.crew);
 });
 
-test('shots and drones turned by the effector do not use up the limit of a ship of the same kind', () => {
-  const launches = (cfg: ShipConfig, steal: boolean) => {
+test('shots and drones turned by the effector do not use up the limit of a ship of the same kind, unless it launched them', () => {
+  const launches = (cfg: ShipConfig, steal: 'nobody' | 'thief' | 'and back') => {
     const { w, s, t } = duel(cfg.id, cfg.id, { aCfg: cfg, bCfg: cfg, rules: weightless });
     const { maxActive } = cfg.primary as { maxActive: number };
     t.x = 2000;
@@ -90,25 +91,46 @@ test('shots and drones turned by the effector do not use up the limit of a ship 
     fill(1, t);
     const theirs = out();
     assert.equal(theirs.length, maxActive);
-    if (steal) {
-      for (const e of theirs) { e.x = s.x + 50; e.y = s.y; }
-      s.energy = s.cfg.energy.max;
-      w.useAbility(s, 'secondary');
-      assert.ok(theirs.every((e) => e.owner === s), 'all turned');
-      for (const e of theirs) { e.x = 1000; e.y = 1000; e.vx = e.vy = 0; }
-    }
+    const turn = (thief: Ship) => {
+      for (const e of theirs) { e.x = thief.x + 50; e.y = thief.y; }
+      thief.energy = thief.cfg.energy.max;
+      w.useAbility(thief, 'secondary');
+      assert.ok(theirs.every((e) => e.owner === thief), 'all turned');
+    };
+    if (steal !== 'nobody') turn(s);
+    if (steal === 'and back') turn(t);
+    const shooter = steal === 'and back' ? t : s;
     let launched = 0;
     while (launched <= maxActive) {
-      s.energy = s.cfg.energy.max;
-      s.cd.primary = 0;
-      if (!w.useAbility(s, 'primary')) break;
+      shooter.energy = shooter.cfg.energy.max;
+      shooter.cd.primary = 0;
+      if (!w.useAbility(shooter, 'primary')) break;
       launched++;
     }
-    assert.equal(launched, maxActive, `${cfg.primary!.type}, ${steal ? 'after stealing' : 'nothing stolen'}`);
+    assert.equal(launched, steal === 'and back' ? 0 : maxActive, `${cfg.primary!.type}, stolen by ${steal}`);
   };
   const knives = byId('polite_disagreement');
   const drones: ShipConfig = { ...knives, primary: { ...ABILITIES.summon.defaults, name: 'Drones', type: 'summon', crewFromShip: false } as Ability };
-  for (const cfg of [knives, drones]) for (const steal of [false, true]) launches(cfg, steal);
+  for (const cfg of [knives, drones]) for (const steal of ['nobody', 'thief', 'and back'] as const) launches(cfg, steal);
+});
+
+test('letting go of the fire key bursts the ship\'s own crystal, not one it turned with the effector', () => {
+  const cfg = { ...byId('shard_lattice'), secondary: byId('polite_disagreement').secondary };
+  const { w, s, t } = duel(cfg.id, cfg.id, { aCfg: cfg, bCfg: cfg, rules: weightless });
+  w.step([{}, { primary: true }]); // the other ship's first, so that is the one found first
+  w.step([{ primary: true }, { primary: true }]);
+  const [stolen, own] = w.projectiles;
+  assert.deepEqual([own.owner, stolen.owner], [s, t]);
+  Object.assign(stolen, { x: s.x, y: s.y + 100 });
+  s.energy = s.cfg.energy.max;
+  w.useAbility(s, 'secondary');
+  assert.equal(stolen.owner, s);
+  const pilot = new AIPilot(w, s);
+  Object.assign(own, { x: -1000, y: 400 });
+  Object.assign(stolen, { x: t.x, y: t.y + 60 }); // only a pilot that takes it for its own would let go now
+  assert.equal(pilot.update().primary, true);
+  w.step([{}, { primary: true }]);
+  assert.deepEqual([own.alive, stolen.alive], [false, true]);
 });
 
 test('a pulse catches a shot whose edge is inside it, as it does a ship', () => {
