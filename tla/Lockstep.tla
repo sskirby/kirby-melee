@@ -274,7 +274,7 @@ Follow(n) ==
   LET s == node[n]
       r == FullStep(s, n)
   IN /\ s.started /\ s.tick < MaxTick
-     /\ s.tick < s.fed
+     /\ None \notin s.inp[0][s.tick]
      /\ node' = [node EXCEPT ![n] = r.s]
      /\ chan' = Send(chan, r.out)
      /\ UNCHANGED <<specReady, joined, keyVars, hostVars, presses, drifts>>
@@ -343,14 +343,14 @@ RecvHash(c, n, m) ==
    far behind it has fallen. *)
 RecvSnap(c, n, m) ==
   LET s == node[n]
-      asked == s.awaiting /\ ~s.pending.on
+      wanted == s.awaiting /\ ~s.pending.on
       \* Older than the input history (the keys, on a channel of their own, ran on ahead of it): ask again.
       old == m.n < s.tick - History + 1
-      take == asked /\ ~old /\ (n = S \/ m.n <= s.tick + History)
+      take == wanted /\ ~old /\ (n = S \/ m.n <= s.tick + History)
       s2 == IF ~take THEN s
             ELSE IF m.n <= s.tick \/ n = S THEN [Apply(s, m.n, m.p) EXCEPT !.fed = IF m.n > @ THEN m.n ELSE @]
             ELSE [s EXCEPT !.pending = [on |-> TRUE, n |-> m.n, p |-> m.p]]
-  IN Deliver(c, m, s2, IF asked /\ old THEN << <<ToHost(n), [type |-> "resync"]>> >> ELSE <<>>, specReady)
+  IN Deliver(c, m, s2, IF wanted /\ old THEN << <<ToHost(n), [type |-> "resync"]>> >> ELSE <<>>, specReady)
 
 (* 'feed' at the spectator: both players' inputs for a tick. One too far ahead to keep means this
    spectator has fallen far behind (its tab was hidden, say): it asks for the host's world instead. *)

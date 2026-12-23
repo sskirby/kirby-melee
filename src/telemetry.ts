@@ -237,11 +237,14 @@ const HIGH_DELAY_MS = 100;
 /** A wait this long is the other player away (their tab hidden: it stops playing), not lag. */
 const AWAY_MS = 3000;
 
+/** What a Lockstep counts. */
+type FoughtDuel = { me: number; tick: number; resyncs: number; lateTicks: number };
+
 /**
  * How one online match held up for a player: time spent waiting for the other
- * player's keys (the game stalls), the round trips measured, and the input
+ * player (the game stalls), the round trips measured, and the input
  * delay they set (src/net.ts, Lockstep.retune). Paused time is left out, as in
- * MatchStats. Each duel begins with a short wait for the other side's first keys.
+ * MatchStats. Each duel begins with a short wait for the other side's first words.
  */
 export class NetStats {
   /** Seconds of play lost waiting on the other player, in all (not counting their being away). */
@@ -264,19 +267,31 @@ export class NetStats {
   private lost = 0;
   /** The running wait's share of playMs and highDelayMs: counted once it ends, unless the other player was away. */
   private waitHigh = 0;
-  private duel: { resyncs: number } | null = null;
+  /** Host: ticks played, and those played without the guest's keys for them, over the duels before this one. */
+  private hosted = { tick: 0, lateTicks: 0 };
+  private duel: FoughtDuel | null = null;
   private resyncsBefore = 0;
 
   /** World resyncs, over every duel of the match. */
   get resyncs(): number { return this.resyncsBefore + (this.duel?.resyncs ?? 0); }
 
+  /** Host: the share of ticks played without the guest's keys, which had not come in time; null for a guest. */
+  get lateShare(): number | null {
+    const now = this.duel ?? { me: 1, tick: 0, lateTicks: 0 };
+    return now.me === 0 ? (this.hosted.lateTicks + now.lateTicks) / Math.max(1, this.hosted.tick + now.tick) : null;
+  }
+
   /**
    * One frame of play that took `ms` and played `played` ms of the match: `waited` if it
-   * stopped short for want of the other player's keys (all of the frame or part of it).
-   * `delayMs` is this player's input delay. `duel` is the running duel's Lockstep, for its resync count.
+   * stopped short for want of a word from the other player (all of the frame or part of it).
+   * `delayMs` is this player's input delay. `duel` is the running duel's Lockstep, for what it counts.
    */
-  frame(ms: number, played: number, waited: boolean, delayMs: number, duel: { resyncs: number }): void {
-    if (duel !== this.duel) { this.resyncsBefore = this.resyncs; this.duel = duel; }
+  frame(ms: number, played: number, waited: boolean, delayMs: number, duel: FoughtDuel): void {
+    if (duel !== this.duel) {
+      this.resyncsBefore = this.resyncs;
+      if (this.duel) this.hosted = { tick: this.hosted.tick + this.duel.tick, lateTicks: this.hosted.lateTicks + this.duel.lateTicks };
+      this.duel = duel;
+    }
     const high = delayMs > HIGH_DELAY_MS + 0.5 ? ms : 0; // (12 ticks of 0.008333 s is 100 ms, give or take)
     if (!waited) {
       this.endWait();
@@ -376,6 +391,7 @@ export function onlineNumbers(stats: MatchStats): Record<string, number> | null 
     worst_delay_ms: round(Math.max(0, ...n.delays)),
     resyncs: n.resyncs,
     aways: n.aways,
+    ...(n.lateShare === null ? {} : { late_keys_share: Math.round(n.lateShare * 1000) / 1000 }),
     high_delay_share: n.playMs ? Math.round((n.highDelayMs / n.playMs) * 1000) / 1000 : 0,
   };
 }
@@ -399,7 +415,7 @@ export function reportOutOfTurn(type: string, where: { role: string; state: stri
 }
 
 const ONLINE_UNITS: Record<string, string> = {
-  wait_share: 'ratio', high_delay_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
+  wait_share: 'ratio', late_keys_share: 'ratio', high_delay_share: 'ratio', wait_seconds: 'second', worst_wait_ms: 'millisecond',
   ping_ms: 'millisecond', worst_ping_ms: 'millisecond', delay_ms: 'millisecond', worst_delay_ms: 'millisecond',
 };
 

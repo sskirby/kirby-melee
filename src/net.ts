@@ -281,7 +281,7 @@ export class Lockstep {
       this.scheduleNext(local);
     } else {
       this.scheduleNext(local);
-      if (!this.backlog) return false;
+      if (!this.inputs[0].has(this.tick)) return false; // (a spectator may have been fed later ones: see 'feed')
     }
     this.stepOnce();
     return true;

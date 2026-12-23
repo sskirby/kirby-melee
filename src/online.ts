@@ -1768,8 +1768,9 @@ export class OnlineSession {
       this.feed = [];
       this.broadcast(this.matchMessage());
     }
-    this.stalled = this.waitShown = 0;
+    this.stalled = this.waitShown = this.hurry = 0;
     this.owed = nothingOwed();
+    this.spares = [];
     this.resumed = false;
     g.beginPlaying();
     if (!back && isPlayer(this.me) && this.away[this.me]) { this.lock.pauseNow(); this.flushFeed(); } // it began while we were looking elsewhere

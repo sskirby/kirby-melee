@@ -674,6 +674,16 @@ test('a snapshot tells a spectator who missed the pause who paused', () => {
   assert.equal(spectator.pausedBy, -1, 'only a player can have paused');
 });
 
+// Found by the TLA+ model (tla/Lockstep.tla): what a spectator is fed while it is too far behind is dropped, and what comes later is not.
+test('a spectator does not play past ticks it was not told of', () => {
+  const s = new Lockstep({ world: new World(game, [ships[2], ships[5]], { seed: 77 }), me: SPECTATOR, delayTicks: 12, hashEvery: 60, send: () => {} });
+  s.receive({ type: 'feed', t: 0, b: [0, 0] });
+  s.receive({ type: 'feed', t: 3, b: [0, 0] });
+  assert.equal(s.advance(NO_KEYS), true);
+  assert.equal(s.advance(NO_KEYS), false);
+  assert.equal(s.tick, 1);
+});
+
 // Found by the TLA+ model (tla/Lockstep.tla): a hidden tab stops playing but keeps receiving.
 test('a spectator whose tab was hidden for a long time jumps back to the match', () => {
   let frame = 0;

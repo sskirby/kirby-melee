@@ -8,9 +8,10 @@
 (* to what matters here: a copy's world ends with the winner fixed for     *)
 (* that duel (`fate`), unless the guest's copy has drifted, in which case  *)
 (* it may end with any result, or not at all. A copy can only play on      *)
-(* while the other side still sends inputs: once one side stops, the       *)
-(* other reaches its world's end only if it falls within the inputs it     *)
-(* already has (`grace`), which identical worlds always do.                *)
+(* while the other side does: once the host stops, the guest reaches its   *)
+(* world's end only if it falls within the ticks the host played           *)
+(* (`grace`), which identical worlds always do; and the host plays on      *)
+(* without the guest for a second at most.                                 *)
 (*                                                                         *)
 (* Covered: picking and readying (toggles in the menu, Rematch), starting  *)
 (* a match, drift and resync, how a duel or match ends (the host's word),  *)
@@ -75,7 +76,7 @@ VARIABLES st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts,
           levels,  \* times a player changed it
           nth,     \* the guest's changes of it: how many it made, and the latest the host has taken
           undone,  \* the guest's latest level was replaced by one the host named before it knew of it
-          held,    \* guest: the host's word on how a duel match ended, while it lacks the host's last keys
+          held,    \* guest: the host's word on how a duel match ended, while it lacks the host's last ticks
           link,    \* "up", "down" (the guest is gone, unnoticed), "kept" (its seat is, by the host) or "back" (in its seat, but without the match)
           drops    \* times the guest was lost
 
@@ -165,8 +166,8 @@ Resync ==
   /\ drift' = FALSE
   /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drifts, fate, result, grace, toggles, chan, stale, cfgVars>>
 
-(* p stops stepping this duel. In lockstep the other side gets only as far as the inputs p already
-   sent: with identical worlds that is exactly where its world ends too; a drifted guest's world
+(* p stops stepping this duel. The other side gets only as far as the ticks p played (or a moment
+   further, if p is the guest): with identical worlds that is exactly where its world ends too; a drifted guest's world
    may or may not end in time. *)
 Stopping(p) ==
   grace' \in { [grace EXCEPT ![Other(p)] = b] : b \in IF drift THEN BOOLEAN ELSE {TRUE} }
@@ -332,15 +333,15 @@ ShowEnding(w) ==
   /\ st' = [st EXCEPT ![G] = IF LastDuel(G) THEN "over" ELSE "between"]
   /\ nextMe' = [nextMe EXCEPT ![G] = FALSE]
 
-(* The host's last keys, sent again, reach a guest that lacked them, and it plays to the end. The host
+(* The host's last ticks, sent again, reach a guest that lacked them, and it plays to the end. The host
    sends them only while it is on the result screen (Game.tick): back at the picker its lockstep is gone. *)
-KeysArrive ==
+TicksArrive ==
   /\ held # None /\ st[H] = "over"
   /\ ShowEnding(held) /\ held' = None
   /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, chan, stale, cfgVars, lvlVars>>
 
 (* The guest's page or its connection is gone in the middle of a match, with all the guest knew: its own config
-   and hazard level are back. The host may have the keys to play on to the end of the duel. *)
+   and hazard level are back. The host plays on for a moment, perhaps to the end of the duel. *)
 Drop ==
   /\ link = "up" /\ drops < MaxDrops /\ st[H] \in {"playing", "between"}
   /\ link' = "down" /\ drops' = drops + 1
@@ -379,7 +380,7 @@ Game(c) ==
 
 (* Someone has the seat, so messages go both ways. *)
 Seated == link \in {"up", "back"}
-(* The guest was lost, but the host had the keys to play its match to the end: there is none to come back to. *)
+(* The guest was lost, but the host played its match to the end before it noticed: there is none to come back to. *)
 LostLate == link = "down" /\ st[H] = "over"
 
 Receive(p) ==
@@ -397,7 +398,7 @@ Receive(p) ==
           [] msg.type = "pick" /\ p = G ->
                /\ chan' = c1
                /\ seen' = [seen EXCEPT ![G] = [r |-> msg.ready, round |-> msg.round, cfg |-> msg.cfg, lvl |-> msg.lvl]]
-               \* The host has moved on from the result and stops sending its last keys again: show it without them.
+               \* The host has moved on from the result and stops sending its last ticks again: show it without them.
                /\ IF held # None /\ msg.round = m[G]
                   THEN ShowEnding(held) /\ held' = None
                   ELSE UNCHANGED <<result, st, nextMe, held>>
@@ -414,7 +415,7 @@ Receive(p) ==
                /\ chan' = c1
                /\ IF st[G] = "playing" /\ msg.m = m[G] /\ (msg.type = "over" \/ msg.k = k[G])
                   THEN \/ ShowEnding(msg.w) /\ UNCHANGED held
-                       \* The keys go on a channel of their own that loses some: the guest may lack the last ones.
+                       \* The ticks go on a channel of their own that loses some: the guest may lack the last ones.
                        \/ msg.type = "over" /\ held' = msg.w /\ UNCHANGED <<result, st, nextMe>>
                   ELSE UNCHANGED <<result, st, nextMe, held>>
                /\ UNCHANGED <<m, k, ready, seen, nextThem, wover, drift, drifts, fate, grace, toggles, stale, cfgVars, lvlVars>>
@@ -452,7 +453,7 @@ Receive(p) ==
                /\ UNCHANGED <<st, m, k, ready, seen, nextMe, nextThem, wover, drift, drifts, fate, result, grace, toggles, stale,
                               hcfg, gcfg, tweaks, mixed, editing, saving, opens, loading, waiting, lvlVars, held>>
           [] msg.type = "hazards" ->  \* the other player's level, taken in the picker or on the result screen
-               \* (A guest still short of the host's last keys shows the ending first, as for a pick.)
+               \* (A guest still short of the host's last ticks shows the ending first, as for a pick.)
                /\ IF p = G /\ held # None THEN ShowEnding(held) /\ held' = None ELSE UNCHANGED <<result, st, nextMe, held>>
                \* The host notes which of the guest's changes it is, during a match too. (OnlineSession.settingCounts)
                /\ nth' = IF p = H THEN [nth EXCEPT ![H] = msg.n] ELSE nth
@@ -484,7 +485,7 @@ Act ==
   \/ \E p \in Ps : (p = H \/ Seated) /\ ChangeLevel(p) /\ UNCHANGED held
   \/ (Drift \/ Resync \/ OpenEditor \/ SaveTweaks \/ SaveFailed \/ SaveSame \/ HostTweak \/ CloseEditor) /\ UNCHANGED <<lvlVars, held>>
   \/ GuestLoaded
-  \/ KeysArrive
+  \/ TicksArrive
 
 Next ==
   \/ ~LostLate /\ Act /\ UNCHANGED <<link, drops>>

@@ -7,9 +7,9 @@ nothing goes wrong in any of them. Unit tests try one order each; this tries
 all of them.
 
 Both cover messages that take any time to arrive (each direction keeps its
-order, as PeerJS's reliable data channels do; in `Lockstep` the players' keys,
-which have a channel of their own that keeps no order and is made up for by
-sending again, arrive in any order), browsers running at their own
+order, as PeerJS's reliable data channels do; in `Lockstep` the guest's keys and the host's word
+on what it played have a channel of their own, which loses some and is made up for by
+sending again, so they arrive at any moment beside the others), browsers running at their own
 pace, and a guest's world drifting from the host's (floating-point maths can
 round differently in another browser). Neither models the game itself: a world
 is either the host's or "drifted". Both begin once the browsers are connected:
@@ -23,37 +23,38 @@ Three browsers (host, guest, one spectator), covering:
 - a hidden tab that stops playing but keeps receiving,
 - either player pausing or resuming at any moment, or pausing by looking away
   (a page going out of sight asks for the pause at once, then stops playing),
-- either player lengthening or shortening its own input delay at any moment
-  (the code follows the ping),
+- the host playing on with the keys it has: the guest's may come in time or too late, whatever input delay
+  the guest has set and however far its own clock has run, and what it asked for late counts with the next tick,
+- the host waiting for a guest who has said nothing for too long,
 - the fingerprint check that notices a drift, and the resync that copies the
   host's world over,
 - a spectator joining mid-match,
-- a guest whose page or connection is lost at any moment, and who comes back: the host's
-  lockstep starts afresh from the tick it stands at, and the guest's from the world it is sent.
+- a guest whose page or connection is lost at any moment, and who comes back: the host
+  pauses and starts its lockstep afresh from there, and the guest's starts from the world it is sent.
 
 | Property | Meaning |
 | --- | --- |
 | `InputsAgree` | Every browser plays the same two inputs at every tick, and is paused or not after it alike |
-| `LeadBound` | Neither player gets ahead of the other by more than the other's input delay (plus one tick) |
-| `ScheduledWithinDelay` | A player never schedules input further ahead than its own delay (plus one tick) |
+| `LeadBound` | The guest is never ahead of the host, nor behind it by much more than the host may play alone |
+| `RequestsCount` | The last pause or resume the guest asked for is played, however late it came |
 | `ReplayComplete` | A resync's replay always finds the inputs it needs |
 | `PendingAhead` | A snapshot waiting for its tick is never passed by |
 | `ResyncAnswered` | Once a copy asks for the host's world, it is on its way; a copy never waits for one that will not come |
-| `NoLostInputs` | Every input a player still has to play is here, or still kept by the other player to send again |
+| `NoLostTicks` | Every tick the guest has yet to hear of is still kept by the host to send again |
 | no deadlock | Everyone reaches the end of the match (a stuck spectator shows up here) |
 
 ## `Match.tla`: how a match ends, and the next begins
 
 `OnlineSession` in `src/online.ts` and the `MatchFlow` it runs in (`src/match-flow.ts`), host and guest: readying in the picker and
 for a rematch, starting a match, how each duel ends (including a drift too
-late for a resync to fix, or a guest that lacks the host's last keys), leaving
+late for a resync to fix, or a guest that lacks the host's last ticks), leaving
 the result screen, team battles' duel results and the Next handshake between
 duels, and the host changing its config tweaks in the editor between matches
 (they take time to load, for the host, who may close the editor meanwhile, and
 then for the guest), and either player changing the hazard level in the
 picker, and a guest who is lost in the middle of a match and comes back to it with
 none of what it knew. The lockstep is abstracted to "a copy can only play on while the other
-side still sends inputs". Switching between duel and team battle works just as
+side does". Switching between duel and team battle works just as
 the hazard level does, so the level stands for both. It leaves out spectators,
 leaving (so a guest who never comes back) and pausing.
 
@@ -74,12 +75,10 @@ Each `<Module>.<name>.cfg` is one model of `<Module>.tla` to check: its sizes
 and the properties above. `node tools/tla.ts Match` checks the models of one
 module, `node tools/tla.ts Match.Duel` just one.
 
-- `Lockstep.Players.cfg`: the two players, with pauses and a guest that drifts.
-- `Lockstep.Retune.cfg`: the two players retuning their input delays, and a guest that drifts.
+- `Lockstep.Players.cfg`: the two players, with keys in time and late, pauses, and a guest that drifts.
 - `Lockstep.Spectator.cfg`: a spectator who joins at any moment, falls behind and drifts.
-- `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: its keys can run on past the snapshot it asked for.
+- `Lockstep.Resync.cfg`: a guest that drifts, with the shortest input history: it can play on past the snapshot it asked for.
 - `Lockstep.Rejoin.cfg`: a guest that is lost and comes back, with a pause and a spectator watching.
-- `Lockstep.RejoinRetune.cfg`: such a guest, while the players retune their input delays.
 - `Match.Duel.cfg`: duel matches and rematches, with the host changing its tweaks once.
 - `Match.Team.cfg`: team battles of two duels, and rematches.
 - `Match.Levels.cfg`: duel matches and a rematch, with both players changing the hazard level twice in all.
