@@ -205,7 +205,7 @@ test('after a check that failed, the next is started on the hour, however many r
     await s.post({ ...RUN, seed: i, name: 'Sean' });
     await s.settled();
     await s.timer(noon + i * 5 * MINUTE + 1500); // (Cloudflare may be a little late)
-    await take(s.query, NOW); // and the check dies
+    await take(s.query, NOW, () => 0.9); // the new one, and the check dies
   }
   assert.equal(github.asked, 24);
   github.conclusion = 'success';
