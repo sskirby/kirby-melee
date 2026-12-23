@@ -1201,17 +1201,28 @@ function SoundToggle({ g }: GameProps) {
 function ShipCards({ g }: GameProps) {
   const [hover, setHover] = useState<{ id: string; el: HTMLElement; tapped?: boolean } | null>(null);
   const tip = useRef<HTMLDivElement>(null);
-  const shown = useRef<HTMLElement | null>(null);
-  const hide = () => { shown.current = null; setHover(null); };
+  const shown = useRef<HTMLElement | null>(null), byTap = useRef(false);
+  const show = (el: HTMLElement | null, tapped = false) => {
+    shown.current = el;
+    byTap.current = tapped;
+    setHover(el && { id: el.dataset.tipShip ?? '', el, tapped });
+  };
+  const hide = () => show(null);
   useEffect(() => {
-    let touch = false; // the last pointer was a finger: a tap also fires mouseover, which must not open the card
-    const pointer = (e: PointerEvent) => { touch = e.pointerType === 'touch'; };
+    // The last pointer was a finger, or a pen that pressed: a tap also fires mouseover, which must not open the card. (A pen hovers as a mouse does.)
+    let touch = false;
+    const pointer = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse') touch = false;
+      else if (e.type === 'pointerdown' || e.pointerType === 'touch') touch = true;
+    };
     const tap = (e: MouseEvent) => {
       if (!touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
-      if (!el || el === shown.current) { hide(); return; }
-      shown.current = el;
-      setHover({ id: el.dataset.tipShip ?? '', el, tapped: true });
+      // A card the mouse opened lets the tap through to what's under it: a tap on the card only closes it, as on any other.
+      const card = !byTap.current ? tip.current?.getBoundingClientRect() : undefined;
+      if (card && e.clientX >= card.left && e.clientX < card.right && e.clientY >= card.top && e.clientY < card.bottom) { e.stopPropagation(); hide(); return; }
+      if (!el || (el === shown.current && byTap.current)) { hide(); return; }
+      show(el, true);
     };
     // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
     let mouse = '', resting = false;
@@ -1222,10 +1233,9 @@ function ShipCards({ g }: GameProps) {
       if (touch || resting) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       if (el === shown.current) return;
-      shown.current = el;
-      setHover(el && { id: el.dataset.tipShip ?? '', el });
+      show(el);
     };
-    document.addEventListener('pointerdown', pointer, true);
+    for (const type of ['pointerdown', 'pointerover', 'pointermove'] as const) document.addEventListener(type, pointer, true);
     document.addEventListener('click', tap, true);
     const key = () => { resting = true; hide(); };
     for (const type of ['mouseover', 'mousemove'] as const) document.addEventListener(type, over);
@@ -1235,7 +1245,7 @@ function ShipCards({ g }: GameProps) {
     document.addEventListener('wheel', wheel, { passive: true });
     document.documentElement.addEventListener('mouseleave', hide);
     return () => {
-      document.removeEventListener('pointerdown', pointer, true);
+      for (const type of ['pointerdown', 'pointerover', 'pointermove'] as const) document.removeEventListener(type, pointer, true);
       document.removeEventListener('click', tap, true);
       for (const type of ['mouseover', 'mousemove'] as const) document.removeEventListener(type, over);
       document.removeEventListener('keydown', key, true);
