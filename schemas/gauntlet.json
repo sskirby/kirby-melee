@@ -150,6 +150,10 @@
     "name": {
      "type": "string"
     },
+    "icon": {
+     "type": "string",
+     "pattern": "^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.\\-]*$"
+    },
     "description": {
      "type": "string"
     },
@@ -163,6 +167,7 @@
    "required": [
     "id",
     "name",
+    "icon",
     "description",
     "limit",
     "multiply"

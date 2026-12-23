@@ -54,7 +54,7 @@ test('the room to open again after a reload is asked for once, and only just aft
 });
 
 test('a run joins the best runs another tab saved meanwhile, and those of this page when nothing can be stored', () => {
-  const run = (at: number) => ({ at, ship: 'talon_interceptor', points: at, won: 1, of: 8 });
+  const run = (at: number) => ({ at, ship: 'talon_interceptor', points: at, won: 1, of: 8, upgrades: [], repairs: 0 });
   const kept = new Map<string, string>();
   globalThis.localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } } as Storage;
   saveBestRun(run(1), []);

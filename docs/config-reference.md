@@ -617,6 +617,7 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades` | The upgrades a win can offer. Each lasts until the run ends. |
 | `upgrades[].id` | A name for the game to tell it by: every upgrade needs its own. |
 | `upgrades[].name` | What the player sees it called. |
+| `upgrades[].icon` | Its picture, as an SVG path (what goes in d="...") in a square 24 wide. It is filled, and a shape inside another cuts a hole. |
 | `upgrades[].description` | What it does, for the player. |
 | `upgrades[].limit` | How many times it can be picked in one run. |
 | `upgrades[].multiply` | What it multiplies. A stat left out stays as it is. |

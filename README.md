@@ -314,7 +314,7 @@ run is over, even if it takes the other one along.
 
 A win is worth 100 points against an easy pilot, 200 against a normal one and 300 against a hard one, times the
 opponent's balance score over your ship's (without its upgrades), and up to half as much again for the crew you
-have left. The menu lists the best ten runs played in this browser. Runs with tweaked rules or ships are not kept.
+have left. The menu lists the best ten runs played in this browser; press one to see the upgrades and repairs picked in it. Runs with tweaked rules or ships are not kept.
 
 `config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configgauntletjson). The gauntlet isn't played online.

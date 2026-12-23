@@ -823,8 +823,8 @@ export class Game {
   /** Are runs kept in the list of best runs? Not with tweaked rules or ships: they could be made as easy as you like. */
   get keepsRuns(): boolean { return this.fightTweaked === 'no'; }
 
-  private saveRun({ base, points, won, length }: GauntletRun): void {
-    if (won && this.keepsRuns) this.bestRuns = saveBestRun({ at: this.gauntletStart, ship: base.id, points, won, of: length }, this.bestRuns);
+  private saveRun({ base, points, won, length, upgrades, repairs }: GauntletRun): void {
+    if (won && this.keepsRuns) this.bestRuns = saveBestRun({ at: this.gauntletStart, ship: base.id, points, won, of: length, upgrades: upgrades.map((u) => u.id), repairs }, this.bestRuns);
   }
 
   /** Where the run on screen stands in the list of best runs: 0 is the best, -1 not in it. */
@@ -835,6 +835,7 @@ export class Game {
     const run = this.gauntlet;
     if (this.state !== 'between' || !run || (run.offers.length && !run.take(index))) return;
     this.gauntletChoice = 0;
+    this.saveRun(run); // with what was picked, in case the run is left before the next win
     this.startGauntletFight(run);
   }
 

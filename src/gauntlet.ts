@@ -31,6 +31,8 @@ export class GauntletRun {
   crew: number;
   /** The upgrades picked so far, in order. */
   readonly upgrades: GauntletUpgrade[] = [];
+  /** How many repairs were picked. */
+  repairs = 0;
   won = 0;
   points = 0;
   /** What the last win was worth, and how much crew came back with it. */
@@ -104,7 +106,11 @@ export class GauntletRun {
     const offer = this.offers[index];
     if (!offer) return false;
     this.offers = [];
-    if ('repair' in offer) { this.crew += offer.repair; return true; }
+    if ('repair' in offer) {
+      this.crew += offer.repair;
+      if (offer.repair) this.repairs++;
+      return true;
+    }
     this.upgrades.push(offer.upgrade);
     const before = this.ship.crew;
     this.ship = upgraded(this.ship, offer.upgrade.multiply);
@@ -128,6 +134,15 @@ function drawOpponents(mine: ShipConfig, ships: readonly ShipConfig[], fights: r
     left = left.filter((s) => s !== ship);
     return ship;
   });
+}
+
+/** What these upgrades come to together: the product of their multipliers, for each stat they touch. */
+export function combined(upgrades: readonly GauntletUpgrade[]): UpgradeStats {
+  const all: UpgradeStats = {};
+  for (const { multiply } of upgrades) {
+    for (const stat of Object.keys(multiply) as (keyof UpgradeStats)[]) all[stat] = (all[stat] ?? 1) * (multiply[stat] ?? 1);
+  }
+  return all;
 }
 
 /** A copy of the ship with an upgrade built in. */
@@ -174,6 +189,10 @@ export interface RunRecord {
   won: number;
   /** How many fights it could have won. */
   of: number;
+  /** The ids of the upgrades picked, in order. */
+  upgrades: string[];
+  /** How many repairs were picked. */
+  repairs: number;
 }
 
 /** How many runs the list keeps. */
@@ -190,6 +209,7 @@ export function parseRuns(text: string | null): RunRecord[] {
   try { saved = JSON.parse(text ?? 'null'); } catch { saved = null; }
   if (!Array.isArray(saved)) return [];
   const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+  const ids = (list: unknown): list is string[] => Array.isArray(list) && list.every((id) => typeof id === 'string');
   return saved.flatMap((r: Partial<RunRecord> | null) => (r && typeof r.ship === 'string' && count(r.at) && count(r.points) && count(r.won) && count(r.of)
-    ? [{ at: r.at, ship: r.ship, points: r.points, won: r.won, of: r.of }] : [])).reduce<RunRecord[]>(withRun, []);
+    ? [{ at: r.at, ship: r.ship, points: r.points, won: r.won, of: r.of, upgrades: ids(r.upgrades) ? r.upgrades : [], repairs: count(r.repairs) ? r.repairs : 0 }] : [])).reduce<RunRecord[]>(withRun, []);
 }

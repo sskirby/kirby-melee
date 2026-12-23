@@ -1,7 +1,7 @@
 // The rules of a gauntlet run (src/gauntlet.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEST_RUNS, GauntletRun, parseRuns, upgraded, withRun, type RunRecord } from '../src/gauntlet.ts';
+import { BEST_RUNS, combined, GauntletRun, parseRuns, upgraded, withRun, type RunRecord } from '../src/gauntlet.ts';
 import { parseLocalChoices } from '../src/choices.ts';
 import { loadConfig } from '../src/config.ts';
 import { ability, readJson, shipById } from './helpers.ts';
@@ -11,7 +11,7 @@ const { ships, gauntlet } = await loadConfig(readJson);
 const talon = shipById(ships, 'talon_interceptor');
 
 const start = (ship: ShipConfig = talon, rules: Partial<GauntletConfig> = {}, seed = 5) => new GauntletRun(ship, ships, { ...gauntlet, ...rules }, seed);
-const upgrade = (id: string, multiply: UpgradeStats, limit = 1): GauntletUpgrade => ({ id, name: id, description: id, limit, multiply });
+const upgrade = (id: string, multiply: UpgradeStats, limit = 1): GauntletUpgrade => ({ id, name: id, icon: 'M0 0h24v24z', description: id, limit, multiply });
 const names = (run: GauntletRun) => run.offers.map((o) => ('repair' in o ? 'repair' : o.upgrade.id));
 
 test('each fight brings another ship, with a score in its range, and never your own', () => {
@@ -180,7 +180,7 @@ test('the shipped upgrades do what they say', () => {
   }
 });
 
-const record = (at: number, points: number): RunRecord => ({ at, ship: 'talon_interceptor', points, won: 1, of: 8 });
+const record = (at: number, points: number): RunRecord => ({ at, ship: 'talon_interceptor', points, won: 1, of: 8, upgrades: ['gyros'], repairs: 1 });
 
 test('the list of best runs keeps the best, and one entry for a run that goes on', () => {
   let runs: RunRecord[] = [];
@@ -196,10 +196,23 @@ test('a saved list is read back without what makes no sense in it', () => {
   const good = [record(1, 30), record(2, 20)];
   assert.deepEqual(parseRuns(JSON.stringify(good)), good);
   assert.deepEqual(parseRuns(JSON.stringify([null, 3, { ...good[0], points: '9' }, { ...good[0], won: -1 }, good[1], good[0]])), good);
+  assert.deepEqual(parseRuns(JSON.stringify([{ ...good[0], upgrades: ['gyros', 5], repairs: 'all' }])), [{ ...good[0], upgrades: [], repairs: 0 }]);
   for (const junk of [null, '', '{', '{}', '5']) assert.deepEqual(parseRuns(junk), []);
 });
 
 test('the menu remembers the gauntlet', () => {
   assert.equal(parseLocalChoices('{"mode":"gauntlet"}').mode, 'gauntlet');
   assert.equal(parseLocalChoices('{"mode":"golf"}').mode, undefined);
+});
+
+test('upgrades add up as their multipliers do, and those of the ship with them', () => {
+  const pick = (...ids: string[]) => ids.map((id) => gauntlet.upgrades.find((u) => u.id === id)!);
+  const upgrades = pick('stripped', 'armor', 'gyros', 'reactor', 'reactor');
+  const all = combined(upgrades), ship = talon;
+  assert.deepEqual(Object.keys(all).sort(), ['crew', 'regen', 'thrust', 'turnRate']);
+  const flown = upgrades.reduce((s, u) => upgraded(s, u.multiply), ship);
+  for (const [got, was, by] of [[flown.thrust, ship.thrust, all.thrust!], [flown.turnRate, ship.turnRate, all.turnRate!], [flown.energy.regenPerSecond, ship.energy.regenPerSecond, all.regen!]]) {
+    assert.ok(Math.abs(got / was - by) < 1e-9, `${got / was} for ${by}`);
+  }
+  assert.deepEqual(combined([]), {});
 });

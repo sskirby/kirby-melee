@@ -476,6 +476,8 @@ export interface GauntletUpgrade {
   /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
   id: string;
   name: string;
+  /** @pattern ^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.\-]*$ */
+  icon: string;
   description: string;
   limit: Count;
   multiply: UpgradeStats;
