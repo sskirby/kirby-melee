@@ -272,21 +272,34 @@ test('closing the tab tells the other side at once: the host when the guest goes
   assert.equal(p.game.state, 'playing');
 });
 
-test('the key press that says ready online does not fire when it starts the match, but the next one does', async () => {
-  const { p, r } = await hosting(), { game } = p;
-  game.choose(0, 'talon_interceptor');
-  r.settle();
-  r.guest.online!.setReady();
-  r.settle();
-  const shots = () => { const s = game.world!.ships[0]; return { state: game.state, shots: game.world!.projectiles.filter((x) => x.owner === s).length, full: s.energy === s.cfg.energy.max }; };
-  p.down('KeyF');
-  r.run(40);
-  assert.deepEqual(shots(), { state: 'playing', shots: 0, full: true }, 'still held from the picker');
-  p.up('KeyF');
-  r.run(2);
-  p.down('KeyF');
-  r.run(20);
-  assert.ok(shots().shots > 0, 'pressed again');
+test('online, Enter says ready and no fire key does, and changing the pick or clicking the same ship takes it back', async () => {
+  const { p, r } = await hosting(), { game } = p, { ships, teams } = game.config;
+  const tags = () => [...p.html('id="players"').matchAll(/<[^>]*class="[^"]*\bready-tag\b[^>]*>/g)].map(([tag]) => tag.includes('aria-hidden="false"'));
+  const ready = () => { r.settle(); assert.deepEqual(tags(), [!!game.picks[0].ready, false]); assert.equal(!!r.guest.picks[0].ready, !!game.picks[0].ready, 'as the guest sees it'); return tags()[0]; };
+  for (const key of ['KeyF', 'Period']) { p.press(key); assert.equal(ready(), false, key); }
+  const takenBack = (how: string, act: () => void) => {
+    p.press('Enter');
+    assert.equal(ready(), true, how);
+    for (const key of ['KeyF', 'Period', 'KeyG', 'Slash']) { p.press(key); assert.equal(ready(), true, key); }
+    act();
+    assert.equal(ready(), false, how);
+  };
+  takenBack('a key', () => p.press('KeyS'));
+  takenBack('another ship', () => game.choose(0, ships[5].id));
+  takenBack('the same ship', () => game.choose(0, ships[5].id));
+
+  game.setMode('team');
+  takenBack('a new team', () => p.press('KeyD'));
+  // A budget already at its limit changes nothing.
+  for (const [limit, step, key] of [['maxBudget', 1, 'KeyW'], ['minBudget', -1, 'KeyS']] as const) {
+    while (game.picks[0].budget !== teams[limit]) game.stepBudget(0, step);
+    p.press('Enter');
+    game.stepBudget(0, step);
+    p.press(key);
+    assert.equal(ready(), true, limit);
+  }
+  takenBack('a budget', () => p.press('KeyW'));
+  assert.equal(game.state, 'menu');
 });
 
 test('a match whose guest has gone silent counts down on the host\'s screen, and the host can stop waiting and keep the room', async () => {
@@ -660,7 +673,7 @@ test('each player is told when the other wants a rematch, and a "ready" outlasts
     game.showMenu();
     r.settle();
     assert.deepEqual(ready(), [[!!me, !me], [!!me, !me]]);
-    p.press('KeyF'); // ready, by the fire key
+    p.press('Enter');
     r.run(5);
     assert.deepEqual([game.state, them.state], ['playing', 'playing']);
   }

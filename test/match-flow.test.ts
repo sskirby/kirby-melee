@@ -5,112 +5,37 @@ import assert from 'node:assert/strict';
 import { readJson } from './helpers.ts';
 import { openGame, words, type BareGame } from './bare-game.ts';
 
-const ready = (p: BareGame) => p.game.picks.map((pick) => !!pick.ready);
 const humans = (p: BareGame) => p.game.picks.map((pick) => pick.human);
 const clickPilot = (p: BareGame, i: number, name: 'Human' | 'Computer') => { p.game.setHuman(i, name === 'Human'); p.tick(); };
 const clickShip = (p: BareGame, i: number, id: string) => p.game.choose(i, id);
 
-test('clicking a ship takes back that player\'s ready, and only theirs', async () => {
-  const p = await openGame(), { ships } = p.game.config;
-  clickPilot(p, 1, 'Human');
-  for (const [i, key] of [[0, 'KeyF'], [1, 'Period']] as const) {
-    p.press(key);
-    assert.equal(ready(p)[i], true);
-    clickShip(p, 1 - i, ships[5].id);
-    assert.equal(ready(p)[i], true, 'the other player clicked a ship');
-    clickShip(p, i, ships[6].id);
-    assert.deepEqual(ready(p), [false, false]);
-    p.tick();
-    assert.equal(p.game.state, 'menu');
-  }
-});
-
-for (const mode of ['duel', 'team'] as const) test(`${mode}: with one player ready, clicking the other over to Computer starts the match`, async () => {
-  const p = await openGame();
-  p.game.setMode(mode);
-  clickPilot(p, 1, 'Human');
-  clickPilot(p, 0, 'Computer');
-  clickPilot(p, 0, 'Human');
-  assert.equal(p.game.state, 'menu', 'nobody has pressed ready');
-  p.press('KeyF');
-  clickPilot(p, 0, 'Human'); // it already is
-  assert.deepEqual(ready(p), [true, false]);
-  clickPilot(p, 0, 'Computer'); // the one who was ready: now nobody is
-  clickPilot(p, 0, 'Human');
-  assert.deepEqual(ready(p), [false, false]);
-  assert.equal(p.game.state, 'menu');
-
-  p.press('KeyF');
-  clickPilot(p, 1, 'Computer');
-  assert.equal(p.game.state, 'playing');
-  assert.deepEqual(p.game.controllers.map((c) => 'human' in c), [true, false]);
-});
-
-test('switching both players to Computer starts nothing', async () => {
-  const p = await openGame();
-  clickPilot(p, 0, 'Computer');
-  assert.deepEqual(humans(p), [false, false]);
-  assert.equal(p.game.state, 'menu');
-});
-
-test('a key pressed just before the click on Computer still counts', async () => {
-  const p = await openGame();
-  clickPilot(p, 1, 'Human');
-  for (const key of ['KeyF', 'KeyG', 'KeyW', 'KeyT']) { // not ready after all, computer, another ship, team battle
-    p.press('KeyF');
-    assert.deepEqual(ready(p), [true, false], key);
-    p.down(key);
-    p.up(key);
-    clickPilot(p, 1, 'Computer');
-    assert.equal(p.game.state, 'menu', key);
-    assert.equal(ready(p)[0], false, key);
-    clickPilot(p, 0, 'Human');
+test('the fire keys do nothing in the picker, in any mode: Enter starts the match', async () => {
+  for (const mode of ['duel', 'team', 'gauntlet'] as const) {
+    const p = await openGame(), { game } = p;
+    game.setMode(mode);
     clickPilot(p, 1, 'Human');
+    const picks = JSON.stringify(game.picks), column = p.html('id="players"');
+    for (const key of ['KeyF', 'Period']) p.press(key);
+    assert.equal(game.state, 'menu', mode);
+    assert.equal(JSON.stringify(game.picks), picks, mode);
+    assert.equal(p.html('id="players"'), column, mode);
+    assert.doesNotMatch(p.text('players'), /ready|start/i, mode);
+    p.press('Enter');
+    assert.equal(game.state, 'playing', mode);
   }
-  assert.equal(p.game.mode, 'team');
 });
 
-test('a budget already at its limit leaves READY alone', async () => {
-  const p = await openGame(), { game } = p;
-  game.setMode('team');
-  clickPilot(p, 1, 'Human');
-  for (const [limit, step, key] of [['maxBudget', 1, 'KeyW'], ['minBudget', -1, 'KeyS']] as const) {
-    Object.assign(game.picks[0], { budget: game.config.teams[limit], ready: false });
-    p.press('KeyF');
-    game.stepBudget(0, step);
-    assert.deepEqual(ready(p), [true, false], limit);
-    p.press(key);
-    assert.deepEqual(ready(p), [true, false], key);
-  }
-  p.press('KeyW'); // a real change
-  assert.deepEqual(ready(p), [false, false]);
-});
-
-test('the ready keys start a match once every human is ready', async () => {
+test('choosing who flies starts nothing, by click or by key', async () => {
   const p = await openGame();
   p.press('Slash');
   assert.deepEqual(humans(p), [true, true]);
-  p.press('KeyF');
-  assert.deepEqual(ready(p), [true, false]);
-  p.press('KeyF'); // changed their mind
-  p.press('KeyF');
-  p.press('KeyG'); // over to the computer and back: not ready any more
   p.press('KeyG');
-  assert.deepEqual(ready(p), [false, false]);
-  p.press('Period');
-  assert.deepEqual(ready(p), [false, true]);
-  assert.equal(p.game.state, 'menu');
-  p.press('KeyF');
-  assert.equal(p.game.state, 'playing');
-
-  // With player 1 ready, the key that makes player 2 the computer starts it too.
-  p.game.showMenu();
-  assert.deepEqual(ready(p), [false, false]);
-  p.press('KeyF');
-  assert.equal(p.game.state, 'menu');
-  p.press('Slash');
-  assert.equal(p.game.state, 'playing');
+  assert.deepEqual(humans(p), [false, true]);
+  clickPilot(p, 1, 'Computer');
+  assert.deepEqual(humans(p), [false, false]);
+  clickPilot(p, 0, 'Human');
   assert.deepEqual(humans(p), [true, false]);
+  assert.equal(p.game.state, 'menu');
 });
 
 test('browser shortcuts with a game key in them are left to the browser, unless a player flies with Ctrl', async () => {
@@ -183,11 +108,10 @@ test('T switches between duel, team battle and gauntlet', async () => {
 
 test('a player who flies with T uses it on the menu, where it no longer switches modes', async () => {
   const { players: [one, two] } = await readJson('config/controls.json');
-  const p = await openGame({ tweaks: { 'config/controls.json': { players: [{ ...one, primary: 'KeyT' }, two] } } });
-  clickPilot(p, 1, 'Human');
+  const p = await openGame({ tweaks: { 'config/controls.json': { players: [{ ...one, secondary: 'KeyT' }, two] } } });
   assert.doesNotMatch(p.text('mode-tabs'), /switches/);
   p.press('KeyT');
-  assert.deepEqual(ready(p), [true, false]);
+  assert.deepEqual(humans(p), [false, false]);
   assert.equal(p.game.mode, 'duel');
 });
 
@@ -387,7 +311,7 @@ for (const how of ['blur', 'hidden'] as const) test(`a local fight pauses when i
 
 test('keys held as the window loses focus are let go', async () => {
   const p = await openGame(), { game } = p;
-  p.press('KeyF');
+  p.press('Enter');
   assert.equal(game.state, 'playing');
   p.down('KeyW');
   p.down('KeyF');
@@ -398,41 +322,6 @@ test('keys held as the window loses focus are let go', async () => {
 });
 
 const shots = (p: BareGame) => p.game.world!.projectiles.filter((shot) => shot.owner === p.game.world!.ships[0]).length;
-
-test('the key press that says ready does not fire when it starts the match, but the next one does', async () => {
-  const p = await openGame(), { game } = p;
-  game.picks[0].ship = 'talon_interceptor';
-  p.down('KeyF');
-  p.tick(20);
-  assert.equal(game.state, 'playing');
-  const [ship] = game.world!.ships;
-  assert.deepEqual([shots(p), ship.energy], [0, ship.cfg.energy.max], 'still held from the picker');
-  p.up('KeyF');
-  p.tick();
-  p.down('KeyF');
-  p.tick(2);
-  assert.ok(shots(p) > 0, 'pressed again');
-});
-
-test('a ready key still held after switching to another window and back does not fire, and one let go meanwhile fires at the next press', async () => {
-  const p = await openGame(), { game } = p;
-  game.picks[0].ship = 'talon_interceptor';
-  p.down('KeyF');
-  p.tick(5);
-  assert.equal(game.state, 'playing');
-  p.blur(); // which pauses
-  game.togglePause();
-  p.down('KeyF'); // (already down, so the browser sends what a held key repeats)
-  p.tick(20);
-  assert.equal(shots(p), 0, 'held all along');
-  // Let go in the other window: this page never hears of it.
-  p.blur();
-  p.held.delete('KeyF');
-  game.togglePause();
-  p.down('KeyF');
-  p.tick(2);
-  assert.ok(shots(p) > 0, 'pressed again');
-});
 
 test('fire held through the countdown between duels still fires as the next one starts', async () => {
   const p = await openGame(), { game } = p;

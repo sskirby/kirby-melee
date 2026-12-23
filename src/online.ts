@@ -1489,7 +1489,6 @@ export class OnlineSession {
     let changed = false;
     for (const k of g.config.controls.players) {
       changed = g.pickKeys(pick, k) || changed;
-      if (keys.consume(k.primary)) { pick.ready = !pick.ready; keys.ignoreUntilReleased(k.primary); changed = true; }
       keys.consume(k.secondary); // no human/computer switch online
     }
     return changed;

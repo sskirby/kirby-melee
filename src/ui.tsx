@@ -135,8 +135,8 @@ export function App({ g }: GameProps) {
 }
 
 /**
- * What a screen reader reads out as it changes: messages, results, and on the menu each player's pick and whether
- * they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
+ * What a screen reader reads out as it changes: messages, results, and on the menu each player's pick and, online,
+ * whether they are ready. It is always on the page, out of sight, as text that arrives along with its box often goes unread.
  * Text that goes away isn't read, nor text that is the same as before. Leave countdowns out, or every second is read.
  */
 function Announcer({ g }: GameProps) {
@@ -417,7 +417,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
           {!o && <SkillPicker g={g} i={i} hidden={human} />}
         </div>
       </div>
-      <ReadyTag shown={!!pick.ready} low={!o} />
+      {o && <ReadyTag shown={!!pick.ready} />}
       {g.mode === 'team' ? <TeamPick g={g} i={i} /> : <ShipList g={g} i={i} />}
     </Panel>);
 }
@@ -440,14 +440,14 @@ function PickerKeys({ g, i, mode }: PlayerProps & { mode: Mode }) {
       {mode === 'team'
         ? <>Budget: <Key code={k.thrust} />/<Key code={down} /> · <Key code={k.left} />/<Key code={k.right} /> new team</>
         : <>Pick: <Key code={k.thrust} /> up, <Key code={down} /> down</>}
-      {mode !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU</>} · <Key code={k.primary} /> {mode === 'gauntlet' ? 'start' : 'ready'}
+      {mode !== 'gauntlet' && <> · <Key code={k.secondary} /> human/CPU</>}
     </>);
 }
 
-/** Pops up in the corner of a player's column once they're ready. `low`: on a phone the switches are in that corner, so in the one below. */
-function ReadyTag({ shown, low }: { shown: boolean; low: boolean }) {
+/** Online, pops up in the corner of a player's column once they're ready. */
+function ReadyTag({ shown }: { shown: boolean }) {
   return (
-    <div aria-hidden={!shown} className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150', low ? 'phone:top-auto phone:bottom-1.5' : 'phone:top-1',
+    <div aria-hidden={!shown} className={cx('ready-tag pointer-events-none absolute top-3 right-3.5 phone:top-1 rounded-sm bg-(--pc) px-2.5 py-0.5 font-extrabold tracking-[2px] text-black transition-all duration-150',
                        shown ? 'scale-100 opacity-100' : 'scale-80 opacity-0')}>
       READY
     </div>);

@@ -135,7 +135,7 @@ HostMaybe(rdy, sn, c, busy) ==
        /\ chan' = c
        /\ UNCHANGED <<st, m, k, wover, nextMe, nextThem, grace, stale>>
 
-(* A player says ready or not: a toggle in the menu, or Rematch on the result screen (setReady). *)
+(* A player says ready or not: in the menu (picking again takes it back), or Rematch on the result screen (setReady). *)
 SetReady(p, r) ==
   LET c == Push(chan, p, [type |-> "pick", ready |-> r, round |-> m[p], cfg |-> IF p = H THEN hcfg ELSE gcfg, lvl |-> lvl[p]]) IN
   IF p = H THEN HostMaybe(r, seen[H], c, saving) /\ UNCHANGED <<drift>>

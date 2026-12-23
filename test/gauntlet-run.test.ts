@@ -41,7 +41,7 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   assert.equal(p.all('data-player').length, 1);
   p.press('KeyG'); // switches a duel's player to the computer: nothing here
   assert.equal(game.state, 'menu');
-  p.press('KeyF');
+  p.press('Enter');
   assert.equal(game.state, 'playing');
   assert.equal(p.text('run-line'), 'Fight 1 of 8 · 0 points');
 
@@ -244,7 +244,7 @@ test('a fight that failed to start can be tried again', async () => {
 
 test('what else is on the page keeps out of a run, and a run out of it', async (t) => {
   const p = await gauntlet(), { game } = p;
-  const them = () => { const { ship, human, ready } = game.picks[1]; return { ship, human, ready }; }, before = them();
+  const them = () => { const { ship, human } = game.picks[1]; return { ship, human }; }, before = them();
   const [, two] = game.config.controls.players;
   for (const key of [two.thrust, two.down!, two.down!, two.primary, two.secondary]) p.press(key);
   assert.deepEqual(them(), before, 'player 2\'s keys do nothing');
