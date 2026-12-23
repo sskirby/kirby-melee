@@ -1,6 +1,7 @@
 // Shared bits for the unit tests (not a test file itself: `node --test` runs test/*.test.ts).
 import { readFile } from 'node:fs/promises';
 import { makeRng } from '../src/util.ts';
+import type { TweakStorage } from '../src/tweaks.ts';
 import type { Ability, AbilityType, Input, ReadJson, ShipConfig, Slot } from '../src/types.ts';
 
 /** Reads a config file relative to the project root, like the game does in the browser. */
@@ -35,3 +36,10 @@ export function randomInputs(seed: number): () => Input {
   const r = makeRng(seed);
   return () => ({ thrust: r() < 0.6, left: r() < 0.3, right: r() < 0.3, primary: r() < 0.5, secondary: r() < 0.3 });
 }
+
+/** A browser's saved data, kept in `mem`. */
+export const memoryStorage = (mem: Map<string, string>): TweakStorage => ({
+  getItem: (k) => mem.get(k) ?? null,
+  setItem: (k, v) => { mem.set(k, v); },
+  removeItem: (k) => { mem.delete(k); },
+});

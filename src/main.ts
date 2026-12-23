@@ -584,7 +584,7 @@ export class Game {
   /** The config editor. Online only the host has it (in the picker), and saving there applies the tweaks without reloading. */
   openEditor() {
     if (this.online && this.online.me !== 0) return;
-    this.editor.live = !!this.online;
+    this.editor.edits.live = !!this.online;
     // Online, no match starts while the host edits, or until what it saved applies (OnlineSession.maybeStart). Its "ready" is off until it's back in the picker.
     if (this.online) { this.picks[0].ready = false; this.online.sendPick(); }
     this.setOverlay('tweaks');
@@ -607,7 +607,7 @@ export class Game {
       this.useGameConfig(this.ownConfig);
       if (this.overlay !== 'tweaks') this.startDemo(); // the editor has closed: the menu shows a demo again
     }
-    this.editor.ships = loaded.ships;
+    this.editor.edits.ships = loaded.ships;
     // Keys, sounds and connection settings are set up once, as the page loads.
     const later = (['controls', 'sound', 'net'] as const).some((k) => JSON.stringify(loaded[k]) !== JSON.stringify(this.config[k]));
     if (later && this.overlay !== 'tweaks') this.toast('Your changes to controls, sound or online play take effect when you next load the page.'); // the editor is not there to say it

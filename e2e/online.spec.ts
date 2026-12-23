@@ -1703,7 +1703,7 @@ test('every way of saving holds back an online match until it is done, and so do
   // Two saves at once: the first to finish doesn't let a match start under the second.
   await h.evaluate(() => {
     const { editor } = window.kirbyMelee, done: (() => void)[] = [];
-    for (let i = 0; i < 2; i++) void editor.whileSaving(() => new Promise<void>((resolve) => { done.push(resolve); }));
+    for (let i = 0; i < 2; i++) void editor.edits.whileSaving(() => new Promise<void>((resolve) => { done.push(resolve); }));
     (window as unknown as { __done: (() => void)[] }).__done = done;
   });
   const finishOne = () => h.evaluate(() => (window as unknown as { __done: (() => void)[] }).__done.shift()!());
