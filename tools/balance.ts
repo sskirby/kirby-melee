@@ -7,12 +7,13 @@ import { execFileSync } from 'node:child_process';
 /** The commit that opened the leaderboard to players (PR 287). */
 const FIRST = 'e6b0ffb7e9a17036329b9ae9a452809a595f2a4a';
 /**
- * What decides a gauntlet's fights and points. The recorded fights, whole gauntlet runs among them, change with the code.
+ * What decides a gauntlet's fights and points. The recorded fights, whole gauntlet runs among them, change with the code. They
+ * can't have every upgrade on every ship, so src/gauntlet.ts counts whatever is changed in it: better a version too many than one too few.
  *
  * Careful with this and LOOKS: history is counted again each time, but the runs on the leaderboard keep the version they
  * were given. Only add a setting to LOOKS that no commit since FIRST has changed.
  */
-const DECIDES = ['test/golden/replays.json', 'config/gauntlet.json', 'config/game.json', 'config/ships'];
+const DECIDES = ['test/golden/replays.json', 'src/gauntlet.ts', 'config/gauntlet.json', 'config/game.json', 'config/ships'];
 /** Settings that only change what is seen, heard or read, wherever they are in those config files. */
 const LOOKS = new Set([
   '$schema', 'name', 'inspiration', 'role', 'description', 'icon', 'model', 'color', 'sound', 'shellScale', 'render', 'roasts', 'replaySeconds',

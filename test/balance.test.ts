@@ -38,6 +38,7 @@ test('the balance version goes up with each commit that changes the fights or th
   const later = git('rev-parse', 'HEAD');
   assert.equal(adds({ [GAME]: { ...game, arena: { width: 6 } } }), 1);
   assert.equal(adds({ 'config/gauntlet.json': { choices: 4 } }), 1);
+  assert.equal(adds({ 'src/gauntlet.ts': 'x' }), 1);
   assert.equal(adds({ 'config/ships/b.json': ship }), 1, 'a new ship');
   git('mv', 'config/ships/b.json', 'config/ships/c.json');
   assert.equal(adds({}), 1, 'another id');

@@ -34,7 +34,7 @@ A replay can't tell who pressed the keys, or how fast the game ran while they di
 
 Each run on the list shows the balance version it was flown on. Runs on older versions than the game's are dimmed, and
 can be left out. The version is counted from the history of `main`: one more for each commit that changed the recorded
-fights (whole gauntlet runs among them), or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
+fights (whole gauntlet runs among them), `src/gauntlet.ts`, or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
 raise it. The site's build and the job that checks runs both count it, which takes a clone with the whole history.
 
 ## A new list

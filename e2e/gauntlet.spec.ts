@@ -97,6 +97,21 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   await expect(page.locator('#gauntlet')).toContainText('Nobody has a run on v5 yet');
   await page.getByRole('button', { name: 'Only v5 runs' }).click();
   await expect(runs).toHaveCount(30);
+  // In a narrow list, each run still has one tag, in one piece, whatever the ship is called.
+  await page.setViewportSize({ width: 960, height: 640 });
+  const tags = await page.evaluate(async () => {
+    const g = window.kirbyMelee, { leaderboard } = g, found: number[][] = [];
+    for (const name of ['Ann', 'Pilot', 'Christopher Lee']) {
+      leaderboard.runs = g.config.ships.map((s, id) => ({ id, name, ship: s.id, points: 3000, won: 8, of: 8, upgrades: [], repairs: 0, at: 0, balance: 5 }));
+      g.render();
+      await new Promise(requestAnimationFrame);
+      for (const li of document.querySelectorAll('.shared-runs li')) found.push([...li.querySelectorAll('.version')].map((tag) => tag.getClientRects().length).filter(Boolean));
+    }
+    return found;
+  });
+  expect(tags.length).toBeGreaterThan(100);
+  expect(tags.filter((lines) => lines.join() !== '1')).toEqual([]);
+  await page.setViewportSize({ width: 1400, height: 900 });
   await page.getByRole('button', { name: 'Your best runs' }).click();
   await expect(page.locator('#gauntlet')).toContainText('None yet');
 

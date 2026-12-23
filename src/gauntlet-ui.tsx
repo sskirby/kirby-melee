@@ -123,7 +123,7 @@ function RunList<R extends Omit<ShownRun, 'name' | 'balance'> & Partial<Pick<Sho
     <CardList ref={list} className={cx('m-0 pl-0', className)}>
       {runs.map((r, i) => {
         const old = isOlder(r, now);
-        const version = (where: string) => r.balance && <span title={`Flown on balance version ${r.balance}`} className={cx('version rounded border px-1 text-xs leading-tight', where, old ? 'border-line' : 'border-gold text-gold')}>v{r.balance}</span>;
+        const version = (where: string) => r.balance && <span title={`Flown on balance version ${r.balance}`} className={cx('version rounded border px-1 text-xs leading-tight whitespace-nowrap', where, old ? 'border-line' : 'border-gold text-gold')}>v{r.balance}</span>;
         return (
         <li key={r.id} ref={open === r.id ? shown : null} aria-current={marked(r) || undefined} className="@container flex-none">
           <Button aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? undefined : r.id)}
