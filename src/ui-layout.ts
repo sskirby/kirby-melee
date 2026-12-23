@@ -39,8 +39,10 @@ export function placeShipTip({ card, row, column, screen, gap = 12 }: {
 
 /** The widest a ship's stat card gets, in px: what its stats are laid out for. */
 const CARD_WIDTH = 300;
-/** Kept clear under a picked ship's card, in px: the sound button is in that corner. */
+/** Kept clear at one end of a picked ship's card, in px: the How to play button is in the corner over player 1's, and the sound button in the one under player 2's. */
 const CORNER = 56;
+/** Kept clear at the other end. */
+const MARGIN = 12;
 
 /**
  * Where the card of the ship a player has picked stays: on the outer side of their column, as wide as
@@ -53,7 +55,8 @@ export function pickedCardSide({ column, screen }: { column: Box; screen: { widt
   return { left: outerIsLeft ? column.left - gap - width : right + gap, width };
 }
 
-/** ...and how far down, once it is that wide and so has its height. */
-export function pickedCardTop({ height, column, screen }: { height: number; column: Box; screen: { height: number } }): number {
-  return Math.max(12, Math.min(column.top, screen.height - CORNER - height));
+/** ...and how far down player i's is, once it is that wide and so has its height. */
+export function pickedCardTop({ height, column, screen, i }: { height: number; column: Box; screen: { height: number }; i: number }): number {
+  const [over, under] = i === 0 ? [CORNER, MARGIN] : [MARGIN, CORNER];
+  return Math.max(over, Math.min(column.top, screen.height - under - height));
 }

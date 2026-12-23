@@ -7,7 +7,6 @@ import { test, expect, openGame, noPixels } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
-import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { TweakFiles } from '../src/types.ts';
 import { fakeLink, type FakeLink, type SpecName, type RelayName } from './fakes/relay-link.ts';
@@ -263,9 +262,11 @@ test('players on different game versions are turned away', async ({ browser }) =
   await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours/);
 
   // The guest's build is older: it is offered a reload, which joins the host's room again (it stays open).
-  await connect(host, guest);
+  // (The same goes for one from before an update that left the protocol alone, as here.)
+  for (const [i, p] of [guest, host].entries()) await p.page.evaluate((at) => { window.kirbyMelee.release = { id: `built at ${at}`, at }; }, i + 1);
   await guest.page.evaluate(() => history.replaceState(null, '', '/?join=ABCDE&notelemetry'));
-  await guest.page.evaluate((v) => window.kirbyMelee.online!.receive({ type: 'hello', v, config: 'x' }), PROTOCOL_VERSION + 1);
+  await connect(host, guest);
+  await expect(host.page.locator('#online-status')).toHaveText(/Your opponent's copy of the game is older than yours. Ask them to reload/);
   await expect(guest.page.locator('#toast')).toHaveText(/Your copy of the game is older than your opponent's. Reload the page/);
   const reloaded = guest.page.waitForEvent('load');
   await guest.page.click('#btn-toast-action');
@@ -1174,17 +1175,22 @@ test('a guest sent a broken world leaves the match and can go on using the page'
 test('a guest sent a broken ending, or a world that only breaks once it is drawn, leaves too', async ({ browser }) => {
   test.slow();
   const { host, guest } = await duelUnderway(browser);
-  await guest.page.evaluate(() => {
+  // The toast is read in the same go: on a busy machine, what was drawn keeps the page for so long that the toast's few seconds are over before the test can look again.
+  const drawn = await guest.page.evaluate(() => {
     const k = window.kirbyMelee, w = k.world!;
     k.setRendering(true);
+    k.updateAbilityLabels = () => {}; // the HUD's labels would meet the empty ships as the result comes up, before any drawing
     // Everything the checks look at is there, but the ships themselves are empty.
     const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
     k.online!.receive({ type: 'over', n: 0, s });
+    const onlineBeforeDrawing = !!k.online;
     k.acc = 0;
     k.tick(0.001); // too short for a step, so drawing is the first to meet it
+    return { onlineBeforeDrawing, toast: document.querySelector('#toast')?.textContent };
   });
+  expect(drawn.onlineBeforeDrawing).toBe(true);
   expect((await state(guest)).state).toBe('menu');
-  await expect(guest.page.locator('#toast')).toContainText('Something went wrong in the online game');
+  expect(drawn.toast).toContain('Something went wrong in the online game');
   await guest.page.evaluate(() => { for (let i = 0; i < 3; i++) window.kirbyMelee.tick(1 / 60); });
   expect(await guest.page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
   expect(guest.errors).toEqual([]);
@@ -1328,6 +1334,26 @@ test('each player is told when the other wants a rematch, and a "ready" outlasts
     await other.page.keyboard.press('KeyF'); // ready, by the fire key
     await expect.poll(async () => { await run(host, guest, 2); return [(await state(host)).state, (await state(guest)).state]; }).toEqual(['playing', 'playing']);
   }
+
+  // The guest came back to this one with a newer release, say: they can't play another. Both keep the result, and the older side is offered a reload.
+  await bothOver();
+  for (const [at, p] of [host, guest].entries()) await p.page.evaluate((at) => { const k = window.kirbyMelee; k.release = { id: `built at ${at}`, at }; k.online!.mixed = { id: 'other', at: 1 - at }; }, at);
+  await guest.page.click('#btn-rematch');
+  await expect(host.page.locator('#over')).toContainText("Your copy of the game is older than your opponent's.");
+  await expect(host.page.locator('#over button')).toHaveText(['Reload', 'Back to menu (Enter)', 'Watch replay (R)']);
+  await expect(guest.page.locator('#over')).toContainText("The host's copy of the game is older than yours.");
+  await expect(guest.page.locator('#btn-parted-reload')).toHaveCount(0);
+  await expect(guest.page.locator('#btn-parted-menu')).toHaveText('Back to menu (Esc)');
+  await expect(guest.page.locator('#over')).not.toContainText('automatically');
+  await expect(guest.page.locator('#btn-parted-rejoin')).toHaveText('Join again (Enter)');
+  await guest.page.evaluate(() => { window.kirbyMelee.dialogGrace = 0; });
+  await guest.page.keyboard.press('Enter');
+  await run(host, guest, 2);
+  await expect(guest.page.locator('#online-status')).toContainText('You will rejoin automatically');
+  await guest.page.click('#btn-online-cancel');
+  const reloaded = host.page.waitForEvent('load');
+  await host.page.click('#btn-parted-reload');
+  await reloaded;
   expect([...host.errors, ...guest.errors]).toEqual([]);
   await host.context.close();
   await guest.context.close();

@@ -269,6 +269,8 @@ test('Tab reaches the menu\'s buttons, and Enter and Space press the one it is o
   await openGame(page);
   const mode = () => page.evaluate(() => window.kirbyMelee.mode);
   await press(page, 'Tab');
+  expect(await focused(page), 'in the top left corner').toBe('btn-how');
+  await press(page, 'Tab');
   expect(await focused(page)).toBe('Duel');
   await press(page, 'Tab');
   await press(page, 'Enter');

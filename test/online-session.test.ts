@@ -8,6 +8,7 @@ import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { GameState } from '../src/main.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
+import type { Release } from '../src/release.ts';
 import type { Channel } from '../src/net.ts';
 import { hashWorld } from '../src/netstate.ts';
 import { Replay } from '../src/replay.ts';
@@ -38,12 +39,79 @@ function inStep(r: Room) {
 
 // ---------------------------------------------------------------- joining
 
+/** A page loaded before (at 1) or after the update that release 'two' is. */
+const TWO = { id: 'two', at: 2 };
+
+test('players who loaded the page before and after an update are told to reload, though the protocol is the same', async () => {
+  const meet = async (who: 'host' | 'guest' | 'watcher', release: Release) => {
+    const r = await room();
+    const page = await browser();
+    page.release = release;
+    if (who === 'watcher') r.watch(page);
+    else {
+      // The two meet afresh, one of them with the other release.
+      r.guest.leaveOnline();
+      r.settle();
+      if (who === 'host') r.host.release = release; else r.guest.release = release;
+      r.connect();
+    }
+    r.settle();
+    return { r, page };
+  };
+  const OLDER = /^Your copy of the game is older than/, NEWER = /copy of the game is older than yours\. Ask them to reload/;
+  // The guest's is older: a reload brings it back into the room, which stays open.
+  let { r } = await meet('host', TWO);
+  assert.match(r.guest.left!.reason!, OLDER);
+  assert.deepEqual([r.guest.left!.reload, r.guest.left!.keepInvite], [true, true]);
+  assert.match(r.host.awaiting!.reason, NEWER);
+  assert.ok(r.host.online!.waiting);
+  // The host's is.
+  ({ r } = await meet('guest', TWO));
+  // Its reload opens the room again, which the guest waits for.
+  assert.match(r.guest.left!.reason!, NEWER);
+  assert.deepEqual([r.guest.left!.reload, r.guest.left!.rejoin, r.guest.left!.keepInvite], [undefined, 'TEST', true]);
+  assert.match(r.host.left!.reason!, OLDER);
+  assert.deepEqual([r.host.left!.reload, r.host.left!.reopen], [true, { code: 'TEST' }]);
+  // So do those who watched, with a copy as old as the host's.
+  r = await room();
+  r.hostLink.token = 'secret';
+  r.host.online!.receive({ type: 'hello', v: PROTOCOL_VERSION, release: TWO, config: 'x', n: 0 });
+  assert.deepEqual(r.host.left!.reopen, { code: 'TEST', token: 'secret' }, 'the seat is kept for the guest, whoever else comes');
+  r = await room();
+  const watcher = await browser();
+  r.watch(watcher);
+  r.settle();
+  r.host.online!.receive({ type: 'hello', v: PROTOCOL_VERSION, release: TWO, config: 'x', n: 0 });
+  r.settle();
+  assert.equal(watcher.left!.reason, 'The host has to reload the page for the latest version of the game.');
+  assert.deepEqual([watcher.left!.rejoin, watcher.left!.keepInvite], ['TEST', true]);
+  // Built at the same moment, or saying nonsense: nobody knows whose is older.
+  ({ r } = await meet('guest', { id: 'two', at: 1 }));
+  for (const g of [r.host, r.guest]) assert.match(g.left!.reason!, /running different versions of the game\. Both reload/);
+  assert.equal(r.host.left!.reopen, undefined, 'it says to host again');
+  ({ r } = await meet('guest', { id: 'two', at: '9' } as unknown as Release));
+  assert.match(r.host.left!.reason!, /running different versions of the game\. Both reload/);
+  // Talk of releases from one like ours is only a goodbye.
+  r = await room();
+  r.host.online!.receive({ type: 'bye', outdated: true });
+  assert.match(r.host.awaiting!.reason, /^Your opponent left the game/);
+  // A spectator leaves alone, and doesn't wait: nobody tells the host to reload for them, so they would join again and again.
+  const { r: watched, page } = await meet('watcher', TWO);
+  assert.equal(page.left!.reason, "The host's copy of the game is older than yours. Ask them to reload the page, then join again.");
+  assert.deepEqual([page.left!.keepInvite, page.left!.rejoin], [true, undefined]);
+  assert.deepEqual([watched.host.online!.watcherCount, watched.host.left, watched.guest.left], [0, null, null]);
+  // A copy that doesn't know its release, as on a developer's own server, plays any with the same protocol.
+  ({ r } = await meet('guest', { id: 'dev', at: 3 }));
+  assert.deepEqual([r.host.left, r.guest.left], [null, null]);
+});
+
 test('players on different versions of the game are told whose copy is older and what to do', async () => {
   const older = { type: 'hello', v: PROTOCOL_VERSION - 1, config: 'x' } as const, newer = { ...older, v: PROTOCOL_VERSION + 1 };
   const told = async (who: 'host' | 'guest' | 'watcher', hello: Received) => {
     const r = await room();
     const watcherLink = r.watch(await browser());
     r.settle();
+    r.hostLink.token = 'secret';
     const g = who === 'watcher' ? r.watchers[0] : r[who];
     g.online!.receive(hello);
     if (g.online) return { reason: g.awaiting!.reason, open: true }; // the host's room stays open
@@ -53,8 +121,9 @@ test('players on different versions of the game are told whose copy is older and
   };
   // Reloading helps only the older side.
   let left = await told('guest', older);
-  assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload/);
-  assert.equal(left.reload, false);
+  // (A host from before version 44 can't open its room again.)
+  assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again\.$/);
+  assert.deepEqual([left.reload, left.rejoin, left.keepInvite], [undefined, undefined, undefined]);
   left = await told('guest', newer);
   assert.match(left.reason!, /^Your copy of the game is older than your opponent's\. Reload the page .* then join again/);
   assert.equal(left.reload, true);
@@ -62,18 +131,20 @@ test('players on different versions of the game are told whose copy is older and
   assert.match(left.reason!, /^Your opponent's copy of the game is older than yours\. Ask them to reload the page and join again/);
   assert.equal(left.open, true);
   left = await told('host', newer);
-  assert.match(left.reason!, /then host again/);
+  assert.match(left.reason!, /Reload the page .* which opens your room again with the same code/);
   assert.equal(left.open, false, 'the reload it needs closes the room');
   assert.equal(left.reload, true);
+  // For this guest first.
+  assert.deepEqual(left.reopen, { code: 'TEST', token: 'secret' });
   // A spectator is talking to the host, not an opponent.
   left = await told('watcher', newer);
   assert.match(left.reason!, /^Your copy of the game is older than the host's\. .* then join again/);
   assert.equal(left.reload, true);
-  // The host's room stays open, so the invite link still works, unless the host has to host again.
-  assert.equal(left.keepInvite, true);
-  assert.equal((await told('watcher', older)).keepInvite, undefined);
+  // The host's room stays open, so the invite link still works.
+  assert.deepEqual([left.keepInvite, left.rejoin], [true, undefined]);
+  left = await told('watcher', older);
+  assert.deepEqual([left.keepInvite, left.rejoin], [undefined, undefined]);
   assert.equal((await told('guest', newer)).keepInvite, true);
-  assert.equal((await told('guest', older)).keepInvite, undefined);
   left = await told('guest', { type: 'hello', v: 'junk', config: 'x' });
   assert.match(left.reason!, /^You and your opponent are running different versions/);
 });
@@ -1046,6 +1117,126 @@ test('a guest whose own config differs gets back into the match under the host\'
   inStep(r);
 });
 
+test('a guest who comes back to a match with a newer release plays it to its end, and before the next both are told who has to reload', async () => {
+  for (const first of ['host', 'guest'] as const) for (const files of [{}, { [Object.keys(width(3000))[0]]: { arena: { width: 3100 } } }]) {
+    const r = await withToken();
+    r.guest.online!.close(true);
+    r.settle();
+    const guest = await browser(files); // (with tweaks of its own, it says hello twice)
+    guest.release = TWO;
+    r.rejoin(guest);
+    if (Object.keys(files).length) { r.settle(); guest.online!.setReady(); } // too early: it is loading the host's config, and has yet to get the match
+    await r.until(() => r.host.online!.absence === null, 'the guest has the match');
+    r.settle();
+    guest.online!.lock!.request = 'resume';
+    r.run(60);
+    inStep(r);
+    finish(r);
+    assert.deepEqual([r.host.state, guest.state], ['over', 'over'], 'the result stays up');
+    assert.deepEqual([r.host.left, guest.left], [null, null]);
+    r[first].online!.setReady();
+    r.settle();
+    // Whoever was still looking at the result can.
+    assert.deepEqual([r.host.state, guest.state, r.host.left, guest.left], ['over', 'over', null, null]);
+    assert.match(r.host.parted!.reason, /^Your copy of the game is older than your opponent's\. Reload the page .* which opens your room again/);
+    assert.deepEqual([r.host.parted!.reload, r.host.parted!.reopen], [true, { code: 'TEST', token: 'secret' }]);
+    assert.match(guest.parted!.reason, /^The host's copy of the game is older than yours\. Ask them to reload the page\.$/);
+    assert.deepEqual([guest.parted!.reload, guest.parted!.rejoin], [undefined, 'TEST']);
+  }
+});
+
+test('with two releases in the room after a match, the host can still save tweaks, and a guest who is back with the host\'s release can play on', async () => {
+  const r = await withToken();
+  const comeBack = async (release: Release) => {
+    r.guest.online!.close(true);
+    r.settle();
+    const guest = await browser();
+    guest.release = release;
+    r.rejoin(guest);
+    await r.until(() => r.host.online!.absence === null, 'the guest has the match');
+    r.settle();
+    guest.online!.lock!.request = 'resume';
+    r.run(60);
+  };
+  await comeBack(TWO);
+  await comeBack(r.host.release); // from another tab, say
+  finish(r);
+  r.ready();
+  assert.deepEqual(states(r), ['playing', 'playing', 'playing']);
+  r.run(30);
+
+  await comeBack(TWO);
+  finish(r);
+  r.all((g) => g.showMenu());
+  r.settle();
+  await hostSaves(r, width(3000));
+  await r.until(() => r.host.online!.guestConfig === r.host.online!.configHash, 'the guest has the tweaks');
+  assert.deepEqual([r.host.left, r.guest.left], [null, null]);
+});
+
+test('a guest who comes back with a release whose config files changed is told whose copy is older', async () => {
+  const r = await withToken();
+  r.guest.online!.close(true);
+  r.settle();
+  // Its own files give another config than the host's, with the host's tweaks too.
+  const guest = await browser(width(3100));
+  guest.release = TWO;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (path: string) => {
+    const res = await real(path);
+    return String(path).endsWith('config/game.json') ? Response.json({ ...await res.json(), arena: { width: 3100, height: 2700 } }) : res;
+  }) as typeof fetch;
+  try {
+    r.rejoin(guest);
+    await r.until(() => guest.left !== null, 'the guest gave up');
+  } finally { globalThis.fetch = real; }
+  assert.match(guest.left!.reason!, /^The host's copy of the game is older than yours/);
+  r.settle();
+  assert.equal(r.host.state, 'stopped');
+  assert.match(r.host.parted!.reason, /^Your copy of the game is older than your opponent's/);
+  assert.equal(r.host.parted!.reload, true);
+});
+
+test('a guest who comes back with another release and then can\'t download the config is told of that', async () => {
+  const r = await withToken();
+  r.guest.online!.close(true);
+  r.settle();
+  const guest = await browser(width(3100));
+  guest.release = TWO;
+  const real = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
+  try {
+    r.rejoin(guest);
+    await r.until(() => { wait(500); return guest.left !== null; }, 'the guest gave up'); // (it tries a few times)
+  } finally { globalThis.fetch = real; }
+  assert.match(guest.left!.reason!, /Check your internet connection, then reload the page/);
+  assert.equal(guest.left!.reload, true);
+});
+
+test('between matches, even the guest\'s own browser can\'t watch with another release', async () => {
+  const r = await withToken();
+  finish(r);
+  const tab = await browser();
+  tab.release = TWO;
+  r.watch(tab, { token: 'secret' });
+  r.settle();
+  assert.match(tab.left!.reason!, /^The host's copy of the game is older/);
+});
+
+test('a guest who comes back with an older release that can\'t read the host\'s tweaks is offered a reload', async () => {
+  const r = await withToken();
+  r.guest.online!.close(true);
+  r.settle();
+  const guest = await browser(width(3100));
+  guest.release = { id: 'zero', at: 0 };
+  r.rejoin(guest);
+  guest.online!.receive({ type: 'hello', v: PROTOCOL_VERSION, release: r.host.release, config: 'x' });
+  guest.online!.receive({ type: 'tweaks', files: {}, configVersion: 999, config: 'x', n: 1 });
+  await r.until(() => guest.left !== null, 'the guest gave up');
+  assert.match(guest.left!.reason!, /^Your copy of the game is older than your opponent's/);
+  assert.equal(guest.left!.reload, true);
+});
+
 test('a guest lost several times, or at the very start of a match, or while it is paused, still gets it back', async () => {
   const r = await withToken(async () => { const r = await room(); r.ready(); return r; });
   assert.equal(r.host.online!.lock!.tick, 0);
@@ -1176,6 +1367,18 @@ test('the guest\'s seat is given back before the host has noticed only if nothin
   r.watch(early, { token: 'secret' });
   r.pass(11);
   assert.deepEqual([r.host.online!.absence, early.joining, r.watchers[0].joining], ['gone', 'TEST', null]);
+  // Also if it is a newer release by now, which others are told of.
+  await backAgain(r);
+  r.run(20);
+  r.guestLink.loses = () => true;
+  wait(500);
+  const [updated, other] = [await browser(), await browser()];
+  updated.release = other.release = TWO;
+  r.watch(updated, { token: 'secret' });
+  r.watch(other, { token: 'another' });
+  r.pass(11);
+  assert.deepEqual([r.host.online!.absence, updated.joining, updated.left?.reason, other.joining], ['gone', 'TEST', undefined, null]);
+  assert.match(other.left!.reason!, /^The host's copy of the game is older/);
 });
 
 test('a match sent to a guest who has begun one, or without saying how many had begun, is not taken', async () => {

@@ -5,6 +5,7 @@
 @source "./src/ui.tsx";
 @source "./src/ui-kit.tsx";
 @source "./src/touch-ui.tsx";
+@source "./src/how-to-play.tsx";
 @source "./index.html";
 /* Words in the code that only look like class names. */
 @source not inline("visible container transform invert hidden");

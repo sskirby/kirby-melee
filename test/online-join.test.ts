@@ -158,6 +158,59 @@ test('a host whose room code someone else has draws another, and gives up if eve
   assert.deepEqual([err.stage, FakePeer.made.length], ['server', 5]);
 });
 
+test('a host whose page reloaded gets its old room code back, once the matchmaking server has let go of it, or else a new one', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let waits = 0; // of a second, between tries
+  /** The server refuses `code` so many times. Returns the code the host gets. */
+  const opens = async (refusals: number) => {
+    FakePeer.server = (peer) => { if (peer.id === 'test-ABCDE' && refusals-- > 0) peer.emit('error', { type: 'unavailable-id', message: 'taken' }); else peer.emit('open'); };
+    const link = new TestLink();
+    link.newCode = () => 'FRESH';
+    let code = '';
+    waits = 0;
+    void link.host(() => {}, { code: 'ABCDE' }).then((c) => { code = c; });
+    for (let i = 0; i < 200 && !code; i++) { await Promise.resolve(); if (i % 20 === 19) { t.mock.timers.tick(1000); waits++; } }
+    link.close();
+    return code;
+  };
+  try {
+    assert.deepEqual([await opens(0), waits], ['ABCDE', 0]);
+    assert.deepEqual([await opens(3), waits], ['ABCDE', 3]);
+    assert.deepEqual([await opens(99), waits], ['FRESH', 5]);
+  } finally { FakePeer.server = (peer) => peer.emit('open'); }
+});
+
+test('a room opened again keeps the seat a while for the guest who had it: who watched before is turned away until then', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const open = async () => {
+    FakePeer.made = [];
+    const link = new TestLink();
+    let joined = 0;
+    await link.host(() => joined++, { code: 'ABCDE', token: 'guest' });
+    const knock = async (token: string) => {
+      const c = new FakeConn();
+      FakePeer.made.at(-1)!.emit('connection', c);
+      c.opens();
+      c.emit('data', { type: 'ask', token });
+      await tick();
+      return [(c.sent[0] as { type: string }).type, joined];
+    };
+    return { link, knock };
+  };
+  let { link, knock } = await open();
+  assert.deepEqual(await knock('watcher'), ['full', 0]);
+  assert.deepEqual(await knock('guest'), ['welcome', 1]);
+  link.freeSeat(); // they came and left: anyone may play now
+  assert.deepEqual(await knock('watcher'), ['welcome', 2]);
+  link.close();
+  ({ link, knock } = await open());
+  assert.deepEqual(await knock('watcher'), ['full', 0]);
+  now += 15_001; // the guest isn't coming
+  assert.deepEqual(await knock('watcher'), ['welcome', 1]);
+  link.close();
+});
+
 test('the host gets its room back after the matchmaking server drops, and says when it can\'t', async () => {
   const link = new TestLink({ ...NET, connectTimeoutSeconds: 0.2 });
   const states: BrokerState[] = [];
