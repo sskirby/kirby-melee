@@ -3,7 +3,7 @@ import { test, expect, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 // Small: this test reads the screen's pixels, and software GL pays per pixel.
-test.use({ viewport: { width: 640, height: 400 } });
+test.use({ viewport: { width: 640, height: 400 }, blur: true });
 
 /** A screenshot's RGBA pixels. Decoded in a page of its own, as decoding in the game's page would change its next frame. */
 async function pixels(page: Page, png: Buffer): Promise<Buffer> {

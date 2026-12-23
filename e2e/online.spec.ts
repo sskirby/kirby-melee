@@ -3,7 +3,7 @@
 // it (who may start what, crossing messages, how matches end) are tested faster in
 // test/online-session.test.ts: put a test here only if it needs the page.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { test, expect, openGame, noPixels, noBlur } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
@@ -26,6 +26,7 @@ const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.
 
 async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 }, hasTouch: phone, isMobile: phone });
+  await noBlur(context);
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
   await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, adaptiveDelay, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();

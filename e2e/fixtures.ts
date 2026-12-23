@@ -1,6 +1,6 @@
 // Shared helpers for the UI tests.
 import { test as base, expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import type { TweakFiles } from '../src/types.ts';
 
 export { expect };
@@ -57,6 +57,19 @@ export async function noPixels(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Draw this context's pages without the slight blur behind the menus (`backdrop-filter`). Without a GPU, it is
+ * about half of the time a click takes. The `context` and `page` of a test have this already, unless it says
+ * `test.use({ blur: true })`: do that to look at a screenshot. Call this on a context a test makes itself.
+ */
+export async function noBlur(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('* { backdrop-filter: none !important; }');
+    document.adoptedStyleSheets.push(sheet);
+  });
+}
+
 export async function waitForGame(page: Page): Promise<void> {
   await page.waitForFunction(() => window.kirbyMelee);
   await page.evaluate(() => window.kirbyMelee.setManual(true));
@@ -64,13 +77,16 @@ export async function waitForGame(page: Page): Promise<void> {
 
 export const savedTweaks = (page: Page): Promise<TweakFiles | null> => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.files ?? null, TWEAKS_KEY);
 
-export const test = base.extend<{ allowedErrors: RegExp | null }>({
+export const test = base.extend<{ allowedErrors: RegExp | null; blur: boolean }>({
   /** Uncaught page errors a test throws on purpose (matching this), which the page check below lets through. */
   allowedErrors: [null, { option: true }],
+  /** Draw the page as players see it, for a test that looks at a screenshot. */
+  blur: [false, { option: true }],
   // No test reports to the real GoatCounter or Sentry, even one that turns
   // reporting on with ?telemetry: their requests are answered here. A test
   // that wants to see them routes the host on its page (page routes win).
-  context: async ({ context }, use) => {
+  context: async ({ context, blur }, use) => {
+    if (!blur) await noBlur(context);
     await context.route(/^https:\/\/([\w-]+\.)*(goatcounter\.com|sentry\.io)\//, (route) => route.fulfill({ status: 200, body: '' }));
     await use(context);
   },

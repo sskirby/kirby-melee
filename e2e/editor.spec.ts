@@ -1,5 +1,5 @@
 // The Tweak config editor: editing, saving, highlighting, restoring, export/import and recovery.
-import { test, expect, openGame, waitForGame, savedTweaks, TWEAKS_KEY } from './fixtures.ts';
+import { test, expect, openGame, noBlur, waitForGame, savedTweaks, TWEAKS_KEY } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { Page } from '@playwright/test';
@@ -156,6 +156,7 @@ test('export, then import into a fresh browser', async ({ page, browser }) => {
   expect(JSON.parse(exported)).toMatchObject({ format: 'kirby-melee-tweaks', configVersion: CONFIG_VERSION, files: { [TALON]: { crew: 55 } } });
 
   const ctx = await browser.newContext();
+  await noBlur(ctx);
   const other = await ctx.newPage();
   await openGame(other);
   await other.click('#btn-tweaks');
@@ -866,7 +867,7 @@ test('a note among a player\'s keys does not take the mode key', async ({ page }
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {
   await openGame(page);
-  const before = await page.evaluate(() => window.kirbyMelee.picks[0].ship);
+  const before = await page.evaluate(() => { window.kirbyMelee.setRendering(false); return window.kirbyMelee.picks[0].ship; });
   await openEditor(page, 'config/game.json');
   await page.locator('#tweaks textarea').press('KeyS');
   await page.evaluate(() => window.kirbyMelee.tick(1 / 60));

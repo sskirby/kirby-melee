@@ -1,5 +1,6 @@
 // The shared helpers in fixtures.ts that a test could not tell had stopped working.
-import { test, expect, noPixels } from './fixtures.ts';
+import { test, expect, noPixels, openGame } from './fixtures.ts';
+import type { Page } from '@playwright/test';
 
 test('noPixels leaves the GPU no clearing or copying to do', async ({ page }) => {
   await noPixels(page);
@@ -30,4 +31,20 @@ test('noPixels leaves the GPU no clearing or copying to do', async ({ page }) =>
     return { cleared, source, copied: read() };
   });
   expect(red).toEqual({ cleared: 0, source: 255, copied: 0 });
+});
+
+const menuBlur = (page: Page) => page.locator('#menu .veil').evaluate((veil) => getComputedStyle(veil).backdropFilter);
+
+test('nothing is blurred behind the menus', async ({ page }) => {
+  await openGame(page);
+  expect(await menuBlur(page)).toBe('none');
+});
+
+test.describe('in a test that looks at a screenshot', () => {
+  test.use({ blur: true });
+
+  test('the menus blur what is behind them, as they do for players', async ({ page }) => {
+    await openGame(page);
+    expect(await menuBlur(page)).toMatch(/^blur/);
+  });
 });
