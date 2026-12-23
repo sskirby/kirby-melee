@@ -43,7 +43,7 @@ jobs:
     needs: fetch
     if: needs.fetch.outputs.runs != '0'
     runs-on: ubuntu-latest
-    timeout-minutes: 90 # (every run it takes at once, each as long as it may last)
+    timeout-minutes: 90 # (tools/leaderboard.ts starts no replay after 40)
     steps:
       - uses: actions/checkout@v4
         with:

@@ -8,11 +8,9 @@
 import { cpSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
-import { loadConfig } from './src/config.ts';
-import { rulesHash } from './src/gauntlet.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,7 +25,17 @@ function copyConfig(): Plugin {
   };
 }
 
-const shipped = await loadConfig(async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8')));
+/**
+ * The rulesHash of config/, for a release: no other copy can send a run to the leaderboard. (The names are put together
+ * so that Vite doesn't see them: it would restart the dev server at every change to these files or config/, and fail with a broken one.)
+ */
+async function releaseRules(): Promise<string> {
+  if (!process.env.GITHUB_SHA) return '';
+  const load = <T>(file: string) => import(pathToFileURL(path.join(root, 'src', file)).href) as Promise<T>;
+  const { loadConfig } = await load<typeof import('./src/config.ts')>('config.ts');
+  const { rulesHash } = await load<typeof import('./src/gauntlet.ts')>('gauntlet.ts');
+  return rulesHash(await loadConfig(async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8'))));
+}
 
 export default defineConfig({
   // Relative URLs, so the same build works at a site root and at
@@ -47,7 +55,7 @@ export default defineConfig({
     headers: { 'Cache-Control': 'no-store' },
   },
   // The commit this build is made from, and when: which release a page runs (src/release.ts).
-  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev'), __BUILT__: String(Date.now()), __RULES__: JSON.stringify(rulesHash(shipped)) },
+  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev'), __BUILT__: String(Date.now()), __RULES__: JSON.stringify(await releaseRules()) },
   // Tailwind writes the CSS for the utility classes the UI uses (styles.css imports it).
   plugins: [tailwindcss(), copyConfig()],
 });

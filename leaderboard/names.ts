@@ -11,8 +11,8 @@ const WHOLE = ['shit', 'shitty', 'cock', 'dick', 'rape', 'rapist', 'fag', 'nazi'
 /** Digits and signs that people write for letters. */
 const LETTERS: Record<string, string> = { 0: 'o', 1: 'i', '!': 'i', '|': 'i', 3: 'e', 4: 'a', '@': 'a', 5: 's', $: 's', 7: 't', '+': 't', 8: 'b', 9: 'g' };
 
-/** Any of these words, also with a letter drawn out ("fuuuck"). Only three in a row or more are: Poorna and Rapper are names. */
-const anyOf = (words: string[]): string => words.map((w) => w.replace(/(.)\1*/g, (run) => `${run}(?:${run[0]}{2,})?`)).join('|');
+/** Any of these words, also with a letter drawn out ("fuuuck"). A single one counts as that from three on: Poorna and Rapper are names. */
+const anyOf = (words: string[]): string => words.map((w) => w.replace(/(.)\1*/g, (run) => (run.length > 1 ? `${run}+` : `${run}(?:${run}{2,})?`))).join('|');
 const anywhere = new RegExp(anyOf(ANYWHERE)), whole = new RegExp(`^(?:${anyOf(WHOLE)})s?$`);
 
 function isRude(name: string): boolean {
