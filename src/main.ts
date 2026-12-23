@@ -1488,7 +1488,7 @@ export class Game {
     // so the ships stay where the pause screen leaves them clear. One waiting for an opponent gone quiet
     // moves only as far as the match does.
     const standstill = this.onlinePaused || this.netWaiting();
-    const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
+    const passed = (!running && !this.choosing /* the last explosion still fades */) || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownShips : NO_SHIPS;

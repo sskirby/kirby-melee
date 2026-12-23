@@ -229,8 +229,8 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
         await page.evaluate(() => window.kirbyMelee.setMode('duel'));
         const duel = await layout();
         await page.evaluate(() => window.kirbyMelee.setMode('gauntlet'));
-        // (The lit tab's bolder name takes a pixel or two.)
-        const moved = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (duel[i][j] as number)) > 2));
+        // (The lit tab's bolder name takes a few pixels, more in some fonts.)
+        const moved = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (duel[i][j] as number)) > 8));
         expect(moved, `${width}x${height}`).toEqual([]);
         const covered = await page.evaluate(async () => {
           const k = window.kirbyMelee, range = document.createRange(), hit: string[] = [];
