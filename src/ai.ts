@@ -89,7 +89,7 @@ const HOLD_START_ENERGY = 4;
 const WEB_FACING_AWAY = fromDegrees(70);
 /** Don't fold in behind an enemy until this long after the start, to give a person time to look up before the first hit. */
 const FOLD_HOLD_BACK = 3;
-/** Jump to an enemy only from beyond this distance: nearer, we may as well fly. */
+/** Jump to an enemy only from beyond this distance (or well beyond where the jump would land us, if that is further): nearer, we may as well fly. */
 const FOLD_MIN_DISTANCE = 500;
 /** ...and with energy left over for this many shots of the main weapon once there. */
 const FOLD_SHOTS_TO_SPARE = 2;
@@ -676,7 +676,7 @@ export class AIPilot {
     const s = this.ship;
     const { enemy, distance, danger } = sit;
     if (ab.destination === 'behindEnemy') {
-      return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > FOLD_MIN_DISTANCE && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE
+      return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > Math.max(FOLD_MIN_DISTANCE, ab.behindDistance * FOLD_DRIFT_RANGES) && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE
         && this.foldsInWell(ab, enemy, sit.preferredRange);
     }
     if (sit.bodyDistance < sit.bodySafeDistance * TELEPORT_FALL_SHARE) return true;
@@ -685,13 +685,15 @@ export class AIPilot {
 
   /**
    * If we folded in behind this enemy now, would our own drift (a jump doesn't change it) keep us near enough to fight
-   * for a while, clear of the enemy and out of the central body? Counts on both flying straight while the drive spools up.
+   * for a while, clear of the enemy and out of the central body? Counts on the enemy flying straight on while the drive spools up, and turning as it does now.
    */
   foldsInWell(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
     const w = this.world, s = this.ship;
     const then = { x: enemy.x, y: enemy.y };
     w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
-    const landing = foldSpot(w, s, then, enemy.angle, ab.behindDistance);
+    const turning = Number(!!enemy.prev.left) - Number(!!enemy.prev.right);
+    const facing = turned(enemy.angle, times(toRadians(enemy.cfg.turnRate), turning * statMultiplier(enemy, 'turnMultiplier') * ab.spoolTime));
+    const landing = foldSpot(w, s, then, facing, ab.behindDistance);
     if (!landing) return false; // too near the central body: the jump would go somewhere random
     const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;
     if (separationAfter(dx, dy, rvx, rvy, FOLD_DRIFT_TIME) > Math.max(preferredRange, ab.behindDistance) * FOLD_DRIFT_RANGES) return false;

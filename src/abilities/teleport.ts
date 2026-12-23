@@ -18,7 +18,7 @@ export const teleport = defineAbility<TeleportAbility>({
   fields: {
     spoolTime: { doc: 'Seconds between the key press and the jump. The ship can\'t use abilities meanwhile.', label: 'Spool-up', unit: 's' },
     destination: { doc: '"random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy" (facing the enemy). Either way the ship keeps its own velocity. "behindEnemy" lands as "random" does if the spot is too near the central body. While the enemy is cloaked, both land anywhere.', label: 'Lands' },
-    minDistanceFromEnemy: { doc: 'With destination "random": the least distance from the enemy it lands, unless the enemy is cloaked.' },
+    minDistanceFromEnemy: { doc: 'How far from the enemy a random landing is at least, unless the enemy is cloaked.' },
     behindDistance: { doc: 'With destination "behindEnemy": how far behind the enemy it lands.' },
   },
 });

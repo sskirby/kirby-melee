@@ -191,7 +191,7 @@ Spools up a jump drive, then jumps.
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
 | `spoolTime` | `0.5` | Seconds between the key press and the jump. The ship can't use abilities meanwhile. |
 | `destination` | `"random"` | "random" (somewhere at least minDistanceFromEnemy from the enemy) or "behindEnemy" (facing the enemy). Either way the ship keeps its own velocity. "behindEnemy" lands as "random" does if the spot is too near the central body. While the enemy is cloaked, both land anywhere. |
-| `minDistanceFromEnemy` | `500` | With destination "random": the least distance from the enemy it lands, unless the enemy is cloaked. |
+| `minDistanceFromEnemy` | `500` | How far from the enemy a random landing is at least, unless the enemy is cloaked. |
 | `behindDistance` | `220` | With destination "behindEnemy": how far behind the enemy it lands. |
 
 ### `rewind`
