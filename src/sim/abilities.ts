@@ -551,7 +551,7 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
     kick(e, dx / d, dy / d, ab.push * k);
     return true;
   };
-  for (const t of world.ships) if (t !== s && t.alive && push(t) && t.side !== s.side) applyStatus(world, t, ab.status, ab.color);
+  for (const t of world.ships) if (t.alive && t.side !== s.side && push(t)) applyStatus(world, t, ab.status, ab.color);
   for (const a of world.solidAsteroids()) push(a, 0.5);
   const drones = world.drones.filter((d) => d.alive && d.owner.side !== s.side), shots = world.projectiles.filter((p) => p.alive && p.owner.side !== s.side);
   if (ab.subvert) {

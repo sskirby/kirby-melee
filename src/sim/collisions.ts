@@ -100,8 +100,8 @@ function shipsBump(world: World, ships: Ship[]): void {
       if (sp <= 0) continue;
       world.emit({ type: 'bump', x: a.x, y: a.y, speed: sp });
       const dmg = collisionDamage(world, sp);
-      // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent.
-      const hard = sp >= world.game.collisions.minDamageSpeed;
+      // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent. Allies only bump.
+      const hard = sp >= world.game.collisions.minDamageSpeed && a.side !== b.side;
       const ramA = hard && a.buff?.ab.ramDamage, ramB = hard && b.buff?.ab.ramDamage;
       if (ramA) { damageShip(world, b, ramA + dmg); a.buff = null; world.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
       else if (dmg && !ramB) damageShip(world, b, dmg);
