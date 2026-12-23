@@ -8,7 +8,7 @@ import path from 'node:path';
 import worker, * as exported from '../leaderboard/worker.ts';
 import { senderOf } from '../leaderboard/sender.ts';
 import { nameToShow } from '../leaderboard/names.ts';
-import { check, prepare, readVerdicts, releaseProblem, remove, save, waiting, type Checked } from '../tools/leaderboard.ts';
+import { check, prepare, readVerdicts, releaseProblem, remove, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
@@ -42,10 +42,10 @@ test('a run is on the list once its replay came to the same points, the best fir
   assert.equal((await s.post({ ...RUN, name: ' Sean ' })).status, 202);
   await s.post({ ...RUN, seed: 8, points: 300, name: 'Ann' });
   assert.deepEqual(await s.list(), [], 'nobody sees a run that is not checked');
-  const runs = await waiting(s.query, NOW);
+  const runs = await take(s.query, NOW);
   assert.deepEqual(runs.map(({ sentAt, ...run }) => run), [{ ...RUN, id: 1 }, { ...RUN, seed: 8, points: 300, id: 2 }], 'without the names');
   await save(s.query, [passes(1), passes(2, 300)]);
-  assert.deepEqual(await waiting(s.query, NOW), []);
+  assert.deepEqual(await take(s.query, NOW), []);
   assert.deepEqual((await s.list()).map(({ at, ...r }) => r), [
     { id: 2, name: 'Ann', ship: RUN.ship, points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 },
     { id: 1, name: 'Sean', ship: RUN.ship, points: 120, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 },
@@ -67,8 +67,45 @@ test('a run whose replay comes to something else is kept off the list, and why i
   // A verdict that comes late changes nothing, and failed runs go in the end.
   await save(s.query, [passes(1), { id: 2, problem: 'later' }]);
   assert.deepEqual(await s.list(), []);
-  await waiting(s.query, Date.now() + 91 * DAY);
+  await take(s.query, Date.now() + 91 * DAY);
   assert.deepEqual(await failed(), []);
+});
+
+const BROKEN = { problem: 'its replay breaks down', broken: true } as const;
+const rows = async (query: Query, what: string) => (await query(`SELECT ${what} FROM runs ORDER BY id`)).map((r) => Object.values(r));
+
+test('a run whose replay breaks down is tried again, and fails only the third time', async () => {
+  const s = service();
+  for (const seed of [1, 2]) await s.post({ ...RUN, seed, name: 'Sean' });
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual((await take(s.query, NOW)).map((r) => r.id), [1, 2]);
+    await save(s.query, [1, 2].map((id) => ({ id, ...BROKEN })));
+  }
+  assert.deepEqual(await rows(s.query, 'status, tries, problem'), [['unchecked', 2, BROKEN.problem], ['unchecked', 2, BROKEN.problem]]);
+  await take(s.query, NOW);
+  await save(s.query, [passes(1), { id: 2, ...BROKEN }]);
+  assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['shown', null, RUN.keys], ['failed', BROKEN.problem, RUN.keys]], 'with its keys, to try it again by hand');
+  // As README.md says to.
+  await s.query(/```sql\n(UPDATE [^`]*);\n```/.exec(readFileSync(new URL('../leaderboard/README.md', import.meta.url), 'utf8'))![1]);
+  assert.deepEqual((await take(s.query, NOW)).map((r) => r.id), [2]);
+});
+
+test('runs that were taken by a job that died are taken again, but after new ones, and not for ever', async () => {
+  const s = service();
+  await s.query(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 201) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', 'k', 0, ? FROM n`, NOW);
+  const ids = async (now: number) => (await take(s.query, now)).map((r) => r.id);
+  const first = await ids(NOW);
+  assert.deepEqual([first.length, first[0], first.at(-1)], [200, 1, 200]);
+  assert.deepEqual((await ids(NOW)).at(-1), 201, 'the one that was not taken yet');
+  // Those there was no time for were not tried.
+  await s.query('UPDATE runs SET tries = 1');
+  await ids(NOW);
+  await save(s.query, first.map((id) => ({ id, late: true })));
+  assert.deepEqual(await s.query('SELECT DISTINCT tries FROM runs').then((r) => r.map((x) => x.tries)), [1]);
+  await s.query('DELETE FROM runs WHERE id > 1');
+  for (let i = 0; i < 5; i++) assert.deepEqual(await ids(NOW + DAY), [1], 'however often, for a day');
+  assert.deepEqual(await ids(NOW + DAY + 1), []);
+  assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['failed', 'no check of it was ever finished', 'k']]);
 });
 
 test('an entry can be taken off the list, and the same run does not come back', async () => {
@@ -164,6 +201,22 @@ test('a check that keeps failing is started only once an hour', async (t) => {
   assert.equal(github.asked, 11 + 23);
 });
 
+test('a run that a check has taken holds up no new ones, and is itself tried again on the hour', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), HOUR = 60 * 60_000, noon = Math.floor(NOW / HOUR) * HOUR;
+  await s.post({ ...RUN, name: 'Sean' });
+  await s.query('UPDATE runs SET sent_at = ?', noon - HOUR / 6);
+  await take(s.query, NOW); // and the job dies
+  await s.settled();
+  github.asked = 0;
+  await s.timer(noon - 5 * 60_000);
+  assert.equal(github.asked, 0);
+  await s.timer(noon);
+  assert.equal(github.asked, 1);
+  await s.post({ ...RUN, seed: 8, name: 'Sean' });
+  await s.settled();
+  assert.equal(github.asked, 2);
+});
+
 test('a run is taken before GitHub answers, and whatever it answers', { timeout: 10_000 }, async (t) => {
   const github = gitHub(t), s = service(Infinity, 'secret');
   github.status = 401; // the token has run out
@@ -217,7 +270,7 @@ test('names are made fit to show, and rude ones are refused', () => {
 });
 
 test('the verdicts of the job that replays runs are not taken on trust', () => {
-  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }];
+  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }, { id: 4, late: true }];
   assert.deepEqual(readVerdicts(JSON.stringify(good)), good);
   for (const bad of [{ problem: 'x' }, { id: 1, played: { points: 5 } }, { ...passes(1), id: 'x' }, { id: 1, played: { season: 1, points: 1, won: 1, of: 8, repairs: 0, upgrades: [5] } }]) {
     assert.throws(() => readVerdicts(JSON.stringify([bad])));
@@ -296,6 +349,8 @@ test('each run is played again with the release it was played on, which needs no
     { ...sent, id: 5, sentAt: at, keys: '?' },
     { ...sent, id: 6, sentAt: at, picks: [] },
   ], { main: 'main' });
+  // (What goes wrong around a replay says nothing about the run either.)
+  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'nowhere' }), [{ id: 1, problem: 'its check breaks down', broken: true }]);
   console.error = error;
   const { points, won } = game.gauntlet!;
   assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won, JSON.stringify(verdicts[0]));
@@ -306,8 +361,8 @@ test('each run is played again with the release it was played on, which needs no
     { id: 5, problem: 'not a run' },
     { id: 6, problem: 'a choice that was not offered' },
   ]);
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', replaySeconds: 0.01 }), [{ id: 1, problem: 'its replay takes too long' }]);
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [], 'the rest wait for the next job');
+  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', replaySeconds: 0.01 }), [{ id: 1, problem: 'its replay takes too long', broken: true }]);
+  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'nothing is left behind');
 });
 

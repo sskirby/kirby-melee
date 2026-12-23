@@ -2,7 +2,7 @@
 // Runs the shared gauntlet leaderboard from GitHub's jobs (leaderboard/README.md):
 //
 //   node tools/leaderboard.ts prepare                    make what the account lacks (the database, a web address), and tell wrangler which database it is
-//   node tools/leaderboard.ts fetch <runs.json>          write the runs that wait to be checked to a file
+//   node tools/leaderboard.ts fetch <runs.json>          take the runs to check now, and write them to a file
 //   node tools/leaderboard.ts replay <runs.json> <verdicts.json>   play each again, with the release it was played on
 //   node tools/leaderboard.ts save <verdicts.json>       put those that came to the same points on the list
 //   node tools/leaderboard.ts remove                     take the entries of the name in $NAME with $POINTS points off it
@@ -30,11 +30,14 @@ const REPLAY_SECONDS = 90;
 const OLD_RELEASE_DAYS = 7;
 /** Runs that failed are kept for this long, to look at, but not their keys, which would fill the database. (The job's file has those for a week.) */
 const KEEP_FAILED_DAYS = 90;
+/** How often a run is taken before it fails because its replay broke down, which may be the machine's doing. */
+const TRIES = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
 export interface Waiting extends SentRun { id: number; sentAt: number }
-export type Checked = { id: number } & (Verdict | { problem: string; broken: true });
+/** What came of a run: its replay's verdict, `broken` if the replay broke down and so says nothing about the run, or `late` if there was no time for it. */
+export type Checked = { id: number } & (Verdict | { problem: string; broken: true } | { late: true });
 
 // ---------------------------------------------------------------- the database
 
@@ -81,11 +84,17 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
   writeFileSync(wranglerConfig, JSON.stringify(config, null, 2));
 }
 
-/** The runs that wait to be checked, the oldest first. (Old failed ones go first: only this part of the job always runs.) */
-export async function waiting(query: Query, now: number): Promise<Waiting[]> {
+/**
+ * Take the runs to check now, and count the try at once, so that it counts even if this job dies before it saves anything.
+ * Those tried least go first, or a few that stop every job would keep the rest from being checked. After a day of that a
+ * run fails. (Old failed ones are deleted here, as only this part of the job always runs.)
+ */
+export async function take(query: Query, now: number): Promise<Waiting[]> {
   await query(`DELETE FROM runs WHERE status = 'failed' AND sent_at < ?`, now - KEEP_FAILED_DAYS * DAY_MS);
-  const rows = await query(`SELECT id, release, ship, seed, picks, keys, points, sent_at FROM runs WHERE status = 'unchecked' ORDER BY id LIMIT ${AT_ONCE}`);
-  return rows.map(({ sent_at, picks, ...r }) => ({ ...r, picks: JSON.parse(picks as string), sentAt: sent_at }) as unknown as Waiting);
+  await query(`UPDATE runs SET status = 'failed', problem = COALESCE(problem, 'no check of it was ever finished') WHERE status = 'unchecked' AND tries >= ${TRIES} AND sent_at < ?`, now - DAY_MS);
+  const rows = await query(`UPDATE runs SET tries = tries + 1 WHERE id IN (SELECT id FROM runs WHERE status = 'unchecked' ORDER BY tries, id LIMIT ${AT_ONCE})
+    RETURNING id, release, ship, seed, picks, keys, points, sent_at`);
+  return rows.sort((a, b) => (a.id as number) - (b.id as number)).map(({ sent_at, picks, ...r }) => ({ ...r, picks: JSON.parse(picks as string), sentAt: sent_at }) as unknown as Waiting);
 }
 
 const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
@@ -94,6 +103,7 @@ const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numb
 export function readVerdicts(text: string): Checked[] {
   return (JSON.parse(text) as Checked[]).map((v) => {
     if (!count(v.id)) throw new Error('a verdict on no run');
+    if ('late' in v) return { id: v.id, late: true };
     if ('problem' in v) return { id: v.id, problem: String(v.problem).slice(0, 300), ...('broken' in v ? { broken: true } : {}) };
     const { season, points, won, of, upgrades, repairs } = v.played;
     if (![season, points, won, of, repairs].every(count) || !Array.isArray(upgrades) || !upgrades.every((u) => typeof u === 'string')) throw new Error(`a verdict that makes no sense, on run ${v.id}`);
@@ -101,9 +111,14 @@ export function readVerdicts(text: string): Checked[] {
   });
 }
 
-/** Show or fail each run. Only those still unchecked: one may have been removed meanwhile. */
+/**
+ * Show or fail each run. Only those still unchecked: a job that is run again brings its old verdicts. One whose replay broke
+ * down waits for the next check, and fails after a few, with its keys, so that the owner can still have it checked (README.md).
+ */
 export async function save(query: Query, verdicts: Checked[]): Promise<void> {
   for (const v of verdicts) {
+    if ('late' in v) { await query(`UPDATE runs SET tries = tries - 1 WHERE id = ? AND status = 'unchecked' AND tries > 0`, v.id); continue; }
+    if ('broken' in v) { await query(`UPDATE runs SET status = CASE WHEN tries >= ${TRIES} THEN 'failed' ELSE status END, problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', keys = '', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
     await query(
@@ -145,8 +160,8 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
     if (!existsSync(game)) git(repo, 'worktree', 'add', '--detach', game, run.release);
     if (!existsSync(path.join(game, 'src/gauntlet-replay.ts'))) return { id, problem: 'a release from before there was a leaderboard' };
     const played = spawnSync(process.execPath, [path.join(import.meta.dirname, 'replay-run.ts'), game], { input: JSON.stringify(run), encoding: 'utf8', timeout: replaySeconds * 1000, killSignal: 'SIGKILL' });
-    if ((played.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { id, problem: 'its replay takes too long' };
-    // The run's doing (out of memory, say), or ours: that release doesn't load. Either way the others still have to be checked.
+    if ((played.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { id, problem: 'its replay takes too long', broken: true };
+    // The run's doing, the machine's (out of memory, say) or ours: that release doesn't load. Either way the others still have to be checked.
     if (played.status !== 0) {
       console.error(`run ${id} on ${run.release}:\n${played.stderr || played.error}`);
       return { id, problem: 'its replay breaks down', broken: true };
@@ -155,7 +170,13 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
   };
   try {
     const end = performance.now() + minutes * 60_000;
-    return runs.flatMap((run) => (performance.now() < end ? [verdict(run)] : []));
+    return runs.map((run): Checked => {
+      if (performance.now() >= end) return { id: run.id, late: true };
+      try { return verdict(run); } catch (e) {
+        console.error(`run ${run.id} on ${run.release}:`, e);
+        return { id: run.id, problem: 'its check breaks down', broken: true };
+      }
+    });
   } finally {
     rmSync(folder, { recursive: true, force: true });
     git(repo, 'worktree', 'prune');
@@ -167,7 +188,7 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
 async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'prepare') { await prepare(); return; }
   if (command === 'fetch') {
-    const runs = await waiting(await connect(), Date.now());
+    const runs = await take(await connect(), Date.now());
     writeFileSync(files[0], JSON.stringify(runs));
     console.log(`${runs.length} to check`);
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `runs=${runs.length}\n`);
@@ -176,7 +197,7 @@ async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'replay') {
     if (process.env.CLOUDFLARE_API_TOKEN) throw new Error('not with the token about');
     const verdicts = check(path.join(import.meta.dirname, '..'), JSON.parse(readFileSync(files[0], 'utf8')) as Waiting[]);
-    for (const v of verdicts) console.log(v.id, 'problem' in v ? v.problem : `${v.played.points} points`);
+    for (const v of verdicts) console.log(v.id, 'late' in v ? 'left for the next check' : 'problem' in v ? v.problem : `${v.played.points} points`);
     writeFileSync(files[1], JSON.stringify(verdicts));
     return;
   }

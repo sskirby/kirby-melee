@@ -102,8 +102,8 @@ async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
   if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
 }
 
-/** The run that has waited longest, and how many wait. */
-const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first, MIN(sent_at) AS since FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null; since: number | null }>())!;
+/** How many runs wait, and the first of those that no check has taken yet, and since when. */
+const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(CASE WHEN tries = 0 THEN id END) AS first, MIN(CASE WHEN tries = 0 THEN sent_at END) AS since FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null; since: number | null }>())!;
 
 async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
@@ -140,11 +140,11 @@ export default {
   },
   /**
    * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
-   * When one has waited for an hour, the check itself seems to fail, and is started only once an hour.
+   * The check itself seems to fail when one has waited for an hour, or was taken by a check that came to nothing. Then it is started only once an hour.
    */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
-    const { since } = await waiting(env);
-    if (since === null) return;
-    if (scheduledTime - since < HOUR_MS || scheduledTime % HOUR_MS < TICK_MS) await startCheck(env);
+    const { n, since } = await waiting(env);
+    if (!n) return;
+    if ((since !== null && scheduledTime - since < HOUR_MS) || scheduledTime % HOUR_MS < TICK_MS) await startCheck(env);
   },
 };
