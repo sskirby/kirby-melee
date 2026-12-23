@@ -18,6 +18,7 @@ import { partsOf } from './hull-merge.ts';
 import { ParticlePool, type Particle } from './particle-pool.ts';
 import { lerp, rampUp, rampDown, wave } from './curves.ts';
 import { Emission } from './emission.ts';
+import type { Ground } from './fx/ground.ts';
 
 /** render.explosion in config/game.json. */
 export interface ExplosionConfig {
@@ -74,6 +75,9 @@ const SMOKE_REACH = 16;
 const DUST_PUFFS = 6;
 /** How many puffs of fire and smoke the hottest piece of debris trails per second, before it cools. */
 const TRAIL_RATE = 54;
+
+/** How far from its middle a piece of wreckage meets the central body, as a share of its size: most are long or flat, so all of it would hold them off too far. */
+const PIECE_REACH = 0.5;
 
 /** The most of each in one explosion whatever the config asks for: an online host's could freeze the page. */
 const MOST = { extraShards: 500, fireballPuffs: 200, secondaryBlasts: 50, sparks: MAX_SPARKS };
@@ -156,6 +160,7 @@ export class Explosions {
   root: THREE.Object3D;
   cfg: ExplosionConfig;
   spawnParticles: SpawnParticles;
+  ground: Ground;
   rng = makeRng(4242);
   pictures = explosionPictures();
   /** Flame and smoke puffs. */
@@ -167,6 +172,7 @@ export class Explosions {
   /** Shockwaves. */
   waves: Shockwave[] = [];
   tmp = new THREE.Color();
+  private arm = new THREE.Vector3();
   // Sparks: positions, colors and state, MAX_SPARKS of each.
   sPos!: Float32Array;
   sCol!: Float32Array;
@@ -178,8 +184,9 @@ export class Explosions {
   smokePoints!: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   smoke!: ParticlePool<Mote>;
 
-  constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles) {
+  constructor(root: THREE.Object3D, game: GameConfig, spawnParticles: SpawnParticles, ground: Ground) {
     this.root = root;
+    this.ground = ground;
     this.cfg = { ...game.render.explosion };
     for (const k of Object.keys(MOST) as (keyof typeof MOST)[]) this.cfg[k] = Math.min(this.cfg[k], MOST[k]);
     this.spawnParticles = spawnParticles;
@@ -372,11 +379,23 @@ export class Explosions {
     if (d.ownShape) d.obj.geometry.dispose();
   }
 
+  /** Keep a piece of wreckage out of the central body, by the middle of its shape, which can be far from where the piece is placed. */
+  private bounce(d: Debris): void {
+    const { position, quaternion, scale, geometry } = d.obj;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const { center, radius } = geometry.boundingSphere!;
+    const arm = this.arm.copy(center).multiply(scale).applyQuaternion(quaternion);
+    position.add(arm);
+    this.ground.keepOut(position, d, radius * Math.max(...scale.toArray().map(Math.abs)) * PIECE_REACH);
+    position.sub(arm);
+  }
+
   update(dt: number): void {
     // Secondary blasts.
     this.pending = this.pending.filter((b) => {
       b.t -= dt;
       b.x += b.vx * dt; b.y += b.vy * dt;
+      this.ground.keepOut(b, b);
       if (b.t > 0) return true;
       this.fireball(b.x, b.y, b.size, 5, b.vx * 0.5, b.vy * 0.5, 0);
       this.sparkBurst(b.x, b.y, 25, b.size * 8, b.vx, b.vy);
@@ -393,6 +412,7 @@ export class Explosions {
       const slow = Math.pow(0.35, dt);
       p.vx *= slow; p.vy *= slow;
       s.position.x += p.vx * dt; s.position.y += p.vy * dt;
+      this.ground.keepOut(s.position, p);
       s.scale.setScalar(lerp(p.s0, p.s1, easeOut(k)));
       s.material.rotation += p.spin * dt;
       if (p.flame) {
@@ -413,6 +433,7 @@ export class Explosions {
       const o = d.obj;
       o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
       o.rotateOnWorldAxis(d.axis, d.spin * dt);
+      this.bounce(d);
       const mat = o.material;
       const flicker = 0.75 + 0.25 * wave(d.t, 23, d.spin * 7) * wave(d.t, 11);
       // White-hot for a moment, then a flickering ember glow.
@@ -455,6 +476,7 @@ export class Explosions {
       const k = d.life / d.max;
       d.vx *= slow; d.vy *= slow;
       d.x += d.vx * dt; d.y += d.vy * dt;
+      this.ground.keepOut(d, d);
       const tailX = d.vx * SPARK_TAIL, tailY = d.vy * SPARK_TAIL;
       longest = Math.max(longest, Math.abs(tailX), Math.abs(tailY));
       const o = i * 6;
@@ -473,6 +495,7 @@ export class Explosions {
       const k = d.life / d.max;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
+      this.ground.keepOut(d, d);
       pos[i * 3] = d.x; pos[i * 3 + 1] = d.y; pos[i * 3 + 2] = 4;
       const o = i * 4;
       col[o] = 0.12; col[o + 1] = 0.11; col[o + 2] = 0.1; col[o + 3] = 0.5 * k;

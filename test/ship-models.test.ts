@@ -8,6 +8,8 @@ import { fakeCanvas } from './fakes/canvas.ts';
 import { markLive, markMoving, mergeHull, partsOf } from '../src/hull-merge.ts';
 import { buildHull, buildShipModel, copyShipModel, layPlating } from '../src/models.ts';
 import { Explosions } from '../src/explosions.ts';
+import { Ground } from '../src/fx/ground.ts';
+import { Arena } from '../src/arena.ts';
 import { ShipYard } from '../src/ship-yard.ts';
 import type { ShipConfig } from '../src/types.ts';
 import type { Ship } from '../src/sim.ts';
@@ -135,7 +137,7 @@ test('a destroyed ship comes apart into the parts it was built from, none of the
   for (const cfg of ships) {
     const { id } = cfg, ship = buildShipModel(cfg), scene = new THREE.Group();
     const parts = new Set(meshesIn(ship.root).flatMap((m) => partsOf(m) ?? []).map((p) => p.geometry));
-    const ex = new Explosions(scene, game, () => {});
+    const ex = new Explosions(scene, game, () => {}, new Ground(new Arena(4800, 2700), game.centralBody));
     ex.breakApart(ship.root, 0, 0, 40, 0, 0);
     const wreckage = ex.debris.map((d) => d.obj);
     assert.ok(wreckage.filter((m) => parts.has(m.geometry)).length > 5, `${id}: only ${wreckage.filter((m) => parts.has(m.geometry)).length} of its parts`);
