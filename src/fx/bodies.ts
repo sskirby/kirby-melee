@@ -11,7 +11,7 @@
 // spins (`spin`) and `update(time)`, called every drawn frame.
 
 import * as THREE from 'three';
-import { SQ } from './glsl.ts';
+import { FBM_ROUND, SQ } from './glsl.ts';
 import type { Theme } from '../theme.ts';
 
 export interface BodyView {
@@ -53,12 +53,7 @@ const NOISE2 = /* glsl */ `
     for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
     return v;
   }
-  // The same round a circle: at angle th (from atan), going along the noise by k for each radian, from p. It doesn't come
-  // round to where it began, so the last stretch of the turn fades into what lies before the first, or there is a seam.
-  float fbmRound(float th, float k, vec2 p) {
-    float v = fbm(p + vec2(th * k, 0.0)), last = smoothstep(2.4, 3.14159265, th);
-    return last > 0.0 ? mix(v, fbm(p + vec2((th - 6.2831853) * k, 0.0)), last) : v;
-  }
+  ${FBM_ROUND}
 `;
 
 const FLAT_VERTEX = /* glsl */ `

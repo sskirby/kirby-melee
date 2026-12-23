@@ -60,7 +60,7 @@ export class Keyboard {
       // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
       if (e.code.startsWith('Meta') && metaIsShortcut) this.down.clear();
     });
-    window.addEventListener('blur', () => { this.down.clear(); this.shortcutKeys.clear(); this.spent.clear(); this.touch = []; });
+    window.addEventListener('blur', () => { this.down.clear(); this.shortcutKeys.clear(); this.touch = []; });
   }
 
   /** The input object the simulation expects, for player `i`. */

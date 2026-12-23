@@ -51,7 +51,7 @@ test('a sun\'s glow cannot black out the screen where it fades to nothing', asyn
   expect(brightness.after).toBeGreaterThan(5);
 });
 
-test('neither a sun\'s glow nor a black hole\'s disc has a seam to its left, where the angle round it starts again', async ({ page }) => {
+test('no sun\'s glow, black hole\'s disc or gravity well has a seam to its left, where the angle round it starts again', async ({ page }) => {
   await openGame(page);
   const seams = await page.evaluate(async () => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl.getContext();
@@ -89,7 +89,15 @@ test('neither a sun\'s glow nor a black hole\'s disc has a seam to its left, whe
       k.setRendering(false);
       return r.centralBody!.look!.obj.children[0];
     };
-    return { sun: await seam(start('star') as never), hole: await seam(start('blackHole').children[1] as never) };
+    const sun = await seam(start('star') as never), hole = await seam(start('blackHole').children[1] as never);
+    const world = k.world!, [owner] = world.ships;
+    world.add(world.wells, { id: world.nextId++, kind: 'well', owner, x: 0, y: 900, vx: 0, vy: 0, GM: 0, radius: 300, softening: 40, t: 5, duration: 5, color: '#b080ff', alive: true });
+    k.setRendering(true);
+    for (let i = 0; i < 30; i++) k.tick(1 / 60);
+    k.setRendering(false);
+    let well: unknown;
+    r.scene.traverse((o) => { const u = (o as Mesh<never, ShaderMaterial>).material?.uniforms; if (u?.horizon && u.fade && u.color) well = o; });
+    return { sun, hole, well: await seam(well as never) };
   });
   for (const [what, { middle, above }] of Object.entries(seams)) {
     expect(above, `${what} is drawn`).toBeGreaterThan(0);

@@ -192,6 +192,11 @@ const rows: Row[] = [
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning that would arc to it from an asteroid', press: lightningAt(180), leave: lightningAt(500) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning that is spent on other asteroids first', press: lightningAt(180, 2), leave: lightningAt(180, 3) },
   { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a plain beam that hits an asteroid beside it', press: lightningAt(180), leave: both(lightningAt(180), ({ t }) => { t.cfg = byId('concord_explorer'); }) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning from a beam that will aim itself elsewhere', press: lightningAt(180), leave: both(lightningAt(180), ({ w, s, t }) => {
+    t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true });
+    shotAt(100)({ w, s, t: s });
+    w.arena.placeFrom(w.projectiles[0], t, radians(0), 100);
+  }) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a beam that aims itself, wherever the enemy\'s nose points', press: beamBears(0, 'nova_ascendant'), leave: beamBears(0) },
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },

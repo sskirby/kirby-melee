@@ -431,12 +431,13 @@ export class Game extends MatchFlow {
 
   /** Either player moves the pause menu's highlight (or that of the box while waiting) with their up / down keys; Enter presses it. */
   pauseKeys() {
+    const enter = this.keys.consumeEnter(); // first, or it only moves the highlight for a player who flies with it
     let choice = this.pauseChoice;
     for (const k of this.config.controls.players) {
       if (this.keys.consume(k.thrust)) choice = 0;
       if (k.down && this.keys.consume(k.down)) choice = 1;
     }
-    if (this.keys.consumeEnter()) {
+    if (enter) {
       if (choice === 0) this.resume();
       else this.quitMatch();
       return;
@@ -447,13 +448,14 @@ export class Game extends MatchFlow {
   /** The highlight moves with either player's keys, and Enter takes what is under it. Not the fire keys: the last fight may have ended with one held. */
   gauntletKeys(run: GauntletRun): void {
     const last = Math.max(0, run.offers.length - 1);
+    const enter = this.keys.consumeEnter(); // first, as in pauseKeys
     let choice = this.gauntletChoice;
     for (const k of this.config.controls.players) {
       if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
       if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(last, choice + 1);
     }
     if (choice !== this.gauntletChoice) { this.gauntletChoice = choice; this.render(); }
-    if (this.keys.consumeEnter()) this.chooseOffer(choice);
+    if (enter) this.chooseOffer(choice);
   }
 
   // ---------------------------------------------------------------- replay

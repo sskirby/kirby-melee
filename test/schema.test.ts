@@ -143,6 +143,9 @@ test('an ability whose numbers of shots multiply to far too many is refused', as
   await gun({ ...many, muzzles: null, salvo: { count: 20, interval: 0.001 } });
   await gun({ ...many, muzzles: null, sides: Array(21).fill(0), maxActive: 100 });
   await gun({ ...many, alternateMuzzles: true, muzzles: Array(21).fill({ x: 0, y: 0 }) });
+  // These come one at a time, whatever `count` says.
+  const oneByOne = { count: 100, salvo: { count: 6, interval: 0.1 }, maxActive: null };
+  await load({ 'config/ships/ragnarok_ark.json': { secondary: oneByOne }, 'config/ships/polite_disagreement.json': { primary: oneByOne } });
 });
 
 test('a big number that costs nothing is fine, and so is an arena without a planet', async () => {

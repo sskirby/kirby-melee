@@ -64,11 +64,11 @@ export function settle(world: World, turns: Turns): void {
 }
 
 /**
- * Do this for everything of a kind that flies (all shots, all drones), so that nothing hangs on which comes first: a ship
+ * Do this for everything of a kind (all shots move, all drones move, all shots hit), so that nothing hangs on which comes first: a ship
  * they destroy still counts as there until all have had their go, as in the ships' own turns.
  */
 export function together(world: World, act: () => void): void {
-  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId };
+  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId, setOff: new Set() };
   world.turns = turns;
   act();
   settle(world, turns);

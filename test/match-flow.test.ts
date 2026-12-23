@@ -76,6 +76,31 @@ test('an Enter that a screen answers doesn\'t fire too, until it is pressed agai
   assert.equal(held(), true);
 });
 
+test('Enter on a button that has the focus presses that, and fires nothing until it is pressed again', async () => {
+  for (const key of ['Enter', 'NumpadEnter', 'Space']) {
+    const p = await withKeys({ primary: key }), { game } = p, { window } = p.page;
+    window.send('keydown', { code: key, target: new HTMLButtonElement() });
+    game.startMatch(); // the button's job
+    assert.equal(game.keys.pressed.size, 0);
+    window.send('keydown', { code: key, repeat: true });
+    assert.equal(game.keys.player(0).primary, false, key);
+    window.send('keyup', { code: key });
+    window.send('keydown', { code: key });
+    assert.equal(game.keys.player(0).primary, true, key);
+  }
+});
+
+test('Enter takes the choice on the pause screen for a player who flies with it too', async () => {
+  for (const keys of [{ thrust: 'Enter' }, { down: 'Enter' }]) {
+    const p = await withKeys(keys), { game } = p;
+    game.startMatch();
+    p.press('Escape');
+    assert.equal(game.state, 'paused');
+    p.press('Enter');
+    assert.equal(game.state, 'playing');
+  }
+});
+
 test('choosing who flies starts nothing, by click or by key', async () => {
   const p = await openGame();
   p.press('Slash');

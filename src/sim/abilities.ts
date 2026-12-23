@@ -40,8 +40,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
   }
   if (!held || s.heldShot[slot] || s.spool || s.charging || s.salvo[slot] || allOut(world, s, ab) || !hasTarget(world, s, ab)) return;
   if (!spend(world, s, slot, ab)) return;
-  if (s.cloak > 0) afterTurns(world, () => decloak(world, s));
-  s.heldShot[slot] = true;
+  s.heldShot[slot] = true; // (A cloak stays on while it charges: letting go is the attack.)
   s.holdCharge = { ab, slot, t: 0 };
   world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
 }
@@ -285,6 +284,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
 
 /** A held beam burns whatever is in front of the ship, as long as it is held. */
 function burn(world: World, s: Ship, ab: ChannelAbility): void {
+  if (s.cloak > 0) afterTurns(world, () => decloak(world, s));
   // Damage is paid out in whole crew as it builds up. What is left over on release counts
   // toward the next press, so that short presses are worth the energy they take.
   s.channelAcc += ab.damagePerSecond * statMultiplier(s, 'damageMultiplier') * world.dt;

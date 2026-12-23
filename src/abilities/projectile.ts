@@ -62,7 +62,7 @@ export const volleyGroups = (ab: ProjectileAbility): number => (ab.sides?.length
 
 /** The most shots that one use can lead to, with every round of a burst and every shard. */
 export function shotsPerUse(ab: ProjectileAbility): number {
-  const volley = (ab.count ?? 1) * volleyGroups(ab);
+  const volley = ab.orbit || ab.spawnAt === 'enemy' ? 1 : (ab.count ?? 1) * volleyGroups(ab); // (those come one at a time)
   return (ab.maxActive ? Math.min(volley, ab.maxActive) : volley) * Math.max(1, ab.salvo?.count ?? 1) * (1 + (ab.burst?.count ?? 0));
 }
 

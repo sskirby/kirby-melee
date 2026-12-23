@@ -947,6 +947,29 @@ test('a charged shot let go of under a cloak ends it, hits as hard as any first 
   damageOf(true, 5);
 });
 
+test('a charged shot begun under a cloak keeps it on until it is let go of, and hits as hard for it', () => {
+  const aCfg = withAbility('kharr_raptor', 'primary', { holdCharge: { maxTime: 1, maxMultiplier: 1 } });
+  const damageOf = (cloaked: boolean) => {
+    const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg });
+    w.step([{ secondary: cloaked }]);
+    w.step([{ primary: true }]);
+    assert.equal(s.cloak > 0, cloaked);
+    w.step([{}]);
+    assert.equal(s.cloak, 0);
+    return w.projectiles[0].damage;
+  };
+  assert.equal(damageOf(true), damageOf(false) * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier);
+});
+
+test('a held beam ends a cloak as any attack does', () => {
+  const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg: withAbility('kharr_raptor', 'primary', ability(byId('zealot_lantern'), 'secondary', 'channel')) });
+  w.step([{ secondary: true }]);
+  assert.ok(s.cloak > 0);
+  w.step([{ primary: true }]);
+  assert.ok(s.channel);
+  assert.equal(s.cloak, 0);
+});
+
 test('a charged shot that is beamed in needs an enemy in range that it can see, to start it and to let it go', () => {
   const lost: [string, (t: Ship) => void][] = [['cloaked', (t) => { t.cloak = 5; }], ['too far', (t) => { t.x += 1000; }]];
   const gun = { ...five, spawnAt: 'enemy', range: 400, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
