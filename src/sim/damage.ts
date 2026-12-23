@@ -4,8 +4,9 @@ import { FULL_TURN, radians } from '../angles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
+import { endBursts } from './abilities.ts';
 import type { World } from '../sim.ts';
-import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
+import type { Asteroid, HitBy, Projectile, Ship, Target, Turns } from '../entities.ts';
 
 /** A shot, as the sound tells hits apart. */
 export const shotBy = (p: Projectile): HitBy => ({ look: p.look, kinetic: p.mass > 0 });
@@ -24,6 +25,7 @@ export function evades(world: World, t: Ship, x: number, y: number): boolean {
 /** Damage a ship or drone. */
 export function damage(world: World, t: Target, amount: number, x?: number, y?: number, _source?: Ship, by?: HitBy): void {
   if (t.kind === 'drone') {
+    if (!t.alive) return;
     t.crew -= amount;
     world.emit({ type: 'impact', x: x ?? t.x, y: y ?? t.y, color: '#ffffff', by });
     if (t.crew <= 0) killDrone(world, t, true);
@@ -38,16 +40,34 @@ export function damage(world: World, t: Target, amount: number, x?: number, y?: 
  */
 export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s.y, crash: Ship['crashedInto'] = null, by?: HitBy): void {
   if (!s.alive || amount <= 0) return;
-  if (s.shield > 0 || s.invuln > 0) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
+  if (isGuarded(s)) { world.emit({ type: 'deflect', id: s.id, x, y, by }); return; }
   s.crew = Math.max(0, s.crew - Math.round(amount));
   world.emit({ type: 'hit', id: s.id, x, y, amount, by });
   if (s.cloak > 0) decloak(world, s);
-  if (s.crew <= 0) {
-    s.alive = false;
-    s.crashedInto = crash;
-    s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.spool = null;
-    world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
-  }
+  if (s.crew > 0) return;
+  if (world.turns) world.turns.dying.add(s);
+  else destroyShip(world, s, crash);
+}
+
+/** Whether a ship's shield or invulnerability stops whatever hits it. */
+export const isGuarded = (s: Ship): boolean => s.shield > 0 || s.invuln > 0;
+
+/** Every ship has done this part of its turn: do what waited for that (afterTurns), and then what waited for that in turn. */
+export function settle(world: World, turns: Turns): void {
+  do {
+    const now = turns.after;
+    turns.after = [];
+    for (const act of now) act();
+    for (const s of turns.dying) destroyShip(world, s, null);
+    turns.dying.clear();
+  } while (turns.after.length);
+}
+
+function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
+  s.alive = false;
+  s.crashedInto = crash;
+  s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; endBursts(s); s.spool = null;
+  world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
 }
 
 export function damageAsteroid(world: World, a: Asteroid, amount: number): void {

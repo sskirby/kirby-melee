@@ -65,8 +65,9 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `energyCost` | `1` | Energy each use takes. A use that would leave less than zero does nothing. |
 | `color` | `"#ffffff"` | Main colour of its shots, beams and effects (#hex). |
 | `sound` |  | Sound to play: a name from config/sound.json, or false for silence. Unset picks one from the ability type. |
-| `damage` | `1` | Crew each shot kills on a hit. |
+| `damage` | `1` | Crew each shot kills on a hit. A shot with `explode` does only its blast's damage, unless a mine's `triggerRadius` sets it off. |
 | `count` |  | Shots per use, fanned out over `spread` or side by side `spacing` apart. |
+| `salvo` |  | Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early. |
 | `speed` | `500` | Launch speed, added to the ship's own velocity when inheritVelocity is on. |
 | `lifetime` | `1` | Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it. |
 | `homing` |  | Steers toward the enemy (or a decoy): { turnRate (°/s), acceleration, maxSpeed }. |
@@ -91,7 +92,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `inheritFraction` |  | With inheritVelocity, how much of the ship's velocity: 1 = all of it, 0.8 = 80%. |
 | `radius` | `3` | Size of each shot, for hits and drawing. |
 | `mass` | `0` | Mass of each shot: how hard it shoves what it hits, and the recoil it gives. |
-| `look` | `"bolt"` | How the shot is drawn: bolt, slug, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame. |
+| `look` | `"bolt"` | How the shot is drawn: bolt, slug, shell, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame. |
 | `spread` |  | Degrees the shots of one volley fan out over (360 fires a ring). |
 | `spacing` |  | With count > 1 and no spread, how far apart the side-by-side shots fly. |
 | `jitter` |  | Random aim error, in degrees either way. |
@@ -100,7 +101,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `alternateMuzzles` |  | Fire from one muzzle at a time, in turn. |
 | `spawnOffset` |  | With spawnAt "enemy": how far outside the enemy's hull the shot appears. |
 | `range` |  | With spawnAt "enemy": how close the enemy must be. |
-| `shootable` |  | Enemy shots can shoot it down. |
+| `shootable` |  | Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger. |
 | `destroysProjectiles` |  | Destroys the enemy shots it touches (flak). |
 | `triggerRadius` |  | A mine: goes off when an enemy comes this close, hurting everything within it. |
 | `maxActive` |  | Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don't count, and stolen ones it turns back can take it past the limit. |

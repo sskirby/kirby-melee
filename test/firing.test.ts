@@ -112,7 +112,7 @@ test('a secondary\'s wait between uses leaves the primary free to fire', () => {
 });
 
 test('energy, not a cooldown, limits firing', () => {
-  const { w, s } = duel('chrome_raider', 'iron_swarm');
+  const { w, s } = duel('torch_corvette', 'iron_swarm');
   s.angle = radians(Math.PI / 2);
   s.energy = 3;
   let fired = 0;

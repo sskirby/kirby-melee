@@ -26,17 +26,28 @@
   "primary": {
     "name": "Gunpod",
     "type": "projectile",
-    "energyCost": 1,
+    "sound": "gunpod",
+    "energyCost": 5,
     "color": "#ffd070",
     "speed": 800,
     "inheritVelocity": true,
     "damage": 1,
-    "lifetime": 0.8,
+    "lifetime": 0.55,
     "radius": 2.5,
     "mass": 0.4,
     "gravity": true,
     "look": "slug",
-    "jitter": 3
+    "jitter": 6,
+    "muzzles": [
+      {
+        "x": 14,
+        "y": -4
+      }
+    ],
+    "salvo": {
+      "count": 3,
+      "interval": 0.06
+    }
   },
   "secondary": {
     "name": "Variable Transform",
@@ -53,6 +64,6 @@
     "damageMultiplier": 2
   },
   "ai": {
-    "preferredRange": 384
+    "preferredRange": 290
   }
 }

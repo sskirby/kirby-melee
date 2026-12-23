@@ -60,6 +60,8 @@ export interface Ship extends Body {
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number } | null;
+  /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
+  salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number } | null>;
   /** A jump drive spooling. */
   spool: { ab: TeleportAbility; t: number } | null;
   /** The ability being channelled this step (tractor beam, held beam, light wall). */
@@ -171,6 +173,20 @@ export interface Projectile extends Body {
   hitId?: number;
   color: Color;
   look: string;
+}
+
+/**
+ * While the ships take their turns (takeTurns, src/sim/ships.ts): what keeps the order they take them in from mattering.
+ * What one does to anything the others could notice waits here until all have done the same part of their turn.
+ */
+export interface Turns {
+  after: (() => void)[];
+  /** What was switched on that hits others, to do with the attacks: a dive's damage, an improbable swap. Null once they attack. */
+  strikes: (() => void)[] | null;
+  /** The ships out of crew: they blow up once every hit of this part has landed. */
+  dying: Set<Ship>;
+  /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
+  firstNew: number;
 }
 
 /** A short-lived pocket of gravity (singularity). */

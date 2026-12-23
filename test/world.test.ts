@@ -6,12 +6,13 @@ import assert from 'node:assert/strict';
 import { MAX_BODIES, World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { rollTheme } from '../src/theme.ts';
-import { destroyAsteroid } from '../src/sim/damage.ts';
+import { damage, destroyAsteroid } from '../src/sim/damage.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
-import type { Projectile } from '../src/sim.ts';
+import type { Drone, Projectile, Ship } from '../src/sim.ts';
+import type { Input, ShipConfig } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 test('every ship config loads with both abilities', () => {
@@ -70,6 +71,222 @@ test('ships that die together, or within the end delay of each other, draw, and 
   assert.equal(end(0), -1, 'in the same step');
   assert.equal(end(game.match.endDelay - 0.1), -1, 'just within the delay');
   assert.equal(end(null), 1, 'the other ship lived');
+});
+
+/** One step of two ships in each other's sights with these keys down, after `ready` has set them up: `a` as player 1, then as player 2. What `read` says of each. */
+function bothWays<T>(a: ShipConfig, b: ShipConfig, keys: [Partial<Input>, Partial<Input>], read: (s: Ship, w: World) => T, ready?: (a: Ship, b: Ship, w: World) => void): { a: T; b: T }[] {
+  return [false, true].map((swapped) => {
+    const { w } = duel(a.id, b.id, swapped ? { aCfg: b, bCfg: a } : { aCfg: a, bCfg: b });
+    w.ships[1].angle = radians(Math.PI);
+    const [one, two] = swapped ? [w.ships[1], w.ships[0]] : w.ships;
+    ready?.(one, two, w);
+    w.step(swapped ? [keys[1], keys[0]] : keys);
+    return { a: read(one, w), b: read(two, w) };
+  });
+}
+const FIRE = { primary: true }, BOTH = { primary: true, secondary: true };
+const oneCrewEach = (a: Ship, b: Ship) => { a.crew = b.crew = 1; };
+const crewOf = (s: Ship) => { assert.equal(s.alive, s.crew > 0); return s.crew; };
+/** The same, whichever player is first. */
+const same = <T>(seen: T) => [seen, seen];
+
+test('ships that destroy each other with beams in the same step both blow up, once each, and draw', () => {
+  for (const [a, b] of [['mire_leech', 'mire_leech'], ['tomb_scythe', 'mire_leech']]) {
+    const worlds: World[] = [];
+    const seen = bothWays(byId(a), byId(b), [FIRE, FIRE], (s, w) => { worlds.push(w); return crewOf(s); }, (s, t) => {
+      oneCrewEach(s, t);
+      t.energy = ability(t.cfg, 'primary', 'beam').energyCost; // the Tomb Scythe's beam drains what the other needs to fire back
+    });
+    assert.deepEqual(seen, same({ a: 0, b: 0 }), `${a} vs ${b}`);
+    for (const w of new Set(worlds)) {
+      assert.equal(w.events.filter((e) => e.type === 'explosion' && e.what === 'ship').length, 2);
+      run(w, w.game.match.endDelay + 0.1);
+      assert.equal(w.winner, -1);
+    }
+  }
+  // One that doesn't fire loses.
+  assert.deepEqual(bothWays(byId('mire_leech'), byId('mire_leech'), [FIRE, {}], crewOf, oneCrewEach), same({ a: 2, b: 0 }));
+});
+
+test('a shield counts from the step it is raised in, whichever player is first', () => {
+  const scythe = byId('tomb_scythe'), leech = byId('mire_leech');
+  assert.deepEqual(bothWays(scythe, scythe, [BOTH, BOTH], crewOf, oneCrewEach), same({ a: 1, b: 1 }), 'raised by both as they fire');
+  assert.deepEqual(bothWays(scythe, leech, [BOTH, FIRE], crewOf, oneCrewEach), same({ a: 1, b: 0 }), 'raised by one');
+  const ending = (s: Ship, t: Ship, w: World) => { oneCrewEach(s, t); s.shield = t.shield = w.dt / 2; };
+  assert.deepEqual(bothWays(leech, leech, [FIRE, FIRE], crewOf, ending), same({ a: 0, b: 0 }), 'run out by the time they fire');
+});
+
+test('a hit that drains, shuts down or uncloaks a ship leaves it its turn in that step, whichever player is first', () => {
+  const leech = byId('mire_leech'), scythe = byId('tomb_scythe'), damage = ability(leech, 'primary', 'beam').damage;
+  const justEnough = (_: Ship, t: Ship) => { t.energy = ability(t.cfg, 'primary', 'beam').energyCost; };
+  assert.deepEqual(bothWays(scythe, leech, [FIRE, FIRE], (s) => s.cfg.crew - s.crew, justEnough).map((r) => r.a), [damage, damage], 'drained');
+  // Shut down by a pulse, then by a beam.
+  const status = { kind: 'shutdown', duration: 1 };
+  const pulse = bothWays(byId('hex_bloom'), leech, [{ secondary: true }, FIRE], (s) => [s.cfg.crew - s.crew, s.status.shutdown], (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
+  assert.deepEqual(pulse.map((r) => r.a), [[damage, 0], [damage, 0]]);
+  assert.ok(pulse.every((r) => r.b[1] > 0), 'shut down all the same');
+  const stunning = withAbility('tomb_scythe', 'primary', { status });
+  assert.deepEqual(bothWays(stunning, leech, [FIRE, FIRE], (s) => s.cfg.crew - s.crew).map((r) => r.a), [damage, damage]);
+  // Its first shot from the cloak hits harder, and the cloak is off afterwards.
+  for (const crew of [1, 20]) {
+    const raptor = bothWays(leech, byId('kharr_raptor'), [FIRE, FIRE], (s, w) => ({ cloak: s.cloak, shot: w.projectiles[0].damage }), (_, t) => { t.crew = crew; t.cloak = 5; });
+    const shot = ability(byId('kharr_raptor'), 'primary', 'projectile').damage * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier!;
+    assert.deepEqual(raptor.map((r) => r.b), same({ cloak: 0, shot }), `with ${crew} crew`);
+  }
+});
+
+test('a shot let go of bursts in the step it is shot down in, and a pulse turns what it bursts into, whichever player is first', () => {
+  const lattice = byId('shard_lattice');
+  const shards = (foe: string, key: Partial<Input>, whose: 'a' | 'b') => bothWays(lattice, byId(foe), [{}, key], (s, w) => w.projectiles.filter((p) => p.look === 'shard' && p.owner === s && p.lifetime < 1).length, (a, b, w) => {
+    w.useAbility(a, 'primary');
+    a.prev = FIRE;
+    a.heldShot.primary = true;
+    b.x = a.x + (b.x > a.x ? 160 : -160);
+    w.projectiles[0].x = (a.x + b.x) / 2;
+  }).map((r) => r[whose]);
+  const { count } = ability(lattice, 'primary', 'projectile').burst!;
+  assert.deepEqual(shards('nova_ascendant', FIRE, 'a'), [count, count], 'shot down by a laser');
+  assert.deepEqual(shards('polite_disagreement', { secondary: true }, 'b'), [count, count], 'turned by an effector');
+});
+
+test('a ship that fires as it cloaks, jumps or dives fires first, from where it was, and one that boosts or shields does so first', () => {
+  const both = (id: string, ready?: (a: Ship, b: Ship, w: World) => void) => bothWays(byId(id), byId('dominion_wedge'), [BOTH, {}], (s, w) => ({ s, w, shot: w.projectiles.find((p) => p.owner === s) }), ready).map((r) => r.a);
+  for (const { s, shot } of both('kharr_raptor')) {
+    assert.ok(s.cloak > 1, 'the cloak stays on');
+    assert.equal(shot!.damage, ability(s.cfg, 'primary', 'projectile').damage, 'an ordinary shot');
+  }
+  for (const { s, w, shot } of both('teardrop_probe')) assert.ok(w.arena.distance(s, shot!) > ability(s.cfg, 'secondary', 'blink').distance / 2, 'the shot leaves from before the dive');
+  for (const { s, shot } of both('chrome_raider')) assert.ok(shot && s.spool, 'fires, and starts its jump');
+  for (const { s, w } of both('golden_improbability', (s) => { s.energy = ability(s.cfg, 'primary', 'beam').energyCost + 1; })) {
+    assert.ok(w.events.some((e) => e.type === 'beam') && s.energy < 2, 'with energy for one, the gun');
+  }
+  for (const { s } of both('tomb_scythe')) assert.ok(s.shield > 0);
+  for (const { s, w } of both('kharr_raptor', (s) => { s.cloak = 3; })) {
+    assert.ok(s.cloak > 3 && w.events.some((e) => e.type === 'decloak'), 'one that fires from its cloak puts on a new one');
+  }
+  // Destroyed or shut down as it fires, it does not get to the other one, nor pay for it.
+  const raptor = bothWays(byId('kharr_raptor'), byId('mire_leech'), [BOTH, FIRE], (s, w) => ({ alive: s.alive, spent: Math.round(s.cfg.energy.max - s.energy), cloaks: w.events.filter((e) => e.type === 'cloak').length }), (a) => { a.crew = 1; });
+  assert.deepEqual(raptor.map((r) => r.a), same({ alive: false, spent: ability(byId('kharr_raptor'), 'primary', 'projectile').energyCost, cloaks: 0 }));
+  // With energy for the gun alone, the player is told so once.
+  const told = bothWays(byId('kharr_raptor'), byId('dominion_wedge'), [BOTH, {}], (_, w) => w.events.filter((e) => e.type === 'refused').length, (a) => { a.energy = ability(a.cfg, 'primary', 'projectile').energyCost + 1; });
+  assert.deepEqual(told.map((r) => r.a), [1, 1]);
+  const raider = bothWays(byId('chrome_raider'), byId('hex_bloom'), [BOTH, { secondary: true }], (s, w) => ({ stopped: s.status.shutdown > 0, spool: s.spool, shots: w.projectiles.length }), (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
+  for (const { a } of raider) assert.ok(a.stopped && !a.spool && a.shots > 0, JSON.stringify(a));
+});
+
+test('of two abilities that rule each other out, a ship that uses both at once gets and pays for one, and otherwise both', () => {
+  const shield = ability(byId('tomb_scythe'), 'secondary', 'shield');
+  const cfg = { ...byId('tomb_scythe'), primary: shield };
+  const { w, s } = duel('tomb_scythe', 'dominion_wedge', { aCfg: cfg });
+  const before = s.energy;
+  w.step([BOTH]);
+  assert.ok(s.shield > 0 && s.energy > before - 1.5 * shield.energyCost);
+  // Those that don't both go.
+  const both = duel('tomb_scythe', 'dominion_wedge', { aCfg: { ...cfg, primary: ability(byId('variable_kestrel'), 'secondary', 'transform') } });
+  both.w.step([BOTH]);
+  assert.deepEqual([both.s.mode, both.s.shield > 0], [1, true]);
+});
+
+test('ships that shoot down each other\'s bombs in the same step are both hurt by their own, whichever player is first', () => {
+  const nova = byId('nova_ascendant');
+  const lost = bothWays(nova, nova, [FIRE, FIRE], (s) => s.cfg.crew - s.crew, (a, b, w) => {
+    const mid = (a.x + b.x) / 2, out = Math.sign(b.x - a.x);
+    a.x = mid - 250 * out; b.x = mid + 250 * out;
+    for (const s of [a, b]) w.useAbility(s, 'secondary');
+    for (const p of w.projectiles) { p.x = mid + (p.owner === a ? 60 : -60) * out; p.y = a.y; p.vx = p.vy = 0; p.age = 1; }
+  });
+  const { a } = lost[0];
+  assert.ok(a > 0);
+  assert.deepEqual(lost, same({ a, b: a }));
+});
+
+test('stolen crew does not save the thief from a bomb that goes off in the same step, whichever player is first', () => {
+  const thief = { ...byId('nova_ascendant'), primary: byId('mire_leech').primary };
+  const crew = bothWays(thief, byId('mire_leech'), [FIRE, FIRE], crewOf, (a, b, w) => {
+    a.crew = ability(a.cfg, 'secondary', 'projectile').explode!.damage;
+    b.x = a.x + (b.x > a.x ? 200 : -200);
+    w.useAbility(a, 'secondary');
+    Object.assign(w.projectiles[0], { x: (a.x + b.x) / 2, y: a.y, vx: 0, vy: 0 });
+  }).map((r) => r.a);
+  assert.deepEqual(crew, same(0));
+});
+
+test('improbability drives, and pulses with them, do the same whichever player is first', () => {
+  const drive = (kind: 'swap' | 'spin' | 'whale') => withAbility('golden_improbability', 'secondary', { effects: [{ kind, weight: 1 }] });
+  const SECOND = { secondary: true };
+  for (const kind of ['spin', 'whale'] as const) {
+    const [one, two] = bothWays(drive('swap'), drive(kind), [SECOND, SECOND], (s, w) => ({ vy: Math.round(s.vy), rocks: w.asteroids.map((r) => Math.round(w.arena.distance(r, s))) }), (a, b) => {
+      Object.assign(a, { x: -300, vx: 0, vy: 70, angle: radians(0) });
+      Object.assign(b, { x: 300, vx: -40, vy: 0, angle: radians(Math.PI) });
+    });
+    assert.deepEqual(one, two, `swap and ${kind}`);
+  }
+  // The ring goes off where the ship was, so that is where it pushes.
+  const pushed = bothWays(byId('concord_explorer'), drive('swap'), [SECOND, SECOND], (_, w) => w.asteroids.map((r) => Math.hypot(r.vx, r.vy) > 1), (a, b, w) => {
+    for (const s of [a, b]) w.spawnAsteroid({ x: s.x + 10, y: s.y + 100, vx: 0, vy: 0, r: 10 });
+  });
+  assert.deepEqual(pushed.map((r) => r.a), [[true, false], [true, false]]);
+  // One whose ship is destroyed in the same step does nothing.
+  const dead = bothWays(drive('swap'), byId('mire_leech'), [SECOND, FIRE], (s, w) => ({ alive: s.alive, swapped: w.events.some((e) => e.type === 'improbable') }), (a) => { a.crew = 1; });
+  assert.deepEqual(dead.map((r) => r.a), same({ alive: false, swapped: false }));
+});
+
+test('two effectors turn each other\'s shots, pushed or not, whichever player is first', () => {
+  for (const push of [0, 400]) {
+    const ship = withAbility('polite_disagreement', 'secondary', { push });
+    const turned = bothWays(ship, ship, [{ secondary: true }, { secondary: true }], (s, w) => w.projectiles.filter((p) => p.owner === s).map((p) => [Math.round(Math.abs(p.vx)), Math.round(p.vy)]), (a, b, w) => {
+      b.x = a.x + (b.x > a.x ? 200 : -200);
+      for (const s of [a, b]) w.useAbility(s, 'primary');
+      for (const p of w.projectiles) p.y += 80;
+    });
+    assert.ok(turned[0].a.length > 0);
+    assert.deepEqual(turned[0].a, turned[0].b, 'both alike');
+    assert.deepEqual(turned[0], turned[1], `push ${push}`);
+  }
+});
+
+test('beams and arcs pass by a shot launched in the same step, whichever player is first', () => {
+  for (const foe of ['mire_leech', 'psion_arbiter']) {
+    const seen = bothWays(byId('hex_bloom'), byId(foe), [FIRE, FIRE], (s, w) => [s.crew, w.projectiles.filter((p) => p.owner === s).length], (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
+    assert.ok(seen[0].a[1] > 0, foe);
+    assert.deepEqual(seen[0].a, seen[1].a, foe);
+  }
+});
+
+test('a charge beamed next to a ship drifts as the ship did before the recoil of its own gun, whichever player is first', () => {
+  const gun = byId('ravager_hulk');
+  const drift = bothWays(byId('ragnarok_ark'), gun, [{ secondary: true }, FIRE], (s, w) => Math.abs(w.projectiles.find((p) => p.owner === s)!.vx)).map((r) => r.a);
+  assert.ok(drift.every((v) => v < 0.5), `${drift}`);
+});
+
+test('a jump behind an enemy that cloaks in the step it finishes still finds it, whichever player is first', () => {
+  const near = bothWays(byId('fold_navigator'), byId('kharr_raptor'), [{}, { secondary: true }], (s, w) => Math.round(w.arena.distance(s, w.ships[1 - s.player])), (a, _, w) => {
+    const ab = ability(a.cfg, 'secondary', 'teleport');
+    a.spool = { ab, t: w.dt / 2 };
+  }).map((r) => r.a);
+  assert.deepEqual(near, same(ability(byId('fold_navigator'), 'secondary', 'teleport').behindDistance));
+});
+
+test('a drone is destroyed once, however much hits it at the same time', () => {
+  const { w, s } = duel('formic_breaker', 'dominion_wedge');
+  w.drones.push({ kind: 'drone', id: w.nextId++, owner: s, x: 300, y: 600, vx: 0, vy: 0, r: 7, crew: 1, alive: true } as unknown as Drone); // only what damage reads
+  for (let i = 0; i < 2; i++) damage(w, w.drones[0], 1);
+  assert.equal(w.events.filter((e) => e.type === 'explosion').length, 1);
+});
+
+test('a cloak put on hides the ship from a laser that aims itself in the same step, and corrosion then does not take it off, whichever player is first', () => {
+  const raptor = byId('kharr_raptor');
+  const cloaks = (foe: string, ready?: (a: Ship, b: Ship, w: World) => void) => bothWays(raptor, byId(foe), [{ secondary: true }, foe === 'iron_swarm' ? {} : FIRE], (s) => s.cloak > 0, ready).map((r) => r.a);
+  assert.deepEqual(cloaks('nova_ascendant'), [true, true], 'hidden from the laser');
+  assert.deepEqual(cloaks('iron_swarm', (s, _, w) => s.dots.push({ damage: 1, left: 1, interval: 1, next: w.dt / 2, color: '#fff' })), [true, true], 'by corrosion');
+});
+
+test('a ship that a storm destroys at the start of a step does not get a turn in it, nor lose crew to a beam', () => {
+  const seen = bothWays(byId('mire_leech'), byId('mire_leech'), [FIRE, FIRE], crewOf, (a, b, w) => {
+    oneCrewEach(a, b);
+    w.zones.push({ id: w.nextId++, kind: 'zone', owner: a, x: b.x, y: b.y, vx: 0, vy: 0, look: 'storm', radius: 40, dps: 5 / w.dt, damage: 0, shredsShots: false, t: 1, duration: 1, acc: {}, hit: {}, color: '#fff', alive: true });
+  });
+  assert.deepEqual(seen, same({ a: 1, b: 0 }));
 });
 
 test('a ship that dies after the match is over does not change who won', () => {

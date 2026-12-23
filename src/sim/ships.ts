@@ -4,17 +4,48 @@
 import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
 import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
-import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
-import { chargeShot, useAbility, release, channel, jump } from './abilities.ts';
+import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
+import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
-import { damageShip } from './damage.ts';
+import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
-import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
-import type { Moving, Ship, Target } from '../entities.ts';
+import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
+import type { Moving, Ship, Target, Turns } from '../entities.ts';
 import { rampUp } from '../curves.ts';
 import { cos, hypot, sin } from '../trig.ts';
 
-export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>>): void {
+type Keys = Readonly<Partial<Input>>;
+
+/**
+ * Every ship's turn, in three parts: all of them move, then all switch on what they are switching on (shields, cloaks,
+ * jumps...), then all attack. So an ability used in this step counts for the whole of it, whoever is player 1. A ship
+ * destroyed by an attack still makes its own; one that corrosion ends as it moves does not.
+ * What would spoil the ship's own shot (a jump, a cloak...) comes after it, if both keys are down.
+ */
+export function takeTurns(world: World, inputs: readonly (Keys | undefined)[]): void {
+  const turns: Turns = { after: [], strikes: [], dying: new Set(), firstNew: world.nextId };
+  world.turns = turns;
+  const all = (part: (world: World, s: Ship, keys: Keys) => void) => {
+    world.ships.forEach((s, i) => { if (s.alive) part(world, s, inputs[i] ?? EMPTY_INPUT); });
+    settle(world, turns);
+  };
+  all(moveShip);
+  all(switchOn);
+  const strikes = turns.strikes!;
+  turns.strikes = null;
+  for (const strike of strikes) strike();
+  all(attack);
+  world.turns = null;
+}
+
+/** What the ship obeys of its pilot's keys: status effects scramble or cut them. */
+function obeyed(s: Ship, keys: Keys): Keys {
+  if (s.status.shutdown > 0) return EMPTY_INPUT;
+  return s.status.invert > 0 ? { ...keys, left: keys.right, right: keys.left } : keys;
+}
+
+/** The first part of a ship's turn: its timers, damage over time, steering, thrust and flight. */
+function moveShip(world: World, s: Ship, keys: Keys): void {
   const dt = world.dt;
   const c = s.cfg;
 
@@ -36,15 +67,8 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
   s.wallHitCooldown = Math.max(0, s.wallHitCooldown - dt);
   for (const k of Object.keys(s.status) as (keyof Ship['status'])[]) s.status[k] = Math.max(0, s.status[k] - dt);
   updateDots(world, s);
-  if (!s.alive) return;
-  // Status effects scramble or cut the pilot's controls.
-  const keys = input;
-  if (s.status.shutdown > 0) {
-    input = EMPTY_INPUT;
-    s.holdCharge = null; // a charge being built up drains away
-  } else if (s.status.invert > 0) {
-    input = { ...input, left: input.right, right: input.left };
-  }
+  if (s.status.shutdown > 0) s.holdCharge = null; // a charge being built up drains away
+  const input = obeyed(s, keys);
   const mult = (k: keyof StatMultipliers) => statMultiplier(s, k);
 
   const turn = s.status.freeze > 0 ? 0 : (input.left ? 1 : 0) - (input.right ? 1 : 0);
@@ -61,12 +85,50 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
       if (s.trail.length > s.trailMax) s.trail.shift();
     }
   }
+}
 
+/** The second part: what changes the ship itself, or where it is. */
+function switchOn(world: World, s: Ship, keys: Keys): void {
+  if (s.spool) {
+    s.spool.t -= world.dt;
+    if (s.spool.t <= 0) {
+      const ab = s.spool.ab;
+      s.spool = null;
+      jump(world, s, ab, ab);
+    }
+  }
+  const input = obeyed(s, keys);
+  let used: Ability['type'] | null = null;
+  for (const slot of SLOTS) {
+    const ab = s.cfg[slot];
+    // (What the first does counts only once both ships are done, so what it rules out is judged here.)
+    if (!ab || !input[slot] || !isSwitchedOn(ab) || waitsForShot(s, slot, input) || (used && (used === 'teleport' || used === ab.type))) continue;
+    if (useAbility(world, s, slot, justPressed(s, slot))) used = ab.type;
+  }
+}
+
+/** Whether what this slot switches on would move, hide or change the ship while its key to attack is down too: then it fires first, from where it was. */
+function waitsForShot(s: Ship, slot: Slot, input: Keys): boolean {
+  const ab = s.cfg[slot]!, other: Slot = slot === 'primary' ? 'secondary' : 'primary', gun = s.cfg[other];
+  return ab.type !== 'shield' && ab.type !== 'buff' && !!gun && !isSwitchedOn(gun) && !!input[other];
+}
+
+/** Whether a key went down in this step. */
+export const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver?.[slot];
+
+/** The last part: everything that does something to others. */
+function attack(world: World, s: Ship, keys: Keys): void {
+  const c = s.cfg, input = obeyed(s, keys);
+  let after: { slot: Slot; pressed: boolean } | null = null;
   updateOngoing(world, s);
   for (const slot of SLOTS) {
     const ab = c[slot];
     if (!ab) continue;
-    const held = !!input[slot], was = !!s.prev[slot], pressed = held && !was && !s.heldOver?.[slot];
+    if (isSwitchedOn(ab)) {
+      if (input[slot] && waitsForShot(s, slot, input)) after = { slot, pressed: justPressed(s, slot) };
+      continue;
+    }
+    const held = !!input[slot], was = !!s.prev[slot], pressed = held && justPressed(s, slot);
     if (ab.type === 'channel') {
       // One held ability at a time: while both keys are down, the primary's.
       const waits = slot === 'secondary' && c.primary?.type === 'channel' && !!input.primary;
@@ -80,6 +142,11 @@ export function updateShip(world: World, s: Ship, input: Readonly<Partial<Input>
     }
     if (!held) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
+  }
+  // (Unless a hit destroys it or shuts it down first.)
+  if (after) {
+    const { slot, pressed } = after;
+    afterTurns(world, () => { if (s.alive && s.status.shutdown <= 0) useAbility(world, s, slot, pressed); }, 4);
   }
   // A shutdown lets go of every key for the pilot. One that was down before it and still is hasn't been pressed anew.
   const heldOver = (slot: Slot) => !!keys[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
@@ -129,13 +196,13 @@ export function updateDots(world: World, s: Ship): void {
 
 /** Put a status effect ({ kind, duration }) on a ship that a hit got through to. */
 export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
-  if (!st || t.kind !== 'ship' || !t.alive || t.shield > 0 || t.invuln > 0) return;
+  if (!st || t.kind !== 'ship' || !t.alive || isGuarded(t)) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
-  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.spool = null; }
+  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; endBursts(t); t.spool = null; }
   world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });
 }
 
-/** Abilities that play out over time: charging beams, sweeps, jump spool. */
+/** Attacks that play out over time: charging beams, sweeps and bursts of shots. */
 export function updateOngoing(world: World, s: Ship): void {
   const dt = world.dt;
   if (s.charging) {
@@ -155,14 +222,7 @@ export function updateOngoing(world: World, s: Ship): void {
     fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
     if (k >= 1) s.sweep = null;
   }
-  if (s.spool) {
-    s.spool.t -= dt;
-    if (s.spool.t <= 0) {
-      const ab = s.spool.ab;
-      s.spool = null;
-      jump(world, s, ab, ab);
-    }
-  }
+  for (const slot of SLOTS) continueSalvo(world, s, slot);
 }
 
 /** A grapple line from `owner` to `target`, reeled in over time. */

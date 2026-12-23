@@ -241,6 +241,9 @@
     "spacing": {
      "$ref": "#/definitions/NonNegative"
     },
+    "salvo": {
+     "$ref": "#/definitions/SalvoConfig"
+    },
     "sides": {
      "type": "array",
      "items": {
@@ -561,6 +564,25 @@
    "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
    "minimum": 0,
    "maximum": 500
+  },
+  "SalvoConfig": {
+   "type": "object",
+   "properties": {
+    "count": {
+     "$ref": "#/definitions/Count"
+    },
+    "interval": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "required": [
+    "count",
+    "interval"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
   },
   "BurstConfig": {
    "type": "object",
