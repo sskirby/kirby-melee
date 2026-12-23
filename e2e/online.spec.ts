@@ -254,13 +254,12 @@ test('players on different game versions are turned away', async ({ browser }) =
   await connect(host, guest);
   // The host's build is older (protocol versions only go up): the guest can't fix that by reloading.
   await guest.page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'hello', v: 1, config: 'x' }));
-  await expect(guest.page.locator('#online-status')).toHaveText(/The host's copy of the game is older than yours. Ask them to reload/);
-  await expect(guest.page.locator('#btn-lobby-reload')).toHaveCount(0);
+  await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours. Ask them to reload/);
+  await expect(guest.page.locator('#btn-toast-action')).toHaveCount(0);
   expect(await guest.page.evaluate(() => window.kirbyMelee.online)).toBeNull();
   // The host hangs up too, before our side of the link has closed: that must not replace what we were told.
   await guest.page.evaluate(() => window.__link.onClose!());
-  await expect(guest.page.locator('#online-status')).toHaveText(/The host's copy of the game is older than yours/);
-  await guest.page.click('#btn-online-cancel');
+  await expect(guest.page.locator('#toast')).toHaveText(/The host's copy of the game is older than yours/);
 
   // The guest's build is older: it is offered a reload, which joins the host's room again (it stays open).
   // (The same goes for one from before an update that left the protocol alone, as here.)
@@ -1340,8 +1339,12 @@ test('each player is told when the other wants a rematch, and a "ready" outlasts
   await expect(guest.page.locator('#over')).toContainText("The host's copy of the game is older than yours.");
   await expect(guest.page.locator('#btn-parted-reload')).toHaveCount(0);
   await expect(guest.page.locator('#btn-parted-menu')).toHaveText('Back to menu (Esc)');
-  await guest.page.click('#btn-parted-rejoin');
-  await expect(guest.page.locator('#online-status')).toContainText('you will rejoin automatically');
+  await expect(guest.page.locator('#over')).not.toContainText('automatically');
+  await expect(guest.page.locator('#btn-parted-rejoin')).toHaveText('Join again (Enter)');
+  await guest.page.evaluate(() => { window.kirbyMelee.dialogGrace = 0; });
+  await guest.page.keyboard.press('Enter');
+  await run(host, guest, 2);
+  await expect(guest.page.locator('#online-status')).toContainText('You will rejoin automatically');
   await guest.page.click('#btn-online-cancel');
   const reloaded = host.page.waitForEvent('load');
   await host.page.click('#btn-parted-reload');

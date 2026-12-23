@@ -160,19 +160,23 @@ test('a host whose room code someone else has draws another, and gives up if eve
 
 test('a host whose page reloaded gets its old room code back, once the matchmaking server has let go of it, or else a new one', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  let waits = 0; // of a second, between tries
   /** The server refuses `code` so many times. Returns the code the host gets. */
   const opens = async (refusals: number) => {
     FakePeer.server = (peer) => { if (peer.id === 'test-ABCDE' && refusals-- > 0) peer.emit('error', { type: 'unavailable-id', message: 'taken' }); else peer.emit('open'); };
     const link = new TestLink();
     link.newCode = () => 'FRESH';
     let code = '';
+    waits = 0;
     void link.host(() => {}, { code: 'ABCDE' }).then((c) => { code = c; });
-    for (let i = 0; i < 200 && !code; i++) { await Promise.resolve(); if (i % 20 === 19) t.mock.timers.tick(1000); }
+    for (let i = 0; i < 200 && !code; i++) { await Promise.resolve(); if (i % 20 === 19) { t.mock.timers.tick(1000); waits++; } }
     link.close();
     return code;
   };
   try {
-    assert.deepEqual([await opens(0), await opens(3), await opens(99)], ['ABCDE', 'ABCDE', 'FRESH']);
+    assert.deepEqual([await opens(0), waits], ['ABCDE', 0]);
+    assert.deepEqual([await opens(3), waits], ['ABCDE', 3]);
+    assert.deepEqual([await opens(99), waits], ['FRESH', 5]);
   } finally { FakePeer.server = (peer) => peer.emit('open'); }
 });
 
@@ -197,6 +201,8 @@ test('a room opened again keeps the seat a while for the guest who had it: who w
   let { link, knock } = await open();
   assert.deepEqual(await knock('watcher'), ['full', 0]);
   assert.deepEqual(await knock('guest'), ['welcome', 1]);
+  link.freeSeat(); // they came and left: anyone may play now
+  assert.deepEqual(await knock('watcher'), ['welcome', 2]);
   link.close();
   ({ link, knock } = await open());
   assert.deepEqual(await knock('watcher'), ['full', 0]);

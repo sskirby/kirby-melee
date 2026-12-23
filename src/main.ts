@@ -31,7 +31,7 @@ import { rampUp } from './curves.ts';
 import { clock } from './util.ts';
 import { isFilter, isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort } from './picks.ts';
 import type { Ui } from './ui.tsx';
-import type { BrokerState, Channel, NetLink } from './net.ts';
+import { normalizeCode, type BrokerState, type Channel, type NetLink } from './net.ts';
 import { RELEASE, type Release } from './release.ts';
 import type { DuelResult } from './teams.ts';
 import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, Slot, TweakFiles } from './types.ts';
@@ -120,6 +120,7 @@ async function boot() {
     showFatal('The last time the game tried to start with your saved tweaks, it never got going.', store, { title: 'Start without your tweaks?', reload: 'Try again with them' });
     return;
   }
+  const room = takeRoomToReopen(); // (now: how long ago it closed counts, not how long this takes)
   let game: Game, where = 'config';
   try {
     let problems: Problem[] = [];
@@ -142,7 +143,8 @@ async function boot() {
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     clearStarting(); // (a tab in the background may wait here for long, and be closed)
-    await afterPaint();
+    // (A host who reloaded is waited for, whether they look at the page or not.)
+    await (room ? Promise.race([afterPaint(), untilHidden()]) : afterPaint());
     if (tweaked) markStarting();
     // Once it runs, errors in frame after frame end the loop for good: the same way out.
     // The player's own tweaks are only to blame if they are in use, and not the host's.
@@ -157,8 +159,7 @@ async function boot() {
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
   const join = invitedTo();
-  const room = takeRoomToReopen();
-  if (room) { game.lobby.open(); void game.lobby.host(room); }
+  if (room && (!join || normalizeCode(join) === room.code)) { game.lobby.open(); void game.lobby.host(room); }
   else if (join) game.lobby.open(join);
   else forgetInvite(); // (an empty one)
 }
@@ -170,6 +171,15 @@ const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 function afterPaint(): Promise<void> {
   // requestAnimationFrame runs just before a paint; a task queued from it runs after.
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+}
+
+/** Resolves once nobody looks at the page, which then gets no more paints. */
+function untilHidden(): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => { if (document.hidden) { document.removeEventListener('visibilitychange', look); resolve(); } };
+    document.addEventListener('visibilitychange', look);
+    look();
+  });
 }
 
 /** `store`: the tweaks to offer a start without, if they may be to blame. `reload`: what the Reload button says. */
@@ -321,6 +331,7 @@ export class Game {
       if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
       this.pageClosing(e.persisted);
     });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) takeRoomToReopen(); }); // Back to this page: that was no reload
     // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     this.render();
@@ -1507,7 +1518,7 @@ export class Game {
    * A guest in the middle of a match may only be reloading: the host is told so, and the invite leads back to it.
    */
   pageClosing(kept: boolean): void {
-    const room = this.parted?.reopen ?? this.lobby.roomToReopen;
+    const room = this.parted?.reopen ?? this.lobby.roomToReopen ?? this.lobby.again;
     if (room) saveRoomToReopen(room);
     if (!this.online) return;
     if (this.online.me === 1 && this.online.inMatch) {

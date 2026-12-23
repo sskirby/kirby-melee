@@ -65,6 +65,7 @@ export type SessionMessage =
    * Leaving. `stopped`: a host whose guest went silent mid-match won't wait for them any longer; the room stays open.
    * `closing`: a guest whose page closes, or who lost touch, mid-match: it may be back in a moment (a reload), so the host keeps its seat.
    * `outdated`: ready for another match, but the two run different releases, so someone has to reload first.
+   * To a spectator: the host has to reload, and opens the room again then.
    */
   | { type: 'bye'; stopped?: boolean; closing?: boolean; outdated?: boolean }
   /** A host turning away someone when there is no room left, not even to watch. */
