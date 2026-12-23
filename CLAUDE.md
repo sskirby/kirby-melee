@@ -315,7 +315,7 @@ Sentry's environment `live-check`. Count a new kind of event with `countEvent(na
 The owner relies on these reports to see how the game does, so report whatever goes wrong, and keep the noise out:
 
 - **An error** (`reportError`) is only for what we alone can mend, by changing code or configuration: a bug, a broken file,
-  a limit set too low.
+  a matchmaking server that is down.
 - **What a player can mend goes to Sentry's logs** (`reportPlayerProblem`): a wrong room code, an old copy of the game, a
   dropped connection, a browser without WebGL. Tell the player what to do, too. Kinds of online failure are sorted in
   `PLAYERS_TO_MEND` (`src/net.ts`).

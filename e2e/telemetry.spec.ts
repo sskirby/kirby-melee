@@ -158,6 +158,10 @@ test('a dropped connection or a browser without WebGL, which the player can mend
   await page.route('**/config/ships/my_secret_ship.json', async (route) => route.fulfill({ json: { ...JSON.parse(await readFile('config/ships/talon_interceptor.json', 'utf8')), id: 'my_secret_ship' } }));
   await page.reload();
   await expect.poll(() => logged(/WebGL 2/), { timeout: 15000 }).toEqual([['warn', 'webgl', 'yes']]);
+  const { attributes } = logsSent(bodies).find((l) => l.body.includes('WebGL 2'))!;
+  expect(attributes.user_agent.value).toBe(await page.evaluate(() => navigator.userAgent));
+  expect([attributes.quality.value, attributes.touch.value]).toEqual(['high', 'no']);
+  expect(attributes.cause.value).toMatch(/^Error: .*WebGL/);
   expect(errorsSent(bodies)).toEqual([]);
   expect(bodies.join('\n')).not.toContain('my_secret_ship');
 });

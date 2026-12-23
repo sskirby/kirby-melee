@@ -198,6 +198,21 @@ test('a failed join is an error only if players can\'t mend it themselves; the o
   ]]);
 });
 
+test('a host that takes too long to reach is logged; a matchmaking server that does is an error, as is one that refuses', async (t) => {
+  const { server } = FakePeer;
+  t.after(() => { FakePeer.server = server; });
+  const p = await joining();
+  await later(p.game.config.net.connectTimeoutSeconds * 1000);
+  assert.deepEqual([logs.map((l) => l.attributes.stage), errors.length], [['connect'], 0]);
+  FakePeer.server = () => {};
+  await join(p, 'abcde');
+  await later(p.game.config.net.connectTimeoutSeconds * 1000);
+  assert.match(status(p), /^The matchmaking server did not answer/);
+  FakePeer.server = (peer) => peer.emit('error', { type: 'server-error', message: 'full' });
+  await join(p, 'abcde');
+  assert.deepEqual([logs.length, errors.map(({ tags }) => [tags.stage, tags.kind])], [1, [['server', 'timeout'], ['server', 'server-error']]]);
+});
+
 test('reaching the host takes a while: the dialog says it is still trying', async () => {
   const p = await joining();
   await later(5000);

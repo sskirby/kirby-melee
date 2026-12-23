@@ -106,8 +106,10 @@ async function loadSentry(): Promise<void> {
       beforeSendSpan: (span) => withoutPrivateNames(span), // page loads and matches: sent span by span, not as events
       beforeBreadcrumb: (crumb) => withoutPrivateNames(crumb),
     });
-    s.setTag('quality', deviceQuality());
-    s.setTag('touch', matchMedia('(pointer: coarse)').matches ? 'yes' : 'no');
+    const device = { quality: deviceQuality(), touch: matchMedia('(pointer: coarse)').matches ? 'yes' : 'no' };
+    s.setTags(device);
+    // Logs get no tags, and don't say which browser they are from, as errors do.
+    s.getGlobalScope().setAttributes({ ...device, user_agent: navigator.userAgent });
     sentry = s;
   } catch (err) {
     console.warn('Error reporting did not load', err);
@@ -159,10 +161,10 @@ export function reportError(err: unknown, context: Record<string, string> = {}):
 
 /**
  * Something went wrong that the player can mend, and was told how (reload, check the code or the connection...): a
- * warning in Sentry's logs with the words of `problem`, so that the errors there are all ours to mend.
+ * warning in Sentry's logs with the words of `problem` and what caused it, so that the errors there are all ours to mend.
  */
 export function reportPlayerProblem(problem: Error, context: Record<string, string>): void {
-  logWarning(problem.message, context);
+  logWarning(problem.message, { ...context, ...(problem.cause !== undefined && { cause: String(problem.cause) }) });
 }
 
 /** A warning in Sentry's logs. It may come before Sentry has loaded, and loads it. */

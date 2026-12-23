@@ -172,7 +172,7 @@ function rememberInvite(code: string): void {
 
 /** Tell Sentry of an online failure of this kind: in its logs if players can mend it, or else as an error. */
 function reportOnline(err: Error, kind: string, where: Record<string, string>): void {
-  const report = playersCanMend(kind) ? reportPlayerProblem : reportError;
+  const report = playersCanMend(kind, where.stage) ? reportPlayerProblem : reportError;
   report(err, { where: 'online', ...where, kind });
 }
 
