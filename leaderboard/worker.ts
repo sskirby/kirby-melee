@@ -6,10 +6,11 @@
 // Cloudflare refuses a Worker that exports anything but its default (types are fine).
 //
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), which this starts
-// when a run comes in and none were waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
+// when a run comes in and no other new one was waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
 import { asSentRun, LISTED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
+import { report } from './report.ts';
 import { senderOf } from './sender.ts';
 
 /** The parts of Cloudflare's D1 that this uses. */
@@ -88,24 +89,28 @@ const TICK_MS = 5 * 60_000;
 const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
 
 /**
- * Have the waiting runs checked now, unless a check is on its way or at work. (If two ask at the same moment, GitHub
+ * Have the waiting runs checked now, unless a check is on its way or at work. Not after one that failed either, until
+ * it is `time` to try again, or each run sent would start another while something is wrong. (If two ask at the same moment, GitHub
  * still runs one at a time: `concurrency` in the workflow.)
  */
-async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
+async function startCheck({ GITHUB_TOKEN }: Env, time: boolean): Promise<void> {
   if (!GITHUB_TOKEN) return;
   // (GitHub answers nobody who doesn't say who they are.)
   const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' };
   const latest = await fetch(`${CHECK}/runs?per_page=1`, { headers });
   if (latest.ok) {
-    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string }[] };
-    if (run && run.status !== 'completed') return;
+    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string; conclusion: string | null }[] };
+    if (run && (run.status !== 'completed' || (run.conclusion !== 'success' && !time))) return;
   }
   const res = await fetch(`${CHECK}/dispatches`, { method: 'POST', headers, body: JSON.stringify({ ref: 'main' }) });
-  if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
+  if (res.ok) return;
+  console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
+  if (time) await report('check-not-started', `GitHub does not start the leaderboard's check: ${res.status}`);
 }
 
-/** The run that has waited longest, and how many wait. */
-const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first, MIN(sent_at) AS since FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null; since: number | null }>())!;
+/** How many runs wait, how many of them may be checked now, and the first of those that no check has taken yet. */
+const waiting = async (env: Env, now: number) => (await env.DB.prepare(`SELECT COUNT(*) AS n, COUNT(CASE WHEN retry_at <= ?1 THEN 1 END) AS ready, MIN(CASE WHEN taken = 0 AND retry_at <= ?1 THEN id END) AS first FROM runs WHERE status = 'unchecked'`)
+  .bind(now).first<{ n: number; ready: number; first: number | null }>())!;
 
 async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
@@ -118,13 +123,21 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  if ((await waiting(env)).n >= MAX_WAITING) return refuse(503, 'full');
+  const picks = JSON.stringify(run.picks);
   const stored = await env.DB.prepare(
-    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
-  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).first<{ id: number }>();
-  if (!stored) return refuse(409, 'sent-before');
+    `INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM runs WHERE status = 'unchecked') < ${MAX_WAITING} ON CONFLICT DO NOTHING RETURNING id`,
+  ).bind(name, run.release, run.ship, run.seed, picks, run.keys, run.points, Date.now()).first<{ id: number }>();
+  if (!stored) {
+    const before = await env.DB.prepare(
+      `SELECT status IN ('unchecked', 'shown') AND name = ? AND release = ? AND picks = ? AND keys = ? AND points = ? AS same FROM runs WHERE seed = ? AND ship = ?`,
+    ).bind(name, run.release, picks, run.keys, run.points, run.seed, run.ship).first<{ same: number }>();
+    if (!before) return refuse(503, 'full');
+    // The answer to the first time may have got lost, so the same run once more gets the same answer.
+    return before.same ? answer(202, { taken: true }) : refuse(409, 'sent-before');
+  }
   // (Only the first in line asks, so a flood of runs asks once. The timer below sees to any that its check doesn't take.)
-  if ((await waiting(env)).first === stored.id) context.waitUntil(startCheck(env));
+  if ((await waiting(env, Date.now())).first === stored.id) context.waitUntil(startCheck(env, false));
   return answer(202, { taken: true });
 }
 
@@ -142,11 +155,9 @@ export default {
   },
   /**
    * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
-   * When one has waited for an hour, the check itself seems to fail, and is started only once an hour.
+   * If the last check failed, the next is started on the hour.
    */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
-    const { since } = await waiting(env);
-    if (since === null) return;
-    if (scheduledTime - since < HOUR_MS || scheduledTime % HOUR_MS < TICK_MS) await startCheck(env);
+    if ((await waiting(env, scheduledTime)).ready) await startCheck(env, scheduledTime % HOUR_MS < TICK_MS);
   },
 };
