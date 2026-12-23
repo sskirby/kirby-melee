@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
-import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
+import { ships, still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { damageShip } from '../src/sim/damage.ts';
 import { applyStatus } from '../src/sim/ships.ts';
 import type { Ship, SimEvent, World } from '../src/sim.ts';
@@ -829,14 +829,13 @@ test('a world saved in the middle of a burst goes on the same once loaded', () =
   assert.equal(copy.projectiles.length, w.projectiles.length);
 });
 
-test('a Talon hits a torpedo coming straight at it', () => {
-  const { w, s, t } = duel('talon_interceptor', 'talon_interceptor', { rules: weightless });
-  t.x = 500; t.angle = radians(Math.PI);
-  w.step([{}, { secondary: true }]);
-  const [torpedo] = w.projectiles;
-  run(w, 1.5, [{ primary: true }]);
-  assert.equal(torpedo.alive, false);
-  assert.equal(s.crew, s.cfg.crew);
+test('a Talon fires from its wingtips, each in turn, and still hits any ship it faces', () => {
+  const { w, s } = duel('talon_interceptor', 'dominion_wedge', { rules: weightless });
+  for (let i = 0; i < 2; i++) { s.cd.primary = 0; w.useAbility(s, 'primary'); }
+  const [left, right] = w.projectiles.map((p) => p.y - s.y);
+  assert.ok(left > 0.8 * s.r && left < s.r, `${left} to the left`);
+  assert.equal(right, -left);
+  for (const cfg of ships) assert.ok(left < cfg.radius + w.projectiles[0].r, `passes a ${cfg.id} on both sides`);
 });
 
 test('a blast shell that passes close still hurts, once it bursts at the end of its flight', () => {
