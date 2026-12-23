@@ -175,6 +175,9 @@ const first = commit(1, 'first release');
 git('switch', '-qc', 'branch');
 const branch = commit(2, 'on a branch');
 git('switch', '-q', 'main');
+const FIGHTS = path.join(repo, 'config/gauntlet.json'), rules = readFileSync(FIGHTS, 'utf8');
+writeFileSync(FIGHTS, rules.replace('"choices"', '"unused": 1, "choices"'));
+const second = commit(3, 'the next balance');
 writeFileSync(path.join(repo, 'src/gauntlet-replay.ts'), 'import "nowhere";');
 const broken = commit(3, 'a release that does not load');
 git('merge', '-q', '--no-ff', '-m', 'merge', 'branch');
@@ -202,10 +205,13 @@ test('each run is played again with the release it was played on, which needs no
     { ...sent, id: 4, sentAt: at, release: 'b'.repeat(40) },
     { ...sent, id: 5, sentAt: at, keys: '?' },
     { ...sent, id: 6, sentAt: at, picks: [] },
+    { ...sent, id: 7, sentAt: at, release: second },
   ], { main: 'main', first: bare });
   console.error = error;
   const { points, won } = game.gauntlet!;
-  assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won && verdicts[0].balance === 2, JSON.stringify(verdicts[0]));
+  assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won && verdicts[0].balance === 1, JSON.stringify(verdicts[0]));
+  const { balance } = verdicts.pop() as { balance?: number };
+  assert.equal(balance, 2, 'the version of its own release');
   assert.deepEqual(verdicts.slice(1), [
     { id: 2, problem: 'its replay breaks down', broken: true },
     { id: 3, problem: 'a release from before there was a leaderboard' },

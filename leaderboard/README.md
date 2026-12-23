@@ -34,7 +34,7 @@ A replay can't tell who pressed the keys, or how fast the game ran while they di
 
 Each run on the list shows the balance version it was flown on. Runs on older versions than the game's are dimmed, and
 can be left out. The version is counted from the history of `main`: one more for each commit that changed the recorded
-fights, the gauntlet's code, or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
+fights (whole gauntlet runs among them), or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
 raise it. The site's build and the job that checks runs both count it, which takes a clone with the whole history.
 
 ## A new list
@@ -62,7 +62,8 @@ that changes the service deploys it.
 GitHub stops scheduled jobs in a public repository after 60 days without a commit. The Actions page has a button to
 start them again.
 
-The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is 100 rows, so
+The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is up to 200 rows, the best 100 of all and
+the best 100 on the newest balance version, so
 the service gives the same answer out again for a minute. Beyond the limits it answers with errors until midnight UTC,
 and nothing is charged.
 

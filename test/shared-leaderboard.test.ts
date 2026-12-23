@@ -146,7 +146,10 @@ test('each run says which balance version it was flown on, and those on older on
   const entries = () => [...html().matchAll(/<li.*?<\/li>/gs)].map(([li]) => [/ class="version[^>]*>(.*?)</.exec(li)?.[1] ?? null, / older /.test(li)]);
   board.runs = [RUN, { ...RUN, id: 4, balance: 4 }, { ...RUN, id: 5, balance: null }, { ...RUN, id: 6, balance: 5 }];
   board.balance = 4;
-  assert.deepEqual(entries(), [['v3', true], ['v4', false], [null, false], ['v5', false]]);
+  assert.deepEqual(entries(), [['v3', true], ['v4', true], [null, false], ['v5', false]]);
+  assert.match(words(html()), /^Balance is now v5Only v5 runs/, 'this copy of the game is behind');
+  board.runs = board.runs.slice(0, 3);
+  assert.deepEqual(entries(), [['v3', true], ['v4', false], [null, false]]);
   assert.match(words(html()), /^Balance is now v4Only v4 runs/);
   board.runs = board.runs.slice(1);
   assert.doesNotMatch(html(), /Only v4/, 'with nothing older there is nothing to leave out');

@@ -93,7 +93,9 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   await only.click();
   await expect(runs).toHaveCount(20);
   await expect(only).toHaveAttribute('aria-pressed', 'true');
-  await only.click();
+  await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.balance = 5; g.render(); });
+  await expect(page.locator('#gauntlet')).toContainText('Nobody has a run on v5 yet');
+  await page.getByRole('button', { name: 'Only v5 runs' }).click();
   await expect(runs).toHaveCount(30);
   await page.getByRole('button', { name: 'Your best runs' }).click();
   await expect(page.locator('#gauntlet')).toContainText('None yet');
