@@ -7,6 +7,9 @@
 // - `text` and `html` read the screen as the game last drew it: a change that it forgets to draw
 //   (Game.render) isn't there. Words that the styles hide are. React's effects don't run.
 //
+// - `game.renderer` keeps the real scene, with its ships, shots and effects, for the tests that turn it on
+//   (`game.setRendering(true)`): test/scene.test.ts. Its painted pictures never arrive.
+//
 // The HUD's numbers aren't there: the game writes those to the page itself (updateHud). They,
 // what a button is connected to, focus, layout, styles, sound and touch need a browser: e2e/.
 import { registerHooks } from 'node:module';
@@ -17,6 +20,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
 import { loadConfig } from '../src/config.ts';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { tweakedReadJson } from '../src/tweaks.ts';
 import { fakeGpu } from './fakes/gpu.ts';
 import { fakeEditor } from './fakes/editor.ts';
@@ -163,6 +167,9 @@ function close(): void {
   open = null;
 }
 afterEach(close);
+
+// After setRendering(true) the scene is worked out in full, but never drawn, by any renderer the game makes.
+EffectComposer.prototype.render = () => {};
 
 /**
  * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the

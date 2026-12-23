@@ -86,14 +86,18 @@
       },
       "maxSpeedMultiplier": {
        "$ref": "#/definitions/NonNegative"
+      },
+      "thrustMultiplier": {
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [
       "radiusMultiplier",
-      "maxSpeedMultiplier"
+      "maxSpeedMultiplier",
+      "thrustMultiplier"
      ],
      "additionalProperties": false,
-     "description": "Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge.",
+     "description": "Inside `radiusMultiplier` central-body radii, a ship's engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge.",
      "patternProperties": {
       "^_": {}
      }
@@ -261,6 +265,12 @@
     "orbitRadii": {
      "$ref": "#/definitions/NonNegativeRange"
     },
+    "orbitSpeedMultiplier": {
+     "type": "number",
+     "description": "Much faster and it couldn't hold its orbit at physics.absoluteMaxSpeed, and would fall in.",
+     "minimum": 0,
+     "maximum": 2
+    },
     "kinds": {
      "type": "array",
      "items": {
@@ -276,6 +286,7 @@
     "lifetime",
     "radius",
     "orbitRadii",
+    "orbitSpeedMultiplier",
     "kinds"
    ],
    "additionalProperties": false,
@@ -830,7 +841,7 @@
       "spread"
      ],
      "additionalProperties": false,
-     "description": "Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
+     "description": "Rocks crossing the arena, all heading roughly the same way until the central body bends their course. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
      "patternProperties": {
       "^_": {}
      }

@@ -1,6 +1,15 @@
-// Visitor counting (src/telemetry.ts): off in tests unless ?telemetry turns it on.
+// What really reaches GoatCounter and Sentry (src/telemetry.ts): off in tests unless ?telemetry turns it on.
+// What the game reports, and when, is in test/reports.test.ts.
 import { test, expect, openGame, waitForGame } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
+import type { Page } from '@playwright/test';
+
+/** Sentry gathers what it is told for some seconds, unless the page goes out of sight: have it send all of it now. */
+const sendNow = (page: Page) => page.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete (document as { visibilityState?: unknown }).visibilityState;
+});
 
 test('counts the page view and each match started, only when reporting is on', async ({ page }) => {
   const hits: URL[] = [];
@@ -25,69 +34,6 @@ test('counts the page view and each match started, only when reporting is on', a
   expect(hits[1].searchParams.get('e')).toBe('true');
 });
 
-test('reports each finished duel to Sentry: ships, crew at start and end, winner', async ({ page }) => {
-  const bodies: string[] = [];
-  await page.route('https://*.sentry.io/**', (route) => {
-    bodies.push(route.request().postData() ?? '');
-    return route.fulfill({ status: 200, body: '{}' });
-  });
-  await openGame(page, { query: '?telemetry' });
-  await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
-  await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.setRendering(false);
-    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [true, false], skills: ['normal', 'easy'], seed: 1 });
-    const loser = k.world!.ships[1];
-    // Player 2's ship is destroyed. (Setting crew to 0 only killed it when something
-    // happened to hit it soon after, which depended on where the match's asteroids were.)
-    k.world!.damageShip(loser, loser.crew);
-    for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
-  });
-  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('over');
-  const [a, b] = await page.evaluate(() => window.kirbyMelee.config.ships.slice(0, 2).map((s) => s.id));
-  await expect.poll(() => bodies.find((x) => x.includes(`duel ${a} vs ${b}`)) ?? '', { timeout: 15000 }).not.toBe('');
-  const log = JSON.parse(bodies.find((x) => x.includes(`duel ${a} vs ${b}`))!.split('\n')[2]).items[0];
-  const attr = (k: string) => log.attributes[k]?.value;
-  expect([attr('ship_1'), attr('ship_2')]).toEqual([a, b]);
-  expect([attr('crew_start_1'), attr('crew_start_2')]).toEqual([100, 100]);
-  expect(attr('crew_end_2')).toBe(0);
-  expect(attr('winner')).toBe(a);
-  expect([attr('pilot_1'), attr('pilot_2'), attr('winner_pilot')]).toEqual(['human', 'ai-easy', 'human']);
-  expect(attr('tweaked')).toBe('no');
-});
-
-test('a fight of the gauntlet is told apart from a duel, with the upgrades of the ship', async ({ page }) => {
-  const bodies: string[] = [], hits: string[] = [];
-  await page.route('https://*.goatcounter.com/**', (route) => {
-    hits.push(new URL(route.request().url()).searchParams.get('p')!);
-    return route.fulfill({ status: 200, contentType: 'image/gif', body: '' });
-  });
-  await page.route('https://*.sentry.io/**', (route) => {
-    bodies.push(route.request().postData() ?? '');
-    return route.fulfill({ status: 200, body: '{}' });
-  });
-  await openGame(page, { query: '?telemetry' });
-  await page.waitForFunction(() => '__SENTRY__' in window);
-  const upgrade = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.setRendering(false);
-    k.setHuman(1, true); // of the duel, who has no part in this
-    k.setMode('gauntlet');
-    k.startMatch({ seed: 1 });
-    const run = k.gauntlet!;
-    k.endGauntletFight(run, { crew: [run.ship.crew, 0] } as never);
-    k.chooseOffer(0);
-    const [me] = k.world!.ships;
-    k.world!.damageShip(me, 999);
-    for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
-    return run.upgrades[0].id;
-  });
-  await expect.poll(() => bodies.some((x) => x.includes('gauntlet_fight')), { timeout: 15000 }).toBe(true);
-  const { attributes } = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes('gauntlet_fight')).flatMap((l) => JSON.parse(l).items)[0];
-  expect([attributes.mode.value, attributes.gauntlet_fight.value, attributes.upgrades.value]).toEqual(['gauntlet', '2', upgrade]);
-  expect(hits).toContain('match/gauntlet/vs-ai');
-});
-
 test.describe('a player with a ship of their own', () => {
   test.use({ allowedErrors: /test error of/ });
 
@@ -110,6 +56,7 @@ test.describe('a player with a ship of their own', () => {
       for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
       k.endTracking('finished');
     });
+    await sendNow(page);
     await expect.poll(() => bodies.some((x) => x.includes('duel custom vs talon_interceptor')) && bodies.some((x) => x.includes('match.fps')), { timeout: 15000 }).toBe(true);
     const items = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes('"items"')).flatMap((l) => JSON.parse(l).items);
     const duel = items.find((i) => i.body === 'duel custom vs talon_interceptor'), fps = items.find((i) => i.name === 'match.fps');
@@ -128,74 +75,6 @@ test.describe('a player with a ship of their own', () => {
   });
 });
 
-test('online, the config in use says whether a fight is tweaked, whatever is saved meanwhile', async ({ page }) => {
-  await openGame(page);
-  const seen = await page.evaluate(async () => {
-    const k = window.kirbyMelee, own = { 'config/game.json': { combat: { repeatsPerSecond: 5 } } };
-    k.setRendering(false);
-    k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
-    const said = [k.fightTweaked];
-    // A save of the guest's own that lands now is for later.
-    await k.applyTweaks(own);
-    said.push(k.fightTweaked);
-    const notes: (string | undefined)[] = [];
-    for (const files of [own, { 'config/controls.json': { mute: 'KeyN' } }]) {
-      k.online!.playWith(structuredClone(k.config), 'hash', files, false);
-      said.push(k.fightTweaked);
-      notes.push(document.querySelector('#tweaks-note')?.textContent ?? undefined);
-    }
-    k.leaveOnline({ quiet: true });
-    return { notes, said: [...said, k.fightTweaked] };
-  });
-  expect(seen.said).toEqual(['no', 'no', 'yes', 'no', 'yes']);
-  expect(seen.notes).toEqual(["Playing with the host's config tweaks for this game.", "Playing with the host's config (no tweaks)."]);
-});
-
-test('counts online games that go over a limit, in what they ask of the page or in time, once each', async ({ page }) => {
-  const bodies: string[] = [];
-  await page.route('https://*.sentry.io/**', (route) => {
-    bodies.push(route.request().postData() ?? '');
-    return route.fulfill({ status: 200, body: '{}' });
-  });
-  await openGame(page, { query: '?telemetry' });
-  await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
-  const ships = await page.evaluate(() => {
-    const k = window.kirbyMelee, ships = k.config.ships.slice(0, 2).map((s) => s.id);
-    k.setRendering(false);
-    const match = () => {
-      k.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Parameters<typeof k.connectOnline>[0], 1, 'TEST');
-      k.online!.beginMatch({ seed: 1, mode: 'duel', ships, teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60, tune: { adaptiveDelay: false, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10 } });
-    };
-    // Too much in the world. Without tweaks, and then with.
-    match();
-    k.tweaksInUse = 0;
-    k.world!.theme.asteroidCount = 1e9;
-    k.tick(1 / 60);
-    // A world that takes too long to catch up from.
-    match();
-    k.tweaksInUse = 1;
-    const lock = k.online!.lock!;
-    k.tick(1 / 60);
-    const s = saved();
-    k.world!.step = () => {}; // (its ships are empty, and it is the catching up that counts here)
-    lock.resyncLeft = -1e9;
-    lock.awaitingSnapshot = true;
-    k.online!.receive({ type: 'snap', n: 0, s, p: false });
-    return ships;
-    function saved() {
-      const w = k.world!;
-      return { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null };
-    }
-  });
-  expect(await page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
-  const name = 'match.online.over_limit';
-  const metrics = () => bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes(name)).flatMap((l) => JSON.parse(l).items).filter((i) => i.name === name);
-  await expect.poll(() => metrics().length, { timeout: 15000 }).toBe(2);
-  const attrs = metrics().map((m) => ['limit', 'role', 'kind', 'mode', 'tweaked'].map((k) => m.attributes[k]?.value));
-  expect(attrs).toEqual([['things', 'join', 'play', 'duel', 'no'], ['time', 'join', 'play', 'duel', 'yes']]);
-  expect(JSON.stringify(metrics()[0].attributes)).toContain(ships[0]);
-});
-
 test('on the live site, a test browser\'s reports are filed apart from the players\'', async ({ page, baseURL }) => {
   const bodies: string[] = [];
   await page.route('https://*.sentry.io/**', (route) => {
@@ -206,6 +85,7 @@ test('on the live site, a test browser\'s reports are filed apart from the playe
   await page.route('https://sskirby.github.io/**', async (route) => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('https://sskirby.github.io/', baseURL!) }) }));
   await page.goto('https://sskirby.github.io/?telemetry');
   await page.waitForFunction(() => '__SENTRY__' in window);
+  await sendNow(page);
   await expect.poll(() => bodies.join('\n'), { timeout: 15000 }).toContain('live-check');
   expect(bodies.join('\n')).not.toContain('"production"');
 });
@@ -300,8 +180,9 @@ test('opening an invite link sends its room code to neither GoatCounter nor Sent
   await page.goto('/?telemetry&join=QWXYZ', { referer: `${baseURL}?join=QWXYZ` });
   await waitForGame(page);
   expect(await page.evaluate(() => document.referrer)).toContain('QWXYZ');
-  // Sentry has sent the page load (its span ends once the page has been quiet for a while) and what a match measured.
+  // Sentry has sent the page load and what a match measured.
   await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.trackMatch(); for (let i = 0; i < 40; i++) k.matchStats!.frame(16); k.endTracking('quit'); });
+  await sendNow(page);
   await expect.poll(() => ['pageload', 'game.match'].filter((op) => !bodies.some((b) => b.includes(`"${op}"`))), { timeout: 45_000 }).toEqual([]);
   expect(sent.some((s) => s.includes('goatcounter.com'))).toBe(true);
   expect(sent.flatMap((s) => s.match(/.{0,80}QWXYZ/g) ?? [])).toEqual([]);

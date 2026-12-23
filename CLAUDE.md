@@ -55,6 +55,9 @@ adding to that file or writing a helper of your own.
   stand-ins. The Play online dialog, and what is counted and reported (`test/fakes/reports.ts`), in `test/online-dialog.test.ts`.
   The host's config editor, in `test/online-tweaks.test.ts`. Only what needs the page (layout, sound,
   touch, drawing) goes in `e2e/online.spec.ts`.
+- **Test of what is in the 3D scene, and how it moves:** the real renderer runs in Node too, all but the drawing itself:
+  `setRendering(true)` on the game of `test/bare-game.ts`, in `test/scene.test.ts` and `test/frame-rate.test.ts`. That
+  the shaders compile: `e2e/effects.spec.ts`. In a browser: its pixels, and what only a real GL knows (draw calls, GPU memory, shaders).
 - **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
   `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
 
@@ -159,6 +162,10 @@ their failures and totals. Keep new tools that way. If you don't know how much a
   `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest
   who reloads mid-match into a newer one plays on with the host's older copy, unless the version differs. No test notices.
 
+- **The gauntlet's balance or points** change so much that new runs can't be compared with old ones: raise `SEASON`
+  (`src/sent-run.ts`), which starts a new shared leaderboard. A run on that list is played again by GitHub on the release it was
+  played on, so whatever a gauntlet fight starts with has to come from `GauntletRun.start` (`leaderboard/README.md`).
+
 ### Random-case tests
 
 A rule that must hold for any input (a round trip, both players ending in the same fight) can be a
@@ -169,6 +176,7 @@ A rule about one situation is better as one from the start.
 
 ### Writing browser tests
 
+- Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/telemetry.spec.ts` has it send at once.
 - `openGame` stops the game's clock before the first frame. Step it with
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only

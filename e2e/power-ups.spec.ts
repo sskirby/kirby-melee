@@ -1,5 +1,5 @@
 // What a player is shown of power-ups: a pointer to one out of view, and what is at work on each ship.
-import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { test, expect, openGame } from './fixtures.ts';
 
 test('a power-up out of view is pointed to, and one at work on a ship is named with its seconds left', async ({ page }) => {
   await openGame(page);
@@ -49,43 +49,4 @@ test('a power-up out of view is pointed to, and one at work on a ship is named w
   await expect(boosts.nth(0)).toBeHidden();
   await page.evaluate(() => { for (let i = 0; i < 4 * 60; i++) window.kirbyMelee.tick(1 / 60); });
   await expect(boosts.nth(1)).toBeHidden();
-});
-
-test('a power-up is drawn, and so is the ring round a ship it works for, faintly if the ship is cloaked', async ({ page }) => {
-  await noPixels(page);
-  await openGame(page);
-  const seen = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.startMatch({ ships: ['red_marlin', 'kharr_raptor'], humans: [true, true], seed: 5 });
-    k.setRendering(true);
-    const w = k.world!, [, s] = w.ships;
-    w.powerUpTimer = 0;
-    k.tick(1 / 60);
-    const draw = (seconds: number) => { for (let t = 0; t < seconds; t += 0.05) k.renderer.render(w, 0.05); };
-    draw(0.1);
-    const medallion = k.renderer.views.has(w.powerUps[0].id);
-    const view = k.renderer.shipView(s.id)!, ring = view.boost.mesh;
-    const before = ring.visible;
-    s.boost = { what: w.game.powerUps.kinds.find((x) => x.shieldSeconds)!, t: 5, duration: 5 };
-    s.shield = 5;
-    /** How strongly the shield's bubble is drawn (src/fx/auras.ts). */
-    const bubble = () => {
-      let alpha = 0;
-      view.model.root.traverse((o) => { const u = (o as unknown as { material?: { uniforms?: Record<string, { value: number }> } }).material?.uniforms; if (o.visible && u?.uHit) alpha = u.uAlpha.value; });
-      return alpha;
-    };
-    draw(1);
-    const open = { ring: ring.visible && ring.material.uniforms.opacity.value, bubble: bubble() };
-    s.cloak = 5;
-    draw(1);
-    const cloaked = { ring: ring.material.uniforms.opacity.value, bubble: bubble(), playerRing: view.model.ring!.material.opacity };
-    return { medallion, before, open, cloaked };
-  });
-  expect(seen.medallion).toBe(true);
-  expect(seen.before).toBe(false);
-  expect(seen.open.ring).toBe(1);
-  expect(seen.open.bubble).toBeGreaterThan(0.9);
-  expect(seen.cloaked.ring * 1.4 /* (as bright as its colour is made) */).toBeLessThanOrEqual(seen.cloaked.playerRing + 0.01);
-  expect(seen.cloaked.bubble).toBeGreaterThan(0);
-  expect(seen.cloaked.bubble).toBeLessThan(0.3);
 });

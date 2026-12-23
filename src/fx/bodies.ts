@@ -106,7 +106,9 @@ const STAR_CORONA = /* glsl */ `
     float r = length(vUv);
     if (r > 1.0 || r < inner * 0.98) discard;
     float a = atan(vUv.y, vUv.x);
-    float out_ = (r - inner) / (1.0 - inner);
+    // A GPU may round this to just over 1 at the rim. The power below would then be of a negative number, which some
+    // cards make NaN, and the bloom spreads one such pixel into a black screen.
+    float out_ = min((r - inner) / (1.0 - inner), 1.0);
     // Streamers: bright rays that waver and slowly turn.
     float rays = fbm(vec2(a * 5.0 + time * 0.05, out_ * 2.0 - time * 0.3));
     float fall = pow(1.0 - out_, 2.4);

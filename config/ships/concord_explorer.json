@@ -37,7 +37,7 @@
   "secondary": {
     "name": "Deflector Pulse",
     "type": "area",
-    "energyCost": 10,
+    "energyCost": 8,
     "color": "#7fc8ff",
     "radius": 180,
     "push": 400,

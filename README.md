@@ -10,13 +10,13 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
-  thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
+  a ship's engine is stronger and can push it past its top speed, more the closer it gets: dive in and burn to slingshot out.
   A ship too deep to climb out gets an arrow showing which way to burn: mostly sideways, to spiral out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
   planet at a distance rolled per match, all orbiting the same way; ships that would start
   in it start just inside or outside it instead) or a
-  **meteor shower** (rocks streaking across the arena, all roughly the same way, with a new
+  **meteor shower** (rocks crossing the arena, all heading roughly the same way until the planet bends their course, with a new
   one coming in at the edge as each leaves; shot ones come back there too).
 - Some matches are fought round a **star** or a **black hole** instead: denser than a planet,
   so they pull harder without being bigger, and each has a hazard you can see coming a few
@@ -28,7 +28,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   in trouble can lose them there.
 - **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first
   about 10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They
-  leave if nobody takes them for 12 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
+  circle slowly, leave if nobody takes them for 20 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
   refills twice as fast, a shield, double damage or a burst of speed. A closing ring shows where one is
   about to be, and an arrow at the edge of the screen points to one that is out of view. Computer pilots go
   for them too. `powerUps` in `config/game.json` sets how often they come, how long they last and what
@@ -338,6 +338,10 @@ the match for both players, and either of you can resume it (or leave the game).
 game out of sight, with another tab in front or your phone asleep, pauses it too: your opponent is told why, and
 either of you can go on once you are back. A sleeping phone is waited for up to `awaySeconds`.
 
+You can give yourself a name of up to 16 characters, in the Play online dialog or above your own ship list. Your
+opponent and anyone watching see it in the menu, the fight and the result, in place of "Your opponent" or "Player 1".
+Your browser remembers it. Names aren't unique, and nobody checks who uses one.
+
 If your page reloads or your connection drops in the middle of a match you joined, you get back into it: the
 host's game stands still, keeps your seat for `rejoinSeconds` (30), and goes on from the same spot, paused, once you
 are back. A page that only lost touch tries by itself; otherwise open the invite link again in the same browser. The host can stop
@@ -429,6 +433,7 @@ The comment at the top of each file in `src/` says what it is for.
 | `docs/` | The config reference (`mise run docs` writes it) |
 | `test/` | Unit tests (`mise run test`), grouped by what they test |
 | `e2e/`, `live/` | Browser tests of the built game, and of the live site |
+| `leaderboard/` | The service behind the shared gauntlet leaderboard ([how it works](leaderboard/README.md)) |
 | `tools/` | Dev server, balance simulator, ship gallery (`/tools/ship-gallery.html`), sound board and other scripts |
 | `tla/` | TLA+ models of online play (see `tla/README.md`) |
 | `public/` | Files copied into the build as they are |

@@ -9,10 +9,11 @@ import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUA
 import type { World, Ship, Point, PowerUp, Projectile } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { Moving } from './entities.ts';
+import { SLOTS } from './abilities/index.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
-import { isPowered } from './sim/abilities.ts';
+import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
@@ -91,10 +92,16 @@ const HOLD_START_ENERGY = 4;
 const WEB_FACING_AWAY = fromDegrees(70);
 /** Don't fold in behind an enemy until this long after the start, to give a person time to look up before the first hit. */
 const FOLD_HOLD_BACK = 3;
-/** Jump to an enemy only from beyond this distance: nearer, we may as well fly. */
+/** Jump to an enemy only from beyond this distance (or well beyond where the jump would land us, if that is further): nearer, we may as well fly. */
 const FOLD_MIN_DISTANCE = 500;
 /** ...and with energy left over for this many shots of the main weapon once there. */
 const FOLD_SHOTS_TO_SPARE = 2;
+/** ...and only if this many seconds after landing... */
+const FOLD_DRIFT_TIME = 1;
+/** ...our drift would still have us within this many times the distance we like to fight at (or the jump's own distance, if longer), without hitting them on the way. */
+const FOLD_DRIFT_RANGES = 1.5;
+/** ...and only if we can line up with the enemy's heading, which is where our nose must point to have them ahead of us, to this near while the drive spools up. */
+const FOLD_AIM = fromDegrees(12);
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
 /** How many shots an enemy drone near us is worth, to an effector or any other area that clears the space around us: it keeps coming back. */
@@ -404,6 +411,14 @@ export class AIPilot {
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
+    // A fold keeps our facing and drift: from the moment we press it, turn the way the enemy will face, and catch up with them that way.
+    const fold = s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
+    if (fold?.destination === 'behindEnemy' && enemy && !sit.danger) {
+      const facing = steer.heading = this.facingAfter(enemy, s.spool?.t ?? fold.spoolTime);
+      const speedThatWay = (e: Moving) => speedToward(e.vx, e.vy, cos(facing), sin(facing), 1);
+      steer.thrust = speedThatWay(s) < speedThatWay(enemy); // (any faster, and we'd fly into their back)
+    }
+
     if (steer.heading !== null) {
       const turn = normAngle(steer.heading - s.angle);
       if (turn > STEERING_DEAD_ZONE) out.left = true;
@@ -441,14 +456,14 @@ export class AIPilot {
 
   /**
    * Will gravity pull us into the central body (or as good as) if we burn the
-   * engine along our nose for `burnFor` seconds, and otherwise coast? (Counts a
+   * engine along our nose for `burnFor` seconds, and otherwise coast, starting `from` here or somewhere else? (Counts a
    * singularity well or ion jet as staying as it is now: they seldom matter here.)
    */
-  fallsIn(burnFor = 0): boolean {
+  fallsIn(burnFor = 0, from: Point = this.ship): boolean {
     const w = this.world, s = this.ship;
     const tooClose = w.centralBody.r + s.r + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
-    const ghost = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
+    const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
       if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
@@ -682,9 +697,37 @@ export class AIPilot {
   wantTeleport(ab: TeleportAbility, sit: Situation, other: Ability | undefined): boolean {
     const s = this.ship;
     const { enemy, distance, danger } = sit;
-    if (ab.destination === 'behindEnemy') return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > FOLD_MIN_DISTANCE && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE;
+    if (ab.destination === 'behindEnemy') {
+      return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > Math.max(FOLD_MIN_DISTANCE, ab.behindDistance * FOLD_DRIFT_RANGES) && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE
+        && this.foldsInWell(ab, enemy, sit.preferredRange);
+    }
     if (sit.bodyDistance < sit.bodySafeDistance * TELEPORT_FALL_SHARE) return true;
     return !!enemy && s.crew < s.crewMax * TELEPORT_LOW_CREW && distance < TELEPORT_ENEMY_DISTANCE;
+  }
+
+  /**
+   * If we folded in behind this enemy now, could we have our nose on them as we land, and would our own drift keep us near enough to fight
+   * for a while, clear of the enemy and out of the central body? (A jump changes neither.) Counts on the enemy flying straight on while the drive spools up, and turning as it does now.
+   */
+  foldsInWell(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
+    const w = this.world, s = this.ship;
+    const then = { x: enemy.x, y: enemy.y };
+    w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
+    const facing = this.facingAfter(enemy, ab.spoolTime);
+    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, ab.spoolTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
+    const landing = foldSpot(w, s, then, facing, ab.behindDistance);
+    if (!landing) return false; // too near the central body: the jump would go somewhere random
+    const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;
+    if (separationAfter(dx, dy, rvx, rvy, FOLD_DRIFT_TIME) > Math.max(preferredRange, ab.behindDistance) * FOLD_DRIFT_RANGES) return false;
+    const closest = clamp(timeOfClosestApproach(dx, dy, rvx, rvy), 0, FOLD_DRIFT_TIME);
+    if (separationAfter(dx, dy, rvx, rvy, closest) < s.r + enemy.r) return false;
+    return !this.fallsIn(0, landing);
+  }
+
+  /** Which way this enemy will face that many seconds from now, if it keeps turning as it does now. */
+  facingAfter(enemy: Ship, seconds: number): Radians {
+    const turning = Number(!!enemy.prev.left) - Number(!!enemy.prev.right);
+    return turned(enemy.angle, times(toRadians(enemy.cfg.turnRate), turning * statMultiplier(enemy, 'turnMultiplier') * seconds));
   }
 
   /** Start a buff (a ram, an evasive field, a dead stop or a boost)? Also steers a ram, through `sit`. */
