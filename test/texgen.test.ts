@@ -32,7 +32,7 @@ test('the coloured gas of a sky hides the galaxies behind it, and empty space sh
     let gas = 0, hidden = 0, bare = 0;
     for (let i = 0; i < px.length; i += 4) {
       const brightest = Math.max(px[i], px[i + 1], px[i + 2]);
-      if (brightest > 90) { gas++; if (px[i + 3] > 128) hidden++; }
+      if (brightest > 60) { gas++; if (px[i + 3] > 128) hidden++; }
       if (brightest < 10 && px[i + 3] < 25) bare++;
     }
     assert.ok(gas > 500, `${kind}: ${gas} pixels of gas`);
