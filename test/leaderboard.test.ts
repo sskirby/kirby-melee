@@ -291,6 +291,7 @@ test('the owner hears of runs whose replay breaks down or comes to other points,
   await take(s.query, Date.now());
   const other = await save(s.query, verdicts);
   assert.deepEqual(other, [3]);
+  assert.deepEqual(await save(s.query, verdicts), [3], 'and again when the job is run again');
   await reportRuns(verdicts, other);
   const events = sent.map(({ body }) => JSON.parse(body.split('\n')[2]));
   assert.deepEqual(events.map((e) => [e.message, e.level, e.environment, e.fingerprint]), [
@@ -428,17 +429,20 @@ test('each run is played again with the release it was played on, which needs no
     { ...sent, id: 5, sentAt: at, keys: '?' },
     { ...sent, id: 6, sentAt: at, picks: [] },
     { ...sent, id: 7, sentAt: at, release: second },
-  ], { main: 'main', first: bare });
-  // (What goes wrong around a replay says nothing about the run either.)
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'nowhere', first: bare }), [{ id: 1, problem: 'its check breaks down', broken: true }]);
-  // Nor does a git that is killed. (While it adds a worktree, it leaves half a release and a lock behind.) It works again for the next run.
+  ], { main: 'main', first: bare, good: sent });
+  // What breaks down for a run that is known to be good too says nothing about any run, and fails the check.
+  const alone = (options: Parameters<typeof check>[2]) => check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', first: bare, good: sent, ...options });
+  assert.throws(() => alone({ main: 'nowhere' }), /the check itself breaks down.*its check breaks down/);
+  assert.throws(() => alone({ replaySeconds: 0.01 }), /the check itself breaks down.*its replay takes too long/);
+  assert.throws(() => check(repo, [{ ...sent, id: 1, sentAt: at, release: broken }], { main: 'main', first: bare, good: { ...sent, points: 1 } }), /the check itself breaks down/);
+  // A git that is killed once is not the run's doing either. (While it adds a worktree, it leaves half a release and a lock behind.) It works again for the next run.
   const bin = path.join(repo, '.git', 'bin'), { PATH } = process.env;
   mkdirSync(bin);
   for (const command of ['cat-file', 'worktree']) {
     const once = path.join(bin, command);
     writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nPATH='${PATH}'\nif [ "$1" = ${command} ] && [ ! -e '${once}' ]; then\n  touch '${once}'\n  [ "$2" = add ] && git "$@" --lock && rm -r "$6/src"\n  kill -9 $$\nfi\nexec git "$@"\n`, { mode: 0o755 });
     process.env.PATH = `${bin}:${PATH}`;
-    const both = check(repo, [1, 2].map((id) => ({ ...sent, id, sentAt: at })), { main: 'main', first: bare });
+    const both = check(repo, [1, 2].map((id) => ({ ...sent, id, sentAt: at })), { main: 'main', first: bare, good: sent });
     process.env.PATH = PATH;
     assert.deepEqual(both[0], { id: 1, problem: 'its check breaks down', broken: true }, command);
     assert.ok('played' in both[1], `${command}: ${JSON.stringify(both[1])}`);
@@ -455,8 +459,7 @@ test('each run is played again with the release it was played on, which needs no
     { id: 5, problem: 'not a run' },
     { id: 6, problem: 'a choice that was not offered' },
   ]);
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', replaySeconds: 0.01 }), [{ id: 1, problem: 'its replay takes too long', broken: true }]);
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
+  assert.deepEqual(alone({ minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'nothing is left behind');
 });
 
@@ -466,4 +469,11 @@ test('a sender is one connection, however many addresses it has', () => {
   for (const same of ['2001:db8:0:7::1', '2001:DB8::7:0:0:0:9', '2001:0db8:0000:0007:ffff::']) assert.equal(senderOf(same), home, same);
   assert.notEqual(senderOf('2001:db8:0:8::1'), home);
   assert.notEqual(senderOf('2001:db8::1'), home);
+});
+
+test('the run that the check tries itself on is good', (t) => {
+  const root = path.join(import.meta.dirname, '..'), good = JSON.parse(readFileSync(path.join(root, 'tools/good-run.json'), 'utf8')) as SentRun;
+  if (spawnSync('git', ['cat-file', '-e', good.release], { cwd: root }).status !== 0) { t.skip('a copy without the history'); return; }
+  const [verdict] = check(root, [{ ...good, id: 1, sentAt: 0 }], { main: good.release });
+  assert.ok('played' in verdict && verdict.played.points === good.points, JSON.stringify(verdict));
 });

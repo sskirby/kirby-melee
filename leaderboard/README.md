@@ -51,13 +51,13 @@ raise it. The site's build and the job that checks runs both count it, which tak
 
 ## When something is wrong
 
-The owner hears of it from Sentry (project `kirby-melee`, environment `leaderboard`), with a link to the job's log:
+The owner hears of it from Sentry (project `kirby-melee`, environment `leaderboard`):
 
 | Report | The check |
 |---|---|
-| The replay of some runs broke down. If it is all of them, it is hardly the runs' doing | stays green, and the other runs are saved |
+| The replay of some runs broke down, but not that of `tools/good-run.json`, which is known to be good | stays green, and the other runs are saved |
 | Runs came to other points than they were sent with: somebody cheats, or our replay differs from the game | stays green |
-| The check itself failed | is red, and the next starts on the hour |
+| The check itself failed, or the replay of the good run did | is red, and the next starts on the hour. No run is held to blame |
 | GitHub doesn't start the check, for example because the token has run out. Looked at once an hour, while runs wait | |
 
 Sentry keeps each kind in one issue. Resolve it when it is dealt with, and it comes back when it happens again.

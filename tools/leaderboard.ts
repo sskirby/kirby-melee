@@ -132,7 +132,6 @@ export function readVerdicts(text: string): Checked[] {
  * Returns the runs whose replay came to other points.
  */
 export async function save(query: Query, verdicts: Checked[], now = Date.now()): Promise<number[]> {
-  const other: number[] = [];
   for (const v of verdicts) {
     if ('late' in v) { await query(`UPDATE runs SET taken = 0 WHERE id = ? AND status = 'unchecked'`, v.id); continue; }
     if ('broken' in v) {
@@ -142,13 +141,14 @@ export async function save(query: Query, verdicts: Checked[], now = Date.now()):
     }
     if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', keys = '', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
-    const [saved] = await query(
+    await query(
       `UPDATE runs SET status = CASE WHEN points = ? THEN 'shown' ELSE 'failed' END, problem = CASE WHEN points = ? THEN NULL ELSE 'said ' || points || ' points' END,
-        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked' RETURNING status`,
+        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked'`,
       points, points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, v.id);
-    if (saved?.status === 'failed') other.push(v.id);
   }
-  return other;
+  // (Asked at the end, so that a job that is run again after it died halfway reports them all.)
+  const failed = await query(`SELECT id FROM runs WHERE status = 'failed' AND problem LIKE 'said %' AND id IN (SELECT value FROM json_each(?))`, JSON.stringify(verdicts.map((v) => v.id)));
+  return failed.map((r) => r.id as number);
 }
 
 /** Where to read on. */
@@ -157,7 +157,6 @@ const thisJob = (): string => `${process.env.GITHUB_SERVER_URL}/${process.env.GI
 /** Tell the owner about runs that something is wrong with, or with our replay of them. The check itself is fine. `other`: those that came to other points. */
 export async function reportRuns(verdicts: Checked[], other: number[]): Promise<void> {
   const broken = verdicts.flatMap((v) => ('broken' in v ? [{ run: v.id, problem: v.problem }] : [])), played = verdicts.filter((v) => !('late' in v)).length;
-  // (How many of how many: if it is all of them, it is hardly the runs' doing.)
   if (broken.length) await report('replay-broke-down', `The replay of ${broken.length} of ${played} leaderboard runs broke down`, { broken, job: thisJob() });
   if (other.length) await report('other-points', `${other.length} of ${played} leaderboard runs came to other points than they were sent with`, { runs: other, job: thisJob() });
 }
@@ -186,8 +185,11 @@ export function releaseProblem(repo: string, release: string, sentAt: number, ma
   return later[0] && sentAt - Number(later[0]) * 1000 > OLD_RELEASE_DAYS * DAY_MS ? 'a release that was replaced long ago' : null;
 }
 
-/** Play each run again, each release in a checkout of its own. */
-export function check(repo: string, runs: Waiting[], { main, first, replaySeconds = REPLAY_SECONDS, minutes = CHECK_MINUTES }: { main?: string; first?: string; replaySeconds?: number; minutes?: number } = {}): Checked[] {
+/** A run that is known to be good, on a release that loads. If even its replay breaks down, that is not the runs' doing. */
+const GOOD_RUN = new URL('./good-run.json', import.meta.url);
+
+/** Play each run again, each release in a checkout of its own. Throws if it is the check itself that breaks down. */
+export function check(repo: string, runs: Waiting[], { main, first, good = JSON.parse(readFileSync(GOOD_RUN, 'utf8')) as SentRun, replaySeconds = REPLAY_SECONDS, minutes = CHECK_MINUTES }: { main?: string; first?: string; good?: SentRun; replaySeconds?: number; minutes?: number } = {}): Checked[] {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'releases-')), balances = new Map<string, number | null>();
   const verdict = ({ id, sentAt, ...sent }: Waiting): Checked => {
     const run = asSentRun(sent);
@@ -215,15 +217,20 @@ export function check(repo: string, runs: Waiting[], { main, first, replaySecond
     if (!balances.has(run.release)) balances.set(run.release, balanceOf(repo, run.release, first));
     return { id, ...said, balance: balances.get(run.release) ?? null };
   };
+  const tried = (run: Waiting): Checked => {
+    try { return verdict(run); } catch (e) {
+      console.error(`run ${run.id} on ${run.release}:`, e);
+      return { id: run.id, problem: 'its check breaks down', broken: true };
+    }
+  };
   try {
     const end = performance.now() + minutes * 60_000;
-    return runs.map((run): Checked => {
-      if (performance.now() >= end) return { id: run.id, late: true };
-      try { return verdict(run); } catch (e) {
-        console.error(`run ${run.id} on ${run.release}:`, e);
-        return { id: run.id, problem: 'its check breaks down', broken: true };
-      }
-    });
+    const verdicts = runs.map((run): Checked => (performance.now() < end ? tried(run) : { id: run.id, late: true }));
+    if (verdicts.some((v) => 'broken' in v)) {
+      const v = tried({ ...good, id: 0, sentAt: 0 }); // (sent so early that its release is never too old)
+      if (!('played' in v) || v.played.points !== good.points) throw new Error(`the check itself breaks down, on a good run too: ${JSON.stringify(v)}`);
+    }
+    return verdicts;
   } finally {
     rmSync(folder, { recursive: true, force: true });
     git(repo, 'worktree', 'prune');
