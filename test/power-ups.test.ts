@@ -98,6 +98,112 @@ test('when both ships touch it, the nearer has it, whichever player that is', ()
   }
 });
 
+/** A power-up, all there, `up` from the central body's centre, and two ships at rest far away. */
+function floating(up: number, rules: GameConfig = still) {
+  const w = new World(withPowerUps(rules), [byId('red_marlin'), byId('bastion_carrier')], { seed: 2 }), [s, t] = w.ships;
+  const p = spawnPowerUp(w, kind('damageMultiplier'))!;
+  Object.assign(p, { x: 0, y: up, vx: 0, vy: 0, presence: undefined });
+  Object.assign(s, { x: -1500, y: 1000, vx: 0, vy: 0 });
+  Object.assign(t, { x: 1500, y: 1000, vx: 0, vy: 0 });
+  /** Put a ship so that there is this gap between it and the power-up, on its left (-1) or right (1). */
+  const beside = (ship: typeof s, gap: number, side: 1 | -1) => { Object.assign(ship, { x: p.x + side * (ship.r + p.r + gap), y: p.y }); };
+  return { w, s, t, p, beside };
+}
+
+test('one moves toward a ship that comes near, faster the nearer, but not from further off nor while it arrives', () => {
+  /** How far it moves toward a ship at this gap in one step. */
+  const drawn = (gap: number, setup: (at: ReturnType<typeof floating>) => void = () => {}) => {
+    const at = floating(700, weightless);
+    at.beside(at.s, gap, -1);
+    setup(at);
+    at.w.step();
+    return 0 - at.p.x;
+  };
+  const { pullRange, pullSpeed } = cfg, { dt } = floating(700).w;
+  assert.ok(Math.abs(drawn(pullRange / 2) - pullSpeed * 0.5 * dt) < 1e-6);
+  assert.ok(Math.abs(drawn(pullRange / 4) - pullSpeed * 0.75 * dt) < 1e-6);
+  assert.equal(drawn(pullRange + 1), 0);
+  assert.equal(drawn(pullRange / 2, ({ p }) => { p.presence = 0; }), 0);
+  assert.equal(drawn(pullRange / 2, ({ s }) => { s.alive = false; }), 0, 'nor toward a wreck');
+  assert.equal(drawn(pullRange / 2, ({ s }) => { s.cloak = 5; }), 0, 'nor toward a cloaked ship, which it would give away');
+  assert.ok(drawn(pullRange / 2, ({ s, t, beside }) => { s.cloak = 5; beside(t, 150, 1); }) < 0, 'but past it to one that is in sight');
+});
+
+test('with both ships near, it goes to the nearer, whichever player that is', () => {
+  for (const nearer of [0, 1]) {
+    const { w, p, beside } = floating(700, weightless);
+    w.ships.forEach((s, i) => beside(s, i === nearer ? 80 : 110, i ? 1 : -1));
+    run(w, 2);
+    assert.ok(!p.alive);
+    assert.deepEqual(w.ships.map((s) => !!s.boost), [nearer === 0, nearer === 1]);
+  }
+});
+
+test('a ship that flies past at speed without touching it gets it', () => {
+  const { w, s, p } = floating(1000, weightless);
+  Object.assign(s, { x: -500, y: p.y + s.r + p.r + 100, vx: 250, vy: 0 });
+  run(w, 4);
+  assert.ok(!p.alive && s.boost);
+});
+
+test('it goes the short way to a ship across the edge of the arena', () => {
+  const { w, s, p } = floating(1000, weightless);
+  p.x = w.arena.width / 2 - 30;
+  Object.assign(s, { x: w.arena.wrapX(p.x + s.r + p.r + 100), y: p.y });
+  run(w, 2);
+  assert.ok(!p.alive && s.boost);
+});
+
+test('however fast the config has it move, it never flies past the ship', () => {
+  const { w, s, p, beside } = floating(1000, weightless);
+  w.game.powerUps.pullSpeed = 1e6;
+  beside(s, 100, -1);
+  w.step();
+  assert.ok(w.arena.distance(s, p) < 1);
+});
+
+test('a ship near it takes away nothing of what a jet or a singularity gave it', () => {
+  const { w, s, p, beside } = floating(800);
+  beside(s, cfg.pullRange - 1, -1);
+  p.vy = 500;
+  w.step();
+  assert.ok(Math.abs(p.vy - 500) < 5, `${p.vy}`);
+});
+
+test('left behind by the ship that drew it, it circles on from where it got to', () => {
+  const { w, s, p, beside } = floating(300);
+  p.vx = -Math.sqrt(w.GM / 300) * cfg.orbitSpeedMultiplier; // on its orbit
+  for (let i = 0; i < 0.5 / w.dt; i++) { beside(s, 120, 1); Object.assign(s, { vx: 0, vy: 0 }); w.step(); }
+  Object.assign(s, { x: -1500, y: 1000 });
+  const from = w.arena.distance(p, w.centralBody);
+  for (let i = 0; i < 10 / w.dt; i++) {
+    for (const ship of w.ships) Object.assign(ship, { x: ship === s ? -1500 : 1500, y: 1000, vx: 0, vy: 0 });
+    w.step();
+    const now = w.arena.distance(p, w.centralBody);
+    assert.ok(p.alive && Math.abs(now - from) < from * 0.05, `${now} from the central body, and it was ${from}`);
+  }
+});
+
+test('a ship that skims the central body does not draw one down into it', () => {
+  // The ship starts a little ahead of it, just above the surface, and goes round.
+  const { w, s, p } = floating(160), { centralBody: body, arena } = w, low = body.r + s.r + 5;
+  p.vx = -Math.sqrt(w.GM / 160) * cfg.orbitSpeedMultiplier;
+  for (let i = 0; i < 2 / w.dt && p.alive; i++) {
+    arena.placeFrom(s, body, radians(Math.PI * 2 / 3 + i * w.dt * 3), low);
+    Object.assign(s, { vx: 0, vy: 0 });
+    w.step();
+    assert.ok(arena.distance(p, body) > body.r + p.r, `it touches the body after ${i} steps`);
+  }
+});
+
+test('one that something threw lower than a ship would draw it is not lifted by one', () => {
+  const { w, s, p, beside } = floating(0), body = w.centralBody;
+  p.y = body.r + p.r + 8;
+  beside(s, 190, 1);
+  w.step();
+  assert.ok(w.arena.distance(p, body) < body.r + p.r + 9);
+});
+
 test('crew never passes what the ship can hold', () => {
   const { w, s } = handed(kind('crewShare'));
   s.crew = s.crewMax - 1;

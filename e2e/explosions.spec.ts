@@ -1,10 +1,11 @@
 import type * as THREE from 'three';
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noReflections } from './fixtures.ts';
 
 test.use({ viewport: { width: 480, height: 300 } });
 
 test('a big bomb\'s flash fades away to nothing at its edge, and nothing cuts into it', async ({ page }) => {
-  await openGame(page);
+  await noReflections(page);
+  await openGame(page, { query: '?quality=low' });
   const { line, behind } = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
     k.setRendering(true);

@@ -410,6 +410,8 @@
     "radius": 20,
     "orbitRadii": [2.8, 3.6],
     "orbitSpeedMultiplier": 0.4,
+    "pullRange": 200,
+    "pullSpeed": 400,
     "kinds": [
       { "name": "Repair crate", "weight": 1, "color": "#5fd68a", "crewShare": 0.25 },
       { "name": "Power cell", "weight": 1, "color": "#5fa8ff", "energyShare": 1, "seconds": 8, "regenMultiplier": 2 },

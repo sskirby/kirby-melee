@@ -9,6 +9,8 @@ declare global {
   interface Window {
     /** Set by a test's script-injection payload if it ever runs, which it must not. */
     __pwned?: number;
+    /** What a helper has to do to the game before its first frame (noReflections). */
+    onGame?: (game: Window['kirbyMelee']) => void;
   }
 }
 
@@ -16,10 +18,10 @@ export const TWEAKS_KEY = 'kirby-melee.tweaks';
 
 /**
  * Open the game with these saved tweaks (path -> merge patch) and wait until it's running.
- * (at another address than the tests' own server, if `site` says so).
+ * (at another address than the tests' own server, if `site` says so, or as if followed from a link on the page `referer`).
  * The real-time loop is stopped so tests aren't slowed by rendering; call game.tick() to advance.
  */
-export async function openGame(page: Page, { tweaks, site = '/', query = '', wait = true }: { tweaks?: TweakFiles; site?: string; query?: string; wait?: boolean } = {}): Promise<void> {
+export async function openGame(page: Page, { tweaks, site = '/', query = '', referer, wait = true }: { tweaks?: TweakFiles; site?: string; query?: string; referer?: string; wait?: boolean } = {}): Promise<void> {
   // Stop the real-time loop the moment the game exists, before its first frame: drawing the
   // menu demo (sky and planet textures, ship models) would cost seconds on software GL.
   // Kept for reloads, like every init script.
@@ -28,7 +30,7 @@ export async function openGame(page: Page, { tweaks, site = '/', query = '', wai
     Object.defineProperty(window, 'kirbyMelee', {
       configurable: true,
       get: () => game,
-      set: (g: Window['kirbyMelee']) => { game = g; g.setManual(true); },
+      set: (g: Window['kirbyMelee']) => { game = g; g.setManual(true); window.onGame?.(g); },
     });
   });
   if (tweaks) {
@@ -40,7 +42,7 @@ export async function openGame(page: Page, { tweaks, site = '/', query = '', wai
       }
     }, [TWEAKS_KEY, tweaks] as const);
   }
-  await page.goto(`${site}${query}`);
+  await page.goto(`${site}${query}`, { referer });
   if (wait) await waitForGame(page);
 }
 
@@ -55,6 +57,23 @@ export async function noPixels(page: Page): Promise<void> {
     for (const call of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'clear', 'blitFramebuffer'] as const) {
       WebGL2RenderingContext.prototype[call] = () => {};
     }
+  });
+}
+
+/**
+ * Before `openGame`, in a test that looks at pixels but not at how a hull shines: the room that is mirrored in the hulls
+ * is left dark. Painting it is most of a page's first frame on software GL, up to several seconds on CI.
+ */
+export async function noReflections(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    window.onGame = ({ renderer }) => {
+      const prepare = renderer.prepare.bind(renderer), gl = WebGL2RenderingContext.prototype;
+      const calls = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'] as const, real = calls.map((call) => gl[call]);
+      renderer.prepare = () => {
+        for (const call of calls) gl[call] = () => {};
+        try { prepare(); } finally { calls.forEach((call, i) => Object.assign(gl, { [call]: real[i] })); }
+      };
+    };
   });
 }
 

@@ -21,13 +21,12 @@
 import { RELEASE } from './release.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { ConfigError } from './schema.ts';
+import { SENTRY_DSN } from './sentry-dsn.ts';
 
 /** GoatCounter's counting address for this site (https://<code>.goatcounter.com/count). */
 const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
 /** GoatCounter's number for a browser driven by a program, which it leaves out of the visitors. */
 const GOATCOUNTER_BOT = '153';
-/** Where Sentry sends reports. Public by design: it only lets a page send events, not read them. */
-const SENTRY_DSN = 'https://1d350dc6dd422f2d404684c8e31017c0@o4512629913550848.ingest.us.sentry.io/4512629979807744';
 
 /** The live site: the only host that reports unless ?telemetry says otherwise. */
 const LIVE_HOST = 'sskirby.github.io';

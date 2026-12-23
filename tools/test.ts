@@ -10,12 +10,15 @@
 
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { availableParallelism } from 'node:os';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
 const options = args.filter((a) => a.startsWith('-')), files = args.filter((a) => !a.startsWith('-'));
 const whole = !!process.env.CI;
-const child = spawn(process.execPath, ['--test', '--test-reporter=spec', ...options, ...(files.length ? files : ['test/*.test.ts'])], { stdio: ['inherit', whole ? 'inherit' : 'pipe', 'inherit'] });
+// One file at a time for each core. By itself node leaves a core free, which here would stand idle: this process only waits.
+const atOnce = `--test-concurrency=${availableParallelism()}`;
+const child = spawn(process.execPath, ['--test', '--test-reporter=spec', atOnce, ...options, ...(files.length ? files : ['test/*.test.ts'])], { stdio: ['inherit', whole ? 'inherit' : 'pipe', 'inherit'] });
 
 // Stopped by hand, node names the files that were still running. Ctrl-C reaches it by itself.
 process.on('SIGINT', () => { setTimeout(() => child.kill('SIGINT'), 1000).unref(); }); // (or the signal was for this process alone)

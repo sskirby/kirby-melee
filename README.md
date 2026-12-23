@@ -26,13 +26,14 @@ fight around a planet in a frictionless arena that wraps at the edges.
   and push ships, asteroids and kinetic shots away along them. Both burn up the drones they touch, and
   every shot that can be shot down (homing missiles, mines, nova bombs), whoever's they are, so a pilot
   in trouble can lose them there.
-- **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first
-  about 10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They
-  circle slowly, leave if nobody takes them for 20 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
-  refills twice as fast, a shield, double damage or a burst of speed. A closing ring shows where one is
-  about to be, and an arrow at the edge of the screen points to one that is out of view. Computer pilots go
-  for them too. `powerUps` in `config/game.json` sets how often they come, how long they last and what
-  each kind does; set `enabled` to `false` for a fight without them.
+- **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first about
+  10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They circle
+  slowly, move toward the nearest ship once one comes close, and leave if nobody takes them for 20 seconds.
+  The first ship to touch one has it: a quarter of its crew back, a full battery that refills twice as fast,
+  a shield, double damage or a burst of speed. A closing ring shows where one is about to be, and an arrow
+  at the edge of the screen points to one that is out of view. Computer pilots go for them too. `powerUps`
+  in `config/game.json` sets how often they come, how long they last and what each kind does; set `enabled`
+  to `false` for a fight without them.
 - **Every match looks different**: a new planet (rocky, ocean, ice, magma or gas giant), star or black hole,
   up to 25% bigger or smaller with gravity to match, a different asteroid field and a
   new sky. It all comes from the match seed, so a replay or an online match shows the

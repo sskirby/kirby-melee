@@ -3,7 +3,7 @@
 // hull (holograms, dissolves, glowing shells).
 
 import * as THREE from 'three';
-import { SQ } from './glsl.ts';
+import { FBM_ROUND, SQ } from './glsl.ts';
 import { markShared } from '../dispose.ts';
 import type { ShipModel } from '../models.ts';
 import type { Color } from '../types.ts';
@@ -22,6 +22,7 @@ float fbm(vec2 p) {
   for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
   return v;
 }
+${FBM_ROUND}
 vec3 hue(float h) { return clamp(abs(mod(h * 6.0 + vec3(0, 4, 2), 6.0) - 3.0) - 1.0, 0.0, 1.0); }
 `;
 

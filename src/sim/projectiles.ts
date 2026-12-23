@@ -10,6 +10,7 @@ import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
+import { volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
@@ -21,9 +22,8 @@ export function updateProjectile(world: World, p: Projectile): void {
     p.alive = false;
     if (p.burst) burst(world, p);
     else if (p.well) openWell(world, p);
-    else if (p.explode) detonate(world, p);
+    else if (p.explode || p.flak) goOff(world, p);
     else if (p.zone) openZone(world, p);
-    else if (p.flak) burstFlak(world, p);
     else world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
     return;
   }
@@ -176,7 +176,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
   const sides = ab.sides?.length ? ab.sides : [degrees(0)];
-  const groups = sides.length * (ab.alternateMuzzles ? 1 : ab.muzzles?.length || 1);
+  const groups = volleyGroups(ab);
   // No more than it may have out, shared among the sides and muzzles. (One is always let go: a charged shot is paid for
   // before a stolen one, turned back, may take the last place.)
   const volley = ab.maxActive ? Math.min(count * groups, Math.max(1, ab.maxActive - countActive(world, s, ab))) : count * groups;
@@ -233,9 +233,7 @@ export function burst(world: World, p: Projectile): void {
 export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
   if (!p.alive) return;
   p.alive = false;
-  // (Two shot down in the same turns both go off, though each is in the other's blast.)
-  if (p.explode) { afterTurns(world, () => detonate(world, p)); return; }
-  if (p.flak) { burstFlak(world, p); return; }
+  if (p.explode || p.flak) { goOff(world, p); return; }
   world.emit({ type: 'impact', x, y, color: p.color, by: shotBy(p) });
 }
 
@@ -252,18 +250,26 @@ export function beamIn(world: World, s: Ship, ab: ProjectileAbility, mult: numbe
   world.emit({ type: 'blink', id: s.id, fromX: s.x, fromY: s.y, x: p.x, y: p.y, color: ab.color, by: ab });
 }
 
+/** A bomb or a flak shell goes off. (Two that do so in the same step both do, though each is in the other's blast.) */
+export function goOff(world: World, p: Projectile): void {
+  p.alive = false;
+  afterTurns(world, () => { if (p.explode) detonate(world, p); else burstFlak(world, p); });
+}
+
 /**
  * An explosion (explode {radius, damage, push, hurtsOwner, chain}) where the shot is.
  * Hurts enemy ships and drones in the blast, cracks rocks and wipes out enemy shots.
  * With chain {radiusPerSize}, every asteroid caught in it disintegrates and
  * explodes in turn, its blast as big as the rock times radiusPerSize.
  */
-export function detonate(world: World, p: Projectile): void {
+function detonate(world: World, p: Projectile): void {
   p.alive = false;
   const ex = p.explode!, owner = p.owner;
   const dmg = ex.damage * p.mult;
   const queue = [{ x: p.x, y: p.y, radius: ex.radius }];
   const done = new Set<number>();
+  // A rock that something else has broken in this very step goes off all the same: which came first is chance.
+  const broken = ex.chain ? (world.turns?.rocks ?? []).filter((a) => !a.alive) : [];
   while (queue.length) {
     const b = queue.shift()!;
     world.emit({ type: 'explosion', x: b.x, y: b.y, size: b.radius, color: p.color, debris: true, what: 'blast' });
@@ -288,11 +294,11 @@ export function detonate(world: World, p: Projectile): void {
     for (const q of world.projectiles) {
       if (q.alive && q !== p && q.owner.player !== owner.player && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
     }
-    for (const a of world.solidAsteroids()) {
-      if (!a.alive || done.has(a.id) || !inBlast(a)) continue;
+    for (const a of [...world.solidAsteroids(), ...broken]) {
+      if (done.has(a.id) || !inBlast(a)) continue;
       done.add(a.id);
       if (ex.chain) {
-        destroyAsteroid(world, a, false);
+        if (a.alive) destroyAsteroid(world, a, false);
         queue.push({ x: a.x, y: a.y, radius: a.r * ex.chain.radiusPerSize });
       } else {
         shove(a, 0.5);
@@ -346,15 +352,14 @@ export function openWell(world: World, p: Projectile): void {
 
 /** Corrosion and status effects a shot leaves on the ship it hit. */
 export function afflict(world: World, s: Ship, p: Projectile): void {
-  if (!s.alive || s.shield > 0 || s.invuln > 0) return;
+  if (!s.alive || s.crew <= 0 || s.shield > 0 || s.invuln > 0) return;
   if (p.corrode) s.dots.push({ damage: p.corrode.damage * p.mult, left: p.corrode.ticks, interval: p.corrode.interval, next: p.corrode.interval, color: p.color });
   applyStatus(world, s, p.status, p.color);
 }
 
 /** A shot that stops against the central body: bombs blow, storms open, flak bursts, the rest just stop. */
 export function stopShot(world: World, p: Projectile): void {
-  if (p.explode) { detonate(world, p); return; }
-  if (p.flak) { burstFlak(world, p); return; }
+  if (p.explode || p.flak) { goOff(world, p); return; }
   world.emit({ type: 'impact', x: p.x, y: p.y, color: p.color, by: shotBy(p) });
   endShot(world, p);
 }
@@ -367,11 +372,11 @@ export function endShot(world: World, p: Projectile): void {
 }
 
 /** A shot that has just shot another down is used up, as on anything else it hits, and leaves there what it carries. */
-export function spendOnShot(world: World, p: Projectile): void {
+export function spendOnShot(world: World, p: Projectile, on: Projectile): void {
   // Piercing shots and flak fly on, and so do a mine and a fused bomb, which go off in their own time.
   if (!p.alive || p.pierces || p.destroysProjectiles || p.triggerRadius || p.fuse) return;
-  if (p.explode) detonate(world, p);
-  else if (p.flak) burstFlak(world, p);
+  if (!on.alive && !p.explode && !p.returns && (on.explode || (on.flak && !p.flak))) p.alive = false; // the bomb or shell it set off takes it along
+  else if (p.explode || p.flak) goOff(world, p);
   else if (p.returns) p.returning = true;
   else endShot(world, p);
 }

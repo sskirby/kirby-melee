@@ -36,3 +36,11 @@ test('no shader lets a fresnel term fall below 0', () => {
   assert.equal(terms.length, 2);
   for (const term of terms) assert.match(term, /^max\(0\.0, /);
 });
+
+// (`th` and `a` are what the shaders call an angle from atan.)
+test('no shader takes smooth noise straight from an angle, which leaves a seam where the angle starts again', () => {
+  const straight = /\bfbm\(vec2\((?:th|a|swirl)\b/;
+  assert.match('fbm(vec2(th * 6.0, time))', straight);
+  const found = readdirSync(new URL('fx/', SRC)).filter((f) => straight.test(readFileSync(new URL(`fx/${f}`, SRC), 'utf8')));
+  assert.deepEqual(found, [], 'use fbmRound (src/fx/glsl.ts)');
+});

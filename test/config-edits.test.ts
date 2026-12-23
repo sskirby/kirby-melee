@@ -415,6 +415,21 @@ test('a ship taken off the list by hand stays off, even one that a save under wa
   assert.deepEqual(b.tweaks()?.[SHIP_LIST], { ships: { removed: ['iron_swarm'] } });
 });
 
+test('a ship taken off the list by hand stays off after a save that could not be applied', async () => {
+  const b = new Browser(), tab = await b.edit(TALON), { apply } = tab.edits;
+  tab.mayReload = false;
+  await tab.edits.copyShip('mine');
+  await tab.edits.select(SHIP_LIST);
+  tab.edits.apply = async () => { throw new Error('Could not download config/game.json'); };
+  await tab.save();
+  assert.equal(tab.said, 'Could not download config/game.json');
+  assert.deepEqual(b.tweaks()?.[SHIP_LIST], { ships: { added: ['mine'] } });
+  tab.edits.apply = apply;
+  tab.change(/,\s*"mine"/, '');
+  await tab.save();
+  assert.equal(b.tweaks()?.[SHIP_LIST], undefined);
+});
+
 test("a ship another tab added and took away again doesn't stop this one saving", async () => {
   const b = new Browser(), tab = await b.edit(TALON);
   await tab.edits.copyShip('mine');

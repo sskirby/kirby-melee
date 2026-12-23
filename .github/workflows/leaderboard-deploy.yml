@@ -10,6 +10,7 @@ on:
       - leaderboard/**
       - src/sent-run.ts
       - src/player-name.ts
+      - src/sentry-dsn.ts
       - .github/workflows/leaderboard-deploy.yml
   workflow_dispatch:
 
