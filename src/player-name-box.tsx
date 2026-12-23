@@ -3,11 +3,18 @@
 
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Game } from './main.ts';
-import { roomFor, typedName } from './player-name.ts';
+import { typedName } from './player-name.ts';
 import { TextInput } from './ui-kit.tsx';
 
-/** A box has the focus. Still so as the screen it is on makes way for another with one: the player goes on typing there. */
-let typing = false;
+/** The box with the focus: what is in it, and when that last changed. Still so as its screen makes way for another. */
+let inUse: { text: string; typedAt: number } | null = null;
+/** Milliseconds after a key in which more are likely to come. */
+const STILL_TYPING_MS = 1500;
+/** The player is in the middle of typing: a box that comes up now takes over. (One who only left the focus here means the next keys for the game.) */
+const stillTyping = () => (inUse && performance.now() - inUse.typedAt < STILL_TYPING_MS ? inUse : null);
+
+/** A box has the focus, which nothing that comes up may take from it. */
+export const nameBoxInUse = (): boolean => inUse !== null;
 
 /** Typing a name presses none of the game's keys. Enter and Esc leave the box. */
 export function nameKey(e: KeyboardEvent<HTMLInputElement>): void {
@@ -19,26 +26,39 @@ export function nameKey(e: KeyboardEvent<HTMLInputElement>): void {
 }
 
 export function PlayerNameBox({ g, id, className, placeholder = 'Your name' }: { g: Game; id: string; className?: string; placeholder?: string }) {
-  const [typed, setTyped] = useState(g.myName);
+  const [typed, setTyped] = useState(() => stillTyping()?.text ?? g.myName);
   const box = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
     const el = box.current!;
-    if (typing) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+    const typedAt = stillTyping()?.typedAt;
+    if (typedAt !== undefined) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+      inUse = { text: el.value, typedAt };
+    }
     // A box that goes says no blur. (A moment later: nothing can be drawn while this goes.)
     return () => queueMicrotask(() => {
-      typing = !!document.activeElement?.matches('.name-box');
+      if (!document.activeElement?.matches('.name-box')) inUse = null;
       g.online?.sayName();
     });
   }, [g]);
-  const change = (text: string, composing: boolean) => {
-    setTyped(composing ? text : typedName(text)); // (cutting short what an input method composes would double its letters)
-    g.setMyName(text);
+  const change = (el: HTMLInputElement, composing: boolean) => {
+    if (!composing) { // (cutting short what an input method composes would double its letters)
+      const cursor = el.selectionStart ?? el.value.length;
+      const { before, after } = typedName(el.value.slice(0, cursor), el.value.slice(cursor));
+      if (before + after !== el.value) {
+        el.value = before + after;
+        el.setSelectionRange(before.length, before.length);
+      }
+    }
+    setTyped(el.value);
+    inUse = { text: el.value, typedAt: performance.now() };
+    g.setMyName(el.value);
   };
   return (
     <TextInput ref={box} id={id} className={`name-box ${className ?? ''}`} aria-label="Your name" placeholder={placeholder} autoComplete="off" autoCapitalize="words" spellCheck="false" enterKeyHint="done" value={typed}
-               maxLength={roomFor(typed)} // (the browser then takes no letter too many, wherever it is typed)
-               onChange={(e) => change(e.target.value, (e.nativeEvent as InputEvent).isComposing)} onKeyDown={nameKey}
-               onCompositionEnd={(e) => change(e.currentTarget.value, false)}
-               onFocus={() => { typing = true; }}
-               onBlur={() => { typing = false; setTyped(g.myName); g.online?.sayName(); }} />);
+               onChange={(e) => change(e.target, (e.nativeEvent as InputEvent).isComposing)} onKeyDown={nameKey}
+               onCompositionEnd={(e) => change(e.currentTarget, false)}
+               onFocus={() => { inUse ??= { text: typed, typedAt: -Infinity }; }}
+               onBlur={() => { inUse = null; setTyped(g.myName); g.online?.sayName(); }} />);
 }

@@ -60,6 +60,14 @@ test('a name typed before or after joining reaches the opponent, and typing it p
   await box.pressSequentially('xy');
   await expect(box).toHaveValue(long.slice(0, 16));
   expect(await box.evaluate((b: HTMLInputElement) => b.selectionStart)).toBe(0);
+  // An emoji counts as one, and what is pasted is cut to what fits. (insertText comes in one piece, as a paste does.)
+  await box.fill('fifteen letters');
+  await page.keyboard.insertText('🚀');
+  await expect(box).toHaveValue('fifteen letters🚀');
+  await box.fill('ab');
+  await box.press('ArrowLeft');
+  await page.keyboard.insertText('🔥'.repeat(20));
+  await expect(box).toHaveValue(`a${'🔥'.repeat(14)}b`);
   await box.fill('션 ');
   await box.press('Escape');
   await expect(box).not.toBeFocused();
@@ -72,18 +80,33 @@ test('a player still typing as the opponent joins goes on in the picker, and one
   await noPixels(page);
   await openGame(page);
   await page.click('#btn-online');
-  await page.locator('#lobby-name').pressSequentially('Be');
+  await page.locator('#lobby-name').pressSequentially('Be ');
   await goOnline(page, 'Bob');
   await expect(page.locator('#picker-name')).toBeFocused();
   await page.keyboard.type('atm');
-  await expect(page.locator('#picker-name')).toHaveValue('Beatm');
+  await expect(page.locator('#picker-name')).toHaveValue('Be atm');
   expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
   await page.evaluate(fight, false);
-  await expect.poll(() => told(page)).toEqual(['Be', 'Beatm']);
+  await expect.poll(() => told(page)).toEqual(['Be', 'Be atm']);
   // Back in the picker nobody is typing.
   await page.evaluate(() => window.kirbyMelee.showMenu());
   await expect(page.locator('#picker-name')).toBeVisible();
   await expect(page.locator('#picker-name')).not.toBeFocused();
+});
+
+test('a player who typed a name and left the box as it was picks a ship with the keys once the opponent joins', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.click('#btn-online');
+  await page.locator('#lobby-name').pressSequentially('Sean');
+  await page.evaluate(() => { const { lobby } = window.kirbyMelee; lobby.showCode('ABCDE'); lobby.setStatus(''); });
+  await expect(page.locator('#btn-copy-link')).toBeVisible();
+  await expect(page.locator('#lobby-name'), 'the code coming up takes no focus from it').toBeFocused();
+  await page.waitForTimeout(1600); // no longer typing
+  await goOnline(page, 'Bob');
+  await expect(page.locator('#picker-name')).toHaveValue('Sean');
+  await page.keyboard.press('KeyF');
+  expect(await page.evaluate(() => { const g = window.kirbyMelee; g.tick(1 / 60); return [g.picks[0].ready, g.myName]; })).toEqual([true, 'Sean']);
 });
 
 test('online, both columns fit a narrow window, whatever the players are called', async ({ page }) => {

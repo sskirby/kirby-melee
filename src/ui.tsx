@@ -21,7 +21,7 @@ import { GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, 
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
 import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
-import { PlayerNameBox } from './player-name-box.tsx';
+import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
@@ -973,7 +973,7 @@ function Online({ g }: GameProps) {
             <Sub>Send your friend the code, or this link:</Sub>
             <div className="flex gap-1.5">
               <TextInput id="invite-link" className="w-[340px] text-xs" readOnly value={u.link} />
-              <Button id="btn-copy-link" autoFocus={g.dialogGrace <= 0 /* one that comes up unasked would get an Enter meant for the match */} onClick={copy}>Copy</Button>
+              <Button id="btn-copy-link" autoFocus={g.dialogGrace <= 0 /* one that comes up unasked would get an Enter meant for the match */ && !nameBoxInUse()} onClick={copy}>Copy</Button>
               {'share' in navigator && <Button id="btn-share-link" onClick={share}>Share</Button>}
             </div>
           </div>)

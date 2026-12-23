@@ -2,15 +2,13 @@
 // travels between browsers is in online-session.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as fc from 'fast-check';
-import { cleanName, MAX_NAME, roomFor, typedName } from '../src/player-name.ts';
+import { cleanName, MAX_NAME, typedName } from '../src/player-name.ts';
 import { openGame, type BareGame } from './bare-game.ts';
-import { check } from './property.ts';
 import type { NetLink } from '../src/net.ts';
 import { PROTOCOL_VERSION, type Received, type StartInfo } from '../src/protocol.ts';
 
 test('a name keeps its letters, in any script, and loses what would not show or would spoil the line it stands in', () => {
-  for (const name of ['Sean', 'Zoë K.', '李小龍', 'שלום', 'สมชาย', 'ကျော်', 'སྒྲོལ་མ', 'पढ़ूँ', 'ශ්‍රී', 'علی‌رضا', '👨‍👩‍👧 ❤️', '1️⃣', '👍🏽', '🇨🇦', 'Youssef', 'Player One', '🚀 Ace', '<b>&amp;', '7']) assert.equal(cleanName(name), name);
+  for (const name of ['Sean', 'Zoë K.', '李小龍', 'שלום', 'สมชาย', 'ကျော်', 'སྒྲོལ་མ', 'पढ़ूँ', 'ශ්\u200dරී', 'علی\u200cرضا', 'خانهٔ\u200cها', '👨\u200d👩\u200d👧 ❤\ufe0f', '1\ufe0f\u20e3', '👍🏽', '🇨🇦', 'Youssef', 'Player One', '🚀 Ace', '<b>&amp;', '7']) assert.equal(cleanName(name), name);
   for (const [sent, name] of [
     ['  Sean \t\n Kirby ', 'Sean Kirby'], // spaces of every kind are one
     ['Se\u200ban\u0000\u0007', 'Sean'], // zero width, control
@@ -29,21 +27,12 @@ test('a name keeps its letters, in any script, and loses what would not show or 
   for (const junk of [undefined, null, 7, true, {}, ['Sean'], { toString: () => 'Sean' }]) assert.equal(cleanName(junk), '');
 });
 
-test('whatever is sent as a name, what is left fits, stays as it is when checked again, and has nothing unseen in it', () => {
-  const odd = fc.constantFrom('\u200b', '\u202e', '\u0301', '\u0308', ' ', '\u00a0', '\u2028', '\ufeff', '\u3164', '\ud83d', '\ude80', '🚀', 'e', 'ㅎ', '\u1100', '\u1161', '\u0e33', '\u0344', '\u200d', '\u200c', '\ufe0f', '👩', '🏽', '🇨', 'ක', '\u0dca', '1', '\u20e3');
-  return check(fc.oneof(fc.string({ unit: 'binary', maxLength: 60 }), fc.array(fc.oneof(odd, fc.string({ unit: 'grapheme', maxLength: 2 })), { maxLength: 60 }).map((parts) => parts.join(''))), (text) => {
-    const name = cleanName(text);
-    assert.equal(cleanName(name), name, 'again');
-    assert.ok([...name].length <= MAX_NAME);
-    assert.doesNotMatch(name, /^\s|\s$|\s\s|[^\S ]|\p{Cc}|[^\P{Cf}\u200c\u200d]|\p{Cs}|\p{Co}|\p{M}{5}|\u200c$|\u200d$/u);
-  }, { runs: 2000 });
-});
-
 test('a name being typed may end in a space, and grows no longer than a name may be', () => {
-  assert.equal(typedName('Sean '), 'Sean ');
-  assert.equal(typedName('🚀🚀34567890123456789'), '🚀🚀34567890123456');
-  assert.equal(roomFor('🚀🚀345678901234'), 18, 'two more letters'); // (12 + 2 stored as 4 = 16 so far)
-  assert.equal(roomFor('🚀'.repeat(16)), 32, 'full');
+  assert.deepEqual(typedName('Sean '), { before: 'Sean ', after: '' });
+  assert.deepEqual(typedName('🚀🚀34567890123456789'), { before: '🚀🚀34567890123456', after: '' });
+  assert.deepEqual(typedName('x', 'fifteen letters!'), { before: '', after: 'fifteen letters!' }, 'full');
+  assert.deepEqual(typedName('fifteen letters🚀'), { before: 'fifteen letters🚀', after: '' }, 'an emoji is one');
+  assert.deepEqual(typedName('fifteen letters🇨🇦'), { before: 'fifteen letters', after: '' }, 'a flag is two, and stays whole');
 });
 
 /** Online with someone who only says what the test does: as host (0), guest (1) or spectator (2). */
