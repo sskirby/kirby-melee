@@ -1,6 +1,6 @@
 // Planets in the real renderer: their pictures arrive from the workers, their shaders
 // compile, and rings go round the planet but never over a ship.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noReflections } from './fixtures.ts';
 
 // (Small: software GL pays per pixel.)
 test.use({ viewport: { width: 320, height: 200 } });
@@ -8,6 +8,7 @@ test.use({ viewport: { width: 320, height: 200 } });
 test('a ringed planet is sketched, then painted in full, and its rings pass under the ships', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await noReflections(page);
   await openGame(page, { query: '?quality=low' });
   const before = await page.evaluate(() => {
     const k = window.kirbyMelee, variety = k.config.game.variety!;
