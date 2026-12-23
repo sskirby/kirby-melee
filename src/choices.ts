@@ -2,7 +2,8 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, and the online seat this browser last had.
+// Also whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
+// and the room that a host whose page reloads for an update opens again.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
 // everything read is checked, and whatever doesn't fit is left out.
@@ -105,4 +106,27 @@ export function rememberSeat(code: string, token: string): void {
   const saved = JSON.stringify(seat);
   write(SEAT_KEY, saved);
   try { sessionStorage.setItem(SEAT_KEY, saved); } catch { /* as in write */ }
+}
+
+/** A host's room, to open again after a reload: its code, and the token of the guest it is kept for, if someone else could take the seat first. */
+export interface RoomToReopen { code: string; token?: string }
+
+/** In this tab only: another may host a room of its own. */
+const ROOM_KEY = 'kirbyMelee.room';
+/** A page that comes back later than this was not just reloading. */
+const REOPEN_WITHIN_MS = 60_000;
+
+/** This page closes, and if it is a reload its room should open again. */
+export function saveRoomToReopen({ code, token }: RoomToReopen): void {
+  try { sessionStorage.setItem(ROOM_KEY, JSON.stringify({ code, token, at: Date.now() })); } catch { /* blocked: they host again, with a new code */ }
+}
+
+/** The room this page should open again, if any. Asked once: the next reload opens the menu. */
+export function takeRoomToReopen(): RoomToReopen | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(ROOM_KEY) ?? 'null') as { code?: unknown; token?: unknown; at?: unknown } | null;
+    sessionStorage.removeItem(ROOM_KEY);
+    if (typeof saved?.code !== 'string' || !saved.code || typeof saved.at !== 'number' || Math.abs(Date.now() - saved.at) > REOPEN_WITHIN_MS) return null;
+    return { code: saved.code, ...(typeof saved.token === 'string' && saved.token && { token: saved.token }) };
+  } catch { return null; }
 }

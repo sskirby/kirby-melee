@@ -1,5 +1,5 @@
 // The backdrop, far behind the arena: a painting of nebulas, with galaxies and stars both behind
-// it, where its dust hides them, and stars in front. Each match rolls its own (src/theme.ts), and
+// it, where its dust and thick gas hide them, and stars in front. Each match rolls its own (src/theme.ts), and
 // the renderer makes a new view when it changes. The nebulas are one still picture (src/skygen.ts),
 // so they cost one sheet to draw however rich they are; the rest is drawn live, at its own depth,
 // so it slides against the nebulas as the camera drifts.
@@ -80,7 +80,7 @@ export class SkyView {
     const palettes = skyPalettes(r.nebulaPalettes, bg.palettes, rng);
     const spec: SkySpec = { kind: NEBULA_KINDS[Math.floor(rng() * NEBULA_KINDS.length)], palettes, seed: Math.floor(rng() * 1e6) };
     this.picture = new THREE.Mesh(new THREE.PlaneGeometry(SKY_W / SKY_H, 1), new THREE.MeshBasicMaterial({
-      // Its light is added as it stands to what its dust lets through of the things behind it.
+      // Its light is added as it stands to what it lets through of the things behind it.
       transparent: true, opacity: 0, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     }));
     this.picture.position.z = CAMERA_Z - NEBULA_DISTANCE;
@@ -187,7 +187,7 @@ export class SkyView {
       const shown = rampUp(f.t, FADE);
       f.material.opacity = f.opacity * shown;
       if (f.material === this.picture.material) {
-        // Opacity fades only the painting's dust: its light is dimmed by its colour.
+        // Opacity fades only what the painting hides: its light is dimmed by its colour.
         f.material.color.setScalar(shown);
         this.clusterMaterial.uniforms.light.value = shown;
       }

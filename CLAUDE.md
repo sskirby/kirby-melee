@@ -143,8 +143,8 @@ their failures and totals. Keep new tools that way. If you don't know how much a
   `src/online.ts`): if `tla/README.md` says a model covers them, change the model
   to match and run it.
 - **Messages, world snapshots or the simulation's rules** change: raise
-  `PROTOCOL_VERSION` (`src/protocol.ts`), or old and new builds play each other
-  and disagree. No test notices.
+  `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest
+  who reloads mid-match into a newer one plays on with the host's older copy, unless the version differs. No test notices.
 - **UI behaviour:** add or update a spec in `e2e/`.
 
 ### Random-case tests
@@ -192,7 +192,7 @@ A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its
 
 An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
 has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
-skills have stamped that commit (`tools/stamp.ts`), and is red from the first edit of the description until then (missing, if the PR is in conflict with `main`).
+skills have stamped that commit (`tools/stamp.ts`), and is waiting, never red, from the first edit of the description until then (missing before that; a PR in conflict with `main` gets no update of it).
 Never stamp a commit for work that wasn't done on it.
 
 Merge with `mise run pr merge <number>`: it waits for the checks, refuses if anything above is missing, squashes exactly the commit it
