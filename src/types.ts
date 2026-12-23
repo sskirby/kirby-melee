@@ -68,7 +68,7 @@ export interface AsteroidLayouts {
     /** Speed as a share of the speed for a circular orbit there. */
     orbitalFraction: NonNegativeRange;
   };
-  /** Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
+  /** Rocks that come in from one side of the arena and cross it, until the central body bends their way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
   shower?: {
     weight: NonNegative;
     /** How fast they fly, at random in this range. */
@@ -344,7 +344,12 @@ export interface GameConfig {
     lifetime: Positive;
     radius: Positive;
     orbitRadii: NonNegativeRange;
-    orbitSpeedMultiplier: NonNegative;
+    /**
+     * Much faster and it couldn't hold its orbit at physics.absoluteMaxSpeed, and would fall in.
+     * @minimum 0
+     * @maximum 3
+     */
+    orbitSpeedMultiplier: number;
     kinds: PowerUpKind[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */

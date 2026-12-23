@@ -31,7 +31,7 @@ One ship: how it flies, fights and looks. Any field it leaves out takes its defa
 | `energy` | The battery: { max, regenPerSecond }. Abilities spend energy; it is the only thing limiting them. |
 | `mass` | Mass, for collisions and for how hard kinetic shots and pulses shove it. |
 | `radius` | Collision size. The model is scaled to it. |
-| `thrust` | Acceleration under thrust, in units per second². |
+| `thrust` | Acceleration under thrust, in units per second². It is more in the central body's slingshot zone. |
 | `maxSpeed` | Top speed under thrust. Gravity (and thrust in the central body's slingshot zone) can take it faster. |
 | `turnRate` | Turn rate, in degrees per second. |
 | `model` | How it looks: { type (the hull, previewed at /tools/ship-gallery.html), color (hull), accent (trim and glowing details), engine (flames), windows (optional), scale }. |
@@ -390,7 +390,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `asteroids.layouts.belt.radius` | Distance of the ring's middle from the central body's centre: a [min, max] range rolled per match. |
 | `asteroids.layouts.belt.width` | How wide the ring is. |
 | `asteroids.layouts.belt.orbitalFraction` | Each rock's speed as a share of a circular orbit's there: [min, max]. Under 1 drifts inward, over 1 outward. |
-| `asteroids.layouts.shower` | Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; shot rocks come back there too, following respawn and respawnDelay. |
+| `asteroids.layouts.shower` | Rocks that come in from one side of the arena and cross it. The slower they are, the more the central body bends their way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; shot rocks come back there too, following respawn and respawnDelay. |
 | `asteroids.layouts.shower.weight` | How often "random" picks the shower, against the other layouts' weights. |
 | `asteroids.layouts.shower.speed` | How fast the rocks fly: a [min, max] range. |
 | `asteroids.layouts.shower.spread` | How far, in degrees, each rock's course may stray from the shower's heading, either way. |

@@ -416,6 +416,15 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   assert.ok(Math.abs(at((zone.radiusMultiplier + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
 });
 
+test('thrust never takes away speed a ship has from a dive', () => {
+  const w = new World(weightless, [byId('zealot_lantern')], { seed: 1 }), [s] = w.ships;
+  for (const radii of [3, 8]) {
+    Object.assign(s, { x: w.centralBody.r * radii, y: 0, vx: s.cfg.maxSpeed * 3.5, vy: 0, angle: radians(0) });
+    w.step([{ thrust: true }]);
+    assert.ok(s.vx >= s.cfg.maxSpeed * 3.5 - 1e-6 && s.vx < s.cfg.maxSpeed * 3.6, `${s.vx / s.cfg.maxSpeed} times its top speed ${radii} radii out`);
+  }
+});
+
 test('the engine is stronger the deeper a ship is in the slingshot zone', () => {
   const zone = config.centralBody.slingshot!;
   assert.ok(zone.thrustMultiplier > 1, 'game.json turns it on');

@@ -46,7 +46,7 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
   const margin = last?.shown ? CLEARLY : 1;
   if (!(d > 0) || d * pullPerDistance(world.GM, d * d, world.game.physics.gravitySoftening) * margin <= thrust) return null;
   const spin = dx * s.vy - dy * s.vx; // distance times how fast it circles
-  const top = whereEngineWins(world, s, d), surface = body.r + s.r;
+  const surface = body.r + s.r, top = whereEngineWins(world, s, surface);
   const falling = dx * s.vx + dy * s.vy < 0;
   if (coastsClear(world.GM, d, speedOf(s), spin, top * margin, falling ? surface * margin : 0)) return null;
   const up = angleOf(dx, dy);
@@ -57,12 +57,12 @@ export function wayOut(world: World, s: Ship, last?: LastWay): WayOut | null {
 }
 
 /**
- * How far from the central body's centre `s`'s engine starts to beat gravity, for a ship at distance `d`
- * where it doesn't. The engine is stronger further in (the slingshot zone), so it is somewhere between here and
- * where the engine would beat gravity on its strength out of the zone.
+ * How far from the central body's centre `s`'s engine starts to beat gravity. The engine is stronger further in
+ * (the slingshot zone), so it is somewhere between the surface and where the engine would beat gravity on its
+ * strength out of the zone.
  */
-function whereEngineWins(world: World, s: Ship, d: number): number {
-  let near = d, far = Math.max(d, Math.sqrt(world.GM / engineThrust(world, s, Infinity)));
+function whereEngineWins(world: World, s: Ship, surface: number): number {
+  let near = surface, far = Math.max(surface, Math.sqrt(world.GM / engineThrust(world, s, Infinity)));
   for (let i = 0; i < HALVINGS; i++) {
     const middle = (near + far) / 2;
     if (world.GM / (middle * middle) > engineThrust(world, s, middle)) near = middle; else far = middle;

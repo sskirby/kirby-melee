@@ -266,7 +266,10 @@
      "$ref": "#/definitions/NonNegativeRange"
     },
     "orbitSpeedMultiplier": {
-     "$ref": "#/definitions/NonNegative"
+     "type": "number",
+     "description": "Much faster and it couldn't hold its orbit at physics.absoluteMaxSpeed, and would fall in.",
+     "minimum": 0,
+     "maximum": 3
     },
     "kinds": {
      "type": "array",
@@ -838,7 +841,7 @@
       "spread"
      ],
      "additionalProperties": false,
-     "description": "Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
+     "description": "Rocks that come in from one side of the arena and cross it, until the central body bends their way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn.",
      "patternProperties": {
       "^_": {}
      }

@@ -172,13 +172,10 @@ export function burnEngine(world: World, s: Ship, body: Moving, dt: number): voi
   const maxSpeed = s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier');
   const before = speedOf(body);
   kick(body, cos(s.angle), sin(s.angle), engineThrust(world, s, distance) * dt);
-  // Thrust alone can't push past maxSpeed, but it can still steer.
-  // Gravity is free to sling you faster than that, and so is
-  // thrust inside the central body's slingshot zone, so even a slow ship can
-  // dive, burn and climb out of a heavy body's pull.
-  let limit = Math.max(Math.min(before, s.cfg.maxSpeed * 2.5), maxSpeed);
-  limit = Math.max(limit, maxSpeed * world.slingshotMultiplier('maxSpeedMultiplier', distance));
-  limitSpeed(body, limit);
+  // Thrust alone can't push past maxSpeed, but it can still steer, and never slows a
+  // ship that gravity or a dive made faster. Inside the central body's slingshot zone
+  // it may push further, so even a slow ship can dive, burn and climb out of a heavy body's pull.
+  limitSpeed(body, Math.max(before, maxSpeed * world.slingshotMultiplier('maxSpeedMultiplier', distance)));
 }
 
 /** Buffs, a transformed mode and power-ups multiply a ship's thrust, top speed, turning and damage. */

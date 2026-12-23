@@ -219,41 +219,46 @@ test('a layout taken out of the config is never rolled, and with neither left th
   assert.ok(w.asteroids.length && w.asteroids.every((a) => speedOf(a) >= 100 - 1e-9 && speedOf(a) <= 150 + 1e-9));
 });
 
-test('a meteor shower streaks one way, and its rocks leave only once they have wrapped and are out of sight', () => {
+test('a meteor shower comes one way, and its rocks leave only once they have wrapped and are out of sight', () => {
   const shower = game.asteroids.layouts.shower!;
-  const w = watched(field('shower', 5, { respawn: false }));
-  const f = w.theme.asteroidField;
-  assert.equal(f.layout, 'shower');
-  const heading = f.layout === 'shower' ? f.heading : radians(0);
-  const offCourse = (a: { vx: number; vy: number }) => Math.abs(normAngle(angleOf(a.vx, a.vy) - heading));
-  for (const a of w.asteroids) {
-    assert.ok(offCourse(a) <= toRadians(shower.spread!) + 1e-9);
-    const speed = Math.hypot(a.vx, a.vy);
-    assert.ok(speed >= shower.speed[0] && speed <= shower.speed[1]);
-  }
-  const first = new Set(w.asteroids.map((a) => a.id));
-  // Long enough for every rock to cross the arena and wrap: nearly all are new ones by then.
-  // Rocks that hit the planet stay gone (respawn is off here); the rest are replaced as they leave.
-  let destroyed = 0, left = 0;
-  w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'asteroid') destroyed++; };
-  for (let i = 0; i < 60 / w.dt; i++) {
-    const going = new Set(w.asteroids.filter((a) => a.leaving).map((a) => a.id));
-    stepWatched(w);
+  let rocks = 0, stayed = 0, still = 0, onCourse = 0;
+  for (const seed of [5, 6, 7, 8]) {
+    const w = watched(field('shower', seed, { respawn: false }));
+    const f = w.theme.asteroidField;
+    assert.equal(f.layout, 'shower');
+    const heading = f.layout === 'shower' ? f.heading : radians(0);
+    const offCourse = (a: { vx: number; vy: number }) => Math.abs(normAngle(angleOf(a.vx, a.vy) - heading));
     for (const a of w.asteroids) {
-      if (!a.leaving || going.has(a.id)) continue;
-      left++;
-      assert.ok(a.lapped, `rock ${a.id} left before it wrapped round`);
-      assert.ok(unseen(w, a), `rock ${a.id} started to leave at ${a.x.toFixed(0)}, ${a.y.toFixed(0)}, in sight of the ships`);
+      assert.ok(offCourse(a) <= toRadians(shower.spread!) + 1e-9);
+      const speed = Math.hypot(a.vx, a.vy);
+      assert.ok(speed >= shower.speed[0] && speed <= shower.speed[1]);
     }
-    assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount - destroyed);
+    const first = new Set(w.asteroids.map((a) => a.id));
+    // Long enough for every rock to cross the arena and wrap: nearly all are new ones by then.
+    // Rocks that hit the planet stay gone (respawn is off here); the rest are replaced as they leave.
+    let destroyed = 0, left = 0;
+    w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'asteroid') destroyed++; };
+    for (let i = 0; i < 60 / w.dt; i++) {
+      const going = new Set(w.asteroids.filter((a) => a.leaving).map((a) => a.id));
+      stepWatched(w);
+      for (const a of w.asteroids) {
+        if (!a.leaving || going.has(a.id)) continue;
+        left++;
+        assert.ok(a.lapped, `rock ${a.id} left before it wrapped round`);
+        assert.ok(unseen(w, a), `rock ${a.id} started to leave at ${a.x.toFixed(0)}, ${a.y.toFixed(0)}, in sight of the ships`);
+      }
+      assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount - destroyed);
+    }
+    assert.ok(left > 20, `only ${left} rocks left`);
+    rocks += first.size;
+    stayed += w.asteroids.filter((a) => first.has(a.id)).length;
+    still += w.asteroids.length;
+    onCourse += w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread!) + 0.5).length;
   }
-  assert.ok(left > 20, `only ${left} rocks left`);
-  // (The planet's pull catches the odd slow one, which circles it until they meet.)
-  const stayed = w.asteroids.filter((a) => first.has(a.id)).length;
-  assert.ok(stayed <= 2, `${stayed} of the first rocks have not passed through`);
+  // The planet's pull catches the odd slow one, which circles it until they meet.
+  assert.ok(stayed <= rocks * 0.1, `${stayed} of the first ${rocks} rocks have not passed through`);
   // Most are still flying roughly the shower's way (the planet bends some).
-  const onCourse = w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread!) + 0.5).length;
-  assert.ok(onCourse >= w.asteroids.length * 0.5, `only ${onCourse} of ${w.asteroids.length} on course`);
+  assert.ok(onCourse >= still * 0.5, `only ${onCourse} of ${still} on course`);
 });
 
 test('a shower rock that wraps in sight of a ship keeps flying, whole, until it is out of sight', () => {
