@@ -271,16 +271,17 @@ export class World {
   }
 
   /**
-   * How far past its top speed thrust may push a ship here: 1 at the edge of
-   * the slingshot zone, rising in a straight line to maxSpeedMultiplier at the
-   * central body's surface, so the closer you dare to dive, the faster you leave.
+   * How much stronger a ship's engine is this far from the central body's centre, or how
+   * far past its top speed it may push the ship: 1 at the edge of the slingshot zone, rising
+   * in a straight line to the config's multiplier at the surface, so the closer you dare to
+   * dive, the faster you leave.
    */
-  slingshotMultiplier(p: Point): number {
+  slingshotMultiplier(of: 'thrustMultiplier' | 'maxSpeedMultiplier', distance: number): number {
     const z = this.game.centralBody.slingshot;
     if (!z || z.radiusMultiplier <= 1) return 1;
-    const d = this.arena.distance(p, this.centralBody) / this.centralBody.r; // in central-body radii
+    const d = distance / this.centralBody.r; // in central-body radii
     const t = Math.min(1, Math.max(0, (z.radiusMultiplier - d) / (z.radiusMultiplier - 1)));
-    return 1 + (z.maxSpeedMultiplier - 1) * t;
+    return 1 + (z[of] - 1) * t;
   }
 
   /** Pull a body toward the central body and any singularity wells in reach, and push it along a firing ion jet, for one step (of `dt` seconds). */

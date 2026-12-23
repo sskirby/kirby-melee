@@ -10,7 +10,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
 - Every ship has its own **thrust**, **turn rate**, top speed, mass and two abilities.
 - The **planet** is indestructible and pulls on ships, asteroids and kinetic shots
   (inverse-square gravity). Energy weapons ignore gravity. Inside the dashed ring around it,
-  thrust can push a ship past its top speed, more the closer it gets: dive in and burn to slingshot out.
+  a ship's engine is stronger and can push it past its top speed, more the closer it gets: dive in and burn to slingshot out.
   A ship too deep to climb out gets an arrow showing which way to burn: mostly sideways, to spiral out.
 - **Asteroids** orbit and collide. Shooting one flashes and darkens it; enough damage breaks it into smaller rocks that can be destroyed too. Destroyed rocks come back `asteroids.respawnDelay` seconds later (set `asteroids.respawn` to `false` to keep them gone).
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
@@ -26,7 +26,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   and push ships, asteroids and kinetic shots away along them.
 - **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first
   about 10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They
-  leave if nobody takes them for 12 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
+  circle slowly, leave if nobody takes them for 20 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
   refills twice as fast, a shield, double damage or a burst of speed. A closing ring shows where one is
   about to be, and an arrow at the edge of the screen points to one that is out of view. Computer pilots go
   for them too. `powerUps` in `config/game.json` sets how often they come, how long they last and what

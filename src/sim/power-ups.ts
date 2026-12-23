@@ -3,13 +3,16 @@
 // take it while it is still arriving, so both have time to see it and come. Left alone, it
 // is gone after a while. What each kind does for a ship is up to its settings (game.json powerUps).
 //
-// It obeys gravity like everything else, so an ion jet or a singularity can throw it about.
+// It circles slower than anything else could out there (orbitSpeedMultiplier), so that a pilot can
+// catch it: the central body pulls it only as hard as that speed needs. An ion jet or a
+// singularity throws it about like everything else.
 // Shots and rocks pass through it.
 
 import { FULL_TURN, radians } from '../angles.ts';
 import type { World } from '../sim.ts';
 import type { PowerUpKind } from '../types.ts';
 import type { PowerUp, Point, Ship } from '../entities.ts';
+import { pullPerDistance } from '../motion.ts';
 import { hypot } from '../trig.ts';
 
 /** Places round the orbit to choose from: the one nearest to being as far from one ship as from the other is taken. */
@@ -25,6 +28,7 @@ export function powerUpWait(world: World, first = false): number {
 export function updatePowerUps(world: World): void {
   const cfg = world.game.powerUps, { dt } = world;
   for (const p of world.powerUps) {
+    easePull(world, p);
     world.integrate(p, true);
     if (p.presence !== undefined) {
       p.presence = arrived(p.presence, dt, cfg.arrivalSeconds);
@@ -48,6 +52,18 @@ export function updatePowerUps(world: World): void {
   if (world.powerUpTimer <= 0) spawnPowerUp(world);
 }
 
+/**
+ * Take back the part of the central body's pull that a power-up on its slow orbit has no use for, or it
+ * would fall: circling at a share of the usual speed takes that share, squared, of the pull.
+ */
+function easePull(world: World, p: PowerUp): void {
+  const { arena, centralBody, dt } = world, share = world.game.powerUps.orbitSpeedMultiplier;
+  const dx = arena.dx(p, centralBody), dy = arena.dy(p, centralBody);
+  const unused = pullPerDistance(world.GM, dx * dx + dy * dy, world.game.physics.gravitySoftening) * (1 - share * share);
+  p.vx -= dx * unused * dt;
+  p.vy -= dy * unused * dt;
+}
+
 /** How much of an arriving power-up is there a step later: undefined once it all is. */
 function arrived(presence: number, dt: number, seconds: number): number | undefined {
   const now = seconds > 0 ? presence + dt / seconds : 1;
@@ -62,7 +78,7 @@ export function spawnPowerUp(world: World, what: PowerUpKind | null = rollKind(w
   const { x, y } = fairSpot(world, distance);
   // A circular orbit, the way round that the ships start on.
   const dx = world.arena.dx(body, { x, y }), dy = world.arena.dy(body, { x, y }), d = hypot(dx, dy);
-  const v = d > 0 ? Math.sqrt(world.GM / d) : 0;
+  const v = d > 0 ? Math.sqrt(world.GM / d) * cfg.orbitSpeedMultiplier : 0;
   const p: PowerUp = {
     id: world.nextId++, kind: 'powerUp', what,
     x, y, vx: d > 0 ? (-dy / d) * v : 0, vy: d > 0 ? (dx / d) * v : 0, r: cfg.radius,

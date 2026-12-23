@@ -409,11 +409,28 @@ test('thrust passes top speed only inside the slingshot zone', () => {
   assert.ok(top > s.cfg.maxSpeed * 1.2, `inside the zone thrust reached only ${top}`);
   assert.ok(top <= s.cfg.maxSpeed * zone.maxSpeedMultiplier + 1e-6);
   // The cap rises in a straight line from 1x at the zone's edge to the full multiplier at the surface.
-  const at = (radii: number) => w.slingshotMultiplier({ x: w.centralBody.x + w.centralBody.r * radii, y: w.centralBody.y });
+  const at = (radii: number) => w.slingshotMultiplier('maxSpeedMultiplier', w.centralBody.r * radii);
   assert.equal(at(zone.radiusMultiplier), 1);
   assert.equal(at(zone.radiusMultiplier + 1), 1);
   assert.ok(Math.abs(at(1) - zone.maxSpeedMultiplier) < 1e-9);
   assert.ok(Math.abs(at((zone.radiusMultiplier + 1) / 2) - (1 + zone.maxSpeedMultiplier) / 2) < 1e-9);
+});
+
+test('the engine is stronger the deeper a ship is in the slingshot zone', () => {
+  const zone = config.centralBody.slingshot!;
+  assert.ok(zone.thrustMultiplier > 1, 'game.json turns it on');
+  /** Speed gained in one step of thrust, next to what the ship's own engine gives. */
+  const push = (radii: number) => {
+    const w = new World(weightless, [byId('zealot_lantern')], { seed: 1 }), [s] = w.ships;
+    Object.assign(s, { x: w.centralBody.r * radii, y: 0, vx: 0, vy: 0, angle: radians(0) });
+    w.step([{ thrust: true }]);
+    return s.vx / (s.cfg.thrust * w.dt);
+  };
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-6, `${a}, not ${b}`);
+  near(push(zone.radiusMultiplier + 0.1), 1);
+  near(push((zone.radiusMultiplier + 1) / 2), (1 + zone.thrustMultiplier) / 2);
+  const deep = 1.5; // clear of the surface
+  near(push(deep), 1 + (zone.thrustMultiplier - 1) * (zone.radiusMultiplier - deep) / (zone.radiusMultiplier - 1));
 });
 
 test('every ship can climb out of the heaviest central body from a standstill', () => {

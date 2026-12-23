@@ -57,6 +57,15 @@ test('the arrow shows only when the ship is not getting out by itself', () => {
   assert.ok(at(300, -400, 0)); // diving straight at the body
 });
 
+test('the arrow counts on the stronger engine a ship has in the slingshot zone', () => {
+  const at = (d: number, vx = 0) => { const { w, s } = wedge(d, vx); return wayOut(w, s); };
+  // Its engine alone would beat gravity only from 365 out. With the zone's help it does from about 327.
+  assert.ok(at(315));
+  assert.equal(at(340), null);
+  assert.equal(at(300, 90), null); // coasts up to about 354
+  assert.ok(at(300, 50)); // and to only 315
+});
+
 test('no arrow for a ship that is gone, shut down, or that gravity does not hold', () => {
   const { w, s } = wedge();
   assert.ok(wayOut(w, s));

@@ -86,14 +86,18 @@
       },
       "maxSpeedMultiplier": {
        "$ref": "#/definitions/NonNegative"
+      },
+      "thrustMultiplier": {
+       "$ref": "#/definitions/NonNegative"
       }
      },
      "required": [
       "radiusMultiplier",
-      "maxSpeedMultiplier"
+      "maxSpeedMultiplier",
+      "thrustMultiplier"
      ],
      "additionalProperties": false,
-     "description": "Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge.",
+     "description": "Inside `radiusMultiplier` central-body radii, a ship's engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge.",
      "patternProperties": {
       "^_": {}
      }
@@ -261,6 +265,9 @@
     "orbitRadii": {
      "$ref": "#/definitions/NonNegativeRange"
     },
+    "orbitSpeedMultiplier": {
+     "$ref": "#/definitions/NonNegative"
+    },
     "kinds": {
      "type": "array",
      "items": {
@@ -276,6 +283,7 @@
     "lifetime",
     "radius",
     "orbitRadii",
+    "orbitSpeedMultiplier",
     "kinds"
    ],
    "additionalProperties": false,

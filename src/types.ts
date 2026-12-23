@@ -291,8 +291,8 @@ export interface GameConfig {
     restitution: NonNegative;
     damagePerSpeed: NonNegative;
     minDamage: NonNegative;
-    /** Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
-    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative };
+    /** Inside `radiusMultiplier` central-body radii, a ship's engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
+    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative; thrustMultiplier: NonNegative };
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;
     /** Black holes' jets. */
@@ -344,6 +344,7 @@ export interface GameConfig {
     lifetime: Positive;
     radius: Positive;
     orbitRadii: NonNegativeRange;
+    orbitSpeedMultiplier: NonNegative;
     kinds: PowerUpKind[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */

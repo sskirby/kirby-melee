@@ -4,7 +4,7 @@
   "inspiration": "Andromeda (sentient warship)",
   "role": "Fortress with a doomsday bomb",
   "description": "A thinking warship. Point-defense lasers swat down anything coming in, and its nova bomb is bad for everyone.",
-  "score": 25,
+  "score": 22,
   "crew": 30,
   "crewMax": 30,
   "energy": {
@@ -26,7 +26,7 @@
   "primary": {
     "name": "Point-Defense Lasers",
     "type": "beam",
-    "energyCost": 2,
+    "energyCost": 3,
     "color": "#ff6060",
     "range": 320,
     "damage": 1,
