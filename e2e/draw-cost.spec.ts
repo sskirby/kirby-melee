@@ -119,7 +119,12 @@ const skyReady = (page: Page) => page.evaluate(async () => {
   const k = window.kirbyMelee, { composer } = k.renderer, compose = composer.render;
   composer.render = () => {}; // these frames are not looked at, and drawing them takes long
   const ready = () => { const { sky, texturesPending } = k.renderer; return texturesPending === 0 && sky!.picture.visible && !sky!.fadeIns.length; };
-  while (!ready()) { k.tick(1 / 10); await new Promise((next) => setTimeout(next)); }
+  const giveUp = Date.now() + 40_000; // (every other test running is also keeping the workers busy)
+  while (!ready()) {
+    if (Date.now() > giveUp) throw new Error(`the sky is still not there: ${k.renderer.texturesPending} pictures to come, ${k.renderer.sky!.fadeIns.length} fading in, painting ${k.renderer.sky!.picture.visible ? 'shown' : 'hidden'}`);
+    k.tick(1 / 10);
+    await new Promise((next) => setTimeout(next));
+  }
   composer.render = compose;
 });
 

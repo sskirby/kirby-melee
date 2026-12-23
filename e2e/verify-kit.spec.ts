@@ -129,6 +129,6 @@ test('playing: keys, time, stills, close-ups, placed ships and errors', async ({
     });
   } finally {
     await rm(out, { recursive: true, force: true });
-    if (!closed) await v.close();
+    if (!closed) await v.close().catch((err) => console.error(err)); // (a step has failed, and its own error is the one to show)
   }
 });
