@@ -434,11 +434,12 @@ test('a click in the other player\'s column changes nothing', async () => {
   r.settle();
   for (const [g, other] of [[r.host, 1], [r.guest, 0]] as const) {
     g.online!.setReady();
-    g.choose(other, ids[6]);
-    g.reroll(other);
-    g.stepBudget(other, 1);
+    const theirs = structuredClone(g.picks[other]);
+    for (const click of [() => g.choose(other, ids[6]), () => g.reroll(other), () => g.stepBudget(other, -1)]) {
+      click();
+      assert.deepEqual(g.picks[other], theirs, `${click}`);
+    }
     assert.equal(g.picks[1 - other].ready, true);
-    assert.equal(g.picks[other].ship, ids[4 + other]);
     g.choose(1 - other, ids[4 + 1 - other]); // (their own: not ready any more)
     r.settle();
   }
