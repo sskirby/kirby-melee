@@ -475,8 +475,14 @@ test('a sender is one connection, however many addresses it has', () => {
 test('the run that the check tries itself on is good', (t) => {
   const root = path.join(import.meta.dirname, '..'), good = JSON.parse(readFileSync(path.join(root, 'tools/good-run.json'), 'utf8')) as SentRun;
   const has = (...args: string[]) => spawnSync('git', args, { cwd: root }).status === 0;
-  // (CI has only the newest commit.)
-  if (!has('cat-file', '-e', `${good.release}^{commit}`) && !has('fetch', '-q', '--depth=1', 'origin', good.release) && !process.env.CI) { t.skip('no history and no network'); return; }
+  if (has('rev-parse', '-q', '--verify', 'origin/main') && has('cat-file', '-e', `${good.release}^{commit}`)) assert.equal(releaseProblem(root, good.release, 0), null);
+  else { // CI has only the newest commit, so ask GitHub: for the list of commits on main, and for that release.
+    const commits = mkdtempSync(path.join(os.tmpdir(), 'kirby-commits-')), from = 'https://github.com/sskirby/kirby-melee';
+    t.after(() => rmSync(commits, { recursive: true, force: true }));
+    if (!has('clone', '-q', '--bare', '--filter=tree:0', '--single-branch', '--branch', 'main', from, commits) && !process.env.CI) { t.skip('no history and no network'); return; }
+    assert.equal(releaseProblem(commits, good.release, 0, 'main'), null);
+    assert.ok(has('fetch', '-q', '--depth=1', from, good.release));
+  }
   const [verdict] = check(root, [{ ...good, id: 1, sentAt: 0 }], { main: good.release });
   assert.ok('played' in verdict && verdict.played.points === good.points, JSON.stringify(verdict));
 });
