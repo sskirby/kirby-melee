@@ -117,7 +117,9 @@ test('a run whose replay breaks down is tried again, and fails only the third ti
   await save(s.query, [passes(1), { id: 2, ...BROKEN }], now);
   await save(s.query, [{ id: 1, ...BROKEN }]);
   assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['shown', null, RUN.keys], ['failed', BROKEN.problem, RUN.keys]]);
-  // As README.md says to.
+  // As README.md says to. It leaves out what failed for another reason.
+  await s.post({ ...RUN, seed: 3, name: 'Sean' });
+  await save(s.query, [passes(3, 119)]);
   await s.query(/```sql\n(UPDATE [^`]*);\n```/.exec(readFileSync(new URL('../leaderboard/README.md', import.meta.url), 'utf8'))![1]);
   assert.deepEqual(await ids(), [2]);
 });
