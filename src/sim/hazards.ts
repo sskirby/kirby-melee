@@ -3,14 +3,19 @@
 // thing. A star's solar flare is a wedge of fire whose front rolls outward and
 // disables every ship it catches; a black hole's ion jets shoot out both ways
 // along a slowly turning axis and push whatever falls in gravity away from it.
-// A planet has none.
+// Both burn up the missiles, mines, bombs and drones they touch, whoever's they
+// are, but never hurt a ship. A planet has none.
 
 import { FULL_TURN, HALF_TURN, angularRadius, normAngle, radians, toRadians, turnIn, turned } from '../angles.ts';
 import { Ray } from '../ray.ts';
 import { applyStatus } from './ships.ts';
+import { killDrone } from './drones.ts';
 import type { World } from '../sim.ts';
 import type { IonJetConfig, SolarFlareConfig } from '../types.ts';
-import type { Hazard, Point } from '../entities.ts';
+import type { Body, Hazard, Point } from '../entities.ts';
+
+/** How big a shot looks as it burns up, whatever its own size. */
+const BURNT_SHOT_SIZE = 22;
 
 /** The hazard a match's central body has, if any (stars flare, black holes jet). */
 export function makeHazard(world: World): Hazard | null {
@@ -46,10 +51,12 @@ export function updateHazards(world: World): void {
   for (const h of world.hazards) {
     const cfg = h.type === 'flare' ? flareConfig(world) : jetConfig(world);
     if (h.type === 'jets') h.angle = normAngle(turned(h.angle, turnIn(jetConfig(world).precessionDegreesPerSecond, world.dt)));
+    if (h.phase === 'firing' && h.type === 'jets') burnUp(world, h);
     if (h.phase === 'firing' && h.type === 'flare') {
       const f = flareConfig(world);
       h.front += f.speed * world.dt;
       catchInFlare(world, h, f);
+      burnUp(world, h);
       if (h.front >= reachIn(world.arena, f.reach)) calm(world, h);
       continue;
     }
@@ -85,12 +92,30 @@ function calm(world: World, h: Hazard): void {
 function catchInFlare(world: World, h: Hazard, f: SolarFlareConfig): void {
   for (const s of world.ships) {
     if (!s.alive || h.caught.includes(s.id)) continue;
-    const d = world.arena.distance(h, s);
-    if (d + s.r < h.front - f.thickness || d - s.r > h.front) continue;
-    if (!inFlareWedge(world, h, s, s.r)) continue;
+    if (!inFlareFront(world, h, s)) continue;
     h.caught.push(s.id);
     applyStatus(world, s, { kind: 'shutdown', duration: f.disableSeconds }, h.color);
   }
+}
+
+/** Whether the front of an erupting flare is passing over `b`. */
+function inFlareFront(world: World, h: Hazard, b: Body): boolean {
+  const d = world.arena.distance(h, b);
+  return d + b.r >= h.front - flareConfig(world).thickness && d - b.r <= h.front && inFlareWedge(world, h, b, b.r);
+}
+
+/**
+ * Burn up every shot that can be shot down (missiles, mines, bombs) and every drone in a firing hazard, latched on
+ * or not. A bomb doesn't go off, so that a hazard hurts no ship. The crew aboard a drone is lost with it.
+ */
+function burnUp(world: World, h: Hazard): void {
+  const caught = (b: Body) => (h.type === 'flare' ? inFlareFront(world, h, b) : inHazardPath(world, h, b, b.r));
+  for (const p of world.projectiles) {
+    if (!p.alive || !p.shootable || !caught(p)) continue;
+    p.alive = false;
+    world.emit({ type: 'explosion', x: p.x, y: p.y, size: BURNT_SHOT_SIZE, color: h.color, debris: true, what: 'shot' });
+  }
+  for (const d of world.drones) if (d.alive && caught(d)) killDrone(world, d, true);
 }
 
 /** Whether something of `radius` at `p` is inside a flare's wedge (at any distance). */

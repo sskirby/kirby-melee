@@ -352,7 +352,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.slingshot` | The dashed ring around the central body: inside it, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. |
 | `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
-| `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. |
+| `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. It also burns up every drone it catches, and every missile, mine or bomb that can be shot down (shootable). |
 | `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
 | `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. The wedge fills outward as the time runs out. |
 | `centralBody.solarFlares.spreadDegrees` | How wide the flare's wedge is, edge to edge. |
@@ -361,7 +361,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.solarFlares.thickness` | How deep the front is: a ship inside this band behind it is caught. |
 | `centralBody.solarFlares.disableSeconds` | Seconds a caught ship is disabled: no steering, thrust or weapons. |
 | `centralBody.solarFlares.color` | The flare's colour (#hex). |
-| `centralBody.ionJets` | What a black hole throws at ships: jets both ways along a slowly turning axis that push anything that falls in gravity (ships, drones, asteroids, kinetic shots) outward. |
+| `centralBody.ionJets` | What a black hole throws at ships: jets both ways along a slowly turning axis that push anything that falls in gravity (ships, drones, asteroids, kinetic shots) outward. They also burn up every drone they touch, and every missile, mine or bomb that can be shot down (shootable). |
 | `centralBody.ionJets.interval` | Seconds of calm between one burst and the next warning: [min, max]. |
 | `centralBody.ionJets.warning` | Seconds the jets glow along their axis, between faint bands showing where they will go, before they fire. The bands fill outward as the time runs out. |
 | `centralBody.ionJets.duration` | Seconds the jets fire. |

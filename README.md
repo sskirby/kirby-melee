@@ -23,7 +23,8 @@ fight around a planet in a frictionless arena that wraps at the edges.
   seconds ahead: the area it will hit is marked, and fills outward as a countdown. A star's
   solar flare swells on its surface, then erupts and disables every ship its front catches
   (a shield keeps it out). A black hole's ion jets point both ways along a slowly turning axis,
-  and push ships, asteroids and kinetic shots away along them.
+  and push ships, asteroids and kinetic shots away along them. Both burn up the homing missiles,
+  mines, bombs and drones they touch, whoever's they are, so a pilot in trouble can lose them there.
 - **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first
   about 10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They
   leave if nobody takes them for 12 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
