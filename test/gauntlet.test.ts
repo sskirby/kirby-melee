@@ -28,7 +28,13 @@ test('each fight brings another ship, with a score in its range, and never your 
   }
 });
 
-test('the same seed brings the same run, however it is played', () => {
+test('a run played the same way again offers the same, and the crew left and the upgrades picked change it', () => {
+  const play = (picks: number[], crew = 3) => { const run = start(); return picks.map((pick) => { run.record(crew); const got = names(run); run.take(pick); return got; }); };
+  assert.deepEqual(play([1, 2, 0]), play([1, 2, 0]));
+  assert.notDeepEqual(play([0], 12), play([0]));
+});
+
+test('the same seed brings the same opponents and fights, however the run is played', () => {
   const a = start(), b = start();
   for (const run of [a, b]) run.record(3);
   a.take(0);
@@ -73,6 +79,13 @@ test('crew stolen past the full number is kept', () => {
   run.record(leech.crewMax!);
   assert.equal(run.crew, leech.crewMax);
   assert.equal(run.gained.crew, 0);
+});
+
+test('less room for crew costs a ship with stolen crew no more than its new hull can\'t hold', () => {
+  const run = start(shipById(ships, 'mire_leech'), { upgrades: [upgrade('less', { crew: 0.85 })] });
+  run.record(30);
+  run.take(names(run).indexOf('less'));
+  assert.deepEqual([run.ship.crew, run.ship.crewMax, run.crew], [17, 26, 26]);
 });
 
 test('losing the ship ends the run, and the points stay', () => {
@@ -153,6 +166,8 @@ test('an upgrade changes every stat it names, and leaves the ship it came from a
     [wedge.crew, wedge.energy.max, wedge.energy.regenPerSecond, wedge.thrust, wedge.maxSpeed, wedge.turnRate].map((v) => v * 2));
   assert.equal(built.primary!.energyCost, wedge.primary!.energyCost / 2);
   assert.equal(ability(built, 'secondary', 'channel').drainPerSecond, ability(wedge, 'secondary', 'channel').drainPerSecond / 2);
+  const marlin = upgraded(shipById(ships, 'red_marlin'), { abilityCost: 0.5 }), disc = upgraded(shipById(ships, 'grid_lightjet'), { abilityCost: 0.5 });
+  assert.deepEqual([ability(marlin, 'primary', 'projectile').holdCharge!.drainPerSecond, ability(disc, 'primary', 'projectile').returns!.refund], [3, 1.5], 'charging up, and a disc caught');
   assert.equal(upgraded(shipById(ships, 'mire_leech'), { crew: 2 }).crewMax, 60);
   assert.deepEqual(ships, before);
   assert.deepEqual(upgraded(wedge, {}), wedge);

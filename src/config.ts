@@ -155,8 +155,11 @@ function contradictions({ game, net, teams, gauntlet }: Config): Problem[] {
       ['variety.centralBodyRadiusMultiplier', variety.centralBodyRadiusMultiplier],
     ] as const).map(([field, range]): [string, string, string, typeof range] => ['config/game.json', `${field}[0]`, `${field}[1]`, range]),
   ];
-  return pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
-    ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []));
+  const ids = gauntlet.upgrades.map((u) => u.id);
+  const twins = ids.flatMap((id, i): Problem[] => (ids.indexOf(id) < i
+    ? [{ where: `config/gauntlet.json: upgrades[${i}].id`, message: `is the same as upgrades[${ids.indexOf(id)}].id, so the two share one limit`, harmless: true }] : []));
+  return pairs.flatMap(([file, low, high, range]): Problem[] => (range && range[0]! > range[1]!
+    ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : [])).concat(twins);
 }
 
 /** A file did not arrive, which says nothing about whether the game has it: the connection dropped, or the server is in trouble. */

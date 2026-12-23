@@ -625,7 +625,7 @@ The gauntlet: one player flies one ship against a line of ever stronger computer
 | `upgrades[].multiply.thrust` | Engine thrust. |
 | `upgrades[].multiply.maxSpeed` | Top speed. |
 | `upgrades[].multiply.turnRate` | How fast the ship turns. |
-| `upgrades[].multiply.abilityCost` | The energy both abilities take, for a use and while held. Below 1 is cheaper. |
+| `upgrades[].multiply.abilityCost` | The energy both abilities take, for a use and while held, and what a caught disc gives back. Below 1 is cheaper. A cannon that pours in the whole battery (scalesWithEnergy) still does, and does more damage for it. |
 
 ## `config/ships/index.json`
 

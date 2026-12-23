@@ -844,8 +844,13 @@ export class Game {
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
       pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
-      info: this.matchStats?.info ?? { mode: this.mode, tweaked: this.fightTweaked },
+      info: { ...this.matchStats?.info ?? { mode: this.mode, tweaked: this.fightTweaked }, ...(this.gauntlet ? this.runInfo(this.gauntlet) : {}) },
     });
+  }
+
+  /** What sets a fight of the gauntlet apart from a duel between the same ships. (Upgrades of a player's own go unnamed.) */
+  private runInfo({ fight, upgrades }: GauntletRun): Record<string, string> {
+    return { gauntlet_fight: String(fight.number), upgrades: this.fightTweaked === 'yes' ? String(upgrades.length) : upgrades.map((u) => u.id).join(' ') };
   }
 
   /** The match being measured is over: send its numbers. */
@@ -909,6 +914,7 @@ export class Game {
     if (run.over) { countEvent(`gauntlet/won-${run.won}`); this.showResult(); return; }
     this.state = 'between';
     this.gauntletChoice = 0;
+    this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, under the thumbs that were flying
     this.setOverlay('gauntlet');
     this.sound.result(resultCue(null, [], true));
   }
@@ -923,16 +929,22 @@ export class Game {
   /** Where the run on screen stands in the list of best runs: 0 is the best, -1 not in it. */
   get runRank(): number { return this.bestRuns.findIndex((r) => r.at === this.gauntletStart); }
 
-  /** Take what a win offered, and on to the next fight. */
+  /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */
   chooseOffer(index: number): void {
     const run = this.gauntlet;
-    if (this.state !== 'between' || !run?.take(index)) return;
+    if (this.state !== 'between' || !run || (run.offers.length && !run.take(index))) return;
     this.startGauntletFight(run);
   }
 
+  /** A choice was clicked or tapped: not one meant for the controls that were there a moment ago. */
+  offerPressed(index: number): void { if (this.dialogGrace <= 0) this.chooseOffer(index); }
+
+  /** The player is choosing between two fights of a gauntlet, for as long as they like: the last fight stands still behind it. */
+  private get choosing(): boolean { return !!this.gauntlet && this.state === 'between'; }
+
   /** The highlight moves with either player's keys, and Enter takes what is under it. Not the fire keys: the last fight may have ended with one held. */
   gauntletKeys(run: GauntletRun): void {
-    const last = run.offers.length - 1;
+    const last = Math.max(0, run.offers.length - 1);
     let choice = this.gauntletChoice;
     for (const k of this.config.controls.players) {
       if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
@@ -1418,7 +1430,7 @@ export class Game {
       else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
-    if (this.gauntlet && this.state === 'between') this.gauntletKeys(this.gauntlet);
+    if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
@@ -1433,7 +1445,7 @@ export class Game {
     this.keys.clearPressed();
 
     if (this.replay?.slow) dt *= SLOW_MOTION;
-    const running = !this.replay?.still && (this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between');
+    const running = !this.replay?.still && !this.choosing && (this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between');
     const lock = this.online?.lock;
     // The match is over here, but the other side may have lost our last keys and still be
     // playing towards the end: keep sending them until it says it has them.
@@ -1488,7 +1500,7 @@ export class Game {
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
     if (this.onlinePaused) { /* the sound is held */ }
-    else if (standstill) this.sound.reset();
+    else if (standstill || this.choosing) this.sound.reset();
     else if (running) {
       const v = this.renderer.view;
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });

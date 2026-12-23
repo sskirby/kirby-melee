@@ -1860,10 +1860,10 @@ export class OnlineSession {
   }
 }
 
-/** Fingerprint of the config both sides must share. */
 /** The mode to tell the other side. (connectOnline sees to it that it isn't a gauntlet.) */
 const matchMode = ({ mode }: Pick<Game, 'mode'>): MatchMode => (mode === 'team' ? 'team' : 'duel');
 
+/** Fingerprint of the config both sides must share. */
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {
   return hashText(JSON.stringify({ game, ships, teams }));
 }

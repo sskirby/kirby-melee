@@ -1,6 +1,7 @@
 // A gauntlet run, moved through as a player does. Its rules are tested in test/gauntlet.test.ts.
 import { test, expect, noPixels, openGame, waitForGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
+import type { NetLink } from '../src/net.ts';
 
 test.use({ viewport: { width: 1400, height: 900 } });
 test.beforeEach(({ page }) => noPixels(page));
@@ -20,7 +21,7 @@ const destroy = async (page: Page, i: number, left = 5, both = false) => {
     w.ships[1 - i].invuln = both ? 0 : 99; // (from whatever is flying about)
     for (const ship of both ? w.ships : [w.ships[i]]) w.damageShip(ship, 999);
   }, [i, left, both] as const);
-  await tick(page, 200);
+  await tick(page, 230); // (a second longer than it takes the choice to come up, which clicks have to wait)
 };
 const openGauntlet = async (page: Page) => {
   await openGame(page);
@@ -49,8 +50,13 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   await expect(offers(page).first()).toHaveClass(/sel/);
   // No fire key takes a choice, nor does time.
   await press(page, 'KeyF');
+  // The ship stands still meanwhile, wherever it was heading, and the screen is read out.
+  const places = () => page.evaluate(() => window.kirbyMelee.world!.ships.map(({ x, y }) => [x, y]));
+  const before = await places();
   await tick(page, 1200);
   expect(await state(page)).toBe('between');
+  expect(await places()).toEqual(before);
+  await expect(page.locator('#announcer')).toContainText(/Fight 1 of 8 won\. .* in all\. Talon Interceptor: 8 of 12 crew.* Pick one: Repair/);
   const [next, points] = await page.evaluate(() => { const { fight, points } = window.kirbyMelee.gauntlet!; return [fight.ship.id, points]; });
   await press(page, 'KeyD');
   await expect(offers(page).nth(1)).toHaveClass(/sel/);
@@ -66,6 +72,7 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   await expect(page.locator('#over h1')).toHaveText('Run over');
   await expect(page.locator('#run-points')).toHaveText(`${points} points`);
   await expect(page.locator('#over')).toContainText('Your best run yet!');
+  await expect(page.locator('#announcer')).toContainText(`${points} points. Your best run yet!`);
   await expect(page.locator('#tally')).toHaveCount(0);
   await expect(page.locator('#btn-replay')).toBeVisible();
   await press(page, 'Escape');
@@ -131,4 +138,141 @@ test('clearing the last fight wins the gauntlet', async ({ page }) => {
   await destroy(page, 1);
   await expect(page.locator('#over h1')).toHaveText('Gauntlet cleared!');
   await expect(page.locator('#over')).toContainText('Cleared');
+});
+
+test('each fight has the crew, pilot, hazards and seed the run says, whatever the menu was set to', async ({ page }) => {
+  await openGame(page);
+  const fights = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.setHazardLevel('high');
+    k.setHuman(0, false);
+    for (const i of [0, 1]) k.setSkill(i, 'hard');
+    k.setMode('gauntlet');
+    k.choose(0, 'talon_interceptor');
+    const seen: unknown[] = [], newWorld = k.newWorld.bind(k);
+    k.newWorld = (ships, humans, seed, start) => { seen.push([ships.map((s) => s.id), humans, seed, start]); newWorld(ships, humans, seed, start); };
+    k.startMatch({ seed: 21 });
+    const run = k.gauntlet!, said = () => [[run.ship.id, run.fight.ship.id], [true, false], run.fight.seed, { crew: [run.crew, null], skills: ['normal', run.fight.skill], hazards: run.fight.hazards }];
+    const want = [said()];
+    k.endGauntletFight(run, { crew: [4, 0] } as never);
+    k.chooseOffer(run.offers.findIndex((o) => 'upgrade' in o && !o.upgrade.multiply.crew));
+    want.push(said());
+    return { seen, want, crew: k.world!.ships[0].crew, full: k.world!.ships[0].cfg.crew };
+  });
+  expect(fights.seen).toEqual(fights.want);
+  expect(fights.crew, 'hurt').toBeLessThan(fights.full);
+  // The player flies, though the computer had the seat in a duel: the pause screen tells their keys.
+  await press(page, 'Escape');
+  await expect(page.locator('#pause-keys .p0')).toBeVisible();
+});
+
+test('the player\'s keys take the focus back from "End the run", and a fight that failed to start can be tried again', async ({ page }) => {
+  await openGauntlet(page);
+  await press(page, 'Enter');
+  await destroy(page, 1);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
+  await expect(page.locator('#btn-between-quit')).toBeFocused();
+  await press(page, 'KeyA');
+  await expect(offers(page).nth(1)).toHaveClass(/sel/);
+  await page.evaluate(() => {
+    const k = window.kirbyMelee, { newWorld } = k;
+    k.newWorld = () => { k.newWorld = newWorld; throw new Error('once'); };
+    try { k.chooseOffer(k.gauntletChoice); } catch { /* as a frame would */ }
+    k.render();
+  });
+  await expect(offers(page)).toHaveText([/Carry on/]);
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+  await expect(page.locator('#run-line')).toContainText('Fight 2 of 8');
+  expect(await page.evaluate(() => window.kirbyMelee.gauntlet!.upgrades.length)).toBe(1);
+});
+
+test('what else is on the page keeps out of a run, and a run out of it', async ({ page }) => {
+  await openGauntlet(page);
+  const them = () => page.evaluate(() => { const { ship, human, ready } = window.kirbyMelee.picks[1]; return { ship, human, ready }; });
+  const before = await them();
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowDown']) await press(page, key);
+  await page.evaluate(() => { const [, k] = window.kirbyMelee.config.controls.players; window.kirbyMelee.keys.pressed.add(k.primary).add(k.secondary); });
+  await tick(page);
+  expect(await them(), 'player 2\'s keys do nothing').toEqual(before);
+  // Tweaks saved now count from the next run.
+  await page.evaluate(() => window.kirbyMelee.applyTweaks({ 'config/gauntlet.json': { choices: 2 } }));
+  await press(page, 'Enter');
+  await destroy(page, 1);
+  await expect(offers(page)).toHaveCount(2);
+  await press(page, 'Enter');
+  await destroy(page, 0);
+  expect(await page.evaluate(() => window.kirbyMelee.tally.wins), 'no part of the score of duels').toEqual([0, 0]);
+  await press(page, 'Escape');
+  await page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
+  await expect(page.locator('#mode-tabs button')).toHaveText(['Duel', 'Team battle']);
+  await page.evaluate(() => window.kirbyMelee.setMode('gauntlet'));
+  expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
+});
+
+for (const [hasTouch, sizes] of [[true, [[1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
+  test.describe(hasTouch ? 'on a tablet' : 'on a computer', () => {
+    test.use({ hasTouch, isMobile: hasTouch });
+
+    test('switching to the gauntlet moves nothing in the menu, and nothing covers its text', async ({ page }) => {
+      await openGame(page);
+      const layout = () => page.evaluate(() => ['#menu h1', '#mode-tabs', '#players', '#players > :first-child', '#players > :last-child', '#menu-bar'].map((sel) => {
+        const { x, y, width } = document.querySelector(sel)!.getBoundingClientRect();
+        return [sel, Math.round(x), Math.round(y), Math.round(width)];
+      }));
+      for (const [width, height] of sizes) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => window.kirbyMelee.setMode('duel'));
+        const duel = await layout();
+        await page.evaluate(() => window.kirbyMelee.setMode('gauntlet'));
+        expect(await layout(), `${width}x${height}`).toEqual(duel);
+        const covered = await page.evaluate(async () => {
+          const k = window.kirbyMelee, range = document.createRange(), hit: string[] = [];
+          range.selectNodeContents(document.querySelector('#menu .intro')!);
+          const text = range.getBoundingClientRect();
+          for (const { id } of k.config.ships) {
+            k.choose(0, id);
+            await new Promise(requestAnimationFrame);
+            for (const card of document.querySelectorAll('.picked-sheet')) {
+              const c = card.getBoundingClientRect();
+              if (c.width && c.right > text.left && c.left < text.right && c.bottom > text.top && c.top < text.bottom) hit.push(id);
+            }
+          }
+          return hit;
+        });
+        expect(covered, `${width}x${height}`).toEqual([]);
+      }
+      if (!hasTouch) return;
+      await page.locator('#btn-fight').tap();
+      await tick(page);
+      const line = (await page.locator('#run-line').boundingBox())!, pause = (await page.locator('#touch-pause').boundingBox())!;
+      expect(line.y, 'clear of the pause button').toBeGreaterThanOrEqual(pause.y + pause.height);
+    });
+  });
+}
+
+test.describe('on a small phone', () => {
+  test.use({ viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true });
+
+  test('a thumb still flying, or lifting off the stick, picks nothing', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('gauntlet'); k.choose(0, 'talon_interceptor'); k.startMatch({ seed: 5 }); });
+    await tick(page);
+    const cdp = await page.context().newCDPSession(page), thumb = { x: 100, y: 180, id: 1 };
+    const touch = (type: 'touchStart' | 'touchEnd') => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [thumb] : [] });
+    await touch('touchStart');
+    await destroy(page, 1);
+    const card = (await offers(page).first().boundingBox())!;
+    expect(card.x < thumb.x && card.x + card.width > thumb.x && card.y < thumb.y && card.y + card.height > thumb.y, 'the thumb is over a choice').toBe(true);
+    await tick(page, 90);
+    await touch('touchEnd');
+    await page.evaluate(() => { window.kirbyMelee.dialogGrace = 1; }); // as it comes up
+    await page.touchscreen.tap(thumb.x, thumb.y);
+    await tick(page);
+    expect(await state(page)).toBe('between');
+    await tick(page, 70);
+    await page.touchscreen.tap(thumb.x, thumb.y);
+    expect(await state(page)).toBe('playing');
+  });
 });

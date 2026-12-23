@@ -1,14 +1,15 @@
 // The gauntlet: one player's ship against a line of ever stronger computer ships (config/gauntlet.json).
 // Crew carries over from fight to fight, and each win brings points and a choice of a repair or an upgrade.
 //
-// Who comes, where, and what each win offers follow from the run's seed alone, and not from how it was
-// played: with the ship, the choices and the keys pressed, that is all it takes to play a run again.
+// Who comes and the seed of each fight follow from the run's seed and ship alone, not from how it is played.
+// What a win offers also depends on the crew left and the upgrades already picked. So a run can be played
+// again from its seed, the ship, the choices and the keys pressed.
 //
 // Pure TypeScript with no DOM, so the tests and tools run it in Node.
 
 import { makeRng, type Rng } from './util.ts';
 import { times } from './angles.ts';
-import type { GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
+import type { Ability, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
 
 /** What a win offers: crew back, or an upgrade. */
 export type Offer = { repair: number } | { upgrade: GauntletUpgrade };
@@ -109,8 +110,6 @@ export class GauntletRun {
     this.ship = upgraded(this.ship, offer.upgrade.multiply);
     const { crew, crewMax = crew } = this.ship;
     this.crew = Math.max(1, Math.min(crewMax, this.crew + Math.max(0, crew - before)));
-    // Less room for crew: whoever is over the new number leaves.
-    if (crew < before) this.crew = Math.min(this.crew, crew);
     return true;
   }
 }
@@ -146,10 +145,22 @@ export function upgraded(ship: ShipConfig, m: UpgradeStats): ShipConfig {
   const cost = m.abilityCost ?? 1;
   for (const slot of ['primary', 'secondary'] as const) {
     const ab = ship[slot];
-    if (!ab || cost === 1) continue;
-    copy[slot] = { ...ab, energyCost: ab.energyCost * cost, ...(ab.type === 'channel' ? { drainPerSecond: ab.drainPerSecond * cost } : {}) };
+    if (ab && cost !== 1) copy[slot] = cheaper(ab, cost);
   }
   return copy;
+}
+
+/** The ability with everything it takes from the ship's energy multiplied, and what it gives back. */
+function cheaper(ab: Ability, by: number): Ability {
+  const energyCost = ab.energyCost * by;
+  if (ab.type === 'channel') return { ...ab, energyCost, drainPerSecond: ab.drainPerSecond * by };
+  if (ab.type !== 'projectile') return { ...ab, energyCost };
+  const { holdCharge, returns } = ab;
+  return {
+    ...ab, energyCost,
+    ...(holdCharge?.drainPerSecond ? { holdCharge: { ...holdCharge, drainPerSecond: holdCharge.drainPerSecond * by } } : {}),
+    ...(returns?.refund ? { returns: { ...returns, refund: returns.refund * by } } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- best runs

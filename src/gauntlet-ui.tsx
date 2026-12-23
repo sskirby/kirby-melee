@@ -1,12 +1,12 @@
 // The gauntlet's screens: its side of the menu, the choice between two fights, and its part of the
 // result screen. The rules are in src/gauntlet.ts, and Game (src/main.ts) runs it.
 
-import { useLayoutEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { keyLabel } from './input.ts';
 import { SKILL_NAMES } from './skill.ts';
 import { scoreText } from './teams.ts';
-import { Button, CardList, cx, Hint, Note, Overlay, Panel, Sub, Title } from './ui-kit.tsx';
+import { Button, CardList, cx, Hint, Note, Overlay, Panel, Sub, Title, useKeysTakeFocus } from './ui-kit.tsx';
 import type { GauntletRun, Offer } from './gauntlet.ts';
 import type { Game } from './main.ts';
 import type { Result } from './ui.tsx';
@@ -22,10 +22,10 @@ const crewText = (crew: number): string => `${crew} crew`;
 export function GauntletPanel({ g }: GameProps) {
   const { fights } = g.config.gauntlet;
   return (
-    <Panel color="var(--color-gold)" id="gauntlet" className="flex w-[380px] flex-col px-3.5 py-3 min-[960px]:max-[1110px]:w-[calc(50vw-175px)] phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5">
+    <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
       <h2 className="m-0 mb-2 text-lg text-gold phone:mb-1 phone:text-sm">{fights.length} fight{fights.length === 1 ? '' : 's'}, one ship</h2>
       <ul className="m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs">
-        <li>Lose your ship and the run is over.</li>
+        <li>Your crew carries over. Lose your ship and the run is over.</li>
         <li>Upgrades last for the whole run.</li>
         <li>Stronger opponents, a weaker ship and more crew left earn more points.</li>
       </ul>
@@ -56,7 +56,7 @@ const NOT_KEPT = 'Runs with tweaked ships or rules are not kept.';
 
 /** Between the two HUD panels: which fight this is, and the points so far. */
 export const RunLine = ({ g }: GameProps) => (g.gauntlet && !g.overlay
-  ? <div id="run-line" className="absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]">{fightName(g.gauntlet)} · {pointsText(g.gauntlet.points)}</div>
+  ? <div id="run-line" className={cx('absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]', g.touchUi && 'top-15' /* below the pause button */)}>{fightName(g.gauntlet)} · {pointsText(g.gauntlet.points)}</div>
   : null);
 
 const fightName = (run: GauntletRun): string => `Fight ${run.fight.number} of ${run.length}`;
@@ -65,9 +65,12 @@ const fightName = (run: GauntletRun): string => `Fight ${run.fight.number} of ${
 
 function offerText(run: GauntletRun, offer: Offer): { name: string; what: string } {
   if ('upgrade' in offer) return { name: offer.upgrade.name, what: offer.upgrade.description };
-  if (!offer.repair) return { name: 'Carry on', what: 'Your ship has all its crew and every upgrade' };
+  if (!offer.repair) return { name: 'Carry on', what: 'On to the next fight' };
   return { name: 'Repair', what: `${crewText(offer.repair)} back aboard, for ${run.crew + offer.repair} of ${run.ship.crew}` };
 }
+
+/** What there is to pick from. (If the next fight failed to start, the pick is made and only that is left to try again.) */
+const offersOf = ({ offers }: GauntletRun): readonly Offer[] => (offers.length ? offers : [{ repair: 0 }]);
 
 const wonTitle = (run: GauntletRun): string => `Fight ${run.won} of ${run.length} won`;
 const wonSub = ({ gained, points }: GauntletRun): string => `+${pointsText(gained.points)}, ${points.toLocaleString('en')} in all`;
@@ -77,33 +80,34 @@ const nextLine = ({ fight }: GauntletRun): string => `${fight.ship.name}, ${SKIL
 /** The same screen in words, for a screen reader. */
 export function gauntletNews({ gauntlet: run }: Game): string {
   if (!run) return '';
-  const offers = run.offers.map((o) => offerText(run, o)).map(({ name, what }) => `${name}: ${what}.`);
+  const offers = offersOf(run).map((o) => offerText(run, o)).map(({ name, what }) => `${name}: ${what}.`);
   return `${wonTitle(run)}. ${wonSub(run)}. ${crewLine(run)} Next: ${nextLine(run)}. Pick one: ${offers.join(' ')}`;
 }
+
+const byTouch = (e: MouseEvent): boolean => 'pointerType' in e && e.pointerType === 'touch';
 
 /** A fight is won: pick what the ship gets before the next. */
 export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: ReactNode }) {
   const run = g.gauntlet;
-  // The player's keys have moved the highlight away from the button that Tab reached: that one must not get the Enter.
-  const row = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const at = document.activeElement;
-    if (at instanceof HTMLElement && row.current?.contains(at) && at.dataset.offer !== String(g.gauntletChoice)) at.blur();
-  }, [g.gauntletChoice]);
+  const { players } = g.config.controls;
+  useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  // The finger that flew the last fight may still be down where a choice is now, and a browser can take its lifting for a tap.
+  const touched = useRef(-1);
   if (!run) return null;
   const choose = (i: number) => { if (g.gauntletChoice !== i) { g.gauntletChoice = i; g.render(); } };
-  const [{ left, right }] = g.config.controls.players;
+  const [{ left, right }] = players;
   return (
     <Overlay id="gauntlet-between" dense>
       <Title color={g.colors[0]}>{wonTitle(run)}</Title>
       <p className="gained m-0 text-lg text-gold tabular-nums">{wonSub(run)}</p>
       {roasts}
       <Sub>{crewLine(run)}</Sub>
-      <div ref={row} className="offers flex max-w-[96vw] items-stretch justify-center gap-3 max-[500px]:flex-col phone:gap-2">
-        {run.offers.map((offer, i) => {
+      <div className="offers flex max-w-[96vw] items-stretch justify-center gap-3 max-[500px]:flex-col phone:gap-2">
+        {offersOf(run).map((offer, i) => {
           const { name, what } = offerText(run, offer);
           return (
-            <Button key={i} data-offer={i} selected={g.gauntletChoice === i} onFocus={() => choose(i)} onClick={() => g.chooseOffer(i)}
+            <Button key={i} data-offer={i} selected={g.gauntletChoice === i} onFocus={() => choose(i)}
+                    onPointerDown={() => { touched.current = i; }} onClick={(e) => { if (!byTouch(e.nativeEvent) || touched.current === i) g.offerPressed(i); }}
                     className="flex w-56 flex-col items-center gap-1 px-3 py-3 max-[500px]:w-72 phone:py-2">
               <span className="text-lg font-bold">{name}</span>
               <span className="text-sm opacity-80">{what}</span>
@@ -123,22 +127,26 @@ export function gauntletResult(g: Game): Result | null {
   const run = g.gauntlet;
   if (!run?.over) return null;
   const { ship, skill, number } = run.fight;
-  if (run.cleared) return { title: 'Gauntlet cleared!', color: g.colors[0], sub: `${run.base.name} beat all ${run.length}, with ${crewText(run.crew)} left` };
+  if (run.cleared) return { title: 'Gauntlet cleared!', color: g.colors[0], sub: `${run.base.name} beat ${run.length === 1 ? 'the only ship that came' : `all ${run.length}`}, with ${crewText(run.crew)} left` };
   const who = `${ship.name} (${SKILL_NAMES[skill]})`;
   return { title: 'Run over', color: g.colors[1], sub: (g.resultWorld ?? g.world)?.winner === -1 ? `You and the ${who} took each other out in fight ${number} of ${run.length}` : `The ${who} won fight ${number} of ${run.length}` };
 }
 
 const RANKS = ['Your best run yet!', 'Your second best run.', 'Your third best run.'];
 
+const rankText = (g: Game): string => (!g.keepsRuns ? NOT_KEPT : g.runRank >= 0 ? RANKS[g.runRank] ?? `Number ${g.runRank + 1} of your best runs.` : '');
+
+/** What the run was worth, for a screen reader. */
+export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsText(g.gauntlet.points)}. ${rankText(g)}` : '');
+
 /** What the run was worth, and the list it may have got into. */
 export function RunScore({ g }: GameProps) {
   const run = g.gauntlet;
   if (!run) return null;
-  const rank = g.runRank;
   return (
     <>
       <p id="run-points" className="m-0 text-2xl font-bold text-gold tabular-nums">{pointsText(run.points)}</p>
-      <Note>{!g.keepsRuns ? NOT_KEPT : rank >= 0 ? RANKS[rank] ?? `Number ${rank + 1} of your best runs.` : ''}</Note>
+      <Note>{rankText(g)}</Note>
       {/* (A phone has no room for it here: the menu shows it.) */}
       {g.bestRuns.length > 0 && <div className="w-[380px] max-w-[92vw] phone:[display:none]"><BestRuns g={g} className="max-h-[26vh]" /></div>}
     </>);

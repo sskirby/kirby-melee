@@ -159,6 +159,9 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.match(await harmless({ [GAME]: { centralBody: { solarFlares: { interval: [9, 2] } } } }), /solarFlares\.interval\[0\] \(9\) must not be more than/);
   assert.equal(await harmless({ [GAME]: { hazardMultipliers: { _why: 0 } } }), '');
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
+  const { gauntlet } = await load({}), [a, b] = gauntlet.upgrades, fight = gauntlet.fights[0];
+  assert.equal(await harmless({ 'config/gauntlet.json': { fights: [{ ...fight, score: [20, 10] }], upgrades: [a, b, { ...b, id: a.id }] } }),
+    'config/gauntlet.json: fights[0].score[0] (20) must not be more than fights[0].score[1] (10)\nconfig/gauntlet.json: upgrades[2].id is the same as upgrades[0].id, so the two share one limit');
 });
 
 test('a key that does nothing, or two things, is pointed out', async () => {
