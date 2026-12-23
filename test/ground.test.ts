@@ -53,3 +53,21 @@ test('nor does the wreckage of a ship', async () => {
     for (const [what, at] of Object.entries(all)) for (const p of at) assert.ok(deep(p) <= 1e-6, `a ${what} is in the body`);
   }
 });
+
+test('a big slab of hull bounces by its middle, wherever its shape is drawn, and sinks in no further than half its size', async () => {
+  const { renderer, deep, x, y } = await atTheBody(80);
+  const { explosions } = renderer;
+  // A merged hull's parts are drawn away from the point they are placed and turned at.
+  const shape = new THREE.BoxGeometry(60, 60, 10).translate(50, 0, 0), hull = new THREE.Mesh(shape, new THREE.MeshStandardMaterial());
+  hull.position.set(x - 50, y, 0);
+  explosions.ship(x, y, 80, '#ffffff', hull, 600, 0);
+  const slab = explosions.debris.find((d) => d.obj.geometry === shape)!, middle = new THREE.Vector3(), { radius } = shape.boundingSphere!;
+  let deepest = -Infinity;
+  for (let i = 0; i < 60 && slab.t < slab.life * 0.8; i++) {
+    explosions.update(1 / 60);
+    slab.obj.updateMatrixWorld();
+    deepest = Math.max(deepest, deep(middle.copy(shape.boundingSphere!.center).applyMatrix4(slab.obj.matrixWorld)));
+  }
+  assert.ok(deepest > -radius, 'it reached the body');
+  assert.ok(deepest <= -radius / 2 + 1e-6, `its middle came within ${-deepest} of the surface`);
+});

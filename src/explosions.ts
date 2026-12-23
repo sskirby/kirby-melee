@@ -76,6 +76,9 @@ const DUST_PUFFS = 6;
 /** How many puffs of fire and smoke the hottest piece of debris trails per second, before it cools. */
 const TRAIL_RATE = 54;
 
+/** How far from its middle a piece of wreckage meets the central body, as a share of its size: most are long or flat, so all of it would hold them off too far. */
+const PIECE_REACH = 0.5;
+
 /** The most of each in one explosion whatever the config asks for: an online host's could freeze the page. */
 const MOST = { extraShards: 500, fireballPuffs: 200, secondaryBlasts: 50, sparks: MAX_SPARKS };
 
@@ -169,6 +172,7 @@ export class Explosions {
   /** Shockwaves. */
   waves: Shockwave[] = [];
   tmp = new THREE.Color();
+  private arm = new THREE.Vector3();
   // Sparks: positions, colors and state, MAX_SPARKS of each.
   sPos!: Float32Array;
   sCol!: Float32Array;
@@ -375,6 +379,17 @@ export class Explosions {
     if (d.ownShape) d.obj.geometry.dispose();
   }
 
+  /** Keep a piece of wreckage out of the central body, by the middle of its shape, which can be far from where the piece is placed. */
+  private bounce(d: Debris): void {
+    const { position, quaternion, scale, geometry } = d.obj;
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    const { center, radius } = geometry.boundingSphere!;
+    const arm = this.arm.copy(center).multiply(scale).applyQuaternion(quaternion);
+    position.add(arm);
+    this.ground.keepOut(position, d, radius * Math.max(...scale.toArray().map(Math.abs)) * PIECE_REACH);
+    position.sub(arm);
+  }
+
   update(dt: number): void {
     // Secondary blasts.
     this.pending = this.pending.filter((b) => {
@@ -417,8 +432,8 @@ export class Explosions {
       if (k >= 1) { this.freeDebris(d); return false; }
       const o = d.obj;
       o.position.x += d.vx * dt; o.position.y += d.vy * dt; o.position.z += d.vz * dt;
-      this.ground.keepOut(o.position, d);
       o.rotateOnWorldAxis(d.axis, d.spin * dt);
+      this.bounce(d);
       const mat = o.material;
       const flicker = 0.75 + 0.25 * wave(d.t, 23, d.spin * 7) * wave(d.t, 11);
       // White-hot for a moment, then a flickering ember glow.
