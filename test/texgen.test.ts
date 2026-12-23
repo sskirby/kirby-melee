@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { facing, galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, plan, skyPixels, texture, TEXTURE_WARP, towards } from '../src/skygen.ts';
+import { Color, SRGBColorSpace } from 'three';
+import { EMPTY_SPACE, facing, galaxyPixels, GALAXY_TYPES, NEBULA_KINDS, plan, skyPixels, texture, TEXTURE_WARP, towards } from '../src/skygen.ts';
 import { makeRng } from '../src/util.ts';
 import { skyPalettes } from '../src/views/sky.ts';
 
@@ -14,7 +15,7 @@ for (const kind of NEBULA_KINDS) {
     let gas = 0, dust = 0, bare = 0, glaring = 0;
     for (let i = 0; i < whole.length; i += 4) {
       const light = (whole[i] + whole[i + 1] + whole[i + 2]) / 3;
-      if (whole[i + 3] > 200) dust++; else if (light > 60) gas++; else if (light < 25) bare++;
+      if (whole[i + 3] > 200 && light < 60) dust++; else if (light > 60) gas++; else if (light < 25) bare++;
       if (light > 200) glaring++;
     }
     const share = (n: number) => n / (whole.length / 4);
@@ -24,6 +25,34 @@ for (const kind of NEBULA_KINDS) {
     assert.ok(share(glaring) < 0.01, `ships stand out against it: ${share(glaring)} glares`);
   });
 }
+
+test('the thick gas of a sky hides the galaxies behind it, and empty space shows them', () => {
+  for (const kind of NEBULA_KINDS) {
+    const px = skyPixels({ kind, palettes: [['#1a0b3a', '#c04f9e', '#ff9a8b']], seed: 5 }, 0, 135, 135);
+    let thick = 0, hidden = 0, bare = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const brightest = Math.max(px[i], px[i + 1], px[i + 2]);
+      if (brightest > 130) { thick++; if (px[i + 3] > 170) hidden++; }
+      if (brightest < 10 && px[i + 3] < 25) bare++;
+    }
+    assert.ok(thick > 500, `${kind}: ${thick} pixels of thick gas`);
+    // (The haze at the dust's lit edges is bright too, and see-through.)
+    assert.ok(hidden / thick > 0.9, `${kind}: only ${hidden} of them hide what is behind`);
+    assert.ok(bare > 500, `${kind}: ${bare} pixels of empty space`);
+  }
+});
+
+test('gas keeps its colour over empty space, however much it hides', () => {
+  const linear = (v: number) => new Color().setRGB(v / 255, 0, 0, SRGBColorSpace).r, space = new Color(EMPTY_SPACE).b;
+  const px = skyPixels({ kind: 'bubble', palettes: [['#ff0000']], seed: 5 }, 0, 135, 135);
+  // Red gas adds no blue of its own, so what is seen in it is the blue of empty space.
+  const blues: number[] = [];
+  for (let i = 0; i < px.length; i += 4) if (px[i] > 130) blues.push(linear(px[i + 2]) + space * (1 - px[i + 3] / 255));
+  blues.sort((a, b) => a - b);
+  const usual = blues[blues.length >> 1];
+  assert.ok(blues.length > 500, `${blues.length} pixels of gas`);
+  assert.ok(Math.abs(usual / space - 1) < 0.1, `${usual} of ${space}`);
+});
 
 test('a slope is lit when it faces the stars', () => {
   // A hill at (0, 0) with the light up and to its right: the ground falls away to the right on its right side.
@@ -48,6 +77,9 @@ for (const kind of ['pillars', 'horsehead'] as const) {
         return lumps(x + warpX * TEXTURE_WARP, y + warpY * TEXTURE_WARP);
       };
       const here = at(i, j), faces = facing(towards(light, (i / W - 0.5) * aspect, j / H - 0.5), at(i + 1, j) - here, at(i, j + 1) - here);
+      // Only where there is solid dust: thick gas hides as much, and is lit in its own way.
+      const { dust, thin } = broad((i / W - 0.5) * aspect, j / H - 0.5);
+      if (dust + here * 0.03 < 0.015 || thin > 0.05) continue;
       n++; a += bright; b += faces; aa += bright * bright; bb += faces * faces; ab += bright * faces;
     }
     const together = (n * ab - a * b) / Math.sqrt((n * aa - a * a) * (n * bb - b * b));

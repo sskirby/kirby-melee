@@ -34,6 +34,12 @@ export interface SkySpec {
   seed: number;
 }
 
+/** The colour of empty space, behind everything else. */
+export const EMPTY_SPACE = '#161c35';
+
+/** How fast glowing gas hides what is behind it as it gets brighter. */
+const GAS_HIDES = 10;
+
 /** The brown that dust turns starlight, whatever the gas's colours. */
 const EARTH = [1, 0.62, 0.36] as const;
 
@@ -199,7 +205,8 @@ export const skyLight = (spec: SkySpec): { x: number; y: number } => plan(spec).
 
 /**
  * Rows y0..y1 (from the bottom) of the sky: how much light it adds, as sRGB, and in alpha how much
- * of what is behind it the dust hides. So blend it as `picture + behind * (1 - alpha)`.
+ * of what is behind it the dust and the glowing gas hide. So blend it as `picture + behind * (1 - alpha)`.
+ * The gas hides empty space too, which would change the gas's colours, so that much of EMPTY_SPACE is in its light.
  */
 export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8ClampedArray {
   const W = Math.round((H * SKY_W) / SKY_H);
@@ -237,9 +244,10 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
     return lerp(p[i][k], p[Math.min(p.length - 1, i + 1)][k], at - i);
   };
 
+  const space = rgb(EMPTY_SPACE);
   const { f1, f2, lumps: lumpsAt, fine: fineAt } = texture(seed);
   const out = new Uint8ClampedArray(W * (y1 - y0) * 4);
-  const f = new Float32Array(FIELDS);
+  const f = new Float32Array(FIELDS), painted = [0, 0, 0];
   const sample = (px: number, py: number) => {
     const gx = px / GRID, gy = py / GRID, i = Math.floor(gx), j = Math.floor(gy), u = gx - i, v = gy - j;
     const a = (j * cols + i) * FIELDS, b = a + cols * FIELDS;
@@ -301,13 +309,18 @@ export function skyPixels(spec: SkySpec, y0 = 0, y1 = SKY_H, H = SKY_H): Uint8Cl
       const skin = cover * ((0.0025 + 0.026 * glow * f[11]) * Math.max(0.25, 1 + lumps * 2 + fine * 0.3 + lumpFall * 0.03) + 0.3 * slope * reach);
 
       const o = ((py - y0) * W + px) * 4, dither = grain() - 0.5;
+      let gasLight = 0; // its brightest colour's
       for (let k = 0 as 0 | 1 | 2; k < 3; k++) {
         const gasColor = ramp(main, gas * 0.72, k) * (1 - mixNear) + ramp(near, gas * 0.72, k) * mixNear;
-        const linear = (gasColor * bright * 0.95 + ramp(farOff, farBody * 0.62, k) * farBody * 0.34) * (1 - cover * 0.97)
+        const glowing = gasColor * bright * 0.95 + ramp(farOff, farBody * 0.62, k) * farBody * 0.34;
+        gasLight = Math.max(gasLight, glowing);
+        painted[k] = glowing * (1 - cover * 0.97)
           + rim * main[last][k] + haze * (main[last][k] + main[Math.max(0, last - 1)][k]) * 0.6 + skin * (main[Math.max(0, last - 1)][k] * 0.5 + 0.5 * EARTH[k]);
-        out[o + k] = srgb(linear) + dither;
       }
-      out[o + 3] = cover * 0.97 * 255;
+      // Things behind shine through the thin gas and are lost in the thick, or they would look as if they were in front of it.
+      const pastDust = 1 - cover * 0.97, pastGas = Math.exp(-gasLight * GAS_HIDES);
+      for (let k = 0; k < 3; k++) out[o + k] = srgb(painted[k] + space[k] * pastDust * (1 - pastGas)) + dither;
+      out[o + 3] = (1 - pastDust * pastGas) * 255;
     }
     [below, here] = [here, below];
   }
