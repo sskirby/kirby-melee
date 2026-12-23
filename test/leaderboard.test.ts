@@ -16,24 +16,26 @@ import { SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
 const RUN: SentRun = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 7, picks: [0, 2], keys: 'AAAA', points: 120 };
 const NOW = Date.UTC(2026, 11, 23), DAY = 24 * 60 * 60 * 1000;
 
-/** The service with an empty database. `limit`: how many runs each address may send. */
+/** The service with an empty database. `limit`: how many runs each address may send, and how often it may delete some. */
 function service(limit = Infinity, token?: string) {
-  const { db, query } = leaderboardDatabase(), sent = new Map<string, number>();
+  const { db, query } = leaderboardDatabase();
+  const limiter = () => { const asked = new Map<string, number>(); return { limit: async ({ key }: { key: string }) => { asked.set(key, (asked.get(key) ?? 0) + 1); return { success: asked.get(key)! <= limit }; } }; };
   const work: Promise<unknown>[] = [];
-  let env = { DB: db, GITHUB_TOKEN: token, SENDING: { limit: async ({ key }: { key: string }) => { sent.set(key, (sent.get(key) ?? 0) + 1); return { success: sent.get(key)! <= limit }; } } };
+  let env = { DB: db, GITHUB_TOKEN: token, SENDING: limiter(), DELETING: limiter() };
   const ask = async (at: string, init?: RequestInit) => {
     const res = await worker.fetch(new Request(`https://scores.test${at}`, init), env, { waitUntil: (w) => { work.push(w); } });
     assert.equal(res.headers.get('access-control-allow-origin'), '*', 'the game may read every answer');
-    return { status: res.status, body: await res.json() as { error?: string; runs?: ShownRun[] } };
+    return { status: res.status, body: await res.json() as { error?: string; deletable?: boolean; runs?: ShownRun[]; deleted?: number[] } };
   };
   const post = (body: unknown, from = '1.2.3.4') => ask('/runs', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'cf-connecting-ip': from } });
+  const del = (secrets: unknown) => ask('/runs/delete', { method: 'POST', body: JSON.stringify({ secrets }), headers: { 'cf-connecting-ip': '1.2.3.4' } });
   /** The list as a Worker that has just started gives it out: one remembers its answers for a minute. */
   const list = async () => { env = { ...env, DB: { prepare: (sql) => db.prepare(sql) } }; return (await ask(`/runs?season=${SEASON}`)).body.runs!; };
   /** Cloudflare's timer goes off. */
   const timer = (at = Date.now()) => worker.scheduled({ scheduledTime: at }, env);
   /** All that the service went on doing after its answers is done. */
   const settled = () => Promise.all(work);
-  return { query, ask, post, list, timer, settled };
+  return { query, ask, post, del, list, timer, settled };
 }
 const passes = (id: number, points = RUN.points, season = SEASON, balance: number | null = 1): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 }, balance });
 
@@ -162,13 +164,71 @@ test('an entry can be taken off the list, and the same run does not come back', 
   assert.equal(await remove(s.query, 'Sean', 121), 0);
   assert.equal(await remove(s.query, 'Sean', 120), 1);
   assert.deepEqual(await s.list(), []);
-  assert.deepEqual((await s.post({ ...RUN, name: 'Sean' })).body, { error: 'sent-before' });
+  assert.deepEqual(await left(s, 1), ERASED);
+  assert.deepEqual((await s.post({ ...RUN, name: 'Sean' })).body, { error: 'sent-before', deletable: false });
+});
+
+/** All that the database has of a run, but its number and what became of it. */
+const left = async (s: ReturnType<typeof service>, id: number) => Object.entries((await s.query('SELECT * FROM runs WHERE id = ?', id))[0]).filter(([column, value]) => value && column !== 'id' && column !== 'status');
+const ERASED = [['ship', RUN.ship], ['seed', RUN.seed]];
+
+test('a player can erase the runs whose secrets they have, and no others', async () => {
+  const s = service(), secret = (n: number) => `${n}`.repeat(32);
+  for (const seed of [7, 8, 9]) await s.post({ ...RUN, seed, name: 'Sean', secret: secret(seed) });
+  await s.post({ ...RUN, seed: 10, name: 'Sean' }); // from an older copy of the game
+  await save(s.query, [passes(1), { id: 2, problem: 'no' }, passes(4)]);
+  assert.ok(!JSON.stringify(await s.query('SELECT * FROM runs')).includes(secret(7)), 'the database does not have the secret itself');
+  assert.ok((await s.query('SELECT keys FROM runs WHERE id = 2'))[0].keys, 'one that failed is kept whole');
+  const taken = await take(s.query, NOW);
+  assert.deepEqual([taken.length, JSON.stringify(taken).includes('secret')], [1, false], 'nor does the file that anyone can see have a trace of it');
+  await s.ask(`/runs?season=${SEASON}`);
+  assert.deepEqual((await s.del([secret(1), secret(7), secret(8)])).body, { deleted: [1, 2] });
+  assert.deepEqual((await s.ask(`/runs?season=${SEASON}`)).body.runs!.map((r) => r.id), [4], 'at once');
+  assert.deepEqual(await left(s, 1), ERASED);
+  assert.deepEqual(await left(s, 2), [['ship', RUN.ship], ['seed', 8]], 'why it failed is gone too');
+  for (const [seed, n, deletable] of [[7, 7, false], [9, 5, false], [9, 9, true], [10, 5, false]] as const) assert.deepEqual((await s.post({ ...RUN, seed, name: 'Ann', secret: secret(n) })).body, { error: 'sent-before', deletable });
+  assert.deepEqual((await s.post({ ...RUN, seed: 11, name: 'Ann', secret: secret(5) })).body, { taken: true, deletable: true });
+  // One that was being checked meanwhile stays erased, also what is known of its checks.
+  await save(s.query, [{ id: 3, problem: 'stopped', broken: true }]);
+  assert.deepEqual((await s.del([secret(9)])).body, { deleted: [3] });
+  assert.deepEqual(await left(s, 3), [['ship', RUN.ship], ['seed', 9]]);
+  await save(s.query, [passes(3)]);
+  assert.equal((await s.list()).length, 1);
+  assert.deepEqual((await s.del([secret(7)])).body, { deleted: [] });
+});
+
+test('runs that the owner removed before removing erased them are erased too', async () => {
+  const { query } = leaderboardDatabase({ before: '0004_deleting.sql', sql: `INSERT INTO runs (status, name, release, ship, seed, picks, keys, points, sent_at, season, won, of, upgrades, repairs, balance)
+    VALUES ('removed', 'Ann', 'r', 's', 1, '[]', 'k', 5, 6, 1, 2, 8, '[]', 1, 1), ('shown', 'Sean', 'r', 's', 2, '[]', 'k', 5, 6, 1, 2, 8, '[]', 1, 1)` });
+  const [removed, shown] = await query('SELECT * FROM runs ORDER BY id');
+  assert.deepEqual(Object.entries(removed).filter(([, value]) => value), [['id', 1], ['status', 'removed'], ['ship', 's'], ['seed', 1]]);
+  assert.deepEqual([shown.name, shown.points, shown.balance], ['Sean', 5, 1]);
+});
+
+test('what holds no secrets, or comes too often, deletes nothing', async () => {
+  const s = service();
+  await s.post({ ...RUN, name: 'Sean', secret: 'short' });
+  assert.equal((await s.query('SELECT secret_hash FROM runs'))[0].secret_hash, null);
+  for (const secrets of [undefined, 'x', [null], ['short'], Array(201).fill('a'.repeat(32))]) assert.deepEqual([(await s.del(secrets)).status, await left(s, 1).then((l) => l.length > 2)], [400, true]);
+  assert.equal((await s.ask('/runs/delete')).status, 405);
+  const busy = service(1);
+  await busy.post({ ...RUN, name: 'Sean', secret: 'a'.repeat(32) });
+  assert.deepEqual((await busy.del(['a'.repeat(32)])).body, { deleted: [1] }, 'sending does not count');
+  assert.deepEqual((await busy.del([])).body, { error: 'too-often' });
+});
+
+test('whoever sends a copy of a run cannot delete it, and its player still can', async () => {
+  const s = service(), mine = 'a'.repeat(32), other = 'b'.repeat(32), sean = { ...RUN, name: 'Sean' };
+  for (const [secret, deletable] of [[mine, true], [other, false], [undefined, false], [mine, true]] as const) assert.deepEqual((await s.post({ ...sean, secret })).body, { taken: true, deletable });
+  assert.deepEqual((await s.del([other])).body, { deleted: [] });
+  assert.deepEqual((await s.del([mine])).body, { deleted: [1] });
+  assert.deepEqual((await s.post({ ...sean, secret: mine })).body, { error: 'sent-before', deletable: false });
 });
 
 test('a run sent again, as after an answer that got lost, gets the same answer and is stored once', async (t) => {
   const github = gitHub(t), s = service(Infinity, 'secret'), sean = { ...RUN, name: 'Sean' };
   const first = await s.post(sean);
-  assert.deepEqual([first.status, first.body], [202, { taken: true }]);
+  assert.deepEqual([first.status, first.body], [202, { taken: true, deletable: false }]);
   // Even when no more runs are taken.
   await s.query(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 598) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', '', 0, 0 FROM n`);
   assert.deepEqual(await s.post(sean), first);

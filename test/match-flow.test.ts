@@ -274,8 +274,34 @@ test('between duels the next one starts by itself, by Enter or by button, and ho
   p.tick(32);
   assert.equal(game.state, 'menu');
   p.up('Escape');
+
+  // Its button has to be held as well. A tap shows the start of the bar for a moment, and isn't one of Esc.
   toBetween(p);
-  game.quitMatch();
+  game.holdButton('leave');
+  p.tick(6);
+  game.releaseButton();
+  p.tick(6);
+  assert.match(p.html('id="btn-between-quit"'), / 10(\.\d+)?%/);
+  p.tick(90);
+  assert.doesNotMatch(p.html('id="btn-between-quit"'), /linear-gradient/);
+  assert.deepEqual([game.state, game.countdownPaused], ['between', false]);
+  game.holdButton('leave');
+  game.releaseButton(); // within a frame
+  p.tick();
+  assert.match(p.html('id="btn-between-quit"'), / 5%/);
+  game.holdButton('leave');
+  p.tick(55);
+  assert.equal(game.state, 'between');
+  p.tick(7);
+  assert.equal(game.state, 'menu');
+  // Also when the next duel starts meanwhile.
+  toBetween(p);
+  game.holdButton('leave');
+  p.tick(30);
+  game.nextDuelPressed();
+  p.tick(20);
+  assert.equal(game.state, 'playing');
+  p.tick(12);
   assert.equal(game.state, 'menu');
 });
 

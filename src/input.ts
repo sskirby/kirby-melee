@@ -135,6 +135,9 @@ export function watchLookAway(onAway: () => void): void {
   window.matchMedia('(orientation: portrait) and (pointer: coarse)').addEventListener('change', (e) => { if (e.matches) onAway(); });
 }
 
+/** How long Esc, or a button, is held where a tap is not enough (HoldButton in src/ui-kit.tsx). */
+export const HOLD_SECONDS = 1;
+
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */
 const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && ['Enter', 'NumpadEnter', 'Space'].includes(e.code);
 

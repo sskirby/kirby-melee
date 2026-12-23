@@ -1,6 +1,6 @@
 // Shared helpers for the UI tests.
 import { test as base, expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { TweakFiles } from '../src/types.ts';
 
 export { expect };
@@ -44,6 +44,14 @@ export async function openGame(page: Page, { tweaks, site = '/', query = '', ref
   }
   await page.goto(`${site}${query}`, { referer });
   if (wait) await waitForGame(page);
+}
+
+/** Hold a button that takes more than a click (HoldButton) with the mouse, for as long as it needs. */
+export async function hold(page: Page, button: Locator): Promise<void> {
+  await button.hover();
+  await page.mouse.down();
+  await page.evaluate(() => { for (let i = 0; i < 70; i++) window.kirbyMelee.tick(1 / 60); });
+  await page.mouse.up();
 }
 
 /**

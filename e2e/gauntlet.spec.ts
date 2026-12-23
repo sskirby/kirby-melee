@@ -189,6 +189,115 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   expect(await state(page)).toBe('playing');
 });
 
+for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
+  test(`runs are deleted by holding a button, which leaves room for the list at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    let deleted = 0, reached = false;
+    await page.route(/workers\.dev\/runs/, async (route) => {
+      const headers = { 'access-control-allow-origin': '*' };
+      if (!route.request().url().endsWith('/delete')) return route.fulfill({ json: { runs: Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: `Pilot ${i}`, ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: [], repairs: 1, at: i, balance: 1 })) }, headers });
+      deleted++;
+      return route.fulfill(reached ? { json: { deleted: [1] }, headers } : { status: 429, json: { error: 'too-often' }, headers });
+    });
+    await openGauntlet(page);
+    await page.evaluate(() => {
+      const g = window.kirbyMelee, { sent, unsent } = g.leaderboard, run = (seed: number) => ({ release: 'a'.repeat(40), ship: 'talon_interceptor', seed, picks: [0], keys: 'AAAA', points: 9 });
+      for (const seed of [1, 2, 3]) sent.secretOf(run(seed));
+      unsent.add(run(3), 'Sam R');
+      unsent.change(run(3), { badName: true }); // the most there can be above the list
+      g.render();
+    });
+    const tab = page.locator('#run-lists').getByRole('button', { name: 'Leaderboard' }), button = page.locator('#btn-delete-runs'), note = page.locator('#delete-note');
+    await tab.click();
+    await expect(page.locator('.shared-runs li')).toHaveCount(30);
+    const [list, panel] = [(await page.locator('.shared-runs').boundingBox())!, (await page.locator('#gauntlet').boundingBox())!];
+    expect(list.height).toBeGreaterThanOrEqual(60);
+    expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#gauntlet'), [panel.x + panel.width / 2, panel.y + panel.height + 4]), 'nothing lies over what is below').toBe(false);
+    await page.evaluate(() => { const { unsent } = window.kirbyMelee.leaderboard; unsent.write([]); window.kirbyMelee.render(); });
+    expect((await page.locator('.shared-runs').boundingBox())!.height).toBeGreaterThanOrEqual(60);
+    await expect(note).toContainText('3 runs sent');
+    if (height !== 720) return;
+
+    // Let go too early, by any means, it does nothing.
+    await expect(button).toHaveText('Delete my runs (hold)');
+    await button.click();
+    await button.press('Enter');
+    await button.evaluate((b) => (b as HTMLButtonElement).click());
+    await tick(page, 70);
+    await button.hover();
+    await page.mouse.down();
+    await page.mouse.move(0, 0);
+    await tick(page, 70);
+    await page.mouse.up();
+    await button.hover();
+    await page.mouse.down({ button: 'right' });
+    await tick(page, 70);
+    await page.mouse.up({ button: 'right' });
+    await button.focus();
+    await page.keyboard.down(' ');
+    await button.blur();
+    await tick(page, 70);
+    await page.keyboard.up(' ');
+    await page.waitForTimeout(100);
+    expect(deleted).toBe(0);
+
+    // Held on after that has failed, it is not a second press.
+    await button.focus();
+    await page.keyboard.down(' ');
+    await tick(page, 70);
+    await expect(note).toContainText('Try again in a minute');
+    await page.keyboard.down(' ');
+    await tick(page, 70);
+    await page.keyboard.up(' ');
+    await expect(note).toContainText('Try again in a minute');
+    expect(deleted).toBe(1);
+
+    // The focus doesn't get lost as the button goes, or Enter would start a run.
+    reached = true;
+    await button.focus();
+    await page.keyboard.down('Enter');
+    await tick(page, 70);
+    await expect(page.locator('.delete-runs')).toHaveText('Your runs are deleted.');
+    await page.keyboard.down('Enter'); // repeats, as it is still held
+    await page.keyboard.up('Enter');
+    await press(page, 'Enter');
+    expect(await state(page)).toBe('menu');
+    await expect(page.locator('.shared-runs li').first()).toContainText('Pilot 1');
+    // A player who has moved on keeps the focus.
+    await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.sent.secretOf({ release: '', ship: 'x', seed: 9, picks: [], keys: '', points: 0 }); g.render(); });
+    await button.focus();
+    await page.locator('#btn-fight').focus();
+    await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.sent.write([]); g.render(); });
+    await expect(page.locator('#btn-fight')).toBeFocused();
+  });
+}
+
+test.describe('with a finger', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('runs are deleted by holding the button, also beside a finger that rests elsewhere', async ({ page }) => {
+    await page.route(/workers\.dev\/runs/, (route) => route.fulfill({ json: route.request().url().endsWith('/delete') ? { deleted: [] } : { runs: [] }, headers: { 'access-control-allow-origin': '*' } }));
+    await openGauntlet(page);
+    await page.locator('#run-lists').getByRole('button', { name: 'Leaderboard' }).tap();
+    const cdp = await page.context().newCDPSession(page), rest = { x: 20, y: 200, id: 1 };
+    for (const resting of [[], [rest]]) {
+      await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.nextRun(); g.leaderboard.sent.secretOf({ release: '', ship: 'x', seed: 9, picks: [], keys: '', points: 0 }); g.render(); });
+      const button = page.locator('#btn-delete-runs');
+      expect((await button.locator('small').boundingBox())!.width, 'a finger sees the bar instead').toBeLessThanOrEqual(1);
+      await button.scrollIntoViewIfNeeded();
+      const { x, y, width, height } = (await button.boundingBox())!, finger = { x: x + width / 2, y: y + height / 2, id: 2 };
+      if (resting.length) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: resting });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...resting, finger] });
+      await tick(page, 30);
+      await expect(button).toHaveAttribute('style', /accent\) (49|50|51)(\.\d+)?%/);
+      await page.evaluate(() => dispatchEvent(new PointerEvent('pointerup', { pointerId: 999 }))); // another finger lifts (CDP can't lift one of two)
+      await tick(page, 40);
+      await expect(page.locator('.delete-runs')).toHaveText('Your runs are deleted.');
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+  });
+});
+
 test('the player\'s keys take the focus back from "End the run"', async ({ page }) => {
   await openGauntlet(page);
   await press(page, 'Enter');
@@ -331,6 +440,13 @@ test.describe('on a small phone', () => {
       expect(await state(page), 'tapped at once').toBe('between');
       await tick(page, 70);
       await page.touchscreen.tap(thumb.x, thumb.y);
+      if (sel === '#btn-between-quit') { // which has to be held
+        await tick(page, 70);
+        expect(await state(page), 'tapped').toBe('between');
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+        await tick(page, 70);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
       expect(await state(page)).not.toBe('between');
     });
   }

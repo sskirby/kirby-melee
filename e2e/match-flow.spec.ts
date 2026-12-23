@@ -1,6 +1,6 @@
 // A local match from the picker to its result, and what a browser does with the keys, the mouse and the
 // focus on the way. (The rest of the flow: test/match-flow.test.ts.)
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, hold, openGame } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 
 test.use({ viewport: { width: 1400, height: 900 } });
@@ -108,7 +108,10 @@ test('a team battle goes from the picker through its duels to the result', async
 
   await page.locator('#btn-rematch').click();
   await destroy(page, 1);
-  await page.locator('#btn-between-quit').click();
+  await page.locator('#btn-between-quit').click(); // not enough
+  await tick(page, 70);
+  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('between');
+  await hold(page, page.locator('#btn-between-quit'));
   await expect(page.locator('#menu')).toBeVisible();
 });
 

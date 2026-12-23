@@ -104,7 +104,7 @@ test('one failed frame ends an online match, with a message', async (t) => {
   k.online!.beginMatch({ seed: 1, mode: 'duel', ships: ['talon_interceptor', 'bastion_carrier'], hazards: 'normal', delayTicks: 3, hashEvery: 60 } as Parameters<NonNullable<typeof k.online>['beginMatch']>[0]);
   assert.equal(k.state, 'playing');
   assert.ok(sent.includes('hello'));
-  k.holdEsc = () => { delete (k as Partial<typeof k>).holdEsc; fails()(); }; // part of a frame that no other check covers
+  k.holdOn = () => { delete (k as Partial<typeof k>).holdOn; fails()(); }; // part of a frame that no other check covers
   loop(p, 1);
   assert.equal(p.text('toast'), 'Something went wrong in the online game, so it ended.');
   assert.ok(p.shows('menu'));

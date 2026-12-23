@@ -8,7 +8,7 @@ import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
-import { Keyboard, watchLookAway, watchTouch } from './input.ts';
+import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
@@ -40,12 +40,14 @@ const NO_SHIPS: ReadonlySet<number> = new Set();
 const REPLAY_CATCH_UP_MS = 40;
 /** How fast a replay in slow motion plays. */
 const SLOW_MOTION = 0.5;
-/** How long Esc is held where that does more than a tap (HeldAction). */
-const HOLD_SECONDS = 1;
 
 /** The game stops for good once this many frames have failed without STEADY_SECONDS of good ones since. (Not in a row: many a frame does nothing that could fail.) */
 const MOST_FAILED_FRAMES = 10;
 const STEADY_SECONDS = 1;
+/** How long the bar of a button that was let go too early stays. */
+const BAR_STAYS_SECONDS = 0.3;
+/** What its bar shows at least, even if no frame was played while it was down. */
+const LEAST_BAR_SECONDS = 0.05;
 /** No more kinds of error than this are reported from failed frames, besides the one that stops the game. */
 const MOST_REPORTED = 5;
 /** The game is up once a frame comes this soon after the one before, in milliseconds: slower than that, its buttons can hardly be pressed. */
@@ -126,6 +128,7 @@ export class Game extends MatchFlow {
     // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     window.addEventListener('online', () => this.leaderboard.resume());
+    window.addEventListener('storage', () => this.leaderboard.otherTab());
     this.leaderboard.resume();
     this.render();
   }
@@ -397,7 +400,7 @@ export class Game extends MatchFlow {
     this.keys.clearPressed(); // an Esc pressed just before must not end the pause
   }
 
-  /** How far Esc has been held towards this, 0 to 1. */
+  /** How far Esc, or a button, has been held towards this, 0 to 1. */
   holdProgress(action: HeldAction): number { return this.hold?.action === action ? rampUp(this.hold.seconds, HOLD_SECONDS) : 0; }
 
   /** The ids of the ships people fly here (not the computer's): a local pause shows them even when cloaked. */
@@ -691,22 +694,55 @@ export class Game extends MatchFlow {
     return this.keys.consume(this.config.controls.pause) || this.keys.consume('Escape');
   }
 
+  /** Can this be done now? */
+  private mayDo(action: HeldAction): boolean {
+    switch (action) {
+      case 'stopWaiting': return !!this.online?.mayStopWaiting; // the opponent isn't back, or given up on
+      // Also if the next duel started meanwhile (online the other player may start it).
+      case 'leave': return this.state === 'between' || this.state === 'playing';
+      case 'deleteRuns': return this.overlay === 'menu' && this.mode === 'gauntlet'; // (its button is still there)
+    }
+  }
+
+  /** The button that does this is pressed, and may be held from now on. False if it can't be. */
+  holdButton(action: HeldAction): boolean {
+    if (this.choosing && this.dialogGrace > 0) return false; // the screen came up under a thumb that was flying
+    if (!this.mayDo(action)) return false;
+    this.hold = { action, by: 'button', seconds: 0 };
+    return true;
+  }
+
+  /** The button is let go. If that was too early its bar stays a moment, so that a mere tap shows it too. */
+  releaseButton(): void {
+    if (this.hold?.by !== 'button') return;
+    this.hold.letGo ??= 0;
+    this.hold.seconds = Math.max(this.hold.seconds, LEAST_BAR_SECONDS);
+  }
+
   /**
-   * Esc, once it has been held long enough, does what it is held for. Between duels that is leaving the battle, even if
-   * the next one started meanwhile (online the other player may start it). Let go sooner it was a tap: between duels
-   * that pauses the countdown or lets it go on, and in a match that stands still it opens the box to leave from.
+   * Esc or a button, once it has been held long enough, does what it is held for. Esc let go sooner was a tap: between
+   * duels that pauses the countdown or lets it go on, and in a match that stands still it opens the box to leave from.
    */
-  holdEsc(dt: number): void {
-    if (!this.hold) return;
-    const { action } = this.hold;
-    if (action === 'stopWaiting' && !this.online?.mayStopWaiting) { this.hold = null; return; } // the opponent is back, or given up on
+  holdOn(dt: number): void {
+    const { hold } = this;
+    if (!hold) return;
+    const { action, by } = hold;
+    if (!this.mayDo(action)) { this.hold = null; return; }
+    if (hold.letGo !== undefined) {
+      hold.letGo += dt;
+      if (hold.letGo >= BAR_STAYS_SECONDS) this.hold = null;
+      return;
+    }
     const keys = [this.config.controls.pause, 'Escape'];
-    if (keys.some((k) => this.keys.isDown(k))) {
-      this.hold.seconds += dt;
+    if (by === 'button' || keys.some((k) => this.keys.isDown(k))) {
+      hold.seconds += dt;
       if (this.holdProgress(action) < 1) return;
       this.hold = null;
-      if (action === 'stopWaiting') this.online!.stopWaiting();
-      else if (this.state === 'between' || this.state === 'playing') this.quitMatch();
+      switch (action) {
+        case 'stopWaiting': this.online!.stopWaiting(); break;
+        case 'leave': this.quitMatch(); break;
+        case 'deleteRuns': this.deleteRuns(); break;
+      }
       return;
     }
     this.hold = null;
@@ -751,11 +787,11 @@ export class Game extends MatchFlow {
     if (this.parted && !this.replay) this.partedKeys(dt); // (in a replay, Esc goes back to the result first)
     if (this.waitMenu && (this.onlinePaused || !this.netWaiting())) { this.waitMenu = false; this.render(); }
     if (this.pausePressed()) {
-      if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', seconds: 0 };
+      if (this.online?.mayStopWaiting) this.hold = { action: 'stopWaiting', by: 'Esc', seconds: 0 };
       else if (this.state === 'playing' || this.state === 'paused') this.pauseOrWait();
       else if (this.replay) this.endReplay();
       else if (this.state === 'over') this.showMenu();
-      else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
+      else if (this.state === 'between') this.hold = { action: 'leave', by: 'Esc', seconds: 0 };
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
     if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
@@ -763,7 +799,7 @@ export class Game extends MatchFlow {
     else if (this.state === 'between' && this.keys.consumeEnter()) this.nextDuelPressed();
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
-    this.holdEsc(dt);
+    this.holdOn(dt);
     this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
@@ -806,8 +842,8 @@ export class Game extends MatchFlow {
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });
     }
     this.updateHud();
-    // Redraw the UI when something that changes on its own does: the countdown between duels and Esc held there, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
-    const live = [this.onlinePaused, this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint, this.holdProgress('leave'), this.holdProgress('stopWaiting')], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled, this.holdProgress('stopWaiting')]].join('|');
+    // Redraw the UI when something that changes on its own does: what is held (Esc or a button), the countdown between duels, the one for a silent opponent, the online status line. And once an online pause's first picture is drawn, whose ships the pause screen leaves clear.
+    const live = [this.onlinePaused, this.hold && this.holdProgress(this.hold.action), this.state === 'between' && [Math.ceil(this.betweenTimer), this.online?.absence && this.online.givesUpIn, this.countdownPaused, this.leaveHint], this.online && netInfoText(this.online), this.netWaiting() && [this.online!.givesUpIn, this.online!.longStalled]].join('|');
     if (live !== this.live) { this.live = live; this.render(); }
   }
 
