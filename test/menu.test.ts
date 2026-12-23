@@ -42,6 +42,14 @@ test('how to fly and how a gauntlet goes are told once, not all over the menu', 
   assert.match(p.html('id="sound-toggle"'), /title="[^"]*\(M\)"/, 'the sound button names its key');
 });
 
+test('a gauntlet of a single fight is not told as several', async () => {
+  const { fights } = (await openGame()).game.config.gauntlet;
+  const p = await openGame({ tweaks: { 'config/gauntlet.json': { fights: fights.slice(0, 1) } } });
+  p.game.setMode('gauntlet');
+  assert.match(p.text('menu'), /One computer ship\. /);
+  assert.doesNotMatch(p.text('menu'), /computer ships/);
+});
+
 test('the hazards switch sets the arena\'s hazards for the next match, and the browser remembers it', async () => {
   let p = await openGame();
   const pressed = () => words(p.html('id="hazard-level"').match(/<button[^>]* aria-pressed="true".*?<\/button>/)![0]);

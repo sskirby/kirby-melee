@@ -307,7 +307,7 @@ export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsTe
 /** How sending the run went. */
 const SENT: Record<NonNullable<Sending>, string> = {
   sending: 'Sending…',
-  taken: 'Sent! It is played again to check the points, and joins the leaderboard within about half an hour if it makes the best 100, of all or on this balance version.',
+  taken: 'Sent! It should appear on the leaderboard within a few minutes if it makes the best 100.',
   'sent-before': 'This run has been sent already.',
   nameless: 'Type a name first, one of your own: "You" and "Player 1" don\'t count.',
   name: 'That name can\'t go on the leaderboard. Try another.',

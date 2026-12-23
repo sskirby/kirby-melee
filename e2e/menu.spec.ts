@@ -69,6 +69,24 @@ test('online in a short window, the status bar covers neither the Ready button n
   }
 });
 
+test('online the menu fits a short window without scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 580 });
+  await openGame(page);
+  await goOnline(page);
+  expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test('in a small window the sound button, at its widest, covers none of the menu\'s buttons', async ({ page }) => {
+  await openGame(page);
+  await expect(page.locator('#sound-toggle')).toContainText('Press any key for sound');
+  for (const [width, height] of [[640, 480], [700, 700], [760, 600], [820, 600], [900, 600]]) {
+    await page.setViewportSize({ width, height });
+    await page.locator('#menu').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const sound = (await page.locator('#sound-toggle').boundingBox())!, tweaks = (await page.locator('#btn-tweaks').boundingBox())!;
+    expect(tweaks.x + tweaks.width <= sound.x || tweaks.y + tweaks.height <= sound.y, `${width}x${height}`).toBe(true);
+  }
+});
+
 test('the ship lists stay where they are between modes, side by side, however long the names of the keys', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await openGame(page, { tweaks: { 'config/controls.json': { players: [
