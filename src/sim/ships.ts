@@ -5,7 +5,7 @@ import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.
 import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
-import { chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
+import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
@@ -198,11 +198,11 @@ export function updateDots(world: World, s: Ship): void {
 export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
   if (!st || t.kind !== 'ship' || !t.alive || isGuarded(t)) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
-  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.spool = null; }
+  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; endBursts(t); t.spool = null; }
   world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });
 }
 
-/** Beams that play out over time: charging and sweeping. */
+/** Attacks that play out over time: charging beams, sweeps and bursts of shots. */
 export function updateOngoing(world: World, s: Ship): void {
   const dt = world.dt;
   if (s.charging) {
@@ -222,6 +222,7 @@ export function updateOngoing(world: World, s: Ship): void {
     fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
     if (k >= 1) s.sweep = null;
   }
+  for (const slot of SLOTS) continueSalvo(world, s, slot);
 }
 
 /** A grapple line from `owner` to `target`, reeled in over time. */

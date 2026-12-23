@@ -136,7 +136,7 @@ test('while it holds its fire, a pilot still gets clear of the central body, and
     const think = (hold: boolean) => { const p = new AIPilot(w, w.ships[0], 'easy'); p.holdingFire = hold; return p.think(); };
     return [think(false), think(true)];
   };
-  const [free, held] = holding('iron_swarm', () => {});
+  const [free, held] = holding('starwing_brawler', () => {});
   assert.deepEqual([free.primary, held.primary], [true, false]);
   // A jump away from the central body.
   const away = holding('chrome_raider', (w) => Object.assign(w.ships[0], { y: w.centralBody.r + w.ships[0].r + 30, vy: -100, angle: radians(Math.PI / 2) }));

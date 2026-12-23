@@ -66,8 +66,8 @@ interface Row {
 
 const rows: Row[] = [
   // Shots
-  { ship: 'iron_swarm', slot: 'primary', type: 'projectile', decision: 'fires a gun at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
-  { ship: 'iron_swarm', slot: 'primary', type: 'projectile', decision: 'fires a gun within its range', press: enemyAt(400), leave: enemyAt(700) },
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires a gun at an enemy in its sights', press: enemyAt(300), leave: enemyAt(300, 40) },
+  { ship: 'starwing_brawler', slot: 'primary', type: 'projectile', decision: 'fires a gun within its range', press: enemyAt(400), leave: enemyAt(700) },
   { ship: 'basilica_dreadnought', slot: 'primary', type: 'projectile', decision: 'fires a broadside when a gun deck, not the nose, faces the enemy', press: enemyAt(400, 90), leave: enemyAt(400) },
   { ship: 'hex_bloom', slot: 'primary', type: 'projectile', decision: 'fires a homing shot while the enemy is roughly ahead', press: enemyAt(500, 40), leave: enemyAt(500, 60) },
   { ship: 'bastion_carrier', slot: 'primary', type: 'projectile', decision: 'fires an all-round burst when the enemy is inside it, wherever the nose points', press: enemyAt(200, 180), leave: enemyAt(500) },
@@ -149,6 +149,7 @@ const rows: Row[] = [
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in behind a distant enemy', press: enemyAt(800), leave: enemyAt(400) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in as the fight starts', press: enemyAt(800), leave: both(enemyAt(800), startingOut) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a close enemy when badly hurt', press: both(enemyAt(250), crewLeft(0.3)), leave: both(enemyAt(250), crewLeft(0.6)) },
+  { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps on just enough energy for it', press: both(enemyAt(250), crewLeft(0.3), energy(12)), leave: both(enemyAt(250), crewLeft(0.3), energy(11)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps out of a fall', press: falling(90), leave: enemyAt(400) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds away from a shot about to hit', press: shotAt(50), leave: shotAt(400) },
   { ship: 'paradox_box', slot: 'secondary', type: 'rewind', decision: 'rewinds out of a fall', press: falling(90), leave: enemyAt(400) },
@@ -175,6 +176,7 @@ const rows: Row[] = [
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a beam that aims itself, wherever the enemy\'s nose points', press: beamBears(0, 'nova_ascendant'), leave: beamBears(0) },
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes to Guardian up close', press: enemyAt(300), leave: enemyAt(900) },
+  { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes shape on just enough energy for it', press: both(enemyAt(300), energy(3)), leave: both(enemyAt(300), energy(2)) },
   { ship: 'variable_kestrel', slot: 'secondary', type: 'transform', decision: 'changes back to Fighter to cover distance', press: both(enemyAt(900), asGuardian), leave: both(enemyAt(300), asGuardian) },
   { ship: 'kharr_raptor', slot: 'secondary', type: 'cloak', decision: 'cloaks while the enemy is still far off', press: enemyAt(500), leave: enemyAt(300) },
   { ship: 'golden_improbability', slot: 'secondary', type: 'improbability', decision: 'tries its luck with energy to spare', press: enemyAt(500), leave: both(enemyAt(500), energy(20)) },
@@ -390,7 +392,7 @@ test('the computer shields against a beam in either slot of the enemy', () => {
 // ---------------------------------------------------------------- steering
 
 /** What the pilot of ship `id` does in that position. */
-const steering = (setup: Setup, id = 'iron_swarm') => { const at = scene(byId(id)); setup(at); return think(at); };
+const steering = (setup: Setup, id = 'starwing_brawler') => { const at = scene(byId(id)); setup(at); return think(at); };
 
 test('the computer pilot closes in on a distant enemy, and stops burning once near or fast enough', () => {
   assert.equal(steering(enemyAt(700)).thrust, true, 'far');
@@ -481,7 +483,7 @@ test('the computer pilot cannot see a cloaked enemy until it is close, and cruis
 });
 
 test('the computer pilot sticks to a decision for its reaction time, and aims a little off', () => {
-  const at = scene(byId('iron_swarm'));
+  const at = scene(byId('starwing_brawler'));
   enemyAt(300)(at);
   const pilot = new AIPilot(at.w, at.s);
   assert.equal(pilot.update().primary, true);
@@ -610,10 +612,10 @@ test('no computer pilot falls into the central body from a slow start above it',
 });
 
 test('how far off the computer pilot may aim and still fire is a setting', () => {
-  /** Does Iron Swarm's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
+  /** Does Starwing Brawler's pilot fire its gun when aimed `off` degrees from a small ship 400 away? */
   const fires = (off: number, shot = config.ai.minimumAimToleranceDegrees.shot) => {
     const ai = { ...still.ai, aimErrorDegrees: degrees(0), minimumAimToleranceDegrees: { ...still.ai.minimumAimToleranceDegrees, shot } };
-    const w = new World({ ...still, ai }, [byId('iron_swarm'), byId('talon_interceptor')], { seed: 2 });
+    const w = new World({ ...still, ai }, [byId('starwing_brawler'), byId('talon_interceptor')], { seed: 2 });
     const [s, t] = w.ships;
     s.x = 0; s.y = 400; s.vx = s.vy = 0; s.angle = fromDegrees(off);
     t.x = 400; t.y = 400; t.vx = t.vy = 0;
@@ -627,7 +629,7 @@ test('how far off the computer pilot may aim and still fire is a setting', () =>
 });
 
 test('the computer pilot reacts to a shot that will hurt it, not to one that will pass wide', () => {
-  const { w, s, t } = duel('formic_breaker', 'iron_swarm'); // Iron Swarm's gun fires one plain shot
+  const { w, s, t } = duel('formic_breaker', 'starwing_brawler'); // Starwing Brawler's gun fires one plain shot
   const pilot = new AIPilot(w, s);
   const plain = { homing: null, drift: null, orbit: null, returns: null, explode: null, zone: null, well: null, triggerRadius: 0 };
   /** One enemy shot 200 to our right, flying left at 400 a second: half a second away, passing `clear` beyond our hull. */
