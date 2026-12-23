@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { words, openGame, type BareGame } from './bare-game.ts';
 import { browser, meet, Room, wait, type RoomLink } from './room.ts';
 import { readJson } from './helpers.ts';
-import { SPECTATOR, type Channel } from '../src/net.ts';
+import { SPECTATOR, type Channel, type NetLink } from '../src/net.ts';
 import type { HazardLevel } from '../src/hazard-level.ts';
 import type { FakeGame } from './fakes/game.ts';
 import type { Game } from '../src/main.ts';
@@ -814,4 +814,129 @@ test('the online status line and the match\'s stats note the ping and the input 
   assert.match(p.text('net-info'), / 33 ms ping · 50 ms delay/); // (two frames, there and back)
   const { pings, delays, resyncs } = game.matchStats!.net!;
   assert.deepEqual([Math.round(pings[0]), Math.round(delays[0]), resyncs], [33, 50, 0]);
+});
+
+/** A link to someone who never answers. */
+const silent = (sent: object[] = []) => ({ send: (m: object) => { sent.push(m); }, close() {} }) as unknown as NetLink;
+
+test('online, a screen reader hears the room code, how joining goes and what the opponent does', async () => {
+  const p = await openGame(), k = p.game, heard = (what: string) => assert.ok(p.text('announcer').includes(what), `${what}\nin: ${p.text('announcer')}`);
+  k.lobby.show();
+  k.lobby.setStatus('No game with that code.', true);
+  heard('No game with that code.');
+  k.lobby.code = 'QXZT';
+  k.render();
+  heard('Your room code: QXZT');
+  k.connectOnline(silent(), 0, 'QXZT');
+
+  // The opponent scrolls through the ships, picks one, and looks elsewhere.
+  const theirs = (ship: number, ready: boolean, away = false) => {
+    Object.assign(k.picks[1], { ship: k.config.ships[ship].id, ready });
+    k.online!.away[1] = away;
+    k.render();
+  };
+  for (const ship of [1, 2]) { theirs(ship, false); heard('Player 2: choosing.'); }
+  theirs(3, true);
+  heard(`Player 2: ${k.config.ships[3].name}, ready.`);
+  theirs(3, false, true);
+  heard('Player 2: choosing, switched away.');
+  Object.defineProperty(k.editor, 'saving', { value: true });
+  k.render();
+  heard('No match can start until they have loaded.');
+
+  // They leave in the middle of the fight.
+  k.parted = { reason: 'Your opponent left the game.' };
+  k.setOverlay('stopped');
+  heard('Match ended. Your opponent left the game.');
+  k.leaveOnline({ reason: 'Someone left.' });
+  heard('Someone left.');
+});
+
+test('a spectator hears who switched away, and that only they leave if it lasts', async () => {
+  const p = await openGame(), k = p.game;
+  k.connectOnline(silent(), 0, 'QXZT');
+  const o = k.online!;
+  const said = (watching: boolean) => {
+    // A match that has stood still for a while, paused by player 1, with player 2 looking elsewhere.
+    for (const [name, value] of Object.entries({ watching, longStalled: true, givesUpIn: 5, lock: { pausedBy: 0, watching: true } })) Object.defineProperty(o, name, { value, configurable: true });
+    for (const [name, value] of Object.entries({ onlinePaused: true, netWaiting: () => true, spectating: watching })) Object.defineProperty(k, name, { value, configurable: true });
+    o.away = [false, true];
+    k.setOverlay(null);
+    return p.text('announcer');
+  };
+  const spectator = said(true);
+  assert.match(spectator, /Player 1 paused the game\./);
+  assert.match(spectator, /Player 2 switched away/);
+  assert.match(spectator, /You leave the game if this takes too long\./);
+  const player = said(false);
+  assert.equal(player.match(/switched away/g)!.length, 1);
+  assert.match(player, /The match ends if this takes too long\./);
+});
+
+test('someone who opens How to play is not ready any more, and it closes as a match starts, not before', async () => {
+  const p = await openGame(), k = p.game, sent: object[] = [];
+  k.connectOnline(silent(sent), 0, 'TEST');
+  k.picks[0].ready = true;
+  k.render();
+  sent.length = 0;
+  k.showHowToPlay(true);
+  assert.equal(k.picks[0].ready, false);
+  assert.ok(sent.length > 0, 'the other player is told');
+  assert.match(p.text('how-to-play'), /either set/);
+  // The host's new tweaks, or the other player leaving, go through this.
+  k.showMenu();
+  assert.ok(p.shows('how-to-play'));
+  k.setOverlay(null);
+  k.setOverlay('menu');
+  assert.equal(p.shows('how-to-play'), false);
+});
+
+test('after a resync the guest draws the host\'s things as what they are, whatever had their ids', async () => {
+  // No rocks, and shots that fly long enough.
+  const tweaks: TweakFiles = { 'config/game.json': { asteroids: { count: [0, 0] } }, [TALON]: { primary: { lifetime: 3 } } };
+  const { p, r, them } = await joined({ host: tweaks, guest: tweaks }), k = p.game, { views } = k.renderer;
+  them.choose(0, 'talon_interceptor');
+  r.ready();
+  r.run(5);
+  // The drift: the guest has rocks the host doesn't, with the ids that the host's next shots get.
+  const w = k.world!, s = w.ships[1];
+  k.setRendering(true);
+  const rocks = [0, 1, 2].map((i) => w.spawnAsteroid({ x: s.x + 300 + i * 100, y: s.y, vx: 0, vy: 0, r: 40 }).id);
+  k.tick(1 / 60);
+  const before = new Map(views);
+  assert.ok(rocks.every((id) => before.has(id)));
+  k.setRendering(false); // (what happens until the resync needs no drawing)
+  const { held } = them;
+  them.held = { ...held, primary: true };
+  r.runUntil(() => k.online!.lock!.resyncs > 0, 'the two are out of step');
+  them.held = held;
+  k.setRendering(true);
+  k.tick(1 / 60);
+  const shots = k.world!.projectiles.filter((shot) => rocks.includes(shot.id));
+  assert.ok(shots.length > 0);
+  for (const shot of shots) assert.notEqual(views.get(shot.id), before.get(shot.id), 'not drawn as a rock');
+  for (const ship of k.world!.ships) assert.equal(views.get(ship.id), before.get(ship.id), 'a ship keeps its look');
+});
+
+test('an online pause that lands in the middle of a frame leaves the ships clear and still', async () => {
+  // A fixed delay: the two long frames below are as long as it makes them.
+  const { p } = await dueling(() => hosting({ host: { 'config/net.json': { adaptiveDelay: false } } })), k = p.game, lock = k.online!.lock!, w = k.world!;
+  k.setRendering(true);
+  Object.assign(w.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
+  Object.assign(w.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
+  // The ships have jumped, and the one frame before the pause isn't enough for the camera to follow.
+  k.renderer.updateCamera(w, 0, true);
+  // The guest's keys are all here, so that the host can play long frames.
+  for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
+  k.acc = 0;
+  lock.request = 'pause';
+  const at = () => w.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x), frame = (lock.delayTicks - 2) * w.dt; // the pause takes effect two steps into the second one
+  k.tick(frame);
+  assert.equal(lock.paused, false);
+  k.tick(frame);
+  assert.equal(lock.paused, true);
+  const spots = k.renderer.shipSpots(w), first = at();
+  assert.equal(spots.length, 2);
+  for (const s of spots) assert.ok(p.html('id="pause"').includes(`at ${Math.round(s.x)}px ${Math.round(s.y)}px`), 'the dimming has a hole at the ship');
+  for (let i = 0; i < 10; i++) { k.tick(1 / 90); assert.deepEqual(at(), first, 'the ships hold still'); }
 });

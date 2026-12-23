@@ -1,7 +1,7 @@
 // The sun's glow on a graphics card that is strict about the maths. GLSL leaves a power of
 // a negative number undefined: software GL gives a harmless number, but a card may give none at all (NaN), and the bloom
 // spreads one such pixel over the whole picture, which goes black for that frame.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noReflections } from './fixtures.ts';
 import type { Camera, Mesh, ShaderMaterial } from 'three';
 
 test.use({ viewport: { width: 320, height: 200 } });
@@ -18,6 +18,7 @@ test('a sun\'s glow cannot black out the screen where it fades to nothing', asyn
         void main()${main.replace(falls, falls.replace('pow', 'strictPow'))}`);
     };
   });
+  await noReflections(page);
   await openGame(page);
   const brightness = await page.evaluate(async () => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl.getContext();
@@ -52,6 +53,7 @@ test('a sun\'s glow cannot black out the screen where it fades to nothing', asyn
 });
 
 test('no sun\'s glow, black hole\'s disc or gravity well has a seam to its left, where the angle round it starts again', async ({ page }) => {
+  await noReflections(page);
   await openGame(page);
   const seams = await page.evaluate(async () => {
     const k = window.kirbyMelee, r = k.renderer, gl = r.gl.getContext();

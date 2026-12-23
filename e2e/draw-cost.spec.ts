@@ -1,7 +1,7 @@
 // What a frame costs to draw, counted rather than timed (the test machines
 // have no GPU): how often the arena and the sky are sent to it, and how much
 // of the particle batches. Slow phones and laptops pay for each of these.
-import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { test, expect, openGame, noPixels, noReflections } from './fixtures.ts';
 import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 
@@ -14,15 +14,21 @@ async function resizeTo(page: Page, width: number, height: number): Promise<void
   await page.waitForFunction((aspect) => Math.abs(window.kirbyMelee.renderer.aspect - aspect) < 1e-6, width / height);
 }
 
-/** Start a duel between two computer pilots and draw its first frame. */
-async function startFight(page: Page): Promise<void> {
+/**
+ * Start a duel between two computer pilots and draw its first frame. If that isn't `seen`, all is made ready for
+ * it but the picture (nor do hulls mirror anything later), which saves most of its time.
+ */
+async function startFight(page: Page, { seen = true } = {}): Promise<void> {
+  if (!seen) await noReflections(page);
   await openGame(page);
-  await page.evaluate(() => {
-    const k = window.kirbyMelee;
+  await page.evaluate((seen) => {
+    const k = window.kirbyMelee, { composer } = k.renderer, compose = composer.render;
+    if (!seen) composer.render = () => {};
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
     k.setRendering(true);
     k.tick(1 / 60);
-  });
+    composer.render = compose;
+  }, seen);
 }
 
 test('copies of the arena that are out of view cost no draw calls, even with sparks flying', async ({ page }) => {
@@ -256,7 +262,7 @@ test("the central body's pictures are asked for before the sky's", async ({ page
 
 test('dust hides the galaxies and stars behind it, not the stars in front, and its gas adds light', async ({ page }) => {
   await plainPictures(page);
-  await startFight(page);
+  await startFight(page, { seen: false });
   await skyReady(page);
   const lit = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, { picture } = r.sky!;
@@ -326,10 +332,13 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
   });
   /** How many shaders each of a few matches in a row builds. */
   const built = (matches: number) => page.evaluate(async (matches) => {
-    const k = window.kirbyMelee, gl = k.renderer.gl.getContext();
+    const k = window.kirbyMelee, gl = k.renderer.gl.getContext() as WebGL2RenderingContext;
     let n = 0;
     const link = gl.linkProgram;
     gl.linkProgram = (p) => { n++; link.call(gl, p); };
+    // (These frames are not looked at, so nothing is painted.)
+    const draws = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements'] as const;
+    for (const draw of draws) gl[draw] = () => {};
     const counts: number[] = [];
     for (let match = 0; match < matches; match++) {
       k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [false, false], seed: 5 });
@@ -338,6 +347,7 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
       n = 0;
     }
     gl.linkProgram = link;
+    for (const draw of draws) delete (gl as Partial<typeof gl>)[draw];
     return counts;
   }, matches);
   expect((await built(2))[1], 'shaders built for a match just like the last').toBe(0);
@@ -365,8 +375,8 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
   });
   expect(firstFrame, 'deep blue from the first frame on').toBeGreaterThan(20);
   // (New shaders are built in the background, and what needs them waits out of sight.)
-  await expect.poll(async () => { const now = await look(); return Math.abs(now.ship / before.ship - 1); }, { timeout: 40_000 }).toBeLessThan(0.05);
-  const after = await look();
+  let after = before;
+  await expect.poll(async () => { after = await look(); return Math.abs(after.ship / before.ship - 1); }, { timeout: 40_000 }).toBeLessThan(0.05);
   after.empty.forEach((v, i) => expect(v).toBeCloseTo(before.empty[i], 0));
 
   // A match freed from here on leaves its shaders for the next, as before the reset.
@@ -404,8 +414,8 @@ test('the arena is drawn at the screen\'s own sharpness when that changes, with 
 });
 
 test('the stars are smaller in a low window, such as a phone\'s, so they don\'t crowd it', async ({ page }) => {
-  await page.setViewportSize({ width: 640, height: 720 });
-  await startFight(page);
+  await page.setViewportSize({ width: 200, height: 720 });
+  await startFight(page, { seen: false });
   // How far across the brightest star is drawn, in pixels.
   const across = () => page.evaluate(() => {
     const { gl, sky, bgCamera } = window.kirbyMelee.renderer, stars = sky!.stars[1];
@@ -426,7 +436,7 @@ test('the stars are smaller in a low window, such as a phone\'s, so they don\'t 
   });
   const full = await across();
   expect(full, 'the star is drawn').toBeGreaterThan(10);
-  await page.setViewportSize({ width: 640, height: 360 });
+  await page.setViewportSize({ width: 200, height: 360 });
   await expect.poll(async () => (await across()) / full, { message: 'half as high' }).toBeLessThan(0.65);
   expect((await across()) / full).toBeGreaterThan(0.35);
   // The next match's sky starts out right.

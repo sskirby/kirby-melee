@@ -143,28 +143,6 @@ test('the button is in the corner, clear of the rest of the menu, and long key n
   }
 });
 
-test('online, someone who opens it is not ready any more, and it closes as a match starts, not before', async ({ page }) => {
-  await openGame(page);
-  const sent = await page.evaluate(() => {
-    const k = window.kirbyMelee, sent: { type?: string; pick?: { ready?: boolean } }[] = [];
-    k.setRendering(false);
-    k.connectOnline({ send: (m: object) => { sent.push(m); }, close() {} } as unknown as NetLink, 0, 'TEST');
-    k.picks[0].ready = true;
-    k.render();
-    sent.length = 0;
-    k.showHowToPlay(true);
-    return { ready: k.picks[0].ready, told: sent.length };
-  });
-  expect(sent.ready).toBe(false);
-  expect(sent.told, 'the other player is told').toBeGreaterThan(0);
-  await expect(screen(page)).toContainText('either set');
-  // The host's new tweaks, or the other player leaving, go through this.
-  await page.evaluate(() => window.kirbyMelee.showMenu());
-  await expect(screen(page)).toBeVisible();
-  await page.evaluate(() => { const k = window.kirbyMelee; k.setOverlay(null); k.setOverlay('menu'); });
-  await expect(screen(page)).toHaveCount(0);
-});
-
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 

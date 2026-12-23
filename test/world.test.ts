@@ -250,7 +250,7 @@ test('bombs that hit in the same step all go off, on hulls or on each other, and
   }
 });
 
-test('a rock that a shot breaks in the step in which a bomb sets it off goes off whole', () => {
+test('a rock that a shot breaks in the step in which a bomb sets it off goes off all the same', () => {
   for (const r of [40, 15]) {
     const { w, s, t } = duel('formic_breaker', 'red_marlin', { rules: weightless });
     w.useAbility(s, 'secondary');
@@ -261,8 +261,10 @@ test('a rock that a shot breaks in the step in which a bomb sets it off goes off
     Object.assign(bomb, { x: -r, y: 900, vx: 0, vy: 0 });
     Object.assign(bolt, { x: r, y: 900, vx: 0, vy: 0 });
     w.collide();
+    const pieces = w.asteroids.slice(1);
+    assert.equal(pieces.length > 0, r === 40);
     const { explode } = ability(s.cfg, 'secondary', 'projectile');
-    assert.deepEqual(w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [e.size] : [])), [explode!.radius, r * explode!.chain!.radiusPerSize]);
+    assert.deepEqual(w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [e.size] : [])), [explode!.radius, ...pieces.map((a) => a.r), r].map((size, i) => (i ? size * explode!.chain!.radiusPerSize : size)));
     assert.equal(w.asteroids.filter((a) => a.alive).length, 0, 'nor is anything left of it');
   }
 });

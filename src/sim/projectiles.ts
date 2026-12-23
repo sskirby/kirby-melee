@@ -268,6 +268,8 @@ function detonate(world: World, p: Projectile): void {
   const dmg = ex.damage * p.mult;
   const queue = [{ x: p.x, y: p.y, radius: ex.radius }];
   const done = new Set<number>();
+  // A rock that something else has broken in this very step goes off all the same: which came first is chance.
+  const broken = ex.chain ? (world.turns?.rocks ?? []).filter((a) => !a.alive) : [];
   while (queue.length) {
     const b = queue.shift()!;
     world.emit({ type: 'explosion', x: b.x, y: b.y, size: b.radius, color: p.color, debris: true, what: 'blast' });
@@ -292,14 +294,11 @@ function detonate(world: World, p: Projectile): void {
     for (const q of world.projectiles) {
       if (q.alive && q !== p && q.owner.player !== owner.player && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
     }
-    // (A rock that something else has broken in this very step goes off all the same, and its pieces with it: which came first is chance.)
-    const whole = ex.chain ? world.turns?.rocks : null;
-    for (const a of whole ? new Set([...whole, ...world.solidAsteroids()]) : world.solidAsteroids()) {
-      if (!(a.alive || whole?.includes(a)) || done.has(a.id) || !inBlast(a)) continue;
+    for (const a of [...world.solidAsteroids(), ...broken]) {
+      if (done.has(a.id) || !inBlast(a)) continue;
       done.add(a.id);
       if (ex.chain) {
         if (a.alive) destroyAsteroid(world, a, false);
-        if (whole && !whole.includes(a)) continue;
         queue.push({ x: a.x, y: a.y, radius: a.r * ex.chain.radiusPerSize });
       } else {
         shove(a, 0.5);
