@@ -421,8 +421,10 @@ for (const kind of ['star', 'blackHole'] as const) {
     const caught = release(w, s, 500, 0), beside = release(w, s, 0, 500);
     const crew = s.crew; // without the crew they took along
     assert.ok(caught.ab.crewFromShip);
-    steps(w, 0.4);
+    const seen: SimEvent[] = [];
+    for (let i = 0; i < 0.4 / w.dt; i++) { w.step([]); seen.push(...w.drainEvents()); }
     assert.equal(caught.alive, false);
+    assert.deepEqual(seen.filter((e) => e.type === 'explosion' || e.type === 'fizzle').map((e) => [e.type, e.what]), [['explosion', 'drone']], 'it blows up');
     assert.equal(beside.alive, true);
     assert.equal(s.crew, crew, 'nobody aboard it comes back');
   });
@@ -460,4 +462,39 @@ test('nothing burns up during the warning, nor where a flare\'s front is still t
   assert.deepEqual([near.alive, far.alive], [true, true], 'the front is between them');
   steps(w, 0.3);
   assert.deepEqual([near.alive, far.alive], [true, false]);
+});
+
+test('a jet burns nothing until it fires, and then whatever touches its edge', () => {
+  const { w, h, s } = firing('blackHole', 'mire_leech');
+  const inside = leave(w, s, 'secondary', 500, 0);
+  const touching = leave(w, s, 'secondary', 600, jets.width / 2 + inside.r - 1), beside = leave(w, s, 'secondary', 700, jets.width / 2 + inside.r + 1);
+  // (The mines drift toward an enemy: nobody is near enough to matter in a step.)
+  for (const phase of ['calm', 'warning'] as const) {
+    Object.assign(h, { phase, t: 1, duration: 1 });
+    w.step([]);
+    assert.deepEqual([inside.alive, touching.alive, beside.alive], [true, true, true], phase);
+  }
+  Object.assign(h, { phase: 'firing', t: 1, duration: 1 });
+  w.step([]);
+  assert.deepEqual([inside.alive, touching.alive, beside.alive], [false, false, true]);
+});
+
+test('a flare with a front of no depth still skips nothing it rolls over', () => {
+  const { w, s, h } = firing('star', 'stasis_warden');
+  w.game.centralBody.solarFlares = { ...flares, thickness: 0 };
+  h.front = 400;
+  const missiles = Array.from({ length: 40 }, (_, i) => Object.assign(leave(w, s, 'primary', 500 + i, 0), { homing: null }));
+  steps(w, 0.2);
+  assert.equal(missiles.filter((p) => p.alive).length, 0);
+});
+
+test('the computer pilot launches no drones, knives or mines from inside a firing jet', () => {
+  for (const [ship, slot] of [['bastion_carrier', 'secondary'], ['polite_disagreement', 'primary'], ['mire_leech', 'secondary']] as const) {
+    const { w, h, s, t } = firing('blackHole', ship);
+    Object.assign(s, { x: 500, y: 0 });
+    Object.assign(t, { x: 500, y: 250 });
+    assert.equal(new AIPilot(w, s).think()[slot], false, ship);
+    h.phase = 'calm';
+    assert.equal(new AIPilot(w, s).think()[slot], true, `${ship}, once it is over`);
+  }
 });

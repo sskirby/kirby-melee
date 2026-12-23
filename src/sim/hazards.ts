@@ -3,8 +3,8 @@
 // thing. A star's solar flare is a wedge of fire whose front rolls outward and
 // disables every ship it catches; a black hole's ion jets shoot out both ways
 // along a slowly turning axis and push whatever falls in gravity away from it.
-// Both burn up the missiles, mines, bombs and drones they touch, whoever's they
-// are, but never hurt a ship. A planet has none.
+// Both burn up the drones they touch, and the shots that can be shot down
+// (missiles, mines), whoever's they are, but never hurt a ship. A planet has none.
 
 import { FULL_TURN, HALF_TURN, angularRadius, normAngle, radians, toRadians, turnIn, turned } from '../angles.ts';
 import { Ray } from '../ray.ts';
@@ -100,13 +100,14 @@ function catchInFlare(world: World, h: Hazard, f: SolarFlareConfig): void {
 
 /** Whether the front of an erupting flare is passing over `b`. */
 function inFlareFront(world: World, h: Hazard, b: Body): boolean {
-  const d = world.arena.distance(h, b);
-  return d + b.r >= h.front - flareConfig(world).thickness && d - b.r <= h.front && inFlareWedge(world, h, b, b.r);
+  const d = world.arena.distance(h, b), f = flareConfig(world);
+  const depth = Math.max(f.thickness, f.speed * world.dt); // at least as far as it moves in a step, so that it skips nothing
+  return d + b.r >= h.front - depth && d - b.r <= h.front && inFlareWedge(world, h, b, b.r);
 }
 
 /**
- * Burn up every shot that can be shot down (missiles, mines, bombs) and every drone in a firing hazard, latched on
- * or not. A bomb doesn't go off, so that a hazard hurts no ship. The crew aboard a drone is lost with it.
+ * Burn up every shot that can be shot down (missiles, mines, a nova bomb) and every drone in a firing hazard, latched on
+ * or not. The bomb doesn't go off, so that a hazard hurts no ship. The crew aboard a drone is lost with it.
  */
 function burnUp(world: World, h: Hazard): void {
   const caught = (b: Body) => (h.type === 'flare' ? inFlareFront(world, h, b) : inHazardPath(world, h, b, b.r));

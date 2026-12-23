@@ -608,6 +608,7 @@ export class AIPilot {
     // or changes how we fly and hit from then on.
     const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? other.energyCost * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
+    if (affordable && this.burnsAtOnce(ab)) return false;
 
     switch (ab.type) {
       case 'projectile':
@@ -651,6 +652,13 @@ export class AIPilot {
         ab satisfies never; // every type has its case above, held ones included, or this doesn't type-check
         return false;
     }
+  }
+
+  /** Are we in a firing ion jet, which would burn up what this launches? (A flare that catches us shuts our weapons down anyway.) */
+  burnsAtOnce(ab: Ability): boolean {
+    const w = this.world, s = this.ship;
+    return (ab.type === 'summon' || (ab.type === 'projectile' && !!ab.shootable))
+      && w.hazards.some((h) => h.type === 'jets' && h.phase === 'firing' && inHazardPath(w, h, s, s.r));
   }
 
   /** Jump ahead, with the energy for it: through an enemy, out of trouble or to close in? `other` is our other ability. */
