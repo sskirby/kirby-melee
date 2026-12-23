@@ -451,11 +451,11 @@ function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbilit
 export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | ImprobabilityAbility): void {
   const enemy = enemyToSeek(world, s);
   if (ab.destination === 'behindEnemy' && enemy) {
-    // Fold space to just behind the enemy, matching its course and heading.
+    // Fold space to just behind the enemy, facing it. The ship keeps its own velocity, so a jump at the wrong moment drifts out of place.
     const back = ab.behindDistance ?? 220;
     const c = world.arena.pointFrom(enemy, enemy.angle, -back);
     if (world.arena.distance(c, world.centralBody) > world.centralBody.r + s.r + 30) {
-      land(world, s, c, ab.color, by, { vx: enemy.vx, vy: enemy.vy, angle: enemy.angle });
+      land(world, s, c, ab.color, by, { angle: enemy.angle });
       return;
     }
   }

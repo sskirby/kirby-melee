@@ -93,6 +93,10 @@ const FOLD_HOLD_BACK = 3;
 const FOLD_MIN_DISTANCE = 500;
 /** ...and with energy left over for this many shots of the main weapon once there. */
 const FOLD_SHOTS_TO_SPARE = 2;
+/** ...and only if this many seconds after landing... */
+const FOLD_DRIFT_TIME = 1;
+/** ...our drift would still have us within this many times the distance we like to fight at. */
+const FOLD_DRIFT_RANGES = 1.5;
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
 /** How many shots an enemy drone near us is worth, to an effector or any other area that clears the space around us: it keeps coming back. */
@@ -671,9 +675,19 @@ export class AIPilot {
   wantTeleport(ab: TeleportAbility, sit: Situation, other: Ability | undefined): boolean {
     const s = this.ship;
     const { enemy, distance, danger } = sit;
-    if (ab.destination === 'behindEnemy') return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > FOLD_MIN_DISTANCE && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE;
+    if (ab.destination === 'behindEnemy') {
+      return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > FOLD_MIN_DISTANCE && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE
+        && this.driftKeepsUsBehind(ab, enemy, sit.preferredRange);
+    }
     if (sit.bodyDistance < sit.bodySafeDistance * TELEPORT_FALL_SHARE) return true;
     return !!enemy && s.crew < s.crewMax * TELEPORT_LOW_CREW && distance < TELEPORT_ENEMY_DISTANCE;
+  }
+
+  /** If we folded in behind this enemy now, would our own drift (a jump doesn't change it) leave us near enough to fight for a while? */
+  driftKeepsUsBehind(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
+    const s = this.ship;
+    const dx = cos(enemy.angle) * ab.behindDistance, dy = sin(enemy.angle) * ab.behindDistance; // from where we'd land to the enemy
+    return separationAfter(dx, dy, enemy.vx - s.vx, enemy.vy - s.vy, FOLD_DRIFT_TIME) < preferredRange * FOLD_DRIFT_RANGES;
   }
 
   /** Start a buff (a ram, an evasive field, a dead stop or a boost)? Also steers a ram, through `sit`. */
