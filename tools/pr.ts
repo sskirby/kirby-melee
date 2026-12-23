@@ -197,7 +197,7 @@ async function explain(jobs: { id: number; name: string; html_url: string }[]): 
 
 /** Waits until the PR's last commit has these checks and none is still running. Returns the PR as it then is. Stops if that commit isn't `head`, if given. */
 async function checked(number: string, needed: string[], head?: string): Promise<Pull> {
-  let looks = 0;
+  let looks = 0, stopped = 0;
   const { pr, failed } = await until(`the checks of PR ${number}`, async () => {
     const pr = await pull(number);
     if (pr.state !== 'open') throw new Stop(`PR ${number} is ${pr.merged ? 'already merged' : 'closed'}.`);
@@ -210,7 +210,8 @@ async function checked(number: string, needed: string[], head?: string): Promise
     const { failed, waiting } = standing(shown ? [...runs, shown] : runs, needed);
     // A cancelled job was stopped for a newer run, which may not be listed yet: of the stamps' job, after an edit of the description, or of
     // the tests, when GitHub started them twice. The checks that sum up a run stay red until the newer run gets to its own.
-    if (failed.length && (failed.some((c) => c.conclusion === 'cancelled') || failed.every((c) => c.name === STAMPS_JOB || c.name === CI)) && ++looks < LOOKS_FOR_CHECK) return undefined;
+    if (runs.some((c) => c.status !== 'completed')) stopped = 0;
+    else if (failed.length && (failed.some((c) => c.conclusion === 'cancelled') || failed.every((c) => c.name === STAMPS_JOB || c.name === CI)) && ++stopped < LOOKS_FOR_CHECK) return undefined;
     if (!waiting.length) return { pr, failed };
     // Only a check that hasn't started is missing, or the stamps' is still waiting: right after a stamp, or because its job broke.
     if (waiting.every((w) => needed.includes(w) && !runs.some((c) => c.name === w))) {

@@ -195,6 +195,13 @@ test('a run that was stopped for a second one of the same commit is not taken fo
   const stopped = [check(1, 'unit', 'cancelled'), check(2, 'CI passed', 'failure')], begun = [...stopped, check(4, 'unit', null)];
   const { ok, said } = await pr(github({}, [stopped, stopped, begun, [...stopped, check(4, 'unit', 'success')], [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')]]), 'ci', '7');
   assert.ok(ok, said);
+  // However long either run is at work before.
+  const winding = [stopped[0], check(2, 'CI passed', null)], passed = [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')];
+  const slow = await Promise.all([1, 2, 3, 4, 5, 6].flatMap((n) => [
+    [...Array<Check[]>(n).fill(winding), stopped, begun, passed],
+    [stopped, ...Array<Check[]>(n).fill(begun), [...stopped, check(4, 'unit', 'success')], passed],
+  ]).map((answers) => pr(github({}, answers), 'ci', '7')));
+  assert.deepEqual(slow.filter((r) => !r.ok).map((r) => r.said), []);
   const red = await pr(github({}, [stopped]), 'ci', '7'); // no second run comes
   assert.match(red.said, /^Failed on aaaaaaa/);
 });
