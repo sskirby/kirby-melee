@@ -23,6 +23,7 @@ import { ParticlePool, type Particle } from './particle-pool.ts';
 import { AbilityFx } from './fx/auras.ts';
 import { Pulses } from './fx/fields.ts';
 import { RockChunks } from './fx/rock-chunks.ts';
+import { Ground } from './fx/ground.ts';
 import { instantBeam, type FxHost } from './fx/beams.ts';
 import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
@@ -128,6 +129,8 @@ export class Renderer {
   bloomPass: UnrealBloomPass;
   /** Drawing with game.json render.quality.low (a phone or tablet). */
   lowPower: boolean;
+  /** What sparks and wreckage bounce off: the central body. */
+  ground: Ground;
   explosions: Explosions;
   /** Ability looks on and around ships (src/fx/auras.ts). */
   abilityFx!: AbilityFx;
@@ -223,10 +226,11 @@ export class Renderer {
     // No theme yet: the first match (or the menu's demo) rolls its own, and the
     // first drawn frame builds it (buildTheme), falling back to the look seed 0
     // rolls if nothing set one.
+    this.ground = new Ground(this.arena, game.centralBody);
     this.buildParticles();
-    this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args));
+    this.explosions = new Explosions(this.root, game, (...args) => this.spawnParticles(...args), this.ground);
     this.pulses = new Pulses(this.root);
-    this.rockChunks = new RockChunks(this.root);
+    this.rockChunks = new RockChunks(this.root, this.ground);
     this.shaders = new ShaderGate(this.gl);
 
     this.geo = {
@@ -352,6 +356,7 @@ export class Renderer {
     if (this.centralBody) { this.root.remove(this.centralBody.obj); this.centralBody.dispose(); }
     this.centralBody = new CentralBodyView(this.game, theme.centralBody, this.lowPower);
     this.root.add(this.centralBody.obj);
+    this.ground.r = theme.centralBody.radius;
     if (this.sky) { this.bgScene.remove(this.sky.obj); this.sky.dispose(); }
     this.sky = new SkyView(this.game, theme.background, this.gl.getPixelRatio(), window.innerHeight);
     this.bgScene.add(this.sky.obj);
@@ -673,6 +678,7 @@ export class Renderer {
       const k = d.life / d.max;
       d.x += d.vx * dt;
       d.y += d.vy * dt;
+      this.ground.keepOut(d, d);
       pos[i * 3] = d.x;
       pos[i * 3 + 1] = d.y;
       pos[i * 3 + 2] = 5;

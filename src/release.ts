@@ -4,12 +4,17 @@
 
 declare const __RELEASE__: string;
 declare const __BUILT__: number;
+declare const __RULES__: string;
 
-/** `id`: the commit it was built from, or 'dev' for a copy not built by GitHub Actions. `at`: when it was built (ms since 1970), which tells which of two is older. */
-export interface Release { id: string; at: number }
+/**
+ * `id`: the commit it was built from, or 'dev' for a copy not built by GitHub Actions. `at`: when it was built (ms since 1970), which
+ * tells which of two is older. `rules`: the rulesHash (src/gauntlet.ts) of its config files. The page fetches those on their own, so just
+ * after an update it can have the old scripts and the new files.
+ */
+export interface Release { id: string; at: number; rules?: string }
 
 /** (Node, which runs the tests, has no build.) */
-export const RELEASE: Release = typeof __RELEASE__ === 'string' ? { id: __RELEASE__, at: __BUILT__ } : { id: 'dev', at: 0 };
+export const RELEASE: Release = typeof __RELEASE__ === 'string' ? { id: __RELEASE__, at: __BUILT__, rules: __RULES__ } : { id: 'dev', at: 0 };
 
 /** Is what another browser says it runs (unchecked) another release than `ours`? A copy that doesn't know its own can't tell, and a protocol version has to do. */
 export function otherRelease(ours: Release, theirs: unknown): boolean {

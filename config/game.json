@@ -19,7 +19,8 @@
     "minDamage": 1,
     "slingshot": {
       "radiusMultiplier": 4.6,
-      "maxSpeedMultiplier": 3
+      "maxSpeedMultiplier": 4,
+      "thrustMultiplier": 2
     },
     "solarFlares": {
       "interval": [6, 10],
@@ -73,10 +74,7 @@
       },
       "shower": {
         "weight": 1,
-        "speed": [
-          200,
-          320
-        ],
+        "speed": [100, 160],
         "spread": 10
       }
     }
@@ -408,9 +406,10 @@
     "firstInterval": [8, 12],
     "interval": [30, 30],
     "arrivalSeconds": 2,
-    "lifetime": 12,
+    "lifetime": 20,
     "radius": 20,
     "orbitRadii": [2.8, 3.6],
+    "orbitSpeedMultiplier": 0.4,
     "kinds": [
       { "name": "Repair crate", "weight": 1, "color": "#5fd68a", "crewShare": 0.25 },
       { "name": "Power cell", "weight": 1, "color": "#5fa8ff", "energyShare": 1, "seconds": 8, "regenMultiplier": 2 },

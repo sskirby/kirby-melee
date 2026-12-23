@@ -158,22 +158,24 @@ function attack(world: World, s: Ship, keys: Keys): void {
   s.prev = { ...input };
 }
 
+/** How hard `s`'s engine pushes when the ship is this far from the central body's centre: harder in the slingshot zone. */
+export function engineThrust(world: World, s: Ship, distance: number): number {
+  return s.cfg.thrust * statMultiplier(s, 'thrustMultiplier') * world.slingshotMultiplier('thrustMultiplier', distance);
+}
+
 /**
  * What `s`'s engine, burning along its nose for `dt` seconds, does to `body`:
  * the ship itself, or a copy of it that the computer pilot tries a move out on.
  */
 export function burnEngine(world: World, s: Ship, body: Moving, dt: number): void {
-  const thrust = s.cfg.thrust * statMultiplier(s, 'thrustMultiplier');
+  const distance = world.arena.distance(body, world.centralBody);
   const maxSpeed = s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier');
   const before = speedOf(body);
-  kick(body, cos(s.angle), sin(s.angle), thrust * dt);
-  // Thrust alone can't push past maxSpeed, but it can still steer.
-  // Gravity is free to sling you faster than that, and so is
-  // thrust inside the central body's slingshot zone, so even a slow ship can
-  // dive, burn and climb out of a heavy body's pull.
-  let limit = Math.max(Math.min(before, s.cfg.maxSpeed * 2.5), maxSpeed);
-  limit = Math.max(limit, maxSpeed * world.slingshotMultiplier(body));
-  limitSpeed(body, limit);
+  kick(body, cos(s.angle), sin(s.angle), engineThrust(world, s, distance) * dt);
+  // Thrust alone can't push past maxSpeed, but it can still steer, and never slows a
+  // ship that gravity or a dive made faster. Inside the central body's slingshot zone
+  // it may push further, so even a slow ship can dive, burn and climb out of a heavy body's pull.
+  limitSpeed(body, Math.max(before, maxSpeed * world.slingshotMultiplier('maxSpeedMultiplier', distance)));
 }
 
 /** Buffs, a transformed mode and power-ups multiply a ship's thrust, top speed, turning and damage. */

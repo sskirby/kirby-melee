@@ -39,7 +39,7 @@ export class CentralBodyView {
       this.spin = this.look.spin;
     }
 
-    // The slingshot zone: inside this dashed ring, thrust may pass top speed.
+    // The slingshot zone: inside this dashed ring, engines are stronger and may pass top speed.
     const sling = at.slingshot && at.slingshot.radiusMultiplier > 0 ? at.slingshot.radiusMultiplier : 0;
     if (sling) {
       const r = p.radius * sling, dashes = 48, mat = new THREE.MeshBasicMaterial({ color: atmoColor, transparent: true, opacity: 0.22, depthWrite: false });

@@ -159,6 +159,10 @@ their failures and totals. Keep new tools that way. If you don't know how much a
   `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest
   who reloads mid-match into a newer one plays on with the host's older copy, unless the version differs. No test notices.
 
+- **The gauntlet's balance or points** change so much that new runs can't be compared with old ones: raise `SEASON`
+  (`src/sent-run.ts`), which starts a new shared leaderboard. A run on that list is played again by GitHub on the release it was
+  played on, so whatever a gauntlet fight starts with has to come from `GauntletRun.start` (`leaderboard/README.md`).
+
 ### Random-case tests
 
 A rule that must hold for any input (a round trip, both players ending in the same fight) can be a
