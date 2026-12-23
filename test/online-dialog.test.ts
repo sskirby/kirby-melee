@@ -669,7 +669,7 @@ test('a guest who loses touch mid-match gets back into the fight by itself, tryi
   assert.match(status(p), /Connecting to the host/);
   assert.equal(await letIn(p, true), token);
   game.online!.settled = true;
-  says({ type: 'match', start: match, duels: [], n: 0, p: false, by: -1, tally: [0, 0, 0], ended: false, round: 1, budgets: [100, 100] });
+  says({ type: 'match', start: match, duels: [], n: 0, p: true, by: 1, tally: [0, 0, 0], ended: false, round: 1, budgets: [100, 100] });
   assert.deepEqual(overlay(), ['playing', null]);
   play(p, 0.1);
   assert.match(p.text('pause'), /You are back in the fight\. Either of you can resume\./);
