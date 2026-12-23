@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: claude/project-thread-7hlh1f # (test/ci.test.ts checks)
+          ref: main # (test/ci.test.ts checks)
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - run: node tools/stamp.ts check ${{ github.event.pull_request.number }} --report
         env:
