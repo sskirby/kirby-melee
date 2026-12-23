@@ -158,7 +158,7 @@ export class BareGame {
 let open: RealGame | null = null;
 
 function close(): void {
-  if (open?.online) open.leaveOnline({ quiet: true });
+  if (open?.online || open?.overlay === 'online') open.leaveOnline({ quiet: true });
   clearTimeout(open?.toastTimer); // (or it would keep Node waiting)
   open = null;
 }
@@ -166,11 +166,12 @@ afterEach(close);
 
 /**
  * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the
- * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game.
+ * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game. `kept`: the
+ * same for this tab (sessionStorage), as after a reload.
  */
-export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: TweakFiles; saved?: Record<string, string> } = {}): Promise<BareGame> {
+export async function openGame({ tweaks: files = {}, saved = {}, kept = {} }: { tweaks?: TweakFiles; saved?: Record<string, string>; kept?: Record<string, string> } = {}): Promise<BareGame> {
   close();
-  const page = newPage(saved), tweaked = Object.keys(files).length;
+  const page = newPage(saved, kept), tweaked = Object.keys(files).length;
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
   const screen = new Screen();
   const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: fakeEditor });
