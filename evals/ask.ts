@@ -1,6 +1,6 @@
 // Asks a model about many names, some at the same time (README.md).
 
-import { judge, NoVerdict, type Client, type Judged } from './judge.ts';
+import { judge, NoVerdict, type Client, type Tokens } from './judge.ts';
 import type { Verdicts } from './score.ts';
 
 /** Names judged at the same time. */
@@ -11,7 +11,7 @@ const GIVE_UP = 8;
 export interface Asked {
   verdicts: Verdicts;
   /** All that was paid for, answers without a verdict included. */
-  tokens: Judged['tokens'];
+  tokens: Tokens;
   /** What went wrong, and with which names. */
   problems: Map<string, string[]>;
   /** It stopped before the last name. */
@@ -22,7 +22,7 @@ export async function askAll(client: Client, model: string, names: string[]): Pr
   const asked: Asked = { verdicts: new Map(), tokens: { input: 0, output: 0 }, problems: new Map(), gaveUp: false };
   const waiting = [...names];
   let inARow = 0;
-  const count = ({ input, output }: Judged['tokens']): void => {
+  const paid = ({ input, output }: Tokens): void => {
     inARow = 0;
     asked.tokens.input += input;
     asked.tokens.output += output;
@@ -30,14 +30,11 @@ export async function askAll(client: Client, model: string, names: string[]): Pr
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let name = waiting.shift(); name !== undefined && !asked.gaveUp; name = waiting.shift()) {
       try {
-        const { tokens, ...verdict } = await judge(client, model, name);
-        asked.verdicts.set(name, verdict);
-        count(tokens);
+        asked.verdicts.set(name, await judge(client, model, name, paid));
       } catch (error) {
         const problem = error instanceof Error ? error.message : String(error);
         asked.problems.set(problem, [...asked.problems.get(problem) ?? [], name]);
-        if (error instanceof NoVerdict) count(error.tokens);
-        else if (++inARow >= GIVE_UP) asked.gaveUp = true;
+        if (!(error instanceof NoVerdict) && ++inARow >= GIVE_UP) asked.gaveUp = true;
       }
     }
   }));

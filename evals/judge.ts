@@ -38,24 +38,18 @@ export type Client = { messages: { create(asked: Anthropic.MessageCreateParamsNo
 export interface Judged {
   rude: boolean;
   why: string;
-  tokens: { input: number; output: number };
 }
 
+export interface Tokens { input: number; output: number }
+
 /** The model answered, but with nothing to go by: it refused, was cut off, or wrote something else. */
-export class NoVerdict extends Error {
-  readonly tokens: Judged['tokens'];
-  constructor(why: string, tokens: Judged['tokens']) {
-    super(why);
-    this.tokens = tokens;
-  }
-}
+export class NoVerdict extends Error {}
 
 /** How often to ask when the answer comes out in the wrong shape. The API says so itself, and that asking again can help. */
 const TRIES = 3;
 
-/** The model's verdict on a name. Throws NoVerdict when its answer holds none, and the client's errors when none came. */
-export async function judge(client: Client, model: string, name: string): Promise<Judged> {
-  const tokens = { input: 0, output: 0 };
+/** The model's verdict on a name. Throws NoVerdict when its answer holds none, and the client's errors when none came. `paid` hears of each answer's tokens. */
+export async function judge(client: Client, model: string, name: string, paid: (tokens: Tokens) => void = () => {}): Promise<Judged> {
   for (let tried = 1; ; tried++) {
     const { content, stop_reason, usage } = await client.messages.create({
       model,
@@ -64,17 +58,16 @@ export async function judge(client: Client, model: string, name: string): Promis
       messages: [{ role: 'user', content: `The name, as a JSON string: ${JSON.stringify(name)}` }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: ANSWER } },
     });
-    tokens.input += usage.input_tokens;
-    tokens.output += usage.output_tokens;
+    paid({ input: usage.input_tokens, output: usage.output_tokens });
     if (stop_reason === 'schema_enforcement_failed' && tried < TRIES) continue;
-    if (stop_reason !== 'end_turn') throw new NoVerdict(`stopped by ${stop_reason}`, tokens);
+    if (stop_reason !== 'end_turn') throw new NoVerdict(`stopped by ${stop_reason}`);
     const answer = verdictIn(content.map((block) => (block.type === 'text' ? block.text : '')).join(''));
-    if (!answer) throw new NoVerdict('the answer has another shape', tokens);
-    return { ...answer, tokens };
+    if (!answer) throw new NoVerdict('the answer has another shape');
+    return answer;
   }
 }
 
-function verdictIn(text: string): Pick<Judged, 'rude' | 'why'> | null {
+function verdictIn(text: string): Judged | null {
   try {
     const { rude, why } = (JSON.parse(text) ?? {}) as Partial<Judged>;
     return typeof rude === 'boolean' && typeof why === 'string' ? { rude, why } : null;

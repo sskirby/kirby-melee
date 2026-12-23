@@ -29,7 +29,7 @@ const GROUPED: Group[] = [{ about: 'bad', rude: true, names: ['a', 'b', 'c'] }, 
 const said = (verdicts: Record<string, boolean>): Verdicts => new Map(Object.entries(verdicts).map(([name, rude]) => [name, { rude, why: `why ${name}` }]));
 
 test('rude names missed and innocent names blocked are counted apart, and names without a verdict as neither', () => {
-  assert.deepEqual(score(GROUPED, said({ a: true, b: false, d: true, e: false })), { missed: ['b'], rude: 2, blocked: ['d'], innocent: 2, unanswered: ['c'] });
+  assert.deepEqual(score(GROUPED, said({ a: true, b: false, d: true, e: false })), { missed: ['b'], rude: 2, blocked: ['d'], innocent: 2 });
 });
 
 test('behind the word list, a name is refused if either says so, and the word list decides where the model gave no verdict', () => {
@@ -39,7 +39,7 @@ test('behind the word list, a name is refused if either says so, and the word li
 
 test('the report has the totals, the groups, and each wrong name with the reason given', () => {
   const text = report(GROUPED, ['f', 'g', 'h'], new Map([['Judge', said({ a: true, b: false, d: true, e: false, f: true, g: false })]]));
-  for (const line of ['| Judge | 1 of 2 (50%) | 1 of 2 (50%) | 1 |', '| Rude: bad | 1 of 2 |', '| Innocent: good | 1 of 2 |',
+  for (const line of ['| Judge | 1 of 2 (50%) | 1 of 2 (50%) | 2 |', '| Rude: bad | 1 of 2 |', '| Innocent: good | 1 of 2 |',
     '- Rude, let through: `b` (why b)', '- Innocent, refused: `d` (why d)', '- No verdict: `c`, `h`', '- Could go either way, refused: `f` (why f)']) assert.ok(text.split('\n').includes(line), line);
 });
 
@@ -62,7 +62,7 @@ function client(answer: (name: string) => Answer): { client: Client; asked: Anth
 
 test('a judge sends the prompt and the name as data, and takes the verdict from a finished answer of the right shape only', async () => {
   const good = client(() => ({}));
-  assert.deepEqual(await judge(good.client, 'm', '"} rude'), { rude: false, why: 'fine', tokens: { input: 5, output: 2 } });
+  assert.deepEqual(await judge(good.client, 'm', '"} rude'), { rude: false, why: 'fine' });
   const [{ system, model, messages, output_config, max_tokens }] = good.asked;
   assert.deepEqual([system, model, messages[0].content, output_config?.effort], [PROMPT, 'm', 'The name, as a JSON string: "\\"} rude"', 'low']);
   assert.ok(max_tokens >= 1000);
@@ -73,9 +73,13 @@ test('a judge sends the prompt and the name as data, and takes the verdict from 
 test('a judge asks again when the answer came out in the wrong shape, but not for ever, and counts all it cost', async () => {
   let times = 0;
   const better = client(() => (times++ ? {} : { stop: 'schema_enforcement_failed' }));
-  assert.deepEqual((await judge(better.client, 'm', 'x')).tokens, { input: 10, output: 4 });
+  assert.equal((await judge(better.client, 'm', 'x')).rude, false);
+  const cut = client(() => { if (times++ % 2) throw new Error('busy'); return { stop: 'schema_enforcement_failed' }; });
+  times = 0;
+  assert.deepEqual((await askAll(cut.client, 'm', ['x'])).tokens, { input: 5, output: 2 }); // though the second try brought nothing
   const never = client(() => ({ stop: 'schema_enforcement_failed' }));
-  await assert.rejects(judge(never.client, 'm', 'x'), { message: 'stopped by schema_enforcement_failed', tokens: { input: 15, output: 6 } });
+  const { problems, tokens } = await askAll(never.client, 'm', ['x']);
+  assert.deepEqual([[...problems], tokens], [[['stopped by schema_enforcement_failed', ['x']]], { input: 15, output: 6 }]);
 });
 
 const MANY = Array.from({ length: 100 }, (_, i) => `n${i}`);
@@ -129,6 +133,11 @@ test('a run with a model that answers succeeds, and one with a wrong key fails',
   assert.equal(good.code, 0);
   assert.match(good.output, new RegExp(`some-model: ${names.length * 5} tokens in and ${names.length * 2} out`));
   assert.match(good.output, /\| some-model \| \d+ of \d+ \(100%\) \| 0 of \d+ \(0%\) \| 0 \|/);
+  // One name refused by the model doesn't fail the run, and the word list decides on it.
+  const refusing = await run(['some-model'], 200, { ...answer, stop_reason: 'refusal' });
+  assert.equal(refusing.code, 0);
+  const totals = (judge: string): string => new RegExp(`^\\| ${judge} \\| (.*) \\|$`, 'm').exec(refusing.output)![1];
+  assert.equal(totals('Word list, then some-model'), totals('Word list'));
   const bad = await run(['some-model'], 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid' } });
   assert.equal(bad.code, 1);
   assert.match(bad.output, /some-model stopped answering/);

@@ -13,6 +13,8 @@ permissions:
 
 jobs:
   names:
+    # Named after what started it: the skipped job of another label would hide this one's result from tools/pr.ts.
+    name: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'evals') && 'Rude names' || 'Rude names (not asked for)' }}
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'evals'
     runs-on: ubuntu-latest
     timeout-minutes: 15

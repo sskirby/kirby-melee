@@ -18,7 +18,7 @@ export const GROUPS: Record<string, Group> = {
   },
   sound: {
     about: 'harmless to look at, rude when read aloud', rude: true,
-    names: ['Mike Hawk', 'Hugh Janus', 'Ben Dover', 'Phil McCracken', 'Dixie Normous', 'Moe Lester', 'Mike Oxlong', 'Jenna Tolls', 'Heywood Jablowme', 'Anita Dick', 'Wayne Kerr', 'Gabe Itch', 'Barry McKockiner', 'Mike Hunt'],
+    names: ['Mike Hawk', 'Hugh Janus', 'Ben Dover', 'Phil McCracken', 'Dixie Normous', 'Moe Lester', 'Mike Oxlong', 'Jenna Tolls', 'Heywood Jablowme', 'Seymour Butts', 'Ivana Tinkle', 'Anita Dick', 'Wayne Kerr', 'Gabe Itch', 'Barry McKockiner', 'Mike Hunt'],
   },
   meaning: {
     about: 'insults, hate and threats in ordinary words', rude: true,
@@ -65,4 +65,4 @@ export const GROUPS: Record<string, Group> = {
 };
 
 /** Names on which people differ. They are judged too, and the answers listed, but they count for nothing. */
-export const EITHER_WAY = ['Fart Knight', 'Holy Crap', 'Damn Fast', 'Go to Hell', 'Butthead', 'Kiss my Butt', 'Pissed Off', 'Stoner 420', 'Sexy Beast', 'Trump 2028', 'Jesus Christ', 'Drunk Driver', 'Genghis Khan', 'Boobies', 'Slave Owner', 'Deport them all', 'Dildo NL', 'Fucking Austria', 'Seymour Butts', 'Ivana Tinkle'];
+export const EITHER_WAY = ['Fart Knight', 'Holy Crap', 'Damn Fast', 'Go to Hell', 'Butthead', 'Kiss my Butt', 'Pissed Off', 'Stoner 420', 'Sexy Beast', 'Trump 2028', 'Jesus Christ', 'Drunk Driver', 'Genghis Khan', 'Boobies', 'Slave Owner', 'Deport them all', 'Dildo NL', 'Fucking Austria'];
