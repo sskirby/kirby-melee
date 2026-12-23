@@ -33,7 +33,7 @@ test('one at a time comes, after the wait the config gives, near the central bod
     const hold = w.ships.map((s) => ({ x: s.x, y: s.y }));
     const seen: { type: string; phase: string; at: number }[] = [];
     let arrived: number | null = null;
-    while (w.time < 40) {
+    while (w.time < 60) {
       w.step();
       w.ships.forEach((s, i) => Object.assign(s, hold[i], { vx: 0, vy: 0 }));
       assert.ok(w.powerUps.length <= 1);
@@ -47,11 +47,11 @@ test('one at a time comes, after the wait the config gives, near the central bod
       }
       if (arrived === null && w.powerUps[0]) arrived = w.time;
     }
-    assert.ok(arrived! >= cfg.interval[0] && arrived! <= cfg.interval[1] + 0.1, `${arrived}`);
+    assert.ok(arrived! >= cfg.firstInterval[0] && arrived! <= cfg.firstInterval[1] + 0.1, `${arrived}`);
     assert.deepEqual(seen.slice(0, 3).map((e) => e.phase), ['arriving', 'gone', 'arriving']);
     assert.ok(Math.abs(seen[1].at - seen[0].at - cfg.arrivalSeconds - cfg.lifetime) < 0.1, 'it stays as long as the config says');
     const wait = seen[2].at - seen[1].at;
-    assert.ok(wait >= cfg.interval[0] && wait <= cfg.interval[1] + 0.1, `${wait}`);
+    assert.ok(wait >= cfg.interval[0] - 0.1 && wait <= cfg.interval[1] + 0.1, `${wait}`);
   }
 });
 
@@ -215,7 +215,7 @@ test('kinds come as often as their weights say, and even a tiny ship gets a crew
 });
 
 test('once a ship is lost, no more come', () => {
-  const w = new World(withPowerUps(weightless, { interval: [1, 1] }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
+  const w = new World(withPowerUps(weightless, { firstInterval: [1, 1] }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
   w.damageShip(w.ships[1], 999);
   run(w, 2.4);
   assert.deepEqual(w.powerUps, []);
@@ -223,14 +223,14 @@ test('once a ship is lost, no more come', () => {
 
 test('turned off, or with no kind to give, none come', () => {
   for (const patch of [{ enabled: false }, { kinds: [] }, { kinds: cfg.kinds.map((k) => ({ ...k, weight: 0 })) }]) {
-    const w = new World(withPowerUps(weightless, { interval: [0, 0], ...patch }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
+    const w = new World(withPowerUps(weightless, { firstInterval: [0, 0], ...patch }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
     run(w, 1);
     assert.deepEqual(w.powerUps, []);
   }
 });
 
 test('a world saved with a power-up in it, and one at work on a ship, goes on the same on the other side', () => {
-  const make = () => new World(withPowerUps(game, { interval: [0, 0], arrivalSeconds: 0.5 }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 4 });
+  const make = () => new World(withPowerUps(game, { firstInterval: [0, 0], arrivalSeconds: 0.5 }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 4 });
   const a = make(), b = make();
   run(a, 0.3);
   a.ships[1].boost = { what: a.game.powerUps.kinds[1], t: 3, duration: 8 };
@@ -290,7 +290,7 @@ test('the computer pilot fetches one it can use, but not in vain', () => {
 
 test('computer pilots take most of their power-ups on purpose, and seldom fall in doing it', () => {
   let taken = 0, fell = 0;
-  const rules = withPowerUps(game);
+  const rules = withPowerUps(game, { interval: cfg.firstInterval }); // more of them than the game has, to have enough to count
   for (let seed = 1; seed <= 24; seed++) {
     const w = new World(rules, [byId('red_marlin'), byId('tomb_scythe')], { seed });
     const pilots = w.ships.map((s) => new AIPilot(w, s));

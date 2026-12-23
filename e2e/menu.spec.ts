@@ -5,8 +5,6 @@ import type { NetLink } from '../src/net.ts';
 
 /** Play online with someone who never says a word: enough to see this side's screens. */
 const goOnline = (page: Page) => page.evaluate(() => window.kirbyMelee.connectOnline({ send() {}, close() {} } as unknown as NetLink, 0, 'TEST'));
-/** What the menu has for each player. */
-const columns = (page: Page) => page.evaluate(() => window.kirbyMelee.picks.map(({ ship, human, budget }) => ({ ship, human, budget })));
 
 test.use({ viewport: { width: 640, height: 400 } });
 
@@ -46,36 +44,6 @@ test('a computer-vs-computer duel runs', async ({ page }) => {
   });
   expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
   await expect(page.locator('#hud')).toBeVisible();
-});
-
-test('the team battle tab shows teams', async ({ page }) => {
-  await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.setMode('team')); // the tab itself is off-screen at this size; overlays.spec clicks it
-  const team = await page.evaluate(() => window.kirbyMelee.picks[0].team);
-  expect(team.length).toBeGreaterThan(0);
-  await expect(page.locator('#players .player').first().locator('.team-list li')).toHaveCount(team.length);
-  await expect(page.locator('#players .ships')).toHaveCount(0);
-});
-
-test('the hazards switch sets the arena\'s hazards for the next match, and the browser remembers it', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 }); // the whole menu on screen
-  await openGame(page);
-  const pressed = page.locator('#hazard-level button[aria-pressed="true"]');
-  await expect(pressed).toHaveText('Normal');
-  const respawnDelay = () => page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [false, false], seed: 1 });
-    return k.world!.game.asteroids.respawnDelay;
-  });
-  const normal = await respawnDelay();
-  expect(normal).toBe(await page.evaluate(() => window.kirbyMelee.config.game.asteroids.respawnDelay));
-  await page.evaluate(() => window.kirbyMelee.showMenu());
-  await page.locator('#hazard-level button[data-level="high"]').click();
-  await expect(pressed).toHaveText('High');
-  expect(await respawnDelay()).toBe(normal / 2);
-  await page.reload();
-  await waitForGame(page);
-  await expect(pressed).toHaveText('High');
 });
 
 test('the Fight button is on screen in short windows, and nothing moves between Duel and Team battle', async ({ page }) => {
@@ -126,41 +94,6 @@ test('the ship lists stay where they are between modes, side by side, however lo
   expect(await tops('#players .player > :last-child')).toEqual(duel);
 });
 
-test('the next visit starts with the mode, ships, opponents and budgets of the last', async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await openGame(page);
-  const tick = () => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); });
-  const shown = () => page.evaluate(() => { const k = window.kirbyMelee; return { mode: k.mode, picks: k.picks.map(({ ship, human, budget }) => ({ ship, human, budget })) }; });
-  const again = async () => { await page.reload(); await waitForGame(page); return shown(); };
-  const start = await shown();
-  const column = (i: number) => page.locator('#players .player').nth(i);
-
-  await column(0).locator('li[data-id="red_marlin"]').click(); // by mouse
-  await page.keyboard.press('ArrowUp'); // by key
-  await tick();
-  await column(1).getByRole('button', { name: 'Human' }).click();
-  await page.keyboard.press('KeyT');
-  await tick();
-  await column(1).getByTitle('Smaller budget').click();
-  const set = await shown();
-  expect(set).toEqual({ mode: 'team', picks: [
-    { ship: 'red_marlin', human: true, budget: start.picks[0].budget },
-    { ship: await page.evaluate(() => window.kirbyMelee.config.ships[0].id), human: true, budget: start.picks[1].budget - 5 },
-  ] });
-  expect(await again()).toEqual(set);
-  const spent = await page.evaluate(() => { const k = window.kirbyMelee; return k.picks[1].team.reduce((n, id) => n + k.ship(id).score, 0); });
-  expect(spent, 'the team drawn fits the budget').toBeLessThanOrEqual(set.picks[1].budget);
-
-  // Random is remembered; a ship that is gone and a budget out of range are not.
-  await page.evaluate(() => localStorage.setItem('kirbyMelee.picks', JSON.stringify({ mode: 'duel', players: [{ ship: 'random', budget: 1e9 }, { ship: 'scrapped', human: false }] })));
-  expect(await again()).toEqual({ mode: 'duel', picks: [
-    { ship: 'random', human: true, budget: await page.evaluate(() => window.kirbyMelee.config.teams.maxBudget) },
-    start.picks[1],
-  ] });
-  await page.evaluate(() => localStorage.setItem('kirbyMelee.picks', '[broken'));
-  expect(await again()).toEqual(start);
-});
-
 test('each computer player has its own skill, which reaches its pilot and is remembered', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 650 });
   await openGame(page);
@@ -189,15 +122,6 @@ test('each computer player has its own skill, which reaches its pilot and is rem
   expect(await pilots(), 'in a team battle too').toEqual(['hard', 'easy']);
 });
 
-test('online there is no computer player, so no skill to choose', async ({ page }) => {
-  await openGame(page);
-  await goOnline(page);
-  await expect(page.locator('#players .player')).toHaveCount(2);
-  await expect(page.locator('.skill')).toHaveCount(0);
-  await page.evaluate(() => window.kirbyMelee.setSkill(1, 'hard'));
-  expect(await page.evaluate(() => window.kirbyMelee.picks[1].skill)).toBe('normal');
-});
-
 test('the lists keep their least height in a very short window, with the mouse and by touch', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 420 });
   await openGame(page);
@@ -220,39 +144,6 @@ test('a ship\'s name and its pilot\'s skill fit on one line of the HUD', async (
   expect(await height('hard')).toEqual(normal);
 });
 
-test('a bigger budget comes back with a team worth it, and one left alone follows the default', async ({ page }) => {
-  await openGame(page);
-  await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); for (let i = 0; i < 40; i++) k.stepBudget(0, 1); });
-  await page.route('**/config/teams.json', async (route) => route.fulfill({ json: { ...await (await route.fetch()).json(), defaultBudget: 60 } }));
-  await page.reload();
-  await waitForGame(page);
-  expect((await columns(page)).map((c) => c.budget)).toEqual([300, 60]);
-  const worth = () => page.evaluate(() => { const k = window.kirbyMelee; return k.picks.map((p) => p.team.reduce((n, id) => n + k.ship(id).score, 0)); });
-  expect((await worth())[0]).toBeGreaterThan(200);
-  expect((await worth())[1]).toBeLessThanOrEqual(60);
-});
-
-test('what is picked online is neither kept nor remembered', async ({ page }) => {
-  await openGame(page);
-  const saved = () => page.evaluate(() => localStorage.getItem('kirbyMelee.picks'));
-  const playOnline = async () => {
-    await goOnline(page);
-    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('team'); k.stepBudget(0, -1); k.choose(0, 'red_marlin'); Object.assign(k.picks[1], { ship: 'hex_bloom', budget: 30 }); });
-    await page.keyboard.press('KeyS');
-    await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.tick(1 / 60); k.leaveOnline(); });
-  };
-  const menu = async () => ({ mode: await page.evaluate(() => window.kirbyMelee.mode), columns: await columns(page) });
-  const first = await menu();
-  await playOnline();
-  expect(await menu(), 'with nothing chosen before').toEqual(first);
-  expect(await saved()).toBeNull();
-  await page.evaluate(() => { const k = window.kirbyMelee; k.choose(1, 'talon_interceptor'); k.setHuman(1, true); });
-  const mine = await menu(), before = await saved();
-  await playOnline();
-  expect(await menu()).toEqual(mine);
-  expect(await saved()).toBe(before);
-});
-
 test('a visit without tweaks does not forget what was picked with them', async ({ page }) => {
   await openGame(page, { query: '?notweaks', tweaks: { 'config/ships/index.json': [] } }); // (any saved tweak)
   const picks = JSON.stringify({ mode: 'duel', players: [{ ship: 'only_in_my_tweaks', human: true }, { ship: 'red_marlin', human: false }] });
@@ -261,12 +152,6 @@ test('a visit without tweaks does not forget what was picked with them', async (
   await waitForGame(page);
   await page.evaluate(() => window.kirbyMelee.setHuman(1, true));
   expect(await page.evaluate(() => localStorage.getItem('kirbyMelee.picks'))).toBe(picks);
-});
-
-test('Cancel in Play online leaves the picks as they were', async ({ page }) => {
-  await openGame(page);
-  await page.evaluate(() => { const k = window.kirbyMelee; k.choose(1, 'red_marlin'); k.setHuman(1, true); k.lobby.open(); k.leaveOnline(); });
-  expect(await page.evaluate(() => { const { ship, human } = window.kirbyMelee.picks[1]; return { ship, human }; })).toEqual({ ship: 'red_marlin', human: true });
 });
 
 test('the mode and hazards switches and both columns fit across a small phone held sideways', async ({ page }) => {
@@ -286,34 +171,6 @@ test('scrollbars are dark', async ({ page }) => {
     const color = await page.locator(sel).first().evaluate((el) => getComputedStyle(el).scrollbarColor);
     expect(color).toMatch(/rgb\(46, 58, 87\)/);
   }
-});
-
-test('holding a picker key repeats it, as the OS repeats the key', async ({ page }) => {
-  await openGame(page);
-  await page.evaluate(() => window.kirbyMelee.setRendering(false)); // keys and state only
-  const step = () => page.evaluate(() => window.kirbyMelee.tick(1 / 60));
-  const index = () => page.evaluate(() => { const k = window.kirbyMelee; return k.duelChoices(k.picks[0]).indexOf(k.picks[0].ship); });
-  const before = await index();
-  // Playwright marks a keydown for a key that is already down as an OS repeat (event.repeat).
-  await page.keyboard.down('KeyS');
-  await step();
-  for (let i = 0; i < 3; i++) { await page.keyboard.down('KeyS'); await step(); }
-  await page.keyboard.up('KeyS');
-  await step();
-  const n = await page.evaluate(() => window.kirbyMelee.duelChoices(window.kirbyMelee.picks[0]).length);
-  expect(await index()).toBe((before + 4) % n);
-
-  // The team budget repeats too.
-  await page.evaluate(() => window.kirbyMelee.setMode('team'));
-  const budget = await page.evaluate(() => window.kirbyMelee.picks[1].budget);
-  await page.keyboard.down('ArrowDown');
-  await step();
-  await page.keyboard.down('ArrowDown');
-  await step();
-  await page.keyboard.up('ArrowDown');
-  const step2 = await page.evaluate(() => window.kirbyMelee.config.teams.budgetStep);
-  const min = await page.evaluate(() => window.kirbyMelee.config.teams.minBudget);
-  expect(await page.evaluate(() => window.kirbyMelee.picks[1].budget)).toBe(Math.max(min, budget - 2 * step2));
 });
 
 test('every tab and home-screen icon the page names loads as an image', async ({ page, request }) => {

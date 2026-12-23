@@ -24,8 +24,9 @@ fight around a planet in a frictionless arena that wraps at the edges.
   solar flare swells on its surface, then erupts and disables every ship its front catches
   (a shield keeps it out). A black hole's ion jets point both ways along a slowly turning axis,
   and push ships, asteroids and kinetic shots away along them.
-- **Power-ups** drift in close to the planet, the next about 10 seconds after the last one is taken or gone, about as far from one ship as from
-  the other, and the first ship to touch one has it: a quarter of its crew back, a full battery that
+- **Power-ups** drift in close to the planet, about as far from one ship as from the other: the first
+  about 10 seconds into a fight, and each one after that 30 seconds after the last is taken or gone. They
+  leave if nobody takes them for 12 seconds, and the first ship to touch one has it: a quarter of its crew back, a full battery that
   refills twice as fast, a shield, double damage or a burst of speed. A closing ring shows where one is
   about to be, and an arrow at the edge of the screen points to one that is out of view. Computer pilots go
   for them too. `powerUps` in `config/game.json` sets how often they come, how long they last and what
@@ -400,7 +401,7 @@ The comment at the top of each file in `src/` says what it is for.
 
 | Folder | Holds |
 |---|---|
-| `src/` | The game. The files at the top level are the World (`sim.ts`), the computer pilot (`ai.ts`), the game loop (`main.ts`), menus and HUD (`ui.tsx`), drawing (`render.ts`), sound (`audio.ts`) and online play (`online.ts`, `net.ts`), with what they build on |
+| `src/` | The game. The files at the top level are the World (`sim.ts`), the computer pilot (`ai.ts`), the page's start (`boot.ts`), the game and its loop (`main.ts`), menus and HUD (`ui.tsx`), drawing (`render.ts`), sound (`audio.ts`) and online play (`online.ts`, `net.ts`), with what they build on |
 | `src/sim/` | What happens in a step of the simulation, one file per topic. No DOM: the simulation runs in Node too |
 | `src/abilities/` | One file per ability type: config shape, defaults, what each field does, stat-card wording |
 | `src/hulls/` | Ship models, one file per hull type, and the parts and shapes they share |

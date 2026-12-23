@@ -15,9 +15,9 @@ import { hypot } from '../trig.ts';
 /** Places round the orbit to choose from: the one nearest to being as far from one ship as from the other is taken. */
 const PLACES = 32;
 
-/** How long until the next one starts to arrive. */
-export function powerUpWait(world: World): number {
-  const [least, most] = world.game.powerUps.interval;
+/** How long until the next one starts to arrive, or the first of a duel. */
+export function powerUpWait(world: World, first = false): number {
+  const { firstInterval, interval } = world.game.powerUps, [least, most] = first ? firstInterval : interval;
   return world.rng.range(least, most);
 }
 

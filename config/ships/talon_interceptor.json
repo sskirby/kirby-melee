@@ -38,12 +38,12 @@
     "look": "bolt",
     "muzzles": [
       {
-        "x": 12,
-        "y": 6
+        "x": 7,
+        "y": 13.7
       },
       {
-        "x": 12,
-        "y": -6
+        "x": 7,
+        "y": -13.7
       }
     ],
     "alternateMuzzles": true

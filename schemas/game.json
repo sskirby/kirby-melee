@@ -243,6 +243,9 @@
     "enabled": {
      "type": "boolean"
     },
+    "firstInterval": {
+     "$ref": "#/definitions/NonNegativeRange"
+    },
     "interval": {
      "$ref": "#/definitions/NonNegativeRange"
     },
@@ -267,6 +270,7 @@
    },
    "required": [
     "enabled",
+    "firstInterval",
     "interval",
     "arrivalSeconds",
     "lifetime",

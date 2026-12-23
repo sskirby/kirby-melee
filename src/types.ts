@@ -336,6 +336,7 @@ export interface GameConfig {
   /** Things that drift in near the central body for the ships to fight over (src/sim/power-ups.ts). */
   powerUps: {
     enabled: boolean;
+    firstInterval: NonNegativeRange;
     interval: NonNegativeRange;
     arrivalSeconds: NonNegative;
     lifetime: Positive;

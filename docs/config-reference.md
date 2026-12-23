@@ -415,7 +415,8 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex, default grey). |
 | `powerUps` | Something to fight over: every so often one power-up drifts in on an orbit close to the central body, about as far from one ship as from the other, and the first ship to touch it has it. |
 | `powerUps.enabled` | false turns them off. |
-| `powerUps.interval` | Seconds from the start of a duel, or from when the last one was taken or left, until the next starts to arrive: [min, max]. |
+| `powerUps.firstInterval` | Seconds from the start of a duel until the first one starts to arrive: [min, max]. |
+| `powerUps.interval` | Seconds from when the last one was taken or left until the next starts to arrive: [min, max]. |
 | `powerUps.arrivalSeconds` | Seconds it takes to arrive. Everyone can see it, and nobody can take it yet. |
 | `powerUps.lifetime` | Seconds it then stays before it is gone. |
 | `powerUps.radius` | Its size: a ship takes it by touching it. |

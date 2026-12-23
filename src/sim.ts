@@ -157,7 +157,7 @@ export class World {
     this.camera = game.render.camera;
     this.sight = newSight(this.arena, this.ships, this.camera);
     for (let i = 0; i < this.theme.asteroidCount; i++) this.spawnAsteroid(undefined, 'start');
-    this.powerUpTimer = powerUpWait(this);
+    this.powerUpTimer = powerUpWait(this, true);
   }
 
   /** A ship pays for an ability. */

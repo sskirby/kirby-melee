@@ -152,6 +152,7 @@ function contradictions({ game, net, teams }: Config): Problem[] {
       ['asteroids.layouts.shower.speed', asteroids.layouts.shower?.speed],
       ['centralBody.solarFlares.interval', centralBody.solarFlares?.interval],
       ['centralBody.ionJets.interval', centralBody.ionJets?.interval],
+      ['powerUps.firstInterval', powerUps.firstInterval],
       ['powerUps.interval', powerUps.interval],
       ['powerUps.orbitRadii', powerUps.orbitRadii],
       ['variety.centralBodyRadiusMultiplier', variety.centralBodyRadiusMultiplier],

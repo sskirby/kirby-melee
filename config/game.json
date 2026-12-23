@@ -405,7 +405,8 @@
   },
   "powerUps": {
     "enabled": true,
-    "interval": [8, 12],
+    "firstInterval": [8, 12],
+    "interval": [30, 30],
     "arrivalSeconds": 2,
     "lifetime": 12,
     "radius": 20,
