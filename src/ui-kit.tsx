@@ -5,7 +5,7 @@
 // Components that set a player's colour take it as `color` and pass it down as
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import { HOLD_SECONDS } from './input.ts';
@@ -139,19 +139,27 @@ export function Button({ big, selected, filled = 0, className, ...props }: Compo
  * meanwhile. Let go too early, it empties again, a moment later, so that a mere tap shows the bar too. While `aria-disabled` it can't be.
  */
 export function HoldButton({ onHeld, className, ...props }: Omit<ComponentProps<'button'>, 'onClick'> & { onHeld: () => void }) {
-  const [held, setHeld] = useState(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined), bar = useRef<Animation>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const stop = () => { clearTimeout(timer.current); timer.current = undefined; setHeld(false); };
-  const start = () => {
+  const stop = () => {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const old = bar.current!;
+    old.pause();
+    setTimeout(() => old.cancel(), 300); // (after a mere tap there would be nothing to see)
+  };
+  const start = (button: HTMLElement) => {
     if (timer.current || props['aria-disabled']) return;
-    setHeld(true);
+    bar.current?.cancel();
+    bar.current = button.animate({ backgroundSize: ['0 100%', '100% 100%'] }, { duration: HOLD_SECONDS * 1000, fill: 'forwards' });
     timer.current = setTimeout(() => { stop(); onHeld(); }, HOLD_SECONDS * 1000);
   };
-  const byKey = (act: () => void) => (e: ReactKeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) act(); };
-  const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: held ? '100% 100%' : '0 100%', transition: held ? `background-size ${HOLD_SECONDS}s linear` : 'background-size 0.3s 0.3s' };
+  const byKey = (act: (button: HTMLElement) => void) => (e: ReactKeyboardEvent<HTMLElement>) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) act(e.currentTarget); };
+  const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: '0 100%' };
   return (
     <button {...props} style={fill} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
-            onPointerDown={(e) => { if (!e.button) start(); }} onPointerUp={stop} onPointerLeave={stop /* (a finger that scrolls too) */}
+            onPointerDown={(e) => { if (!e.button) start(e.currentTarget); }} onPointerUp={stop} onPointerLeave={stop /* (a finger that scrolls too) */}
             onKeyDown={byKey(start)} onKeyUp={byKey(stop)} onBlur={stop} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */} />);
 }
 

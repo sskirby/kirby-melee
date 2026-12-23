@@ -280,11 +280,20 @@ test.describe('with a finger', () => {
       await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.nextRun(); g.leaderboard.sent.secretOf({ release: '', ship: 'x', seed: 9, picks: [], keys: '', points: 0 }); g.render(); });
       const button = page.locator('#btn-delete-runs');
       expect((await button.locator('small').boundingBox())!.width, 'a finger sees the bar instead').toBeLessThanOrEqual(1);
-      const bar = await button.evaluate(async (b) => {
-        for (const type of ['pointerdown', 'pointerup']) { b.dispatchEvent(new PointerEvent(type, { bubbles: true })); await new Promise((r) => setTimeout(r, 100)); }
-        return parseFloat(getComputedStyle(b).backgroundSize);
+      const [tapped, again] = await button.evaluate(async (b) => {
+        const fire = (type: string) => b.dispatchEvent(new PointerEvent(type, { bubbles: true })), bar = () => parseFloat(getComputedStyle(b).backgroundSize);
+        fire('pointerdown');
+        while (bar() < 5) await new Promise(requestAnimationFrame);
+        fire('pointerup');
+        const seen = [bar()];
+        fire('pointerdown');
+        seen.push(bar());
+        fire('pointerup');
+        return seen;
       });
-      expect(bar, 'which a mere tap shows too').toBeGreaterThan(5);
+      expect(tapped, 'which a mere tap shows too, for a moment').toBeGreaterThanOrEqual(5);
+      expect(again, 'and the next press fills from the start').toBe(0);
+      await expect.poll(() => button.evaluate((b) => b.getAnimations().length)).toBe(0);
       await button.scrollIntoViewIfNeeded();
       const { x, y, width, height } = (await button.boundingBox())!, finger = { x: x + width / 2, y: y + height / 2, id: 2 };
       if (resting.length) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: resting });
