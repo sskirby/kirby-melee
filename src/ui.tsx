@@ -148,7 +148,7 @@ function Announcer({ g }: GameProps) {
     screen: screenNews(g),
     tally: g.overlay === 'over' || g.overlay === 'replay' /* or it is read again afterwards */ ? (g.gauntlet ? runScoreNews(g) : tallyNews(g)) : '',
     sending: g.overlay === 'over' || g.overlay === 'replay' ? sendingNews(g) : '',
-    unsent: g.overlay === 'menu' ? (g.mode === 'gauntlet' ? unsentNews(g) : '') : g.overlay === 'over' && g.gauntlet && g.leaderboard.stuck ? unsentNews(g) : '',
+    unsent: unsentNews(g),
     roasts: result ? roastLines(g).join(' ') : '',
     next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
     note: noteNews(g),

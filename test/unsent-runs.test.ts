@@ -4,11 +4,14 @@ import { clearReports, counted, errors } from './fakes/reports.ts'; // (first: s
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
+import { goodRun } from './gauntlet-player.ts';
 import { parseUnsent } from '../src/unsent-runs.ts';
 import type { SentRun } from '../src/sent-run.ts';
 
 const KEY = 'kirbyMelee.unsentRuns';
 const run = (seed: number, release = 'a'.repeat(40)): SentRun => ({ release, ship: 'talon_interceptor', seed, picks: [0], keys: 'AAAA', points: 9 });
+/** When they were sent: just now. */
+const AT = Date.now(), DAY = 24 * 60 * 60_000;
 const saved = (...runs: object[]) => ({ [KEY]: JSON.stringify(runs) });
 const inBrowser = (p: BareGame): any[] => JSON.parse(p.page.localStorage.getItem(KEY) ?? '[]');
 
@@ -107,11 +110,11 @@ test('after three failed tries alone, one button sends every run', async () => {
 });
 
 test('failed tries count from one visit to the next, and it goes on trying', async () => {
-  const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 2 }));
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 2 }));
   assert.ok(!p.shows('btn-resend'));
   await pass(3);
   assert.ok(p.shows('btn-resend'));
-  await pass(299);
+  await pass(59);
   assert.equal(asked.length, 1);
   answer = taken;
   await pass(1);
@@ -120,7 +123,7 @@ test('failed tries count from one visit to the next, and it goes on trying', asy
 });
 
 test('a connection that is back is used at once', async () => {
-  const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 3 }));
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 3 }));
   await pass(3);
   answer = taken;
   p.page.window.send('online');
@@ -129,14 +132,14 @@ test('a connection that is back is used at once', async () => {
 });
 
 test('one press while a try is under way waits for it, and then sends the rest', async () => {
-  const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 3 }, { run: run(2), name: 'Ann', at: 1, tries: 3, badName: true }));
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 3 }, { run: run(2), name: 'Ann', at: AT, tries: 3, badName: true }));
   let reply = (_: object): void => {};
   answer = () => new Promise((r) => { reply = r; });
   await pass(3);
   p.game.resendRuns();
   await settle();
   assert.deepEqual(asked, [[1, 'Ann']]);
-  answer = taken;
+  answer = async () => { assert.ok(p.game.leaderboard.resending, 'until its own round is done'); return { taken: true }; };
   reply({ taken: true });
   await settle();
   assert.deepEqual(asked, [[1, 'Ann'], [2, 'Ann']]);
@@ -144,22 +147,23 @@ test('one press while a try is under way waits for it, and then sends the rest',
 });
 
 test('a refusal that goes for every run ends the round, any other does not', async () => {
-  const p = await menu(saved(...[1, 2, 3].map((seed) => ({ run: run(seed), name: 'Ann', at: 1, tries: 0 }))));
+  const p = await menu(saved(...[1, 2, 3].map((seed) => ({ run: run(seed), name: 'Ann', at: AT, tries: 0 }))));
   answer = (seed) => (seed === 1 ? new Error('offline') : seed === 2 ? { error: 'too-often' } : { taken: true });
   await pass(3);
   assert.deepEqual(asked.map(([seed]) => seed), [1, 2]);
   assert.deepEqual(inBrowser(p).map((u) => u.tries), [1, 1, 0]);
   answer = (seed) => (seed === 1 ? { error: 'not-a-run' } : { taken: true });
-  await pass(10);
-  assert.deepEqual(inBrowser(p), [], 'what the leaderboard can never take is not kept');
+  await pass(60);
+  assert.deepEqual(inBrowser(p).map((u) => [u.run.seed, u.over]), [[1, 'refused']]);
+  assert.match(p.text('gauntlet'), /The leaderboard can't take a run you sent\./);
   assert.deepEqual(errors.map(({ err }) => err.message), ['The leaderboard refused a run of this game']);
 });
 
 test('a refused name waits for another, and is not tried alone', async () => {
-  const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 0 }));
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 0 }));
   answer = (_, name) => (name === 'Ann' ? { error: 'name' } : { taken: true });
   await pass(3);
-  assert.match(p.text('gauntlet'), /it refuses the name\. Try another/);
+  assert.match(p.text('gauntlet'), /The leaderboard refuses the name on a run you sent\. Try another/);
   assert.ok(p.shows('unsent-name') && p.shows('btn-resend'));
   await pass(1000);
   assert.equal(asked.length, 1);
@@ -167,26 +171,37 @@ test('a refused name waits for another, and is not tried alone', async () => {
   p.game.resendRuns();
   await settle();
   assert.equal(asked.length, 1);
+  assert.match(p.text('gauntlet'), /Type a name first/);
   p.game.setMyName('Bob');
   p.game.resendRuns();
   await settle();
   assert.deepEqual([asked.at(-1), inBrowser(p)], [[1, 'Bob'], []]);
+  assert.match(p.text('gauntlet'), /Sent!/);
 });
 
 test('a run that the leaderboard no longer takes is given up, and the player told', async () => {
-  const day = 24 * 60 * 60_000, now = 'b'.repeat(40);
+  const now = 'b'.repeat(40);
   const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 0 }, { run: run(2, now), name: 'Ann', at: 1, tries: 0 }, { run: run(3), name: 'Ann', at: Date.now(), tries: 0 }));
-  p.game.leaderboard.release = { id: now, at: Date.now() - 6 * day };
+  p.game.leaderboard.release = { id: now, at: Date.now() - 6 * DAY };
   await pass(3);
   assert.deepEqual(asked.map(([seed]) => seed), [1, 2, 3], 'it may have been replaced as late as six days ago');
-  p.game.leaderboard.release = { id: now, at: Date.now() - 8 * day };
+  p.game.leaderboard.release = { id: now, at: Date.now() - 8 * DAY };
   await pass(60);
   assert.deepEqual(asked.map(([seed]) => seed), [1, 2, 3, 2, 3], 'the third was sent after this page was released: perhaps from a newer one');
-  assert.match(p.text('gauntlet'), /A run couldn't be sent in time/);
+  assert.match(p.text('gauntlet'), /A run you sent is too old for the leaderboard now\. ?OK/);
+  // On the next visit too, until the player has read it. It is in nobody's way.
+  const next = await menu(p.page.localStorage.all());
+  assert.match(next.text('gauntlet'), /too old/);
+  answer = taken;
+  await pass(3);
+  assert.equal(asked.length, 7);
+  next.game.leaderboard.forgetOver();
+  assert.doesNotMatch(next.text('gauntlet'), /too old|OK/);
+  assert.deepEqual(inBrowser(next), []);
 });
 
 test('two tabs share the runs, and one that can save nothing still tries', async () => {
-  const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 0 }));
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 0 }));
   p.page.localStorage.setItem(KEY, '[]'); // another tab sent it
   await pass(3);
   assert.equal(asked.length, 0);
@@ -200,7 +215,148 @@ test('two tabs share the runs, and one that can save nothing still tries', async
 });
 
 test('what makes no sense in the browser\'s storage is left out', () => {
-  const good = { run: run(1), name: 'Ann', at: 1, tries: 1 };
+  const good = { run: run(1), name: 'Ann', at: AT, tries: 1 };
   for (const junk of [null, 'x', '{}', '[null, 4, {}]', 'null']) assert.deepEqual(parseUnsent(junk), []);
   assert.deepEqual(parseUnsent(JSON.stringify([good, { ...good, name: 5 }, { ...good, at: 'x' }, { ...good, run: { ...run(2), ship: 7 } }, { ...good, tries: 'x' }, { ...good, badName: true }])), [good, { ...good, tries: 0 }, { ...good, badName: true }]);
+});
+
+/** Each saved run, not tried yet. */
+const several = (...seeds: number[]) => saved(...seeds.map((seed) => ({ run: run(seed), name: 'Ann', at: AT, tries: 0 })));
+
+test('a service that is full is asked less and less often, however many runs wait', async () => {
+  const p = await menu(several(1, 2, 3));
+  answer = () => ({ error: 'full' });
+  await pass(3);
+  for (let i = 0; i < 60; i++) await pass(10);
+  assert.equal(asked.length, 4, 'in ten minutes');
+  assert.ok(p.shows('btn-resend'));
+});
+
+test('sending too often is no failure while runs get through, and waits a minute', async () => {
+  const p = await menu(several(1, 2, 3, 4, 5, 6));
+  let left = 2;
+  answer = () => (left-- > 0 ? { taken: true } : { error: 'too-often' });
+  await pass(3);
+  assert.equal(asked.length, 3);
+  await pass(59);
+  assert.equal(asked.length, 3);
+  for (let i = 0; i < 2; i++) { left = 2; await pass(60); assert.ok(!p.shows('btn-resend')); }
+  assert.deepEqual([inBrowser(p), errors], [[], []]);
+  // Nothing gets through at all: somebody else sends from this address.
+  await p.game.leaderboard.send(run(7), 'Ann');
+  for (let i = 0; i < 3; i++) await pass(60);
+  assert.ok(p.shows('btn-resend'));
+});
+
+test('a connection that comes back during a round counts, and brings what another tab left', async () => {
+  const p = await menu(several(1));
+  let fail = (): void => {};
+  answer = () => new Promise((_, reject) => { fail = () => reject(new Error('offline')); });
+  await pass(3);
+  p.page.window.send('online');
+  fail();
+  await settle();
+  answer = taken;
+  await pass(3);
+  assert.equal(asked.length, 2);
+  p.page.localStorage.setItem(KEY, several(2)[KEY]);
+  p.page.window.send('online');
+  await pass(3);
+  assert.deepEqual(asked.at(-1), [2, 'Ann']);
+});
+
+test('a run is not sent twice while a round goes on, and what it is called now counts', async () => {
+  const p = await menu(several(1)), board = p.game.leaderboard;
+  let first = (_: object): void => {};
+  const answers: Record<number, object> = { 1: new Promise<object>((r) => { first = r; }), 2: { taken: true } };
+  answer = (seed) => answers[seed];
+  board.unsent.add(run(2), 'Ann');
+  await pass(3); // the first hangs
+  await board.send(run(2), 'Ann');
+  assert.equal(board.sending, 'taken');
+  first({ taken: true });
+  await settle();
+  assert.deepEqual(asked.map(([seed]) => seed), [1, 2]);
+  assert.equal(board.sending, 'taken');
+  // Refused under a name it no longer has.
+  let refuse = (_: object): void => {};
+  answers[3] = new Promise<object>((r) => { refuse = r; });
+  board.nextRun();
+  const sending = board.send(run(3), 'Rude');
+  board.unsent.add(run(3), 'Bob');
+  refuse({ error: 'name' });
+  await sending;
+  assert.deepEqual([board.sending, inBrowser(p)[0].name, inBrowser(p)[0].badName], ['down', 'Bob', undefined]);
+  answers[3] = { taken: true };
+  // Under way already: the round leaves it alone.
+  answers[4] = new Promise(() => {});
+  board.nextRun();
+  void board.send(run(4), 'Ann');
+  await pass(10);
+  assert.deepEqual(asked.slice(2), [[3, 'Rude'], [4, 'Ann'], [3, 'Bob']]);
+  p.page.window.send('online');
+  await pass(3);
+  assert.equal(asked.length, 5);
+});
+
+test('what was sent late may not count, and the player is told', async () => {
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: Date.now() - 8 * DAY, tries: 3 }));
+  answer = taken;
+  p.game.resendRuns();
+  await settle();
+  assert.match(p.text('gauntlet'), /An older run has reached the leaderboard, perhaps too late to count\./);
+  assert.doesNotMatch(p.text('gauntlet'), /Sent!/);
+  assert.match(p.text('announcer'), /too late to count/);
+});
+
+test('a refused name is not blamed for the other runs', async () => {
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 0, badName: true }, { run: run(2), name: 'Ann', at: AT, tries: 1 }));
+  assert.match(p.text('gauntlet'), /refuses the name on a run you sent/);
+  assert.doesNotMatch(p.text('gauntlet'), /2 runs|reached/);
+  await pass(3);
+  await pass(60);
+  assert.match(p.text('gauntlet'), /A run you sent hasn't reached the leaderboard yet\. The leaderboard refuses the name on a run/);
+  assert.deepEqual(asked.map(([seed]) => seed), [2, 2]);
+});
+
+test('a run sent again keeps count of its tries, and of when it was first sent', async () => {
+  const p = await menu(saved({ run: run(1), name: 'Ann', at: 5, tries: 2 }));
+  assert.deepEqual(p.game.leaderboard.unsent.add(run(1), 'Bob'), { run: run(1), name: 'Bob', at: 5, tries: 2 });
+});
+
+test('a browser that stores nothing says so, and leaves alone what other tabs stored', async () => {
+  const p = await goodRun(), { game, page } = p, { setItem } = page.localStorage;
+  game.setMyName('Ann');
+  page.localStorage.setItem = () => { throw new Error('full'); };
+  game.sendRun();
+  await settle();
+  assert.match(p.text('send-run'), /sent by itself later\. Keep this page open until then: your browser stores nothing\./);
+  page.localStorage.setItem = setItem; // (there is room again)
+  page.localStorage.setItem(KEY, several(9)[KEY]);
+  game.leaderboard.unsent.remove(game.runToSend!);
+  assert.deepEqual(inBrowser(p).map((u) => u.run.seed), [9]);
+});
+
+test('the result screen says what became of its run, and has the button for older ones', async () => {
+  const p = await goodRun(), { game } = p, board = game.leaderboard;
+  game.setMyName('Ann');
+  board.unsent.add(run(901), 'Ann');
+  board.unsent.change(run(901), { tries: 3 });
+  game.render();
+  assert.ok(!p.shows('btn-resend') && p.shows('btn-send-run'), 'first things first');
+  assert.doesNotMatch(p.text('announcer'), /reached/);
+  answer = (seed) => (seed === 901 ? new Error('offline') : { taken: true });
+  game.sendRun();
+  await settle();
+  assert.match(p.text('send-run'), /^Sent! .*A run you sent hasn't reached the leaderboard yet\. ?Send again$/);
+  assert.match(p.text('announcer'), /hasn't reached/);
+  p.press('KeyR');
+  p.tickUntil(() => game.overlay === 'replay', 600);
+  assert.match(p.text('announcer'), /hasn't reached/, 'or it is read again after the replay');
+  p.press('Escape');
+  // Another tab sends the run on screen.
+  board.sending = 'down';
+  p.page.window.send('online');
+  await pass(3);
+  assert.equal(board.sending, 'sent-before');
 });

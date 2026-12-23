@@ -5,18 +5,20 @@
 import { SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
 import { BALANCE, RELEASE } from './release.ts';
 import { countEvent, reportError } from './telemetry.ts';
-import { sameRun, UnsentRuns, type UnsentRun } from './unsent-runs.ts';
+import { sameRun, UnsentRuns, type Over, type UnsentRun } from './unsent-runs.ts';
 
 /** Where the service is: its name in leaderboard/wrangler.json, at the account's address. */
 export const LEADERBOARD_URL = 'https://kirby-melee-leaderboard.sskirby-melee.workers.dev/runs';
 /** How long to wait for an answer. */
 const GIVE_UP_MS = 15_000;
-/** How long to wait before trying the unsent runs again, by how often that has failed. (The service takes two runs a minute.) */
+/** How long to wait before going through the unsent runs again, by how often that was done since the last run was sent. */
 const RETRY_MS = [10_000, 60_000, 60_000, 300_000];
+/** The same after a refusal for sending too often: the service takes two runs a minute. */
+const TOO_OFTEN_MS = 60_000;
 /** The same once the page has opened, or the connection is back. */
 const RESUME_MS = 3_000;
 /** After this many failed tries, the player gets a button. */
-const TRIES_ALONE = 3;
+export const TRIES_ALONE = 3;
 /** The leaderboard refuses runs of a release that was replaced longer ago than this (OLD_RELEASE_DAYS, tools/leaderboard.ts). */
 const TOO_OLD_MS = 7 * 24 * 60 * 60_000;
 
@@ -24,7 +26,11 @@ const TOO_OLD_MS = 7 * 24 * 60 * 60_000;
 export type Sending = null | 'sending' | Outcome | 'nameless';
 type Outcome = 'taken' | Refusal | 'down';
 /** After these, sending the same run once more changes nothing. */
-export const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
+const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
+/** After these, the run goes by itself later. */
+export const goesLater = (sending: Sending): boolean => sending === 'down' || sending === 'full' || sending === 'too-often';
+/** Is it the player's to send the run on screen? */
+export const mayPress = (sending: Sending): boolean => !SETTLED.includes(sending) && !goesLater(sending);
 const REFUSALS: readonly Refusal[] = ['too-often', 'not-a-run', 'name', 'sent-before', 'full'];
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
@@ -52,16 +58,22 @@ export class Leaderboard {
   readonly unsent = new UnsentRuns();
   /** The unsent runs are being sent because the player pressed the button for it. */
   resending = false;
-  /** The button got them all sent. */
+  /** The runs that were stuck have all been sent. */
   resent = false;
-  /** How many runs this page gave up on, as the leaderboard doesn't take them any more. */
-  lapsed = 0;
+  /** The player pressed that button, but the runs wait for a name and there was none. */
+  nameless = false;
   /** Which release this page runs. */
   release = RELEASE;
   /** The runs on their way. */
   private readonly underWay = new Set<SentRun>();
   /** The unsent runs are being gone through. */
   private round: Promise<void> | null = null;
+  /** Runs were stuck as that began: the button stays until it is done. */
+  private wereStuck = false;
+  /** How often that was done since the last run was sent. */
+  private rounds = 0;
+  /** The connection came back while they were. */
+  private hurry = false;
   private timer?: ReturnType<typeof setTimeout>;
   /** Something here has changed. */
   private readonly changed: () => void;
@@ -86,7 +98,7 @@ export class Leaderboard {
   /** Another run begins, which has not been sent. */
   nextRun(): void {
     this.onScreen = this.sending = null;
-    this.resent = false;
+    this.resent = this.nameless = false;
   }
 
   /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. */
@@ -97,15 +109,20 @@ export class Leaderboard {
     const unsent = name && this.unsent.add(run, name); // (first of all: the page may close at any time)
     this.changed();
     if (!unsent) return;
-    await this.deliver(unsent, false);
-    this.retryIn();
+    this.rounds = 0;
+    const outcome = await this.deliver(unsent, false);
+    this.retryIn(outcome === 'too-often' ? TOO_OFTEN_MS : undefined);
   }
 
   /** Runs that trying alone doesn't get sent: the player gets a button for all of them. */
-  get stuck(): boolean { return this.unsent.all.some((u) => u.badName || u.tries >= TRIES_ALONE); }
+  get stuck(): boolean { return this.wereStuck || this.unsent.waiting.some((u) => u.badName || u.tries >= TRIES_ALONE); }
 
   /** The page has opened, or the connection is back: try what is unsent soon. */
-  resume(): void { this.retryIn(RESUME_MS); }
+  resume(): void {
+    this.unsent.read(); // (another tab may have left some)
+    if (this.round) this.hurry = true;
+    else this.retryIn(RESUME_MS);
+  }
 
   /** Stop trying. */
   stop(): void { clearTimeout(this.timer); }
@@ -113,40 +130,61 @@ export class Leaderboard {
   /** The player asks for every unsent run to be sent now, those with a refused name under this one. */
   async resend(name: string): Promise<void> {
     if (this.resending) return;
-    this.resending = true;
     this.resent = false;
+    this.nameless = !name && this.unsent.read().every((u) => u.over || u.badName);
+    this.resending = !this.nameless;
     this.changed();
+    if (this.nameless) return;
     await this.sendAll(name);
-    this.resending = false;
-    this.resent = !this.unsent.read().length && !this.lapsed;
+  }
+
+  /** The player has read what became of the runs that are done with. */
+  forgetOver(): void {
+    this.unsent.forgetOver();
     this.changed();
   }
 
-  /** Try the unsent runs again later, if there are any that this may help. */
-  private retryIn(ms?: number): void {
+  /** Go through the unsent runs again later, if there are any that this may help. */
+  private retryIn(ms = RETRY_MS[Math.min(this.rounds, RETRY_MS.length - 1)]): void {
     clearTimeout(this.timer);
-    const waiting = this.unsent.all.filter((u) => !u.badName);
-    if (!waiting.length || this.round) return; // (a round sees to the next one itself)
-    const tries = Math.min(...waiting.map((u) => u.tries));
-    this.timer = setTimeout(() => { if (!this.round) void this.sendAll(); }, ms ?? RETRY_MS[Math.min(tries, RETRY_MS.length - 1)]);
+    if (this.round || !this.unsent.waiting.some((u) => !u.badName)) return; // (a round sees to the next one itself)
+    this.timer = setTimeout(() => void this.sendAll(), ms);
   }
 
   /** Go through the unsent runs. `name`: the player asked for it, and is called this. */
   private async sendAll(name?: string): Promise<void> {
     while (this.round) await this.round;
-    this.round = this.goThrough(name);
+    clearTimeout(this.timer);
+    this.wereStuck = this.stuck;
+    this.round = this.goThrough(name).then((tooOften) => {
+      this.round = null;
+      if (this.wereStuck && !this.unsent.waiting.length) this.resent = true;
+      this.wereStuck = false;
+      if (name !== undefined) this.resending = false;
+      this.changed();
+      this.rounds++;
+      this.retryIn(this.hurry ? RESUME_MS : tooOften ? TOO_OFTEN_MS : undefined);
+      this.hurry = false;
+    });
     await this.round;
-    this.round = null;
-    this.retryIn();
   }
 
-  private async goThrough(name?: string): Promise<void> {
-    for (const unsent of this.unsent.read()) {
-      if (this.tooOld(unsent)) { this.unsent.remove(unsent.run); this.lapsed++; this.changed(); continue; }
+  /** One round. Was it cut short for sending too often? */
+  private async goThrough(name?: string): Promise<boolean> {
+    let sent = false;
+    for (const { run } of this.unsent.read()) {
+      const unsent = this.unsent.find(run); // (much may have happened to it while the others were sent)
+      if (!unsent || unsent.over) continue;
+      if (this.tooOld(unsent)) { this.end(run, 'old'); continue; }
       if (unsent.badName && !name) continue;
-      const outcome = await this.deliver(unsent.badName ? this.unsent.add(unsent.run, name!) : unsent, name === undefined);
-      if (outcome === 'too-often' || outcome === 'full') break; // so would the others be
+      // (Too often is no failure while others get through.)
+      const outcome = await this.deliver(unsent.badName ? this.unsent.add(run, name!) : unsent, name === undefined, sent);
+      if (outcome === 'taken') sent = true;
+      if (outcome === 'too-often' || outcome === 'full') return outcome === 'too-often'; // so would the others be
     }
+    // Another tab may have sent the one on screen.
+    if (this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = 'sent-before'; this.changed(); }
+    return false;
   }
 
   /** Was this run's release replaced so long ago that the leaderboard would refuse it? (If it was sent before this one was built, then it was replaced by that time, at the latest. Otherwise only the leaderboard knows: this page may be the old one.) */
@@ -155,18 +193,34 @@ export class Leaderboard {
     return id !== 'dev' && id !== run.release && sentAt < at && Date.now() - at > TOO_OLD_MS;
   }
 
-  /** Send an unsent run, and see what became of it. `alone`: nobody asked for it. */
-  private async deliver({ run, name, tries }: UnsentRun, alone: boolean): Promise<Outcome | null> {
+  /** Nothing more comes of a run, which the player has to be told, on another visit if need be. */
+  private end(run: SentRun, over: Over): void {
+    this.unsent.change(run, { over });
+    this.changed();
+  }
+
+  /** Send an unsent run, and see what became of it. `alone`: nobody asked for it. `othersSent`: some have just been taken. */
+  private async deliver({ run, name }: UnsentRun, alone: boolean, othersSent = false): Promise<Outcome | null> {
     if ([...this.underWay].some((r) => sameRun(r, run))) return null;
     this.underWay.add(run);
-    const outcome = await post(run, name);
+    let outcome = await post(run, name);
     this.underWay.delete(run);
+    const now = this.unsent.find(run), onScreen = !!this.onScreen && sameRun(this.onScreen, run);
+    if (outcome === 'name' && now && now.name !== name) outcome = 'down'; // it has another by now, which nobody refused
     if (outcome === 'taken') countEvent('leaderboard/sent');
     if (outcome === 'not-a-run') reportError(new Error('The leaderboard refused a run of this game'));
-    else if (alone && !SETTLED.includes(outcome) && outcome !== 'name' && tries + 1 === TRIES_ALONE) reportError(new Error('A run can\'t be sent to the leaderboard'), { why: outcome });
-    if (SETTLED.includes(outcome)) this.unsent.remove(run);
-    else this.unsent.change(run, ({ badName, ...u }) => (outcome === 'name' ? { ...u, badName: true } : { ...u, tries: u.tries + (alone ? 1 : 0) }));
-    if (this.onScreen && sameRun(this.onScreen, run)) this.sending = outcome;
+    // (The leaderboard counts from when the run's release was replaced, which this page doesn't know.)
+    const late = !!now && now.run.release !== this.release.id && Date.now() - now.at > TOO_OLD_MS;
+    if (outcome === 'not-a-run' && !onScreen) this.end(run, 'refused');
+    else if (outcome === 'taken' && late) this.end(run, 'late');
+    else if (SETTLED.includes(outcome)) this.unsent.remove(run);
+    else if (outcome === 'name') this.unsent.change(run, { badName: true });
+    else if (now && alone && !(outcome === 'too-often' && othersSent)) {
+      const tries = now.tries + 1;
+      if (tries === TRIES_ALONE) reportError(new Error('A run can\'t be sent to the leaderboard'), { why: outcome });
+      this.unsent.change(run, { tries });
+    }
+    if (onScreen) this.sending = outcome;
     this.changed();
     return outcome;
   }
