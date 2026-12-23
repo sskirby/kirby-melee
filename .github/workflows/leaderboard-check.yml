@@ -4,8 +4,8 @@ name: Check the leaderboard's runs
 # the same points on the shared leaderboard (leaderboard/README.md). Does nothing until the account is set up.
 #
 # Three jobs, because the runs come from strangers: `replay` works on them and never has the token, and the two that
-# have it never play a run. A fourth ends red when a replay broke down. The service (leaderboard/worker.ts) looks whether
-# the job named `save` succeeded.
+# have it never play a run. The check is red only when something is wrong with the check: a run
+# whose replay breaks down is saved as such, and the owner hears of both through Sentry.
 
 on:
   schedule:
@@ -66,24 +66,23 @@ jobs:
     needs: replay
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    outputs:
-      broken: ${{ steps.save.outputs.broken }}
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - uses: actions/download-artifact@v4
         with:
           name: verdicts
-      - id: save
-        run: node tools/leaderboard.ts save verdicts.json
+      - run: node tools/leaderboard.ts save verdicts.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
 
-  broken: # after all is saved: red, so that someone looks at the log
-    needs: save
-    if: needs.save.outputs.broken != '0'
+  failed:
+    needs: [fetch, replay, save]
+    if: always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - run: echo "Some replays broke down. See the job 'replay'."; exit 1
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - run: node tools/leaderboard.ts failed

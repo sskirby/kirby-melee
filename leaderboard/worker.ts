@@ -10,6 +10,7 @@
 
 import { asSentRun, LISTED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
+import { report } from './report.ts';
 import { senderOf } from './sender.ts';
 
 /** The parts of Cloudflare's D1 that this uses. */
@@ -88,7 +89,7 @@ const TICK_MS = 5 * 60_000;
 const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
 
 /**
- * Have the waiting runs checked now, unless a check is on its way or at work. Not after one that saved nothing either, until
+ * Have the waiting runs checked now, unless a check is on its way or at work. Not after one that failed either, until
  * it is `time` to try again, or each run sent would start another while something is wrong. (If two ask at the same moment, GitHub
  * still runs one at a time: `concurrency` in the workflow.)
  */
@@ -98,20 +99,18 @@ async function startCheck({ GITHUB_TOKEN }: Env, time: boolean): Promise<void> {
   const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' };
   const latest = await fetch(`${CHECK}/runs?per_page=1`, { headers });
   if (latest.ok) {
-    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string; conclusion: string | null; jobs_url: string }[] };
-    if (run && run.status !== 'completed') return;
-    if (run && run.conclusion !== 'success' && !time) {
-      // (One that saved its runs is red only because the replay of one broke down, which need not hold up the others.)
-      const { jobs = [] } = await (await fetch(run.jobs_url, { headers })).json() as { jobs?: { name: string; conclusion: string | null }[] };
-      if (!jobs.some((j) => j.name === 'save' && j.conclusion === 'success')) return;
-    }
+    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string; conclusion: string | null }[] };
+    if (run && (run.status !== 'completed' || (run.conclusion !== 'success' && !time))) return;
   }
   const res = await fetch(`${CHECK}/dispatches`, { method: 'POST', headers, body: JSON.stringify({ ref: 'main' }) });
-  if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
+  if (res.ok) return;
+  console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
+  if (time) await report('check-not-started', `GitHub does not start the leaderboard's check: ${res.status}`);
 }
 
-/** How many runs wait, and the first of those that no check has taken yet. */
-const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(CASE WHEN taken = 0 THEN id END) AS first FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null }>())!;
+/** How many runs wait, how many of them may be checked now, and the first of those that no check has taken yet. */
+const waiting = async (env: Env, now: number) => (await env.DB.prepare(`SELECT COUNT(*) AS n, COUNT(CASE WHEN retry_at <= ?1 THEN 1 END) AS ready, MIN(CASE WHEN taken = 0 AND retry_at <= ?1 THEN id END) AS first FROM runs WHERE status = 'unchecked'`)
+  .bind(now).first<{ n: number; ready: number; first: number | null }>())!;
 
 async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
@@ -124,13 +123,13 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  if ((await waiting(env)).n >= MAX_WAITING) return refuse(503, 'full');
+  if ((await waiting(env, Date.now())).n >= MAX_WAITING) return refuse(503, 'full');
   const stored = await env.DB.prepare(
     'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
   ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).first<{ id: number }>();
   if (!stored) return refuse(409, 'sent-before');
   // (Only the first in line asks, so a flood of runs asks once. The timer below sees to any that its check doesn't take.)
-  if ((await waiting(env)).first === stored.id) context.waitUntil(startCheck(env, false));
+  if ((await waiting(env, Date.now())).first === stored.id) context.waitUntil(startCheck(env, false));
   return answer(202, { taken: true });
 }
 
@@ -148,9 +147,9 @@ export default {
   },
   /**
    * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
-   * If the last check saved nothing, the next is started on the hour.
+   * If the last check failed, the next is started on the hour.
    */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
-    if ((await waiting(env)).n) await startCheck(env, scheduledTime % HOUR_MS < TICK_MS);
+    if ((await waiting(env, scheduledTime)).ready) await startCheck(env, scheduledTime % HOUR_MS < TICK_MS);
   },
 };

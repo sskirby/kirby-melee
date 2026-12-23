@@ -5,9 +5,10 @@
 //   node tools/leaderboard.ts fetch <runs.json>          take runs to check now, and write them to a file
 //   node tools/leaderboard.ts replay <runs.json> <verdicts.json>   play each again, with the release it was played on
 //   node tools/leaderboard.ts save <verdicts.json>       put those that came to the same points on the list
+//   node tools/leaderboard.ts failed                     tell the owner that the check failed
 //   node tools/leaderboard.ts remove                     take the entries of the name in $NAME with $POINTS points off it
 //
-// All but `replay` need $CLOUDFLARE_API_TOKEN and $CLOUDFLARE_ACCOUNT_ID. `replay` works on what strangers sent, so
+// All but `replay` and `failed` need $CLOUDFLARE_API_TOKEN and $CLOUDFLARE_ACCOUNT_ID. `replay` works on what strangers sent, so
 // it must never have the token: it gets a file, and leaves one.
 
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -17,6 +18,7 @@ import path from 'node:path';
 import { asSentRun, type SentRun } from '../src/sent-run.ts';
 import type { PlayedRun } from '../src/gauntlet-replay.ts';
 import { balanceOf } from './balance.ts';
+import { report } from '../leaderboard/report.ts';
 import type { Verdict } from './replay-run.ts';
 
 const DATABASE = 'kirby-melee-leaderboard';
@@ -31,6 +33,8 @@ const REPLAY_SECONDS = 90;
 const OLD_RELEASE_DAYS = 7;
 /** How often a run's replay may break down, by its own doing or the machine's, before the run fails. */
 const BREAKDOWNS = 3;
+/** How long it then waits for the next try, so that a passing trouble has passed, and the owner may have mended another. */
+const RETRY_MS = 60 * 60 * 1000;
 /** Runs that failed are kept for this long, to look at. Their keys, which would fill the database, are kept only of those whose replay broke down. (The job's file has all for a week.) */
 const KEEP_FAILED_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -96,7 +100,7 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
  */
 export async function take(query: Query, now: number, random = Math.random): Promise<Waiting[]> {
   await query(`DELETE FROM runs WHERE status = 'failed' AND sent_at < ?`, now - KEEP_FAILED_DAYS * DAY_MS);
-  const all = await query(`SELECT id, taken FROM runs WHERE status = 'unchecked' ORDER BY id`);
+  const all = await query(`SELECT id, taken FROM runs WHERE status = 'unchecked' AND retry_at <= ? ORDER BY id`, now);
   const fresh = all.filter((r) => !r.taken), again = all.filter((r) => r.taken);
   let batch = fresh;
   if (!fresh.length || (again.length && random() < 0.5)) {
@@ -124,23 +128,38 @@ export function readVerdicts(text: string): Checked[] {
 
 /**
  * Show or fail each run. Only those still unchecked: a job that is run again brings its old verdicts. One whose replay broke
- * down waits for another check, and fails after a few, with its keys, so that the owner can still have it checked (README.md).
+ * down waits an hour for another check, and fails after a few, with its keys, so that the owner can still have it checked (README.md).
+ * Returns the runs whose replay came to other points.
  */
-export async function save(query: Query, verdicts: Checked[]): Promise<void> {
+export async function save(query: Query, verdicts: Checked[], now = Date.now()): Promise<number[]> {
+  const other: number[] = [];
   for (const v of verdicts) {
     if ('late' in v) { await query(`UPDATE runs SET taken = 0 WHERE id = ? AND status = 'unchecked'`, v.id); continue; }
     if ('broken' in v) {
-      await query(`UPDATE runs SET taken = 0, breakdowns = breakdowns + 1, status = CASE WHEN breakdowns + 1 >= ${BREAKDOWNS} THEN 'failed' ELSE status END, problem = ?
-        WHERE id = ? AND status = 'unchecked' AND taken = 1`, v.problem, v.id);
+      await query(`UPDATE runs SET taken = 0, breakdowns = breakdowns + 1, retry_at = ?, status = CASE WHEN breakdowns + 1 >= ${BREAKDOWNS} THEN 'failed' ELSE status END, problem = ?
+        WHERE id = ? AND status = 'unchecked' AND taken = 1`, now + RETRY_MS, v.problem, v.id);
       continue;
     }
     if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', keys = '', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
-    await query(
+    const [saved] = await query(
       `UPDATE runs SET status = CASE WHEN points = ? THEN 'shown' ELSE 'failed' END, problem = CASE WHEN points = ? THEN NULL ELSE 'said ' || points || ' points' END,
-        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked'`,
+        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked' RETURNING status`,
       points, points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, v.id);
+    if (saved?.status === 'failed') other.push(v.id);
   }
+  return other;
+}
+
+/** Where to read on. */
+const thisJob = (): string => `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+
+/** Tell the owner about runs that something is wrong with, or with our replay of them. The check itself is fine. `other`: those that came to other points. */
+export async function reportRuns(verdicts: Checked[], other: number[]): Promise<void> {
+  const broken = verdicts.flatMap((v) => ('broken' in v ? [{ run: v.id, problem: v.problem }] : [])), played = verdicts.filter((v) => !('late' in v)).length;
+  // (How many of how many: if it is all of them, it is hardly the runs' doing.)
+  if (broken.length) await report('replay-broke-down', `The replay of ${broken.length} of ${played} leaderboard runs broke down`, { broken, job: thisJob() });
+  if (other.length) await report('other-points', `${other.length} of ${played} leaderboard runs came to other points than they were sent with`, { runs: other, job: thisJob() });
 }
 
 /** Take the entries with this name and these points off the list. Returns how many there were. */
@@ -231,11 +250,10 @@ async function main([command, ...files]: string[]): Promise<void> {
   }
   if (command === 'save') {
     const verdicts = readVerdicts(readFileSync(files[0], 'utf8'));
-    await save(await connect(), verdicts);
-    // (For the job `broken`, which ends red.)
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `broken=${verdicts.filter((v) => 'broken' in v).length}\n`);
+    await reportRuns(verdicts, await save(await connect(), verdicts));
     return;
   }
+  if (command === 'failed') { await report('check-failed', 'The check of the leaderboard\'s runs failed', { job: thisJob() }); return; }
   if (command === 'remove') {
     const points = Number((process.env.POINTS ?? '').replace(/[,\s]/g, ''));
     const removed = await remove(await connect(), (process.env.NAME ?? '').trim(), points);
@@ -243,7 +261,7 @@ async function main([command, ...files]: string[]): Promise<void> {
     console.log(`${removed} removed`);
     return;
   }
-  throw new Error('prepare, fetch, replay, save or remove? (see the top of this file)');
+  throw new Error('prepare, fetch, replay, save, failed or remove? (see the top of this file)');
 }
 
 if (import.meta.main) await main(process.argv.slice(2));

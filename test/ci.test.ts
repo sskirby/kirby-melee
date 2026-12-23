@@ -61,9 +61,9 @@ test('one check of the leaderboard runs at a time, on one machine, however many 
   assert.match(checking, /^  replay:\n    needs: fetch$/m);
   assert.match(checking, /^  save:\n    needs: replay$/m);
   assert.doesNotMatch(checking, /matrix:/);
-  // One whose replay broke down is saved like the others, and only then is the check red.
-  assert.match(checking, /^  broken:.*\n    needs: save\n    if: needs\.save\.outputs\.broken != '0'$/m);
-  assert.match(checking, /^      broken: \$\{\{ steps\.save\.outputs\.broken \}\}$/m);
+  // Whichever of them fails or runs out of time, the owner hears of it.
+  assert.match(checking, /^  failed:\n    needs: \[fetch, replay, save\]\n    if: always\(\) && \(contains\(needs\.\*\.result, 'failure'\) \|\| contains\(needs\.\*\.result, 'cancelled'\)\)\n/m);
+  assert.match(checking, /node tools\/leaderboard\.ts failed$/m);
 });
 
 const LISTING = `Listing tests:

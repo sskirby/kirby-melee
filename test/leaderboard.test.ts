@@ -8,7 +8,7 @@ import path from 'node:path';
 import worker, * as exported from '../leaderboard/worker.ts';
 import { senderOf } from '../leaderboard/sender.ts';
 import { nameToShow } from '../leaderboard/names.ts';
-import { check, prepare, readVerdicts, releaseProblem, remove, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
+import { check, prepare, readVerdicts, releaseProblem, remove, reportRuns, save, take, type Checked, type Query } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
@@ -89,16 +89,21 @@ const BROKEN = { problem: 'its replay breaks down', broken: true } as const;
 const rows = async (query: Query, what: string) => (await query(`SELECT ${what} FROM runs ORDER BY id`)).map((r) => Object.values(r));
 
 test('a run whose replay breaks down is tried again, and fails only the third time', async () => {
-  const s = service(), ids = async () => (await take(s.query, NOW)).map((r) => r.id);
+  const s = service(), HOUR = 60 * 60_000;
+  let now = NOW;
+  const ids = async () => (await take(s.query, now)).map((r) => r.id);
   for (const seed of [1, 2]) await s.post({ ...RUN, seed, name: 'Sean' });
   for (let i = 0; i < 2; i++) {
     assert.deepEqual(await ids(), [1, 2]);
     // (Twice: "Re-run failed jobs" saves the same verdicts again.)
-    for (let again = 0; again < 2; again++) await save(s.query, [1, 2].map((id) => ({ id, ...BROKEN })));
+    for (let again = 0; again < 2; again++) await save(s.query, [1, 2].map((id) => ({ id, ...BROKEN })), now);
+    now += HOUR - 1;
+    assert.deepEqual(await ids(), [], 'not yet');
+    now++;
   }
   assert.deepEqual(await rows(s.query, 'status, breakdowns, problem'), [['unchecked', 2, BROKEN.problem], ['unchecked', 2, BROKEN.problem]]);
   await ids();
-  await save(s.query, [passes(1), { id: 2, ...BROKEN }]);
+  await save(s.query, [passes(1), { id: 2, ...BROKEN }], now);
   await save(s.query, [{ id: 1, ...BROKEN }]);
   assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['shown', null, RUN.keys], ['failed', BROKEN.problem, RUN.keys]], 'with its keys, to try it again by hand');
   // As README.md says to.
@@ -162,15 +167,15 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
 
 /** GitHub, as the service sees it. `asked`: how often it was asked to start a check. */
 function gitHub(t: TestContext) {
-  const it = { asked: 0, status: 204, latest: 'completed', conclusion: 'success', saved: false, answers: Promise.resolve() };
+  const it = { asked: 0, status: 204, latest: 'completed', conclusion: 'success', reports: [] as string[], answers: Promise.resolve() };
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     await it.answers;
-    if (url === 'https://api.test/jobs') return Response.json({ jobs: [{ name: 'replay', conclusion: 'success' }, { name: 'save', conclusion: it.saved ? 'success' : 'skipped' }] });
+    if (new URL(url).hostname.endsWith('.sentry.io')) { it.reports.push(JSON.parse((init.body as string).split('\n')[2]).message); return new Response('{}'); }
     const headers = new Headers(init.headers), at = url.split('https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml')[1];
     assert.ok(headers.get('user-agent'));
     assert.equal(headers.get('authorization'), 'Bearer secret');
-    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest, conclusion: it.latest === 'completed' ? it.conclusion : null, jobs_url: 'https://api.test/jobs' }] : [] }) : new Response(null, { status: it.status });
+    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest, conclusion: it.latest === 'completed' ? it.conclusion : null }] : [] }) : new Response(null, { status: it.status });
     assert.deepEqual([at, init.method, init.body], ['/dispatches', 'POST', '{"ref":"main"}']);
     it.asked++;
     return new Response(null, { status: it.status });
@@ -216,7 +221,7 @@ test('runs that are sent at the same moment ask GitHub for one check', async (t)
   assert.equal(github.asked, 1);
 });
 
-test('after a check that saved nothing, the next is started on the hour, however many runs are sent', async (t) => {
+test('after a check that failed, the next is started on the hour, however many runs are sent', async (t) => {
   const github = gitHub(t), s = service(Infinity, 'secret'), MINUTE = 60_000, noon = Math.floor(NOW / (60 * MINUTE)) * 60 * MINUTE;
   github.conclusion = 'failure';
   for (let i = 0; i < 24 * 12; i++) {
@@ -226,10 +231,6 @@ test('after a check that saved nothing, the next is started on the hour, however
     await take(s.query, NOW, () => 0.9); // the new one, and the check dies
   }
   assert.equal(github.asked, 24);
-  github.saved = true; // and is red because the replay of one run broke down
-  await s.timer(noon + 5 * MINUTE);
-  assert.equal(github.asked, 25, 'which holds up no others');
-  github.asked = 24;
   github.conclusion = 'success';
   await s.timer(noon + 5 * MINUTE);
   assert.equal(github.asked, 25, 'the runs that check took are waiting, and it works again');
@@ -252,6 +253,60 @@ test('a run is taken before GitHub answers, and whatever it answers', { timeout:
   github.answers.catch(() => {});
   assert.equal((await s.post({ ...RUN, seed: 8, name: 'Sean' })).status, 202);
   await assert.rejects(s.settled(), /GitHub is down/);
+});
+
+test('a run whose replay broke down waits for its hour, and holds up no others', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), HOUR = 60 * 60_000, now = Date.now();
+  await s.post({ ...RUN, name: 'Sean' });
+  await take(s.query, now);
+  await save(s.query, [{ id: 1, ...BROKEN }], now);
+  await s.settled();
+  github.asked = 0;
+  await s.timer(now + HOUR - 1);
+  assert.equal(github.asked, 0);
+  await s.post({ ...RUN, seed: 8, name: 'Sean' });
+  await s.settled();
+  assert.equal(github.asked, 1);
+  await save(s.query, [passes(2)]);
+  await s.timer(now + HOUR);
+  assert.equal(github.asked, 2);
+});
+
+test('the owner hears once an hour that GitHub does not start the check', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), HOUR = 60 * 60_000, noon = Math.floor(NOW / HOUR) * HOUR;
+  github.status = 401;
+  await s.post({ ...RUN, name: 'Sean' });
+  await s.settled();
+  for (let at = noon; at < noon + 2 * HOUR; at += HOUR / 12) await s.timer(at);
+  assert.deepEqual(github.reports, Array(2).fill("GitHub does not start the leaderboard's check: 401"));
+});
+
+test('the owner hears of runs whose replay breaks down or comes to other points, but not of good ones or of names', async (t) => {
+  const sent: { url: string; body: string }[] = [];
+  let answer = () => new Response('{}');
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async (url: string, { body }: RequestInit) => { sent.push({ url, body: body as string }); return answer(); });
+  const s = service(), verdicts: Checked[] = [passes(1), { id: 2, ...BROKEN }, passes(3, 5), { id: 4, problem: 'not a run' }, { id: 5, late: true }];
+  for (let seed = 1; seed <= 5; seed++) await s.post({ ...RUN, seed, name: 'Pilot' });
+  await take(s.query, Date.now());
+  const other = await save(s.query, verdicts);
+  assert.deepEqual(other, [3]);
+  await reportRuns(verdicts, other);
+  const events = sent.map(({ body }) => JSON.parse(body.split('\n')[2]));
+  assert.deepEqual(events.map((e) => [e.message, e.level, e.environment, e.fingerprint]), [
+    ['The replay of 1 of 4 leaderboard runs broke down', 'error', 'leaderboard', ['leaderboard', 'replay-broke-down']],
+    ['1 of 4 leaderboard runs came to other points than they were sent with', 'error', 'leaderboard', ['leaderboard', 'other-points']],
+  ]);
+  assert.deepEqual([events[0].extra.broken, events[1].extra.runs], [[{ run: 2, problem: BROKEN.problem }], [3]]);
+  assert.match(sent[0].url, /^https:\/\/o\d+\.ingest\.us\.sentry\.io\/api\/\d+\/envelope\/\?sentry_version=7&sentry_key=[0-9a-f]{32}$/);
+  assert.match(sent[0].body, /^\{"event_id":"[0-9a-f]{32}"\}\n\{"type":"event"\}\n/);
+  assert.doesNotMatch(sent.map((r) => r.body).join(), /Pilot/);
+  sent.length = 0;
+  await reportRuns([passes(1), { id: 5, late: true }], []);
+  assert.deepEqual(sent, []);
+  // Sentry's trouble is not the check's.
+  answer = () => { throw new Error('Sentry is down'); };
+  await reportRuns(verdicts, other);
 });
 
 test('Cloudflare has a timer that goes off as often as the service expects', () => {
