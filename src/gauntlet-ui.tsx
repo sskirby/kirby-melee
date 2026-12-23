@@ -276,7 +276,8 @@ function SendRun({ g }: GameProps) {
     <div id="send-run" className="flex max-w-[92vw] flex-col items-center gap-1.5 text-sm phone:text-xs">
       {!SETTLED.includes(sending) && (
         <div className="flex items-center gap-2">
-          <PlayerNameBox g={g} id="run-name" className="w-44" next={() => button.current} readOnly={sending === 'sending'} />
+          {/* (Not while it sends: the answer may take the box away, and whoever types in it would press the game's keys.) */}
+          {sending !== 'sending' && <PlayerNameBox g={g} id="run-name" className="w-44" next={() => button.current} />}
           {/* (Never `disabled`: it would lose the focus, and the next Enter is for a new run.) */}
           <Button ref={button} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
         </div>)}

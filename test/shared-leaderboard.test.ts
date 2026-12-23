@@ -41,7 +41,7 @@ test('a finished run is sent once, under the name typed on the result screen', a
   game.sendRun();
   assert.match(button(), /aria-disabled="true"/, 'on its way');
   assert.doesNotMatch(button(), / disabled=/, 'which would lose the focus, and the next Enter starts a run');
-  assert.match(p.html('id="run-name"'), /readonly/i);
+  assert.ok(!p.shows('run-name'), 'nobody is typing in it as the answer takes it away');
   game.sendRun();
   await answered(() => game.leaderboard.sending === 'sending');
   game.sendRun();
@@ -113,9 +113,13 @@ test('the list is loaded when it is looked at, and stays if it can\'t be loaded 
   await board.load();
   assert.deepEqual([board.runs, board.down, board.loading], [[RUN], true, false]);
   answer = { body: { error: 'season' }, status: 400 };
-  const other = new Leaderboard(() => {});
+  const downs: boolean[] = [], other = new Leaderboard(() => { downs.push(other.down); });
   await other.load();
   assert.deepEqual([other.runs, other.down], [null, true]);
+  await other.load();
+  answer = { body: { runs: [] } };
+  await other.load();
+  assert.deepEqual(downs, [false, true, true, true, true, false], '"Try again" stays, with the focus, until there is a list');
 });
 
 test('the menu shows the list, which entries are the player\'s own, and why there is none', async () => {
