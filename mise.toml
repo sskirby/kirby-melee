@@ -60,7 +60,7 @@ description = "Mark a pull request's last commit as reviewed or verified, or che
 run = "node tools/stamp.ts"
 
 [tasks.pr]
-description = "Wait for a pull request's CI, merge it, wait for the live site, or clean up after it (tools/pr.ts)"
+description = "Wait for a pull request's CI, merge it when its turn comes, wait for the live site, or clean up after it (tools/pr.ts)"
 run = "node tools/pr.ts"
 
 [tasks.before-after]

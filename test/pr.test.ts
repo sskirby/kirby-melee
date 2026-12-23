@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cleanUp, deployFor, stampsCheck, standing, whatFailed } from '../tools/pr.ts';
 import type { Check, Run, Status } from '../tools/pr.ts';
+import { ticketText } from '../tools/merge-queue.ts';
 
 const check = (id: number, name: string, conclusion: string | null): Check => ({ id, name, status: conclusion ? 'completed' : 'in_progress', conclusion, html_url: '' });
 
@@ -95,6 +96,7 @@ const STAMPED = `**Reviewed** at ${HEAD}: fine\n**Verified** at ${HEAD}: fine`;
 const PULL = { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: STAMPED, author_association: 'OWNER', head: { sha: HEAD }, base: { ref: 'main' } };
 const GREEN = [check(1, 'unit', 'success'), check(2, 'CI passed', 'success'), check(3, 'Look for the stamps', 'success')];
 const stamps = (state: string, login = 'github-actions[bot]'): Status => ({ id: 1, context: 'Reviewed and verified', state, description: `It is ${state}`, target_url: null, creator: { login } });
+const TICKET = { id: 70, body: ticketText(7), updated_at: '2026-12-23T09:00:00Z', author_association: 'OWNER' };
 const DEPLOY = { id: 5, head_sha: MERGED, status: 'completed', conclusion: 'success', html_url: '' };
 
 /** GitHub's answers by address (a list is one answer after another, the last for good). An address with none is a 404. */
@@ -104,6 +106,11 @@ const github = (pull: object, checks: Check[][], more: Record<string, unknown[]>
   'pulls/7/files?per_page=100&page=1': [[{ filename: 'src/ai.ts' }]],
   [`commits/${HEAD}/check-runs?per_page=100`]: checks.map((check_runs) => ({ check_runs })),
   [`commits/${HEAD}/statuses?per_page=100`]: [[stamps('success'), stamps('pending')]],
+  [`compare/${HEAD}...main?per_page=1`]: [{ ahead_by: 0, files: [] }],
+  [`commits/${HEAD}`]: [{ commit: { message: 'Fix the flak' }, parents: [{ sha: MERGED }] }],
+  'issues/292/comments': [TICKET],
+  'issues/292/comments?per_page=100&page=1': [[], [TICKET]],
+  'issues/comments/70': [TICKET],
   'pulls/7/merge': [{ sha: MERGED }],
   [`actions/workflows/pages.yml/runs?head_sha=${MERGED}&per_page=1`]: [{ workflow_runs: [DEPLOY] }],
   'actions/workflows/pages.yml/runs?branch=main&per_page=1': [{ workflow_runs: [DEPLOY] }],
@@ -179,10 +186,12 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
     [/goes into flak, not main/, github({ base: { ref: 'flak' } }, [GREEN])],
     [/is a draft/, github({ draft: true }, [GREEN])],
     [/outside the project/, github({ author_association: 'NONE' }, [GREEN])],
-    [/in conflict with main/, github({ mergeable_state: 'dirty' }, [[]])],
+    [/comes from a fork/, github({ mergeable_state: 'dirty' }, [[]])], // (main can't be brought into that)
     [/changes \.github\/workflows\/test\.yml/, github({}, [GREEN], files({ filename: '.github/workflows/test.yml' }))],
     [/changes old\.yml/, github({}, [GREEN], files({ filename: 'old.yml', previous_filename: '.github/workflows/test.yml' }))],
     [/changes tools\/stamp\.ts/, github({}, [GREEN], { ...files(...many), 'pulls/7/files?per_page=100&page=2': [[{ filename: 'tools/stamp.ts' }]] })],
+    [/changes tools\/merge-queue\.ts/, github({}, [GREEN], files({ filename: 'tools/merge-queue.ts' }))],
+    [/changes tools\/bring-in-main\.ts/, github({}, [GREEN], files({ filename: 'tools/bring-in-main.ts' }))],
   ];
   await Promise.all(cases.map(async ([why, answers]) => {
     const { ok, said, merged } = await pr(answers, 'merge', '7');
@@ -191,12 +200,28 @@ test('merge refuses a PR that is not ready, or could have changed its own checks
   }));
 });
 
+test('a run that was stopped for a second one of the same commit is not taken for the answer', async () => {
+  const stopped = [check(1, 'unit', 'cancelled'), check(2, 'CI passed', 'failure')], begun = [...stopped, check(4, 'unit', null)];
+  const { ok, said } = await pr(github({}, [stopped, stopped, begun, [...stopped, check(4, 'unit', 'success')], [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')]]), 'ci', '7');
+  assert.ok(ok, said);
+  // However long either run is at work before.
+  const winding = [stopped[0], check(2, 'CI passed', null)], passed = [...stopped, check(4, 'unit', 'success'), check(5, 'CI passed', 'success')];
+  const slow = await Promise.all([1, 2, 3, 4, 5, 6].flatMap((n) => [
+    [...Array<Check[]>(n).fill(winding), stopped, begun, passed],
+    [stopped, ...Array<Check[]>(n).fill(begun), [...stopped, check(4, 'unit', 'success')], passed],
+  ]).map((answers) => pr(github({}, answers), 'ci', '7')));
+  assert.deepEqual(slow.filter((r) => !r.ok).map((r) => r.said), []);
+  const red = await pr(github({}, [stopped]), 'ci', '7'); // no second run comes
+  assert.match(red.said, /^Failed on aaaaaaa/);
+});
+
 test('ci shows every failure, whatever became of the other jobs', async () => {
   const failed = { 'actions/jobs/1/logs': [log(`${'x'.repeat(2 << 20)}\n${BROWSER}  1 failed\n`)] };
   const results: [boolean, RegExp, Record<string, unknown[]>][] = [
-    // Job 2 never started, so it has no log; and the run was cancelled, so there is no "CI passed".
+    // Job 2 never started, so it has no log; and there is no "CI passed", as when the whole run is cancelled before it begins.
     [false, /pausing dims the arena\n.*unit: \n\(It has no log/s, github({}, [[check(1, 'ui (1)', 'failure'), check(2, 'unit', 'cancelled')]], failed)],
     [true, /^CI passed on aaaaaaa/, github({ mergeable_state: 'dirty' }, [GREEN])],
+    [false, /in conflict with main/, github({ mergeable_state: 'dirty' }, [[]])],
     [true, /^CI passed on aaaaaaa/, github({}, [[...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'failure'), check(4, 'Reviewed and verified', 'failure')]])],
   ];
   await Promise.all(results.map(async ([passes, words, answers]) => {

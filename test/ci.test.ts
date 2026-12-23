@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
-import { checkFound, deal } from '../tools/e2e-part.ts';
+import { globSync, readFileSync, readdirSync } from 'node:fs';
+import { checkFound, deal, slowIn } from '../tools/e2e-part.ts';
 import { STAMPS } from '../tools/stamp.ts';
 
 const root = new URL('../', import.meta.url);
@@ -28,6 +28,26 @@ test('CI checks the TLA+ models again whenever something they are checked with c
   assert.deepEqual(imports.filter((i) => !i.startsWith('node:')), []);
 });
 
+test('CI runs every unit test file once on each kind of processor', () => {
+  const machines = [...workflow.matchAll(/^ +- \{ os: (\S+), files: '(.+?)' \}$/gm)].map(([, os, files]) => ({ os, files }));
+  const all = globSync('test/*.test.ts', { cwd: root }).sort();
+  assert.ok(all.length > 50);
+  const kinds = new Set(machines.map((m) => m.os));
+  assert.equal(kinds.size, 2);
+  for (const os of kinds) assert.deepEqual(machines.filter((m) => m.os === os).flatMap((m) => globSync(m.files, { cwd: root })).sort(), all, os);
+  assert.match(workflow, /^        run: npm test -- '\$\{\{ matrix\.files \}\}'$/m);
+});
+
+test('CI has one machine for each part of the browser tests', () => {
+  const parts = /^        part: \[(.*?)\]$/m.exec(workflow)![1].split(', ').map(Number);
+  assert.deepEqual(parts, parts.map((_, i) => i + 1));
+  assert.match(workflow, /^        run: node tools\/e2e-part\.ts \$\{\{ matrix\.part \}\} \$\{\{ strategy\.job-total \}\}$/m);
+});
+
+test('a new push stops the tests of the PR\'s last one, but never those of another PR or of main', () => {
+  assert.match(workflow, /^concurrency:\n  group: tests-\$\{\{ github\.event\.pull_request\.number \|\| github\.sha \}\}\n  cancel-in-progress: true$/m);
+});
+
 const LISTING = `Listing tests:
   [chromium] › a.spec.ts:1:1 › one
   [chromium] › a.spec.ts:2:1 › two
@@ -36,8 +56,56 @@ Total: 3 tests in 2 files
 `;
 
 test('the browser tests are dealt out to the machines, each test to one', () => {
-  assert.deepEqual(deal(LISTING, 1, 2), ['[chromium] › a.spec.ts:1:1 › one', '[chromium] › b.spec.ts:1:1 › group › three']);
-  assert.deepEqual(deal(LISTING, 2, 2), ['[chromium] › a.spec.ts:2:1 › two']);
+  assert.deepEqual(deal(LISTING, 1, 2, {}), ['[chromium] › a.spec.ts:1:1 › one', '[chromium] › b.spec.ts:1:1 › group › three']);
+  assert.deepEqual(deal(LISTING, 2, 2, {}), ['[chromium] › a.spec.ts:2:1 › two']);
+});
+
+test('the slow browser tests are shared out so that the machines finish together', () => {
+  const [one, two, three] = LISTING.split('\n').slice(1, 4).map((l) => l.trim());
+  // The slowest comes last in the list, and still goes first.
+  assert.deepEqual([1, 2].map((part) => deal(LISTING, part, 2, { 'a.spec.ts › one': 9, 'b.spec.ts › group › three': 10 })), [[three], [one, two]]);
+  // Without a list of its own, it goes by e2e/slow-tests.json.
+  const [[slowest, seconds]] = Object.entries(JSON.parse(read('e2e/slow-tests.json')) as Record<string, number>);
+  assert.ok(seconds > 5);
+  const last = `[chromium] › ${slowest.replace(' › ', ':9:1 › ')}`;
+  assert.deepEqual(deal(LISTING.replace('Total: 3', `  ${last}\nTotal: 4`), 1, 2), [last]);
+});
+
+test('every browser test runs on one machine, whatever the list of slow ones says', () => {
+  const names = Array.from({ length: 40 }, (_, i) => `[chromium] › a.spec.ts:${i + 1}:1 › test ${i}`);
+  const listing = `${names.join('\n')}\nTotal: 40 tests in 1 file\n`;
+  const slow = { 'a.spec.ts › test 3': 500, 'a.spec.ts › test 9': 4, 'a.spec.ts › a test since deleted': 8, 'a.spec.ts › test 5': '24', 'a.spec.ts › test 0': 'abc', 'a.spec.ts › test 6': {}, 'a.spec.ts › test 7': NaN, 'a.spec.ts › test 8': Infinity, 'a.spec.ts › test 4': -3 };
+  for (const parts of [1, 3, 7]) assert.deepEqual(Array.from({ length: parts }, (_, i) => deal(listing, i + 1, parts, slow)).flat().sort(), names.toSorted(), `${parts} parts`);
+});
+
+test('the slow browser tests are read from the logs of CI', () => {
+  const log = `2026-12-23T08:31:31.4Z Running 4 tests using 1 worker
+2026-12-23T08:31:40.0Z   ✓  1 [chromium] › e2e/a.spec.ts:10:1 › one (320ms)
+2026-12-23T08:31:40.1Z   ✓  2 [chromium] › e2e/a.spec.ts:20:3 › group › two (it waits) (4.4s)
+2026-12-23T08:31:40.2Z   ✓  3 [chromium] › e2e/b.spec.ts:30:1 › three (1.1m)
+2026-12-23T08:31:40.3Z   ✓  4 [chromium] › e2e/b.spec.ts:40:1 › four (2.9s)
+`;
+  assert.deepEqual(Object.entries(slowIn([log])), [['b.spec.ts › three', 66], ['a.spec.ts › group › two (it waits)', 4], ['b.spec.ts › four', 3]]);
+  // Of several runs, the middle one counts.
+  const other = (seconds: number) => log.replace('(1.1m)', `(${seconds}.0s)`);
+  assert.equal(slowIn([log, other(5), other(6)])['b.spec.ts › three'], 6);
+  assert.throws(() => slowIn([log, 'nothing']), /No tests in these logs/);
+});
+
+test('the list of slow browser tests names real ones', () => { // or none would be found, and nothing would say so
+  const slow = Object.keys(JSON.parse(readFileSync(new URL('e2e/slow-tests.json', root), 'utf8')) as object);
+  const found = slow.filter((test) => {
+    const [file, ...titles] = test.split(' › ');
+    const code = globSync(`e2e/${file}`, { cwd: root }).map((f) => readFileSync(new URL(f, root), 'utf8')).join('').replaceAll("\\'", "'");
+    return code.includes(titles.at(-1)!);
+  });
+  assert.ok(found.length > slow.length / 2, `only ${found.length} of ${slow.length} are still there: note them again with \`mise exec -- node tools/e2e-part.ts times <run ids>\``);
+});
+
+test('noting the slow tests without naming a run says how', () => {
+  const { status, stderr } = spawnSync(process.execPath, ['tools/e2e-part.ts', 'times'], { cwd: root, encoding: 'utf8' });
+  assert.equal(status, 1);
+  assert.match(stderr, /^Usage: /);
 });
 
 test('a list of browser tests that cannot be read, or tests playwright does not find again, stop CI', () => {
