@@ -15,13 +15,15 @@ const { ships } = await loadConfig(readJson);
 
 /** Every matchup replayed once, shared by the two tests below (see replay-worker.ts). */
 const replays = (async (): Promise<ReplayResult> => {
-  // Every ordered pair of ships with random keys, plus each ship AI vs AI against the next,
+  // Every ordered pair of ships with random keys, plus each ship AI vs AI against the next and every third through a gauntlet,
   // dealt out to one worker per core.
   const workers = Math.max(1, Math.min(availableParallelism(), 16));
-  const shares = Array.from({ length: workers }, () => ({ pairs: [] as [number, number][], aiPairs: [] as [number, number][] }));
+  const shares = Array.from({ length: workers }, () => ({ pairs: [] as [number, number][], aiPairs: [] as [number, number][], runs: [] as number[] }));
   let n = 0;
   for (let i = 0; i < ships.length; i++) for (let j = 0; j < ships.length; j++) shares[n++ % workers].pairs.push([i, j]);
   for (let i = 0; i < ships.length; i++) shares[n++ % workers].aiPairs.push([i, (i + 1) % ships.length]);
+  // (Those whose crew flies out in drones, too: it counts as saved.)
+  for (let i = 0; i < ships.length; i++) if (i % 3 === 0 || JSON.stringify(ships[i]).includes('"crewFromShip":true')) shares[n++ % workers].runs.push(i);
   const run = (share: (typeof shares)[number]) => new Promise<ReplayResult>((resolve, reject) => {
     const w = new Worker(new URL('./replay-worker.ts', import.meta.url), { workerData: share });
     w.once('message', resolve);

@@ -10,7 +10,7 @@ import type { Peer as PeerType } from 'peerjs';
 import { openGame, type BareGame } from './bare-game.ts';
 import { connection, wait, type RoomLink } from './room.ts';
 import { FakeConn, FakePeer } from './fakes/peerjs.ts';
-import { GOODBYE_MS, NetLink, SPECTATOR } from '../src/net.ts';
+import { GOODBYE_MS, NO_GAME, NetLink, SPECTATOR } from '../src/net.ts';
 import { PROTOCOL_VERSION, type NetMessage, type StartInfo } from '../src/protocol.ts';
 import type { Game } from '../src/main.ts';
 
@@ -172,7 +172,7 @@ test('an invite link\'s code leaves the address once its room is gone or the pla
   assert.equal(address(), there, 'cut off mid-fight');
 });
 
-test('a join that fails says what to try, is reported with the step it failed at, and leaves the box and Host a game to try again', async () => {
+test('a join that fails says what to try, is logged with the step it failed at, and leaves the box and Host a game to try again', async () => {
   const p = await joining();
   conn().emit('error', { type: 'negotiation-failed', message: 'Negotiation failed.' });
   await settle();
@@ -180,7 +180,37 @@ test('a join that fails says what to try, is reported with the step it failed at
   assert.equal(isError(p), true);
   assert.equal(p.shows('btn-host') && p.shows('join-code'), true);
   assert.deepEqual(counted, ['online/failed/join/connect/negotiation-failed']);
-  assert.deepEqual(errors.map(({ err, tags }) => [err.name, tags.role, tags.stage]), [['JoinError', 'join', 'connect']]);
+  assert.deepEqual(logs.map(({ line, attributes }) => [line, attributes]), [[status(p), { where: 'online', role: 'join', stage: 'connect', kind: 'negotiation-failed' }]]);
+  assert.deepEqual(errors, []);
+});
+
+test('a failed join is an error only if players can\'t mend it themselves; the others are in the logs, in the words they were told', async () => {
+  const p = await joining();
+  await peerError('peer-unavailable');
+  assert.deepEqual([logs.map((l) => l.line), errors.length], [[NO_GAME], 0]);
+  assert.equal(status(p), NO_GAME);
+  for (const type of ['webrtc', 'invalid-key', 'something-new']) {
+    await join(p, 'abcde');
+    await peerError(type);
+  }
+  assert.deepEqual([logs.length, errors.map(({ err, tags }) => [err.name, tags.stage, tags.kind])], [1, [
+    ['JoinError', 'connect', 'webrtc'], ['JoinError', 'connect', 'invalid-key'], ['JoinError', 'connect', 'something-new'],
+  ]]);
+});
+
+test('a host that takes too long to reach is logged; a matchmaking server that does is an error, as is one that refuses', async (t) => {
+  const { server } = FakePeer;
+  t.after(() => { FakePeer.server = server; });
+  const p = await joining();
+  await later(p.game.config.net.connectTimeoutSeconds * 1000);
+  assert.deepEqual([logs.map((l) => l.attributes.stage), errors.length], [['connect'], 0]);
+  FakePeer.server = () => {};
+  await join(p, 'abcde');
+  await later(p.game.config.net.connectTimeoutSeconds * 1000);
+  assert.match(status(p), /^The matchmaking server did not answer/);
+  FakePeer.server = (peer) => peer.emit('error', { type: 'server-error', message: 'full' });
+  await join(p, 'abcde');
+  assert.deepEqual([logs.length, errors.map(({ tags }) => [tags.stage, tags.kind])], [1, [['server', 'timeout'], ['server', 'server-error']]]);
 });
 
 test('reaching the host takes a while: the dialog says it is still trying', async () => {
@@ -363,7 +393,7 @@ test('a code of the wrong length is not looked up', async () => {
   assert.equal(FakePeer.made.filter((made) => made.conns.length).length, 0, 'nobody was asked');
 });
 
-test('an error on a connection in use is reported, once for each kind, with who had it', async () => {
+test('an error on a connection in use is reported, once for each kind, with who had it: a dropped connection in the logs', async () => {
   const p = await openGame(), { link } = connected(p, 0), [watcher] = connection();
   p.game.online!.addSpectator(watcher);
   const failing = (l: RoomLink, kind: string) => (l as RoomLink & { onError(kind: string): void }).onError(kind);
@@ -372,9 +402,10 @@ test('an error on a connection in use is reported, once for each kind, with who 
   failing(link, 'connection-closed');
   await settle();
   assert.deepEqual(errors.map(({ err, tags }) => [err.name, tags.role, tags.to, tags.kind]), [
-    ['LinkError', 'host', 'player', 'message-too-big'], ['LinkError', 'host', 'spectator', 'message-too-big'], ['LinkError', 'host', 'player', 'connection-closed'],
+    ['LinkError', 'host', 'player', 'message-too-big'], ['LinkError', 'host', 'spectator', 'message-too-big'],
   ]);
-  assert.doesNotMatch(JSON.stringify(errors.map(({ err, tags }) => [err.message, tags])), /ABCDE/, 'the room code stays out of reports');
+  assert.deepEqual(logs, [{ line: 'PeerJS error on the connection to the player: connection-closed', attributes: { where: 'online', role: 'host', to: 'player', kind: 'connection-closed' } }]);
+  assert.doesNotMatch(JSON.stringify([logs, errors.map(({ err, tags }) => [err.message, tags])]), /ABCDE/, 'the room code stays out of reports');
 });
 
 test('a connection that closes with no goodbye is counted; one after a goodbye is not', async () => {
@@ -387,7 +418,7 @@ test('a connection that closes with no goodbye is counted; one after a goodbye i
   assert.deepEqual(counted, ['online/closed/join']);
 });
 
-test('two releases that meet are counted as a failed join, but not once the two have played', async () => {
+test('two releases that meet are counted as a failed join and logged, no error, but not once the two have played', async () => {
   const p = await openGame(), { game } = p;
   const first = connected(p, 1);
   game.online!.mixed = { id: 'other', at: 0 }; // as after coming back to a match with another release
@@ -395,7 +426,12 @@ test('two releases that meet are counted as a failed join, but not once the two 
   assert.deepEqual(counted, ['online/outdated/join']);
   game.release = { id: 'this', at: 1 };
   connected(p, 1).says(hello(game, { release: { id: 'other', at: 2 }, config: 'x' }));
-  assert.deepEqual(counted, ['online/outdated/join', 'online/failed/join/hello/older']);
+  connected(p, 1).says(hello(game, { release: { id: 'other', at: 0 }, config: 'x' }));
+  assert.deepEqual(counted, ['online/outdated/join', 'online/failed/join/hello/older', 'online/failed/join/hello/newer']);
+  await settle();
+  assert.deepEqual([logs.map((l) => l.attributes.kind), errors], [['older', 'newer'], []]);
+  assert.match(logs[0].line, /^Your copy of the game is older than your opponent's\. Reload/);
+  assert.match(logs[1].line, /^The host's copy of the game is older than yours\. Ask them to reload/);
 });
 
 test('a world from the host that cannot be loaded is reported, for a spectator arriving and at the end of a duel', async () => {

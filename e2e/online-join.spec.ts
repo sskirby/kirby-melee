@@ -8,6 +8,7 @@ import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import type { NetLink } from '../src/net.ts';
 import { fakeLink } from './fakes/relay-link.ts';
 import { scriptedPeerJsScript } from './fakes/scripted-peerjs.ts';
+import { errorsSent, logsSent, sendNow } from './sentry-reports.ts';
 
 /** Every NetLink the dialog makes loads the scripted stand-in for PeerJS (e2e/fakes/scripted-peerjs.ts). */
 async function fakePeerJs(page: Page) {
@@ -39,7 +40,7 @@ async function reports(page: Page) {
 
 const status = (page: Page) => page.locator('#online-status');
 
-test('joining a code nobody hosts shows each step, says so, and is reported', async ({ page }) => {
+test('joining a code nobody hosts shows each step, says so, and is logged, not reported as an error', async ({ page }) => {
   const { sentry, counted } = await reports(page);
   await openGame(page, { query: '?telemetry' });
   await page.waitForFunction(() => '__SENTRY__' in window); // error reporting has loaded
@@ -53,11 +54,11 @@ test('joining a code nobody hosts shows each step, says so, and is reported', as
   await expect(status(page)).toHaveClass(/text-error/);
 
   await expect.poll(() => counted).toContain('online/failed/join/connect/peer-unavailable');
-  await expect.poll(() => sentry.find((b) => b.includes('No game with that code')) ?? '', { timeout: 15000 }).not.toBe('');
-  const event = sentry.find((b) => b.includes('No game with that code'))!;
-  expect(event).toContain('"stage":"connect"');
-  expect(event).toContain('"role":"join"');
-  expect(event, 'the room code stays out of reports').not.toContain('ABCDE');
+  await expect.poll(async () => { await sendNow(page); return sentry.find((b) => b.includes('No game with that code')) ?? ''; }, { timeout: 15000 }).not.toBe('');
+  const log = logsSent(sentry).find((l) => l.body.startsWith('No game with that code'))!;
+  expect([log.level, log.attributes.stage.value, log.attributes.role.value]).toEqual(['warn', 'connect', 'join']);
+  expect(errorsSent(sentry)).toEqual([]);
+  expect(sentry.join('\n'), 'the room code stays out of reports').not.toContain('ABCDE');
 });
 
 test('a game can be hosted, and a code joined, from the keyboard alone', async ({ page }) => {
@@ -103,7 +104,7 @@ test('a failed join from an invite link: the room code in the address stays out 
   await page.evaluate(() => window.kirbyMelee.lobby.open('QWXYZ'));
   await expect(status(page)).toHaveText('Connecting to the host...');
   await page.evaluate(() => window.__peers!.at(-1)!.emit('error', { type: 'peer-unavailable', message: 'Could not connect to peer kirby-melee-QWXYZ' }));
-  await expect.poll(() => sentry.find((b) => b.includes('No game with that code')) ?? '', { timeout: 15000 }).not.toBe('');
+  await expect.poll(async () => { await sendNow(page); return sentry.find((b) => b.includes('No game with that code')) ?? ''; }, { timeout: 15000 }).not.toBe('');
   expect(sentry.join('\n')).not.toContain('QWXYZ');
 });
 

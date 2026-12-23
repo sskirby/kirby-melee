@@ -2,7 +2,7 @@
 // in words a player can act on. PeerJS is replaced by a stand-in the tests drive.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NetLink, PeerChannel, JoinError, joinError, linkCode, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
+import { NetLink, PeerChannel, JoinError, joinError, playersCanMend, linkCode, NO_GAME, KEYS_BUFFER_LIMIT, type BrokerState, type Channel, type JoinStage } from '../src/net.ts';
 import type { NetConfig } from '../src/types.ts';
 import { OnlineLobby } from '../src/online.ts';
 import type { Game } from '../src/main.ts';
@@ -589,6 +589,17 @@ test('anything else PeerJS throws keeps its own words', () => {
   assert.deepEqual([e.stage, e.kind], ['server', 'invalid-key']);
   assert.match(e.message, /API KEY/);
   assert.equal(joinError('connect', new Error('boom')).kind, 'error');
+});
+
+test('players can mend a wrong code, an old copy, their connection or browser; anything else is an error, as is a matchmaking server out of reach', () => {
+  const theirs = ['peer-unavailable', 'full', 'timeout', 'older', 'newer', 'version', 'load', 'download', 'lost', 'network', 'socket-closed', 'disconnected', 'closed', 'negotiation-failed', 'connection-closed', 'browser-incompatible'];
+  const ours = ['server-error', 'socket-error', 'codes-taken', 'config', 'tweaks', 'webrtc', 'message-too-big', 'not-open-yet', 'invalid-key', 'error'];
+  assert.deepEqual([...theirs, ...ours].filter((kind) => playersCanMend(kind)), theirs);
+  // Until the matchmaking server is reached, it may be down. After that, it is the connection that dropped.
+  for (const kind of ['timeout', 'network', 'socket-closed', 'disconnected']) {
+    assert.deepEqual(['server', 'connect', 'answer'].map((stage) => playersCanMend(kind, stage)), [false, true, true], kind);
+  }
+  assert.equal(playersCanMend('lost', 'server'), true, 'a host that had reached it');
 });
 
 test('invite codes stay out of addresses sent in reports', () => {

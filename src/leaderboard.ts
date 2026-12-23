@@ -2,6 +2,7 @@
 // it asks is leaderboard/worker.ts. The game goes on as ever if that can't be reached.
 
 import { SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
+import { BALANCE } from './release.ts';
 import { countEvent } from './telemetry.ts';
 
 /** Where the service is: its name in leaderboard/wrangler.json, at the account's address. */
@@ -20,12 +21,15 @@ export function shownRuns(answer: unknown): ShownRun[] {
   const runs = (answer as { runs?: unknown } | null)?.runs;
   if (!Array.isArray(runs)) throw new Error('No list of runs');
   return runs.filter((r: Partial<ShownRun> | null) => r && typeof r.name === 'string' && typeof r.ship === 'string'
-    && [r.id, r.points, r.won, r.of, r.repairs].every(whole) && Array.isArray(r.upgrades) && r.upgrades.every((id) => typeof id === 'string')) as ShownRun[];
+    && [r.id, r.points, r.won, r.of, r.repairs].every(whole) && Array.isArray(r.upgrades) && r.upgrades.every((id) => typeof id === 'string'))
+    .map((r) => ({ ...r, balance: whole(r.balance) ? r.balance : null })) as ShownRun[];
 }
 
 export class Leaderboard {
   /** The best runs, best first. Null until they have been loaded once. */
   runs: readonly ShownRun[] | null = null;
+  /** The balance version this copy of the game has: a run flown on an older one was another challenge. */
+  balance = BALANCE;
   loading = false;
   /** The list couldn't be loaded the last time. (An older one may still be in `runs`.) */
   down = false;

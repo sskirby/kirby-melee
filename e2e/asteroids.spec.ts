@@ -1,10 +1,12 @@
 // Asteroid looks in the real renderer (src/views/asteroid.ts).
 import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
 
 test.use({ viewport: { width: 320, height: 200 } });
 test.beforeEach(({ page }) => noPixels(page));
 
 test('the pictures of every rock are on the GPU before a fight needs them, made after the sky', async ({ page }) => {
+  await plainPictures(page);
   await page.addInitScript(() => {
     const w = window as Window & { jobs?: string[] }, post = Worker.prototype.postMessage as (this: Worker, message: unknown) => void;
     w.jobs = [];

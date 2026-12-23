@@ -1,5 +1,5 @@
 // The pause screen leaves each ship clear, so players who lost track of theirs can find it (Pause in src/ui.tsx).
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noReflections } from './fixtures.ts';
 import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 
@@ -26,12 +26,16 @@ async function pixels(page: Page, png: Buffer): Promise<Buffer> {
 
 test('pausing leaves both ships clear of the dimming, under the pause menu\'s buttons and words', async ({ page }) => {
   await plainPictures(page);
-  await openGame(page);
+  await noReflections(page);
+  await openGame(page, { query: '?quality=low' });
   await page.evaluate(() => {
     const k = window.kirbyMelee;
     k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 5 });
     k.setRendering(true);
+    const { composer } = k.renderer, compose = composer.render;
+    composer.render = () => {}; // (this frame is not looked at)
     k.tick(1 / 60);
+    composer.render = compose;
     // Close together in the middle of the screen, where the pause menu goes.
     k.world!.ships.forEach((s, i) => { s.x = i ? 70 : -70; s.y = i ? 320 : 290; s.vx = s.vy = 0; });
     k.renderer.shake = 0;
@@ -97,9 +101,10 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
   await expect.poll(() => page.locator('#pause .veil').evaluate((el) => (el as HTMLElement).style.maskImage)).toContain(`at ${Math.round(moved[0].x)}px ${Math.round(moved[0].y)}px`);
 
   // A cloaked ship of one of the players is drawn in full while a local match is paused, with its hole, so its
-  // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see the next test and online.spec.ts.)
+  // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see test/scene.test.ts and online.spec.ts.)
   const cloaked = await page.evaluate(() => {
     const k = window.kirbyMelee, s = k.world!.ships[1];
+    k.renderer.composer.render = () => {}; // (nor are any of these: the GPU would be at them into the next test)
     const view = k.renderer.shipView(s.id)!;
     const haze = () => (k.renderer.abilityFx.auras.get(s.id)?.layers.get('cloak')?.obj.visible ?? false);
     const look = () => ({ spots: k.renderer.shipSpots(k.world!).length, hull: view.model.body.visible, haze: haze() });
@@ -112,14 +117,4 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
     return { playing, paused: look() };
   });
   expect(cloaked).toEqual({ playing: { spots: 1, hull: false, haze: true }, paused: { spots: 2, hull: true, haze: false } });
-});
-
-test('a local pause shows only the players\' own ships when cloaked, not the computer\'s', async ({ page }) => {
-  await openGame(page);
-  const shown = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
-    return [...k.playersShips()].map((id) => k.world!.ships.findIndex((s) => s.id === id));
-  });
-  expect(shown).toEqual([0]);
 });

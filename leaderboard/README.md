@@ -11,6 +11,7 @@ pressed, and came to the points it shows.
 | Its database, Cloudflare's D1 | `leaderboard/migrations/` |
 | Playing a run again | `src/gauntlet-replay.ts`, started by `tools/replay-run.ts` |
 | What GitHub's jobs do with the database and the replays | `tools/leaderboard.ts` |
+| Which balance version a release has | `tools/balance.ts` |
 | The jobs | `.github/workflows/leaderboard-*.yml` |
 
 ## How a run gets on the list
@@ -32,6 +33,13 @@ that plays runs has no access to the token, since the runs come from strangers.
 If a release's game can't be started at all, its runs fail and the job ends red, with the error in the log of `replay`.
 
 A replay can't tell who pressed the keys, or how fast the game ran while they did.
+
+## The balance version
+
+Each run on the list shows the balance version it was flown on. Runs on older versions than the game's are dimmed, and
+can be left out. The version is counted from the history of `main`: one more for each commit that changed the recorded
+fights (whole gauntlet runs among them), `src/gauntlet.ts`, or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
+raise it. The site's build and the job that checks runs both count it, which takes a clone with the whole history.
 
 ## A new list
 
@@ -64,7 +72,8 @@ that changes the service deploys it.
 After 60 days without a commit, GitHub disables the check altogether, so the service can't start it either. The Actions
 page has a button to enable it again, and the runs that were waiting are then checked.
 
-The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is 100 rows, so
+The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is up to 200 rows, the best 100 of all and
+the best 100 on the newest balance version, so
 the service gives the same answer out again for a minute. Beyond the limits it answers with errors until midnight UTC,
 and nothing is charged.
 

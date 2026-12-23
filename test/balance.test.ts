@@ -1,0 +1,82 @@
+// The balance version that the leaderboard shows (tools/balance.ts), counted in a repository made for it.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { balanceOf } from '../tools/balance.ts';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'kirby-balance-')), repo = path.join(root, 'repo');
+after(() => rmSync(root, { recursive: true, force: true }));
+const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+function commit(files: Record<string, unknown>): string {
+  for (const [file, holds] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    writeFileSync(path.join(repo, file), typeof holds === 'string' ? holds : JSON.stringify(holds));
+  }
+  git('add', '-A');
+  git('commit', '-qm', 'x');
+  return git('rev-parse', 'HEAD');
+}
+const SHIP = 'config/ships/a.json', GAME = 'config/game.json', FIGHTS = 'test/golden/replays.json';
+const ship = { name: 'A', crew: 5, primary: { damage: 1, color: '#fff' } }, game = { arena: { width: 5 }, render: { bloom: 1 } };
+mkdirSync(repo);
+git('init', '-q', '-b', 'main');
+const first = commit({ [SHIP]: ship, [GAME]: game, 'config/gauntlet.json': { choices: 3 }, [FIGHTS]: '1' });
+const version = (at = 'HEAD') => balanceOf(repo, at, first);
+/** What this commit adds to the version. */
+const adds = (files: Record<string, unknown>) => { const was = version()!; commit(files); return version()! - was; };
+
+test('the balance version goes up with each commit that changes the fights or the points, and with no other', () => {
+  assert.equal(version(), 1);
+  const shown = commit({ [FIGHTS]: '2' });
+  assert.equal(version(), 1, 'the first change is the one that brought the version');
+  assert.equal(adds({ 'src/ui.tsx': 'x' }), 0);
+  assert.equal(adds({ [SHIP]: { ...ship, primary: { damage: 2, color: '#fff' } }, [FIGHTS]: '3' }), 1, 'one commit, one version');
+  const later = git('rev-parse', 'HEAD');
+  assert.equal(adds({ [GAME]: { ...game, arena: { width: 6 } } }), 1);
+  assert.equal(adds({ 'config/gauntlet.json': { choices: 4 } }), 1);
+  assert.equal(adds({ 'src/gauntlet.ts': 'x' }), 1);
+  assert.equal(adds({ 'config/ships/b.json': ship }), 1, 'a new ship');
+  git('mv', 'config/ships/b.json', 'config/ships/c.json');
+  assert.equal(adds({}), 1, 'another id');
+  git('rm', '-q', 'config/ships/c.json');
+  assert.equal(adds({}), 1, 'a ship gone');
+  assert.deepEqual([version(first), version(shown), version(later)], [1, 1, 2], 'older releases keep their own');
+});
+
+test('what is only seen, heard or read is no change of the balance', () => {
+  const looks = ['$schema', 'name', 'inspiration', 'role', 'description', 'icon', 'model', 'color', 'sound', 'shellScale', 'render', 'roasts', 'replaySeconds',
+    'names', 'palettes', 'nebulaPalettes', 'atmosphereColors', 'asteroidColors', 'cloudColor', 'clouds', 'land', 'iceCaps', 'glow', 'rings', 'rotationSpeed'];
+  const all = (value: number) => ({ [GAME]: { ...game, variety: { types: [Object.fromEntries(looks.map((key) => [key, value]))] } } });
+  assert.equal(adds(all(1)), 1, 'there is a kind of body');
+  assert.equal(adds(all(2)), 0);
+});
+
+test('a branch merged with all its commits is one change', () => {
+  const was = version()!;
+  git('switch', '-qc', 'branch');
+  for (const n of [4, 5]) commit({ [FIGHTS]: String(n) });
+  git('switch', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'merge', 'branch');
+  assert.equal(version(), was + 1);
+});
+
+test('without the whole history there is no version, rather than a wrong one', () => {
+  const shallow = path.join(root, 'shallow');
+  // (It has the first commit, but not all that came after it on the way here.)
+  execFileSync('git', ['clone', '-q', '--depth', '1', pathToFileURL(repo).href, shallow], { stdio: 'ignore' });
+  const only = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: shallow, encoding: 'utf8' }).trim();
+  assert.equal(balanceOf(shallow, 'HEAD', only), null);
+  assert.equal(balanceOf(repo, 'HEAD', 'f'.repeat(40)), null, 'another repository');
+  assert.equal(balanceOf(root, 'HEAD', first), null, 'no repository');
+});
+
+test('a copy of the game knows the version it was built with', async () => {
+  Object.assign(globalThis, { __BALANCE__: 7 });
+  const built = await import(`../src/release.ts?${'built'}`) as typeof import('../src/release.ts');
+  delete (globalThis as { __BALANCE__?: number }).__BALANCE__;
+  assert.equal(built.BALANCE, 7);
+});

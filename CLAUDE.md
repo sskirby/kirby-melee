@@ -173,6 +173,7 @@ their failures and totals. Keep new tools that way. If you don't know how much a
 - **The gauntlet's balance or points** change so much that new runs can't be compared with old ones: raise `SEASON`
   (`src/sent-run.ts`), which starts a new shared leaderboard. A run on that list is played again by GitHub on the release it was
   played on, so whatever a gauntlet fight starts with has to come from `GauntletRun.start` (`leaderboard/README.md`).
+  Smaller changes need nothing: the balance version on each run is counted from git (`tools/balance.ts`).
 
 ### Random-case tests
 
@@ -184,7 +185,7 @@ A rule about one situation is better as one from the start.
 
 ### Writing browser tests
 
-- Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/telemetry.spec.ts` has it send at once.
+- Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/sentry-reports.ts` has it send at once.
 - `openGame` stops the game's clock before the first frame. Step it with
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
@@ -193,6 +194,9 @@ A rule about one situation is better as one from the start.
   no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
 - Call `plainPictures(page)` (`e2e/fakes/painter.ts`) before `openGame` when a test waits for the sky, a planet or the hulls' pictures
   but doesn't look at what is painted: the workers take 5 to 10 seconds of a CI machine over them.
+- A page's first drawn frame takes about 2 seconds on software GL. Half of that is the reflections on the hulls: call
+  `noReflections(page)` (`e2e/fixtures.ts`) before `openGame` when a test compares pixels but not those. `query: '?quality=low'`
+  leaves the bloom out, which halves every frame.
 - CI deals the tests out to its machines one by one, so tests that share a slow `beforeAll` each pay for it. Make them steps of one test.
 - Don't step the game inside `expect.poll`: it waits up to a second between tries. Loop until it is so, as
   `runUntil` in `e2e/online.spec.ts` does.
@@ -311,3 +315,12 @@ live site reports, never under a test browser (`navigator.webdriver`); add
 fixture (`e2e/fixtures.ts`) answers every GoatCounter and Sentry request, so
 no test sends a real report even with `?telemetry`. Only the check of the live site does, under
 Sentry's environment `live-check`. Count a new kind of event with `countEvent(name)`.
+
+The owner relies on these reports to see how the game does, so report whatever goes wrong, and keep the noise out:
+
+- **An error** (`reportError`) is only for what we alone can mend, by changing code or configuration: a bug, a broken file,
+  a matchmaking server that is down.
+- **What a player can mend goes to Sentry's logs** (`reportPlayerProblem`): a wrong room code, an old copy of the game, a
+  dropped connection, a browser without WebGL. Tell the player what to do, too. Kinds of online failure are sorted in
+  `PLAYERS_TO_MEND` (`src/net.ts`).
+- Not sure which? Report an error. Report a thing once, not every frame, and never what players typed or a room code.
