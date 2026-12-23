@@ -5,8 +5,8 @@
 //
 // Cloudflare refuses a Worker that exports anything but its default (types are fine).
 //
-// It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), and reads and
-// writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
+// It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), which this starts
+// for each run it takes. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
 import { asSentRun, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
@@ -26,7 +26,11 @@ export interface Env {
   DB: Database;
   /** Counts what each address sent in the last minute (wrangler.json). */
   SENDING: { limit(by: { key: string }): Promise<{ success: boolean }> };
+  /** A token of GitHub's that may start the repository's workflows. Without one, runs wait for GitHub's own timer, which can be hours late. */
+  GITHUB_TOKEN?: string;
 }
+/** What Cloudflare lets a Worker do besides answering: work on after the answer has gone. */
+interface Context { waitUntil(work: Promise<unknown>): void }
 
 /** How many runs the list shows. */
 const SHOWN = 100;
@@ -75,7 +79,24 @@ async function bodyOf(request: Request): Promise<string | null> {
   return text;
 }
 
-async function take(request: Request, env: Env): Promise<Response> {
+/** The workflow that checks runs. */
+const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml/dispatches';
+
+/** Have the waiting runs checked now. (GitHub runs one check at a time and keeps one more waiting, however often it is asked.) */
+async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
+  if (!GITHUB_TOKEN) return;
+  const res = await fetch(CHECK, {
+    method: 'POST',
+    // (GitHub answers nobody who doesn't say who they are.)
+    headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' },
+    body: JSON.stringify({ ref: 'main' }),
+  });
+  if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
+}
+
+const countWaiting = async (env: Env): Promise<number> => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM runs WHERE status = 'unchecked'`).first<{ n: number }>())!.n;
+
+async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
   const { success } = await env.SENDING.limit({ key: senderOf(request.headers.get('cf-connecting-ip') ?? '') });
   if (!success) return refuse(429, 'too-often');
@@ -86,16 +107,17 @@ async function take(request: Request, env: Env): Promise<Response> {
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  const waiting = await env.DB.prepare(`SELECT COUNT(*) AS n FROM runs WHERE status = 'unchecked'`).first<{ n: number }>();
-  if (waiting!.n >= MAX_WAITING) return refuse(503, 'full');
+  if (await countWaiting(env) >= MAX_WAITING) return refuse(503, 'full');
   const { meta } = await env.DB.prepare(
     'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
   ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).run();
-  return meta.changes ? answer(202, { taken: true }) : refuse(409, 'sent-before');
+  if (!meta.changes) return refuse(409, 'sent-before');
+  context.waitUntil(startCheck(env));
+  return answer(202, { taken: true });
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, context: Context): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
@@ -103,7 +125,11 @@ export default {
       return Number.isInteger(season) && season > 0 && season <= SEASON ? list(env, season) : answer(400, { error: 'season' });
     }
     // The game sends its run as plain text: a browser asks for leave first (OPTIONS) before it sends JSON to another site.
-    if (request.method === 'POST') return take(request, env);
+    if (request.method === 'POST') return take(request, env, context);
     return answer(405, { error: 'method' });
+  },
+  /** Every ten minutes (wrangler.json): runs still waiting had their check fail to start, or come too late for the one under way. */
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    if (await countWaiting(env)) await startCheck(env);
   },
 };

@@ -17,7 +17,8 @@ pressed, and came to the points it shows.
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
    is fit to show and it wasn't sent before.
-2. Three times an hour, the job `leaderboard-check.yml` takes the unchecked runs. It plays each with the code and
+2. It starts the job `leaderboard-check.yml`, which takes the unchecked runs. If that didn't work, the service tries again
+   every ten minutes. GitHub has a timer for the job too, but that can be hours late. The job plays each with the code and
    config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
 3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
    without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
@@ -47,6 +48,12 @@ Without them the jobs do nothing.
 
 - The secret `CLOUDFLARE_API_TOKEN`: an account API token that may edit Workers Scripts and D1, and nothing else.
 - The variable `CLOUDFLARE_ACCOUNT_ID`.
+
+A third is optional, and without it a run may wait for hours until GitHub's timer starts the check:
+
+- The secret `LEADERBOARD_GITHUB_TOKEN`: a fine-grained GitHub token for this repository alone, with read and write access to
+  Actions, and nothing else. The deploy hands it on to the service. Run the deploy again after changing it. It
+  runs out on the date it was made with.
 
 Then run the workflow "Deploy the leaderboard". It makes the database, and claims a `workers.dev` address if the account has none. After that, each push to `main`
 that changes the service deploys it.

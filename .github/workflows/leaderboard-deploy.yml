@@ -43,3 +43,13 @@ jobs:
         run: npx wrangler deploy
         working-directory: leaderboard
         env: *cloudflare
+      - name: Give it the token that starts the check, if there is one
+        run: |
+          if [ -z "$CHECK_TOKEN" ]; then echo "No LEADERBOARD_GITHUB_TOKEN: runs wait for GitHub's timer"; exit; fi
+          printf %s "$CHECK_TOKEN" | npx wrangler secret put GITHUB_TOKEN
+        working-directory: leaderboard
+        env: # (GitHub can't add to *cloudflare)
+          CHECK_TOKEN: ${{ secrets.LEADERBOARD_GITHUB_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'

@@ -17,18 +17,23 @@ const RUN: SentRun = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed:
 const NOW = Date.UTC(2026, 11, 23), DAY = 24 * 60 * 60 * 1000;
 
 /** The service with an empty database. `limit`: how many runs each address may send. */
-function service(limit = Infinity) {
+function service(limit = Infinity, token?: string) {
   const { db, query } = leaderboardDatabase(), sent = new Map<string, number>();
-  let env = { DB: db, SENDING: { limit: async ({ key }: { key: string }) => { sent.set(key, (sent.get(key) ?? 0) + 1); return { success: sent.get(key)! <= limit }; } } };
+  const work: Promise<unknown>[] = [];
+  let env = { DB: db, GITHUB_TOKEN: token, SENDING: { limit: async ({ key }: { key: string }) => { sent.set(key, (sent.get(key) ?? 0) + 1); return { success: sent.get(key)! <= limit }; } } };
   const ask = async (at: string, init?: RequestInit) => {
-    const res = await worker.fetch(new Request(`https://scores.test${at}`, init), env);
+    const res = await worker.fetch(new Request(`https://scores.test${at}`, init), env, { waitUntil: (w) => { work.push(w); } });
     assert.equal(res.headers.get('access-control-allow-origin'), '*', 'the game may read every answer');
     return { status: res.status, body: await res.json() as { error?: string; runs?: ShownRun[] } };
   };
   const post = (body: unknown, from = '1.2.3.4') => ask('/runs', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'cf-connecting-ip': from } });
   /** The list as a Worker that has just started gives it out: one remembers its answers for a minute. */
   const list = async () => { env = { ...env, DB: { prepare: (sql) => db.prepare(sql) } }; return (await ask(`/runs?season=${SEASON}`)).body.runs!; };
-  return { query, ask, post, list };
+  /** Cloudflare's timer goes off. */
+  const timer = () => worker.scheduled(null, env);
+  /** All that the service went on doing after its answers is done. */
+  const settled = () => Promise.all(work);
+  return { query, ask, post, list, timer, settled };
 }
 const passes = (id: number, points = RUN.points, season = SEASON): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 } });
 
@@ -90,6 +95,38 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
   assert.equal((await busy.post({ ...RUN, name: 'Sean', seed: 3 }, '5.6.7.8')).status, 202, 'another address');
   await s.query(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 598) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', '', 0, 0 FROM n`);
   assert.deepEqual(await refused({ ...RUN, name: 'Sean', seed: 9 }), [503, 'full']);
+});
+
+test('a run that was taken has GitHub start the check, and the timer asks again while any wait', async (t) => {
+  const asked: { url: string; ref: string; auth: string | null }[] = [];
+  let status = 204;
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    assert.ok(headers.get('user-agent'));
+    asked.push({ url, ref: JSON.parse(init.body as string).ref, auth: headers.get('authorization') });
+    return new Response(null, { status });
+  });
+  const s = service(Infinity, 'secret');
+  await s.timer();
+  assert.equal(asked.length, 0, 'nothing waits');
+  await s.post({ ...RUN, name: 'Sean' });
+  await s.post({ ...RUN, name: 'Sean' }); // sent before
+  await s.post('junk');
+  await s.settled();
+  assert.deepEqual(asked, [{ url: 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml/dispatches', ref: 'main', auth: 'Bearer secret' }]);
+  await s.timer();
+  assert.equal(asked.length, 2);
+  await save(s.query, [passes(1)]);
+  await s.timer();
+  assert.equal(asked.length, 2, 'all are checked');
+  status = 401; // the token has run out: runs are taken all the same
+  assert.equal((await s.post({ ...RUN, seed: 8, name: 'Sean' })).status, 202);
+  await s.settled();
+  const without = service();
+  assert.equal((await without.post({ ...RUN, name: 'Sean' })).status, 202);
+  await without.settled();
+  assert.equal(asked.length, 3, 'no token, no asking');
 });
 
 test('the service answers nothing else, and exports nothing else, or Cloudflare would not start it', async () => {
