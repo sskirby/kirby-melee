@@ -161,7 +161,7 @@ export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: Tw
   const page = newPage(saved), tweaked = Object.keys(files).length;
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
   const screen = new Screen();
-  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: { isOpen: false, saving: false } as ConfigEditor });
+  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: { isOpen: false, saving: false, edits: { live: false, ships: [] } } as unknown as ConfigEditor });
   game.setManual();
   game.setRendering(false);
   game.startDemo();
