@@ -54,7 +54,11 @@ function moveShip(world: World, s: Ship, keys: Keys): void {
   s.shield = Math.max(0, s.shield - dt);
   s.invuln = Math.max(0, s.invuln - dt);
   s.centralBodyHitCooldown = Math.max(0, s.centralBodyHitCooldown - dt);
-  s.energy = Math.min(c.energy.max, s.energy + c.energy.regenPerSecond * dt);
+  if (s.boost) {
+    s.boost.t -= dt;
+    if (s.boost.t <= 0) s.boost = null;
+  }
+  s.energy = Math.min(c.energy.max, s.energy + c.energy.regenPerSecond * (s.boost?.what.regenMultiplier ?? 1) * dt);
   if (s.cloak > 0) {
     s.cloak -= dt;
     if (s.cloak <= 0) { s.cloak = 0.0001; decloak(world, s); }
@@ -172,10 +176,11 @@ export function burnEngine(world: World, s: Ship, body: Moving, dt: number): voi
   limitSpeed(body, limit);
 }
 
-/** Buffs and a transformed mode multiply a ship's thrust, top speed, turning and damage. */
+/** Buffs, a transformed mode and power-ups multiply a ship's thrust, top speed, turning and damage. */
 export function statMultiplier(s: Ship, key: keyof StatMultipliers): number {
   let m = s.buff?.ab[key] ?? 1;
   if (s.mode) m *= s.modeAb?.[key] ?? 1;
+  if (s.boost) m *= s.boost.what[key] ?? 1;
   return m;
 }
 

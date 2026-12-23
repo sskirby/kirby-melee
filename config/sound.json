@@ -95,7 +95,10 @@
     "hazard.flare.warning": "flareBuild",
     "hazard.flare.firing": "flareBurst",
     "hazard.jets.warning": "jetBuild",
-    "hazard.jets.firing": "jetBlast"
+    "hazard.jets.firing": "jetBlast",
+    "powerUp.arriving": "powerUpArrive",
+    "powerUp.taken": "powerUpTake",
+    "powerUp.gone": "fizzle"
   },
   "sounds": {
     "blaster": {
@@ -427,6 +430,23 @@
       ],
       "reverb": 0.1,
       "minInterval": 0.1
+    },
+    "powerUpArrive": {
+      "layers": [
+        {"wave": "sine", "freq": 880, "duration": 0.5, "attack": 0.01, "volume": 0.05, "fm": {"ratio": 3.5, "depth": 300}},
+        {"wave": "sine", "freq": 1319, "delay": 0.16, "duration": 0.7, "attack": 0.01, "volume": 0.045, "fm": {"ratio": 3.5, "depth": 300}}
+      ],
+      "vary": false,
+      "reverb": 0.6
+    },
+    "powerUpTake": {
+      "layers": [
+        {"wave": "triangle", "freq": [330, 1320], "sweep": 0.22, "duration": 0.35, "attack": 0.01, "volume": 0.07, "unison": 3, "spread": 14, "width": 0.7},
+        {"wave": "sine", "freq": 1760, "delay": 0.18, "duration": 0.5, "attack": 0.01, "volume": 0.04, "fm": {"ratio": 2, "depth": 200}},
+        {"wave": "brown", "duration": 0.18, "volume": 0.06, "filter": {"type": "lowpass", "freq": [900, 200]}}
+      ],
+      "vary": false,
+      "reverb": 0.4
     },
     "shieldDown": {
       "layers": [

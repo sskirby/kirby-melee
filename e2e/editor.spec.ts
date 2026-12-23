@@ -866,7 +866,7 @@ test('a note among a player\'s keys does not take the mode key', async ({ page }
 
 test('typing in the editor does not drive the menu, and Esc closes it', async ({ page }) => {
   await openGame(page);
-  const before = await page.evaluate(() => window.kirbyMelee.picks[0].ship);
+  const before = await page.evaluate(() => { window.kirbyMelee.setRendering(false); return window.kirbyMelee.picks[0].ship; });
   await openEditor(page, 'config/game.json');
   await page.locator('#tweaks textarea').press('KeyS');
   await page.evaluate(() => window.kirbyMelee.tick(1 / 60));

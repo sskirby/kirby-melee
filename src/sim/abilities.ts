@@ -277,7 +277,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
 function burn(world: World, s: Ship, ab: ChannelAbility): void {
   // Damage is paid out in whole crew as it builds up. What is left over on release counts
   // toward the next press, so that short presses are worth the energy they take.
-  s.channelAcc += ab.damagePerSecond * world.dt;
+  s.channelAcc += ab.damagePerSecond * statMultiplier(s, 'damageMultiplier') * world.dt;
   const whole = Math.floor(s.channelAcc);
   s.channelAcc -= whole;
   const { type: _, ...beam } = ab;
