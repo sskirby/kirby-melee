@@ -52,7 +52,8 @@ adding to that file or writing a helper of your own.
   exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
 - **Online play** (`src/online.ts`): `test/online-session.test.ts`, with a `room` of players from `test/room.ts`,
   for the rules. What a player sees and presses, in `test/online-screens.test.ts`: the real `Game` in a room with
-  stand-ins. The host's config editor, in `test/online-tweaks.test.ts`. Only what needs the page (layout, sound,
+  stand-ins. The Play online dialog, and what is counted and reported (`test/fakes/reports.ts`), in `test/online-dialog.test.ts`.
+  The host's config editor, in `test/online-tweaks.test.ts`. Only what needs the page (layout, sound,
   touch, drawing) goes in `e2e/online.spec.ts`.
 - **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
   `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...

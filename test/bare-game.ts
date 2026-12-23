@@ -158,7 +158,7 @@ export class BareGame {
 let open: RealGame | null = null;
 
 function close(): void {
-  if (open?.online) open.leaveOnline({ quiet: true });
+  if (open?.online || open?.overlay === 'online') open.leaveOnline({ quiet: true });
   clearTimeout(open?.toastTimer); // (or it would keep Node waiting)
   open = null;
 }
