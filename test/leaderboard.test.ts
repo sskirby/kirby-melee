@@ -104,6 +104,9 @@ test('runs of a check that died are taken again, apart from new ones and half at
   await add(1, 1000);
   assert.equal((await ids(0.4)).length, 101, 'which have their turn while new ones keep coming');
   assert.deepEqual(await ids(0.6), [202]);
+  // Those that a check had no time for are as good as new.
+  await save(s.query, [{ id: 201, late: true }, { id: 202, late: true }]);
+  assert.deepEqual(await ids(0.9), [201, 202]);
   // One run stops every check it is in. The others all come through, and it goes on waiting.
   await s.query('DELETE FROM runs WHERE id > 20');
   let x = 1, checks = 0;
@@ -269,7 +272,7 @@ test('names are made fit to show, and rude ones are refused', () => {
 });
 
 test('the verdicts of the job that replays runs are not taken on trust', () => {
-  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }];
+  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }, { id: 4, late: true }];
   assert.deepEqual(readVerdicts(JSON.stringify(good)), good);
   for (const bad of [{ problem: 'x' }, { id: 1, played: { points: 5 } }, { ...passes(1), id: 'x' }, { id: 1, played: { season: 1, points: 1, won: 1, of: 8, repairs: 0, upgrades: [5] } }]) {
     assert.throws(() => readVerdicts(JSON.stringify([bad])));
@@ -350,15 +353,17 @@ test('each run is played again with the release it was played on, which needs no
   ], { main: 'main' });
   // (What goes wrong around a replay says nothing about the run either.)
   assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'nowhere' }), [{ id: 1, problem: 'its check breaks down', broken: true }]);
-  // Nor does a git that is killed, or that left half a release behind.
+  // Nor does a git that is killed. (While it adds a worktree, it leaves half a release and a lock behind.) It works again for the next run.
   const bin = path.join(repo, '.git', 'bin'), { PATH } = process.env;
   mkdirSync(bin);
   for (const command of ['cat-file', 'worktree']) {
-    writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif [ "$1" = ${command} ] && [ "$2" != prune ]; then [ "$2" = add ] && mkdir -p "$4"; kill -9 $$; fi\nPATH='${PATH}' exec git "$@"\n`, { mode: 0o755 });
+    const once = path.join(bin, command);
+    writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nPATH='${PATH}'\nif [ "$1" = ${command} ] && [ ! -e '${once}' ]; then\n  touch '${once}'\n  [ "$2" = add ] && git "$@" --lock && rm -r "$6/src"\n  kill -9 $$\nfi\nexec git "$@"\n`, { mode: 0o755 });
     process.env.PATH = `${bin}:${PATH}`;
     const both = check(repo, [1, 2].map((id) => ({ ...sent, id, sentAt: at })), { main: 'main' });
     process.env.PATH = PATH;
-    assert.deepEqual(both, [1, 2].map((id) => ({ id, problem: 'its check breaks down', broken: true })), command);
+    assert.deepEqual(both[0], { id: 1, problem: 'its check breaks down', broken: true }, command);
+    assert.ok('played' in both[1], `${command}: ${JSON.stringify(both[1])}`);
   }
   console.error = error;
   const { points, won } = game.gauntlet!;
@@ -371,7 +376,7 @@ test('each run is played again with the release it was played on, which needs no
     { id: 6, problem: 'a choice that was not offered' },
   ]);
   assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', replaySeconds: 0.01 }), [{ id: 1, problem: 'its replay takes too long', broken: true }]);
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [], 'the rest wait for the next job');
+  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'nothing is left behind');
 });
 

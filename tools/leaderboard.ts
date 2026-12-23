@@ -36,8 +36,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
 export interface Waiting extends SentRun { id: number; sentAt: number }
-/** What came of a run. `broken`: its replay broke down, which says nothing about the run. */
-export type Checked = { id: number } & (Verdict | { problem: string; broken: true });
+/** What came of a run. `broken`: its replay broke down, which says nothing about the run. `late`: there was no time for it. */
+export type Checked = { id: number } & (Verdict | { problem: string; broken: true } | { late: true });
 
 // ---------------------------------------------------------------- the database
 
@@ -87,7 +87,7 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
 /**
  * Take runs to check now, and note that they are taken. Those that were taken already are of a check that died, and one of
  * them may have been the cause. So they go apart from the others, and only half of them at a time, drawn at random: the
- * rest is then checked sooner or later without that one, and nobody waits long after an outage.
+ * rest is then checked sooner or later without that one, and after an outage a few checks get through them all.
  * (Old failed ones are deleted here, as only this part of the job always runs.)
  */
 export async function take(query: Query, now: number, random = Math.random): Promise<Waiting[]> {
@@ -110,6 +110,7 @@ const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numb
 export function readVerdicts(text: string): Checked[] {
   return (JSON.parse(text) as Checked[]).map((v) => {
     if (!count(v.id)) throw new Error('a verdict on no run');
+    if ('late' in v) return { id: v.id, late: true };
     if ('problem' in v) return { id: v.id, problem: String(v.problem).slice(0, 300), ...('broken' in v ? { broken: true } : {}) };
     const { season, points, won, of, upgrades, repairs } = v.played;
     if (![season, points, won, of, repairs].every(count) || !Array.isArray(upgrades) || !upgrades.every((u) => typeof u === 'string')) throw new Error(`a verdict that makes no sense, on run ${v.id}`);
@@ -123,6 +124,7 @@ export function readVerdicts(text: string): Checked[] {
  */
 export async function save(query: Query, verdicts: Checked[]): Promise<void> {
   for (const v of verdicts) {
+    if ('late' in v) { await query(`UPDATE runs SET taken = 0 WHERE id = ? AND status = 'unchecked'`, v.id); continue; }
     if ('broken' in v) {
       await query(`UPDATE runs SET taken = 0, breakdowns = breakdowns + 1, status = CASE WHEN breakdowns + 1 >= ${BREAKDOWNS} THEN 'failed' ELSE status END, problem = ?
         WHERE id = ? AND status = 'unchecked' AND taken = 1`, v.problem, v.id);
@@ -171,7 +173,8 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
     if (problem) return { id, problem };
     const game = path.join(folder, run.release);
     if (!existsSync(game)) {
-      try { git(repo, 'worktree', 'add', '--detach', game, run.release); } catch (e) {
+      // (Forced, or a stopped one before it would be in the way.)
+      try { git(repo, 'worktree', 'add', '-f', '-f', '--detach', game, run.release); } catch (e) {
         rmSync(game, { recursive: true, force: true }); // half a release, which the next run would take for all of it
         throw e;
       }
@@ -188,11 +191,11 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
   };
   try {
     const end = performance.now() + minutes * 60_000;
-    return runs.flatMap((run) => {
-      if (performance.now() >= end) return [];
-      try { return [verdict(run)]; } catch (e) {
+    return runs.map((run): Checked => {
+      if (performance.now() >= end) return { id: run.id, late: true };
+      try { return verdict(run); } catch (e) {
         console.error(`run ${run.id} on ${run.release}:`, e);
-        return [{ id: run.id, problem: 'its check breaks down', broken: true }];
+        return { id: run.id, problem: 'its check breaks down', broken: true };
       }
     });
   } finally {
@@ -215,7 +218,7 @@ async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'replay') {
     if (process.env.CLOUDFLARE_API_TOKEN) throw new Error('not with the token about');
     const verdicts = check(path.join(import.meta.dirname, '..'), JSON.parse(readFileSync(files[0], 'utf8')) as Waiting[]);
-    for (const v of verdicts) console.log(v.id, 'problem' in v ? v.problem : `${v.played.points} points`);
+    for (const v of verdicts) console.log(v.id, 'late' in v ? 'left for the next check' : 'problem' in v ? v.problem : `${v.played.points} points`);
     writeFileSync(files[1], JSON.stringify(verdicts));
     return;
   }
