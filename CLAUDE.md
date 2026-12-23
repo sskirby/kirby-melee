@@ -32,6 +32,9 @@ adding to that file or writing a helper of your own.
   (`src/sim.ts`) holds the state, the order of a step and what every body shares
   (gravity, movement). Types of ships, shots, drones and events:
   `src/entities.ts`.
+- **Menu, matches and online play around the fights** (picks, who is ready, starting and ending matches, pausing, leaving):
+  `MatchFlow` in `src/match-flow.ts`, which never touches the page, so unit tests run it as it is. `Game` (`src/main.ts`)
+  extends it with the page: the loop, the screens' keys, drawing and sound.
 - **Computer pilot:** `src/ai.ts`. Give a new threshold a named constant at the
   top of the file.
 - **New kind of thing in the world:** a view class in `src/views/`, added to
@@ -148,7 +151,7 @@ their failures and totals. Keep new tools that way. If you don't know how much a
   meant to change no fight, the replay test failing means a bug, unless you added
   a ship or changed `hashWorld`.
 - **Online messages** are sent, received or acted on differently (`src/net.ts`,
-  `src/online.ts`): if `tla/README.md` says a model covers them, change the model
+  `src/online.ts`, `src/match-flow.ts`): if `tla/README.md` says a model covers them, change the model
   to match and run it.
 - **Messages, world snapshots or the simulation's rules** change: raise
   `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest
@@ -237,7 +240,7 @@ which is git-ignored.
 ## UI code
 
 Menus, overlays and the HUD frame are React components in `src/ui.tsx`. `src/boot.ts` starts the page. `Game`
-in `src/main.ts` owns the state and calls `this.render()` after changing
+in `src/main.ts` (with `MatchFlow`, which it extends) owns the state and calls `this.render()` after changing
 anything visible; the UI reads `game` and calls its methods. Don't write to the
 DOM from `main.ts`, except the tab's title and what changes every frame, in `updateHud`: the
 HUD bars and the dimming of its ability labels and the touch controls. The config editor (`editor.ts`) is still plain DOM;

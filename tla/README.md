@@ -44,7 +44,7 @@ Three browsers (host, guest, one spectator), covering:
 
 ## `Match.tla`: how a match ends, and the next begins
 
-`OnlineSession` in `src/online.ts`, host and guest: readying in the picker and
+`OnlineSession` in `src/online.ts` and the `MatchFlow` it runs in (`src/match-flow.ts`), host and guest: readying in the picker and
 for a rematch, starting a match, how each duel ends (including a drift too
 late for a resync to fix, or a guest that lacks the host's last keys), leaving
 the result screen, team battles' duel results and the Next handshake between

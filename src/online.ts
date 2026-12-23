@@ -2,8 +2,8 @@
 // session once both browsers are connected (OnlineSession): the handshake,
 // the shared ship picker, starting matches and team-battle duels on both
 // screens, spectators, and leaving. The connection and the lockstep itself are in net.ts,
-// the messages in protocol.ts. Game (main.ts) owns the menu, the world and the
-// UI; a session reads and changes them through `this.game`.
+// the messages in protocol.ts. The MatchFlow (match-flow.ts) owns the menu's state and the world, and the Game
+// (main.ts), which is one, shows them; a session reads and changes them through `this.game`.
 //
 // Spectators: whoever joins a room after the other player watches. They talk
 // only to the host, who sends them the picker as it stands ('view'), each
@@ -56,7 +56,7 @@ import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
 import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
-import type { Game, Leaving, PlayerPick } from './main.ts';
+import type { Leaving, MatchFlow, PlayerPick } from './match-flow.ts';
 import type { DuelResult } from './teams.ts';
 import { NO_TALLY, packTally, unpackTally, type Tally } from './tally.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
@@ -185,7 +185,7 @@ class LinkError extends Error {
 
 /** The host / join dialog: a room code to share, or one to type. */
 export class OnlineLobby {
-  game: Game;
+  game: MatchFlow;
   code: string | null = null;
   /** Host: out of touch with the matchmaking server, which our room code lives on, so nobody can join. */
   serverLost = false;
@@ -211,7 +211,7 @@ export class OnlineLobby {
   again: RoomToReopen | null = null;
   retryTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(game: Game) { this.game = game; }
+  constructor(game: MatchFlow) { this.game = game; }
 
   /** Show the dialog afresh (optionally joining a code straight away). */
   open(code?: string): void {
@@ -451,7 +451,7 @@ export class OnlineLobby {
 
 /** A live connection to the other browser (and the host's to its spectators). */
 export class OnlineSession {
-  game: Game;
+  game: MatchFlow;
   /** To the other player; a spectator's goes to the host. */
   link: Channel;
   /** 0 = host (left column, player 1), 1 = guest, SPECTATOR = watching. */
@@ -560,7 +560,7 @@ export class OnlineSession {
   duelSent = false;
   pingTimer?: ReturnType<typeof setInterval>;
 
-  constructor(game: Game, link: Channel, me: number, code: string) {
+  constructor(game: MatchFlow, link: Channel, me: number, code: string) {
     this.game = game;
     this.link = link;
     this.me = me;
@@ -1861,7 +1861,7 @@ export class OnlineSession {
 }
 
 /** The mode to tell the other side. (connectOnline sees to it that it isn't a gauntlet.) */
-const matchMode = ({ mode }: Pick<Game, 'mode'>): MatchMode => (mode === 'team' ? 'team' : 'duel');
+const matchMode = ({ mode }: Pick<MatchFlow, 'mode'>): MatchMode => (mode === 'team' ? 'team' : 'duel');
 
 /** Fingerprint of the config both sides must share. */
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {
