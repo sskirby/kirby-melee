@@ -74,6 +74,10 @@ test('players who loaded the page before and after an update are told to reload,
   assert.deepEqual([r.host.left!.reload, r.host.left!.reopen], [true, { code: 'TEST' }]);
   // So do those who watched, with a copy as old as the host's.
   r = await room();
+  r.hostLink.token = 'secret';
+  r.host.online!.receive({ type: 'hello', v: PROTOCOL_VERSION, release: TWO, config: 'x', n: 0 });
+  assert.deepEqual(r.host.left!.reopen, { code: 'TEST', token: 'secret' }, 'the seat is kept for the guest, whoever else comes');
+  r = await room();
   const watcher = await browser();
   r.watch(watcher);
   r.settle();

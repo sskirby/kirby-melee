@@ -243,12 +243,13 @@ export class OnlineLobby {
    */
   submit(): void {
     const code = this.joinCode = normalizeCode(this.joinCode), want = this.game.config.net.roomCodeLength;
-    const { back } = this, waits = !!back?.reload;
+    const { back } = this, waits = !!back?.reload, keeps = waits || !!(this.roomToReopen ?? this.again);
+    const wrong = (why: string) => this.setStatus(waits ? `${why} ${back.why}` : why, true);
     if (waits && code === normalizeCode(back.code)) { this.setStatus(back.why); void this.join(code, back); return; }
-    if (!code && (waits || this.roomToReopen)) { this.setStatus(NO_CODE, true); return; }
+    if (!code && keeps) { wrong(NO_CODE); return; }
     if (!code || code.length === want || code === this.linked) { this.game.render(); void this.join(code); return; }
-    if (!waits && !this.roomToReopen) this.cancel(false); // whatever was still connecting would write over this
-    this.setStatus(`A room code has ${want} letters and digits.`, true);
+    if (!keeps) this.cancel(false); // whatever was still connecting would write over this
+    wrong(`A room code has ${want} letters and digits.`);
   }
 
   setStatus(text: string, isError = false): void {

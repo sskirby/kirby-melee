@@ -1,7 +1,7 @@
 // Hosting and joining in the Play online dialog: each step shows as it happens, a failure says
 // why in words a player can act on, and (with reporting on) it reaches Sentry and GoatCounter.
 // PeerJS is replaced by a stand-in the test drives, so no matchmaking server is needed.
-import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { test, expect, openGame, noPixels, TWEAKS_KEY } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { Peer as PeerType } from 'peerjs';
 import { PROTOCOL_VERSION } from '../src/protocol.ts';
@@ -810,7 +810,17 @@ test('a host whose copy is outdated reloads, and its room opens again with the s
     window.__peers[0].emit('error', { type: 'network', message: 'Lost connection to server.' });
   }, code);
   await expect(page.locator('#btn-host')).toBeVisible();
-  expect(await page.evaluate(() => window.kirbyMelee.lobby.again)).toEqual({ code });
+  for (const typed of ['', 'AB']) {
+    await page.fill('#join-code', typed);
+    await page.click('#online-join button[type=submit]');
+    await expect(status(page)).toHaveText(typed ? /^A room code has 5/ : /^Type the room code/);
+  }
+  expect(await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    const kept = sessionStorage.getItem('kirbyMelee.room');
+    sessionStorage.removeItem('kirbyMelee.room');
+    return kept;
+  })).toContain(code);
   await page.click('#btn-host');
   await expect(page.locator('#room-code')).toHaveText(code);
   await expect(status(page)).toHaveText(/Your room is open again, with the same code/);
@@ -843,12 +853,17 @@ test('only a reload opens an outdated host\'s room again: not one after Cancel, 
   await expect(page.locator('#btn-online')).toBeVisible();
   // One who has turned to another tab by now, whose page gets no more paints, opens it all the same.
   await ask();
-  await page.addInitScript(() => {
+  await page.addInitScript((key) => {
+    localStorage.setItem(key, JSON.stringify({ format: 'kirby-melee-tweaks', version: 1, configVersion: 1, files: { 'config/game.json': { arena: { width: 3000 } } } }));
     window.requestAnimationFrame = () => 0;
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) { if (key === 'kirbyMelee.starting') document.documentElement.dataset.marks = `${document.documentElement.dataset.marks ?? ''}x`; setItem.call(this, key, value); };
     Object.defineProperty(document, 'hidden', { get: () => true });
-  });
+  }, TWEAKS_KEY);
   await page.goto('/?notelemetry');
   await expect.poll(shown).toEqual(['online', 'host', 'ABCDE']);
+  // (Its tweaks are marked as perhaps to blame for a hang only until the menu is there: no frame would take off a second mark.)
+  expect(await page.evaluate(() => [window.kirbyMelee.tweaks.tweaked, document.documentElement.dataset.marks])).toEqual([1, 'x']);
 });
 
 test('a guest waits for an outdated host to reload, trying again until the room is there, and can call it off', async ({ page }) => {
@@ -888,7 +903,7 @@ test('a guest waits for an outdated host to reload, trying again until the room 
   // Half a code leaves the wait alone, and Join with the one waited for tries at once.
   await page.fill('#join-code', 'AB');
   await page.click('#online-join button[type=submit]');
-  await expect(status(page)).toHaveText(/^A room code has 5/);
+  await expect(status(page)).toHaveText(`A room code has 5 letters and digits. ${WHY}`);
   await page.fill('#join-code', 'abcde');
   await page.click('#online-join button[type=submit]');
   await expect(status(page)).toHaveText(WHY);

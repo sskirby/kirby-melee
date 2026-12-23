@@ -145,7 +145,7 @@ async function boot() {
     clearStarting(); // (a tab in the background may wait here for long, and be closed)
     // (A host who reloaded is waited for, whether they look at the page or not.)
     await (room ? Promise.race([afterPaint(), untilHidden()]) : afterPaint());
-    if (tweaked) markStarting();
+    if (tweaked && !document.hidden) markStarting(); // (a hidden page plays no frame to take the mark off)
     // Once it runs, errors in frame after frame end the loop for good: the same way out.
     // The player's own tweaks are only to blame if they are in use, and not the host's.
     game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, { title: 'The game stopped' }), clearStarting);
