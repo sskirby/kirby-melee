@@ -143,7 +143,8 @@ CI runs these on every PR, except where noted. In a new checkout, run `mise run 
 - `mise run tla`: checks the models of online play (`tla/README.md`). CI runs it only when
   the models or what checks them change (the `changes` job in `.github/workflows/test.yml`).
 
-Keep the whole wait on CI under two minutes. To wait for a PR's CI, run `mise run pr ci <number>` instead of polling GitHub or
+Keep the whole wait on CI under two minutes. Its browser tests are shared out by how long the slow ones take: when the `ui` jobs
+end far apart, note the times again with `node tools/e2e-part.ts times <id of a green run>`. To wait for a PR's CI, run `mise run pr ci <number>` instead of polling GitHub or
 reading logs: it ends when CI does, and shows each failed test with its error, and whether it is flaky.
 
 Whatever a command prints stays in an agent's context, so ours print little when all is well: the tests, only

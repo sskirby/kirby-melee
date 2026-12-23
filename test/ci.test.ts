@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
-import { checkFound, deal } from '../tools/e2e-part.ts';
+import { globSync, readFileSync, readdirSync } from 'node:fs';
+import { checkFound, deal, slowIn } from '../tools/e2e-part.ts';
 import { STAMPS } from '../tools/stamp.ts';
 
 const root = new URL('../', import.meta.url);
@@ -28,6 +28,19 @@ test('CI checks the TLA+ models again whenever something they are checked with c
   assert.deepEqual(imports.filter((i) => !i.startsWith('node:')), []);
 });
 
+test('CI runs every unit test file once on each kind of processor', () => {
+  const machines = [...workflow.matchAll(/\{ os: (\S+), files: '(.+?)' \}/g)].map(([, os, files]) => ({ os, files }));
+  const all = globSync('test/*.test.ts', { cwd: root }).sort();
+  assert.ok(all.length > 50);
+  const kinds = new Set(machines.map((m) => m.os));
+  assert.equal(kinds.size, 2);
+  for (const os of kinds) assert.deepEqual(machines.filter((m) => m.os === os).flatMap((m) => globSync(m.files, { cwd: root })).sort(), all, os);
+});
+
+test('a new push stops the tests of the PR\'s last one, but never those of another PR or of main', () => {
+  assert.match(workflow, /^concurrency:\n  group: tests-\$\{\{ github\.event\.pull_request\.number \|\| github\.sha \}\}\n  cancel-in-progress: true$/m);
+});
+
 const LISTING = `Listing tests:
   [chromium] › a.spec.ts:1:1 › one
   [chromium] › a.spec.ts:2:1 › two
@@ -38,6 +51,39 @@ Total: 3 tests in 2 files
 test('the browser tests are dealt out to the machines, each test to one', () => {
   assert.deepEqual(deal(LISTING, 1, 2), ['[chromium] › a.spec.ts:1:1 › one', '[chromium] › b.spec.ts:1:1 › group › three']);
   assert.deepEqual(deal(LISTING, 2, 2), ['[chromium] › a.spec.ts:2:1 › two']);
+});
+
+test('the slow browser tests are shared out so that the machines finish together', () => {
+  const slow = { 'a.spec.ts › one': 10, 'b.spec.ts › group › three': 9 };
+  assert.deepEqual([1, 2].map((part) => deal(LISTING, part, 2, slow)), [['[chromium] › a.spec.ts:1:1 › one'], ['[chromium] › a.spec.ts:2:1 › two', '[chromium] › b.spec.ts:1:1 › group › three']]);
+});
+
+test('every browser test runs on one machine, whatever the list of slow ones says', () => {
+  const names = Array.from({ length: 40 }, (_, i) => `[chromium] › a.spec.ts:${i + 1}:1 › test ${i}`);
+  const listing = `${names.join('\n')}\nTotal: 40 tests in 1 file\n`;
+  const slow = { 'a.spec.ts › test 3': 500, 'a.spec.ts › test 9': 4, 'a.spec.ts › a test since deleted': 8 };
+  for (const parts of [1, 3, 7]) assert.deepEqual(Array.from({ length: parts }, (_, i) => deal(listing, i + 1, parts, slow)).flat().sort(), names.toSorted(), `${parts} parts`);
+});
+
+test('the slow browser tests are read from the logs of CI', () => {
+  const log = `2026-12-23T08:31:31.4Z Running 4 tests using 1 worker
+2026-12-23T08:31:40.0Z   ✓  1 [chromium] › e2e/a.spec.ts:10:1 › one (320ms)
+2026-12-23T08:31:40.1Z   ✓  2 [chromium] › e2e/a.spec.ts:20:3 › group › two (it waits) (4.4s)
+2026-12-23T08:31:40.2Z   ✓  3 [chromium] › e2e/b.spec.ts:30:1 › three (1.1m)
+2026-12-23T08:31:40.3Z   ✓  4 [chromium] › e2e/b.spec.ts:40:1 › four (2.9s)
+`;
+  assert.deepEqual(Object.entries(slowIn(log)), [['b.spec.ts › three', 66], ['a.spec.ts › group › two (it waits)', 4]]);
+  assert.throws(() => slowIn('nothing'), /No tests in these logs/);
+});
+
+test('the list of slow browser tests names real ones', () => { // or none would be found, and nothing would say so
+  const slow = Object.keys(JSON.parse(readFileSync(new URL('e2e/slow-tests.json', root), 'utf8')) as object);
+  const found = slow.filter((test) => {
+    const [file, ...titles] = test.split(' › ');
+    const code = globSync(`e2e/${file}`, { cwd: root }).map((f) => readFileSync(new URL(f, root), 'utf8')).join('').replaceAll("\\'", "'");
+    return code.includes(titles.at(-1)!);
+  });
+  assert.ok(found.length > slow.length / 2, `only ${found.length} of ${slow.length} are still there: note them again with \`node tools/e2e-part.ts times <run id>\``);
 });
 
 test('a list of browser tests that cannot be read, or tests playwright does not find again, stop CI', () => {

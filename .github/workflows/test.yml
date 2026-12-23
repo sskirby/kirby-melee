@@ -5,16 +5,26 @@ on:
   push:
     branches: [main]
 
+# A push to a PR stops the run of the push before it, whose answer nobody needs any more: it would only
+# hold up the machines that other runs wait for. On main every commit keeps its run.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
   # Jobs side by side, so the wait is the slowest of them rather than all.
   unit:
-    # Both kinds of processor, since the saved fights must come out the same on each (src/trig.ts).
+    # Both kinds of processor, since the saved fights must come out the same on each (src/trig.ts). On the slower
+    # kind those fights, which keep every core busy, get a machine of their own.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        include: # (test/ci.test.ts checks that each kind runs every file)
+          - { os: ubuntu-latest, files: 'test/!(replays).test.ts' }
+          - { os: ubuntu-latest, files: 'test/replays.test.ts' }
+          - { os: ubuntu-24.04-arm, files: 'test/*.test.ts' }
     steps:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
@@ -22,7 +32,7 @@ jobs:
       - name: Type check
         run: npx tsc -p .
       - name: Unit tests
-        run: npm test
+        run: npm test -- '${{ matrix.files }}'
 
   # Whether a pull request (or a push to main) changes anything the TLA+ models are checked with.
   changes:
@@ -60,7 +70,7 @@ jobs:
   # Eight machines, each running its share of the tests one at a time: software GL uses every core,
   # so tests that draw, side by side on one machine, slow each other until one runs out of time.
   ui:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest # (on ARM the same tests took a third longer)
     timeout-minutes: 15
     strategy:
       fail-fast: false
