@@ -16,9 +16,10 @@ export const TWEAKS_KEY = 'kirby-melee.tweaks';
 
 /**
  * Open the game with these saved tweaks (path -> merge patch) and wait until it's running.
+ * (at another address than the tests' own server, if `site` says so).
  * The real-time loop is stopped so tests aren't slowed by rendering; call game.tick() to advance.
  */
-export async function openGame(page: Page, { tweaks, query = '', wait = true }: { tweaks?: TweakFiles; query?: string; wait?: boolean } = {}): Promise<void> {
+export async function openGame(page: Page, { tweaks, site = '/', query = '', wait = true }: { tweaks?: TweakFiles; site?: string; query?: string; wait?: boolean } = {}): Promise<void> {
   // Stop the real-time loop the moment the game exists, before its first frame: drawing the
   // menu demo (sky and planet textures, ship models) would cost seconds on software GL.
   // Kept for reloads, like every init script.
@@ -39,7 +40,7 @@ export async function openGame(page: Page, { tweaks, query = '', wait = true }: 
       }
     }, [TWEAKS_KEY, tweaks] as const);
   }
-  await page.goto(`/${query}`);
+  await page.goto(`${site}${query}`);
   if (wait) await waitForGame(page);
 }
 

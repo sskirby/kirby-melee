@@ -47,12 +47,14 @@ test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no
 });
 
 test('crew lights the left of the ring and energy the right, from the bottom up, whichever way the ship faces', async ({ page }) => {
-  // Big enough that the thin gauges are more than a pixel wide.
-  await page.setViewportSize({ width: 1280, height: 800 });
   await openGame(page);
   await startStill(page);
   const lit = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, w = k.world!;
+    // Close enough that the thin gauges are more than a pixel wide.
+    w.ships.forEach((s, i) => { s.x = i ? 110 : -110; s.y = 700; });
+    w.time = 9; // the rings that close in on the ships at the start are gone
+    Object.assign(r.view, { x: 0, y: 700, h: r.view.h / 2 });
     const canvas = r.gl.domElement, W = canvas.width, H = canvas.height, halfH = r.view.h / 2;
     const pad = document.createElement('canvas'); pad.width = W; pad.height = H;
     const ctx = pad.getContext('2d', { willReadFrequently: true })!;
