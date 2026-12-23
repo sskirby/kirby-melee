@@ -294,7 +294,7 @@ export type Entity = Ship | Drone | Projectile | Asteroid;
 
 type At = Point & { color: Color };
 /** What blew up. */
-export type ExplosionKind = 'mine' | 'blast' | 'drone' | 'ship' | 'asteroid';
+export type ExplosionKind = 'mine' | 'blast' | 'shot' | 'drone' | 'ship' | 'asteroid';
 type ShipAt = At & { id: number };
 /** What struck something, so the sound can tell weapons apart: a shot's look and whether it has mass, or a beam or a blast. */
 export type HitBy = { look: string; kinetic: boolean };

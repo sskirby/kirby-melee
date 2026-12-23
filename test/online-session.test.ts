@@ -1,7 +1,7 @@
 // The rules of an online game around its matches (OnlineSession in src/online.ts): joining,
 // picking, starting, ending and rematches, team battles, spectators, the host's tweaks, and
 // losing the other side. Two or more sessions talk to each other in one process (test/room.ts).
-// How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
+// How a match ends is also modelled in tla/Match.tla. What shows on the screen is in test/online-screens.test.ts.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';
@@ -1456,7 +1456,7 @@ test('a guest who reloads again, or loses touch again, before it has the match i
   r.hostLink.drop();
   const half = await browser();
   r.rejoin(half);
-  assert.equal(half.online!.inMatch, true); // so its page says goodbye as one that may be back (e2e/online-join.spec.ts)
+  assert.equal(half.online!.inMatch, true); // so its page says goodbye as one that may be back (test/online-dialog.test.ts)
   r.guestLink.drop();
   assert.deepEqual([half.joining, half.left, r.host.online!.absence], ['TEST', { keepInvite: true }, 'gone']);
   assert.equal((await backAgain(r)).state, 'playing');
