@@ -72,7 +72,7 @@ test('a holo-field lets some shots pass through', () => {
   assert.ok(hits > 0);
 });
 
-test('folding space lands behind the enemy, facing it, and keeps the ship\'s own velocity', () => {
+test('folding space lands behind the enemy and keeps the ship\'s own velocity and facing', () => {
   const { w, s, t } = duel('fold_navigator', 'iron_swarm', { rules: weightless });
   const fold = ability(s.cfg, 'secondary', 'teleport');
   Object.assign(t, { x: 1200, y: -600, angle: toRadians(degrees(90)), vx: 100, vy: 0 });
@@ -84,7 +84,7 @@ test('folding space lands behind the enemy, facing it, and keeps the ship\'s own
   assert.ok(landed);
   const behind = w.arena.pointFrom(t, t.angle, -fold.behindDistance);
   assert.ok(w.arena.distance(s, behind) < 5, `${w.arena.distance(s, behind)} from just behind the enemy`);
-  assert.ok(Math.abs(normAngle(w.arena.bearing(s, t) - s.angle)) < 0.05, 'nose on the enemy');
+  assert.ok(Math.abs(normAngle(s.angle - toRadians(degrees(200)))) < 0.001, 'its own facing');
   assert.deepEqual([s.vx, s.vy].map(Math.round), [-50, 80], 'its own velocity');
 });
 

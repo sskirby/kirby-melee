@@ -437,12 +437,11 @@ function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: numb
   }
 }
 
-/** Put a ship where its jump goes (`then` changes what else the jump changes), once the others have worked out theirs. */
-function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbility | ImprobabilityAbility, then?: Partial<Ship>): void {
+/** Put a ship where its jump goes, once the others have worked out theirs. */
+function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbility | ImprobabilityAbility): void {
   afterTurns(world, () => {
     const { x: fromX, y: fromY } = s;
     jumpTo(s, to);
-    Object.assign(s, then);
     world.emit({ type: 'blink', id: s.id, fromX, fromY, x: s.x, y: s.y, color, by });
   });
 }
@@ -457,10 +456,10 @@ export function foldSpot(world: World, s: Ship, at: Point, angle: Radians, back:
 export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | ImprobabilityAbility): void {
   const enemy = enemyToSeek(world, s);
   if (ab.destination === 'behindEnemy' && enemy) {
-    // Fold space to just behind the enemy, facing it. The ship keeps its own velocity, so a jump at the wrong moment drifts out of place.
+    // Fold space to just behind the enemy. The ship keeps its own velocity and facing, so a jump that isn't set up drifts out of place, or points the wrong way.
     const spot = foldSpot(world, s, enemy, enemy.angle, ab.behindDistance ?? 220);
     if (spot) {
-      land(world, s, spot, ab.color, by, { angle: enemy.angle });
+      land(world, s, spot, ab.color, by);
       return;
     }
   }

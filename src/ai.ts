@@ -97,6 +97,8 @@ const FOLD_SHOTS_TO_SPARE = 2;
 const FOLD_DRIFT_TIME = 1;
 /** ...our drift would still have us within this many times the distance we like to fight at (or the jump's own distance, if longer), without hitting them on the way. */
 const FOLD_DRIFT_RANGES = 1.5;
+/** ...and only if we can line up with the enemy's heading, which is where our nose must point to have them ahead of us, to this near while the drive spools up. */
+const FOLD_AIM = fromDegrees(12);
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
 /** How many shots an enemy drone near us is worth, to an effector or any other area that clears the space around us: it keeps coming back. */
@@ -406,6 +408,12 @@ export class AIPilot {
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
+    // A fold keeps our facing and drift: while it spools up, turn the way the enemy will face, and fly along with them.
+    if (s.spool?.ab.destination === 'behindEnemy' && enemy && !sit.danger) {
+      steer.heading = this.facingAfter(enemy, s.spool.t);
+      steer.thrust = true;
+    }
+
     if (steer.heading !== null) {
       const turn = normAngle(steer.heading - s.angle);
       if (turn > STEERING_DEAD_ZONE) out.left = true;
@@ -684,15 +692,15 @@ export class AIPilot {
   }
 
   /**
-   * If we folded in behind this enemy now, would our own drift (a jump doesn't change it) keep us near enough to fight
-   * for a while, clear of the enemy and out of the central body? Counts on the enemy flying straight on while the drive spools up, and turning as it does now.
+   * If we folded in behind this enemy now, could we have our nose on them as we land, and would our own drift keep us near enough to fight
+   * for a while, clear of the enemy and out of the central body? (A jump changes neither.) Counts on the enemy flying straight on while the drive spools up, and turning as it does now.
    */
   foldsInWell(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
     const w = this.world, s = this.ship;
     const then = { x: enemy.x, y: enemy.y };
     w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
-    const turning = Number(!!enemy.prev.left) - Number(!!enemy.prev.right);
-    const facing = turned(enemy.angle, times(toRadians(enemy.cfg.turnRate), turning * statMultiplier(enemy, 'turnMultiplier') * ab.spoolTime));
+    const facing = this.facingAfter(enemy, ab.spoolTime);
+    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, ab.spoolTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
     const landing = foldSpot(w, s, then, facing, ab.behindDistance);
     if (!landing) return false; // too near the central body: the jump would go somewhere random
     const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;
@@ -700,6 +708,12 @@ export class AIPilot {
     const closest = clamp(timeOfClosestApproach(dx, dy, rvx, rvy), 0, FOLD_DRIFT_TIME);
     if (separationAfter(dx, dy, rvx, rvy, closest) < s.r + enemy.r) return false;
     return !this.fallsIn(0, landing);
+  }
+
+  /** Which way this enemy will face that many seconds from now, if it keeps turning as it does now. */
+  facingAfter(enemy: Ship, seconds: number): Radians {
+    const turning = Number(!!enemy.prev.left) - Number(!!enemy.prev.right);
+    return turned(enemy.angle, times(toRadians(enemy.cfg.turnRate), turning * statMultiplier(enemy, 'turnMultiplier') * seconds));
   }
 
   /** Start a buff (a ram, an evasive field, a dead stop or a boost)? Also steers a ram, through `sit`. */
