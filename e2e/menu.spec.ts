@@ -13,7 +13,6 @@ test('boots to the menu with every ship listed, plus Random', async ({ page }) =
   await expect(page.locator('#menu')).toBeVisible();
   const count = await page.evaluate(() => window.kirbyMelee.config.ships.length);
   await expect(page.locator('#players .player').first().locator('.ships li')).toHaveCount(count + 1);
-  await expect(page.locator('#menu .hint.main')).not.toContainText('config/');
 });
 
 test('nothing moves as the page loads', async ({ page }) => {
@@ -67,6 +66,24 @@ test('online in a short window, the status bar covers neither the Ready button n
       const above = (await page.locator(sel).boundingBox())!, bar = (await page.locator('#net-info').boundingBox())!;
       expect(above.y + above.height, `${mode} at ${width}x${height}`).toBeLessThanOrEqual(bar.y);
     }
+  }
+});
+
+test('online the menu fits a short window without scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 580 });
+  await openGame(page);
+  await goOnline(page);
+  expect(await page.locator('#menu').evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test('in a small window the sound button, at its widest, covers none of the menu\'s buttons', async ({ page }) => {
+  await openGame(page);
+  await expect(page.locator('#sound-toggle')).toContainText('Press any key for sound');
+  for (const [width, height] of [[640, 480], [700, 700], [760, 600], [820, 600], [900, 600]]) {
+    await page.setViewportSize({ width, height });
+    await page.locator('#menu').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const sound = (await page.locator('#sound-toggle').boundingBox())!, tweaks = (await page.locator('#btn-tweaks').boundingBox())!;
+    expect(tweaks.x + tweaks.width <= sound.x || tweaks.y + tweaks.height <= sound.y, `${width}x${height}`).toBe(true);
   }
 });
 

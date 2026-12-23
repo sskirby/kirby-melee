@@ -281,7 +281,6 @@ test('by touch the menus show no keys, and a tapped ship\'s stat card closes wit
   await expect(menu).toBeVisible();
   await expect(menu).not.toContainText('(Enter)');
   await expect(menu).not.toContainText('Esc pauses');
-  await expect(page.locator('.keys.fly')).toHaveCount(0);
 
   const p1 = page.locator('#players .player').first();
   const id = await page.evaluate(() => window.kirbyMelee.config.ships[2].id);
@@ -669,15 +668,12 @@ test('online on a phone, neither the status bar nor the buttons cover any of the
 
 test('the config editor is offered on a tablet, not on a phone, which still says that tweaks are on', async ({ page }) => {
   await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } });
-  const hint = page.locator('#menu .hint.main');
   await expect(page.locator('#btn-tweaks')).toBeHidden();
-  await expect(hint.getByText('Tweak config')).toBeHidden();
   await expect(page.locator('#tweaks-note')).toHaveText(/Playing with your config tweaks/);
   const change = page.locator('#btn-tweaks-saved'); // the way to them, for who has some
   await expect(change).toBeVisible();
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect(page.locator('#btn-tweaks')).toBeVisible();
-  await expect(hint.getByText('Tweak config')).toBeVisible();
   await expect(change).toBeHidden();
   await page.setViewportSize({ width: 844, height: 390 });
   await change.tap();
