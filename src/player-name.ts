@@ -17,7 +17,7 @@ const EMOJI = '\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]*';
  * character, blanks that don't count as spaces, and those with no meaning outside one font. The first group is what to
  * keep of them: joiners and the like where they belong. (No lookbehind, which older iPhones can't read.)
  */
-const UNSEEN = new RegExp(`(${EMOJI}\\u200D(?=\\p{Extended_Pictographic})|${EMOJI}|[0-9#*]\\uFE0F(?=\\u20E3)|[${JOINING}][\\u200C\\u200D](?=\\p{L}))|[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Default_Ignorable_Code_Point}\\u2800\\u{1D159}]`, 'gu');
+const UNSEEN = new RegExp(`(${EMOJI}\\u200D(?=\\p{Extended_Pictographic})|${EMOJI}|[0-9#*]\\uFE0F(?=\\u20E3)|[${JOINING}][\\u064B-\\u0655]?[\\u200C\\u200D](?=\\p{L}))|[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Default_Ignorable_Code_Point}\\u2800\\u{1D159}]`, 'gu');
 /** Accents piled on one letter, past the four that Burmese and Tibetan need: they would reach over the lines above. */
 const PILED = /(\p{M}{4})\p{M}+/gu;
 /** What must not be cut in two: a flag, an emoji of several, a letter with its marks. */
@@ -28,26 +28,35 @@ const TAKEN = /^(you|(player|p) ?\d)$/i;
 
 const lengthOf = (text: string): number => [...text].length;
 
-/** As much of the text as fits in a name, without cutting anything in two. */
-function fitting(text: string): string {
+/** The start of a text, up to `most` characters, without cutting anything in two. */
+function start(text: string, most: number): string {
   let fits = '';
   for (const [whole] of text.matchAll(WHOLE)) {
-    if (lengthOf(fits + whole) > MAX_NAME) break;
+    if (lengthOf(fits + whole) > most) break;
     fits += whole;
   }
-  return fits.replace(/[\s\u200C\u200D]+$/u, '');
+  return fits;
+}
+
+function tidy(text: string): string {
+  const seen = text.normalize('NFC').replace(SPACES, ' ').replace(UNSEEN, (_, kept?: string) => kept ?? '').normalize('NFC').replace(PILED, '$1');
+  return start(seen.replace(SPACES, ' ').trim(), MAX_NAME).replace(/[\s\u200C\u200D]+$/u, '');
 }
 
 /** `value` as a name that is safe to show: at most MAX_NAME characters on one line. Empty if there is none in it. */
 export function cleanName(value: unknown): string {
   if (typeof value !== 'string') return '';
-  const seen = value.slice(0, MOST_READ).replace(SPACES, ' ').replace(UNSEEN, (_, kept?: string) => kept ?? '').normalize('NFC').replace(PILED, '$1');
-  const name = fitting(seen.replace(SPACES, ' ').trim());
+  let name = tidy(value.slice(0, MOST_READ));
+  // (What was between two characters is gone now, so a joiner may no longer belong there.)
+  for (let again = tidy(name); again !== name; again = tidy(name)) name = again;
   return SEEN.test(name) && !TAKEN.test(name) ? name : '';
 }
 
-/** A name still being typed: only cut to length, as a space at its end may be followed by more. */
-export const typedName = (text: string): string => [...text].slice(0, MAX_NAME).join('');
-
-/** The `maxlength` of a box with this text in it: a browser counts what is stored as two for an emoji, we count one. */
-export const roomFor = (text: string): number => text.length + MAX_NAME - lengthOf(text);
+/**
+ * A name still being typed, with the text on either side of the cursor: no longer than a name may be. What was just
+ * typed or pasted, before the cursor, gives way, not what stood after it. (A space at the end stays: more may follow.)
+ */
+export function typedName(before: string, after = ''): { before: string; after: string } {
+  const rest = start(after, MAX_NAME);
+  return { before: start(before, MAX_NAME - lengthOf(rest)), after: rest };
+}
