@@ -367,10 +367,16 @@ test('after "Send again" the screen says what became of the runs', async () => {
   const again = async () => { p.game.resendRuns(); await settle(); };
   answer = (seed) => (seed === 903 ? { error: 'too-often' } : { taken: true });
   await again();
-  assert.match(p.text('gauntlet'), /A run is still to be sent, which goes by itself\./);
+  assert.match(p.text('gauntlet'), /A run is still to be sent\. It goes by itself\./);
   answer = taken;
   await pass(60);
   assert.match(p.text('gauntlet'), /All your runs are sent/);
+  // One refused, and two still to go: OK is about words that are there to read.
+  const both = await menu(saved(stuck, { ...stuck, run: run(902), tries: 0 }, { ...stuck, run: run(903), tries: 0 }));
+  answer = (seed) => (seed === 901 ? { error: 'not-a-run' } : new Error('offline'));
+  both.game.resendRuns();
+  await settle();
+  assert.match(both.text('gauntlet'), /can't take a run you sent\. 2 runs are still to be sent\. They go by themselves\. ?OK/);
   // One that can't be sent at all: never "sent", not after OK either.
   const q = await menu(saved(stuck));
   answer = () => ({ error: 'not-a-run' });
@@ -402,10 +408,11 @@ test('after "Send again" the screen says what became of the runs', async () => {
   answer = down;
   r.game.sendRun();
   for (const seconds of [10, 60, 60]) await pass(seconds);
-  r.game.showMenu();
   answer = () => ({ error: 'not-a-run' });
   r.game.resendRuns();
   await settle();
+  assert.match(r.text('send-run'), /^The leaderboard can't take this run\.$/);
+  r.game.showMenu();
   assert.match(r.text('gauntlet'), /can't take a run you sent/);
   assert.doesNotMatch(r.text('gauntlet'), /are sent/);
 });
@@ -428,7 +435,7 @@ test('a new name that could not be sent yet goes by itself', async () => {
   const p = await menu(saved({ run: run(1), name: 'Rude', at: AT, tries: 0, badName: true }));
   p.game.resendRuns();
   await settle();
-  assert.match(p.text('gauntlet'), /A run is still to be sent, which goes by itself/);
+  assert.match(p.text('gauntlet'), /A run is still to be sent\. It goes by itself/);
   answer = taken;
   await pass(60);
   assert.deepEqual(asked, [[1, 'Ann'], [1, 'Ann']]);

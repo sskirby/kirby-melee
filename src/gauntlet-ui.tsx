@@ -311,15 +311,15 @@ export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'ov
     const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
     return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
   }
-  if (unstuck && waiting.length) {
-    // (Beside a run that goes by itself later, that much has been said.)
-    return !menu && goesLater(sending) ? '' : `${waiting.length === 1 ? 'A run is' : `${waiting.length} runs are`} still to be sent, which goes by itself.`;
-  }
+  // (On the result screen, its own run has a line of its own.)
+  const own = !menu && sending === 'not-a-run' ? 1 : 0;
   const over = menu || unstuck ? (Object.keys(OVER_NEWS) as Over[]).flatMap((why) => {
-    const n = all.filter((u) => u.over === why).length;
-    return n ? [n === 1 ? OVER_NEWS[why][0] : `${n} ${OVER_NEWS[why][1]}`] : [];
+    const n = all.filter((u) => u.over === why).length - (why === 'refused' ? own : 0);
+    return n > 0 ? [n === 1 ? OVER_NEWS[why][0] : `${n} ${OVER_NEWS[why][1]}`] : [];
   }) : [];
-  return over.join(' ') || (unstuck ? 'All your runs are sent.' : '');
+  if (!unstuck) return over.join(' ');
+  if (waiting.length && (menu || !goesLater(sending))) over.push(waiting.length === 1 ? 'A run is still to be sent. It goes by itself.' : `${waiting.length} runs are still to be sent. They go by themselves.`);
+  return over.join(' ') || (waiting.length || own ? '' : 'All your runs are sent.');
 }
 
 /**
