@@ -37,7 +37,7 @@ jobs:
         with:
           name: runs
           path: runs.json
-          retention-days: 1
+          retention-days: 7 # the only copy of a failed run's keys
 
   replay:
     needs: fetch
@@ -47,6 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main # as it is now: a run may be of a release that came after this job was started
           fetch-depth: 0 # the older releases too
           persist-credentials: false
       - uses: jdx/mise-action@v2 # Node version from mise.toml

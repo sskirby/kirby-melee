@@ -9,7 +9,7 @@
 import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadHazardLevel, loadLocalChoices, saveBestRun, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
-import { GauntletRun, type RunRecord } from './gauntlet.ts';
+import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isMode, MODES, type Mode } from './modes.ts';
 import { DIALOG_GRACE_SECONDS, OnlineSession, type OnlineLobby } from './online.ts';
@@ -631,10 +631,13 @@ export abstract class MatchFlow {
   /** Where the run on screen stands in the list of best runs: 0 is the best, -1 not in it. */
   get runRank(): number { return this.bestRuns.findIndex((r) => r.at === this.gauntletStart); }
 
-  /** The finished run on screen, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release is known of, no win, or too long. */
+  /**
+   * The finished run on screen, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release
+   * is known of or that didn't load that release's own config, no win, or too long.
+   */
   get runToSend(): SentRun | null {
     const run = this.gauntlet;
-    if (!run?.over || !run.won || !this.keepsRuns || this.runKeys.steps > MAX_RUN_STEPS) return null;
+    if (!run?.over || !run.won || !this.keepsRuns || this.release.rules !== rulesHash(this.config) || this.runKeys.steps > MAX_RUN_STEPS) return null;
     return asSentRun({ release: this.release.id, ship: run.base.id, seed: run.seed, picks: run.picks, keys: this.runKeys.text(), points: run.points });
   }
 
@@ -701,7 +704,7 @@ export abstract class MatchFlow {
         // After an online duel ends the ships just drift; nobody steers them any more.
         const inputs = this.online && this.state !== 'menu' ? [] : this.controllers.map((c) => ('ai' in c ? c.ai.update() : this.humanInput(c.human)));
         if (this.state === 'playing') this.recording?.addInputs(inputs);
-        if (this.state === 'playing' && this.gauntlet) this.runKeys.add(packInput(inputs[0] as Input));
+        if (this.gauntlet && !world.over) this.runKeys.add(packInput(inputs[0] as Input));
         world.step(inputs);
         this.acc -= world.dt;
         // The result is that of the step that ended the fight, however many steps this frame has, or a replay would come to another.

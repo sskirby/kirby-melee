@@ -106,6 +106,11 @@ test('the job that plays strangers\' leaderboard runs never has a secret, and th
     assert.equal(/secrets\.|github\.token/.test(job), !plays, job.split('\n')[0]);
   }
   assert.match(workflow, /^permissions:\n  contents: read$/m);
+  const [fetch, replay] = jobs;
+  assert.match(replay, /ref: main\n\s+fetch-depth: 0/, 'or a release newer than the job would be unknown to it');
+  assert.match(replay, /if: needs\.fetch\.outputs\.runs != '0'/);
+  // Nothing happens before the account is set up.
+  for (const job of [fetch, code('leaderboard-remove.yml'), code('leaderboard-deploy.yml')]) assert.match(job, /^    if: vars\.CLOUDFLARE_ACCOUNT_ID && github\.ref == 'refs\/heads\/main'$/m);
   // What a person or a stranger typed goes in through the environment, not into a command.
   for (const f of ['leaderboard-check.yml', 'leaderboard-remove.yml', 'leaderboard-deploy.yml']) for (const [line] of code(f).matchAll(/run: .*/g)) assert.doesNotMatch(line, /\$\{\{/, f);
 });

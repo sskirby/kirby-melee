@@ -6,10 +6,13 @@
 // patch them) without rebuilding. The build copies the folder as-is.
 // (src/shipped-config.ts has a copy of its own, for what a mod leaves out.)
 import { cpSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, type Plugin } from 'vite';
+import { loadConfig } from './src/config.ts';
+import { rulesHash } from './src/gauntlet.ts';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -23,6 +26,8 @@ function copyConfig(): Plugin {
     writeBundle() { cpSync(path.join(root, 'config'), path.join(outDir, 'config'), { recursive: true }); },
   };
 }
+
+const shipped = await loadConfig(async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8')));
 
 export default defineConfig({
   // Relative URLs, so the same build works at a site root and at
@@ -42,7 +47,7 @@ export default defineConfig({
     headers: { 'Cache-Control': 'no-store' },
   },
   // The commit this build is made from, and when: which release a page runs (src/release.ts).
-  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev'), __BUILT__: String(Date.now()) },
+  define: { __RELEASE__: JSON.stringify(process.env.GITHUB_SHA ?? 'dev'), __BUILT__: String(Date.now()), __RULES__: JSON.stringify(rulesHash(shipped)) },
   // Tailwind writes the CSS for the utility classes the UI uses (styles.css imports it).
   plugins: [tailwindcss(), copyConfig()],
 });

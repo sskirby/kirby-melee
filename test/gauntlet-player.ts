@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { openGame, type BareGame } from './bare-game.ts';
 import { AIPilot } from '../src/ai.ts';
+import { rulesHash } from '../src/gauntlet.ts';
 import { makeRng } from '../src/util.ts';
 import type { World } from '../src/sim.ts';
 import type { Input } from '../src/types.ts';
@@ -22,26 +23,31 @@ function player(p: BareGame): void {
   };
 }
 
-/** Fly a run to its end, on a screen that shows `rate` frames a second. */
-async function flyRun(seed: number, rate = 60): Promise<BareGame> {
+/** Open the game as released, with somebody at the keys. */
+export async function openReleased(): Promise<BareGame> {
   const p = await openGame(), { game } = p;
-  game.release = { id: RELEASE, at: 1 };
+  game.release = { id: RELEASE, at: 1, rules: rulesHash(game.config) };
   game.setMode('gauntlet');
   game.choose(0, 'nova_ascendant');
   player(p);
+  return p;
+}
+
+/** Fly a run to its end, on a screen that shows `rate` frames a second. */
+export function flyRun({ game }: BareGame, seed: number, rate = 60): void {
   game.startMatch({ seed });
   for (let frames = 0; game.state !== 'over'; frames++) {
     assert.ok(frames < 200_000, 'the run ends');
     if (game.state === 'between') game.chooseOffer(game.gauntlet!.won % game.gauntlet!.offers.length);
     game.tick(1 / rate);
   }
-  return p;
 }
 
 /** The first of a few runs with at least two wins. */
 export async function goodRun(rate?: number): Promise<BareGame> {
+  const p = await openReleased();
   for (let seed = 1; seed < 12; seed++) {
-    const p = await flyRun(seed, rate);
+    flyRun(p, seed, rate);
     if (p.game.gauntlet!.won >= 2) return p;
   }
   throw new Error('no run with two wins');

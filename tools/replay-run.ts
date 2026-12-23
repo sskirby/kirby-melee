@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Plays one gauntlet run again with the game in another folder (tools/leaderboard.ts starts it, in a process of its
 // own that it can stop): node tools/replay-run.ts <the game's folder> < run.json
+// `playRun` and `loadConfig` are that game's own: while an older release still counts, they have to keep their names and shape.
 // Prints { played } (PlayedRun, src/gauntlet-replay.ts) or { problem }.
 
 import { readFile } from 'node:fs/promises';

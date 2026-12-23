@@ -19,10 +19,12 @@ pressed, and came to the points it shows.
 2. Three times an hour, the job `leaderboard-check.yml` takes the unchecked runs. It plays each with the code and
    config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
 3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
-   and deleted after 90 days.
+   without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
 
 The replay is all that counts: it says which upgrades were picked and how many fights were won, not the player. The job
 that plays runs has no access to the token, since the runs come from strangers.
+
+If a release's game can't be started at all, its runs fail and the job ends red, with the error in the log of `replay`.
 
 A replay can't tell who pressed the keys, or how fast the game ran while they did.
 
@@ -50,8 +52,9 @@ that changes the service deploys it.
 GitHub stops scheduled jobs in a public repository after 60 days without a commit. The Actions page has a button to
 start them again.
 
-The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. Beyond that the service
-answers with errors until midnight UTC, and nothing is charged.
+The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is 100 rows, so
+the service gives the same answer out again for a minute. Beyond the limits it answers with errors until midnight UTC,
+and nothing is charged.
 
 ## Trying it locally
 

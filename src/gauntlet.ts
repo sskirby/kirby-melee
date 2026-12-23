@@ -9,9 +9,10 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { times } from './angles.ts';
+import { hashText } from './net.ts';
 import type { HazardLevel } from './hazard-level.ts';
 import type { Skill } from './skill.ts';
-import type { Ability, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
+import type { Ability, Config, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
 
 /** What a win offers: crew back, or an upgrade. */
 export type Offer = { repair: number } | { upgrade: GauntletUpgrade };
@@ -130,6 +131,9 @@ export class GauntletRun {
     return true;
   }
 }
+
+/** Tells whether two configs have the same gauntlet: its rules, and the game's and the ships'. */
+export const rulesHash = ({ game, ships, gauntlet }: Pick<Config, 'game' | 'ships' | 'gauntlet'>): string => hashText(JSON.stringify({ game, ships, gauntlet }));
 
 /** A ship for each fight: one at random from those with the right score that haven't come yet, or else the nearest score. Yours comes only if there is no other. */
 function drawOpponents(mine: ShipConfig, ships: readonly ShipConfig[], fights: readonly GauntletFight[], rng: Rng): ShipConfig[] {

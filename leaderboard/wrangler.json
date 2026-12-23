@@ -6,5 +6,5 @@
   "workers_dev": true,
   "preview_urls": false,
   "d1_databases": [{ "binding": "DB", "database_name": "kirby-melee-leaderboard", "migrations_dir": "migrations" }],
-  "ratelimits": [{ "name": "SENDING", "namespace_id": "1", "simple": { "limit": 5, "period": 60 } }]
+  "ratelimits": [{ "name": "SENDING", "namespace_id": "1", "simple": { "limit": 2, "period": 60 } }]
 }

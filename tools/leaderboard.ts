@@ -20,19 +20,21 @@ import type { Verdict } from './replay-run.ts';
 
 const DATABASE = 'kirby-melee-leaderboard';
 const WRANGLER_CONFIG = new URL('../leaderboard/wrangler.json', import.meta.url);
-/** The most runs checked in one go: at a few seconds each, well within the job's time. */
-const AT_ONCE = 50;
+/** The most runs fetched in one go. */
+const AT_ONCE = 200;
+/** After this long no more are played: the rest wait for the next job. */
+const CHECK_MINUTES = 40;
 /** How long a replay may take. The longest run that can be sent takes well under a minute. */
 const REPLAY_SECONDS = 90;
 /** How long after the next release a run of the one before still counts: someone may have the page open for days, but nobody should go back to a version that was easier. */
 const OLD_RELEASE_DAYS = 7;
-/** Runs that failed are kept for this long, to look at. */
+/** Runs that failed are kept for this long, to look at, but not their keys, which would fill the database. (The job's file has those for a week.) */
 const KEEP_FAILED_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
 export interface Waiting extends SentRun { id: number; sentAt: number }
-export type Checked = { id: number } & Verdict;
+export type Checked = { id: number } & (Verdict | { problem: string; broken: true });
 
 // ---------------------------------------------------------------- the database
 
@@ -49,8 +51,8 @@ async function cloudflare<T>(method: 'GET' | 'POST' | 'PUT', at: string, body?: 
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${at}`, {
     method, body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30_000),
   });
-  const said = await res.json().catch(() => null) as { success: boolean; errors: { message: string }[]; result: T } | null;
-  if (!said?.success) throw new Error(`Cloudflare: ${said?.errors.map((e) => e.message).join('; ') || res.status}`);
+  const said = await res.json().catch(() => null) as { success: boolean; errors: { code: number; message: string }[]; result: T } | null;
+  if (!said?.success) throw Object.assign(new Error(`Cloudflare: ${said?.errors.map((e) => e.message).join('; ') || res.status}`), { codes: said?.errors.map((e) => e.code) ?? [] });
   return said.result;
 }
 
@@ -63,10 +65,15 @@ async function connect(): Promise<Query> {
   return async (sql, ...params) => (await cloudflare<{ results: Row[] }[]>('POST', `/d1/database/${id}/query`, { sql, params }))[0].results;
 }
 
+/** Cloudflare's error for an account without an address. */
+const NO_ADDRESS = 10007;
+
 /** (Exported for the tests, which give it a file of their own.) */
 export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): Promise<void> {
-  // A new account has no address until someone picks one, and then this fails or is empty.
-  const address = await cloudflare<{ subdomain?: string } | null>('GET', '/workers/subdomain').catch((e: Error) => { console.log(e.message); return null; });
+  const address = await cloudflare<{ subdomain?: string } | null>('GET', '/workers/subdomain').catch((e: Error & { codes?: number[] }) => {
+    if (e.codes?.includes(NO_ADDRESS)) return null;
+    throw e;
+  });
   if (!address?.subdomain) await cloudflare('PUT', '/workers/subdomain', { subdomain: SUBDOMAIN });
   const id = await databaseId() ?? (await cloudflare<{ uuid: string }>('POST', '/d1/database', { name: DATABASE })).uuid;
   const config = JSON.parse(readFileSync(wranglerConfig, 'utf8'));
@@ -74,8 +81,9 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
   writeFileSync(wranglerConfig, JSON.stringify(config, null, 2));
 }
 
-/** The runs that wait to be checked, the oldest first. */
-export async function waiting(query: Query): Promise<Waiting[]> {
+/** The runs that wait to be checked, the oldest first. (Old failed ones go first: only this part of the job always runs.) */
+export async function waiting(query: Query, now: number): Promise<Waiting[]> {
+  await query(`DELETE FROM runs WHERE status = 'failed' AND sent_at < ?`, now - KEEP_FAILED_DAYS * DAY_MS);
   const rows = await query(`SELECT id, release, ship, seed, picks, keys, points, sent_at FROM runs WHERE status = 'unchecked' ORDER BY id LIMIT ${AT_ONCE}`);
   return rows.map(({ sent_at, picks, ...r }) => ({ ...r, picks: JSON.parse(picks as string), sentAt: sent_at }) as unknown as Waiting);
 }
@@ -86,7 +94,7 @@ const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numb
 export function readVerdicts(text: string): Checked[] {
   return (JSON.parse(text) as Checked[]).map((v) => {
     if (!count(v.id)) throw new Error('a verdict on no run');
-    if ('problem' in v) return { id: v.id, problem: String(v.problem).slice(0, 300) };
+    if ('problem' in v) return { id: v.id, problem: String(v.problem).slice(0, 300), ...('broken' in v ? { broken: true } : {}) };
     const { season, points, won, of, upgrades, repairs } = v.played;
     if (![season, points, won, of, repairs].every(count) || !Array.isArray(upgrades) || !upgrades.every((u) => typeof u === 'string')) throw new Error(`a verdict that makes no sense, on run ${v.id}`);
     return { id: v.id, played: { season, points, won, of, upgrades, repairs } };
@@ -94,16 +102,15 @@ export function readVerdicts(text: string): Checked[] {
 }
 
 /** Show or fail each run. Only those still unchecked: one may have been removed meanwhile. */
-export async function save(query: Query, verdicts: Checked[], now: number): Promise<void> {
+export async function save(query: Query, verdicts: Checked[]): Promise<void> {
   for (const v of verdicts) {
-    if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
+    if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', keys = '', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
     await query(
       `UPDATE runs SET status = CASE WHEN points = ? THEN 'shown' ELSE 'failed' END, problem = CASE WHEN points = ? THEN NULL ELSE 'said ' || points || ' points' END,
-        points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ? WHERE id = ? AND status = 'unchecked'`,
-      points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.id);
+        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ? WHERE id = ? AND status = 'unchecked'`,
+      points, points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.id);
   }
-  await query(`DELETE FROM runs WHERE status = 'failed' AND sent_at < ?`, now - KEEP_FAILED_DAYS * DAY_MS);
 }
 
 /** Take the entries with this name and these points off the list. Returns how many there were. */
@@ -127,7 +134,7 @@ export function releaseProblem(repo: string, release: string, sentAt: number, ma
 }
 
 /** Play each run again, each release in a checkout of its own. */
-export function check(repo: string, runs: Waiting[], main?: string): Checked[] {
+export function check(repo: string, runs: Waiting[], { main, replaySeconds = REPLAY_SECONDS, minutes = CHECK_MINUTES }: { main?: string; replaySeconds?: number; minutes?: number } = {}): Checked[] {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'releases-'));
   const verdict = ({ id, sentAt, ...sent }: Waiting): Checked => {
     const run = asSentRun(sent);
@@ -137,15 +144,18 @@ export function check(repo: string, runs: Waiting[], main?: string): Checked[] {
     const game = path.join(folder, run.release);
     if (!existsSync(game)) git(repo, 'worktree', 'add', '--detach', game, run.release);
     if (!existsSync(path.join(game, 'src/gauntlet-replay.ts'))) return { id, problem: 'a release from before there was a leaderboard' };
-    const played = spawnSync(process.execPath, [path.join(import.meta.dirname, 'replay-run.ts'), game], { input: JSON.stringify(run), encoding: 'utf8', timeout: REPLAY_SECONDS * 1000, killSignal: 'SIGKILL' });
+    const played = spawnSync(process.execPath, [path.join(import.meta.dirname, 'replay-run.ts'), game], { input: JSON.stringify(run), encoding: 'utf8', timeout: replaySeconds * 1000, killSignal: 'SIGKILL' });
     if ((played.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { id, problem: 'its replay takes too long' };
-    // (Out of memory, say. One such run must not keep the others from being checked, as a game that doesn't even load may.)
-    if (played.signal || (played.status ?? 1) > 1) return { id, problem: 'its replay breaks down' };
-    if (played.status !== 0) throw new Error(`could not play run ${id} on ${run.release}: ${played.stderr || played.error}`);
+    // The run's doing (out of memory, say), or ours: that release doesn't load. Either way the others still have to be checked.
+    if (played.status !== 0) {
+      console.error(`run ${id} on ${run.release}:\n${played.stderr || played.error}`);
+      return { id, problem: 'its replay breaks down', broken: true };
+    }
     return { id, ...JSON.parse(played.stdout) as { played: PlayedRun } | { problem: string } };
   };
   try {
-    return runs.map(verdict);
+    const end = performance.now() + minutes * 60_000;
+    return runs.flatMap((run) => (performance.now() < end ? [verdict(run)] : []));
   } finally {
     rmSync(folder, { recursive: true, force: true });
     git(repo, 'worktree', 'prune');
@@ -157,7 +167,7 @@ export function check(repo: string, runs: Waiting[], main?: string): Checked[] {
 async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'prepare') { await prepare(); return; }
   if (command === 'fetch') {
-    const runs = await waiting(await connect());
+    const runs = await waiting(await connect(), Date.now());
     writeFileSync(files[0], JSON.stringify(runs));
     console.log(`${runs.length} to check`);
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `runs=${runs.length}\n`);
@@ -170,7 +180,13 @@ async function main([command, ...files]: string[]): Promise<void> {
     writeFileSync(files[1], JSON.stringify(verdicts));
     return;
   }
-  if (command === 'save') { await save(await connect(), readVerdicts(readFileSync(files[0], 'utf8')), Date.now()); return; }
+  if (command === 'save') {
+    const verdicts = readVerdicts(readFileSync(files[0], 'utf8'));
+    await save(await connect(), verdicts);
+    // (Only now, with all saved: red, so that someone looks at the log.)
+    if (verdicts.some((v) => 'broken' in v)) throw new Error('some replays broke down: see the job "replay"');
+    return;
+  }
   if (command === 'remove') {
     const points = Number((process.env.POINTS ?? '').replace(/[,\s]/g, ''));
     const removed = await remove(await connect(), (process.env.NAME ?? '').trim(), points);

@@ -24,8 +24,8 @@ export interface SentRun {
 
 /** The longest run that can be sent, in steps of the simulation: close to an hour of fighting. */
 export const MAX_RUN_STEPS = 400_000;
-/** The most text its keys may take: many times what a person presses in that time. */
-export const MAX_KEYS_LENGTH = 48_000;
+/** The most text its keys may take. The computer's hard pilot, who presses more than people do, takes 0.15 characters a step, and 0.22 with the busiest ship. */
+export const MAX_KEYS_LENGTH = 100_000;
 /** The most choices a run may have. */
 const MAX_PICKS = 50;
 

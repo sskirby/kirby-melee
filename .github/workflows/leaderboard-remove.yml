@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   remove:
-    if: github.ref == 'refs/heads/main'
+    if: vars.CLOUDFLARE_ACCOUNT_ID && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

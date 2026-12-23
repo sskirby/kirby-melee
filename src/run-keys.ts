@@ -37,6 +37,7 @@ export function readKeys(text: string, most: number): Uint8Array {
   let steps = 0, n = 0, place = 1;
   for (let i = 0; i < bytes.length; i++) {
     const byte = bytes.charCodeAt(i);
+    if (place > 2 ** 35) throw new Error('no keys'); // (more than any count of steps takes, and soon more than a number holds)
     n += (byte % 128) * place;
     place *= 128;
     if (byte < 128) {

@@ -8,8 +8,9 @@
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), and reads and
 // writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
-import { asSentRun, MAX_KEYS_LENGTH } from '../src/sent-run.ts';
+import { asSentRun, MAX_KEYS_LENGTH, SEASON } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
+import { senderOf } from './sender.ts';
 
 /** The parts of Cloudflare's D1 that this uses. */
 export interface Database {
@@ -47,11 +48,24 @@ const answer = (status: number, body: unknown, cache = 'no-store') => new Respon
 });
 const refuse = (status: number, error: Refusal) => answer(status, { error });
 
+/** How long a list is given out again without asking the database, which may read only so many rows a day. */
+const LIST_MS = 60_000;
+/** The lists asked for lately, for as long as Cloudflare keeps this Worker running. */
+const lists = new WeakMap<Database, Map<number, { at: number; runs: ShownRun[] }>>();
+
 async function list(env: Env, season: number): Promise<Response> {
+  let known = lists.get(env.DB);
+  if (!known) lists.set(env.DB, known = new Map());
+  let latest = known.get(season);
+  if (!latest || Date.now() - latest.at >= LIST_MS) known.set(season, latest = { at: Date.now(), runs: await best(env, season) });
+  return answer(200, { runs: latest.runs }, 'public, max-age=60');
+}
+
+async function best(env: Env, season: number): Promise<ShownRun[]> {
   const { results } = await env.DB.prepare(
     `SELECT id, name, ship, points, won, of, upgrades, repairs, sent_at AS at FROM runs WHERE status = 'shown' AND season = ? ORDER BY points DESC, id LIMIT ${SHOWN}`,
   ).bind(season).all<Omit<ShownRun, 'upgrades'> & { upgrades: string }>();
-  return answer(200, { runs: results.map((r): ShownRun => ({ ...r, upgrades: JSON.parse(r.upgrades) as string[] })) }, 'public, max-age=60');
+  return results.map((r) => ({ ...r, upgrades: JSON.parse(r.upgrades) as string[] }));
 }
 
 /** The body as text, or null if it is longer than any run. (Its length may be missing or a lie, so it is counted on the way.) */
@@ -69,7 +83,7 @@ async function bodyOf(request: Request): Promise<string | null> {
 
 async function take(request: Request, env: Env): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
-  const { success } = await env.SENDING.limit({ key: request.headers.get('cf-connecting-ip') ?? '' });
+  const { success } = await env.SENDING.limit({ key: senderOf(request.headers.get('cf-connecting-ip') ?? '') });
   if (!success) return refuse(429, 'too-often');
   const text = await bodyOf(request);
   let sent: unknown = null;
@@ -92,7 +106,7 @@ export default {
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
       const season = Number(url.searchParams.get('season'));
-      return Number.isInteger(season) && season > 0 ? list(env, season) : answer(400, { error: 'season' });
+      return Number.isInteger(season) && season > 0 && season <= SEASON ? list(env, season) : answer(400, { error: 'season' });
     }
     // The game sends its run as plain text: a browser asks for leave first (OPTIONS) before it sends JSON to another site.
     if (request.method === 'POST') return take(request, env);

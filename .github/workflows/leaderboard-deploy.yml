@@ -9,6 +9,7 @@ on:
     paths:
       - leaderboard/**
       - src/sent-run.ts
+      - src/player-name.ts
       - .github/workflows/leaderboard-deploy.yml
   workflow_dispatch:
 
