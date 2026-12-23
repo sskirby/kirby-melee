@@ -15,9 +15,9 @@ test('an element with nothing in it is found too', async () => {
 });
 
 test('the screen is what the game last drew, not what it should have drawn', async () => {
-  const p = await openGame(), before = p.text('players');
-  p.game.picks[0].human = false;
-  assert.equal(p.text('players'), before);
+  const p = await openGame();
+  p.game.mode = 'team';
+  assert.doesNotMatch(p.text('players'), /pts spent/);
   p.game.render();
-  assert.notEqual(p.text('players'), before);
+  assert.match(p.text('players'), /pts spent/);
 });

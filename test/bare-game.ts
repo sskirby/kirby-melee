@@ -5,7 +5,7 @@
 // - Keys go to the game as from a keyboard: `press`, `down`, `up`.
 // - A button's job is a call of the game's own method, as in its onClick (src/ui.tsx).
 // - `text` and `html` read the screen as the game last drew it: a change that it forgets to draw
-//   (Game.render) isn't there. React's effects don't run.
+//   (Game.render) isn't there. Words that the styles hide are. React's effects don't run.
 //
 // The HUD's numbers aren't there: the game writes those to the page itself (updateHud). They,
 // what a button is connected to, focus, layout, styles, sound and touch need a browser: e2e/.
