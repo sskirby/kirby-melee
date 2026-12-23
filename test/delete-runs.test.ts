@@ -206,6 +206,27 @@ test('nor are those that another tab deleted', async () => {
   }
 });
 
+test('nor when the other tab could not delete those that were sent before, whose secrets it keeps', async () => {
+  const p = await menu({ 'kirbyMelee.unsentRuns': JSON.stringify([{ run: run(1), name: 'Ann', at: Date.now(), tries: 3 }]) }), { leaderboard } = p.game;
+  let reply = (_: object): void => {};
+  answer = () => new Promise((r) => { reply = r; });
+  p.game.setMyName('Ann');
+  p.game.resendRuns();
+  await settle();
+  p.page.localStorage.removeItem('kirbyMelee.unsentRuns');
+  reply(new Error('offline'));
+  await settle();
+  assert.equal(kept(p).length, 1);
+  assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
+
+  answer = () => new Error('offline');
+  await leaderboard.send(run(2), 'Ann');
+  p.page.localStorage.removeItem('kirbyMelee.unsentRuns');
+  mock.timers.tick(60_000);
+  await settle();
+  assert.equal(leaderboard.sending, null);
+});
+
 test('the run on screen that another tab deleted is not said to be sent, and can be sent again', async () => {
   const p = await menu(), { leaderboard } = p.game;
   answer = () => new Error('offline');

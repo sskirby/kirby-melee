@@ -227,7 +227,7 @@ export class Leaderboard {
     let sent = false;
     for (const { run } of this.unsent.read()) {
       const unsent = this.unsent.find(run); // (much may have happened to it while the others were sent)
-      if (!unsent && !this.sent.has(run)) this.someDeleted = true; // (not if it was sent)
+      if (!unsent && !this.sent.arrived(run)) this.someDeleted = true; // (not if it was sent)
       if (!unsent || unsent.over) continue;
       if (this.tooOld(unsent)) { this.end(run, 'old'); continue; }
       if (unsent.badName && !name) continue;
@@ -237,7 +237,7 @@ export class Leaderboard {
       if (outcome === 'too-often' || outcome === 'full') return outcome === 'too-often'; // so would the others be
     }
     // Another tab may have sent the one on screen, or deleted it: then it can be sent again.
-    if (!this.deleting && this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = this.sent.has(this.onScreen) ? 'sent-before' : null; this.changed(); }
+    if (!this.deleting && this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = this.sent.arrived(this.onScreen) ? 'sent-before' : null; this.changed(); }
     return false;
   }
 
@@ -258,7 +258,7 @@ export class Leaderboard {
     const arrived = outcome === 'taken' || outcome === 'sent-before';
     if (outcome === 'not-a-run' || (arrived && !deletable)) this.sent.forget([secret.secret]);
     // Another tab deleted the runs meanwhile, perhaps before this one arrived. If this fails, the player can do it again.
-    else if (arrived && !this.sent.has(secret) && await this.erase([secret.secret]) !== 'deleted') this.sent.write([...this.sent.read(), secret]);
+    else if (arrived && (this.sent.has(secret) || await this.erase([secret.secret]) !== 'deleted')) this.sent.markArrived(secret);
   }
 
   /** Send an unsent run, and see what became of it. `alone`: nobody asked for it. `othersSent`: some have just been taken. */
@@ -268,9 +268,10 @@ export class Leaderboard {
     this.underWay.set(run, answer);
     let { outcome, deletable } = await answer;
     this.underWay.delete(run);
-    if (!this.sent.has(run)) this.someDeleted = true;
     await this.afterSending(secret, outcome, deletable);
-    const now = this.unsent.find(run), onScreen = !!this.onScreen && sameRun(this.onScreen, run);
+    const now = this.unsent.find(run);
+    if (!now && !this.sent.arrived(run)) this.someDeleted = true;
+    const onScreen = !!this.onScreen && sameRun(this.onScreen, run);
     if (outcome === 'name' && now && now.name !== name) outcome = 'down'; // it has another by now, which nobody refused
     if (outcome === 'taken') countEvent('leaderboard/sent');
     if (outcome === 'not-a-run') reportError(new Error('The leaderboard refused a run of this game'));
