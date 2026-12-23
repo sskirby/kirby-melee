@@ -6,7 +6,8 @@ import { ABILITY_DEFAULTS, BURST_DEFAULTS, SHIP_DEFAULTS } from './config-defaul
 import { checkFile, ConfigError, describeProblems, fillIn, problemText, suggest, withoutTyped, type ConfigFileKind, type Problem } from './schema.ts';
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
-import { ABILITY_TYPES } from './abilities/index.ts';
+import { ABILITY_TYPES, SLOTS } from './abilities/index.ts';
+import { shotsPerUse } from './abilities/projectile.ts';
 import type { Ability, Config, Json, PowerUpKind, ReadJson, ShipConfig, ShipList } from './types.ts';
 
 /** A ship's JSON with every missing field filled in from the defaults. */
@@ -76,6 +77,8 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
   problems.push(...sharedIds(index.ships, raw));
   refuse();
   const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet };
+  problems.push(...tooManyShots(index.ships, config.ships));
+  refuse();
   problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
@@ -126,6 +129,19 @@ function uselessKeys({ players, pause, mute, mode, replay }: Config['controls'])
     usedBy.set(key, use);
     return [];
   });
+}
+
+/** The most shots one use of an ability may make, as many as a `Count` may be: far above any use, so that a slip can't freeze the page. */
+const MOST_SHOTS = 500;
+
+/** Abilities whose numbers of shots, each within its own limit, multiply to far too many. */
+function tooManyShots(files: string[], ships: ShipConfig[]): Problem[] {
+  return ships.flatMap((ship, i) => SLOTS.flatMap((slot): Problem[] => {
+    const ab = ship[slot];
+    if (ab?.type !== 'projectile') return [];
+    const shots = shotsPerUse(ab);
+    return shots > MOST_SHOTS ? [{ where: `config/ships/${files[i]}.json: ${slot}`, message: `makes ${shots} shots each time it is used (shards counted too), and must make at most ${MOST_SHOTS}` }] : [];
+  }));
 }
 
 function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {

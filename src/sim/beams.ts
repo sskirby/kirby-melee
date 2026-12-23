@@ -23,8 +23,7 @@ export function fireBeam(
   { hitSet = null, visualDuration = null, mult = 1, width = null, emit = true, allShots = false }:
     { hitSet?: Set<number> | null; visualDuration?: number | null; mult?: number; width?: number | null; emit?: boolean; allShots?: boolean } = {},
 ): number {
-  // The beam leaves from the ship's nose.
-  const ray = new Ray(world.arena, s.x + cos(angle) * s.r, s.y + sin(angle) * s.r, angle);
+  const ray = fromNose(world, s, angle);
   const drawn = width ?? ab.width ?? 3;
   let stopT = ab.range;
   let first: Target | Asteroid | null = null; // the first thing the beam hurt, where a chain beam arcs on from
@@ -49,6 +48,9 @@ export function fireBeam(
   if (ab.chain && first && dmg > 0) chainArc(world, s, ab, first, dmg, hitSet, dodged);
   return stopT;
 }
+
+/** The line of a beam that leaves from the ship's nose, turned this way. */
+const fromNose = (world: World, s: Ship, angle: Radians): Ray => new Ray(world.arena, s.x + cos(angle) * s.r, s.y + sin(angle) * s.r, angle);
 
 /** What a beam does to the thing it hit at (x, y). */
 function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, CentralBody>, dmg: number, mult: number, x: number, y: number): void {
@@ -91,19 +93,8 @@ function beamHits(world: World, s: Ship, ab: BeamSpec, ray: Ray, drawn: number, 
  * passing over the ships that `dodged` the beam itself.
  */
 export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Asteroid, dmg: number, hitSet: Set<number> | null, dodged: ReadonlySet<number>): void {
-  const chain = ab.chain!;
-  const done = new Set([from.id, ...dodged]);
-  let last: Point & { id: number } = from;
-  for (let j = 0; j < chain.jumps; j++) {
-    let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
-    const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.shootable && !isNew(world, p) && p.owner.player !== s.player)];
-    for (const t of pool) {
-      if (!t.alive || done.has(t.id) || hitSet?.has(t.id) || isCloaked(t)) continue;
-      const d = world.arena.distance(last, t) - t.r;
-      if (d < chain.range && d < nd) { nd = d; next = t; }
-    }
-    if (!next) break;
-    done.add(next.id);
+  let last: Point = from;
+  for (const next of arcs(world, s, ab.chain!, from, [...dodged, ...hitSet ?? []])) {
     hitSet?.add(next.id);
     const dx = world.arena.dx(last, next), dy = world.arena.dy(last, next);
     world.emit({ type: 'beam', x: last.x, y: last.y, angle: angleOf(dx, dy), length: hypot(dx, dy), color: ab.color, width: (ab.width ?? 3) * 0.7, duration: ab.duration ?? 0.1, owner: s.id, arc: true, look: ab.look });
@@ -118,6 +109,37 @@ export function chainArc(world: World, s: Ship, ab: BeamSpec, from: Target | Ast
     }
     last = next;
   }
+}
+
+/** What a chain beam that hit `from` arcs on to, in turn: each time the nearest thing it hasn't hit yet, passing over these ids. */
+function* arcs(world: World, s: Ship, chain: NonNullable<BeamAbility['chain']>, from: Point & { id: number }, passOver: Iterable<number>): Generator<Target | Asteroid | Projectile> {
+  const done = new Set([from.id, ...passOver]);
+  let last: Point = from;
+  for (let j = 0; j < chain.jumps; j++) {
+    let next: Target | Asteroid | Projectile | null = null, nd = Infinity;
+    const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.shootable && !isNew(world, p) && p.owner.player !== s.player)];
+    for (const t of pool) {
+      if (!t.alive || done.has(t.id) || isCloaked(t)) continue;
+      const d = world.arena.distance(last, t) - t.r;
+      if (d < chain.range && d < nd) { nd = d; next = t; }
+    }
+    if (!next) return;
+    done.add(next.id);
+    yield next;
+    last = next;
+  }
+}
+
+/** Would a chain beam, fired now this way and `width` wide, arc on to `target` from whatever it hits first? */
+export function arcsOnTo(world: World, s: Ship, ab: BeamAbility, angle: Radians, width: number, target: Ship, allShots = false): boolean {
+  if (!ab.chain) return false;
+  for (const { t } of beamHits(world, s, ab, fromNose(world, s, angle), width, allShots)) {
+    if (t.kind === 'projectile' && ab.pierces) continue;
+    if (t.kind === 'centralBody' || t.kind === 'projectile' || t === target) return false;
+    for (const next of arcs(world, s, ab.chain, t, [])) if (next === target) return true;
+    return false;
+  }
+  return false;
 }
 
 export function inRange(world: World, s: Ship, t: Target | null, range: number): boolean {

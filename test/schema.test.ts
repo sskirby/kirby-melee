@@ -133,6 +133,21 @@ test('a number the game cannot work with is refused', async () => {
   await assert.rejects(load({ [TALON]: { mass: -6 } }), /mass must be more than 0, not -6/);
 });
 
+test('an ability whose numbers of shots multiply to far too many is refused', async () => {
+  const gun = (primary: object) => load({ [TALON]: { primary } });
+  const many = { count: 25, spread: 90 }, message = /talon_interceptor\.json: primary makes 525 shots each time it is used \(shards counted too\), and must make at most 500/;
+  await assert.rejects(gun({ ...many, muzzles: null, burst: { count: 20 } }), message); // 500 of each froze the page
+  await assert.rejects(gun({ ...many, muzzles: null, salvo: { count: 21, interval: 0.001 } }), message);
+  await assert.rejects(gun({ ...many, muzzles: null, sides: Array(21).fill(0) }), message);
+  await assert.rejects(gun({ ...many, alternateMuzzles: false, muzzles: Array(21).fill({ x: 0, y: 0 }) }), message);
+  await gun({ ...many, muzzles: null, salvo: { count: 20, interval: 0.001 } });
+  await gun({ ...many, muzzles: null, sides: Array(21).fill(0), maxActive: 100 });
+  await gun({ ...many, alternateMuzzles: true, muzzles: Array(21).fill({ x: 0, y: 0 }) });
+  // These come one at a time, whatever `count` says.
+  const oneByOne = { count: 100, salvo: { count: 6, interval: 0.1 }, maxActive: null };
+  await load({ 'config/ships/ragnarok_ark.json': { secondary: oneByOne }, 'config/ships/polite_disagreement.json': { primary: oneByOne } });
+});
+
 test('a big number that costs nothing is fine, and so is an arena without a planet', async () => {
   await load({ [TALON]: { primary: { bounces: 9999 } }, 'config/teams.json': { duplicateGap: 9999, drawAttempts: 1000, minBudget: 0, defaultBudget: 0 }, [GAME]: { centralBody: { radius: 0, mass: 0 }, render: { explosion: { sparks: 2000 } } } });
 });

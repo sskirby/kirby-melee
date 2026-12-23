@@ -12,7 +12,7 @@ import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
 import type { Drone, Projectile, Ship } from '../src/sim.ts';
-import type { Input, ShipConfig } from '../src/types.ts';
+import type { Input, ShipConfig, Slot } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
 test('every ship config loads with both abilities', () => {
@@ -198,6 +198,126 @@ test('ships that shoot down each other\'s bombs in the same step are both hurt b
   const { a } = lost[0];
   assert.ok(a > 0);
   assert.deepEqual(lost, same({ a, b: a }));
+});
+
+test('bombs and flak whose time is up in the same step all go off, each in the other\'s blast or not, and ships they destroy together draw', () => {
+  for (const id of ['ragnarok_ark', 'bastion_carrier'] as const) {
+    const slot = id === 'ragnarok_ark' ? 'secondary' : 'primary';
+    const { w, s, t } = duel(id, id, { rules: weightless });
+    oneCrewEach(s, t);
+    t.x = s.x + s.r + t.r + 5;
+    for (const ship of [s, t]) w.useAbility(ship, slot);
+    const shots = [s, t].map((ship) => w.projectiles.find((p) => p.owner === ship)!);
+    w.projectiles = shots;
+    for (const p of shots) Object.assign(p, { x: (s.x + t.x) / 2, y: s.y, vx: 0, vy: 0, age: p.lifetime - w.dt / 2 });
+    w.step([]);
+    assert.deepEqual([s.alive, t.alive], [false, false], id);
+    run(w, w.game.match.endDelay + 0.1);
+    assert.equal(w.winner, -1, id);
+  }
+});
+
+test('bombs that hit in the same step all go off, on hulls or on each other, and a rock between two that set rocks off blows for both', () => {
+  const pair = (id: string, slot: Slot, put: (w: World, shots: Projectile[], s: Ship, t: Ship) => void, swap: boolean) => {
+    const { w, s, t } = duel(id, id, { rules: weightless });
+    for (const ship of [s, t]) { w.useAbility(ship, slot); ship.crew = 5; }
+    const shots = [s, t].map((ship) => w.projectiles.find((p) => p.owner === ship)!);
+    w.projectiles = swap ? [shots[1], shots[0]] : shots;
+    for (const p of shots) Object.assign(p, { y: s.y, vx: 0, vy: 0 });
+    put(w, shots, s, t);
+    w.step([]);
+    return { blasts: w.events.filter((e) => e.type === 'explosion' && e.what === 'blast').length, alive: [s.alive, t.alive] };
+  };
+  for (const swap of [false, true]) {
+    // Each on the other's hull, in the other's blast.
+    assert.deepEqual(pair('formic_breaker', 'secondary', (_, [mine, theirs], s, t) => {
+      t.x = s.x + s.r + t.r + 20;
+      mine.x = t.x - t.r; theirs.x = s.x + s.r;
+    }, swap), { blasts: 2, alive: [false, false] });
+    // Two that meet halfway, too far off to hurt.
+    assert.deepEqual(pair('nova_ascendant', 'secondary', (_, shots, s, t) => {
+      t.x = s.x + 1200;
+      for (const p of shots) p.x = s.x + 600;
+    }, swap), { blasts: 2, alive: [true, true] });
+    // A rock between two whose time is up: its own blast is the one that reaches the ships.
+    const rock = pair('formic_breaker', 'secondary', (w, [mine, theirs], s, t) => {
+      t.x = s.x + 300;
+      w.spawnAsteroid({ x: s.x + 150, y: s.y, vx: 0, vy: 0, r: 40 });
+      mine.x = s.x + 90; theirs.x = t.x - 90;
+      for (const p of [mine, theirs]) p.age = p.lifetime - w.dt / 2;
+    }, swap);
+    assert.deepEqual(rock, { blasts: 4, alive: [false, false] });
+  }
+});
+
+test('a rock that a shot breaks in the step in which a bomb sets it off goes off all the same', () => {
+  for (const r of [40, 15]) {
+    const { w, s, t } = duel('formic_breaker', 'red_marlin', { rules: weightless });
+    w.useAbility(s, 'secondary');
+    w.useAbility(t, 'primary');
+    const [bomb] = w.projectiles, bolt = w.projectiles.find((p) => p.owner === t)!;
+    w.projectiles = [bomb, bolt];
+    Object.assign(w.spawnAsteroid({ x: 0, y: 900, vx: 0, vy: 0, r }), { hp: 0.5 });
+    Object.assign(bomb, { x: -r, y: 900, vx: 0, vy: 0 });
+    Object.assign(bolt, { x: r, y: 900, vx: 0, vy: 0 });
+    w.collide();
+    const pieces = w.asteroids.slice(1);
+    assert.equal(pieces.length > 0, r === 40);
+    const { explode } = ability(s.cfg, 'secondary', 'projectile');
+    assert.deepEqual(w.events.flatMap((e) => (e.type === 'explosion' && e.what === 'blast' ? [e.size] : [])), [explode!.radius, ...pieces.map((a) => a.r), r].map((size, i) => (i ? size * explode!.chain!.radiusPerSize : size)));
+    assert.equal(w.asteroids.filter((a) => a.alive).length, 0, 'nor is anything left of it');
+  }
+});
+
+test('flak whose time is up in the same step as a storm or a well beside it leaves it to open, whichever was launched first', () => {
+  for (const [foe, list] of [['psion_arbiter', 'zones'], ['singularity_frigate', 'wells']] as const) {
+    for (const swap of [false, true]) {
+      const { w, s, t } = duel('bastion_carrier', foe, { rules: weightless });
+      w.useAbility(s, 'primary');
+      w.useAbility(t, 'secondary');
+      const shots = [s, t].map((ship) => w.projectiles.find((p) => p.owner === ship)!);
+      w.projectiles = swap ? shots.reverse() : shots;
+      for (const p of shots) Object.assign(p, { x: 0, y: 900, vx: 0, vy: 0, age: p.lifetime - w.dt / 2 });
+      w.step([]);
+      assert.equal(w[list].filter((z) => z.owner === t).length, 1, `${foe} ${swap}`);
+    }
+  }
+});
+
+/** Two Ravager Hulks with one crew each, their boarding parties out in this order. */
+function boardings(first: 0 | 1) {
+  const { w } = duel('ravager_hulk', 'ravager_hulk', { rules: weightless });
+  const parties = [first, 1 - first].map((i) => {
+    assert.ok(w.useAbility(w.ships[i], 'secondary'));
+    return w.drones[w.drones.length - 1];
+  });
+  oneCrewEach(w.ships[0], w.ships[1]);
+  /** This one is on the enemy's hull, about to kill one more of its crew. */
+  const board = (d: Drone) => Object.assign(d, { attached: w.ships[1 - d.owner.player], offX: 0, offY: 30, acc: 1 - d.ab.crewPerSecond * w.dt / 2, drain: 1 });
+  return { w, parties: first ? parties.reverse() : parties, board };
+}
+
+test('boarding parties that destroy both ships in the same step make a draw, whichever was launched first', () => {
+  for (const first of [0, 1] as const) {
+    const { w, parties, board } = boardings(first);
+    parties.forEach(board);
+    w.step([]);
+    assert.deepEqual(w.ships.map((s) => s.alive), [false, false]);
+    run(w, w.game.match.endDelay + 0.1);
+    assert.equal(w.winner, -1);
+  }
+});
+
+test('a boarding party that comes home as its ship falls to boarders is too late to save it, whichever was launched first', () => {
+  for (const first of [0, 1] as const) {
+    const { w, parties: [mine, theirs], board } = boardings(first), [s] = w.ships;
+    board(theirs);
+    Object.assign(mine, { returning: true, x: s.x, y: s.y });
+    w.step([]);
+    assert.deepEqual([s.alive, s.crew], [false, 0]);
+    w.step([]);
+    assert.equal(w.drones.includes(mine), false, 'and has nowhere to go');
+  }
 });
 
 test('stolen crew does not save the thief from a bomb that goes off in the same step, whichever player is first', () => {

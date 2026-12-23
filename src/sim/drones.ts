@@ -2,7 +2,7 @@
 
 import { angleOf, times, toRadians, turned, turnIn, type Radians } from '../angles.ts';
 import { aimAgainstDrift, courseOf, setCourse, speedOf, speedToward, turnToward } from '../motion.ts';
-import { isCloaked } from './common.ts';
+import { afterTurns, isCloaked } from './common.ts';
 import { spawnProjectile } from './projectiles.ts';
 import { damageShip } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -170,7 +170,11 @@ function roundCentralBody(world: World, d: Drone, tx: number, ty: number): Radia
 export function flyHome(world: World, d: Drone): void {
   const home = d.owner, dt = world.dt;
   const tx = world.arena.dx(d, home), ty = world.arena.dy(d, home);
-  if (hypot(tx, ty) < d.r + home.r + 4) { dock(world, d); return; }
+  if (hypot(tx, ty) < d.r + home.r + 4) {
+    // Too late for a ship that boarders destroy in the same step, whichever of them were launched first.
+    afterTurns(world, () => { if (home.alive) dock(world, d); }, 2);
+    return;
+  }
   const heading = turnToward(courseOf(d), roundCentralBody(world, d, tx, ty), turnIn(d.ab.turnRate, dt));
   // Fast enough to catch a mothership that is running away.
   setCourse(d, heading, Math.max(d.ab.speed, speedOf(home) * 1.3));

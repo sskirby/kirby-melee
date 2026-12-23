@@ -695,6 +695,25 @@ test('a shot that carries something leaves it where it shoots a missile down', (
   // A nova bomb goes off when it is hit, and its blast takes the shot with it.
   const caught = at('singularity_frigate', 'secondary', undefined, 'nova_ascendant');
   assert.deepEqual([caught.shot.alive, caught.missile.alive, caught.w.wells.length], [false, false, 0]);
+  // So does a flak shell that can be shot down, which only a mod has.
+  const { w, s, t } = duel('singularity_frigate', 'bastion_carrier', { bCfg: withAbility('bastion_carrier', 'primary', { destroysProjectiles: false, shootable: true }), rules: weightless });
+  w.useAbility(s, 'secondary');
+  w.useAbility(t, 'primary');
+  for (const p of w.projectiles) Object.assign(p, { x: 0, y: 900 });
+  w.collide();
+  assert.deepEqual([w.zones.length, w.wells.length], [1, 0]);
+});
+
+test('a claw or a corroding shot that destroys the ship leaves nothing on the wreck', () => {
+  for (const [id, slot] of [['scrap_krusha', 'secondary'], ['hex_bloom', 'primary']] as const) {
+    const { w, s, t } = duel(id, 'red_marlin', { rules: weightless });
+    w.useAbility(s, slot);
+    t.crew = 1;
+    for (const p of w.projectiles) Object.assign(p, { x: t.x, y: t.y });
+    w.collide();
+    assert.equal(t.alive, false, id);
+    assert.deepEqual([s.tether, t.dots.length], [null, 0]);
+  }
 });
 
 test('a piercing shot goes on through a ship to what is behind it, hitting each once', () => {
@@ -920,14 +939,75 @@ test('a burst that starts from a cloak goes on, as the shot takes the cloak off'
   assert.deepEqual([s.cloak, s.salvo.primary?.left], [0, 4]);
 });
 
-test('a charged burst let go of during a cloak, a jump or a charging beam is one round', () => {
+test('a charged burst let go of during a jump or a charging beam is one round', () => {
   const gun = { ...ability(byId('variable_kestrel'), 'primary', 'projectile'), ...five, energyCost: 1, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
-  for (const id of ['kharr_raptor', 'chrome_raider', 'dawnstar_battleship']) {
+  for (const id of ['chrome_raider', 'dawnstar_battleship']) {
     const { w, rounds } = burster(gun, byId(id).secondary);
     w.step([{ primary: true }]);
     w.step([{ primary: true, secondary: true }]);
     run(w, 0.45);
     assert.equal(rounds.primary, 1, id);
+  }
+});
+
+test('a charged shot let go of under a cloak ends it, hits as hard as any first shot from a cloak, and goes on as a burst', () => {
+  const holdCharge = { maxTime: 1, maxMultiplier: 1 };
+  const damageOf = (cloaks: boolean, count = 1) => {
+    const aCfg = withAbility('kharr_raptor', 'primary', { ...five, count: 1, salvo: { count, interval: 0.1 }, holdCharge });
+    const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg });
+    w.step([{ primary: true }]);
+    w.step([{ primary: true, secondary: cloaks }]);
+    assert.equal(s.cloak > 0, cloaks);
+    w.step([{}]);
+    assert.deepEqual([s.cloak, s.salvo.primary?.left ?? 0], [0, count - 1]);
+    return w.projectiles[0].damage;
+  };
+  assert.equal(damageOf(true), damageOf(false) * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier);
+  damageOf(true, 5);
+});
+
+test('a charged shot begun under a cloak keeps it on until it is let go of, and hits as hard for it', () => {
+  const aCfg = withAbility('kharr_raptor', 'primary', { holdCharge: { maxTime: 1, maxMultiplier: 1 } });
+  const damageOf = (cloaked: boolean) => {
+    const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg });
+    w.step([{ secondary: cloaked }]);
+    w.step([{ primary: true }]);
+    assert.equal(s.cloak > 0, cloaked);
+    w.step([{}]);
+    assert.equal(s.cloak, 0);
+    return w.projectiles[0].damage;
+  };
+  assert.equal(damageOf(true), damageOf(false) * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier);
+});
+
+test('a held beam ends a cloak as any attack does', () => {
+  const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg: withAbility('kharr_raptor', 'primary', ability(byId('zealot_lantern'), 'secondary', 'channel')) });
+  w.step([{ secondary: true }]);
+  assert.ok(s.cloak > 0);
+  w.step([{ primary: true }]);
+  assert.ok(s.channel);
+  assert.equal(s.cloak, 0);
+});
+
+test('a charged shot that is beamed in needs an enemy in range that it can see, to start it and to let it go', () => {
+  const lost: [string, (t: Ship) => void][] = [['cloaked', (t) => { t.cloak = 5; }], ['too far', (t) => { t.x += 1000; }]];
+  const gun = { ...five, spawnAt: 'enemy', range: 400, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
+  const seen = burster(gun);
+  seen.w.step([{ primary: true }]);
+  seen.w.step([{}]);
+  assert.equal(seen.w.projectiles.length, 1);
+  for (const [what, hide] of lost) {
+    const before = burster(gun);
+    hide(before.t);
+    const { energy } = before.s;
+    before.w.step([{ primary: true }]);
+    assert.deepEqual([before.s.holdCharge, before.s.energy], [null, energy], `${what}: it costs nothing`);
+    const { w, s, t } = burster(gun);
+    w.step([{ primary: true }]);
+    assert.ok(s.holdCharge);
+    hide(t);
+    w.step([{}]);
+    assert.deepEqual([s.holdCharge, w.projectiles.length], [null, 0], what);
   }
 });
 

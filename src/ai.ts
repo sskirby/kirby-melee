@@ -15,6 +15,7 @@ import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
+import { arcsOnTo } from './sim/beams.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
 import { inHazardPath } from './sim/hazards.ts';
@@ -941,12 +942,27 @@ export class AIPilot {
     return (['primary', 'secondary'] as const).some((slot) => {
       const beam = enemy.cfg[slot];
       if (!isBeam(beam) && !(beam?.type === 'channel' && beam.damagePerSecond > 0)) return false;
-      if (distance > enemy.r + beam.range + s.r || !this.beamBears(enemy, beam, distance)) return false; // it starts at the enemy's nose
+      const touches = distance <= enemy.r + beam.range + s.r && this.beamBears(enemy, beam, distance); // it starts at the enemy's nose
+      // (Lightning can also get to us from an asteroid or a drone that it hits first.)
+      if (!touches && !(isBeam(beam) && this.lightningFinds(enemy, beam))) return false;
       if (enemy.charging?.ab === beam) return true;
       if (enemy.sweep?.ab === beam && !enemy.sweep.hit.has(s.id)) return true; // it hits each ship once, but the next sweep may follow at once
       if (enemy.status.shutdown > BEAM_THREAT_TIME || (beam.type === 'beam' && (enemy.spool || enemy.charging))) return false;
       return isPowered(w, enemy, slot) && enemy.cd[slot] <= BEAM_THREAT_TIME;
     });
+  }
+
+  /** Would this beam, fired now, arc on to us from the first thing it hits? (Of one that sweeps, we judge only where the nose points.) */
+  lightningFinds(enemy: Ship, beam: BeamAbility): boolean {
+    const w = this.world;
+    let angle = enemy.angle, aimed = false;
+    if (beam.autoAim && !beam.sweepArc && beam.chargeTime <= 0) {
+      const target = w.autoTarget(enemy, beam);
+      if (!target) return false;
+      angle = w.arena.bearing(enemy, target);
+      aimed = true;
+    }
+    return arcsOnTo(w, enemy, beam, angle, beam.width, this.ship, aimed);
   }
 
   /**
