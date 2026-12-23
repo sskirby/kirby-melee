@@ -16,7 +16,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   Each match has 10 to 20 of them, laid out one of two ways: a **belt** (a ring round the
   planet at a distance rolled per match, all orbiting the same way; ships that would start
   in it start just inside or outside it instead) or a
-  **meteor shower** (rocks drifting in from one side of the arena, bent by the planet's pull as they cross, with a new
+  **meteor shower** (rocks crossing the arena, all heading roughly the same way until the planet bends their course, with a new
   one coming in at the edge as each leaves; shot ones come back there too).
 - Some matches are fought round a **star** or a **black hole** instead: denser than a planet,
   so they pull harder without being bigger, and each has a hazard you can see coming a few

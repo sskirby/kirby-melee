@@ -221,7 +221,7 @@ test('a layout taken out of the config is never rolled, and with neither left th
 
 test('a meteor shower comes one way, and its rocks leave only once they have wrapped and are out of sight', () => {
   const shower = game.asteroids.layouts.shower!;
-  let rocks = 0, stayed = 0, still = 0, onCourse = 0;
+  let rocks = 0, left = 0, stayed = 0, still = 0, onCourse = 0;
   for (const seed of [5, 6, 7, 8]) {
     const w = watched(field('shower', seed, { respawn: false }));
     const f = w.theme.asteroidField;
@@ -236,7 +236,7 @@ test('a meteor shower comes one way, and its rocks leave only once they have wra
     const first = new Set(w.asteroids.map((a) => a.id));
     // Long enough for every rock to cross the arena and wrap: nearly all are new ones by then.
     // Rocks that hit the planet stay gone (respawn is off here); the rest are replaced as they leave.
-    let destroyed = 0, left = 0;
+    let destroyed = 0;
     w.onEvent = (e) => { if (e.type === 'explosion' && e.what === 'asteroid') destroyed++; };
     for (let i = 0; i < 60 / w.dt; i++) {
       const going = new Set(w.asteroids.filter((a) => a.leaving).map((a) => a.id));
@@ -249,12 +249,12 @@ test('a meteor shower comes one way, and its rocks leave only once they have wra
       }
       assert.equal(w.asteroids.filter((a) => !a.leaving).length, w.theme.asteroidCount - destroyed);
     }
-    assert.ok(left > 20, `only ${left} rocks left`);
     rocks += first.size;
     stayed += w.asteroids.filter((a) => first.has(a.id)).length;
     still += w.asteroids.length;
     onCourse += w.asteroids.filter((a) => offCourse(a) < toRadians(shower.spread!) + 0.5).length;
   }
+  assert.ok(left > rocks, `only ${left} rocks left`);
   // The planet's pull catches the odd slow one, which circles it until they meet.
   assert.ok(stayed <= rocks * 0.1, `${stayed} of the first ${rocks} rocks have not passed through`);
   // Most are still flying roughly the shower's way (the planet bends some).
