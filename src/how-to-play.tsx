@@ -56,7 +56,7 @@ export function HowToPlay({ g }: { g: Game }) {
         </Topic>
         <Topic title="Slingshot" className="min-[900px]:order-2"><p>Inside the dashed ring around the planet, your engine is stronger and can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
         <Topic title="Hazards" className="min-[560px]:max-[899px]:col-span-2 min-[900px]:order-1">
-          <p>Some fights are around a star, whose flares shut ships down for a moment, or a black hole, whose jets fling them away. The area about to be hit is marked first.</p>
+          <p>Stars throw flares that shut ships down. Black holes fire jets that fling them away. Both burn up missiles, mines and drones. The area is marked first.</p>
           <p><b>Hazards</b> on the menu: {HAZARDS_HELP}</p>
         </Topic>
       </div>

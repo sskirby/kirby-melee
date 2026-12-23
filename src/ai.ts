@@ -56,6 +56,8 @@ const FETCH_CREW_SHARE = 0.5;
 const FETCH_TOP_SPEED = 0.9;
 /** Room to leave beyond the edge of a solar flare's wedge or an ion jet. */
 const HAZARD_MARGIN = 60;
+/** How far beyond our hull, or its circle, something we launch may appear. */
+const LAUNCH_ROOM = 12;
 /** Raise a shield when a flare's front is this close behind us. */
 const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
@@ -608,6 +610,7 @@ export class AIPilot {
     // or changes how we fly and hit from then on.
     const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? other.energyCost * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
+    if (affordable && this.burnsAtOnce(ab)) return false;
 
     switch (ab.type) {
       case 'projectile':
@@ -651,6 +654,14 @@ export class AIPilot {
         ab satisfies never; // every type has its case above, held ones included, or this doesn't type-check
         return false;
     }
+  }
+
+  /** Would what this launches appear in a firing ion jet, which burns it up? (A flare is past too soon to wait for.) */
+  burnsAtOnce(ab: Ability): boolean {
+    const w = this.world, s = this.ship;
+    if (!(ab.type === 'summon' || (ab.type === 'projectile' && ab.shootable))) return false;
+    const reach = ab.type === 'projectile' && ab.orbit ? ab.orbit.radius : s.r;
+    return w.hazards.some((h) => h.type === 'jets' && h.phase === 'firing' && inHazardPath(w, h, s, reach, LAUNCH_ROOM));
   }
 
   /** Jump ahead, with the energy for it: through an enemy, out of trouble or to close in? `other` is our other ability. */
