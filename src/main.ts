@@ -46,6 +46,8 @@ const MOST_FAILED_FRAMES = 10;
 const STEADY_SECONDS = 1;
 /** How long the bar of a button that was let go too early stays. */
 const BAR_STAYS_SECONDS = 0.3;
+/** What its bar shows at least, even if no frame was played while it was down. */
+const LEAST_BAR_SECONDS = 0.05;
 /** No more kinds of error than this are reported from failed frames, besides the one that stops the game. */
 const MOST_REPORTED = 5;
 /** The game is up once a frame comes this soon after the one before, in milliseconds: slower than that, its buttons can hardly be pressed. */
@@ -711,7 +713,11 @@ export class Game extends MatchFlow {
   }
 
   /** The button is let go. If that was too early its bar stays a moment, so that a mere tap shows it too. */
-  releaseButton(): void { if (this.hold?.by === 'button') this.hold.letGo ??= 0; }
+  releaseButton(): void {
+    if (this.hold?.by !== 'button') return;
+    this.hold.letGo ??= 0;
+    this.hold.seconds = Math.max(this.hold.seconds, LEAST_BAR_SECONDS);
+  }
 
   /**
    * Esc or a button, once it has been held long enough, does what it is held for. Esc let go sooner was a tap: between

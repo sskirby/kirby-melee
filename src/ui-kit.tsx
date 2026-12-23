@@ -142,18 +142,19 @@ export function Button({ big, selected, className, ...props }: ComponentProps<'b
  */
 export function HoldButton({ g, action, hotkey, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' }) {
   const off = !!props['aria-disabled'], filled = g.holdProgress(action) * 100;
-  const start = () => {
+  const start = (finger?: number) => {
     if (off || !g.holdButton(action)) return;
     // Let go anywhere: the button may be gone by then, when the next duel starts under it.
     const until = new AbortController(), { signal } = until;
     const release = () => { until.abort(); g.releaseButton(); };
-    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, release, { signal });
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => { if (e.pointerId === finger) release(); }, { signal }); // (not a thumb still resting from the fight)
+    window.addEventListener('blur', release, { signal });
     window.addEventListener('keyup', (e) => { if (isPress(e)) release(); }, { signal });
   };
   return (
     <Button {...props} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
             style={filled ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled}%, transparent ${filled}%)` } : undefined}
-            onPointerDown={(e) => { if (!e.button) start(); }} onPointerLeave={() => g.releaseButton()} onBlur={() => g.releaseButton()}
+            onPointerDown={(e) => { if (!e.button) start(e.pointerId); }} onPointerLeave={() => g.releaseButton()} onBlur={() => g.releaseButton()}
             onKeyDown={(e) => { if (isPress(e) && !e.repeat) start(); }} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */}>
       {children}
       {/* On a touch screen the bar says it. */}

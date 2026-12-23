@@ -290,6 +290,7 @@ test.describe('with a finger', () => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...resting, finger] });
       await tick(page, 30);
       await expect(button).toHaveAttribute('style', /accent\) (49|50|51)(\.\d+)?%/);
+      await page.evaluate(() => dispatchEvent(new PointerEvent('pointerup', { pointerId: 999 }))); // another finger lifts (CDP can't lift one of two)
       await tick(page, 40);
       await expect(page.locator('.delete-runs')).toHaveText('Your runs are deleted.');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });

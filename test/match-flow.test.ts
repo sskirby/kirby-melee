@@ -286,6 +286,10 @@ test('between duels the next one starts by itself, by Enter or by button, and ho
   assert.doesNotMatch(p.html('id="btn-between-quit"'), /linear-gradient/);
   assert.deepEqual([game.state, game.countdownPaused], ['between', false]);
   game.holdButton('leave');
+  game.releaseButton(); // within a frame
+  p.tick();
+  assert.match(p.html('id="btn-between-quit"'), / 5%/);
+  game.holdButton('leave');
   p.tick(55);
   assert.equal(game.state, 'between');
   p.tick(7);
