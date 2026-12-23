@@ -1209,18 +1209,18 @@ function ShipCards({ g }: GameProps) {
   };
   const hide = () => show(null);
   useEffect(() => {
-    // The last pointer was a finger, or a pen that pressed: a tap also fires mouseover, which must not open the card. (A pen hovers as a mouse does.)
-    let touch = false;
-    const pointer = (e: PointerEvent) => {
-      if (e.pointerType === 'mouse') touch = false;
-      else if (e.type === 'pointerdown' || e.pointerType === 'touch') touch = true;
+    let touch = false; // the last pointer was a finger: a tap also fires mouseover, which must not open the card. (A pen counts as a mouse.)
+    const pointer = (e: PointerEvent) => { touch = e.pointerType === 'touch'; };
+    // A card the mouse opened lets a finger through to what's under it. A tap on the card only closes it, as on any other.
+    const onMouseCard = (e: MouseEvent) => {
+      const card = touch && !byTap.current ? tip.current?.getBoundingClientRect() : undefined;
+      return !!card && e.clientX >= card.left && e.clientX < card.right && e.clientY >= card.top && e.clientY < card.bottom;
     };
+    const press = (e: MouseEvent) => { if (onMouseCard(e)) e.preventDefault(); }; // (or a text box under it takes the focus)
     const tap = (e: MouseEvent) => {
       if (!touch) return;
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
-      // A card the mouse opened lets the tap through to what's under it: a tap on the card only closes it, as on any other.
-      const card = !byTap.current ? tip.current?.getBoundingClientRect() : undefined;
-      if (card && e.clientX >= card.left && e.clientX < card.right && e.clientY >= card.top && e.clientY < card.bottom) { e.stopPropagation(); hide(); return; }
+      if (onMouseCard(e)) { e.stopPropagation(); hide(); return; }
       if (!el || (el === shown.current && byTap.current)) { hide(); return; }
       show(el, true);
     };
@@ -1235,7 +1235,8 @@ function ShipCards({ g }: GameProps) {
       if (el === shown.current) return;
       show(el);
     };
-    for (const type of ['pointerdown', 'pointerover', 'pointermove'] as const) document.addEventListener(type, pointer, true);
+    for (const type of ['pointerdown', 'pointermove'] as const) document.addEventListener(type, pointer, true);
+    document.addEventListener('mousedown', press, true);
     document.addEventListener('click', tap, true);
     const key = () => { resting = true; hide(); };
     for (const type of ['mouseover', 'mousemove'] as const) document.addEventListener(type, over);
@@ -1245,7 +1246,8 @@ function ShipCards({ g }: GameProps) {
     document.addEventListener('wheel', wheel, { passive: true });
     document.documentElement.addEventListener('mouseleave', hide);
     return () => {
-      for (const type of ['pointerdown', 'pointerover', 'pointermove'] as const) document.removeEventListener(type, pointer, true);
+      for (const type of ['pointerdown', 'pointermove'] as const) document.removeEventListener(type, pointer, true);
+      document.removeEventListener('mousedown', press, true);
       document.removeEventListener('click', tap, true);
       for (const type of ['mouseover', 'mousemove'] as const) document.removeEventListener(type, over);
       document.removeEventListener('keydown', key, true);

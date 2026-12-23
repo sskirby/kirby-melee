@@ -339,17 +339,15 @@ test('a mouse or trackpad on a touch screen picks a ship from under its own stat
   await page.mouse.up();
   expect(await pick()).toBe(id);
 
-  // A pen hovers as a mouse does, and taps as a finger does.
-  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
-  const cdp = await page.context().newCDPSession(page);
-  const pen = (type: 'mouseMoved' | 'mousePressed' | 'mouseReleased') =>
-    cdp.send('Input.dispatchMouseEvent', { type, x: x + 1, y, pointerType: 'pen', ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) });
-  await pen('mouseMoved');
+  // Nor does the box under such a card take the focus (which would open the keyboard).
+  const find = page.locator('.find').first(), f = (await find.boundingBox())!;
+  await page.mouse.move(b.x + 10, y - 2, { steps: 2 });
   await expect(tip).toBeVisible();
-  await pen('mousePressed');
-  await pen('mouseReleased');
+  const over = (await tip.boundingBox())!, fx = f.x + 10, fy = f.y + f.height / 2;
+  expect(fx > over.x && fx < over.x + over.width && fy > over.y && fy < over.y + over.height, 'the card is over the box').toBe(true);
+  await page.touchscreen.tap(fx, fy);
   await expect(tip).toHaveCount(0);
-  expect(await pick()).toBe('random');
+  await expect(find).not.toBeFocused();
 });
 
 test('the pause button works while a thumb is on the stick or a button, and a tap on its own pauses once', async ({ page }) => {
