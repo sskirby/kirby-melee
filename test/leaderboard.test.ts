@@ -432,9 +432,10 @@ test('each run is played again with the release it was played on, which needs no
   ], { main: 'main', first: bare, good: sent });
   // What breaks down for a run that is known to be good too says nothing about any run, and fails the check.
   const alone = (options: Parameters<typeof check>[2]) => check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', first: bare, good: sent, ...options });
-  assert.throws(() => alone({ main: 'nowhere' }), /the check itself breaks down.*its check breaks down/);
-  assert.throws(() => alone({ replaySeconds: 0.01 }), /the check itself breaks down.*its replay takes too long/);
-  assert.throws(() => check(repo, [{ ...sent, id: 1, sentAt: at, release: broken }], { main: 'main', first: bare, good: { ...sent, points: 1 } }), /the check itself breaks down/);
+  assert.throws(() => alone({ main: 'nowhere' }), /the check itself goes wrong.*its check breaks down/);
+  assert.throws(() => alone({ replaySeconds: 0.01 }), /the check itself goes wrong.*its replay takes too long/);
+  // So does one whose replays only come to something else, as after an update of Node.
+  for (const odd of [{ release: broken }, { picks: [] }, { points: 1 }]) assert.throws(() => check(repo, [{ ...sent, id: 1, sentAt: at, ...odd }], { main: 'main', first: bare, good: { ...sent, points: 2 } }), /the check itself goes wrong/);
   // A git that is killed once is not the run's doing either. (While it adds a worktree, it leaves half a release and a lock behind.) It works again for the next run.
   const bin = path.join(repo, '.git', 'bin'), { PATH } = process.env;
   mkdirSync(bin);
@@ -473,7 +474,9 @@ test('a sender is one connection, however many addresses it has', () => {
 
 test('the run that the check tries itself on is good', (t) => {
   const root = path.join(import.meta.dirname, '..'), good = JSON.parse(readFileSync(path.join(root, 'tools/good-run.json'), 'utf8')) as SentRun;
-  if (spawnSync('git', ['cat-file', '-e', good.release], { cwd: root }).status !== 0) { t.skip('a copy without the history'); return; }
+  const has = (...args: string[]) => spawnSync('git', args, { cwd: root }).status === 0;
+  // (CI has only the newest commit.)
+  if (!has('cat-file', '-e', `${good.release}^{commit}`) && !has('fetch', '-q', '--depth=1', 'origin', good.release) && !process.env.CI) { t.skip('no history and no network'); return; }
   const [verdict] = check(root, [{ ...good, id: 1, sentAt: 0 }], { main: good.release });
   assert.ok('played' in verdict && verdict.played.points === good.points, JSON.stringify(verdict));
 });

@@ -185,10 +185,10 @@ export function releaseProblem(repo: string, release: string, sentAt: number, ma
   return later[0] && sentAt - Number(later[0]) * 1000 > OLD_RELEASE_DAYS * DAY_MS ? 'a release that was replaced long ago' : null;
 }
 
-/** A run that is known to be good, on a release that loads. If even its replay breaks down, that is not the runs' doing. */
+/** A run that is known to be good, on a release that loads. If even its replay goes wrong, that is not the runs' doing. (`replay-run.ts` has to go on understanding that release.) */
 const GOOD_RUN = new URL('./good-run.json', import.meta.url);
 
-/** Play each run again, each release in a checkout of its own. Throws if it is the check itself that breaks down. */
+/** Play each run again, each release in a checkout of its own. Throws if it is the check itself that goes wrong. */
 export function check(repo: string, runs: Waiting[], { main, first, good = JSON.parse(readFileSync(GOOD_RUN, 'utf8')) as SentRun, replaySeconds = REPLAY_SECONDS, minutes = CHECK_MINUTES }: { main?: string; first?: string; good?: SentRun; replaySeconds?: number; minutes?: number } = {}): Checked[] {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'releases-')), balances = new Map<string, number | null>();
   const verdict = ({ id, sentAt, ...sent }: Waiting): Checked => {
@@ -226,9 +226,9 @@ export function check(repo: string, runs: Waiting[], { main, first, good = JSON.
   try {
     const end = performance.now() + minutes * 60_000;
     const verdicts = runs.map((run): Checked => (performance.now() < end ? tried(run) : { id: run.id, late: true }));
-    if (verdicts.some((v) => 'broken' in v)) {
+    if (verdicts.some((v, i) => !('late' in v) && !('played' in v && v.played.points === runs[i].points))) {
       const v = tried({ ...good, id: 0, sentAt: 0 }); // (sent so early that its release is never too old)
-      if (!('played' in v) || v.played.points !== good.points) throw new Error(`the check itself breaks down, on a good run too: ${JSON.stringify(v)}`);
+      if (!('played' in v) || v.played.points !== good.points) throw new Error(`the check itself goes wrong, on a good run too: ${JSON.stringify(v)}`);
     }
     return verdicts;
   } finally {

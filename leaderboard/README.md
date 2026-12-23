@@ -55,10 +55,13 @@ The owner hears of it from Sentry (project `kirby-melee`, environment `leaderboa
 
 | Report | The check |
 |---|---|
-| The replay of some runs broke down, but not that of `tools/good-run.json`, which is known to be good | stays green, and the other runs are saved |
+| The replay of some runs broke down | stays green, and the other runs are saved |
 | Runs came to other points than they were sent with: somebody cheats, or our replay differs from the game | stays green |
-| The check itself failed, or the replay of the good run did | is red, and the next starts on the hour. No run is held to blame |
+| The check itself failed | is red, and the next starts on the hour. No run is held to blame |
 | GitHub doesn't start the check, for example because the token has run out. Looked at once an hour, while runs wait | |
+
+To tell the runs' faults from its own, the check also replays `tools/good-run.json`, a run that is known to be good,
+whenever a run doesn't pass. If that one doesn't pass either, the check itself has failed.
 
 Sentry keeps each kind in one issue. Resolve it when it is dealt with, and it comes back when it happens again.
 
