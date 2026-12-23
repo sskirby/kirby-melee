@@ -2516,3 +2516,25 @@ test('a guest who comes back to a match knows the host\'s name again, and brings
   const back = await backAgain(r, {}, 'Bob');
   assert.deepEqual([r.host.fightNames, back.fightNames], [['Ann', 'Bob'], ['Ann', 'Bob']]);
 });
+
+test('spectators know the host by the name it has now, whatever it does while its room waits for the next guest', async () => {
+  for (const [now, change] of [
+    ['', (g: FakeGame) => { g.myName = ''; g.online!.sayName(); }],
+    ['Annie', (g: FakeGame) => { g.myName = 'Annie'; }], // still in the box as the next guest joins
+    ['Ann', () => {}],
+  ] as const) {
+    const r = await room();
+    r.host.myName = 'Ann';
+    r.host.online!.sayName();
+    r.watch(await browser());
+    r.settle();
+    r.guest.leaveOnline();
+    r.watch(await browser()); // it has yet to say that it watches
+    r.settle();
+    change(r.host);
+    r.join(await browser());
+    await r.until(() => r.host.online!.guestConfig === r.host.online!.configHash, 'the next guest is in');
+    assert.deepEqual(r.watchers.filter((w) => w.online).map((w) => w.online!.names[0]), r.watchers.filter((w) => w.online).map(() => now));
+    assert.equal(r.guest.online!.names[0], now);
+  }
+});

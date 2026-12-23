@@ -3,42 +3,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fc from 'fast-check';
-import { cleanName, MAX_NAME, typedName } from '../src/player-name.ts';
+import { cleanName, MAX_NAME, roomFor, typedName } from '../src/player-name.ts';
 import { openGame, type BareGame } from './bare-game.ts';
 import { check } from './property.ts';
 import type { NetLink } from '../src/net.ts';
 import { PROTOCOL_VERSION, type Received, type StartInfo } from '../src/protocol.ts';
 
 test('a name keeps its letters, in any script, and loses what would not show or would spoil the line it stands in', () => {
-  for (const name of ['Sean', 'Zoë K.', '李小龍', 'שלום', 'สมชาย', '🚀 Ace', '<b>&amp;', '7']) assert.equal(cleanName(name), name);
+  for (const name of ['Sean', 'Zoë K.', '李小龍', 'שלום', 'สมชาย', 'ကျော်', 'སྒྲོལ་མ', 'पढ़ूँ', 'ශ්‍රී', 'علی‌رضا', '👨‍👩‍👧 ❤️', '1️⃣', '👍🏽', '🇨🇦', 'Youssef', 'Player One', '🚀 Ace', '<b>&amp;', '7']) assert.equal(cleanName(name), name);
   for (const [sent, name] of [
     ['  Sean \t\n Kirby ', 'Sean Kirby'], // spaces of every kind are one
     ['Se\u200ban\u0000\u0007', 'Sean'], // zero width, control
     ['\u202eevil\u2066', 'evil'], // turns the text around
     ['Zoe\u0308', 'Zoë'], // composed as one letter
-    ['a\u0301\u0302\u0303\u0304\u0305b', 'á\u0302\u0303b'], // accents piled up: two more than the letter's own at most
+    ['a\u0301\u0302\u0303\u0304\u0305\u0306b', 'á\u0302\u0303\u0304\u0305b'], // accents piled up
+    ['Se\u200dan \u200c', 'Sean'], ['1\ufe0f', '1'], // joiners that join nothing
     ['\ud83d Ace', 'Ace'], // half a character
-    ['\u3164\u2800\u200d', ''], ['   ', ''], ['', ''], // nothing to see
+    ['\u3164\u2800\u200d\u{1d159}', ''], ['   ', ''], ['', ''], // nothing to see
     ['x'.repeat(1e6), 'x'.repeat(MAX_NAME)],
     ['🚀'.repeat(20), '🚀'.repeat(MAX_NAME)], // counted as people do, and never cut in half
+    ['fifteen letters🇨🇦', 'fifteen letters'], ['fifteen letters👍🏽', 'fifteen letters'], ['fifteen letterये', 'fifteen letterये'], ['fifteen lettersये', 'fifteen letters'],
+    ['You', ''], [' player 2', ''], ['P1', ''], // the game's own words for players
     ['fifteen letters more', 'fifteen letters'], // no space left at the cut
   ]) assert.equal(cleanName(sent), name, JSON.stringify(sent.slice(0, 40)));
   for (const junk of [undefined, null, 7, true, {}, ['Sean'], { toString: () => 'Sean' }]) assert.equal(cleanName(junk), '');
 });
 
 test('whatever is sent as a name, what is left fits, stays as it is when checked again, and has nothing unseen in it', () => {
-  const odd = fc.constantFrom('\u200b', '\u202e', '\u0301', '\u0308', ' ', '\u00a0', '\u2028', '\ufeff', '\u3164', '\ud83d', '\ude80', '🚀', 'e', 'ㅎ', '\u1100', '\u1161', '\u0e33', '\u0344');
+  const odd = fc.constantFrom('\u200b', '\u202e', '\u0301', '\u0308', ' ', '\u00a0', '\u2028', '\ufeff', '\u3164', '\ud83d', '\ude80', '🚀', 'e', 'ㅎ', '\u1100', '\u1161', '\u0e33', '\u0344', '\u200d', '\u200c', '\ufe0f', '👩', '🏽', '🇨', 'ක', '\u0dca', '1', '\u20e3');
   return check(fc.oneof(fc.string({ unit: 'binary', maxLength: 60 }), fc.array(fc.oneof(odd, fc.string({ unit: 'grapheme', maxLength: 2 })), { maxLength: 60 }).map((parts) => parts.join(''))), (text) => {
     const name = cleanName(text);
     assert.equal(cleanName(name), name, 'again');
     assert.ok([...name].length <= MAX_NAME);
-    assert.doesNotMatch(name, /^\s|\s$|\s\s|[^\S ]|\p{Cc}|\p{Cf}|\p{Cs}|\p{Co}|\p{M}{3}/u);
+    assert.doesNotMatch(name, /^\s|\s$|\s\s|[^\S ]|\p{Cc}|[^\P{Cf}\u200c\u200d]|\p{Cs}|\p{Co}|\p{M}{5}|\u200c$|\u200d$/u);
   }, { runs: 2000 });
 });
 
 test('a name being typed may end in a space, and grows no longer than a name may be', () => {
   assert.equal(typedName('Sean '), 'Sean ');
-  assert.equal(typedName(' 🚀🚀234567890123456789'), '🚀🚀23456789012345');
+  assert.equal(typedName('🚀🚀34567890123456789'), '🚀🚀34567890123456');
+  assert.equal(roomFor('🚀🚀345678901234'), 18, 'two more letters'); // (12 + 2 stored as 4 = 16 so far)
+  assert.equal(roomFor('🚀'.repeat(16)), 32, 'full');
 });
 
 /** Online with someone who only says what the test does: as host (0), guest (1) or spectator (2). */
@@ -182,4 +187,59 @@ test('a name changed in the picker is told once the box is left, and only if it 
   o.sayName();
   o.sayName();
   assert.deepEqual(told(), ['', 'Sean']);
+});
+
+test('every message about the other player names them', async () => {
+  const p = await openGame(), { game } = p, { hears, fight, o } = goOnline(p, 0);
+  hears({ type: 'name', who: 1, name: 'Sean' });
+  const says = (id: string, text: RegExp) => { game.render(); assert.match(p.text(id), text); };
+  fight();
+  o.waitShown = 1;
+  says('net-wait', /^Waiting for Sean\.\.\./);
+  o.absence = 'back';
+  says('net-wait', /^Sean is coming back\.\.\./);
+  o.absence = null;
+  hears({ type: 'away', who: 1, away: true });
+  says('net-wait', /^Sean switched away/);
+  o.waitShown = 0;
+  o.lock!.paused = true;
+  says('pause', /Sean switched away\. You can go on once they are back\./);
+  hears({ type: 'away', who: 1, away: false });
+  o.resumed = true;
+  says('pause', /Sean is back\. Either of you can resume\./);
+  o.resumed = o.lock!.paused = false;
+  lose(p, 1);
+  assert.match(p.html('id="tally"'), /<bdi[^>]*>Sean<\/bdi>/, 'a name that runs the other way swaps no numbers');
+  game.picks[0].ready = true;
+  says('over', /Waiting for Sean\.\.\./);
+  hears({ type: 'away', who: 1, away: true });
+  says('over', /Waiting for Sean, who switched away\.\.\./);
+  game.picks[0].ready = false;
+  o.matches = 0;
+  says('over', /Sean has joined, and is in the picker\./);
+
+  const [a] = game.config.ships.map((s) => s.id);
+  hears({ type: 'away', who: 1, away: false });
+  fight([[a, a], [a, a]]);
+  game.endDuel({ winner: 1, crew: [0, 5], energy: [null, 5] } as never);
+  hears({ type: 'next', k: 1 });
+  says('between', /Sean is ready\./);
+});
+
+test('a spectator is told by name who switched away, paused or is back', async () => {
+  const p = await openGame(), { game } = p, { hears, fight, o } = goOnline(p, 2);
+  hears({ type: 'name', who: 0, name: 'Ann' });
+  hears({ type: 'name', who: 1, name: 'Sean' });
+  fight();
+  o.lock!.paused = true;
+  o.lock!.pausedBy = 0;
+  game.render();
+  assert.match(p.text('pause'), /Ann paused the game\./);
+  o.resumed = true;
+  game.render();
+  assert.match(p.text('pause'), /Sean is back\. The game goes on/);
+  o.lock!.paused = false;
+  o.waitShown = 1;
+  hears({ type: 'away', who: 0, away: true });
+  assert.match(p.text('net-wait'), /^Ann switched away/);
 });

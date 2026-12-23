@@ -11,6 +11,12 @@ const goOnline = (page: Page, name: string) => page.evaluate((name) => {
   window.kirbyMelee.connectOnline({ send: (m: { type: string; name?: string }) => { if (m.type === 'name') told.push(m.name!); }, close() {} } as unknown as NetLink, 0, 'TEST');
   window.kirbyMelee.online!.receive({ type: 'name', who: 1, name } as Received);
 }, name);
+/** The match begins, between two of the ship with the longest name, or teams of them. */
+const fight = (teams: boolean) => {
+  const g = window.kirbyMelee, { config } = g;
+  const long = [...config.ships].sort((a, b) => b.name.length - a.name.length)[0].id;
+  g.online!.beginMatch({ seed: 1, mode: teams ? 'team' : 'duel', ships: [long, long], teams: teams ? [[long, long], [long, long]] : null, hazards: 'normal', delayTicks: 3, tune: config.net, hashEvery: 60 } as StartInfo);
+};
 const told = (page: Page) => page.evaluate(() => (window as unknown as { told: string[] }).told);
 
 test('a name typed before or after joining reaches the opponent, and typing it presses no keys of the game', async ({ page }) => {
@@ -40,10 +46,59 @@ test('a name typed before or after joining reaches the opponent, and typing it p
   for (const text of ['ㅅ', '셔', '션']) await ime.send('Input.imeSetComposition', { text, selectionStart: 1, selectionEnd: 1 });
   await ime.send('Input.insertText', { text: '션' });
   await expect(box).toHaveValue('션');
+  // Nor does it get more letters in than fit, and its Enter that ends a word doesn't leave the box.
+  await box.fill('');
+  const long = 'abcdefghijklmnopqrst';
+  for (const n of [10, 16, 20]) await ime.send('Input.imeSetComposition', { text: long.slice(0, n), selectionStart: n, selectionEnd: n });
+  await box.dispatchEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+  await box.dispatchEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true });
+  await expect(box).toBeFocused();
+  await ime.send('Input.insertText', { text: long });
+  await expect(box).toHaveValue(long.slice(0, 16));
+  // In a full box a letter in the middle is refused, and the cursor stays.
+  await box.press('Home');
+  await box.pressSequentially('xy');
+  await expect(box).toHaveValue(long.slice(0, 16));
+  expect(await box.evaluate((b: HTMLInputElement) => b.selectionStart)).toBe(0);
+  await box.fill('션 ');
   await box.press('Escape');
   await expect(box).not.toBeFocused();
+  await expect(box, 'tidied').toHaveValue('션');
   expect((await told(page)).at(-1)).toBe('션');
   expect(await page.evaluate(() => !!window.kirbyMelee.online)).toBe(true);
+});
+
+test('a player still typing as the opponent joins goes on in the picker, and one still typing as the match starts is heard all the same', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await page.click('#btn-online');
+  await page.locator('#lobby-name').pressSequentially('Be');
+  await goOnline(page, 'Bob');
+  await expect(page.locator('#picker-name')).toBeFocused();
+  await page.keyboard.type('atm');
+  await expect(page.locator('#picker-name')).toHaveValue('Beatm');
+  expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
+  await page.evaluate(fight, false);
+  await expect.poll(() => told(page)).toEqual(['Be', 'Beatm']);
+  // Back in the picker nobody is typing.
+  await page.evaluate(() => window.kirbyMelee.showMenu());
+  await expect(page.locator('#picker-name')).toBeVisible();
+  await expect(page.locator('#picker-name')).not.toBeFocused();
+});
+
+test('online, both columns fit a narrow window, whatever the players are called', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  await goOnline(page, '');
+  for (const name of ['', 'W'.repeat(16)]) {
+    await page.evaluate((name) => { for (const m of [{ type: 'name', who: 1, name }, { type: 'away', who: 1, away: true }]) window.kirbyMelee.online!.receive(m as Received); }, name);
+    for (const width of [620, 700, 780]) {
+      await page.setViewportSize({ width, height: 800 });
+      const [a, b] = await page.locator('[data-player]:has(h2)').evaluateAll((all) => all.map((c) => c.getBoundingClientRect().toJSON() as DOMRect));
+      expect(b.right, `${name} at ${width}`).toBeLessThanOrEqual(width);
+      expect(Math.abs(a.width - b.width), `${name} at ${width}`).toBeLessThan(2);
+    }
+  }
 });
 
 for (const [what, use] of [['phone', { viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true }], ['desktop', { viewport: { width: 1280, height: 720 } }]] as const) {
@@ -55,6 +110,9 @@ for (const [what, use] of [['phone', { viewport: { width: 568, height: 320 }, ha
       await page.click('#btn-online');
       await expect(page.locator('#btn-host')).toBeInViewport({ ratio: 1 });
       await expect(page.locator('#btn-online-cancel')).toBeInViewport({ ratio: 1 });
+      await page.evaluate(() => { const { lobby } = window.kirbyMelee; lobby.showCode('ABCDE'); lobby.setStatus('Waiting for your opponent to join...'); });
+      await expect(page.locator('#room-code')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('#btn-online-cancel')).toBeInViewport({ ratio: 1 });
       await goOnline(page, 'W'.repeat(16));
       await page.evaluate(() => window.kirbyMelee.online!.receive({ type: 'away', who: 1, away: true } as Received));
       const heading = page.locator('[data-player="1"] h2');
@@ -64,11 +122,7 @@ for (const [what, use] of [['phone', { viewport: { width: 568, height: 320 }, ha
       expect(Math.abs(lists[0] - lists[1]), 'both lists start level').toBeLessThan(1);
       await expect(page.locator('#picker-name')).toBeInViewport({ ratio: 1 });
 
-      await page.evaluate(() => {
-        const g = window.kirbyMelee, { config } = g;
-        const long = [...config.ships].sort((a, b) => b.name.length - a.name.length)[0].id;
-        g.online!.beginMatch({ seed: 1, mode: 'duel', ships: [long, long], teams: null, hazards: 'normal', delayTicks: 3, tune: config.net, hashEvery: 60 } as StartInfo);
-      });
+      await page.evaluate(fight, false);
       const [left, right] = await Promise.all([0, 1].map(async (i) => (await page.locator(`#hud .p${i}`).boundingBox())!));
       const width = page.viewportSize()!.width;
       expect(right.x + right.width).toBeLessThanOrEqual(width);
@@ -79,6 +133,18 @@ for (const [what, use] of [['phone', { viewport: { width: 568, height: 320 }, ha
       const title = (await page.locator('#over h1').boundingBox())!;
       expect(title.x).toBeGreaterThanOrEqual(0);
       expect(title.x + title.width).toBeLessThanOrEqual(width);
+      await expect(page.locator('#over button').last()).toBeInViewport({ ratio: 1 });
+
+      // Between two duels, to a spectator: both teams' names.
+      await page.evaluate(() => { const g = window.kirbyMelee; g.leaveOnline(); g.connectOnline({ send() {}, close() {} } as unknown as NetLink, 2, 'TEST'); });
+      await page.evaluate(() => { for (const who of [0, 1]) window.kirbyMelee.online!.receive({ type: 'name', who, name: 'W'.repeat(16) } as Received); });
+      await page.evaluate(fight, true);
+      await page.evaluate(() => window.kirbyMelee.endDuel({ winner: 1, crew: [0, 5], energy: [null, 5] } as never));
+      for (const team of await page.locator('#between .side').all()) {
+        const box = (await team.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      }
     });
   });
 }

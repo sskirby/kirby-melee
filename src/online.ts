@@ -630,7 +630,7 @@ export class OnlineSession {
     // Hello first: what the other side said before we listened is taken in as soon as we do, and
     // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
     this.sayHello();
-    if (isPlayer(this.me)) this.link.send({ type: 'name', who: this.me, name: this.names[this.me] = this.game.myName });
+    if (!this.sayName() && isPlayer(this.me)) this.link.send({ type: 'name', who: this.me, name: this.game.myName }); // (new to this one, if not to the spectators)
     link.onMessage = (msg) => this.receive(msg);
     if (this.gone) return false; // that was their goodbye
     link.onPart = () => { this.heard = performance.now(); };
@@ -687,12 +687,13 @@ export class OnlineSession {
     else this.lock.pauseAgain();
   }
 
-  /** This player's name, if it has changed since the others were told. */
-  sayName(): void {
+  /** This player's name, to everyone, if it has changed since they were told. Returns whether it has. */
+  sayName(): boolean {
     const { me } = this, name = this.game.myName;
-    if (this.gone || !isPlayer(me) || name === this.names[me]) return;
+    if (this.gone || !isPlayer(me) || name === this.names[me]) return false;
     this.link.send({ type: 'name', who: me, name });
     this.setName(me, name);
+    return true;
   }
 
   setName(who: 0 | 1, name: string): void {
@@ -865,6 +866,7 @@ export class OnlineSession {
   /** Host: go on with the room, and the spectators, of a session whose guest has gone. */
   takeOver(last: OnlineSession): void {
     this.waiting = true;
+    this.names[0] = last.names[0]; // as they know it
     this.spectators = last.spectators;
     last.spectators = [];
     for (const sp of this.spectators) {

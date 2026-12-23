@@ -395,8 +395,8 @@ function PlayerColumn({ g, i }: PlayerProps) {
       {/* On a phone these share a row. On one too narrow for that the skill has its own, which goes to the list while a person plays. */}
       <div className="phone:mb-1.5 phone:flex phone:shrink-0 phone:flex-wrap phone:items-center phone:gap-x-2 phone:gap-y-1">
         {/* Online your name goes beside it, in no more height than it takes offline. (A long name is cut short, rather than what is said of its player.) */}
-        <div className={cx('flex gap-2', o && !o.watching ? 'mb-1 h-8 items-center phone:mb-0 phone:w-full' : 'mb-2 phone:contents')}>
-          <h2 className={cx('m-0 flex min-w-0 text-lg whitespace-pre text-(--pc) phone:text-sm', mine && 'shrink-0')}><span className="name truncate">{gauntlet ? 'Your ship' : mine ? `Player ${i + 1}` : o.nameOf(i)}</span><span className="shrink-0">{!o || o.watching ? '' : mine ? ' (you)' : o.theirAway ? ' (online, switched away)' : ' (online)'}</span></h2>
+        <div className={cx('flex gap-2', o && 'w-0 min-w-full' /* so that no name makes the column wider */, o && !o.watching ? 'mb-1 h-8 items-center phone:mb-0' : cx('mb-2', !o && 'phone:contents'))}>
+          <h2 className={cx('m-0 flex min-w-0 text-lg whitespace-pre text-(--pc) phone:text-sm', o && 'max-[800px]:text-sm', mine && 'shrink-0')}><span className="name truncate">{gauntlet ? 'Your ship' : mine ? `Player ${i + 1}` : o.nameOf(i)}</span><span className="shrink-0">{!o || o.watching ? '' : mine ? ' (you)' : o.theirAway ? ' (online, switched away)' : ' (online)'}</span></h2>
           {o && mine && <PlayerNameBox g={g} id="picker-name" className="h-full min-w-0 flex-1 py-0" />}
         </div>
         {!o && (
@@ -749,7 +749,7 @@ function Over({ g }: GameProps) {
   const again = !g.online || g.online.sameAgain;
   return (
     <Overlay id="over" bar={!!g.online}>
-      <Title color={r.color}>{r.title}</Title>
+      <Title small={isLong(r.title)} color={r.color}>{r.title}</Title>
       {/* (Side by side on a phone, to leave more of its low screen to the buttons.) */}
       <div className="flex flex-col items-center gap-3.5 phone:flex-row phone:flex-wrap phone:justify-center phone:gap-x-6 phone:gap-y-1">
         <Sub>{r.sub}</Sub>
@@ -802,6 +802,8 @@ function ReplayBar({ g }: GameProps) {
 
 /** The result screen's headline. */
 export interface Result { title: string; sub: string; color?: Color }
+/** A headline with a long name in it is smaller on a phone, or it would push the buttons off the screen. */
+const isLong = (title: string): boolean => title.length > 20;
 
 const matchResult = (g: Game): Result | null => (g.gauntlet ? gauntletResult(g) : g.teamMatch ? teamResult(g) : duelResult(g));
 
@@ -879,7 +881,7 @@ function Between({ g }: GameProps) {
   const left = g.countdownPaused ? 'paused' : `${Math.max(0, Math.ceil(g.betweenTimer))}s`;
   return (
     <Overlay id="between" bar={!!g.online}>
-      <Title color={r.color}>{r.title}</Title>
+      <Title small={isLong(r.title)} color={r.color}>{r.title}</Title>
       <Sub>{r.sub}</Sub>
       <Roasts g={g} />
       {/* Above the teams: below them, a phone's Next battle button would cover it. */}
@@ -916,7 +918,7 @@ function Teams({ g }: GameProps) {
     <div className="teams flex gap-[18px]">
       {tm.teams.map((team, p) => (
         <Panel key={p} color={g.colors[p]} className="side min-w-[230px] px-3 py-2">
-          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{teamName(g, p)} · {tm.remaining(p)} left</h3>
+          <h3 className="m-0 mb-1.5 text-md wrap-anywhere text-(--pc)">{teamName(g, p)} · {tm.remaining(p)} left</h3>
           <ol className="m-0 list-decimal pl-5 text-sm leading-[1.6]">
             {team.map((e, i) => {
               const s = g.ship(e.id);
@@ -961,7 +963,7 @@ function Online({ g }: GameProps) {
   if (typing && u.code) setTyping(false);
   return (
     <Overlay id="online" dense>
-      <Title>Play online</Title>
+      <Title small>Play online</Title>
       <label className="flex shrink-0 items-center gap-2">Your name <PlayerNameBox g={g} id="lobby-name" className="w-[190px]" placeholder="Optional" /></label>
       {u.code
         ? (
