@@ -2,8 +2,8 @@
 // session once both browsers are connected (OnlineSession): the handshake,
 // the shared ship picker, starting matches and team-battle duels on both
 // screens, spectators, and leaving. The connection and the lockstep itself are in net.ts,
-// the messages in protocol.ts. The MatchFlow (match-flow.ts; the Game in main.ts is one) owns the menu, the world and the
-// UI; a session reads and changes them through `this.game`.
+// the messages in protocol.ts. The MatchFlow (match-flow.ts) owns the menu's state and the world, and the Game
+// (main.ts), which is one, shows them; a session reads and changes them through `this.game`.
 //
 // Spectators: whoever joins a room after the other player watches. They talk
 // only to the host, who sends them the picker as it stands ('view'), each

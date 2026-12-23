@@ -267,6 +267,18 @@ test('between duels the next one starts by itself, by Enter or by button, and ho
   assert.equal(game.state, 'menu');
 });
 
+test('leaving between two duels goes back to the menu while the next ships are being built', async () => {
+  const p = await openGame(), { game } = p;
+  toBetween(p);
+  game.manual = false; // or no ships are built ahead
+  game.rendering = true;
+  try {
+    game.quitMatch();
+    assert.deepEqual([game.state, game.overlay], ['menu', 'menu']);
+    assert.deepEqual(game.nextShips().map((s) => s.id), game.picks.map((pick) => pick.team[0]));
+  } finally { game.renderer.shipYard.stop(); }
+});
+
 test('between duels a tap of Esc pauses the countdown, and another lets it go on', async () => {
   const p = await openGame(), { game } = p, paused = /paused/;
   toBetween(p);

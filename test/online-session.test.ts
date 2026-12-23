@@ -427,6 +427,23 @@ test('a "ready" that crosses the host switching to team battles does not count',
   assert.deepEqual(states(r), ['menu', 'menu']);
 });
 
+test('a click in the other player\'s column changes nothing', async () => {
+  const r = await room(), ids = shipped.ships.map((s) => s.id);
+  r.host.choose(0, ids[4]);
+  r.guest.choose(1, ids[5]);
+  r.settle();
+  for (const [g, other] of [[r.host, 1], [r.guest, 0]] as const) {
+    g.online!.setReady();
+    g.choose(other, ids[6]);
+    g.reroll(other);
+    g.stepBudget(other, 1);
+    assert.equal(g.picks[1 - other].ready, true);
+    assert.equal(g.picks[other].ship, ids[4 + other]);
+    g.choose(1 - other, ids[4 + 1 - other]); // (their own: not ready any more)
+    r.settle();
+  }
+});
+
 test('switches between duel and team battle that cross settle on one, for a spectator too', async () => {
   const r = await room();
   r.watch(await browser());
@@ -1903,6 +1920,9 @@ test('a team battle the other player leaves between duels stays on its standings
   r.guest.leaveOnline();
   r.settle();
   assert.deepEqual([r.host.state, r.host.parted?.reason, r.host.teamMatch!.duels.length], ['between', 'Your opponent left the game.', 1]);
+  const { betweenTimer } = r.host;
+  r.run(60);
+  assert.equal(r.host.betweenTimer, betweenTimer, 'no next duel is on its way');
 });
 
 test('a player whose page goes out of sight pauses the match on every screen, until both are there and one goes on', async () => {

@@ -576,8 +576,9 @@ export abstract class MatchFlow {
     this.startDuel();
   }
 
-  /** The countdown between two duels. */
+  /** The countdown between two duels, unless the other side is gone. */
   countDown(dt: number): void {
+    if (this.state !== 'between' || this.parted) return;
     if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();

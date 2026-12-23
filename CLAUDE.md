@@ -151,7 +151,7 @@ their failures and totals. Keep new tools that way. If you don't know how much a
   meant to change no fight, the replay test failing means a bug, unless you added
   a ship or changed `hashWorld`.
 - **Online messages** are sent, received or acted on differently (`src/net.ts`,
-  `src/online.ts`): if `tla/README.md` says a model covers them, change the model
+  `src/online.ts`, `src/match-flow.ts`): if `tla/README.md` says a model covers them, change the model
   to match and run it.
 - **Messages, world snapshots or the simulation's rules** change: raise
   `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest

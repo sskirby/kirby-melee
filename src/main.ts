@@ -144,7 +144,8 @@ export class Game extends MatchFlow {
 
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
-    if (this.state === 'between') return this.teamMatch!.nextDuel().ids.map((id) => this.ship(id));
+    // (On the way back to the menu, the battle is gone before the state changes.)
+    if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
     if (this.mode === 'team') return this.picks.flatMap((p) => p.team.slice(0, 1).map((id) => this.ship(id)));
     // Online the host draws for Random, so nobody else knows what it will be.
     const known = this.picks.map((p, i) => (p.ship !== RANDOM_SHIP || !this.online || this.online.me === 0 ? this.upcoming(i) : null));
@@ -720,7 +721,7 @@ export class Game extends MatchFlow {
     if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     this.holdEsc(dt);
-    if (this.state === 'between' && !this.parted) this.countDown(dt);
+    this.countDown(dt);
     const muteKey = this.config.controls.mute;
     if (muteKey && this.keys.consume(muteKey)) this.sound.muteKey();
     if (this.state === 'menu') this.menuKeys();
