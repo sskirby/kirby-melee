@@ -12,7 +12,7 @@ export interface UnsentRun {
   run: SentRun;
   /** What to send it under. */
   name: string;
-  /** When the player sent it. */
+  /** When it was first sent. */
   at: number;
   /** How often sending it without being asked has failed. */
   tries: number;

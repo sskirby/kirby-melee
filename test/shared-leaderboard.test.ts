@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { openGame, words } from './bare-game.ts';
-import { goodRun } from './gauntlet-player.ts';
+import { flyRun, goodRun, openReleased } from './gauntlet-player.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
 import { asSentRun, SEASON, type ShownRun } from '../src/sent-run.ts';
 
@@ -32,6 +32,7 @@ const answered = async (waiting: () => boolean) => { while (waiting()) await sle
 
 test('a finished run is sent once, under the name typed on the result screen', async () => {
   const p = await goodRun(), { game } = p, button = () => p.html('id="btn-send-run"');
+  assert.equal(game.leaderboard.sending, null, 'without a name, nothing is said of it unasked');
   game.setMyName('Player 1'); // which is no name
   game.sendRun();
   assert.equal(asked.length, 0);
@@ -49,7 +50,7 @@ test('a finished run is sent once, under the name typed on the result screen', a
   assert.equal(asked[0].type, 'text/plain;charset=UTF-8', 'a browser asks first before it sends anything else, which the service refuses');
   assert.deepEqual([asked[0].url, asked[0].method, asked[0].body.name], [LEADERBOARD_URL, 'POST', 'Sean']);
   assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
-  assert.match(p.text('send-run'), /^Sent! .* half an hour/);
+  assert.match(p.text('send-run'), /^Sent! It should appear on the leaderboard within a few minutes if it makes the best 100\./);
   assert.match(p.text('announcer'), /Sent! /);
   assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
   // A screen reader hears it once, and not with the result of a duel.
@@ -69,6 +70,32 @@ test('a finished run is sent once, under the name typed on the result screen', a
   assert.equal(game.leaderboard.sending, null);
   p.destroy(0);
   assert.ok(!p.shows('send-run'), 'nothing won, nothing to send');
+});
+
+test('with a name, a finished run is sent by itself, and nothing asks the player to', async () => {
+  const p = await openReleased(), { game } = p;
+  game.setMyName('Sean');
+  answer = { status: 202, body: { taken: true } };
+  for (let seed = 1; !asked.length && seed < 12; seed++) flyRun(p, seed);
+  assert.ok(game.gauntlet!.won, 'a run without a win stays here');
+  assert.deepEqual([asked.length, asked[0].body.name], [1, 'Sean']);
+  assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
+  assert.equal(p.text('send-run'), 'Sending…');
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.match(p.text('send-run'), /^Sent! /);
+  assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
+  // A name the leaderboard refuses: there is the box for another, and the button.
+  game.leaderboard.nextRun();
+  answer = { status: 400, body: { error: 'name' } };
+  game.sendRun(true);
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.ok(p.shows('btn-send-run') && p.shows('run-name'));
+  answer = { status: 202, body: { taken: true } };
+  game.setMyName('Bob');
+  game.sendRun();
+  assert.ok(p.shows('btn-send-run'), 'pressed, it keeps the focus');
+  await answered(() => game.leaderboard.sending === 'sending');
+  assert.equal(asked.at(-1)!.body.name, 'Bob');
 });
 
 test('a run that was not taken says why, and can be sent again if that takes the player', async () => {

@@ -59,6 +59,8 @@ export class Leaderboard {
   /** The list couldn't be loaded the last time. (An older one may still be in `runs`.) */
   down = false;
   sending: Sending = null;
+  /** That run went without the player pressing anything. */
+  byItself = false;
   /** The run that `sending` is about: an answer about an earlier one says nothing about the one on screen. */
   private onScreen: SentRun | null = null;
   readonly unsent = new UnsentRuns();
@@ -119,16 +121,17 @@ export class Leaderboard {
     if (this.deleting !== 'deleting') this.deleting = null;
   }
 
-  /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. */
-  async send(run: SentRun, name: string): Promise<void> {
+  /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. `byItself`: nobody pressed the button. */
+  async send(run: SentRun, name: string, byItself = false): Promise<void> {
     if (this.sending === 'sending' || this.sending === 'taken') return;
+    this.byItself = byItself;
     this.onScreen = run;
     this.sending = name ? 'sending' : 'nameless';
     const unsent = name && this.unsent.add(run, name); // (first of all: the page may close at any time)
     this.changed();
     if (!unsent) return;
     this.rounds = 0;
-    const outcome = await this.deliver(unsent, false);
+    const outcome = await this.deliver(unsent, byItself);
     this.retryIn(outcome === 'too-often' ? TOO_OFTEN_MS : undefined);
   }
 
@@ -236,14 +239,16 @@ export class Leaderboard {
   /** One round. Was it cut short for sending too often? */
   private async goThrough(name?: string): Promise<boolean> {
     let sent = false;
+    // (All of them first: a round that is cut short leaves the rest to go by themselves.)
+    if (name) for (const { run } of this.unsent.read().filter((u) => u.badName && !u.over)) this.unsent.add(run, name);
     for (const { run } of this.unsent.read()) {
       const unsent = this.unsent.find(run); // (much may have happened to it while the others were sent)
       if (!unsent && !this.sent.arrived(run)) this.someDeleted = true; // (not if it was sent)
       if (!unsent || unsent.over) continue;
       if (this.tooOld(unsent)) { this.end(run, 'old'); continue; }
-      if (unsent.badName && !name) continue;
+      if (unsent.badName) continue;
       // (Too often is no failure while others get through.)
-      const outcome = await this.deliver(unsent.badName ? this.unsent.add(run, name!) : unsent, name === undefined, sent);
+      const outcome = await this.deliver(unsent, name === undefined, sent);
       if (outcome === 'taken') sent = true;
       if (outcome === 'too-often' || outcome === 'full') return outcome === 'too-often'; // so would the others be
     }

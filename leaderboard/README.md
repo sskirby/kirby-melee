@@ -19,7 +19,8 @@ pressed, and came to the points it shows.
 
 ## How a run gets on the list
 
-1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
+1. The game sends it to the service with a name: by itself as the run ends if the player has one, or else once they
+   type one and press the button. The service stores it as `unchecked` if it could be a run, its name
    is fit to show and it wasn't sent before. The same run under the same name gets the same answer again, as the
    first may have got lost, but is stored once. The game keeps the run in the browser until the service has answered,
    and tries again by itself, on later visits too (`src/unsent-runs.ts`). After three failed tries it shows a button

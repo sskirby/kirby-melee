@@ -633,7 +633,12 @@ export abstract class MatchFlow {
     run.record(crew[0]);
     this.saveRun(run); // after every win, or closing the page would lose it
     if (run.over) this.runToSend = this.sendable(run);
-    if (run.over) { countEvent(`gauntlet/won-${run.won}`); this.showResult(); return; }
+    if (run.over) {
+      countEvent(`gauntlet/won-${run.won}`);
+      this.showResult();
+      if (this.myName) this.sendRun(true);
+      return;
+    }
     this.state = 'between';
     this.gauntletChoice = 0;
     this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, under the thumbs that were flying
@@ -660,9 +665,9 @@ export abstract class MatchFlow {
     return asSentRun({ release: this.release.id, ship: run.base.id, seed: run.seed, picks: run.picks, keys: this.runKeys.text(), points: run.points });
   }
 
-  /** Send the finished run to the shared leaderboard, under this player's name. */
-  sendRun(): void {
-    if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName);
+  /** Send the finished run to the shared leaderboard, under this player's name. It goes `byItself` if they have one as it ends. */
+  sendRun(byItself = false): void {
+    if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName, byItself);
   }
 
   /** Send every run that was sent before and hasn't arrived. */
