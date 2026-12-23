@@ -197,7 +197,7 @@ async function explain(jobs: { id: number; name: string; html_url: string }[]): 
 
 /** Waits until the PR's last commit has these checks and none is still running. Returns the PR as it then is. Stops if that commit isn't `head`, if given. */
 async function checked(number: string, needed: string[], head?: string): Promise<Pull> {
-  let looks = 0;
+  let looks = 0, stopped = 0;
   const { pr, failed } = await until(`the checks of PR ${number}`, async () => {
     const pr = await pull(number);
     if (pr.state !== 'open') throw new Stop(`PR ${number} is ${pr.merged ? 'already merged' : 'closed'}.`);
@@ -208,13 +208,15 @@ async function checked(number: string, needed: string[], head?: string): Promise
     const runs = check_runs.filter((c) => c.name !== STAMPS && (stamps || c.name !== STAMPS_JOB));
     const statuses = stamps ? await json<Status[]>(`commits/${pr.head.sha}/statuses?per_page=100`) : [], shown = stampsCheck(statuses);
     const { failed, waiting } = standing(shown ? [...runs, shown] : runs, needed);
-    // The stamps' job is cancelled when a newer edit of the description starts another, which may not be listed yet.
-    if (failed.length && failed.every((c) => c.name === STAMPS_JOB) && ++looks < LOOKS_FOR_CHECK) return undefined;
+    // A cancelled job was stopped for a newer run, which may not be listed yet: of the stamps' job, after an edit of the description, or of
+    // the tests, when GitHub started them twice. The checks that sum up a run stay red until the newer run gets to its own.
+    if (runs.some((c) => c.status !== 'completed')) stopped = 0;
+    else if (failed.length && (failed.some((c) => c.conclusion === 'cancelled') || failed.every((c) => c.name === STAMPS_JOB || c.name === CI)) && ++stopped < LOOKS_FOR_CHECK) return undefined;
     if (!waiting.length) return { pr, failed };
     // Only a check that hasn't started is missing, or the stamps' is still waiting: right after a stamp, or because its job broke.
     if (waiting.every((w) => needed.includes(w) && !runs.some((c) => c.name === w))) {
       if (pr.mergeable_state === 'dirty') throw new Stop(`PR ${number} is in conflict with main, so its checks don't start: merge main into it first.`);
-      // A cancelled run never gets to `CI passed`.
+      // A run cancelled before it began never gets to `CI passed`.
       if (failed.length && ++looks >= LOOKS_FOR_CHECK) return { pr, failed };
       // Everything else has passed, and no job is at work on this one.
       if (!failed.length && waiting.every((w) => w === STAMPS) && ++looks >= LOOKS_FOR_CHECK) {
