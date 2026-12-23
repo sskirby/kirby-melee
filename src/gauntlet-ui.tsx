@@ -117,24 +117,22 @@ export const deletingNews = ({ leaderboard: { deleting } }: Game): string => (de
 /** Deletes every run that was sent from this browser. */
 export function DeleteRuns({ g }: GameProps) {
   const { sent, deleting } = g.leaderboard, count = sent.all.length, busy = deleting === 'deleting', news = deletingNews(g);
-  const [tapped, setTapped] = useState(false), { ref, left } = useFocusAfter();
-  const runs = `${count} run${count === 1 ? '' : 's'}`, them = count === 1 ? 'it' : 'them', hint = tapped && !busy && count > 0;
+  const { ref, left } = useFocusAfter();
+  const runs = `${count} run${count === 1 ? '' : 's'}`, them = count === 1 ? 'it' : 'them';
   // (Without anything to say it is still there, to keep the focus, but takes no room.)
   return (
     <div {...left} className={cx('delete-runs outline-none', count ? 'mt-1.5 flex flex-none items-center gap-2 rounded border border-line px-2.5 py-1.5 text-xs short:py-1' : news ? 'mt-1.5 flex-none text-sm text-gold phone:text-xs' : 'absolute')}>
       {count ? (
         <>
           <span id="delete-note" className="min-w-0 flex-1">
-            <span aria-live="polite" className="text-gold">{hint && 'Hold the button for a second.'}</span>
-            {hint ? null : news && !busy && deleting !== 'deleted' /* those here were sent since */ ? <span className="text-gold">{news}</span> : (
+            {news && !busy && deleting !== 'deleted' /* those here were sent since */ ? <span className="text-gold">{news}</span> : (
               <>
                 <span className="short:[display:none] phone:inline">{runs} sent from this browser. Deleting {them} is for good.</span>
                 <span className="[display:none] short:inline phone:[display:none]">{runs} sent. No undo.</span>
               </>)}
           </span>
           {/* (Never `disabled`: see SendRun.) */}
-          <HoldButton ref={ref} id="btn-delete-runs" aria-describedby="delete-note" className="flex-none px-2 py-0.5 text-xs aria-disabled:opacity-50" aria-disabled={busy} onTap={() => setTapped(true)}
-                      onHeld={() => { setTapped(false); g.deleteRuns(); }}>
+          <HoldButton ref={ref} id="btn-delete-runs" aria-describedby="delete-note" className="flex-none px-2 py-0.5 text-xs aria-disabled:opacity-50" aria-disabled={busy} onHeld={() => g.deleteRuns()}>
             {busy ? DELETING.deleting : <>Delete my runs <small>(hold)</small></>}
           </HoldButton>
         </>) : news}

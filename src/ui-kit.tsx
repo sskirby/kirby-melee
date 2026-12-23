@@ -6,7 +6,7 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useEffect, useRef, useState } from 'react';
-import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import { HOLD_SECONDS } from './input.ts';
 import type { Spot } from './framing.ts';
@@ -136,9 +136,9 @@ export function Button({ big, selected, filled = 0, className, ...props }: Compo
 
 /**
  * A button for what can't be undone: it has to be held for a second, with the mouse, a finger, Enter or Space, and fills up
- * meanwhile. `onTap`: it was let go too early. While `aria-disabled` it can't be held.
+ * meanwhile. Let go too early, it does nothing, so its text has to say that it is to be held. While `aria-disabled` it can't be.
  */
-export function HoldButton({ onHeld, onTap, className, ...props }: Omit<ComponentProps<'button'>, 'onClick'> & { onHeld: () => void; onTap: () => void }) {
+export function HoldButton({ onHeld, className, ...props }: Omit<ComponentProps<'button'>, 'onClick'> & { onHeld: () => void }) {
   const [held, setHeld] = useState(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const stop = () => { clearTimeout(timer.current); timer.current = undefined; setHeld(false); };
@@ -147,16 +147,12 @@ export function HoldButton({ onHeld, onTap, className, ...props }: Omit<Componen
     setHeld(true);
     timer.current = setTimeout(() => { stop(); onHeld(); }, HOLD_SECONDS * 1000);
   };
-  const release = () => { if (timer.current) { stop(); onTap(); } };
-  const keyed = useRef(false);
   const byKey = (act: () => void) => (e: ReactKeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) act(); };
-  // A click by neither key nor pointer is a screen reader's or a voice's, which gets to hear what to do.
-  const click = (e: ReactMouseEvent) => { if (!e.detail && !keyed.current) onTap(); keyed.current = false; };
   const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: held ? '100% 100%' : '0 100%', transition: held ? `background-size ${HOLD_SECONDS}s linear` : 'none' };
   return (
     <button {...props} style={fill} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
-            onPointerDown={(e) => { if (!e.button) start(); }} onPointerUp={release} onPointerLeave={stop /* (a finger that scrolls too) */}
-            onKeyDown={byKey(() => { keyed.current = true; start(); })} onKeyUp={byKey(release)} onBlur={stop} onClick={click} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */} />);
+            onPointerDown={(e) => { if (!e.button) start(); }} onPointerUp={stop} onPointerLeave={stop /* (a finger that scrolls too) */}
+            onKeyDown={byKey(start)} onKeyUp={byKey(stop)} onBlur={stop} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */} />);
 }
 
 /** A big button in the bar at the bottom of a menu: a size smaller on a phone. */

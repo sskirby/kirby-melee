@@ -218,10 +218,12 @@ for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
     await expect(note).toContainText('3 runs sent');
     if (height !== 720) return;
 
-    // Let go too early, by any means, it only says what to do.
+    // Let go too early, by any means, it does nothing.
+    await expect(button).toHaveText('Delete my runs (hold)');
     await button.click();
-    await expect(note).toHaveText('Hold the button for a second.');
-    await expect(note.locator('[aria-live]')).toHaveText('Hold the button for a second.');
+    await button.press('Enter');
+    await button.evaluate((b) => (b as HTMLButtonElement).click());
+    await page.waitForTimeout(1100);
     await button.hover();
     await page.mouse.down();
     await page.mouse.move(0, 0);
@@ -246,15 +248,6 @@ for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
     await page.keyboard.up(' ');
     expect(deleted).toBe(1);
     await expect(note).toContainText('Try again in a minute');
-    // What sends a bare click hears what to do, also after a key.
-    await button.press('Enter');
-    await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('duel'); g.setMode('gauntlet'); });
-    await tab.click();
-    await expect(note).toContainText('Try again in a minute');
-    await button.press('Enter');
-    await expect(note).toHaveText('Hold the button for a second.');
-    await button.evaluate((b) => (b as HTMLButtonElement).click());
-    await expect(note).toHaveText('Hold the button for a second.');
 
     // The focus doesn't get lost as the button goes, or Enter would start a run.
     reached = true;
