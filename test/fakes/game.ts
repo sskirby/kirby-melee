@@ -10,15 +10,16 @@ import { RANDOM_SHIP } from '../../src/picks.ts';
 import { drawTeam, teamFits, TeamMatch, type DuelResult } from '../../src/teams.ts';
 import { NO_TALLY, withResult, type Tally } from '../../src/tally.ts';
 import { isHazardLevel, type HazardLevel } from '../../src/hazard-level.ts';
-import type { Game, GameState, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
+import type { Game, GameState, Leaving, Mode, Overlay, PlayerPick, TweakInfo } from '../../src/main.ts';
 import type { BrokerState, Channel } from '../../src/net.ts';
+import type { Release } from '../../src/release.ts';
 import type { Config, Input, ShipConfig } from '../../src/types.ts';
 
 /** What the session uses as it is in the Game. (Of the sound, keys and editor it uses only a little, below.) */
 type Shared = Pick<Game, 'config' | 'ownConfig' | 'tweaks' | 'state' | 'world' | 'acc' | 'picks' | 'mode' | 'hazardLevel' | 'teamMatch' | 'overlay'
   | 'online' | 'pauseChoice' | 'matchStats' | 'render' | 'setMode' | 'setHazardLevel' | 'showMenu' | 'useGameConfig' | 'ship' | 'shipById'
   | 'withinBudgets' | 'pickKeys' | 'resolveShips' | 'newWorld' | 'trackMatch' | 'beginPlaying' | 'endDuel' | 'showResult' | 'humanInput' | 'connectOnline'
-  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld' | 'tally'>;
+  | 'leaveOnline' | 'keepRoom' | 'stayBehind' | 'showsMatch' | 'hidden' | 'notify' | 'opponentJoined' | 'toast' | 'holdSound' | 'recording' | 'resultWorld' | 'release' | 'tally'>;
 
 const NO_KEYS: Input = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -52,9 +53,9 @@ export class FakeGame implements Shared {
   /** What the last toast said. */
   toastText: string | null = null;
   /** How the session last asked to leave: what the player is told, whether they are offered a reload, and whether their invite link still leads to the game. */
-  left: { reason?: string; reload?: boolean; keepInvite?: boolean } | null = null;
-  /** Why the other side is gone, while the fight or its result stays on screen, and whether their invite link still leads to the game. */
-  parted: { reason: string; keepInvite?: boolean } | null = null;
+  left: { reason?: string } & Leaving | null = null;
+  /** Why the other side is gone, while the fight or its result stays on screen, whether their invite link still leads to the game, and whether they are offered a reload. */
+  parted: { reason: string } & Leaving | null = null;
   /** This browser's page is out of sight (see hide). */
   hidden = false;
   /** What the tab's title would have told a player looking elsewhere. */
@@ -71,6 +72,8 @@ export class FakeGame implements Shared {
     this.picks = [0, 1].map((i) => ({ ship: config.ships[i].id, human: i === 0, skill: 'normal' as const, budget, team: drawTeam(config.ships, budget, config.teams), sort: 'score' as const, filter: '' }));
   }
 
+  /** The release this page runs: the tests' own, unless one says otherwise before it goes online. */
+  release: Release = { id: 'one', at: 1 };
   readonly fightTweaked = 'no';
 
   render(): void {}
@@ -199,8 +202,8 @@ export class FakeGame implements Shared {
     this.overlay = 'online';
   }
 
-  stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
-    this.parted = { reason, keepInvite };
+  stayBehind(reason: string, may: Leaving = {}): void {
+    this.parted = { reason, keepInvite: may.keepInvite, ...may };
     if (this.state === 'playing') this.state = this.overlay = 'stopped';
   }
 
@@ -210,7 +213,7 @@ export class FakeGame implements Shared {
     this.online?.sightChanged();
   }
 
-  leaveOnline(how: { reason?: string; reload?: boolean; keepInvite?: boolean } = {}): void {
+  leaveOnline(how: { reason?: string } & Leaving = {}): void {
     const o = this.online;
     this.online = null;
     o?.close();

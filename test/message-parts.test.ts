@@ -31,7 +31,8 @@ test('a short message goes as it is; a long one in parts PeerJS takes, whatever 
 });
 
 test('a message just as long as a part, and one just longer, both arrive', () => {
-  const sized = (n: number): NetMessage => ({ type: 'hello', v: 1, n: 0, config: 'x'.repeat(n - JSON.stringify({ type: 'hello', v: 1, config: '', n: 0 }).length) });
+  const empty = { type: 'hello' as const, v: 1, release: { id: 'one', at: 1 }, n: 0, config: '' };
+  const sized = (n: number): NetMessage => ({ ...empty, config: 'x'.repeat(n - JSON.stringify(empty).length) });
   for (const [n, count] of [[PART_CHARS, 1], [PART_CHARS + 1, 2], [2 * PART_CHARS, 2], [2 * PART_CHARS + 1, 3]]) {
     const parts = inParts(sized(n));
     assert.equal(parts.length, count);
@@ -47,7 +48,7 @@ test('the most tweaks a browser can store still arrive, so a guest that can\'t u
 
 test('broken parts, and a message that never ends, are dropped, and the next message still arrives', () => {
   const full = 'x'.repeat(PART_CHARS);
-  const good: NetMessage = { type: 'hello', v: 1, config: 'y'.repeat(3 * PART_CHARS), n: 0 };
+  const good: NetMessage = { type: 'hello', v: 1, release: { id: 'one', at: 1 }, config: 'y'.repeat(3 * PART_CHARS), n: 0 };
   const bad: Record<string, unknown[]> = {
     'not JSON': [part(full), part('', true)],
     'no text': [part(7), part('{}', true)],

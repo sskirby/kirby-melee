@@ -5,7 +5,9 @@ import { fromTweaks, loadConfig, browserReadJson, DownloadError } from './config
 import { describeProblems, type Problem } from './schema.ts';
 import { TweakStore, tweakedReadJson } from './tweaks.ts';
 import { clearStarting, markStarting, neverStarted } from './starting.ts';
+import { takeRoomToReopen } from './choices.ts';
 import { NoWebGLError } from './render.ts';
+import { normalizeCode } from './net.ts';
 import { forgetInvite, invitedTo } from './online.ts';
 import { asReported, loadErrorReporting, reportError, setOwnShips, startTelemetry } from './telemetry.ts';
 import { renderFatal } from './ui.tsx';
@@ -30,6 +32,7 @@ async function boot() {
     showFatal('The last time the game tried to start with your saved tweaks, it never got going.', store, { title: 'Start without your tweaks?', reload: 'Try again with them' });
     return;
   }
+  const room = takeRoomToReopen(); // (now: how long ago it closed counts, not how long this takes)
   let game: Game, where = 'config';
   try {
     let problems: Problem[] = [];
@@ -52,8 +55,9 @@ async function boot() {
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     clearStarting(); // (a tab in the background may wait here for long, and be closed)
-    await afterPaint();
-    if (tweaked) markStarting();
+    // (A host who reloaded is waited for, whether they look at the page or not.)
+    await (room ? Promise.race([afterPaint(), untilHidden()]) : afterPaint());
+    if (tweaked && !document.hidden) markStarting(); // (a hidden page plays no frame to take the mark off)
     // Once it runs, errors in frame after frame end the loop for good: the same way out.
     // The player's own tweaks are only to blame if they are in use, and not the host's.
     game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, { title: 'The game stopped' }), clearStarting);
@@ -67,7 +71,8 @@ async function boot() {
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
   const join = invitedTo();
-  if (join) game.lobby.open(join);
+  if (room && (!join || normalizeCode(join) === room.code)) { game.lobby.open(); void game.lobby.host(room); }
+  else if (join) game.lobby.open(join);
   else forgetInvite(); // (an empty one)
 }
 
@@ -75,6 +80,15 @@ async function boot() {
 function afterPaint(): Promise<void> {
   // requestAnimationFrame runs just before a paint; a task queued from it runs after.
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+}
+
+/** Resolves once nobody looks at the page, which then gets no more paints. */
+function untilHidden(): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => { if (document.hidden) { document.removeEventListener('visibilitychange', look); resolve(); } };
+    document.addEventListener('visibilitychange', look);
+    look();
+  });
 }
 
 /** `store`: the tweaks to offer a start without, if they may be to blame. `reload`: what the Reload button says. */
