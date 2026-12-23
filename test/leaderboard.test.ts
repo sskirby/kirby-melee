@@ -421,6 +421,9 @@ test('each run is played again with the release it was played on, which needs no
   const at = NOW + 4 * DAY;
   const { error } = console;
   console.error = () => {}; // (what broke down, for the job's log)
+  const away = path.join(repo, '.git', 'away');
+  git('worktree', 'add', '--detach', away, 'main');
+  rmSync(away, { recursive: true });
   const verdicts = check(repo, [
     { ...sent, id: 1, sentAt: at },
     { ...sent, id: 2, sentAt: at, release: broken },
@@ -461,7 +464,9 @@ test('each run is played again with the release it was played on, which needs no
     { id: 6, problem: 'a choice that was not offered' },
   ]);
   assert.deepEqual(alone({ minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
-  assert.equal(git('worktree', 'list').split('\n').length, 1, 'nothing is left behind');
+  const worktrees = git('worktree', 'list').split('\n');
+  assert.equal(worktrees.length, 2, 'nothing is left behind');
+  assert.ok(worktrees[1].startsWith(away), 'and a worktree of the developer, whose folder is not there just now, is not forgotten');
 });
 
 test('a sender is one connection, however many addresses it has', () => {

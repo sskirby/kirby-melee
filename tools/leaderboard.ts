@@ -12,7 +12,7 @@
 // it must never have the token: it gets a file, and leaves one.
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { asSentRun, type SentRun } from '../src/sent-run.ts';
@@ -232,8 +232,9 @@ export function check(repo: string, runs: Waiting[], { main, first, good = JSON.
     }
     return verdicts;
   } finally {
+    // (Not `prune`, which would also forget a developer's own worktrees whose folders are away for now.)
+    for (const release of readdirSync(folder)) spawnSync('git', ['worktree', 'remove', '-f', '-f', path.join(folder, release)], { cwd: repo });
     rmSync(folder, { recursive: true, force: true });
-    git(repo, 'worktree', 'prune');
   }
 }
 
