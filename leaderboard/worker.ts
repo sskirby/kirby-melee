@@ -123,11 +123,19 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  if ((await waiting(env, Date.now())).n >= MAX_WAITING) return refuse(503, 'full');
+  const picks = JSON.stringify(run.picks);
   const stored = await env.DB.prepare(
-    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
-  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).first<{ id: number }>();
-  if (!stored) return refuse(409, 'sent-before');
+    `INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM runs WHERE status = 'unchecked') < ${MAX_WAITING} ON CONFLICT DO NOTHING RETURNING id`,
+  ).bind(name, run.release, run.ship, run.seed, picks, run.keys, run.points, Date.now()).first<{ id: number }>();
+  if (!stored) {
+    const before = await env.DB.prepare(
+      `SELECT status IN ('unchecked', 'shown') AND name = ? AND release = ? AND picks = ? AND keys = ? AND points = ? AS same FROM runs WHERE seed = ? AND ship = ?`,
+    ).bind(name, run.release, picks, run.keys, run.points, run.seed, run.ship).first<{ same: number }>();
+    if (!before) return refuse(503, 'full');
+    // The answer to the first time may have got lost, so the same run once more gets the same answer.
+    return before.same ? answer(202, { taken: true }) : refuse(409, 'sent-before');
+  }
   // (Only the first in line asks, so a flood of runs asks once. The timer below sees to any that its check doesn't take.)
   if ((await waiting(env, Date.now())).first === stored.id) context.waitUntil(startCheck(env, false));
   return answer(202, { taken: true });

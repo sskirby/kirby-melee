@@ -165,6 +165,24 @@ test('an entry can be taken off the list, and the same run does not come back', 
   assert.deepEqual((await s.post({ ...RUN, name: 'Sean' })).body, { error: 'sent-before' });
 });
 
+test('a run sent again, as after an answer that got lost, gets the same answer and is stored once', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), sean = { ...RUN, name: 'Sean' };
+  const first = await s.post(sean);
+  assert.deepEqual([first.status, first.body], [202, { taken: true }]);
+  // Even when no more runs are taken.
+  await s.query(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 598) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', '', 0, 0 FROM n`);
+  assert.deepEqual(await s.post(sean), first);
+  await save(s.query, [passes(1)]);
+  assert.deepEqual(await s.post(sean), first, 'also once it is on the list');
+  await s.settled();
+  assert.equal(github.asked, 1);
+  assert.equal((await s.list()).length, 1);
+  // Not if anything is different, or if it came to nothing.
+  for (const other of [{ name: 'Thief' }, { points: 121 }, { picks: [0] }, { keys: 'BBBB' }, { release: 'b'.repeat(40) }]) assert.equal((await s.post({ ...sean, ...other })).status, 409, JSON.stringify(other));
+  await s.query(`UPDATE runs SET status = 'failed' WHERE id = 1`);
+  assert.equal((await s.post(sean)).status, 409);
+});
+
 test('what is no run, has no fit name, was sent before, or comes too often or too late is refused', async () => {
   const s = service(), refused = async (body: unknown) => { const { status, body: { error } } = await s.post(body); return [status, error]; };
   for (const body of ['', '{', 'null', { ...RUN, name: 'Sean', seed: -1 }, JSON.stringify({ ...RUN, name: 'Sean' }) + ' '.repeat(110_000)]) assert.deepEqual(await refused(body), [400, 'not-a-run']);

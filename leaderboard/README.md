@@ -18,7 +18,8 @@ pressed, and came to the points it shows.
 ## How a run gets on the list
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
-   is fit to show and it wasn't sent before.
+   is fit to show and it wasn't sent before. The same run under the same name gets the same answer again, as the
+   first may have got lost, but is stored once.
 2. If no other new run was waiting, it starts the job `leaderboard-check.yml`, which takes up to 200 of the unchecked
    runs. Every five minutes the service starts it again if any still wait and no check is under way, but only on the
    hour if the last check failed. Only one check runs at a time, on one machine, however many runs are sent. GitHub
