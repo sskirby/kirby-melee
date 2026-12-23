@@ -58,8 +58,8 @@ export class Leaderboard {
   readonly unsent = new UnsentRuns();
   /** The unsent runs are being sent because the player pressed the button for it. */
   resending = false;
-  /** What became of the runs that were stuck: all sent, the rest goes by itself now, or some can't be sent at all. */
-  unstuck: null | 'sent' | 'rest later' | 'over' = null;
+  /** Runs were stuck and are no more, so the player is told how all of them stand. */
+  unstuck = false;
   /** The player pressed that button, but the runs wait for a name and there was none. */
   nameless = false;
   /** Which release this page runs. */
@@ -98,8 +98,7 @@ export class Leaderboard {
   /** Another run begins, which has not been sent. */
   nextRun(): void {
     this.onScreen = this.sending = null;
-    this.unstuck = null;
-    this.nameless = false;
+    this.unstuck = this.nameless = false;
   }
 
   /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. */
@@ -131,7 +130,7 @@ export class Leaderboard {
   /** The player asks for every unsent run to be sent now, those with a refused name under this one. */
   async resend(name: string): Promise<void> {
     if (this.resending) return;
-    this.unstuck = null;
+    this.unstuck = false;
     this.nameless = !name && this.unsent.read().every((u) => u.over || u.badName);
     this.resending = !this.nameless;
     this.changed();
@@ -142,7 +141,7 @@ export class Leaderboard {
   /** The player has read what became of the runs that are done with. */
   forgetOver(): void {
     this.unsent.forgetOver();
-    this.unstuck = null;
+    this.unstuck = false;
     this.changed();
   }
 
@@ -158,12 +157,11 @@ export class Leaderboard {
     while (this.round) await this.round;
     clearTimeout(this.timer);
     this.wereStuck = this.stuck;
-    const over = () => this.unsent.all.filter((u) => u.over).length, before = over();
     this.round = this.goThrough(name).then((tooOften) => {
       this.round = null;
       const { wereStuck } = this;
       this.wereStuck = false;
-      if (wereStuck && !this.stuck) this.unstuck = over() > before ? 'over' : this.unsent.waiting.length ? 'rest later' : 'sent';
+      if (wereStuck && !this.stuck) this.unstuck = true;
       if (name !== undefined) this.resending = false;
       this.changed();
       this.rounds++;
@@ -215,7 +213,7 @@ export class Leaderboard {
     if (outcome === 'not-a-run') reportError(new Error('The leaderboard refused a run of this game'));
     // (The leaderboard counts from when the run's release was replaced, which this page doesn't know.)
     const late = !!now && now.run.release !== this.release.id && Date.now() - now.at > TOO_OLD_MS;
-    if (outcome === 'not-a-run' && !onScreen) this.end(run, 'refused');
+    if (outcome === 'not-a-run') this.end(run, 'refused');
     else if (outcome === 'taken' && late) this.end(run, 'late');
     else if (SETTLED.includes(outcome)) this.unsent.remove(run);
     else if (outcome === 'name') this.unsent.change(run, { badName: true });

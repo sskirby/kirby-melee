@@ -311,11 +311,15 @@ export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'ov
     const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
     return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
   }
-  const over = menu || unstuck === 'over' ? (Object.keys(OVER_NEWS) as Over[]).flatMap((why) => {
+  if (unstuck && waiting.length) {
+    // (Beside a run that goes by itself later, that much has been said.)
+    return !menu && goesLater(sending) ? '' : `${waiting.length === 1 ? 'A run is' : `${waiting.length} runs are`} still to be sent, which goes by itself.`;
+  }
+  const over = menu || unstuck ? (Object.keys(OVER_NEWS) as Over[]).flatMap((why) => {
     const n = all.filter((u) => u.over === why).length;
     return n ? [n === 1 ? OVER_NEWS[why][0] : `${n} ${OVER_NEWS[why][1]}`] : [];
   }) : [];
-  return over.join(' ') || (unstuck === 'sent' ? 'All your runs are sent.' : unstuck === 'rest later' ? 'The rest is sent by itself in a while.' : '');
+  return over.join(' ') || (unstuck ? 'All your runs are sent.' : '');
 }
 
 /**
@@ -323,16 +327,16 @@ export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'ov
  * run. So what is left in its place gets the focus (`left`), and one Enter. Give the button `button` as its ref.
  */
 function useFocusAfter() {
-  const button = useRef<HTMLButtonElement>(null), left = useRef<HTMLElement>(null), had = useRef(false);
+  const button = useRef<HTMLButtonElement>(null), left = useRef<HTMLElement>(null), had = useRef<HTMLButtonElement | null>(null);
   useLayoutEffect(() => {
-    if (had.current && !button.current) left.current?.focus();
-    had.current = false;
+    if (had.current && !had.current.isConnected) left.current?.focus();
+    had.current = null;
   });
   return {
     button,
     ref: (el: HTMLButtonElement | null) => {
       button.current = el;
-      return () => { had.current = document.activeElement === el; button.current = null; };
+      return () => { had.current = document.activeElement === el ? el : null; button.current = null; };
     },
     left: {
       ref: (el: HTMLElement | null) => { left.current = el; }, tabIndex: -1,
@@ -354,10 +358,10 @@ function UnsentNote({ g, className }: GameProps & { className?: string }) {
     <div {...left} className={cx('unsent outline-none', news ? cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm phone:text-xs', className) : 'absolute')}>
       {news && <span className="min-w-0 flex-1 basis-40 text-gold">{news}</span>}
       {menu && stuck && !resending && unsent.waiting.some((u) => u.badName) && <PlayerNameBox g={g} id="unsent-name" className="w-36" next={() => button.current} />}
-      {/* (Never `disabled`: see SendRun.) */}
+      {/* (Never `disabled`: see SendRun. Two keys, or the focus would go from the one to the other, and Enter with it.) */}
       {news && stuck
-        ? <Button ref={ref} id="btn-resend" className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={resending} onClick={() => g.resendRuns()}>{resending ? 'Sending…' : 'Send again'}</Button>
-        : menu && unsent.all.some((u) => u.over) && <Button ref={ref} id="btn-forget-over" className="px-2 py-0.5" onClick={() => g.leaderboard.forgetOver()}>OK</Button>}
+        ? <Button key="resend" ref={ref} id="btn-resend" className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={resending} onClick={() => g.resendRuns()}>{resending ? 'Sending…' : 'Send again'}</Button>
+        : menu && unsent.all.some((u) => u.over) && <Button key="over" ref={ref} id="btn-forget-over" className="px-2 py-0.5" onClick={() => g.leaderboard.forgetOver()}>OK</Button>}
     </div>);
 }
 
