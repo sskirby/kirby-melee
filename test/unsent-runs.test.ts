@@ -109,6 +109,25 @@ test('after three failed tries alone, one button sends every run', async () => {
   assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
 });
 
+test('that all runs are sent is said for a few seconds only', async () => {
+  const p = await menu(), send = async (seed: number) => {
+    p.game.leaderboard.unsent.add(run(seed), 'Ann');
+    p.game.leaderboard.unsent.change(run(seed), { tries: 3 });
+    p.game.resendRuns();
+    await settle();
+    assert.match(p.text('gauntlet'), /All your runs are sent/);
+  };
+  answer = taken;
+  await send(1);
+  await pass(5);
+  assert.match(p.text('gauntlet'), /All your runs are sent/);
+  await send(2); // said anew, for as long again
+  await pass(5);
+  assert.match(p.text('gauntlet'), /All your runs are sent/);
+  await pass(1);
+  assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
+});
+
 test('failed tries count from one visit to the next, and it goes on trying', async () => {
   const p = await menu(saved({ run: run(1), name: 'Ann', at: AT, tries: 2 }));
   assert.ok(!p.shows('btn-resend'));
@@ -369,8 +388,9 @@ test('after "Send again" the screen says what became of the runs', async () => {
   await again();
   assert.match(p.text('gauntlet'), /A run is still to be sent\. It goes by itself\./);
   answer = taken;
-  await pass(60);
-  assert.match(p.text('gauntlet'), /All your runs are sent/);
+  await pass(60); // that has gone by then, and the last run goes without a word
+  assert.deepEqual(inBrowser(p), []);
+  assert.doesNotMatch(p.text('gauntlet'), /to be sent|are sent/);
   // One refused, and two still to go: OK is about words that are there to read.
   const both = await menu(saved(stuck, { ...stuck, run: run(902), tries: 0 }, { ...stuck, run: run(903), tries: 0 }));
   answer = (seed) => (seed === 901 ? { error: 'not-a-run' } : new Error('offline'));
@@ -438,6 +458,5 @@ test('a new name that could not be sent yet goes by itself', async () => {
   assert.match(p.text('gauntlet'), /A run is still to be sent\. It goes by itself/);
   answer = taken;
   await pass(60);
-  assert.deepEqual(asked, [[1, 'Ann'], [1, 'Ann']]);
-  assert.match(p.text('gauntlet'), /All your runs are sent/);
+  assert.deepEqual([asked, inBrowser(p)], [[[1, 'Ann'], [1, 'Ann']], []]);
 });

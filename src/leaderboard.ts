@@ -19,6 +19,8 @@ const RETRY_MS = [10_000, 60_000, 60_000, 300_000];
 const TOO_OFTEN_MS = 60_000;
 /** The same once the page has opened, or the connection is back. */
 const RESUME_MS = 3_000;
+/** How long the player is told that runs are no longer stuck, in ms. */
+const TOLD_MS = 6_000;
 /** After this many failed tries, the player gets a button. */
 export const TRIES_ALONE = 3;
 /** The leaderboard refuses runs of a release that was replaced longer ago than this (OLD_RELEASE_DAYS, tools/leaderboard.ts). */
@@ -67,7 +69,7 @@ export class Leaderboard {
   private readonly gone = new Set<number>();
   /** The unsent runs are being sent because the player pressed the button for it. */
   resending = false;
-  /** Runs were stuck and are no more, so the player is told how all of them stand. */
+  /** Runs were stuck and are no more, so the player is told how all of them stand, for a moment (`tell`). */
   unstuck = false;
   /** The player pressed that button, but the runs wait for a name and there was none. */
   nameless = false;
@@ -86,6 +88,7 @@ export class Leaderboard {
   /** The connection came back while they were. */
   private hurry = false;
   private timer?: ReturnType<typeof setTimeout>;
+  private toldTimer?: ReturnType<typeof setTimeout>;
   /** Something here has changed. */
   private readonly changed: () => void;
 
@@ -111,7 +114,8 @@ export class Leaderboard {
   /** Another run begins, which has not been sent. */
   nextRun(): void {
     this.onScreen = this.sending = null;
-    this.unstuck = this.nameless = false;
+    this.nameless = false;
+    this.tell(false);
     if (this.deleting !== 'deleting') this.deleting = null;
   }
 
@@ -146,12 +150,19 @@ export class Leaderboard {
   }
 
   /** Stop trying. */
-  stop(): void { clearTimeout(this.timer); }
+  stop(): void { clearTimeout(this.timer); clearTimeout(this.toldTimer); }
+
+  /** Say that runs are no longer stuck, for a moment, or no more. */
+  private tell(unstuck: boolean): void {
+    clearTimeout(this.toldTimer);
+    this.unstuck = unstuck;
+    if (unstuck) this.toldTimer = setTimeout(() => { this.unstuck = false; this.changed(); }, TOLD_MS);
+  }
 
   /** The player asks for every unsent run to be sent now, those with a refused name under this one. */
   async resend(name: string): Promise<void> {
     if (this.resending) return;
-    this.unstuck = false;
+    this.tell(false);
     this.nameless = !name && this.unsent.read().every((u) => u.over || u.badName);
     this.resending = !this.nameless;
     this.changed();
@@ -162,7 +173,7 @@ export class Leaderboard {
   /** The player has read what became of the runs that are done with. */
   forgetOver(): void {
     this.unsent.forgetOver();
-    this.unstuck = false;
+    this.tell(false);
     this.changed();
   }
 
@@ -170,7 +181,7 @@ export class Leaderboard {
   async deleteSent(): Promise<void> {
     if (this.deleting === 'deleting') return;
     this.deleting = 'deleting';
-    this.unstuck = false;
+    this.tell(false);
     this.someDeleted = true;
     this.unsent.write([]);
     this.changed();
@@ -212,7 +223,7 @@ export class Leaderboard {
       this.round = null;
       const { wereStuck } = this;
       this.wereStuck = false;
-      if (wereStuck && !this.stuck && !(this.someDeleted && !this.unsent.all.length)) this.unstuck = true; // (nor were deleted runs sent)
+      if (wereStuck && !this.stuck && !(this.someDeleted && !this.unsent.all.length)) this.tell(true); // (nor were deleted runs sent)
       if (name !== undefined) this.resending = false;
       this.changed();
       this.rounds++;
