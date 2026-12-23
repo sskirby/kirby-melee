@@ -219,7 +219,7 @@ export function burst(world: World, p: Projectile): void {
     spawnProjectile(world, p.owner, {
       x: p.x, y: p.y, angle: a, speed: b.speed, vx: p.vx, vy: p.vy,
       ab: { damage: b.damage, radius: 2.5, lifetime: b.lifetime, color: p.color, look: 'shard', gravity: p.gravity, mass: 0.1 },
-      noFriendly: true,
+      mult: p.mult, noFriendly: true,
     });
   }
 }
@@ -303,7 +303,7 @@ export function openZone(world: World, p: Projectile): void {
   const z = p.zone!;
   world.add(world.zones, {
     id: world.nextId++, kind: 'zone', owner: p.owner, x: p.x, y: p.y, vx: 0, vy: 0,
-    look: 'storm', radius: z.radius, dps: z.damagePerSecond, damage: 0, shredsShots: false,
+    look: 'storm', radius: z.radius, dps: z.damagePerSecond * p.mult, damage: 0, shredsShots: false,
     t: z.duration, duration: z.duration, acc: {}, hit: {}, color: p.color, alive: true,
   });
   world.emit({ type: 'zone', x: p.x, y: p.y, radius: z.radius, color: p.color });
@@ -342,7 +342,7 @@ export function openWell(world: World, p: Projectile): void {
 /** Corrosion and status effects a shot leaves on the ship it hit. */
 export function afflict(world: World, s: Ship, p: Projectile): void {
   if (!s.alive || s.shield > 0 || s.invuln > 0) return;
-  if (p.corrode) s.dots.push({ damage: p.corrode.damage, left: p.corrode.ticks, interval: p.corrode.interval, next: p.corrode.interval, color: p.color });
+  if (p.corrode) s.dots.push({ damage: p.corrode.damage * p.mult, left: p.corrode.ticks, interval: p.corrode.interval, next: p.corrode.interval, color: p.color });
   applyStatus(world, s, p.status, p.color);
 }
 

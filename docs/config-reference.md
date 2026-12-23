@@ -414,6 +414,27 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `variety.centralBodyTypes[].rings` | How likely a planet is to have rings, 0 to 1 (default 0; looks only: ships and shots pass over them). |
 | `variety.centralBodyTypes[].rotationSpeed` | How fast it spins, degrees per second (default 6; looks only). |
 | `variety.centralBodyTypes[].asteroidColors` | Rock colours to pick one from per match (#hex, default grey). |
+| `powerUps` | Something to fight over: every so often one power-up drifts in on an orbit close to the central body, about as far from one ship as from the other, and the first ship to touch it has it. |
+| `powerUps.enabled` | false turns them off. |
+| `powerUps.firstInterval` | Seconds from the start of a duel until the first one starts to arrive: [min, max]. |
+| `powerUps.interval` | Seconds from when the last one was taken or left until the next starts to arrive: [min, max]. |
+| `powerUps.arrivalSeconds` | Seconds it takes to arrive. Everyone can see it, and nobody can take it yet. |
+| `powerUps.lifetime` | Seconds it then stays before it is gone. |
+| `powerUps.radius` | Its size: a ship takes it by touching it. |
+| `powerUps.orbitRadii` | How far from the central body's centre it orbits, in central-body radii: [min, max]. The nearer, the more dangerous to fetch. |
+| `powerUps.kinds` | The kinds of power-up. One is picked at random each time. |
+| `powerUps.kinds[].name` | Shown under the energy bar of a ship it is still working for. |
+| `powerUps.kinds[].weight` | How often it comes up, next to the others. 0: never. |
+| `powerUps.kinds[].color` | Its colour (#hex). |
+| `powerUps.kinds[].crewShare` | Crew it gives, as a share of the ship's full crew: 0.25 = a quarter (at least 1, and never past crewMax). |
+| `powerUps.kinds[].energyShare` | Energy it gives, as a share of a full battery: 1 fills it. |
+| `powerUps.kinds[].shieldSeconds` | Seconds of shield it gives, which stops all damage. |
+| `powerUps.kinds[].seconds` | How long the multipliers last. |
+| `powerUps.kinds[].regenMultiplier` | Meanwhile the battery fills this many times as fast. |
+| `powerUps.kinds[].thrustMultiplier` | Meanwhile multiplies the ship's thrust. |
+| `powerUps.kinds[].maxSpeedMultiplier` | Meanwhile multiplies its top speed (under thrust). |
+| `powerUps.kinds[].turnMultiplier` | Meanwhile multiplies its turn rate. |
+| `powerUps.kinds[].damageMultiplier` | Meanwhile multiplies the damage of its shots and beams (not of its drones). |
 | `hazardMultipliers` | The Hazards switch on the menu (online, both players share one): each level's multiplier m on the arena's hazards for a match. Stars' and black holes' weights (variety.centralBodyTypes) and the asteroid count are multiplied by m; solar flares and ion jets come m times as often (their calm spell shrinks or grows to fit; the warning and the flare or jets themselves last as long as ever); asteroids.respawnDelay is divided by m; and how far variety.centralBodyRadiusMultiplier reaches past 1x is multiplied by the square root of m (gravity grows with the cube of the size). At 1 a match is the config as written. |
 | `hazardMultipliers.low` | The multiplier for low hazards. |
 | `hazardMultipliers.normal` | The multiplier for normal hazards (1: the config as written). |

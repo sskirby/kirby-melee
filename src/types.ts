@@ -204,6 +204,28 @@ export interface IonJetConfig {
   color: Color;
 }
 
+/** game.json powerUps.kinds[]: one kind of power-up. Each of its effects is left out if it doesn't have it. */
+export interface PowerUpKind {
+  name: string;
+  /** How often it comes up, next to the others. */
+  weight: NonNegative;
+  color: Color;
+  /** Crew it gives, as a share of the ship's full crew. */
+  crewShare?: NonNegative;
+  /** Energy it gives, as a share of a full battery. */
+  energyShare?: NonNegative;
+  /** Seconds of shield. */
+  shieldSeconds?: NonNegative;
+  /** How long the multipliers below last. */
+  seconds?: NonNegative;
+  /** While it lasts, the battery fills this many times as fast. */
+  regenMultiplier?: NonNegative;
+  thrustMultiplier?: NonNegative;
+  maxSpeedMultiplier?: NonNegative;
+  turnMultiplier?: NonNegative;
+  damageMultiplier?: NonNegative;
+}
+
 export interface CentralBodyType {
   type: string;
   /** planet (default), star or blackHole. Stars fire solar flares, black holes ion jets. */
@@ -312,6 +334,17 @@ export interface GameConfig {
     massExponent: number;
     nebulaPalettes: Count;
     centralBodyTypes: CentralBodyType[];
+  };
+  /** Things that drift in near the central body for the ships to fight over (src/sim/power-ups.ts). */
+  powerUps: {
+    enabled: boolean;
+    firstInterval: NonNegativeRange;
+    interval: NonNegativeRange;
+    arrivalSeconds: NonNegative;
+    lifetime: Positive;
+    radius: Positive;
+    orbitRadii: NonNegativeRange;
+    kinds: PowerUpKind[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
   hazardMultipliers: Record<'low' | 'normal' | 'high', NonNegative>;
