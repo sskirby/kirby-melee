@@ -466,7 +466,7 @@ test('each run is played again with the release it was played on, which needs no
   assert.deepEqual(alone({ minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
   const worktrees = git('worktree', 'list').split('\n');
   assert.equal(worktrees.length, 2, 'nothing is left behind');
-  assert.ok(worktrees[1].startsWith(away), 'and a worktree of the developer, whose folder is not there just now, is not forgotten');
+  assert.match(worktrees[1], /\/\.git\/away /, 'and a worktree of the developer, whose folder is not there just now, is not forgotten');
 });
 
 test('a sender is one connection, however many addresses it has', () => {
