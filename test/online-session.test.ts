@@ -6,7 +6,7 @@ import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';
 import type { FakeGame } from './fakes/game.ts';
-import type { GameState } from '../src/main.ts';
+import type { GameState } from '../src/match-flow.ts';
 import { PROTOCOL_VERSION, type NetMessage, type Received } from '../src/protocol.ts';
 import type { Release } from '../src/release.ts';
 import type { Channel } from '../src/net.ts';

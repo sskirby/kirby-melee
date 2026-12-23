@@ -27,7 +27,8 @@ import { cameraShakes, setCameraShake, watchCameraShake } from './camera-shake.t
 import { HAZARD_LEVELS } from './hazard-level.ts';
 import { SKILLS, SKILL_NAMES } from './skill.ts';
 import { isFilter, RANDOM_SHIP, SHIP_SORTS } from './picks.ts';
-import type { Game, HeldAction, Mode } from './main.ts';
+import type { Game } from './main.ts';
+import type { HeldAction, Mode } from './match-flow.ts';
 import type { OnlineSession } from './online.ts';
 import type { TweakStore } from './tweaks.ts';
 import { clock, short } from './util.ts';

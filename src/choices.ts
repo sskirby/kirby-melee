@@ -1,6 +1,6 @@
 // The menu choices this browser remembers between visits: the hazard level, and for local play the
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
-// here; the Game (main.ts) says when, and checks them against the config. Nothing of
+// here; the MatchFlow (match-flow.ts) and the Game (main.ts) say when, and check them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
 // Also whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
 // and the room that a host whose page reloads for an update opens again.
@@ -11,7 +11,7 @@
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill } from './skill.ts';
 import { isShipSort } from './picks.ts';
-import type { Mode, PlayerPick } from './main.ts';
+import type { Mode, PlayerPick } from './match-flow.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
