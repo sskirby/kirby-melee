@@ -1,0 +1,501 @@
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { bringIn, Conflict, nextVersion } from '../tools/bring-in-main.ts';
+import { LOST_AFTER_SECONDS, Place, sorted, ticketFor, ticketText } from '../tools/merge-queue.ts';
+import type { Ask, Ticket } from '../tools/merge-queue.ts';
+import { carried, hasStamp, withStamp } from '../tools/stamp.ts';
+
+// ---- Taking turns ----
+
+const NOW = Date.parse('2026-12-23T09:00:00Z');
+const ticket = (id: number, body: string, secondsAgo = 0, author_association = 'OWNER'): Ticket => ({ id, body, updated_at: new Date(NOW - secondsAgo * 1000).toISOString(), author_association });
+
+test('the queue goes by the oldest ticket that is still renewed, and leaves out what isn\'t one', () => {
+  const all = [ticket(5, ticketText(12)), ticket(3, ticketText(11), LOST_AFTER_SECONDS + 1), ticket(4, ticketText(10), LOST_AFTER_SECONDS), ticket(1, 'PR #300 is stuck here, can somebody look?'), ticket(2, ticketText(99), 0, 'NONE')];
+  const { waiting, lost } = sorted(all);
+  assert.deepEqual([waiting, lost].map((l) => l.map(ticketFor)), [[10, 12], [11]]);
+  assert.deepEqual(sorted([]), { waiting: [], lost: [] });
+});
+
+/** GitHub's side of the queue: the comments of its issue. */
+function issue() {
+  let id = 0;
+  const comments: Ticket[] = [], at = { now: NOW, fails: '' };
+  const ask = (async (method: string, url: string, fields?: Record<string, string>) => {
+    if (method === at.fails) throw new Error('gh: Bad Gateway (HTTP 502)');
+    if (method === 'GET') { const page = Number(/&page=(\d+)/.exec(url)![1]); return comments.slice(page * 100 - 100, page * 100).map((c) => ({ ...c })); }
+    if (method === 'POST') return { ...comments[comments.push({ ...ticket(++id, fields!.body), updated_at: new Date(at.now).toISOString() }) - 1] };
+    const i = comments.findIndex((c) => url === `issues/comments/${c.id}`);
+    if (i < 0) throw new Error('gh: Not Found (HTTP 404)');
+    if (method === 'DELETE') return void comments.splice(i, 1);
+    return { ...Object.assign(comments[i], { body: fields!.body, updated_at: new Date(at.now).toISOString() }) };
+  }) as Ask;
+  return { ask, comments, at };
+}
+
+test('PRs are merged one at a time, in the order they came', async () => {
+  const { ask, comments } = issue(), [a, b, c] = [1, 2, 3].map((n) => new Place(ask, n));
+  for (const place of [a, b, c]) await place.join();
+  assert.deepEqual(await Promise.all([a, b, c].map((p) => p.ahead())), [[], [1], [1, 2]]);
+  await b.leave();
+  assert.deepEqual(await c.ahead(), [1]);
+  await a.leave();
+  assert.deepEqual(await c.ahead(), []);
+  await c.leave();
+  assert.equal(comments.length, 0);
+});
+
+test('a command that was stopped holds the queue up for some minutes at most, and one started again in time keeps its place', async () => {
+  const { ask, comments, at } = issue(), [stopped, next] = [1, 2].map((n) => new Place(ask, n));
+  await stopped.join();
+  await next.join();
+  at.now += 60_000;
+  const again = new Place(ask, 1);
+  await again.resume();
+  assert.deepEqual([await again.ahead(), comments.length], [[], 2]);
+  at.now += (LOST_AFTER_SECONDS + 1) * 1000;
+  const late = new Place(ask, 3); // (its new ticket tells the time)
+  await late.resume();
+  assert.equal(comments.length, 2, 'it had no place to take up');
+  await late.join();
+  assert.deepEqual(await late.ahead(), []);
+  assert.equal(comments.length, 1);
+  // One that wasn't stopped after all finds its ticket gone, and joins again at the end.
+  assert.equal(await next.ahead(), undefined);
+  assert.deepEqual(await next.ahead(), [3]);
+  for (const p of [stopped, next, again, late]) await p.leave();
+  assert.equal(comments.length, 0);
+});
+
+test('a PR that lost its place doesn\'t take its turn, even if its ticket couldn\'t be deleted', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  const { ask, comments, at } = issue(), [asleep, next] = [1, 2].map((n) => new Place(ask, n));
+  await asleep.join();
+  at.now += (LOST_AFTER_SECONDS + 1) * 1000;
+  await next.join();
+  at.fails = 'DELETE';
+  assert.deepEqual(await next.ahead(), []);
+  assert.equal(await asleep.ahead(), undefined);
+  assert.deepEqual(await asleep.ahead(), [2]);
+  at.fails = '';
+  // By its own clock it can tell too, before it renews a ticket that nobody has looked at since.
+  for (const c of [...comments]) if (ticketFor(c) === 1) await ask('DELETE', `issues/comments/${c.id}`);
+  const third = new Place(ask, 3);
+  await third.join();
+  const old = comments.at(-1)!.id;
+  t.mock.timers.setTime(NOW + 2 * LOST_AFTER_SECONDS * 1000);
+  t.mock.timers.tick(60_000);
+  await new Promise((r) => setImmediate(r));
+  assert.ok(!comments.some((c) => c.id === old));
+  for (const p of [asleep, next, third]) await p.leave();
+});
+
+test('a PR never waits for its own old ticket, and leaves none behind', async () => {
+  const { ask, comments, at } = issue(), stopped = new Place(ask, 7);
+  await stopped.join();
+  await ask('POST', 'issues/292/comments', { body: ticketText(7) }); // GitHub took it, but the answer was lost
+  const place = new Place(ask, 7);
+  at.fails = 'PATCH';
+  await place.join();
+  assert.equal(comments.length, 2);
+  assert.deepEqual(await place.ahead(), []);
+  at.fails = '';
+  await place.leave();
+  assert.equal(comments.length, 0);
+  await stopped.leave();
+});
+
+test('a ticket that GitHub made twice doesn\'t stand in its own PR\'s way', async () => {
+  const { ask, comments } = issue();
+  // The answer to the first request was lost, so it was sent again.
+  const twice = (async (method: 'POST', url: string, fields?: Record<string, string>) => { if (method === 'POST') await ask(method, url, fields); return ask(method, url, fields); }) as Ask;
+  const place = new Place(twice, 7);
+  await place.join();
+  assert.deepEqual([await place.ahead(), comments.length], [[], 2]);
+  await place.leave();
+  assert.equal(comments.length, 0);
+});
+
+test('the queue sees every ticket, however much is written on its issue', async () => {
+  const { ask, comments } = issue(), first = new Place(ask, 1), last = new Place(ask, 2);
+  for (let i = 0; i < 120; i++) await ask('POST', 'issues/292/comments', { body: 'Hello' });
+  await first.join();
+  await last.join();
+  assert.deepEqual(await last.ahead(), [1]);
+  assert.equal(comments.length, 122);
+  await first.leave();
+  await last.leave();
+});
+
+test('a PR doesn\'t take its turn while GitHub isn\'t showing its ticket yet', async () => {
+  const { ask, comments } = issue();
+  let shown = false;
+  const slow = (async (method: 'GET', url: string, fields?: Record<string, string>) => (method === 'GET' && !shown ? [] : ask(method, url, fields))) as Ask;
+  const place = new Place(slow, 1);
+  await place.join();
+  assert.equal(await place.ahead(), undefined);
+  shown = true;
+  assert.deepEqual(await place.ahead(), []);
+  assert.equal(comments.length, 1);
+  await place.leave();
+});
+
+test('a ticket is renewed for as long as its PR waits', async (t: TestContext) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  const { ask, comments, at } = issue(), place = new Place(ask, 1);
+  await place.join();
+  at.now += 60_000;
+  t.mock.timers.tick(60_000);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(Date.parse(comments[0].updated_at), at.now);
+  await place.leave();
+  t.mock.timers.tick(600_000);
+  assert.equal(comments.length, 0);
+});
+
+// ---- Bringing in main ----
+
+const version = (n: number, notes: string) => `export const PROTOCOL_VERSION = ${n}; // 2: team battles; 3: random ship${notes}`;
+
+test('the versions a PR adds to online play come after main\'s', () => {
+  const base = version(3, '');
+  assert.equal(nextVersion(base, version(4, '; 4: mine'), version(4, '; 4: theirs')), version(5, '; 4: theirs; 5: mine'));
+  assert.equal(nextVersion(base, version(5, '; 4: mine; 5: mine, too'), version(5, '; 4: theirs (one; two); 5: $& theirs')), version(7, '; 4: theirs (one; two); 5: $& theirs; 6: mine; 7: mine, too'));
+  // If only one raised it, or neither, git does it.
+  assert.equal(nextVersion(base, version(4, '; 4: mine'), base), null);
+  assert.equal(nextVersion(base, base, version(4, '; 4: theirs')), null);
+  // What isn't understood is left to somebody.
+  assert.equal(nextVersion(base, version(4, ''), version(4, '; 4: theirs')), undefined);
+  assert.equal(nextVersion(base, version(4, ' (sic); 4: mine').replace('team', 'two'), version(4, '; 4: theirs')), undefined);
+  assert.equal(nextVersion(base, version(2, ''), version(4, '; 4: theirs')), undefined);
+});
+
+type Files = Record<string, string>;
+const VERSIONS = 'src/protocol.ts', FIGHTS = 'test/golden/replays.json';
+const BASE: Files = { [VERSIONS]: `// Messages\n\n\n${version(3, '')}\n\n\nexport type A = 1;\n`, [FIGHTS]: '{\n "a": 1,\n "b": 1\n}\n', 'a.txt': 'one\ntwo\n' };
+
+/** A clone with a main and a PR's branch `flak` that both start from BASE, and the "GitHub" it was cloned from. */
+function repo(t: TestContext, ours: Files, main: Files) {
+  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-queue-')), root = path.join(folder, 'clone'), origin = path.join(folder, 'origin');
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(folder, 'config'), GIT_CONFIG_SYSTEM: '/dev/null' };
+  writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\n name = Committer\n email = committer@example.com\n[init]\n defaultBranch = main\n');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  mkdirSync(root);
+  execFileSync('git', ['init', '--quiet', '--bare', origin], { env });
+  git('init', '--quiet');
+  git('remote', 'add', 'origin', origin);
+  git('config', 'user.name', 'Committer'); // (for the commits that the tool makes)
+  git('config', 'user.email', 'committer@example.com');
+  const commit = (files: Files, message: string) => {
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), text);
+    }
+    git('add', '-A');
+    git('commit', '--quiet', '--allow-empty', '--author', 'Author <author@example.com>', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  commit(BASE, 'base');
+  git('checkout', '--quiet', '-b', 'flak');
+  const head = commit(ours, 'flak');
+  git('checkout', '--quiet', 'main');
+  const tip = commit(main, 'main moves');
+  git('push', '--quiet', 'origin', 'main', 'flak');
+  return { root, origin, git, commit, env, head, main: tip };
+}
+
+const recordNothing = () => Promise.reject(new Error('nothing to record'));
+
+test('main is merged into a PR without touching the checkout, and in the name of the PR\'s author', async (t) => {
+  const { root, git, head, main } = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  const { commit, settled } = await bringIn(root, head, main, recordNothing);
+  assert.deepEqual(settled, []);
+  assert.deepEqual(git('log', '-1', '--format=%P|%an <%ae>', commit), `${head} ${main}|Author <author@example.com>`);
+  assert.equal(git('ls-tree', '-r', '--name-only', commit), ['a.txt', 'b.txt', 'c.txt', VERSIONS, FIGHTS].join('\n'));
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(git('worktree', 'list').split('\n').length, 1);
+});
+
+test('a version that both raised, and fights that both changed, are settled', async (t) => {
+  const { root, git, head, main } = repo(t,
+    { [VERSIONS]: BASE[VERSIONS].replace(version(3, ''), version(4, '; 4: mine')).replace('A = 1', 'A = 2'), [FIGHTS]: '{\n "a": 2,\n "b": 1\n}\n' },
+    { [VERSIONS]: BASE[VERSIONS].replace(version(3, ''), version(4, '; 4: theirs')).replace('// Messages', '// The messages'), [FIGHTS]: '{\n "a": 3,\n "b": 1\n}\n' });
+  const { commit, settled } = await bringIn(root, head, main, async (folder) => {
+    assert.match(readFileSync(path.join(folder, VERSIONS), 'utf8'), /VERSION = 5/, 'recorded with everything else in place');
+    writeFileSync(path.join(folder, FIGHTS), 'both\n');
+  });
+  assert.deepEqual(settled, ['PROTOCOL_VERSION is 5', 'the fights are recorded again']);
+  assert.equal(git('show', `${commit}:${VERSIONS}`), `// The messages\n\n\n${version(5, '; 4: theirs; 5: mine')}\n\n\nexport type A = 2;`);
+  assert.equal(git('show', `${commit}:${FIGHTS}`), 'both');
+});
+
+test('a version that both raised to the same line is told apart all the same, and fights are recorded again even if git sees no conflict', async (t) => {
+  const four = { [VERSIONS]: BASE[VERSIONS].replace(version(3, ''), version(4, '; 4: new messages')) };
+  const { root, git, head, main } = repo(t, { ...four, [FIGHTS]: BASE[FIGHTS] + 'mine' }, { ...four, [FIGHTS]: `theirs${BASE[FIGHTS]}` });
+  let recorded = 0;
+  const { commit } = await bringIn(root, head, main, async () => { recorded++; });
+  assert.match(git('show', `${commit}:${VERSIONS}`), /VERSION = 5;.*; 4: new messages; 5: new messages$/m);
+  assert.equal(recorded, 1);
+});
+
+test('an edit to the version\'s notes is kept, or left to somebody if the other side raised it', async (t) => {
+  const fixed = { [VERSIONS]: BASE[VERSIONS].replace('random ship', 'a random ship') }, raised = { [VERSIONS]: BASE[VERSIONS].replace(version(3, ''), version(4, '; 4: more')) };
+  const one = repo(t, fixed, { [VERSIONS]: BASE[VERSIONS].replace('A = 1', 'A = 2') }), done = await bringIn(one.root, one.head, one.main, recordNothing);
+  assert.match(one.git('show', `${done.commit}:${VERSIONS}`), /3: a random ship$[^]*A = 2/m);
+  for (const [ours, main] of [[fixed, raised], [raised, fixed]]) {
+    const r = repo(t, ours, main);
+    await assert.rejects(bringIn(r.root, r.head, r.main, recordNothing), Conflict);
+  }
+  // It raised nothing, so nothing was settled.
+  const none = repo(t, { [VERSIONS]: BASE[VERSIONS].replace('A = 1', 'A = 2') }, raised);
+  assert.deepEqual((await bringIn(none.root, none.head, none.main, recordNothing)).settled, []);
+  // Notes that say nothing of the new version can't be put in order.
+  const unclear = repo(t, { [VERSIONS]: BASE[VERSIONS].replace(version(3, ''), version(4, '')) }, raised);
+  await assert.rejects(bringIn(unclear.root, unclear.head, unclear.main, recordNothing), /protocol\.ts/);
+  const same = { [VERSIONS]: BASE[VERSIONS].replace(version(3, ''), version(4, '')) }, silent = repo(t, same, same); // git sees nothing wrong with this
+  await assert.rejects(bringIn(silent.root, silent.head, silent.main, recordNothing), /protocol\.ts/);
+});
+
+test('a PR that has all of main stays as it is, and one that has nothing in common with it says so', async (t) => {
+  const r = repo(t, {}, {});
+  assert.deepEqual(await bringIn(r.root, r.main, r.main, recordNothing), { commit: r.main, settled: [] });
+  const base = r.git('rev-parse', 'main~1');
+  assert.deepEqual(await bringIn(r.root, r.head, base, recordNothing), { commit: r.head, settled: [] });
+});
+
+test('the fights are recorded by the PR\'s own tests with main in it, and what goes wrong with that is shown', async (t) => {
+  const inside = process.env.NODE_TEST_CONTEXT; // (with it, node runs no tests inside a test)
+  delete process.env.NODE_TEST_CONTEXT;
+  t.after(() => { process.env.NODE_TEST_CONTEXT = inside; });
+  const tool = { 'tools/test.ts': readFileSync(new URL('../tools/test.ts', import.meta.url), 'utf8') };
+  const recorder = (body: string) => ({ 'test/replays.test.ts': `import { test } from 'node:test';\nimport { writeFileSync } from 'node:fs';\ntest('every fight', () => { ${body} });\n` });
+  const fights = (n: number) => ({ [FIGHTS]: `{ "a": ${n} }` });
+  const good = repo(t, { ...tool, ...fights(2) }, { ...recorder(`if (process.env.RECORD_REPLAYS) writeFileSync('${FIGHTS}', 'recorded');`), ...fights(3) });
+  const { commit } = await bringIn(good.root, good.head, good.main);
+  assert.equal(good.git('show', `${commit}:${FIGHTS}`), 'recorded');
+  const bad = repo(t, { ...tool, ...fights(2) }, { ...recorder(`throw new Error('a ship is in two places');`), ...fights(3) });
+  await assert.rejects(bringIn(bad.root, bad.head, bad.main), (e) => e instanceof Conflict && /can't be recorded again[^]*a ship is in two places/.test(e.message));
+});
+
+test('any other conflict is left to somebody, and named', async (t) => {
+  const { root, git, head, main } = repo(t, { 'a.txt': 'mine\n', [VERSIONS]: BASE[VERSIONS].replace('A = 1', 'A = 2') }, { 'a.txt': 'theirs\n', [VERSIONS]: BASE[VERSIONS].replace('A = 1', 'A = 3') });
+  await assert.rejects(bringIn(root, head, main, recordNothing), (e) => e instanceof Conflict && /a\.txt/.test(e.message) && /protocol\.ts/.test(e.message));
+  assert.equal(git('worktree', 'list').split('\n').length, 1);
+});
+
+// ---- The stamps ----
+
+test('stamps move along with main brought in, and say where the work was done', () => {
+  const [A, B, C, D] = ['a', 'b', 'c', 'd'].map((c) => c.repeat(40));
+  const body = withStamp(withStamp('Fixes it.', 'review', A, '4 fixed (all of them)'), 'verify', A, 'Played it');
+  const once = carried(body, A, B, D, ['PROTOCOL_VERSION is 5']);
+  assert.ok(hasStamp(once, 'review', B) && hasStamp(once, 'verify', B) && !once.includes(A));
+  assert.match(once, /: 4 fixed \(all of them\) \(Done at aaaaaaa; since then the merge queue brought in main, up to ddddddd; PROTOCOL_VERSION is 5\.\)$/m);
+  const twice = carried(once, B, C, D, []);
+  assert.match(twice, /: Played it \(Done at aaaaaaa; since then the merge queue brought in main, up to ddddddd; PROTOCOL_VERSION is 5\.\)$/m);
+  assert.match(carried(once, B, C, D, ['PROTOCOL_VERSION is 6', 'the fights are recorded again']), /up to ddddddd; PROTOCOL_VERSION is 6; the fights are recorded again\.\)$/m);
+  assert.ok(twice.endsWith('Fixes it.'));
+  // A stamp for some other commit doesn't come along.
+  assert.equal(carried(body, B, C, D, []), body);
+});
+
+// ---- The whole of it, with git for real and a stand-in for GitHub ----
+
+/** Runs `pr merge 7` in the clone. `more` is added to the stand-in, which knows the PR by what is on `origin`. Returns what it did. */
+async function merge(r: ReturnType<typeof repo>, { ci = 'success', hook = '', more = {} as object } = {}) {
+  // `hook` runs before each answer. `s` is kept from one to the next.
+  const at = path.join(r.root, '..'), state = path.join(at, 'state.json');
+  const stamped = withStamp(withStamp('', 'review', r.head, 'fine'), 'verify', r.head, 'played');
+  writeFileSync(state, JSON.stringify({ body: stamped, comments: [], merged: null, ...more }));
+  writeFileSync(path.join(at, 'gh'), `#!${process.execPath}
+const fs = require('fs'), { execFileSync } = require('child_process'), state = ${JSON.stringify(state)}, s = JSON.parse(fs.readFileSync(state, 'utf8'));
+const args = process.argv.slice(3), url = args.find((a) => a.startsWith('repos/')).replace('repos/sskirby/kirby-melee/', ''), x = args.indexOf('-X'), method = x < 0 ? 'GET' : args[x + 1];
+const fields = Object.fromEntries(args.flatMap((a, i) => args[i - 1] === '-f' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : []));
+const git = (...a) => execFileSync('git', ['--git-dir', ${JSON.stringify(r.origin)}, ...a], { encoding: 'utf8' }).trim();
+const head = git('rev-parse', 'flak'), first = ${JSON.stringify(r.head)}, now = new Date().toISOString(), us = 'OWNER';
+const check = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion, html_url: '' });
+const fail = (why) => { fs.writeFileSync(state, JSON.stringify(s)); console.error('gh: ' + why); process.exit(1); };
+let pull = {};
+${hook}
+const answer = () => {
+  if (url === 'pulls/7' && method === 'PATCH') { s.body = fields.body; return {}; }
+  if (url === 'pulls/7') return { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: s.body, author_association: us, head: { sha: head, ref: 'flak', repo: { full_name: 'sskirby/kirby-melee' } }, base: { ref: 'main' }, ...pull };
+  if (url.startsWith('commits/') && !url.slice(8).includes('/')) return { commit: { message: git('log', '-1', '--format=%B', url.slice(8)) }, parents: git('log', '-1', '--format=%P', url.slice(8)).split(' ').map((sha) => ({ sha })) };
+  if (url.startsWith('pulls/7/reviews')) return [{ body: 'Adversarial review: fine', author_association: us }];
+  if (url.startsWith('pulls/7/files')) return [{ filename: 'src/ai.ts' }];
+  if (url === 'pulls/7/merge') { s.merged = fields.sha; return { sha: 'b'.repeat(40) }; }
+  if (url.startsWith('compare/')) { const from = url.slice(8, 48), files = git('diff', '--name-only', from + '...main').split('\\n').filter(Boolean); return { ahead_by: Number(git('rev-list', '--count', from + '..main')), files: files.map((filename) => ({ filename })) }; }
+  if (url.includes('/check-runs')) return { check_runs: [check(1, 'unit', head === first ? 'success' : ${JSON.stringify(ci)}), check(2, 'CI passed', head === first ? 'success' : ${JSON.stringify(ci)})] };
+  if (url.includes('/statuses')) return [{ id: 1, context: 'Reviewed and verified', state: s.body.split(head).length === 3 ? 'success' : 'pending', description: 'x', target_url: null, creator: { login: 'github-actions[bot]' } }];
+  if (url.startsWith('actions/workflows/pages.yml')) return { workflow_runs: [{ id: 5, head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', html_url: '' }] };
+  if (url.startsWith('actions/jobs/')) return 'It broke';
+  if (url === 'issues/292/comments') { const c = { id: 100, body: fields.body, updated_at: now, author_association: us }; s.comments.push(c); return c; }
+  if (url.startsWith('issues/292/comments?')) return s.comments;
+  const c = s.comments.find((c) => url === 'issues/comments/' + c.id);
+  if (c && method === 'DELETE') { s.comments.splice(s.comments.indexOf(c), 1); return ''; }
+  if (c) return Object.assign(c, { body: fields.body, updated_at: now });
+  console.error('gh: Not Found (HTTP 404) ' + url); process.exit(1);
+};
+const a = answer();
+fs.writeFileSync(state, JSON.stringify(s));
+process.stdout.write(typeof a === 'string' ? a : JSON.stringify(a));
+`, { mode: 0o755 });
+  const env = { ...r.env, PATH: `${at}${path.delimiter}${process.env.PATH}`, PR_POLL_SECONDS: '0.01' };
+  const [ok, said] = await new Promise<[boolean, string]>((resolve) => {
+    execFile(process.execPath, [fileURLToPath(new URL('../tools/pr.ts', import.meta.url)), 'merge', '7'], { cwd: r.root, env, timeout: 40_000 }, (error, out, err) => resolve([!error, out + err]));
+  });
+  return { ok, said, head: execFileSync('git', ['rev-parse', 'flak'], { cwd: r.origin, encoding: 'utf8' }).trim(), ...JSON.parse(readFileSync(state, 'utf8')) as { body: string; comments: unknown[]; merged: string | null } };
+}
+
+test('merge brings main into a PR that lacks it, moves its stamps, and merges what was tested', async (t) => {
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), done = await merge(r);
+  assert.ok(done.ok, done.said);
+  assert.match(done.said, /^Brought main into PR 7 .*\nMerged PR 7 /);
+  assert.notEqual(done.merged, r.head);
+  assert.equal(done.merged, done.head);
+  assert.equal(r.git('ls-remote', 'origin', 'flak').split('\t')[0], done.merged);
+  assert.ok(hasStamp(done.body, 'review', done.merged!) && hasStamp(done.body, 'verify', done.merged!));
+  assert.deepEqual(done.comments, []);
+});
+
+test('merge takes a PR as it is when main only has new prose', async (t) => {
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'README.md': 'theirs\n', '.claude/skills/x/SKILL.md': 'theirs\n' }), done = await merge(r);
+  assert.ok(done.ok, done.said);
+  assert.equal(done.merged, r.head);
+});
+
+test('merge waits for its turn, and brings in what main got meanwhile', async (t) => {
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'PR 6\n' });
+  r.git('push', '--quiet', '--force', 'origin', 'main~1:main');
+  // PR 6 is before it, takes a while, and is then merged.
+  const hook = `s.polls = (s.polls ?? 0) + (url.startsWith('issues/292/comments?') ? 1 : 0);
+s.comments = s.comments.filter((c) => c.id !== 6);
+if (s.polls < 6) s.comments.unshift({ id: 6, body: ${JSON.stringify(ticketText(6))}, updated_at: now, author_association: us });
+else git('update-ref', 'refs/heads/main', '${r.main}');`;
+  const done = await merge(r, { hook });
+  assert.ok(done.ok, done.said);
+  assert.match(done.said, /^Waiting for its turn, after PR 6\.\nBrought main into PR 7 /);
+  assert.equal(execFileSync('git', ['show', `${done.merged}:c.txt`], { cwd: r.origin, encoding: 'utf8' }), 'PR 6\n');
+});
+
+test('merge stops, and lets the next PR have its turn, if the tests fail with main or it can\'t be brought in', async (t) => {
+  const red = await merge(repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), { ci: 'failure' });
+  assert.match(red.said, /Failed on [0-9a-f]{7} \(PR 7\)/);
+  const r = repo(t, { 'a.txt': 'mine\n' }, { 'a.txt': 'theirs\n' }), conflict = await merge(r);
+  assert.match(conflict.said, /needs somebody to merge main into it: .*a\.txt/);
+  assert.equal(conflict.head, r.head, 'nothing is pushed');
+  for (const { ok, merged, comments } of [red, conflict]) assert.deepEqual([ok, merged, comments], [false, null, []]);
+});
+
+test('merge goes on when GitHub fails to answer now and then', async (t) => {
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  // The first request of each kind fails.
+  const done = await merge(r, { more: { failed: [] }, hook: "const kind = method + url.replace(/[0-9a-f]{40}/, ''); if (!url.includes('/merge') && !s.failed.includes(kind)) { s.failed.push(kind); fail('Bad Gateway (HTTP 502)'); }" });
+  assert.ok(done.ok, done.said);
+  assert.deepEqual(done.comments, []);
+});
+
+test('merge tries again when main moved at the last moment, and gives up in the end', async (t) => {
+  const refuse = (times: number) => `if (url === 'pulls/7/merge' && (s.refused = (s.refused ?? 0) + 1) <= ${times}) fail('Base branch was modified. Review and try the merge again. (HTTP 405)');`;
+  const twice = await merge(repo(t, {}, {}), { hook: refuse(2) }), always = await merge(repo(t, {}, {}), { hook: refuse(99) });
+  assert.ok(twice.ok && twice.merged, twice.said);
+  assert.match(always.said, /Gave up on PR 7/);
+  assert.deepEqual([always.ok, always.comments], [false, []]);
+  // GitHub merged it, and only the answer was lost.
+  const lost = await merge(repo(t, {}, {}), { hook: `if (url === 'pulls/7/merge') { s.merged = fields.sha; fail('Bad Gateway (HTTP 502)'); }
+if (s.merged) pull = { state: 'closed', merged: true, merge_commit_sha: 'b'.repeat(40) };` });
+  assert.ok(lost.ok, lost.said);
+  assert.match(lost.said, /^Merged PR 7 .*\nbbbbbbb is live/);
+  // Main moves while the tests run: what is merged has been tested with that too.
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  r.git('push', '--quiet', '--force', 'origin', 'main~1:main');
+  const moved = await merge(r, { hook: `if (url.includes('/statuses') && (s.asked = (s.asked ?? 0) + 1) === 2) git('update-ref', 'refs/heads/main', '${r.main}');` });
+  assert.ok(moved.ok, moved.said);
+  assert.equal(r.git('ls-remote', 'origin', 'flak').split('\t')[0], moved.merged);
+  assert.equal(execFileSync('git', ['show', `${moved.merged}:c.txt`], { cwd: r.origin, encoding: 'utf8' }), 'theirs\n');
+});
+
+test('merge doesn\'t go ahead once it has lost its turn', async (t) => {
+  // Its ticket is gone when the tests are over, and PR 6 has the turn for a while.
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  const hook = `if (head !== first && url.includes('/statuses') && !s.lost) { s.lost = 1; s.comments = [{ id: 6, body: ${JSON.stringify(ticketText(6))}, updated_at: now, author_association: us }]; }
+if (s.lost && url.startsWith('issues/292/comments?') && ++s.lost > 6) s.comments = s.comments.filter((c) => c.id !== 6);
+if (url === 'pulls/7/merge' && s.comments.some((c) => c.id === 6)) fail('merged out of turn');`;
+  const done = await merge(r, { hook });
+  assert.ok(done.ok, done.said);
+  assert.match(done.said, /Waiting for its turn, after PR 6/);
+});
+
+test('merge stops if the PR is closed, pushed to, made a draft or sent elsewhere while it waits', async (t) => {
+  const changes: [RegExp, string][] = [
+    [/is closed/, "pull = { state: 'closed' }"], [/is a draft/, 'pull = { draft: true }'], [/goes into other, not main/, "pull = { base: { ref: 'other' } }"],
+    [/got a new commit/, "pull = { head: { sha: 'c'.repeat(40), ref: 'flak', repo: { full_name: 'sskirby/kirby-melee' } } }"],
+  ];
+  for (const when of ['s.comments.length', 'head !== first']) {
+    await Promise.all(changes.map(async ([why, change]) => {
+      const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), done = await merge(r, { hook: `if (${when}) ${change};` });
+      assert.match(done.said, why);
+      assert.deepEqual([done.ok, done.merged, done.comments], [false, null, []], done.said);
+      if (when === 's.comments.length') assert.equal(done.head, r.head, 'nothing is pushed');
+    }));
+  }
+});
+
+test('merge doesn\'t bring back a commit that was taken out of the PR meanwhile', async (t) => {
+  const r = repo(t, { 'secret.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), before = r.git('rev-parse', 'flak~1');
+  const done = await merge(r, { hook: `if (url.startsWith('compare/')) git('update-ref', 'refs/heads/flak', '${before}');` });
+  assert.deepEqual([done.ok, done.merged, done.head, done.comments], [false, null, before, []], done.said);
+});
+
+test('a merge that was cut off after it brought in main can be run again', async (t) => {
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  const hook = "if (url === 'pulls/7' && method === 'PATCH') fail('Forbidden (HTTP 403)');";
+  const cut = await merge(r, { hook });
+  assert.ok(!cut.ok && cut.head !== r.head, cut.said);
+  // What somebody has added to it since has no stamps.
+  r.git('fetch', '--quiet', 'origin', 'flak');
+  r.git('checkout', '--quiet', '--detach', 'FETCH_HEAD');
+  writeFileSync(path.join(r.root, 'more.txt'), 'more\n');
+  r.git('add', '-A');
+  r.git('commit', '--quiet', '--amend', '--no-edit');
+  r.git('push', '--quiet', '--force', 'origin', 'HEAD:flak');
+  assert.match((await merge(r, { more: { body: cut.body } })).said, /Not ready to merge: no "Reviewed" stamp/);
+  r.git('push', '--quiet', '--force', 'origin', `${cut.head}:flak`);
+  const again = await merge(r, { more: { body: cut.body } });
+  assert.ok(again.ok, again.said);
+  assert.equal(again.merged, cut.head);
+  assert.match(again.body, /played \(Done at/);
+  // Nobody's own merge of main gets the stamps like that.
+  const own = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  own.git('checkout', '--quiet', 'flak');
+  own.git('merge', '--quiet', '-m', 'Merge main', 'main');
+  own.git('push', '--quiet', 'origin', 'flak');
+  assert.match((await merge(own)).said, /Not ready to merge: no "Reviewed" stamp/);
+});
+
+test('merge asks for the stamps on the commit it merges, and for its tests before it joins the queue', async (t) => {
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
+  const unstamped = await merge(r, { hook: "if (url.includes('/statuses') && head !== first) s.body = '';" });
+  assert.match(unstamped.said, /"Reviewed and verified" is still waiting/);
+  assert.equal(unstamped.merged, null);
+  const red = await merge(repo(t, {}, {}), { hook: "if (url.includes('/check-runs')) { s.log = (s.log ?? 0) + s.comments.length; console.log(JSON.stringify({ check_runs: [{ id: 2, name: 'unit', status: 'completed', conclusion: 'failure', html_url: '' }, { id: 3, name: 'CI passed', status: 'completed', conclusion: 'failure', html_url: '' }] })); fs.writeFileSync(state, JSON.stringify(s)); process.exit(); }" });
+  assert.match(red.said, /^Failed on/);
+  assert.equal((red as unknown as { log: number }).log, 0, 'it had no ticket yet');
+});
+
+test('merge believes git, not GitHub, about a conflict', async (t) => {
+  const done = await merge(repo(t, { 'b.txt': 'mine\n' }, {}), { hook: "if ((s.asked = (s.asked ?? 0) + 1) < 12) pull = { mergeable_state: 'dirty' };" });
+  assert.ok(done.ok, done.said);
+});
+
+test('what main got counts as prose only if nothing else can have changed', async (t) => {
+  const brought = async (hook: string) => (await merge(repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), { hook: `if (url.startsWith('compare/') && head === first) { console.log(JSON.stringify({ ahead_by: 1, files: ${hook} })); process.exit(); }` })).said.includes('Brought main');
+  assert.deepEqual(await Promise.all(["[{ filename: 'README.md' }]", "[{ filename: 'docs/config-reference.md' }]", "[{ filename: 'a.md', previous_filename: 'src/a.ts' }]", "Array(300).fill({ filename: 'README.md' })", 'undefined'].map(brought)), [false, true, true, true, true]);
+});
