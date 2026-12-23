@@ -1,7 +1,7 @@
 // The rules of an online game around its matches (OnlineSession in src/online.ts): joining,
 // picking, starting, ending and rematches, team battles, spectators, the host's tweaks, and
 // losing the other side. Two or more sessions talk to each other in one process (test/room.ts).
-// How a match ends is also modelled in tla/Match.tla. What shows on the screen is in e2e/online.spec.ts.
+// How a match ends is also modelled in tla/Match.tla. What shows on the screen is in test/online-screens.test.ts.
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { room, browser, shipped, sleepThrough, wait, Room } from './room.ts';

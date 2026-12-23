@@ -19,9 +19,9 @@ import { transformWithOxc } from 'vite';
 import { loadConfig } from '../src/config.ts';
 import { tweakedReadJson } from '../src/tweaks.ts';
 import { fakeGpu } from './fakes/gpu.ts';
+import { fakeEditor } from './fakes/editor.ts';
 import { newPage, type Page } from './fakes/page.ts';
 import { readJson } from './helpers.ts';
-import type { ConfigEditor } from '../src/editor.ts';
 import type { Game as RealGame } from '../src/main.ts';
 import type { TweakFiles } from '../src/types.ts';
 
@@ -119,6 +119,15 @@ export class BareGame {
   /** The players look at another window. */
   blur(): void { this.page.window.send('blur'); }
 
+  /** The page goes out of sight, or (`hidden` false) comes back. */
+  hide(hidden = true): void {
+    this.page.document.visibilityState = hidden ? 'hidden' : 'visible';
+    this.page.document.send('visibilitychange');
+  }
+
+  /** The tab closes, or goes to another page. `kept`: the browser keeps this one, to show again on Back. */
+  leave(kept = false): void { this.page.window.send('pagehide', { persisted: kept }); }
+
   /** The HTML of every element with this attribute, such as `id="over"`. */
   all(attribute: string): string[] { return elements(this.screen.html, attribute); }
 
@@ -131,6 +140,9 @@ export class BareGame {
 
   /** The words in the element with this id. */
   text(id: string): string { return words(this.html(`id="${id}"`)); }
+
+  /** The words on the buttons in the element with this id. */
+  buttons(id: string): string[] { return [...this.html(`id="${id}"`).matchAll(/<button.*?<\/button>/gs)].map(([b]) => words(b)); }
 
   /** Whether the element with this id is on the screen. */
   shows(id: string): boolean { return this.all(`id="${id}"`).length > 0; }
@@ -161,7 +173,7 @@ export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: Tw
   const page = newPage(saved), tweaked = Object.keys(files).length;
   const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
   const screen = new Screen();
-  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: { isOpen: false, saving: false, edits: { live: false, ships: [] } } as unknown as ConfigEditor });
+  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: fakeEditor });
   game.setManual();
   game.setRendering(false);
   game.startDemo();

@@ -4,7 +4,7 @@
 
 import { loadConfig, readJsonWithin } from './config.ts';
 import { countFightFiles, tweakedReadJson } from './tweaks.ts';
-import { ConfigEditor } from './editor.ts';
+import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
@@ -71,7 +71,7 @@ export class Game extends MatchFlow {
   /** The page's own title, while the tab says something else (notify). */
   ownTitle: string | null = null;
   ui: Ui;
-  editor!: ConfigEditor;
+  editor: ConfigEditor;
   last = 0;
   onStopped?: (err: unknown) => void;
   /** Called once the game runs well enough to be used. */
@@ -104,7 +104,7 @@ export class Game extends MatchFlow {
   fps = { on: new URLSearchParams(location.search).has('fps'), frames: 0, since: 0, text: '' };
 
   /** `standIns`: for the unit tests, which have neither a GPU nor a page to draw on (test/bare-game.ts). */
-  constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: ConfigEditor }) {
+  constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: (options: ConfigEditorOptions) => ConfigEditor }) {
     super(config, tweaks);
     this.colors = config.game.render.playerColors;
     this.renderer = new Renderer($('#view'), config.game, standIns?.gpu);
@@ -115,8 +115,8 @@ export class Game extends MatchFlow {
     this.sound = new Sound(config.sound);
     this.lobby = new OnlineLobby(this);
     this.ui = standIns?.ui ?? mountUi($('#ui'), this);
-    if (standIns) this.editor = standIns.editor;
-    else this.setupEditor();
+    const options = this.editorOptions();
+    this.editor = standIns ? standIns.editor(options) : new ConfigEditor(options);
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => {
       if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
@@ -198,8 +198,9 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- config tweaks
 
-  setupEditor() {
-    this.editor = new ConfigEditor({
+  /** What the config editor needs of the game. */
+  editorOptions(): ConfigEditorOptions {
+    return {
       root: $('#tweaks'),
       readJson: savingReadJson,
       ships: this.config.ships,
@@ -209,7 +210,7 @@ export class Game extends MatchFlow {
       onClose: () => { if (this.stoppedBehindEditor) this.stoppedBehindEditor(); else this.showMenu(); },
       onFailed: (reason) => this.saveFailed(reason),
       onSettled: () => { this.online?.maybeStart(); this.render(); },
-    });
+    };
   }
 
   /** The editor could not save or apply its tweaks. If it has closed, the game says so, and the host is not ready: it expected the new rules. */
