@@ -1175,18 +1175,21 @@ test('a guest sent a broken ending, or a world that only breaks once it is drawn
   test.slow();
   const { host, guest } = await duelUnderway(browser);
   // The toast is read in the same go: on a busy machine, what was drawn keeps the page for so long that the toast's few seconds are over before the test can look again.
-  const toast = await guest.page.evaluate(() => {
+  const drawn = await guest.page.evaluate(() => {
     const k = window.kirbyMelee, w = k.world!;
     k.setRendering(true);
+    k.updateAbilityLabels = () => {}; // the HUD's labels would meet the empty ships as the result comes up, before any drawing
     // Everything the checks look at is there, but the ships themselves are empty.
     const s = { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
     k.online!.receive({ type: 'over', n: 0, s });
+    const onlineBeforeDrawing = !!k.online;
     k.acc = 0;
     k.tick(0.001); // too short for a step, so drawing is the first to meet it
-    return document.querySelector('#toast')?.textContent;
+    return { onlineBeforeDrawing, toast: document.querySelector('#toast')?.textContent };
   });
+  expect(drawn.onlineBeforeDrawing).toBe(true);
   expect((await state(guest)).state).toBe('menu');
-  expect(toast).toContain('Something went wrong in the online game');
+  expect(drawn.toast).toContain('Something went wrong in the online game');
   await guest.page.evaluate(() => { for (let i = 0; i < 3; i++) window.kirbyMelee.tick(1 / 60); });
   expect(await guest.page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);
   expect(guest.errors).toEqual([]);
