@@ -246,7 +246,13 @@ for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
     await page.keyboard.up(' ');
     expect(deleted).toBe(1);
     await expect(note).toContainText('Try again in a minute');
-    // What sends a bare click hears what to do.
+    // What sends a bare click hears what to do, also after a key.
+    await button.press('Enter');
+    await page.evaluate(() => { const g = window.kirbyMelee; g.setMode('duel'); g.setMode('gauntlet'); });
+    await tab.click();
+    await expect(note).toContainText('Try again in a minute');
+    await button.press('Enter');
+    await expect(note).toHaveText('Hold the button for a second.');
     await button.evaluate((b) => (b as HTMLButtonElement).click());
     await expect(note).toHaveText('Hold the button for a second.');
 

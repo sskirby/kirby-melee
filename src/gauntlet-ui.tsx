@@ -126,7 +126,7 @@ export function DeleteRuns({ g }: GameProps) {
         <>
           <span id="delete-note" className="min-w-0 flex-1">
             <span aria-live="polite" className="text-gold">{hint && 'Hold the button for a second.'}</span>
-            {hint ? null : news && !busy ? <span className="text-gold">{news}</span> : (
+            {hint ? null : news && !busy && deleting !== 'deleted' /* those here were sent since */ ? <span className="text-gold">{news}</span> : (
               <>
                 <span className="short:[display:none] phone:inline">{runs} sent from this browser. Deleting {them} is for good.</span>
                 <span className="[display:none] short:inline phone:[display:none]">{runs} sent. No undo.</span>

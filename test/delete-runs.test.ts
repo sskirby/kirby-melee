@@ -147,6 +147,21 @@ test('a run sent while others are being deleted is not one of them', async () =>
   assert.deepEqual(kept(p).map((k) => k.seed), [2]);
 });
 
+test('nor is one that is sent while those on their way are waited for', async () => {
+  const p = await menu(), { leaderboard } = p.game, replies: ((_: object) => void)[] = [];
+  answer = (url, body) => (url.endsWith('/delete') ? usual(url, body) : new Promise((r) => { replies.push(r); }));
+  const first = leaderboard.send(run(1), 'Ann');
+  p.game.deleteRuns();
+  leaderboard.nextRun();
+  const second = leaderboard.send(run(2), 'Ann');
+  for (const reply of replies) reply({ taken: true, deletable: true });
+  await Promise.all([first, second]);
+  await settle();
+  assert.deepEqual(asked.slice(2).map((a) => a.body), [{ secrets: [asked[0].body.secret] }]);
+  assert.deepEqual(kept(p).map((k) => k.seed), [2]);
+  assert.match(shown(p), /^1 run sent from this browser/, 'and not that it is deleted');
+});
+
 test('only runs that the service has with their secret count as deletable', async () => {
   const p = await menu(), { leaderboard } = p.game;
   for (const [seed, said] of [[1, { taken: true }], [2, { error: 'sent-before', deletable: false }]] as const) {
@@ -171,6 +186,24 @@ test('runs deleted unsent are not said to be sent', async () => {
   assert.deepEqual(asked.map((a) => a.url), ['/runs', '/runs/delete']);
   assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
   assert.doesNotMatch(p.text('announcer'), /All your runs are sent/);
+});
+
+test('nor are those that another tab deleted', async () => {
+  for (const seeds of [[1, 2], [1]]) {
+    const p = await menu({ 'kirbyMelee.unsentRuns': JSON.stringify(seeds.map((seed) => ({ run: run(seed), name: 'Ann', at: Date.now(), tries: 3 }))) });
+    let reply = (_: object): void => {};
+    answer = () => new Promise((r) => { reply = r; });
+    p.game.setMyName('Ann');
+    p.game.resendRuns();
+    await settle();
+    for (const key of [KEY, 'kirbyMelee.unsentRuns']) p.page.localStorage.removeItem(key);
+    p.page.window.send('storage');
+    answer = usual;
+    reply({ taken: true, deletable: true });
+    await settle();
+    assert.ok(!p.game.leaderboard.resending);
+    assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
+  }
 });
 
 test('after deleting, the list is asked for again, past what the browser kept of it', async () => {

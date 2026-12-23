@@ -149,14 +149,14 @@ export function HoldButton({ onHeld, onTap, className, ...props }: Omit<Componen
   };
   const release = () => { if (timer.current) { stop(); onTap(); } };
   const keyed = useRef(false);
-  const byKey = (act: () => void) => (e: ReactKeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { keyed.current = true; act(); } };
+  const byKey = (act: () => void) => (e: ReactKeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) act(); };
   // A click by neither key nor pointer is a screen reader's or a voice's, which gets to hear what to do.
   const click = (e: ReactMouseEvent) => { if (!e.detail && !keyed.current) onTap(); keyed.current = false; };
   const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: held ? '100% 100%' : '0 100%', transition: held ? `background-size ${HOLD_SECONDS}s linear` : 'none' };
   return (
     <button {...props} style={fill} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
             onPointerDown={(e) => { if (!e.button) start(); }} onPointerUp={release} onPointerLeave={stop /* (a finger that scrolls too) */}
-            onKeyDown={byKey(start)} onKeyUp={byKey(release)} onBlur={stop} onClick={click} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */} />);
+            onKeyDown={byKey(() => { keyed.current = true; start(); })} onKeyUp={byKey(release)} onBlur={stop} onClick={click} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */} />);
 }
 
 /** A big button in the bar at the bottom of a menu: a size smaller on a phone. */
