@@ -44,8 +44,8 @@
 import { loadConfig, browserReadJson, DownloadError } from './config.ts';
 import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
 import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
-import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
-import { asReported, countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
+import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, playersCanMend, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
+import { asReported, countEvent, reportError, reportOutOfTurn, reportOverLimit, reportPlayerProblem } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
 import { otherRelease, type Release } from './release.ts';
 import { isHazardLevel } from './hazard-level.ts';
@@ -170,9 +170,15 @@ function rememberInvite(code: string): void {
   history.replaceState(history.state, '', url.href);
 }
 
-/** Tell the reports how hosting or joining failed (never the room code): an error in Sentry, a count in GoatCounter. */
+/** Tell Sentry of an online failure of this kind: in its logs if players can mend it, or else as an error. */
+function reportOnline(err: Error, kind: string, where: Record<string, string>): void {
+  const report = playersCanMend(kind) ? reportPlayerProblem : reportError;
+  report(err, { where: 'online', ...where, kind });
+}
+
+/** Tell the reports how hosting or joining failed (never the room code): Sentry (reportOnline), and a count in GoatCounter. */
 export function reportJoinFailure(role: 'host' | 'join' | 'watch', e: JoinError): void {
-  reportError(e, { where: 'online', role, stage: e.stage, kind: e.kind });
+  reportOnline(e, e.kind, { role, stage: e.stage });
   countEvent(`online/failed/${role}/${e.stage}/${e.kind}`);
 }
 
@@ -884,7 +890,7 @@ export class OnlineSession {
     ch.onError = (kind) => {
       if (this.gone || seen.has(kind)) return;
       seen.add(kind);
-      reportError(new LinkError(kind, to), { where: 'online', role: this.role, to, kind });
+      reportOnline(new LinkError(kind, to), kind, { role: this.role, to });
     };
   }
 

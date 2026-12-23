@@ -102,6 +102,7 @@ async function loadSentry(): Promise<void> {
       // Nor which game: an invite link's room code (?join=) stays out of reports.
       // Nor what players call their own ships, which is in the addresses of the ships' files.
       beforeSend: (event) => withoutPrivateNames(event),
+      beforeSendLog: (log) => withoutPrivateNames(log),
       beforeSendSpan: (span) => withoutPrivateNames(span), // page loads and matches: sent span by span, not as events
       beforeBreadcrumb: (crumb) => withoutPrivateNames(crumb),
     });
@@ -146,11 +147,27 @@ export function asReported(err: unknown): unknown {
   return safe;
 }
 
-/** Report an error the game caught itself (and so the global handlers never see). */
+/**
+ * Report an error the game caught itself (and so the global handlers never see): one that only we can mend, by changing
+ * the code or the configuration. What a player can mend goes to reportPlayerProblem.
+ */
 export function reportError(err: unknown, context: Record<string, string> = {}): void {
   if (!on) return;
   if (sentry) sentry.captureException(asReported(err), { tags: context });
   else if (SENTRY_DSN) keep(asReported(err), context);
+}
+
+/**
+ * Something went wrong that the player can mend, and was told how (reload, check the code or the connection...): a
+ * warning in Sentry's logs with the words of `problem`, so that the errors there are all ours to mend.
+ */
+export function reportPlayerProblem(problem: Error, context: Record<string, string>): void {
+  logWarning(problem.message, context);
+}
+
+/** A warning in Sentry's logs. It may come before Sentry has loaded, and loads it. */
+function logWarning(line: string, attributes: Record<string, string>): void {
+  void loadErrorReporting().then(() => sentry?.logger.warn(line, attributes));
 }
 
 /** Count a page view (GoatCounter). */
@@ -377,8 +394,7 @@ export function reportOverLimit(limit: 'things' | 'time', info: Record<string, s
  * warning in Sentry's logs, "online message out of turn: <type>", with who got it (`role`) and what their game was doing.
  */
 export function reportOutOfTurn(type: string, where: { role: string; state: string; mode: string }): void {
-  // (It may come before Sentry has loaded, and is reported once.)
-  void loadErrorReporting().then(() => sentry?.logger.warn(`online message out of turn: ${type}`, { message_type: type, ...where }));
+  logWarning(`online message out of turn: ${type}`, { message_type: type, ...where });
 }
 
 const ONLINE_UNITS: Record<string, string> = {
