@@ -35,8 +35,8 @@ const OLD_RELEASE_DAYS = 7;
 const BREAKDOWNS = 3;
 /** How long it then waits for the next try, so that a passing trouble has passed, and the owner may have mended another. */
 const RETRY_MS = 60 * 60 * 1000;
-/** Runs that failed are kept for this long, to look at. Their keys, which would fill the database, are kept only of those whose replay broke down. (The job's file has all for a week.) */
-const KEEP_FAILED_DAYS = 90;
+/** So many of the runs that failed are kept, the newest, to look at. By number, not age: at 100 KB for the largest that can be sent, junk then never fills the database (500 MB). */
+const KEEP_FAILED = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
@@ -96,10 +96,10 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
  * Take runs to check now, and note that they are taken. Those that were taken already are of a check that died, and one of
  * them may have been the cause. So they go apart from the others, and only half of them at a time, drawn at random: the
  * rest is then checked sooner or later without that one, and after an outage a few checks get through them all.
- * (Old failed ones are deleted here, as only this part of the job always runs.)
+ * (Failed ones too many are deleted here, as only this part of the job always runs.)
  */
 export async function take(query: Query, now: number, random = Math.random): Promise<Waiting[]> {
-  await query(`DELETE FROM runs WHERE status = 'failed' AND sent_at < ?`, now - KEEP_FAILED_DAYS * DAY_MS);
+  await query(`DELETE FROM runs WHERE id IN (SELECT id FROM runs WHERE status = 'failed' ORDER BY id DESC LIMIT -1 OFFSET ${KEEP_FAILED})`);
   const all = await query(`SELECT id, taken FROM runs WHERE status = 'unchecked' AND retry_at <= ? ORDER BY id`, now);
   const fresh = all.filter((r) => !r.taken), again = all.filter((r) => r.taken);
   let batch = fresh;
@@ -128,7 +128,7 @@ export function readVerdicts(text: string): Checked[] {
 
 /**
  * Show or fail each run. Only those still unchecked: a job that is run again brings its old verdicts. One whose replay broke
- * down waits an hour for another check, and fails after a few, with its keys, so that the owner can still have it checked (README.md).
+ * down waits an hour for another check, and fails after a few. The owner can still have it checked again (README.md).
  * Returns the runs whose replay came to other points.
  */
 export async function save(query: Query, verdicts: Checked[], now = Date.now()): Promise<number[]> {
@@ -139,12 +139,12 @@ export async function save(query: Query, verdicts: Checked[], now = Date.now()):
         WHERE id = ? AND status = 'unchecked' AND taken = 1`, now + RETRY_MS, v.problem, v.id);
       continue;
     }
-    if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', keys = '', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
+    if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
     await query(
       `UPDATE runs SET status = CASE WHEN points = ? THEN 'shown' ELSE 'failed' END, problem = CASE WHEN points = ? THEN NULL ELSE 'said ' || points || ' points' END,
-        keys = CASE WHEN points = ? THEN keys ELSE '' END, points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked'`,
-      points, points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, v.id);
+        points = ?, season = ?, won = ?, of = ?, upgrades = ?, repairs = ?, balance = ? WHERE id = ? AND status = 'unchecked'`,
+      points, points, points, season, won, of, JSON.stringify(upgrades), repairs, v.balance, v.id);
   }
   // (Asked at the end, so that a job that is run again after it died halfway reports them all.)
   const failed = await query(`SELECT id FROM runs WHERE status = 'failed' AND problem LIKE 'said %' AND id IN (SELECT value FROM json_each(?))`, JSON.stringify(verdicts.map((v) => v.id)));

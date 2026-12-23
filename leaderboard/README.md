@@ -24,8 +24,8 @@ pressed, and came to the points it shows.
    hour if the last check failed. Only one check runs at a time, on one machine, however many runs are sent. GitHub
    has a timer for the job too, but that can be hours late. The job plays each run with the code and config of the
    commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
-3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
-   without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
+3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`.
+   The newest 1,000 failed runs are kept whole, to look at, and older ones are deleted.
 4. If the replay crashes or takes too long, that may be the machine's fault, so the run is tried again an hour later,
    and fails the third time. If a whole job dies, its runs wait too, however often that happens. As one of them may be
    the cause, they are then checked apart from new ones, a random half at a time.
@@ -33,11 +33,11 @@ pressed, and came to the points it shows.
 The replay is all that counts: it says which upgrades were picked and how many fights were won, not the player. The job
 that plays runs has no access to the token, since the runs come from strangers.
 
-If a release's game can't be started at all, all its runs break down. A run that failed this way keeps its keys, so
-once the cause is fixed it can be checked again. In the database's console on Cloudflare:
+If a release's game can't be started at all, all its runs break down. Once the
+cause is fixed they can be checked again. In the database's console on Cloudflare:
 
 ```sql
-UPDATE runs SET status = 'unchecked', taken = 0, breakdowns = 0, retry_at = 0 WHERE status = 'failed' AND keys <> '';
+UPDATE runs SET status = 'unchecked', taken = 0, breakdowns = 0, retry_at = 0 WHERE status = 'failed' AND breakdowns >= 3;
 ```
 
 A replay can't tell who pressed the keys, or how fast the game ran while they did.

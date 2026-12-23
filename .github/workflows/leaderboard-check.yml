@@ -38,7 +38,7 @@ jobs:
         with:
           name: runs
           path: runs.json
-          retention-days: 7 # for a run that failed, mostly the only copy of its keys
+          retention-days: 1 # only to hand the runs to the next job: the database keeps them
 
   replay:
     needs: fetch
@@ -60,7 +60,7 @@ jobs:
         with:
           name: verdicts
           path: verdicts.json
-          retention-days: 7
+          retention-days: 1
 
   save:
     needs: replay

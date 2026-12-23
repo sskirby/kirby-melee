@@ -77,12 +77,23 @@ test('a run whose replay comes to something else is kept off the list, and why i
   await save(s.query, [passes(1, 119), { id: 2, problem: 'a choice that was not offered' }]);
   assert.deepEqual(await s.list(), []);
   const failed = () => s.query('SELECT status, problem, keys FROM runs ORDER BY id');
-  assert.deepEqual((await failed()).map((r) => ({ ...r })), [{ status: 'failed', problem: 'said 120 points', keys: '' }, { status: 'failed', problem: 'a choice that was not offered', keys: '' }]);
-  // A verdict that comes late changes nothing, and failed runs go in the end.
+  assert.deepEqual((await failed()).map((r) => ({ ...r })), [{ status: 'failed', problem: 'said 120 points', keys: RUN.keys }, { status: 'failed', problem: 'a choice that was not offered', keys: RUN.keys }]);
+  // A verdict that comes late changes nothing.
   await save(s.query, [passes(1), { id: 2, problem: 'later' }]);
   assert.deepEqual(await s.list(), []);
-  await take(s.query, Date.now() + 91 * DAY);
-  assert.deepEqual(await failed(), []);
+  assert.equal((await failed()).filter((r) => r.status === 'failed').length, 2);
+});
+
+test('only the newest failed runs are kept, so that junk never fills the database', async () => {
+  const s = service();
+  const add = (n: number, status: string, seed: number) => s.query(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO runs (status, name, release, ship, seed, picks, keys, points, sent_at) SELECT ?, 'x', '', 's', i + ?, '[]', 'k', 0, 0 FROM n`, n, status, seed);
+  await add(3, 'shown', 0);
+  await add(1002, 'failed', 10);
+  await add(2, 'removed', 2000);
+  await add(1, 'unchecked', 3000);
+  await take(s.query, NOW);
+  assert.deepEqual(await s.query('SELECT status, COUNT(*) AS n, MIN(id) AS first FROM runs GROUP BY status ORDER BY status').then((r) => r.map((x) => Object.values(x))),
+    [['failed', 1000, 6], ['removed', 2, 1006], ['shown', 3, 1], ['unchecked', 1, 1008]]);
 });
 
 const BROKEN = { problem: 'its replay breaks down', broken: true } as const;
@@ -105,7 +116,7 @@ test('a run whose replay breaks down is tried again, and fails only the third ti
   await ids();
   await save(s.query, [passes(1), { id: 2, ...BROKEN }], now);
   await save(s.query, [{ id: 1, ...BROKEN }]);
-  assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['shown', null, RUN.keys], ['failed', BROKEN.problem, RUN.keys]], 'with its keys, to try it again by hand');
+  assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['shown', null, RUN.keys], ['failed', BROKEN.problem, RUN.keys]]);
   // As README.md says to.
   await s.query(/```sql\n(UPDATE [^`]*);\n```/.exec(readFileSync(new URL('../leaderboard/README.md', import.meta.url), 'utf8'))![1]);
   assert.deepEqual(await ids(), [2]);
