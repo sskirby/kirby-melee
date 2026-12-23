@@ -192,7 +192,7 @@ A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its
 
 An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
 has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
-skills have stamped that commit (`tools/stamp.ts`), and is waiting, never red, from the first edit of the description until then (missing before that, or if the PR is in conflict with `main`).
+skills have stamped that commit (`tools/stamp.ts`), and is waiting, never red, from the first edit of the description until then (missing before that; a PR in conflict with `main` gets no update of it).
 Never stamp a commit for work that wasn't done on it.
 
 Merge with `mise run pr merge <number>`: it waits for the checks, refuses if anything above is missing, squashes exactly the commit it

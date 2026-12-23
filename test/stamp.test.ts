@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { hasStamp, missing, statusFor, withStamp } from '../tools/stamp.ts';
 
 const A = 'a'.repeat(40), B = 'b'.repeat(40);
@@ -40,4 +44,32 @@ test('a commit without its stamps shows as waiting for them, not as failed', () 
   assert.match(none.description, /no review .*no "Reviewed" stamp.*no "Verified" stamp/);
   assert.ok(none.description.length <= 140, 'GitHub refuses a longer one');
   assert.equal(statusFor([]).state, 'success');
+});
+
+test('check --report sets the check on the commit and passes either way; without it, a commit that lacks its stamps fails', () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-stamp-'));
+  /** Runs the check on a PR with this description, with a stand-in for `gh`. Returns whether it passed, and what it posted. */
+  const run = (body: string, ...flags: string[]) => {
+    const asked = path.join(folder, 'posted');
+    rmSync(asked, { force: true });
+    writeFileSync(path.join(folder, 'gh'), `#!${process.execPath}
+const args = process.argv.slice(2), url = args.find((a) => a.startsWith('repos/'));
+if (args.includes('POST')) require('fs').writeFileSync(${JSON.stringify(asked)}, args.join('\\n'));
+else console.log(JSON.stringify(url.includes('/reviews') ? ${JSON.stringify(REVIEWS)} : { head: { sha: '${A}' }, body: ${JSON.stringify(body)}, author_association: 'OWNER' }));
+`, { mode: 0o755 });
+    const { status } = spawnSync(process.execPath, ['tools/stamp.ts', 'check', '7', ...flags], { cwd: new URL('../', import.meta.url), env: { ...process.env, PATH: `${folder}${path.delimiter}${process.env.PATH}` } });
+    let posted: string[] = [];
+    try { posted = readFileSync(asked, 'utf8').split('\n'); } catch { /* nothing was */ }
+    return { passed: status === 0, posted };
+  };
+  try {
+    const stamped = withStamp(withStamp('', 'review', A, '4 fixed'), 'verify', A, 'Played it');
+    for (const [body, state] of [['', 'pending'], [stamped, 'success']]) {
+      const { passed, posted } = run(body, '--report');
+      assert.ok(passed);
+      for (const arg of [`repos/sskirby/kirby-melee/statuses/${A}`, 'context=Reviewed and verified', `state=${state}`]) assert.ok(posted.includes(arg), `${arg} in ${posted}`);
+    }
+    assert.deepEqual(run(''), { passed: false, posted: [] });
+    assert.deepEqual(run(stamped), { passed: true, posted: [] });
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });

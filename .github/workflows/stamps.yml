@@ -14,12 +14,12 @@ name: Stamps
 
 on:
   pull_request:
-    types: [edited] # (don't skip the job when there is nothing to check: GitHub counts a skipped check as passed)
+    types: [edited] # (each edit has to run the job: a skipped one would leave the check as it was)
 
 permissions:
   contents: read
   pull-requests: read
-  statuses: write # the check
+  statuses: write # to set the check (GitHub doesn't give this to a PR from a fork: push the branch here instead)
 
 concurrency:
   group: stamps-${{ github.event.pull_request.number }}

@@ -82,6 +82,11 @@ test('a PR is judged by main\'s copy of the stamps tool', () => {
   assert.match(code('stamps.yml'), /uses: actions\/checkout@\S+\s+with:\s+ref: main\s/);
 });
 
+test('the job that looks for the stamps shows what it finds as their check, and may do so', () => {
+  assert.match(code('stamps.yml'), /^permissions:\n(  .*\n)*  statuses: write\s/m);
+  assert.match(code('stamps.yml'), /run: node tools\/stamp\.ts check .* --report\s/);
+});
+
 test('the job that looks for the stamps has the name that tools/pr.ts knows, which is not their check\'s', () => {
   const name = /^    name: (.*?)\s*$/m.exec(code('stamps.yml'))![1];
   assert.equal(name, /STAMPS_JOB = '(.*?)'/.exec(read('tools/pr.ts'))![1]);

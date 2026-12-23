@@ -10,7 +10,8 @@
 //   node tools/stamp.ts check 144
 //
 // Changing the description starts .github/workflows/stamps.yml, which runs that with --report, to show the answer
-// on the commit as the check "Reviewed and verified": passed, or waiting. It is never red. The job itself is, if it breaks.
+// on the commit as the check "Reviewed and verified": passed, or waiting. It is never red. The job itself is, if it
+// breaks or the PR comes from outside the project.
 //
 // It is a record kept by whoever did the work, not proof. It needs GitHub's `gh`, signed in.
 
@@ -102,7 +103,7 @@ function main([what, number, ...words]: string[]): void {
   if (here !== commit) fail(`The PR's last commit is ${commit.slice(0, 7)}, but ${here.slice(0, 7)} is checked out here: push or pull first.`);
   if (stamp === 'review' && !reviews.some(isReview)) fail('No review that starts with "Adversarial review" is posted on the PR (/adversarial-review, step 4).');
   const stamped = withStamp(body, stamp, commit, note);
-  if (stamped === body) fail('The description already has exactly this stamp. To repeat the check, run its job again on GitHub.');
+  if (stamped === body) fail('The description already has exactly this stamp. To repeat the check, word the stamp differently.');
   run('gh', 'api', '-X', 'PATCH', `${PULLS}/${number}`, '-f', `body=${stamped}`);
   console.log(`Stamped ${commit.slice(0, 7)}: ${WORDS[stamp].toLowerCase()}.`);
 }
