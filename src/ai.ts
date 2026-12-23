@@ -56,6 +56,8 @@ const FETCH_CREW_SHARE = 0.5;
 const FETCH_TOP_SPEED = 0.9;
 /** Room to leave beyond the edge of a solar flare's wedge or an ion jet. */
 const HAZARD_MARGIN = 60;
+/** How far beyond our hull, or its circle, something we launch may appear. */
+const LAUNCH_ROOM = 12;
 /** Raise a shield when a flare's front is this close behind us. */
 const FLARE_SHIELD_DISTANCE = 220;
 /** How far ahead to look for an asteroid in the way. */
@@ -654,11 +656,12 @@ export class AIPilot {
     }
   }
 
-  /** Are we in a firing ion jet, which would burn up what this launches? (A flare that catches us shuts our weapons down anyway.) */
+  /** Would what this launches appear in a firing ion jet, which burns it up? (A flare is past too soon to wait for.) */
   burnsAtOnce(ab: Ability): boolean {
     const w = this.world, s = this.ship;
-    return (ab.type === 'summon' || (ab.type === 'projectile' && !!ab.shootable))
-      && w.hazards.some((h) => h.type === 'jets' && h.phase === 'firing' && inHazardPath(w, h, s, s.r));
+    if (!(ab.type === 'summon' || (ab.type === 'projectile' && ab.shootable))) return false;
+    const reach = ab.type === 'projectile' && ab.orbit ? ab.orbit.radius : s.r;
+    return w.hazards.some((h) => h.type === 'jets' && h.phase === 'firing' && inHazardPath(w, h, s, reach, LAUNCH_ROOM));
   }
 
   /** Jump ahead, with the energy for it: through an enemy, out of trouble or to close in? `other` is our other ability. */

@@ -488,12 +488,16 @@ test('a flare with a front of no depth still skips nothing it rolls over', () =>
   assert.equal(missiles.filter((p) => p.alive).length, 0);
 });
 
-test('the computer pilot launches no drones, knives or mines from inside a firing jet', () => {
+test('the computer pilot launches no drones, knives or mines into a firing jet from inside it or right beside it', () => {
   for (const [ship, slot] of [['bastion_carrier', 'secondary'], ['polite_disagreement', 'primary'], ['mire_leech', 'secondary']] as const) {
     const { w, h, s, t } = firing('blackHole', ship);
-    Object.assign(s, { x: 500, y: 0 });
     Object.assign(t, { x: 500, y: 250 });
-    assert.equal(new AIPilot(w, s).think()[slot], false, ship);
+    // Its hull clear of the jet, but not the circle its knives fly on or the place behind it where a mine is laid.
+    const beside = jets.width / 2 + s.r + 5;
+    for (const y of [0, beside]) {
+      Object.assign(s, { x: 500, y });
+      assert.equal(new AIPilot(w, s).think()[slot], false, `${ship} at ${y}`);
+    }
     h.phase = 'calm';
     assert.equal(new AIPilot(w, s).think()[slot], true, `${ship}, once it is over`);
   }
