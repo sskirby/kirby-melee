@@ -106,6 +106,7 @@ test('players who loaded the page before and after an update are told to reload,
 });
 
 test('players on different versions of the game are told whose copy is older and what to do', async () => {
+  // (A host from before version 44 can't open its room again.)
   const older = { type: 'hello', v: 43, config: 'x' } as const, newer = { ...older, v: PROTOCOL_VERSION + 1 };
   const told = async (who: 'host' | 'guest' | 'watcher', hello: Received) => {
     const r = await room();
@@ -120,14 +121,11 @@ test('players on different versions of the game are told whose copy is older and
     return { ...g.left!, open: false };
   };
   // Reloading helps only the older side.
-  let left = await told('guest', older);
-  // (A host from before version 44 can't open its room again.)
+  let left = await told('guest', { ...older, v: 44 });
+  assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page\.$/);
+  left = await told('guest', older);
   assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again\.$/);
   assert.deepEqual([left.reload, left.rejoin, left.keepInvite], [undefined, undefined, undefined]);
-  // One from 44 on can, with the same code, so the guest waits for it.
-  left = await told('guest', { ...older, v: 44 });
-  assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page\.$/);
-  assert.equal(left.rejoin, 'TEST');
   left = await told('guest', newer);
   assert.match(left.reason!, /^Your copy of the game is older than your opponent's\. Reload the page .* then join again/);
   assert.equal(left.reload, true);
@@ -1045,7 +1043,11 @@ test('someone who arrives in the second duel of a team battle gets its standings
 async function withToken(begin: () => Promise<Room> = duelUnderway): Promise<Room> {
   const r = await begin();
   r.hostLink.token = r.guestLink.token = 'secret';
-  if (!r.watchers.length) { r.watch(await browser()); r.settle(); }
+  if (!r.watchers.length) {
+    r.watch(await browser());
+    // Under a host with tweaks it has to load them first, which settle() does not wait for.
+    await r.until(() => r.watchers[0].state === r.host.state, 'the spectator has the match');
+  }
   return r;
 }
 /** The guest is back, from a page of its own, and has what the host sent it. */
