@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
-import { BoostRing } from '../fx/power-up.ts';
+import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
 import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
@@ -226,9 +226,9 @@ export class ShipView implements EntityView<Ship> {
     m.body.visible = !cloaked && !phasing;
     const ringOpacity = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
     if (m.ring) m.ring.material.opacity = ringOpacity;
-    // A cloaked ship's gauges fade to no brighter than its ring.
+    // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
-    this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity : 1, e.angle);
+    this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
     this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
     this.showWayOut(e, world, cloaked, frameDt);

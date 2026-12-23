@@ -37,7 +37,12 @@ test('a pointer to what is out of view sits at the edge of the window, on the li
   assert.deepEqual(pointer(-1600, 0), [1520, 400, 1, 0]);
   assert.deepEqual(pointer(600, 0), [80, 400, -1, 0]);
   // Above, it stays clear of the players' panels.
-  assert.deepEqual(pointer(2000, 900), [800, 120, 0, -1]);
+  assert.deepEqual(pointer(2000, 900), [800, 165, 0, -1]);
+  // And of the sound button, below.
+  assert.deepEqual(pointer(2000, -900), [800, 725, 0, 1]);
+  // A phone's panels are smaller, and leave it less room.
+  const phone = edgeSpot(arena, view, 800, 300, { x: 2000, y: 900, r: 20 })!;
+  assert.ok(phone.y >= 85 && phone.y <= 95, `${phone.y}`);
 });
 
 /** One ship just destroyed at `wreck`, the other at `from` flying off at `vx`, `vy`, and the players' cameras on them. */

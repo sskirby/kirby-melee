@@ -99,12 +99,15 @@ export class PowerUpMedallion {
   }
 }
 
+/** How much brighter than its colour the ring round a ship is. */
+export const BOOST_GLOW = 1.4;
+
 const RING_FRAGMENT = /* glsl */ `
 uniform vec3 color;
 uniform float left, opacity;
 varying vec2 vP;
 ${RUNS_DOWN}
-void main() { gl_FragColor = vec4(color * 1.4, (runsDown(vP, left) * 0.9 + 0.08) * opacity); }`;
+void main() { gl_FragColor = vec4(color * ${BOOST_GLOW.toFixed(1)}, (runsDown(vP, left) * 0.9 + 0.08) * opacity); }`;
 
 /** Round a ship, outside its gauges: how much longer a power-up works for it. */
 export class BoostRing {

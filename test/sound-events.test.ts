@@ -108,7 +108,7 @@ test('each kind of event plays its sound', () => {
 test('each kind of weapon and ability plays its sound', () => {
   const { s, hear } = listening();
   const uses: [key: string, plays: string[]][] = [
-    ['projectile', ['blaster']], ['projectile.bolt', ['blaster']], ['projectile.slug', ['railgun']], ['projectile.crystal', ['railgun']],
+    ['projectile', ['blaster']], ['projectile.bolt', ['blaster']], ['projectile.slug', ['railgun']], ['projectile.shell', ['shellThump']], ['projectile.crystal', ['railgun']],
     ['projectile.needle', ['railgun']], ['projectile.missile', ['missile']], ['projectile.mine', ['mine']], ['projectile.shard', ['shard']],
     ['projectile.claw', ['klaw']], ['projectile.spit', ['spit']], ['projectile.caustic', ['spit']], ['projectile.plasma', ['plasmaTorpedo']],
     ['projectile.storm', ['plasmaTorpedo']], ['projectile.singularity', ['singularityLaunch']], ['projectile.nova', ['singularityLaunch']],

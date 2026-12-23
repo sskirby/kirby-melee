@@ -7,7 +7,7 @@ import { checkFile, ConfigError, describeProblems, fillIn, problemText, suggest,
 import { FALLBACK_HULL, HULL_TYPES, isHullType } from './hulls/names.ts';
 import { boundKeys, isKeyName, suggestKey } from './key-names.ts';
 import { ABILITY_TYPES } from './abilities/index.ts';
-import type { Ability, Config, Json, ReadJson, ShipConfig, ShipList } from './types.ts';
+import type { Ability, Config, Json, PowerUpKind, ReadJson, ShipConfig, ShipList } from './types.ts';
 
 /** A ship's JSON with every missing field filled in from the defaults. */
 export function normalizeShip(raw: unknown): ShipConfig {
@@ -134,6 +134,8 @@ function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
   }]));
 }
 
+const POWER_UP_MULTIPLIERS = ['damageMultiplier', 'regenMultiplier', 'thrustMultiplier', 'maxSpeedMultiplier', 'turnMultiplier'] as const satisfies (keyof PowerUpKind)[];
+
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
 function contradictions({ game, net, teams }: Config): Problem[] {
   const { asteroids, centralBody, powerUps, variety } = game;
@@ -155,8 +157,18 @@ function contradictions({ game, net, teams }: Config): Problem[] {
       ['variety.centralBodyRadiusMultiplier', variety.centralBodyRadiusMultiplier],
     ] as const).map(([field, range]): [string, string, string, typeof range] => ['config/game.json', `${field}[0]`, `${field}[1]`, range]),
   ];
-  return pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
+  const problems: Problem[] = pairs.flatMap(([file, low, high, range]) => (range && range[0]! > range[1]!
     ? [{ where: `${file}: ${low}`, message: `(${range[0]}) must not be more than ${high} (${range[1]})`, harmless: true }] : []));
+  // A power-up that touches the central body is gone. The smallest body has its orbit nearest.
+  const nearest = powerUps.orbitRadii[0], smallest = centralBody.radius * (variety.centralBodyRadiusMultiplier?.[0] ?? 1);
+  if (powerUps.enabled && smallest > 0 && (nearest - 1) * smallest <= powerUps.radius) {
+    problems.push({ where: 'config/game.json: powerUps.orbitRadii[0]', message: `(${nearest}) is so near the central body that a power-up can touch it, and is gone as it arrives`, harmless: true });
+  }
+  powerUps.kinds.forEach((k, i) => {
+    if (k.seconds || k.shieldSeconds || !POWER_UP_MULTIPLIERS.some((key) => k[key] !== undefined)) return;
+    problems.push({ where: `config/game.json: powerUps.kinds[${i}]`, message: `("${k.name.slice(0, 40)}") does nothing: its multipliers need seconds, how long they last`, harmless: true });
+  });
+  return problems;
 }
 
 /** A file did not arrive, which says nothing about whether the game has it: the connection dropped, or the server is in trouble. */

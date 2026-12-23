@@ -17,6 +17,7 @@
     "ability.projectile": "blaster",
     "ability.projectile.bolt": "blaster",
     "ability.projectile.slug": "railgun",
+    "ability.projectile.shell": "shellThump",
     "ability.projectile.crystal": "railgun",
     "ability.projectile.missile": "missile",
     "ability.projectile.mine": "mine",
@@ -120,6 +121,27 @@
       "detune": 40,
       "reverb": 0.08,
       "minInterval": 0.04
+    },
+    "shellThump": {
+      "layers": [
+        {"wave": "sine", "freq": [190, 38], "sweep": 0.07, "duration": 0.32, "volume": 0.17},
+        {"wave": "brown", "duration": 0.22, "volume": 0.09, "drive": 0.6, "filter": {"type": "lowpass", "freq": [1500, 140], "sweep": 0.12}},
+        {"wave": "noise", "duration": 0.03, "volume": 0.05, "filter": {"type": "bandpass", "freq": 900, "q": 0.8}},
+        {"wave": "pink", "delay": 0.05, "duration": 0.35, "attack": 0.05, "volume": 0.03, "filter": {"type": "bandpass", "freq": [500, 1100], "q": 1.5}}
+      ],
+      "detune": 60,
+      "reverb": 0.15,
+      "minInterval": 0.04
+    },
+    "gunpod": {
+      "layers": [
+        {"wave": "noise", "duration": 0.025, "volume": 0.09, "drive": 0.8, "filter": {"type": "bandpass", "freq": 1700, "q": 0.7}},
+        {"wave": "brown", "duration": 0.09, "volume": 0.09, "drive": 0.7, "filter": {"type": "lowpass", "freq": [2400, 250], "sweep": 0.05}},
+        {"wave": "sine", "freq": [230, 65], "sweep": 0.035, "duration": 0.09, "volume": 0.13}
+      ],
+      "detune": 70,
+      "reverb": 0.08,
+      "minInterval": 0.03
     },
     "missile": {
       "layers": [

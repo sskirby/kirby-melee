@@ -1043,10 +1043,10 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
     </div>);
 }
 
-/** At the edge of the screen: the name of a power-up that is out of view, and an arrow the way it is. Game.updatePowerUpPointer moves it. */
+/** At the edge of the screen: the name of a power-up that is out of view, and an arrow the way it is. Game.updatePowerUpPointer moves it. It is over a phone's controls, which have the edges there, and lets touches through. */
 function PowerUpPointer() {
   return (
-    <div id="power-up-pointer" className="pointer-events-none absolute top-0 left-0 flex items-center gap-1.5 rounded-md border border-current bg-space/60 px-2 py-0.5 text-2xs font-bold whitespace-nowrap" hidden>
+    <div id="power-up-pointer" className="pointer-events-none absolute top-0 left-0 z-15 flex items-center gap-1.5 rounded-md border border-current bg-space/85 px-2 py-0.5 text-2xs font-bold whitespace-nowrap" hidden>
       <span className="name"></span><span className="arrow leading-none">➤</span>
     </div>);
 }

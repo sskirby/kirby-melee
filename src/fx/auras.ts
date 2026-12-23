@@ -33,6 +33,9 @@ export const buffLook = (ab: BuffAbility): BuffLook | null =>
   ab.ramDamage ? 'ram' : ab.evadeChance ? 'holo' : ab.zeroVelocity ? 'halt' : (ab.thrustMultiplier ?? 1) > 1 || (ab.maxSpeedMultiplier ?? 1) > 1 ? 'burn' : null;
 export const spoolLook = (ab: TeleportAbility): 'fold' | 'jump' => (ab.destination === 'behindEnemy' ? 'fold' : 'jump');
 
+/** How strong a shield's bubble is round a cloaked ship, next to an uncloaked one. */
+const CLOAKED_SHIELD = 0.15;
+
 // ---------------------------------------------------------------- shaders
 
 const RAM = `
@@ -676,7 +679,8 @@ export class AbilityFx {
       mat.uniforms.uTime.value = t;
       mat.uniforms.uHit.value = drain(mat.uniforms.uHit.value, dt * 5);
       const dying = up && e.shield < 0.4 && wave(t, 50) < 0;
-      mat.uniforms.uAlpha.value = shieldLevel * (dying ? 0.35 : 1);
+      // Round a cloaked ship it is only a hint, or it would give the ship away.
+      mat.uniforms.uAlpha.value = shieldLevel * (dying ? 0.35 : 1) * (e.cloak > 0 && !revealed ? CLOAKED_SHIELD : 1);
       shield.obj.scale.setScalar(0.7 + 0.3 * shieldLevel + 0.05 * mat.uniforms.uHit.value);
       shield.obj.rotation.z = -e.angle;
     }

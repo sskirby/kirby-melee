@@ -24,7 +24,7 @@ fight around a planet in a frictionless arena that wraps at the edges.
   solar flare swells on its surface, then erupts and disables every ship its front catches
   (a shield keeps it out). A black hole's ion jets point both ways along a slowly turning axis,
   and push ships, asteroids and kinetic shots away along them.
-- **Power-ups** drift in close to the planet every 10 seconds or so, about as far from one ship as from
+- **Power-ups** drift in close to the planet, the next about 10 seconds after the last one is taken or gone, about as far from one ship as from
   the other, and the first ship to touch one has it: a quarter of its crew back, a full battery that
   refills twice as fast, a shield, double damage or a burst of speed. A closing ring shows where one is
   about to be, and an arrow at the edge of the screen points to one that is out of view. Computer pilots go
