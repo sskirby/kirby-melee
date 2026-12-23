@@ -2,23 +2,26 @@
 //
 // pr.ts asks gh dozens of times for one merge. A stand-in written in JavaScript took most of these tests' time to
 // start up, so this one is a few lines of shell that pass the question on to a server in the test's own process.
+// They use bash's own connections, as starting curl takes longer than all the rest.
 
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
 import { writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const PR = fileURLToPath(new URL('../../tools/pr.ts', import.meta.url));
 
-/** Prints what the server answers, as gh does: an error goes to stderr. */
-const GH = `#!/bin/sh
-said="$0.$$"
-status=$(printf '%s\\0' "$@" | curl --silent --noproxy '*' --unix-socket "$0.sock" --data-binary @- --output "$said" --write-out '%{http_code}' http://gh/)
-[ "$status" = 200 ] && exec cat "$said"
-cat "$said" >&2
+/** Sends the server how many arguments it got, and each of them. The answer's first line says if it is an error, which goes to stderr. */
+const gh = (port: number) => `#!/bin/bash
+exec 3<>/dev/tcp/127.0.0.1/${port} || exit 1
+printf '%s\\0' "$#" "$@" >&3
+read -r status <&3
+[ "$status" = ok ] && exec cat <&3
+cat <&3 >&2
 exit 1
 `;
 
@@ -28,16 +31,19 @@ exit 1
  * request that pr.ts doesn't wait for comes too late. Returns whether pr.ts succeeded, and what it printed.
  */
 export async function runPr(folder: string, answer: (args: string[]) => string, args: string[], { cwd = path.dirname(path.dirname(PR)), env = process.env, slow = 0 } = {}): Promise<{ ok: boolean; said: string }> {
-  const program = path.join(folder, 'gh');
-  writeFileSync(program, GH, { mode: 0o755 });
-  const server = createServer(async (request, response) => {
-    let asked = '';
-    for await (const some of request.setEncoding('utf8')) asked += some;
-    const gh = asked.split('\0').slice(0, -1);
-    if (slow && gh.some((a) => ['POST', 'PATCH', 'PUT', 'DELETE'].includes(a))) await sleep(slow);
-    try { response.end(answer(gh)); } catch (e) { response.writeHead(500).end(`${(e as Error).message}\n`); }
+  const server = createServer(async (socket) => {
+    socket.on('error', () => {}); // (pr.ts was stopped meanwhile)
+    let asked: string[] = [''];
+    for await (const some of socket.setEncoding('utf8').iterator({ destroyOnReturn: false })) {
+      asked = (asked.join('\0') + some).split('\0');
+      if (asked.length > 1 && asked.length === Number(asked[0]) + 2) break; // (what follows the last \0 is empty)
+    }
+    const args = asked.slice(1, -1);
+    if (slow && args.some((a) => ['POST', 'PATCH', 'PUT', 'DELETE'].includes(a))) await sleep(slow);
+    try { socket.end(`ok\n${answer(args)}`); } catch (e) { socket.end(`error\n${(e as Error).message}\n`); }
   });
-  await once(server.listen(`${program}.sock`), 'listening');
+  await once(server.listen(0, '127.0.0.1'), 'listening');
+  writeFileSync(path.join(folder, 'gh'), gh((server.address() as AddressInfo).port), { mode: 0o755 });
   try {
     return await new Promise((resolve) => {
       execFile(process.execPath, [PR, ...args], { cwd, env: { ...env, PATH: `${folder}${path.delimiter}${process.env.PATH}`, PR_POLL_SECONDS: '0.01' }, timeout: 40_000 }, (error, out, err) => resolve({ ok: !error, said: out + err }));

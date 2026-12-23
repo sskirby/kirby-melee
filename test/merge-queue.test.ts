@@ -337,7 +337,7 @@ export default (args) => {
   const s = JSON.parse(fs.readFileSync(state, 'utf8'));
   const url = args.find((a) => a.startsWith('repos/')).replace('repos/sskirby/kirby-melee/', ''), x = args.indexOf('-X'), method = x < 0 ? 'GET' : args[x + 1];
   const fields = Object.fromEntries(args.flatMap((a, i) => args[i - 1] === '-f' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : []));
-  const head = git('rev-parse', 'flak'), first = ${JSON.stringify(r.head)}, now = new Date().toISOString(), us = 'OWNER';
+  const head = fs.readFileSync(${JSON.stringify(path.join(r.origin, 'refs/heads/flak'))}, 'utf8').trim(), first = ${JSON.stringify(r.head)}, now = new Date().toISOString(), us = 'OWNER';
   const check = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion, html_url: '' });
   const fail = (why) => { throw new Error('gh: ' + why); };
   const answer = () => {
