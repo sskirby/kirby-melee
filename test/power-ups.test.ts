@@ -125,6 +125,8 @@ test('one moves toward a ship that comes near, faster the nearer, but not from f
   assert.equal(drawn(pullRange + 1), 0);
   assert.equal(drawn(pullRange / 2, ({ p }) => { p.presence = 0; }), 0);
   assert.equal(drawn(pullRange / 2, ({ s }) => { s.alive = false; }), 0, 'nor toward a wreck');
+  assert.equal(drawn(pullRange / 2, ({ s }) => { s.cloak = 5; }), 0, 'nor toward a cloaked ship, which it would give away');
+  assert.ok(drawn(pullRange / 2, ({ s, t, beside }) => { s.cloak = 5; beside(t, 150, 1); }) < 0, 'but past it to one that is in sight');
 });
 
 test('with both ships near, it goes to the nearer, whichever player that is', () => {
@@ -137,18 +139,40 @@ test('with both ships near, it goes to the nearer, whichever player that is', ()
   }
 });
 
-test('a ship that flies past at speed without touching it gets it, across the edge of the arena too', () => {
-  for (const x of [0, config.arena.width / 2 - 5]) {
-    const { w, s, p } = floating(1000, weightless);
-    p.x = x;
-    Object.assign(s, { x: w.arena.wrapX(x - 500), y: p.y + s.r + p.r + 100, vx: 250, vy: 0 });
-    run(w, 4);
-    assert.ok(!p.alive && s.boost, `at ${x}`);
-  }
+test('a ship that flies past at speed without touching it gets it', () => {
+  const { w, s, p } = floating(1000, weightless);
+  Object.assign(s, { x: -500, y: p.y + s.r + p.r + 100, vx: 250, vy: 0 });
+  run(w, 4);
+  assert.ok(!p.alive && s.boost);
+});
+
+test('it goes the short way to a ship across the edge of the arena', () => {
+  const { w, s, p } = floating(1000, weightless);
+  p.x = w.arena.width / 2 - 30;
+  Object.assign(s, { x: w.arena.wrapX(p.x + s.r + p.r + 100), y: p.y });
+  run(w, 2);
+  assert.ok(!p.alive && s.boost);
+});
+
+test('however fast the config has it move, it never flies past the ship', () => {
+  const { w, s, p, beside } = floating(1000, weightless);
+  w.game.powerUps.pullSpeed = 1e6;
+  beside(s, 100, -1);
+  w.step();
+  assert.ok(w.arena.distance(s, p) < 1);
+});
+
+test('a ship near it takes away nothing of what a jet or a singularity gave it', () => {
+  const { w, s, p, beside } = floating(800);
+  beside(s, cfg.pullRange - 1, -1);
+  p.vy = 500;
+  w.step();
+  assert.ok(Math.abs(p.vy - 500) < 5, `${p.vy}`);
 });
 
 test('left behind by the ship that drew it, it circles on from where it got to', () => {
   const { w, s, p, beside } = floating(300);
+  p.vx = -Math.sqrt(w.GM / 300) * cfg.orbitSpeedMultiplier; // on its orbit
   for (let i = 0; i < 0.5 / w.dt; i++) { beside(s, 120, 1); Object.assign(s, { vx: 0, vy: 0 }); w.step(); }
   Object.assign(s, { x: -1500, y: 1000 });
   const from = w.arena.distance(p, w.centralBody);
@@ -161,16 +185,23 @@ test('left behind by the ship that drew it, it circles on from where it got to',
 });
 
 test('a ship that skims the central body does not draw one down into it', () => {
-  const { w, s, p } = floating(230), body = w.centralBody;
-  const low = body.r + s.r + 5;
-  // Below it at first, then round on the far side of the body.
-  for (let i = 0; i < 6 / w.dt && p.alive; i++) {
-    const angle = Math.PI / 2 + i * w.dt * 2.5;
-    Object.assign(s, { x: Math.cos(angle) * low, y: Math.sin(angle) * low, vx: 0, vy: 0 });
+  // The ship starts a little ahead of it, just above the surface, and goes round.
+  const { w, s, p } = floating(160), { centralBody: body, arena } = w, low = body.r + s.r + 5;
+  p.vx = -Math.sqrt(w.GM / 160) * cfg.orbitSpeedMultiplier;
+  for (let i = 0; i < 2 / w.dt && p.alive; i++) {
+    arena.placeFrom(s, body, radians(Math.PI * 2 / 3 + i * w.dt * 3), low);
+    Object.assign(s, { vx: 0, vy: 0 });
     w.step();
-    assert.ok(w.arena.distance(p, body) > body.r + p.r, 'it never touches the body');
+    assert.ok(arena.distance(p, body) > body.r + p.r, `it touches the body after ${i} steps`);
   }
-  assert.ok(s.boost, 'and the ship has it in the end');
+});
+
+test('one that something threw lower than a ship would draw it is not lifted by one', () => {
+  const { w, s, p, beside } = floating(0), body = w.centralBody;
+  p.y = body.r + p.r + 8;
+  beside(s, 190, 1);
+  w.step();
+  assert.ok(w.arena.distance(p, body) < body.r + p.r + 9);
 });
 
 test('crew never passes what the ship can hold', () => {

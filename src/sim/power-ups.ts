@@ -67,29 +67,33 @@ function easePull(world: World, p: PowerUp): void {
 }
 
 /**
- * Move a power-up toward the nearest ship in reach, the faster the nearer it is. That comes on top of its
- * orbit, which it is put on afresh wherever it gets to, so that it circles on from there if the ship leaves it behind.
+ * Move a power-up toward the nearest ship in reach, the faster the nearer it is. That comes on top of its own
+ * flight, which it goes on with if the ship leaves it behind: its velocity changes by as much as a circular orbit's does
+ * between the two places, so that it circles on from the new one, and keeps whatever a jet or a singularity gave it.
  */
 function drawIn(world: World, p: PowerUp): void {
   const { arena, centralBody, dt } = world, { pullRange, pullSpeed } = world.game.powerUps;
-  const near = nearestShip(world, p);
+  // (A cloaked ship draws none, or it would show the enemy where that ship is.)
+  const near = nearestShip(world, p, (s) => s.cloak <= 0);
   if (!near || near.gap <= 0 || near.gap >= pullRange || pullSpeed === 0) return;
   const { ship, gap } = near, distance = arena.distance(p, ship);
   const step = Math.min(pullSpeed * (1 - gap / pullRange) * dt, distance);
   // Never down into the central body, for a ship that skims past below: it slides round above the surface instead.
   const lowest = Math.min(arena.distance(centralBody, p), centralBody.r + 2 * p.r);
+  const before = orbitVelocity(world, p);
   arena.shift(p, arena.dx(p, ship) / distance * step, arena.dy(p, ship) / distance * step);
   if (arena.distance(centralBody, p) < lowest) arena.placeFrom(p, centralBody, arena.bearing(centralBody, p), lowest);
-  circle(world, p);
+  const after = orbitVelocity(world, p);
+  p.vx += after.vx - before.vx;
+  p.vy += after.vy - before.vy;
 }
 
-/** Put a power-up on a circular orbit from where it is, the way round that the ships start on. */
-function circle(world: World, p: PowerUp): void {
+/** The velocity of a power-up that circles the central body from `at`, the way round that the ships start on. */
+function orbitVelocity(world: World, at: Point): { vx: number; vy: number } {
   const { arena, centralBody } = world;
-  const dx = arena.dx(centralBody, p), dy = arena.dy(centralBody, p), d = hypot(dx, dy);
+  const dx = arena.dx(centralBody, at), dy = arena.dy(centralBody, at), d = hypot(dx, dy);
   const v = d > 0 ? Math.sqrt(world.GM / d) * world.game.powerUps.orbitSpeedMultiplier : 0;
-  p.vx = d > 0 ? (-dy / d) * v : 0;
-  p.vy = d > 0 ? (dx / d) * v : 0;
+  return d > 0 ? { vx: (-dy / d) * v, vy: (dx / d) * v } : { vx: 0, vy: 0 };
 }
 
 /** How much of an arriving power-up is there a step later: undefined once it all is. */
@@ -106,10 +110,9 @@ export function spawnPowerUp(world: World, what: PowerUpKind | null = rollKind(w
   const { x, y } = fairSpot(world, distance);
   const p: PowerUp = {
     id: world.nextId++, kind: 'powerUp', what,
-    x, y, vx: 0, vy: 0, r: cfg.radius,
+    x, y, ...orbitVelocity(world, { x, y }), r: cfg.radius,
     presence: 0, t: cfg.lifetime, duration: cfg.lifetime, alive: true,
   };
-  circle(world, p);
   world.add(world.powerUps, p);
   world.emit({ type: 'powerUp', phase: 'arriving', x, y, color: what.color });
   return p;
@@ -142,11 +145,11 @@ function whoTakes(world: World, p: PowerUp): Ship | null {
   return near && world.arena.touching(near.ship, p) ? near.ship : null;
 }
 
-/** The living ship whose hull is nearest to it, and the gap between the two. */
-function nearestShip(world: World, p: PowerUp): { ship: Ship; gap: number } | null {
+/** The living ship whose hull is nearest to it, of those that `counts`, and the gap between the two. */
+function nearestShip(world: World, p: PowerUp, counts: (s: Ship) => boolean = () => true): { ship: Ship; gap: number } | null {
   let near: { ship: Ship; gap: number } | null = null;
   for (const ship of world.ships) {
-    if (!ship.alive) continue;
+    if (!ship.alive || !counts(ship)) continue;
     const gap = world.arena.distance(ship, p) - ship.r - p.r;
     if (!near || gap < near.gap) near = { ship, gap };
   }
