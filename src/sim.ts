@@ -11,7 +11,7 @@ import { kick, limitSpeed, pullPerDistance } from './motion.ts';
 import { rollTheme, type Theme } from './theme.ts';
 import { withHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { EMPTY_INPUT, TRAIL_STEP, type BeamSpec } from './sim/common.ts';
+import { EMPTY_INPUT, TRAIL_STEP, isNew, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
@@ -23,10 +23,10 @@ import { updateZones } from './sim/fields.ts';
 import { addJetPush, makeHazard, updateHazards } from './sim/hazards.ts';
 import { powerUpWait, updatePowerUps } from './sim/power-ups.ts';
 import { updateProjectile } from './sim/projectiles.ts';
-import { updateShip, updateTether } from './sim/ships.ts';
+import { takeTurns, updateTether } from './sim/ships.ts';
 import { hypot } from './trig.ts';
 import type { BeamAbility, CameraConfig, GameConfig, Input, ShipConfig, Slot } from './types.ts';
-import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Wall, Well, Zone } from './entities.ts';
+import type { Asteroid, Drone, Hazard, Moving, CentralBody, Point, PowerUp, Projectile, Ship, SimEvent, Target, Turns, Wall, Well, Zone } from './entities.ts';
 
 export type * from './entities.ts';
 
@@ -112,6 +112,8 @@ export class World {
   energyUsed: number[] = [];
   /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
   loads = 0;
+  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns). Null at any other time, when it happens at once. */
+  turns: Turns | null = null;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
   /** Called as each step begins (the renderer remembers where everything was: src/between-steps.ts). */
@@ -320,11 +322,11 @@ export class World {
     return best;
   }
 
-  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side. */
+  /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
     for (const s of this.ships) if (s.alive && s.player !== owner.player) out.push(s);
-    for (const d of this.drones) if (d.alive && d.owner.player !== owner.player) out.push(d);
+    for (const d of this.drones) if (d.alive && d.owner.player !== owner.player && !isNew(this, d)) out.push(d);
     return out;
   }
 
@@ -344,7 +346,7 @@ export class World {
     updateHazards(this);
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
-    this.ships.forEach((s, i) => { if (s.alive) updateShip(this, s, inputs[i] ?? EMPTY_INPUT); });
+    takeTurns(this, inputs);
     for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
     for (const d of this.drones) if (d.alive) updateDrone(this, d);
     followSight(this.sight, this.arena, framedShips(this), this.camera, this.dt);

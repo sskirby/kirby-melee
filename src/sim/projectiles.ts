@@ -3,7 +3,7 @@
 
 import { FULL_TURN, HALF_TURN, angleOf, degrees, normAngle, radians, times, toRadians, turned, turnIn, within, type Radians } from '../angles.ts';
 import { courseOf, kick, limitSpeed, setCourse, speedAlong, speedOf, turnToward } from '../motion.ts';
-import { isCloaked, type ShotLaunch } from './common.ts';
+import { afterTurns, isCloaked, type ShotLaunch } from './common.ts';
 import { applyStatus } from './ships.ts';
 import { lureOf } from './drones.ts';
 import { countActive } from './abilities.ts';
@@ -207,7 +207,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   if (ab.recoil && ab.mass) {
     // Momentum goes both ways: the shot's push shoves the ship backwards.
     const k = (ab.recoil * ab.mass * ab.speed) / s.mass;
-    kick(s, kickX, kickY, -k);
+    afterTurns(world, () => kick(s, kickX, kickY, -k));
   }
 }
 
@@ -227,9 +227,10 @@ export function burst(world: World, p: Projectile): void {
 /** A shot destroyed by another weapon. Bombs go off when hit, flak shells burst. */
 export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
   if (!p.alive) return;
-  if (p.explode) { detonate(world, p); return; }
-  if (p.flak) { burstFlak(world, p); return; }
   p.alive = false;
+  // (Two shot down in the same turns both go off, though each is in the other's blast.)
+  if (p.explode) { afterTurns(world, () => detonate(world, p)); return; }
+  if (p.flak) { burstFlak(world, p); return; }
   world.emit({ type: 'impact', x, y, color: p.color, by: shotBy(p) });
 }
 
@@ -358,6 +359,16 @@ export function endShot(world: World, p: Projectile): void {
   p.alive = false;
   if (p.well) openWell(world, p);
   else if (p.zone) openZone(world, p);
+}
+
+/** A shot that has just shot another down is used up, as on anything else it hits, and leaves there what it carries. */
+export function spendOnShot(world: World, p: Projectile): void {
+  // Piercing shots and flak fly on, and so do a mine and a fused bomb, which go off in their own time.
+  if (!p.alive || p.pierces || p.destroysProjectiles || p.triggerRadius || p.fuse) return;
+  if (p.explode) detonate(world, p);
+  else if (p.flak) burstFlak(world, p);
+  else if (p.returns) p.returning = true;
+  else endShot(world, p);
 }
 
 /** Bounce a shot off a round body (central body or rock), mirror-like. */
