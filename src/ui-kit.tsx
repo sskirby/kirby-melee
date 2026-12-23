@@ -136,7 +136,7 @@ export function Button({ big, selected, filled = 0, className, ...props }: Compo
 
 /**
  * A button for what can't be undone: it has to be held for a second, with the mouse, a finger, Enter or Space, and fills up
- * meanwhile. Let go too early, it does nothing, so its text has to say that it is to be held. While `aria-disabled` it can't be.
+ * meanwhile. Let go too early, it empties again, a moment later, so that a mere tap shows the bar too. While `aria-disabled` it can't be.
  */
 export function HoldButton({ onHeld, className, ...props }: Omit<ComponentProps<'button'>, 'onClick'> & { onHeld: () => void }) {
   const [held, setHeld] = useState(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -148,7 +148,7 @@ export function HoldButton({ onHeld, className, ...props }: Omit<ComponentProps<
     timer.current = setTimeout(() => { stop(); onHeld(); }, HOLD_SECONDS * 1000);
   };
   const byKey = (act: () => void) => (e: ReactKeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) act(); };
-  const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: held ? '100% 100%' : '0 100%', transition: held ? `background-size ${HOLD_SECONDS}s linear` : 'none' };
+  const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: held ? '100% 100%' : '0 100%', transition: held ? `background-size ${HOLD_SECONDS}s linear` : 'background-size 0.3s 0.3s' };
   return (
     <button {...props} style={fill} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
             onPointerDown={(e) => { if (!e.button) start(); }} onPointerUp={stop} onPointerLeave={stop /* (a finger that scrolls too) */}

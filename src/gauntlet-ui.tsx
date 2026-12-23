@@ -133,7 +133,7 @@ export function DeleteRuns({ g }: GameProps) {
           </span>
           {/* (Never `disabled`: see SendRun.) */}
           <HoldButton ref={ref} id="btn-delete-runs" aria-describedby="delete-note" className="flex-none px-2 py-0.5 text-xs aria-disabled:opacity-50" aria-disabled={busy} onHeld={() => g.deleteRuns()}>
-            {busy ? DELETING.deleting : <>Delete my runs <small>(hold)</small></>}
+            {busy ? DELETING.deleting : <>Delete my runs <small className={cx(g.touchUi && 'sr-only' /* the bar that fills it shows that, as on the other buttons */)}>(hold)</small></>}
           </HoldButton>
         </>) : news}
     </div>);

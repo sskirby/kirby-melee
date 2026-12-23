@@ -279,6 +279,12 @@ test.describe('with a finger', () => {
     for (const resting of [[], [rest]]) {
       await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.nextRun(); g.leaderboard.sent.secretOf({ release: '', ship: 'x', seed: 9, picks: [], keys: '', points: 0 }); g.render(); });
       const button = page.locator('#btn-delete-runs');
+      expect((await button.locator('small').boundingBox())!.width, 'a finger sees the bar instead').toBeLessThanOrEqual(1);
+      const bar = await button.evaluate(async (b) => {
+        for (const type of ['pointerdown', 'pointerup']) { b.dispatchEvent(new PointerEvent(type, { bubbles: true })); await new Promise((r) => setTimeout(r, 100)); }
+        return parseFloat(getComputedStyle(b).backgroundSize);
+      });
+      expect(bar, 'which a mere tap shows too').toBeGreaterThan(5);
       await button.scrollIntoViewIfNeeded();
       const { x, y, width, height } = (await button.boundingBox())!, finger = { x: x + width / 2, y: y + height / 2, id: 2 };
       if (resting.length) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: resting });
