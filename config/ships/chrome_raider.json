@@ -3,7 +3,7 @@
   "name": "Chrome Raider",
   "inspiration": "Battlestar Galactica (robot raider)",
   "role": "Harasser",
-  "description": "Sprays gravity-bent slugs and jumps out when things go wrong.",
+  "description": "Lobs exploding shells that gravity bends, and jumps out when things go wrong.",
   "score": 15,
   "crew": 12,
   "crewMax": 12,
