@@ -103,10 +103,10 @@ test('after three failed tries alone, one button sends every run', async () => {
   await settle();
   assert.deepEqual(inBrowser(p), []);
   assert.ok(!p.shows('btn-resend'));
-  assert.match(p.text('gauntlet'), /Sent!/);
+  assert.match(p.text('gauntlet'), /All your runs are sent/);
   game.leaderboard.nextRun();
   game.render();
-  assert.doesNotMatch(p.text('gauntlet'), /Sent!/);
+  assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
 });
 
 test('failed tries count from one visit to the next, and it goes on trying', async () => {
@@ -176,7 +176,7 @@ test('a refused name waits for another, and is not tried alone', async () => {
   p.game.resendRuns();
   await settle();
   assert.deepEqual([asked.at(-1), inBrowser(p)], [[1, 'Bob'], []]);
-  assert.match(p.text('gauntlet'), /Sent!/);
+  assert.match(p.text('gauntlet'), /All your runs are sent/);
 });
 
 test('a run that the leaderboard no longer takes is given up, and the player told', async () => {
@@ -305,7 +305,7 @@ test('what was sent late may not count, and the player is told', async () => {
   p.game.resendRuns();
   await settle();
   assert.match(p.text('gauntlet'), /An older run has reached the leaderboard, perhaps too late to count\./);
-  assert.doesNotMatch(p.text('gauntlet'), /Sent!/);
+  assert.doesNotMatch(p.text('gauntlet'), /All your runs are sent/);
   assert.match(p.text('announcer'), /too late to count/);
 });
 
@@ -359,4 +359,38 @@ test('the result screen says what became of its run, and has the button for olde
   p.page.window.send('online');
   await pass(3);
   assert.equal(board.sending, 'sent-before');
+});
+
+test('after "Send again" the screen says what became of the runs', async () => {
+  const stuck = { run: run(901), name: 'Ann', at: AT, tries: 3 };
+  const p = await menu(saved(stuck, { ...stuck, run: run(902), tries: 0 }, { ...stuck, run: run(903), tries: 0 }));
+  const again = async () => { p.game.resendRuns(); await settle(); };
+  answer = (seed) => (seed === 903 ? { error: 'too-often' } : { taken: true });
+  await again();
+  assert.match(p.text('gauntlet'), /The rest is sent by itself in a while/);
+  // One that can't be sent at all: never "sent", not after OK either.
+  const q = await menu(saved(stuck));
+  answer = () => ({ error: 'not-a-run' });
+  q.game.resendRuns();
+  await settle();
+  assert.match(q.text('gauntlet'), /can't take a run you sent\. ?OK/);
+  q.game.leaderboard.forgetOver();
+  assert.doesNotMatch(q.text('gauntlet'), /are sent|can't take/);
+  // On the result screen, beside a run that was just sent.
+  const r = await goodRun(), board = r.game.leaderboard;
+  r.game.setMyName('Ann');
+  for (const [said, words] of [[{ taken: true }, /All your runs are sent/], [{ error: 'not-a-run' }, /can't take a run you sent/]] as const) {
+    board.nextRun();
+    board.unsent.add(run(901), 'Ann');
+    board.unsent.change(run(901), { tries: 3 });
+    answer = (seed) => (seed === 901 ? said : { taken: true });
+    r.game.sendRun();
+    await settle();
+    assert.ok(r.shows('btn-resend'));
+    r.game.resendRuns();
+    await settle();
+    assert.match(r.text('send-run'), words);
+    assert.match(r.text('announcer'), words);
+    assert.ok(!r.shows('btn-resend'));
+  }
 });

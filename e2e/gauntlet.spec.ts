@@ -145,9 +145,25 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   });
   await page.locator('#btn-resend').focus();
   await press(page, 'Enter');
-  await expect(page.locator('#gauntlet .unsent')).toHaveText('Sent!');
+  await expect(page.locator('#gauntlet .unsent')).toHaveText('All your runs are sent.');
   expect(sent).toHaveLength(4);
   // The button is gone, and one more Enter meant for it does nothing. The next is the menu's again.
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('menu');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+
+  // The same where nothing is left to say.
+  await destroy(page, 0);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, { unsent } = g.leaderboard, run = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 5, picks: [0], keys: 'AAAA', points: 9 };
+    unsent.add(run, 'Sam R');
+    unsent.change(run, { over: 'refused' });
+    g.showMenu();
+  });
+  await page.locator('#btn-forget-over').focus();
+  await press(page, 'Enter');
+  await expect(page.locator('#btn-forget-over')).toHaveCount(0);
   await press(page, 'Enter');
   expect(await state(page)).toBe('menu');
   await press(page, 'Enter');

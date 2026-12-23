@@ -302,7 +302,7 @@ const OVER_NEWS: Record<Over, [one: string, more: string]> = {
 
 /** What there is to say of the runs that wouldn't go by themselves, on the screen that is up. (The result screen has no room for all of it, and the menu comes next.) */
 export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'overlay' | 'mode' | 'gauntlet' | 'runToSend'>): string {
-  const { unsent: { all, waiting }, stuck, resent, nameless, sending } = leaderboard;
+  const { unsent: { all, waiting }, stuck, unstuck, nameless, sending } = leaderboard;
   const menu = g.overlay === 'menu' && g.mode === 'gauntlet', badNames = waiting.filter((u) => u.badName).length, others = waiting.length - badNames;
   if (!menu && !(g.gauntlet?.over && g.runToSend && !mayPress(sending))) return '';
   if (stuck) {
@@ -311,21 +311,21 @@ export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'ov
     const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
     return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
   }
-  const over = menu ? (Object.keys(OVER_NEWS) as Over[]).flatMap((why) => {
+  const over = menu || unstuck === 'over' ? (Object.keys(OVER_NEWS) as Over[]).flatMap((why) => {
     const n = all.filter((u) => u.over === why).length;
     return n ? [n === 1 ? OVER_NEWS[why][0] : `${n} ${OVER_NEWS[why][1]}`] : [];
   }) : [];
-  return over.join(' ') || (resent && (menu || sending !== 'taken') /* its own line says so there */ ? 'Sent!' : '');
+  return over.join(' ') || (unstuck === 'sent' ? 'All your runs are sent.' : unstuck === 'rest later' ? 'The rest is sent by itself in a while.' : '');
 }
 
 /**
  * A button that goes when it has done its job leaves the focus nowhere, and the next Enter, meant for it, would start a
- * run. So the words that take its place get the focus (`words`), and one Enter. Give the button `button` as its ref.
+ * run. So what is left in its place gets the focus (`left`), and one Enter. Give the button `button` as its ref.
  */
 function useFocusAfter() {
-  const button = useRef<HTMLButtonElement>(null), words = useRef<HTMLElement>(null), had = useRef(false);
+  const button = useRef<HTMLButtonElement>(null), left = useRef<HTMLElement>(null), had = useRef(false);
   useLayoutEffect(() => {
-    if (had.current && !button.current) words.current?.focus();
+    if (had.current && !button.current) left.current?.focus();
     had.current = false;
   });
   return {
@@ -334,10 +334,10 @@ function useFocusAfter() {
       button.current = el;
       return () => { had.current = document.activeElement === el; button.current = null; };
     },
-    words: {
-      ref: (el: HTMLElement | null) => { words.current = el; }, tabIndex: -1,
+    left: {
+      ref: (el: HTMLElement | null) => { left.current = el; }, tabIndex: -1,
       onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
-        if (e.key !== 'Enter') return;
+        if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
         e.stopPropagation();
         e.currentTarget.blur();
       },
@@ -348,22 +348,22 @@ function useFocusAfter() {
 /** Nothing, unless runs are stuck: then one button sends them all. */
 function UnsentNote({ g, className }: GameProps & { className?: string }) {
   const { unsent, stuck, resending } = g.leaderboard, news = unsentNews(g), menu = g.overlay === 'menu';
-  const { button, ref, words } = useFocusAfter();
-  if (!news) return null;
+  const { button, ref, left } = useFocusAfter();
+  // (Without news it is still there, to keep the focus, but takes no room.)
   return (
-    <div className={cx('unsent flex flex-wrap items-center gap-x-2 gap-y-1 text-sm phone:text-xs', className)}>
-      <span {...words} className="min-w-0 flex-1 basis-40 text-gold outline-none">{news}</span>
+    <div {...left} className={cx('unsent outline-none', news ? cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm phone:text-xs', className) : 'absolute')}>
+      {news && <span className="min-w-0 flex-1 basis-40 text-gold">{news}</span>}
       {menu && stuck && !resending && unsent.waiting.some((u) => u.badName) && <PlayerNameBox g={g} id="unsent-name" className="w-36" next={() => button.current} />}
       {/* (Never `disabled`: see SendRun.) */}
-      {stuck
+      {news && stuck
         ? <Button ref={ref} id="btn-resend" className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={resending} onClick={() => g.resendRuns()}>{resending ? 'Sending…' : 'Send again'}</Button>
-        : menu && unsent.all.some((u) => u.over) && <Button id="btn-forget-over" className="px-2 py-0.5" onClick={() => g.leaderboard.forgetOver()}>OK</Button>}
+        : menu && unsent.all.some((u) => u.over) && <Button ref={ref} id="btn-forget-over" className="px-2 py-0.5" onClick={() => g.leaderboard.forgetOver()}>OK</Button>}
     </div>);
 }
 
 /** Send the run to the shared leaderboard, under the player's name. */
 function SendRun({ g }: GameProps) {
-  const { sending } = g.leaderboard, { button, ref, words } = useFocusAfter();
+  const { sending } = g.leaderboard, { button, ref, left } = useFocusAfter();
   if (!g.runToSend) return null;
   return (
     <div id="send-run" className="flex max-w-[92vw] flex-col items-center gap-1.5 text-sm phone:text-xs">
@@ -374,7 +374,7 @@ function SendRun({ g }: GameProps) {
           {/* (Never `disabled`: it would lose the focus, and the next Enter is for a new run.) */}
           <Button ref={ref} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
         </div>)}
-      {sending && <p {...words} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept)}</p>}
+      {sending && <p {...left} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept)}</p>}
       <UnsentNote g={g} />
     </div>);
 }
