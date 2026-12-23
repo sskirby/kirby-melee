@@ -1,5 +1,6 @@
 // What the game reports, for the tests of it in Node: counts (GoatCounter) and errors and logs (Sentry). Importing
-// this turns reporting on, so import it before anything of the game: src/telemetry.ts reads the address as it loads.
+// this turns reporting on, so import it before anything of the game: src/telemetry.ts, loaded below, reads the address
+// only then.
 // It takes the place of Sentry's library too: the game's import of that gets this file.
 import { registerHooks } from 'node:module';
 
@@ -9,7 +10,9 @@ export const counted: string[] = [];
 export const errors: { err: Error; tags: Record<string, string> }[] = [];
 /** The lines sent to Sentry's logs. */
 export const logs: { line: string; attributes: Record<string, string> }[] = [];
-/** Forget them all. */
+/** Whether the game has loaded Sentry's library yet, as it does with the first error or log. */
+export const sentry = { loaded: false };
+/** Forget all that was reported. */
 export function clearReports(): void { for (const list of [counted, errors, logs]) list.length = 0; }
 
 registerHooks({
@@ -28,7 +31,7 @@ Object.assign(globalThis, {
 });
 
 // What it uses of Sentry's library.
-export const init = (): void => {};
+export const init = (): void => { sentry.loaded = true; };
 export const setTag = (): void => {};
 export const browserTracingIntegration = (): object => ({});
 export function captureException(err: Error, { tags = {} }: { tags?: Record<string, string> } = {}): void { errors.push({ err, tags }); }
@@ -36,3 +39,5 @@ const log = (line: string, attributes: Record<string, string>): void => { logs.p
 export const logger = { info: log, warn: log };
 export const metrics = { count(): void {}, distribution(): void {} };
 export const startInactiveSpan = () => ({ end(): void {} });
+
+await import('../../src/telemetry.ts');

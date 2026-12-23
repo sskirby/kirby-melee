@@ -72,11 +72,11 @@ function memory(saved: Record<string, string>) {
   };
 }
 
-/** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). `kept`: what this tab does (sessionStorage). */
-export function newPage(saved: Record<string, string> = {}, kept: Record<string, string> = {}) {
+/** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). */
+export function newPage(saved: Record<string, string> = {}) {
   const location = new PageLocation();
   const page = {
-    window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved), sessionStorage: memory(kept), location,
+    window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved), sessionStorage: memory({}), location,
     history: { state: null, replaceState(_state: unknown, _title: string, to: string) { location.url = new URL(to, location.url); } },
   };
   const globals = { ...page, navigator: { userAgent: 'Node', language: 'en' } };

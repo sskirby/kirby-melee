@@ -3,7 +3,7 @@
 // touch; and what of all that is counted and reported (test/fakes/reports.ts). The test plays the matchmaking server and
 // whoever is at the other end, through the stand-in for PeerJS (test/fakes/peerjs.ts). The connection by itself is in
 // test/online-join.test.ts; what needs a browser (typing, focus, reloading) is in e2e/online-join.spec.ts.
-import { clearReports, counted, errors, logs } from './fakes/reports.ts'; // (first: see there)
+import { clearReports, counted, errors, logs, sentry } from './fakes/reports.ts'; // (first: see there)
 import { beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Peer as PeerType } from 'peerjs';
@@ -98,6 +98,14 @@ function connected(p: BareGame, me: number, code = 'ABCDE') {
   p.game.connectOnline(link, me, code);
   return { link, says: (m: object) => { other.send(m as NetMessage); other.deliver(); } };
 }
+
+test('an online message that comes out of turn is logged, once, also before Sentry has loaded, with who got it and where their game stood', async () => {
+  const p = await openGame(), { says } = connected(p, 1);
+  for (let i = 0; i < 3; i++) says({ type: 'duel', k: 0, crew: [3, 0] });
+  assert.equal(sentry.loaded, false); // (so this test comes first)
+  await settle();
+  assert.deepEqual(logs, [{ line: 'online message out of turn: duel', attributes: { message_type: 'duel', role: 'join', state: 'menu', mode: 'duel' } }]);
+});
 
 test('an invite link\'s code leaves the address once its room is gone or the player turned away from it, and not before', async () => {
   const p = await openGame(), { game } = p, there = '/?join=QWXYZ&notelemetry=1', gone = '/?notelemetry=1';
@@ -246,7 +254,7 @@ test('when the guest leaves, the host waits in the dialog with the same code, an
   assert.equal(types(watcher).at(-1), 'bye', 'the spectator is told');
 });
 
-test('an Esc meant for the match as the guest leaves does nothing to the room, nor would an Enter; an Esc a moment later closes it', async () => {
+test('an Esc meant for the match as the guest leaves does nothing to the room, and no button is ready for an Enter; an Esc a moment later closes it', async () => {
   const p = await hosting(), { game } = p, copy = () => p.html('id="btn-copy-link"');
   assert.match(copy(), /autofocus/i, 'for one who opened the room just now, Enter copies its link');
   const guest = await knock();
@@ -353,13 +361,6 @@ test('a code of the wrong length is not looked up', async () => {
     assert.equal(isError(p), true);
   }
   assert.equal(FakePeer.made.filter((made) => made.conns.length).length, 0, 'nobody was asked');
-});
-
-test('an online message that comes out of turn is logged, once, with who got it and where their game stood', async () => {
-  const p = await openGame(), { says } = connected(p, 1);
-  for (let i = 0; i < 3; i++) says({ type: 'duel', k: 0, crew: [3, 0] });
-  await settle();
-  assert.deepEqual(logs, [{ line: 'online message out of turn: duel', attributes: { message_type: 'duel', role: 'join', state: 'menu', mode: 'duel' } }]);
 });
 
 test('an error on a connection in use is reported, once for each kind, with who had it', async () => {
@@ -599,7 +600,7 @@ test('a guest waits for an outdated host to reload, trying again until the room 
   assert.deepEqual(counted.filter((c) => !c.startsWith('online/connected')), ['online/failed/join/hello/newer', 'online/failed/join/hello/newer', 'online/not-reloaded']);
 });
 
-test('a guest who loses touch mid-match gets back into the fight by itself, trying again if need be; a reload keeps its seat too', async () => {
+test('a guest who loses touch mid-match gets back into the fight by itself, trying again if need be, and can after a reload too', async () => {
   const p = await joining(), { game } = p, overlay = () => [game.state, game.overlay];
   const says = (m: object) => conn().emit('data', m);
   const token = await letIn(p);
@@ -633,8 +634,5 @@ test('a guest who loses touch mid-match gets back into the fight by itself, tryi
   // The page closes, which may be a reload: the host is told to keep the seat.
   p.leave();
   assert.deepEqual(conn().sent.at(-1), { type: 'bye', closing: true });
-  const reloaded = await openGame({ kept: p.page.sessionStorage.all() });
-  reloaded.game.lobby.open('ABCDE');
-  await settle();
-  assert.equal(await letIn(reloaded, true), token);
+  assert.match(JSON.stringify(p.page.sessionStorage.all()), new RegExp(token!), 'and a reload can ask for it');
 });
