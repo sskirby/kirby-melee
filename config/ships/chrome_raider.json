@@ -3,7 +3,7 @@
   "name": "Chrome Raider",
   "inspiration": "Battlestar Galactica (robot raider)",
   "role": "Harasser",
-  "description": "Sprays gravity-bent slugs and jumps out when things go wrong.",
+  "description": "Lobs exploding shells that gravity bends, and jumps out when things go wrong.",
   "score": 15,
   "crew": 12,
   "crewMax": 12,
@@ -24,18 +24,23 @@
     "scale": 1
   },
   "primary": {
-    "name": "Kinetic Autocannon",
+    "name": "Blast Shells",
     "type": "projectile",
-    "energyCost": 1,
-    "color": "#ffd27a",
-    "speed": 650,
+    "energyCost": 4,
+    "color": "#ff9a3a",
+    "speed": 480,
     "inheritVelocity": true,
-    "damage": 1,
+    "damage": 0,
     "lifetime": 1.5,
-    "radius": 2.6,
-    "mass": 0.4,
+    "radius": 4,
+    "mass": 1.6,
     "gravity": true,
-    "look": "slug"
+    "look": "shell",
+    "explode": {
+      "radius": 45,
+      "damage": 3,
+      "push": 60
+    }
   },
   "secondary": {
     "name": "Jump Drive",

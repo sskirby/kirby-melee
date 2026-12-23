@@ -60,6 +60,8 @@ export interface Ship extends Body {
   charging: { ab: BeamAbility; slot: Slot; t: number; mult?: number } | null;
   /** A sweeping beam: each target is hit once. */
   sweep: { ab: BeamAbility; t: number; hit: Set<number>; mult: number } | null;
+  /** A burst of shots under way in each slot: the volleys still to come, and the time to the next. */
+  salvo: Record<Slot, { ab: ProjectileAbility; left: number; t: number; mult: number; size: number } | null>;
   /** A jump drive spooling. */
   spool: { ab: TeleportAbility; t: number } | null;
   /** The ability being channelled this step (tractor beam, held beam, light wall). */

@@ -181,7 +181,7 @@ export class World {
       crew: cfg.crew, crewMax: cfg.crewMax ?? cfg.crew, energy: cfg.energy.max,
       cd: { primary: 0, secondary: 0 },
       shield: 0, invuln: 0, cloak: 0,
-      buff: null, charging: null, sweep: null, spool: null,
+      buff: null, charging: null, sweep: null, salvo: { primary: null, secondary: null }, spool: null,
       channel: null, tractorTarget: null, ranDry: { primary: false, secondary: false }, channelAcc: 0, channelLength: 0,
       tether: null,
       // Invert swaps left and right, freeze locks the helm, shutdown kills every system.
