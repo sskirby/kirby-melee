@@ -73,6 +73,8 @@ export const test = base.extend<{ allowedErrors: RegExp | null }>({
   // that wants to see them routes the host on its page (page routes win).
   context: async ({ context }, use) => {
     await context.route(/^https:\/\/([\w-]+\.)*(goatcounter\.com|sentry\.io)\//, (route) => route.fulfill({ status: 200, body: '' }));
+    // Nor does one ask the shared leaderboard, or send it a run: nobody is on it, unless a test answers for itself.
+    await context.route(/^https:\/\/[\w.-]+\.workers\.dev\//, (route) => route.fulfill({ json: { runs: [] }, headers: { 'access-control-allow-origin': '*' } }));
     await use(context);
   },
   page: async ({ page, allowedErrors }, use) => {

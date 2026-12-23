@@ -10,6 +10,7 @@ import { AIPilot } from './ai.ts';
 import { loadBestRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveHazardLevel, saveLocalChoices, saveName, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { GauntletRun, rulesHash, type RunRecord } from './gauntlet.ts';
+import { Leaderboard } from './leaderboard.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isMode, MODES, type Mode } from './modes.ts';
 import { DIALOG_GRACE_SECONDS, OnlineSession, type OnlineLobby } from './online.ts';
@@ -107,6 +108,10 @@ export abstract class MatchFlow {
   private runKeys = new KeyLog();
   /** This browser's best runs, best first. */
   bestRuns: RunRecord[] = loadBestRuns();
+  /** The finished run on screen, as the shared leaderboard takes it, or null if it can't (sendable). */
+  runToSend: SentRun | null = null;
+  /** The best runs of every player, and how sending one goes. */
+  readonly leaderboard = new Leaderboard(() => this.render());
   /** The highlighted choice between two fights of a gauntlet. */
   gauntletChoice = 0;
   /** The screen that is up. */
@@ -608,6 +613,8 @@ export abstract class MatchFlow {
     this.trackMatch();
     this.gauntletStart = Date.now();
     this.runKeys = new KeyLog();
+    this.runToSend = null;
+    this.leaderboard.nextRun();
     this.gauntlet = new GauntletRun(this.ship(ship), this.config.ships, this.config.gauntlet, seed);
     this.startGauntletFight(this.gauntlet);
   }
@@ -622,6 +629,7 @@ export abstract class MatchFlow {
   endGauntletFight(run: GauntletRun, { crew }: DuelResult): void {
     run.record(crew[0]);
     this.saveRun(run); // after every win, or closing the page would lose it
+    if (run.over) this.runToSend = this.sendable(run);
     if (run.over) { countEvent(`gauntlet/won-${run.won}`); this.showResult(); return; }
     this.state = 'between';
     this.gauntletChoice = 0;
@@ -641,13 +649,17 @@ export abstract class MatchFlow {
   get runRank(): number { return this.bestRuns.findIndex((r) => r.at === this.gauntletStart); }
 
   /**
-   * The finished run on screen, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release
+   * This finished run, as the shared leaderboard takes it. Null if it can't: a tweaked one, a copy of the game that no release
    * is known of or that didn't load that release's own config, no win, or too long.
    */
-  get runToSend(): SentRun | null {
-    const run = this.gauntlet;
-    if (!run?.over || !run.won || !this.keepsRuns || this.release.rules !== rulesHash(this.config) || this.runKeys.steps > MAX_RUN_STEPS) return null;
+  private sendable(run: GauntletRun): SentRun | null {
+    if (!run.won || !this.keepsRuns || this.release.rules !== rulesHash(this.config) || this.runKeys.steps > MAX_RUN_STEPS) return null;
     return asSentRun({ release: this.release.id, ship: run.base.id, seed: run.seed, picks: run.picks, keys: this.runKeys.text(), points: run.points });
+  }
+
+  /** Send the finished run to the shared leaderboard, under this player's name. */
+  sendRun(): void {
+    if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName);
   }
 
   /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */
