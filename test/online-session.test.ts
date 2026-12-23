@@ -1041,7 +1041,11 @@ test('someone who arrives in the second duel of a team battle gets its standings
 async function withToken(begin: () => Promise<Room> = duelUnderway): Promise<Room> {
   const r = await begin();
   r.hostLink.token = r.guestLink.token = 'secret';
-  if (!r.watchers.length) { r.watch(await browser()); r.settle(); }
+  if (!r.watchers.length) {
+    r.watch(await browser());
+    // Under a host with tweaks it has to load them first, which settle() does not wait for.
+    await r.until(() => r.watchers[0].state === r.host.state, 'the spectator has the match');
+  }
   return r;
 }
 /** The guest is back, from a page of its own, and has what the host sent it. */
