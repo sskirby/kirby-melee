@@ -2,7 +2,7 @@
 // result screen. The rules are in src/gauntlet.ts, and Game (src/main.ts) runs it.
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent, ReactNode, MouseEvent as ReactMouseEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, MouseEvent as ReactMouseEvent } from 'react';
 import { keyLabel } from './input.ts';
 import { SKILL_NAMES } from './skill.ts';
 import { scoreText } from './teams.ts';
@@ -10,8 +10,9 @@ import { Button, CardList, cx, Hint, Note, Overlay, Panel, Sub, SwitchButton, Ti
 import { scrollToShow } from './ui-layout.ts';
 import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
-import type { Sending } from './leaderboard.ts';
+import { goesLater, mayPress, TRIES_ALONE, type Sending } from './leaderboard.ts';
 import { LISTED, type ShownRun } from './sent-run.ts';
+import type { Over } from './unsent-runs.ts';
 import type { GauntletUpgrade, UpgradeStats } from './types.ts';
 import type { Game } from './main.ts';
 import type { Result } from './ui.tsx';
@@ -39,6 +40,7 @@ export function GauntletPanel({ g }: GameProps) {
         <SwitchButton pressed={!everyone} onClick={() => setEveryone(false)}>Your best runs</SwitchButton>
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
       </div>
+      <UnsentNote g={g} className="mb-1.5 flex-none" />
       {everyone ? <SharedRuns g={g} className={LIST_IN_PANEL} /> : <BestRuns g={g} className={LIST_IN_PANEL} />}
     </Panel>);
 }
@@ -280,31 +282,104 @@ const SENT: Record<NonNullable<Sending>, string> = {
   'sent-before': 'This run has been sent already.',
   nameless: 'Type a name first, one of your own: "You" and "Player 1" don\'t count.',
   name: 'That name can\'t go on the leaderboard. Try another.',
-  'too-often': 'Too many runs at once. Try again in a minute.',
-  full: 'Too many runs are waiting to be checked. Try again later.',
+  'too-often': 'Too many runs at once. This one is sent by itself in a minute.',
+  full: 'Too many runs are waiting to be checked. This one is sent by itself later.',
   'not-a-run': 'The leaderboard can\'t take this run.',
-  down: 'The leaderboard can\'t be reached right now. Try again in a while.',
+  down: 'The leaderboard can\'t be reached right now. This run is sent by itself later.',
 };
-/** After these, sending the same run once more changes nothing. */
-const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
+
+/** `kept`: the unsent runs are in the browser's storage. */
+const sentText = (sending: NonNullable<Sending>, kept: boolean): string => `${SENT[sending]}${kept || !goesLater(sending) ? '' : ' Keep this page open until then: your browser stores nothing.'}`;
 
 /** The same, for a screen reader. */
-export const sendingNews = ({ gauntlet, leaderboard: { sending } }: Game): string => (gauntlet?.over && sending ? SENT[sending] : '');
+export const sendingNews = ({ gauntlet, leaderboard: { sending, unsent } }: Game): string => (gauntlet?.over && sending ? sentText(sending, unsent.kept) : '');
+
+const OVER_NEWS: Record<Over, [one: string, more: string]> = {
+  old: ['A run you sent is too old for the leaderboard now.', 'runs you sent are too old for the leaderboard now.'],
+  refused: ['The leaderboard can\'t take a run you sent.', 'runs you sent can\'t go on the leaderboard.'],
+  late: ['An older run has reached the leaderboard, perhaps too late to count.', 'older runs have reached the leaderboard, perhaps too late to count.'],
+};
+
+/** What there is to say of the runs that wouldn't go by themselves, on the screen that is up. (The result screen has no room for all of it, and the menu comes next.) */
+export function unsentNews({ leaderboard, ...g }: Pick<Game, 'leaderboard' | 'overlay' | 'mode' | 'gauntlet' | 'runToSend'>): string {
+  const { unsent: { all, waiting }, stuck, unstuck, nameless, sending } = leaderboard;
+  const menu = g.overlay === 'menu' && g.mode === 'gauntlet', badNames = waiting.filter((u) => u.badName).length, others = waiting.length - badNames;
+  if (!menu && !(g.gauntlet?.over && g.runToSend && !mayPress(sending))) return '';
+  if (stuck) {
+    if (nameless && menu) return SENT.nameless;
+    const reached = others && waiting.some((u) => !u.badName && u.tries >= TRIES_ALONE) ? `${others === 1 ? 'A run you sent hasn\'t' : `${others} runs you sent haven't`} reached the leaderboard yet.` : '';
+    const refused = badNames && menu ? `The leaderboard refuses the name on ${badNames === 1 ? 'a run' : `${badNames} runs`} you sent. Try another.` : '';
+    return [reached, refused].filter(Boolean).join(' ') || (badNames ? '' : 'Sending…');
+  }
+  // (On the result screen, its own run has a line of its own.)
+  const own = !menu && sending === 'not-a-run' ? 1 : 0;
+  const over = menu || unstuck ? (Object.keys(OVER_NEWS) as Over[]).flatMap((why) => {
+    const n = all.filter((u) => u.over === why).length - (why === 'refused' ? own : 0);
+    return n > 0 ? [n === 1 ? OVER_NEWS[why][0] : `${n} ${OVER_NEWS[why][1]}`] : [];
+  }) : [];
+  if (!unstuck) return over.join(' ');
+  if (waiting.length && (menu || !goesLater(sending))) over.push(waiting.length === 1 ? 'A run is still to be sent. It goes by itself.' : `${waiting.length} runs are still to be sent. They go by themselves.`);
+  return over.join(' ') || (waiting.length || own ? '' : 'All your runs are sent.');
+}
+
+/**
+ * A button that goes when it has done its job leaves the focus nowhere, and the next Enter, meant for it, would start a
+ * run. So what is left in its place gets the focus (`left`), and one Enter. Give the button `button` as its ref.
+ */
+function useFocusAfter() {
+  const button = useRef<HTMLButtonElement>(null), left = useRef<HTMLElement>(null), had = useRef<HTMLButtonElement | null>(null);
+  useLayoutEffect(() => {
+    if (had.current && !had.current.isConnected) left.current?.focus();
+    had.current = null;
+  });
+  return {
+    button,
+    ref: (el: HTMLButtonElement | null) => {
+      button.current = el;
+      return () => { had.current = document.activeElement === el ? el : null; button.current = null; };
+    },
+    left: {
+      ref: (el: HTMLElement | null) => { left.current = el; }, tabIndex: -1,
+      onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+        if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
+        e.stopPropagation();
+        e.currentTarget.blur();
+      },
+    },
+  };
+}
+
+/** Nothing, unless runs are stuck: then one button sends them all. */
+function UnsentNote({ g, className }: GameProps & { className?: string }) {
+  const { unsent, stuck, resending } = g.leaderboard, news = unsentNews(g), menu = g.overlay === 'menu';
+  const { button, ref, left } = useFocusAfter();
+  // (Without news it is still there, to keep the focus, but takes no room.)
+  return (
+    <div {...left} className={cx('unsent outline-none', news ? cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm phone:text-xs', className) : 'absolute')}>
+      {news && <span className="min-w-0 flex-1 basis-40 text-gold">{news}</span>}
+      {menu && stuck && !resending && unsent.waiting.some((u) => u.badName) && <PlayerNameBox g={g} id="unsent-name" className="w-36" next={() => button.current} />}
+      {/* (Never `disabled`: see SendRun. Two keys, or the focus would go from the one to the other, and Enter with it.) */}
+      {news && stuck
+        ? <Button key="resend" ref={ref} id="btn-resend" className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={resending} onClick={() => g.resendRuns()}>{resending ? 'Sending…' : 'Send again'}</Button>
+        : menu && unsent.all.some((u) => u.over) && <Button key="over" ref={ref} id="btn-forget-over" className="px-2 py-0.5" onClick={() => g.leaderboard.forgetOver()}>OK</Button>}
+    </div>);
+}
 
 /** Send the run to the shared leaderboard, under the player's name. */
 function SendRun({ g }: GameProps) {
-  const { sending } = g.leaderboard, button = useRef<HTMLButtonElement>(null);
+  const { sending } = g.leaderboard, { button, ref, left } = useFocusAfter();
   if (!g.runToSend) return null;
   return (
     <div id="send-run" className="flex max-w-[92vw] flex-col items-center gap-1.5 text-sm phone:text-xs">
-      {!SETTLED.includes(sending) && (
+      {mayPress(sending) && (
         <div className="flex items-center gap-2">
           {/* (Not while it sends: the answer may take the box away, and whoever types in it would press the game's keys.) */}
           {sending !== 'sending' && <PlayerNameBox g={g} id="run-name" className="w-44" next={() => button.current} />}
           {/* (Never `disabled`: it would lose the focus, and the next Enter is for a new run.) */}
-          <Button ref={button} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
+          <Button ref={ref} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
         </div>)}
-      {sending && <p className="sent m-0 max-w-md text-center text-gold">{SENT[sending]}</p>}
+      {sending && <p {...left} className="sent outline-none m-0 max-w-md text-center text-gold">{sentText(sending, g.leaderboard.unsent.kept)}</p>}
+      <UnsentNote g={g} />
     </div>);
 }
 

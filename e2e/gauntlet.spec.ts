@@ -74,12 +74,12 @@ for (const [where, viewport, hasTouch] of [['a full list', { width: 960, height:
 
 test('the leaderboard: look at it from the menu, and send a run to it under a typed name', async ({ page }) => {
   const shown = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i ? `Pilot ${i}` : 'Ann', ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: ['gyros'], repairs: 1, at: i, balance: i % 3 ? 4 : 3 }));
-  let full = true;
+  let refused = true, down = false, never = false;
   const sent: string[] = [], headers = { 'access-control-allow-origin': '*' };
   await page.route(/workers\.dev\/runs/, (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { runs: shown }, headers });
     sent.push(route.request().postDataJSON().name);
-    return route.fulfill(full ? { status: 503, json: { error: 'full' }, headers } : { status: 202, json: { taken: true }, headers });
+    return route.fulfill(never ? { status: 400, json: { error: 'not-a-run' }, headers } : down ? { status: 500, json: {}, headers } : refused ? { status: 400, json: { error: 'name' }, headers } : { status: 202, json: { taken: true }, headers });
   });
   await openGauntlet(page);
   await page.evaluate(() => { window.kirbyMelee.leaderboard.balance = 4; });
@@ -128,13 +128,65 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   await press(page, 'Enter');
   await expect(page.locator('#btn-send-run')).toBeFocused();
   await press(page, 'Enter');
-  await expect(page.locator('#send-run')).toContainText('Try again later');
+  await expect(page.locator('#send-run')).toContainText('Try another');
   await expect(page.locator('#btn-send-run')).toBeFocused();
-  full = false;
+  refused = false;
   await press(page, 'Enter');
   await expect(page.locator('#send-run')).toHaveText(/^Sent! /);
   expect(await state(page)).toBe('over');
   expect(sent).toEqual(['Sam R', 'Sam R']);
+
+  // Runs that didn't arrive have one button on the menu.
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, { unsent } = g.leaderboard;
+    for (const seed of [2, 3]) unsent.add({ release: 'a'.repeat(40), ship: 'talon_interceptor', seed, picks: [0], keys: 'AAAA', points: 9 }, 'Sam R');
+    unsent.change(unsent.all[0].run, { tries: 3 });
+    g.showMenu();
+  });
+  await page.locator('#btn-resend').focus();
+  await press(page, 'Enter');
+  await expect(page.locator('#gauntlet .unsent')).toHaveText('All your runs are sent.');
+  expect(sent).toHaveLength(4);
+  // The button is gone, and one more Enter meant for it does nothing. The next is the menu's again.
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('menu');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+
+  // The same where nothing is left to say: that a run was refused stays until OK is pressed, not by an Enter too many.
+  await destroy(page, 0);
+  await page.evaluate(() => {
+    const g = window.kirbyMelee, { unsent } = g.leaderboard, run = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 5, picks: [0], keys: 'AAAA', points: 9 };
+    unsent.add(run, 'Sam R');
+    unsent.change(run, { tries: 3 });
+    g.showMenu();
+  });
+  never = true;
+  await page.locator('#btn-resend').focus();
+  await press(page, 'Enter');
+  await expect(page.locator('#btn-forget-over')).toBeVisible();
+  await press(page, 'Enter');
+  await expect(page.locator('#gauntlet .unsent')).toContainText('can\'t take a run');
+  never = false;
+  await page.locator('#btn-forget-over').focus();
+  await press(page, 'Enter');
+  await expect(page.locator('#btn-forget-over')).toHaveCount(0);
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('menu');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
+
+  // The same for a run that couldn't be sent.
+  down = true;
+  await destroy(page, 0);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 4, picks: [0], keys: 'AAAA', points: 9 }; g.render(); });
+  await page.locator('#btn-send-run').focus();
+  await press(page, 'Enter');
+  await expect(page.locator('#send-run')).toContainText('sent by itself later');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('over');
+  await press(page, 'Enter');
+  expect(await state(page)).toBe('playing');
 });
 
 test('the player\'s keys take the focus back from "End the run"', async ({ page }) => {
@@ -198,7 +250,7 @@ for (const [width, height, hasTouch] of [[568, 320, true], [667, 331, true], [96
   test.describe(`at ${width}x${height}`, () => {
     test.use({ viewport: { width, height }, hasTouch, isMobile: hasTouch });
 
-    test('the result fits without scrolling, with a crash, a full list of best runs, and a run that was refused', async ({ page }) => {
+    test('the result fits without scrolling, with a crash, a full list of best runs, and runs that could not be sent', async ({ page }) => {
       await page.addInitScript(() => localStorage.setItem('kirbyMelee.gauntlet', JSON.stringify(Array.from({ length: 10 }, (_, i) => ({ at: i, ship: 'talon_interceptor', points: 900 - i, won: 7, of: 8, upgrades: ['reactor'], repairs: 1 })))));
       await openGame(page);
       await page.evaluate(() => {
@@ -213,11 +265,16 @@ for (const [width, height, hasTouch] of [[568, 320, true], [667, 331, true], [96
       await page.evaluate(() => {
         const g = window.kirbyMelee;
         g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [], keys: 'AAAA', points: 9 };
-        g.leaderboard.sending = 'full';
+        g.leaderboard.sending = 'down';
+        g.leaderboard.unsent.add(g.runToSend, 'Sam R');
+        g.leaderboard.unsent.change(g.runToSend, { tries: 3 });
+        const older = { ...g.runToSend, seed: 2 };
+        g.leaderboard.unsent.add(older, 'Rude');
+        g.leaderboard.unsent.change(older, { badName: true });
         g.render();
       });
       await expect(page.locator('#over .roast')).toHaveCount(1);
-      await expect(page.locator('#send-run')).toContainText('Try again later');
+      await expect(page.locator('#send-run')).toContainText('Send again');
       const { scrollHeight, clientHeight } = await page.locator('#over').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
       expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
     });

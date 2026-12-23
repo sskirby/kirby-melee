@@ -662,6 +662,9 @@ export abstract class MatchFlow {
     if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName);
   }
 
+  /** Send every run that was sent before and hasn't arrived. */
+  resendRuns(): void { void this.leaderboard.resend(this.myName); }
+
   /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */
   chooseOffer(index: number): void {
     const run = this.gauntlet;
