@@ -85,7 +85,7 @@ test('a mod can leave out what it does not change, or a whole file', async () =>
   assert.deepEqual(game.render.quality, { low: { ...shipped.game.render.quality.low, maxPixelRatio: 1 } });
   assert.deepEqual(game.ai, shipped.game.ai);
   assert.deepEqual(Object.keys(game), Object.keys(shipped.game), 'in the order of the shipped file');
-  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json']] as const) {
+  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json'], ['gauntlet', 'config/gauntlet.json']] as const) {
     const gone = async (path: string) => { if (path === file) throw new Error(`Could not load ${path} (404)`); return fsRead(path); };
     assert.deepEqual((await loadConfig(gone))[kind], shipped[kind], kind);
   }
@@ -187,7 +187,7 @@ test('a hull the game does not have is pointed out, but can be played with', asy
 });
 
 test('a broken file is an error, even one the game can do without', async () => {
-  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json']) {
+  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json', 'config/gauntlet.json']) {
     const without = (message: string) => loadConfig(async (path) => { if (path === file) throw new Error(message); return fsRead(path); });
     await assert.rejects(without(`${file} is not valid JSON: oops`), /not valid JSON/);
     await without(`Could not load ${file} (404)`);

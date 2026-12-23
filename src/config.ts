@@ -61,20 +61,21 @@ export async function loadConfig(readJson: ReadJson, onHarmless?: (problems: Pro
     const serious = problems.filter((p) => !p.harmless);
     if (serious.length) throw new ConfigError(describeProblems(serious), describeProblems(serious.map(withoutTyped)));
   };
-  const [game, controls, index, sound, net, teams] = await Promise.all([
+  const [game, controls, index, sound, net, teams, gauntlet] = await Promise.all([
     read<Config['game']>('game', 'config/game.json'),
     read<Config['controls']>('controls', 'config/controls.json'),
     read<ShipList>('shipList', 'config/ships/index.json'),
     read<Config['sound']>('sound', 'config/sound.json', true),
     read<Config['net']>('net', 'config/net.json', true),
     read<Config['teams']>('teams', 'config/teams.json', true),
+    read<Config['gauntlet']>('gauntlet', 'config/gauntlet.json', true),
   ]);
   refuse(); // before the ship ids go into file paths
   const raw = await Promise.all(index.ships.map((id) => read<unknown>('ship', `config/ships/${id}.json`)));
   refuse();
   problems.push(...sharedIds(index.ships, raw));
   refuse();
-  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams };
+  const config: Config = { game, controls, ships: raw.map(normalizeShip), sound: withoutNotes(sound), net, teams, gauntlet };
   problems.push(...uselessKeys(controls), ...unknownHulls(index.ships, config.ships), ...contradictions(config));
   if (problems.length) onHarmless?.(problems);
   return config;
@@ -135,7 +136,7 @@ function unknownHulls(files: string[], ships: ShipConfig[]): Problem[] {
 }
 
 /** Settings that are fine on their own but not together, which a schema can't say. None stops the game. */
-function contradictions({ game, net, teams }: Config): Problem[] {
+function contradictions({ game, net, teams, gauntlet }: Config): Problem[] {
   const { asteroids, centralBody, variety } = game;
   const pairs: [file: string, low: string, high: string, range: readonly (number | undefined)[] | undefined][] = [
     ['config/game.json', 'asteroids.minRadius', 'asteroids.maxRadius', [asteroids.minRadius, asteroids.maxRadius]],
@@ -143,6 +144,7 @@ function contradictions({ game, net, teams }: Config): Problem[] {
     ['config/teams.json', 'minBudget', 'defaultBudget', [teams.minBudget, teams.defaultBudget]],
     ['config/teams.json', 'defaultBudget', 'maxBudget', [teams.defaultBudget, teams.maxBudget]],
     ['config/net.json', 'minInputDelayMs', 'maxInputDelayMs', [net.minInputDelayMs, net.maxInputDelayMs]],
+    ...gauntlet.fights.map(({ score }, i): (typeof pairs)[number] => ['config/gauntlet.json', `fights[${i}].score[0]`, `fights[${i}].score[1]`, score]),
     ...([
       ['asteroids.count', asteroids.count],
       ['asteroids.layouts.belt.radius', asteroids.layouts.belt?.radius],

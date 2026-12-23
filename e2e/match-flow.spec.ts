@@ -246,12 +246,14 @@ test('the camera keeps a ship that explodes in view until the result shows', asy
   expect(await state(page)).toBe('playing');
 });
 
-test('T switches between duel and team battle', async ({ page }) => {
+test('T switches between duel, team battle and gauntlet', async ({ page }) => {
   await openGame(page);
   const pressed = page.locator('#mode-tabs button[aria-pressed="true"]');
   await press(page, 'KeyT');
   await expect(pressed).toHaveText('Team battle');
   await expect(page.locator('#players .team-list')).toHaveCount(2);
+  await press(page, 'KeyT');
+  await expect(pressed).toHaveText('Gauntlet');
   await press(page, 'KeyT');
   await expect(pressed).toHaveText('Duel');
   await expect(page.locator('#players .ships')).toHaveCount(2);

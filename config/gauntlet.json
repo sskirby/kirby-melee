@@ -1,0 +1,30 @@
+{
+  "fights": [
+    { "score": [14, 19], "skill": "easy", "hazards": "low" },
+    { "score": [19, 22], "skill": "easy", "hazards": "low" },
+    { "score": [14, 19], "skill": "normal", "hazards": "low" },
+    { "score": [20, 22], "skill": "normal", "hazards": "normal" },
+    { "score": [22, 24], "skill": "normal", "hazards": "normal" },
+    { "score": [24, 25], "skill": "normal", "hazards": "normal" },
+    { "score": [24, 26], "skill": "hard", "hazards": "high" },
+    { "score": [27, 28], "skill": "hard", "hazards": "high" }
+  ],
+  "crewBackPerWin": 0.2,
+  "repair": 0.5,
+  "choices": 3,
+  "points": {
+    "win": 100,
+    "crewLeft": 0.5,
+    "skill": { "easy": 1, "normal": 2, "hard": 3 }
+  },
+  "upgrades": [
+    { "id": "reactor", "name": "Tuned reactor", "description": "Energy refills 25% faster", "limit": 3, "multiply": { "regen": 1.25 } },
+    { "id": "battery", "name": "Spare battery", "description": "Holds 35% more energy", "limit": 2, "multiply": { "energy": 1.35 } },
+    { "id": "focus", "name": "Efficient weapons", "description": "Both abilities cost 15% less energy", "limit": 2, "multiply": { "abilityCost": 0.85 } },
+    { "id": "bunks", "name": "Extra bunks", "description": "25% more crew, who come aboard at once", "limit": 3, "multiply": { "crew": 1.25 } },
+    { "id": "engine", "name": "Bigger engine", "description": "25% more thrust and 15% more top speed", "limit": 2, "multiply": { "thrust": 1.25, "maxSpeed": 1.15 } },
+    { "id": "gyros", "name": "Gyros", "description": "Turns 25% faster", "limit": 2, "multiply": { "turnRate": 1.25 } },
+    { "id": "stripped", "name": "Stripped hull", "description": "Thrust and turning up 40%, but 15% less crew", "limit": 1, "multiply": { "thrust": 1.4, "turnRate": 1.4, "crew": 0.85 } },
+    { "id": "armor", "name": "Heavy plating", "description": "50% more crew, but 15% less thrust and turning", "limit": 1, "multiply": { "crew": 1.5, "thrust": 0.85, "turnRate": 0.85 } }
+  ]
+}

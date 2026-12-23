@@ -13,6 +13,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const FILES = {
   'controls.json': 'ControlsConfig',
   'game.json': 'GameConfig',
+  'gauntlet.json': 'GauntletConfig',
   'net.json': 'NetConfig',
   'ship.json': 'ShipConfig',
   'ship-list.json': 'ShipList',

@@ -10,6 +10,8 @@
 import type { Degrees } from './angles.ts';
 import type { SoundSettings } from './audio.ts';
 import type { ExplosionConfig } from './explosions.ts';
+import type { HazardLevel } from './hazard-level.ts';
+import type { Skill } from './skill.ts';
 
 /** @pattern ^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$ */
 export type Color = string;
@@ -459,6 +461,65 @@ export interface TeamsConfig {
   intermissionSeconds: NonNegative;
 }
 
+/** What an upgrade of the gauntlet multiplies: a ship's stats, and what its abilities cost. */
+export interface UpgradeStats {
+  crew?: Positive;
+  energy?: Positive;
+  regen?: Positive;
+  thrust?: Positive;
+  maxSpeed?: Positive;
+  turnRate?: Positive;
+  abilityCost?: Positive;
+}
+
+export interface GauntletUpgrade {
+  /** @pattern ^[A-Za-z0-9_-]{1,64}$ */
+  id: string;
+  name: string;
+  description: string;
+  limit: Count;
+  multiply: UpgradeStats;
+}
+
+/** One fight of a gauntlet: who comes, and where. */
+export interface GauntletFight {
+  /** The balance scores its ship may have. */
+  score: NonNegativeRange;
+  skill: Skill;
+  hazards: HazardLevel;
+}
+
+export interface GauntletConfig {
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  fights: GauntletFight[];
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  crewBackPerWin: number;
+  /**
+   * @minimum 0
+   * @maximum 1
+   */
+  repair: number;
+  /**
+   * How many choices there are after a win: a repair and upgrades.
+   * @asType integer
+   * @minimum 1
+   * @maximum 6
+   */
+  choices: number;
+  points: {
+    win: NonNegative;
+    crewLeft: NonNegative;
+    skill: Record<Skill, NonNegative>;
+  };
+  upgrades: GauntletUpgrade[];
+}
+
 /** config/sound.json. */
 export type SoundConfig = SoundSettings;
 
@@ -480,6 +541,7 @@ export interface Config {
   sound: SoundConfig;
   net: NetConfig;
   teams: TeamsConfig;
+  gauntlet: GauntletConfig;
 }
 
 /** Reads a JSON file by its path from the project root (fetch in the browser, fs in Node). */

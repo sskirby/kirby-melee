@@ -43,7 +43,7 @@ export function HowToPlay({ g }: { g: Game }) {
       <Title>How to play</Title>
       {/* No cell is left empty: ten in two columns, nine in three, where Hazards is beside Flying, the other tall one. */}
       <div className="grid w-[1000px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 phone:gap-2">
-        <Topic title="Goal" className="min-[560px]:max-[899px]:col-span-2"><p>Two ships fight until one is destroyed. Take the other ship's crew down to zero before it does that to yours.</p></Topic>
+        <Topic title="Goal" className="min-[560px]:max-[899px]:col-span-2"><p>Two ships fight until one is destroyed: take the other's crew down to zero first. Playing alone? The <b>Gauntlet</b> is a run of ever harder fights.</p></Topic>
         <Topic title="Crew"><p>Crew is your ship's health. It doesn't grow back by itself, so every hit counts. At zero, the ship explodes.</p></Topic>
         <Topic title="Energy"><p>Both of your ship's abilities use energy. It refills by itself, faster on some ships than on others.</p></Topic>
         <Topic title="Flying" className="min-[560px]:col-span-2">

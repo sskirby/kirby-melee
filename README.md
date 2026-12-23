@@ -87,7 +87,7 @@ ready. Holding an up or down key repeats it, at your system's key-repeat delay a
 The match starts when every human player is ready (Enter also starts it).
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
-T switches the menu between a single **Duel** and a **Team battle** (`mode` in `controls.json`).
+T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (`mode` in `controls.json`).
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, skill, and how their ship list is sorted.
@@ -190,6 +190,7 @@ file does (the config editor shows the same note for the field under the cursor)
   sets what the menu's Hazards switch (low, normal, high) multiplies.
 - `config/controls.json`: key bindings (`KeyboardEvent.code` names), including `pause`, `mute` and `mode`.
 - `config/teams.json`: team battle budgets and rules (see [Team battles](#team-battles)).
+- `config/gauntlet.json`: the gauntlet's fights, upgrades and points (see [Gauntlet](#gauntlet)).
 - `config/sound.json`: sound effects (see [Sound](#sound)).
 - `config/ships/index.json`: which ships appear in the picker.
 - `config/ships/<id>.json`: one file per ship.
@@ -197,7 +198,7 @@ file does (the config editor shows the same note for the field under the cursor)
 Any field you leave out of a ship falls back to a default (all but `id` and `name`).
 
 In a built copy, a setting the game needs that another file leaves out is as the game shipped
-with it, and so is all of `net.json`, `sound.json` or `teams.json` if you delete that file (for
+with it, and so is all of `net.json`, `sound.json`, `teams.json` or `gauntlet.json` if you delete that file (for
 a silent mod, set `enabled` to `false` in `sound.json`). In a checkout, the files in `config/`
 are themselves the defaults, so keep every file and setting there.
 
@@ -302,6 +303,21 @@ to the menu. Team battles work online too: each player sets their own budget, an
 host's simulation decides how each duel ended.
 
 Every `config/teams.json` setting is in [docs/config-reference.md](docs/config-reference.md#configteamsjson).
+
+## Gauntlet
+
+Pick **Gauntlet** at the top of the menu. One player flies one ship against a line of eight computer ships, each
+harder than the last: at first light ships with easy pilots, at the end the strongest ships with hard ones, and more
+hazards. The crew you have left goes on to the next fight, and a fifth of the full crew comes back
+after each win. Then you pick one of three: a repair, or an upgrade that lasts for the whole run. When your ship is lost the
+run is over, even if it takes the other one along.
+
+A win is worth 100 points against an easy pilot, 200 against a normal one and 300 against a hard one, times the
+opponent's balance score over your ship's (without its upgrades), and up to half as much again for the crew you
+have left. The menu lists the best ten runs played in this browser. Runs with tweaked rules or ships are not kept.
+
+`config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
+[docs/config-reference.md](docs/config-reference.md#configgauntletjson). The gauntlet isn't played online.
 
 ## Online play
 
