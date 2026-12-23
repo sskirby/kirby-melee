@@ -1,5 +1,5 @@
-// The sun's glow on a graphics card that is strict about the maths (as many desktop ones are). GLSL leaves a power of
-// a negative number undefined: software GL gives a harmless number, those cards give none at all (NaN), and the bloom
+// The sun's glow on a graphics card that is strict about the maths. GLSL leaves a power of
+// a negative number undefined: software GL gives a harmless number, but a card may give none at all (NaN), and the bloom
 // spreads one such pixel over the whole picture, which goes black for that frame.
 import { test, expect, openGame } from './fixtures.ts';
 import type { Mesh, ShaderMaterial } from 'three';
@@ -10,10 +10,12 @@ test('a sun\'s glow cannot black out the screen where it fades to nothing', asyn
   await page.addInitScript(() => {
     const send = WebGL2RenderingContext.prototype.shaderSource;
     WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
-      const [head, main] = source.split('void main()');
-      send.call(this, shader, !source.includes('Streamers') ? source : `${head}
+      const [head, main] = source.split('void main()'), falls = 'pow(1.0 - out_,';
+      if (!main?.includes(falls)) { send.call(this, shader, source); return; }
+      document.documentElement.dataset.strictCorona = 'yes';
+      send.call(this, shader, `${head}
         float strictPow(float x, float y) { return x < 0.0 ? uintBitsToFloat(0x7fc00000u) : pow(x, y); }
-        void main()${main.replaceAll('pow(', 'strictPow(')}`);
+        void main()${main.replace(falls, falls.replace('pow', 'strictPow'))}`);
     };
   });
   await openGame(page);
@@ -37,10 +39,14 @@ test('a sun\'s glow cannot black out the screen where it fades to nothing', asyn
       return px.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) / (w * h * 3);
     };
     const before = mean();
-    // A card's rounding puts a pixel at the rim a hair past it, too rarely to wait for. This puts the whole rim past it.
+    corona.visible = false;
+    const without = mean();
+    corona.visible = true;
+    // Rounding would put a pixel at the rim a hair past it, too rarely to wait for. This puts the whole rim past it.
     corona.material.uniforms.inner.value = 1.01;
-    return { before, after: mean() };
+    return { before, without, after: mean(), strict: document.documentElement.dataset.strictCorona };
   });
-  expect(brightness.before).toBeGreaterThan(5);
+  expect(brightness.strict, 'the corona was drawn with the strict power').toBe('yes');
+  expect(brightness.before, 'and it shows').toBeGreaterThan(brightness.without + 0.5);
   expect(brightness.after).toBeGreaterThan(5);
 });
