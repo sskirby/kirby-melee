@@ -339,6 +339,10 @@ the match for both players, and either of you can resume it (or leave the game).
 game out of sight, with another tab in front or your phone asleep, pauses it too: your opponent is told why, and
 either of you can go on once you are back. A sleeping phone is waited for up to `awaySeconds`.
 
+You can give yourself a name of up to 16 characters, in the Play online dialog or above your own ship list. Your
+opponent and anyone watching see it in the menu, the fight and the result, in place of "Your opponent" or "Player 1".
+Your browser remembers it. Names aren't unique, and nobody checks who uses one.
+
 If your page reloads or your connection drops in the middle of a match you joined, you get back into it: the
 host's game stands still, keeps your seat for `rejoinSeconds` (30), and goes on from the same spot, paused, once you
 are back. A page that only lost touch tries by itself; otherwise open the invite link again in the same browser. The host can stop

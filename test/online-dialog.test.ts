@@ -433,7 +433,7 @@ test('a host whose guest is lost mid-match sees how long it waits, and goes on, 
   const again = await knock('secret');
   assert.equal(online.absence, 'back');
   again.emit('data', hello(game));
-  assert.deepEqual(types(again).slice(0, 3), ['welcome', 'hello', 'part']); // (the match, with the world in it)
+  assert.deepEqual(types(again).slice(0, 4), ['welcome', 'hello', 'name', 'part']); // (the match, with the world in it)
   play(p, 0.1);
   assert.equal(p.shows('net-wait'), false);
   assert.match(p.text('pause'), /Your opponent is back\. Either of you can resume\./);

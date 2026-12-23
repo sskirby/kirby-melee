@@ -61,7 +61,7 @@ export function Logo() {
 
 /** A screen's headline, in a player's colour when one won. */
 export const Title = ({ color, small, children }: Children & { color?: Color; small?: boolean }) =>
-  <h1 className={cx('m-0 text-4xl tracking-[2px]', small && 'phone:text-2xl phone:leading-none')} style={color ? { color } : undefined}>{children}</h1>;
+  <h1 className={cx('m-0 max-w-[96vw] text-center text-4xl tracking-[2px] wrap-anywhere' /* a player's name may be in it */, small && 'phone:text-2xl phone:leading-none')} style={color ? { color } : undefined}>{children}</h1>;
 
 /** The line under a title. */
 export const Sub = ({ children }: Children) => <p className="m-0 opacity-80">{children}</p>;
