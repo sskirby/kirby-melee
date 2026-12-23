@@ -54,7 +54,7 @@ export function holes(spots: readonly Spot[]): CSSProperties {
 /** The game's name, glowing. Smaller in a short window, and smaller still on a phone, where the smallest have no room for it. */
 export function Logo() {
   return (
-    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[660px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
+    <h1 className="m-0 text-4xl font-black tracking-[6px] short:text-3xl phone:text-md phone:tracking-[2px] phone:whitespace-nowrap phone:max-[720px]:text-sm phone:max-[720px]:tracking-normal phone:max-[660px]:[display:none] [text-shadow:0_0_18px_#3d7bff]">
       KIRBY <span className="text-[#ff7a59] [text-shadow:0_0_18px_#ff5533]">MELEE</span>
     </h1>);
 }
@@ -132,6 +132,9 @@ export function Button({ big, selected, filled = 0, className, ...props }: Compo
   const fill = filled > 0 ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled * 100}%, transparent ${filled * 100}%)` } : undefined;
   return <button style={fill} {...useTapBesideFinger()} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
+
+/** A big button in the bar at the bottom of a menu: a size smaller on a phone. */
+export const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';
 
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
 export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {
