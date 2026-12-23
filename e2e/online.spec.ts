@@ -110,10 +110,13 @@ test('two players and a spectator, by the buttons: ready, pause, a result, a rem
   const everyone = [host, guest, spectator], [h, g, s] = everyone.map((p) => p.page);
   for (const p of [h, g, s]) await p.setViewportSize({ width: 1280, height: 720 });
   const both = (then: string) => reach(then, host, guest, spectator);
+  // (The host takes no "ready" from a guest that has yet to load its tweaks.)
+  const loaded = () => expect.poll(() => h.evaluate(() => { const o = window.kirbyMelee.online!; return o.guestConfig === o.configHash; }), CONFIG_SWITCH).toBe(true);
   await connect(host, guest);
   await spectate(host, spectator);
   // (They load the host's tweaks from the site's real files.)
   for (const p of [g, s]) await expect.poll(() => p.evaluate(() => window.kirbyMelee.config.game.arena.width), CONFIG_SWITCH).toBe(3000);
+  await loaded();
   await run(host, guest, 2, spectator);
   for (const p of [h, g]) await p.click('#btn-fight');
   await both('playing');
@@ -143,7 +146,7 @@ test('two players and a spectator, by the buttons: ready, pause, a result, a rem
 
   // The two play again, and the host leaves in the middle of it.
   await connect(host, guest);
-  await run(host, guest, 2);
+  await loaded();
   for (const p of [h, g]) await p.click('#btn-fight');
   await reach('playing', host, guest);
   await h.click('#btn-leave');
