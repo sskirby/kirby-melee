@@ -162,14 +162,15 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
 
 /** GitHub, as the service sees it. `asked`: how often it was asked to start a check. */
 function gitHub(t: TestContext) {
-  const it = { asked: 0, status: 204, latest: 'completed', conclusion: 'success', answers: Promise.resolve() };
+  const it = { asked: 0, status: 204, latest: 'completed', conclusion: 'success', saved: false, answers: Promise.resolve() };
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     await it.answers;
+    if (url === 'https://api.test/jobs') return Response.json({ jobs: [{ name: 'replay', conclusion: 'success' }, { name: 'save', conclusion: it.saved ? 'success' : 'skipped' }] });
     const headers = new Headers(init.headers), at = url.split('https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml')[1];
     assert.ok(headers.get('user-agent'));
     assert.equal(headers.get('authorization'), 'Bearer secret');
-    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest, conclusion: it.latest === 'completed' ? it.conclusion : null }] : [] }) : new Response(null, { status: it.status });
+    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest, conclusion: it.latest === 'completed' ? it.conclusion : null, jobs_url: 'https://api.test/jobs' }] : [] }) : new Response(null, { status: it.status });
     assert.deepEqual([at, init.method, init.body], ['/dispatches', 'POST', '{"ref":"main"}']);
     it.asked++;
     return new Response(null, { status: it.status });
@@ -215,7 +216,7 @@ test('runs that are sent at the same moment ask GitHub for one check', async (t)
   assert.equal(github.asked, 1);
 });
 
-test('after a check that failed, the next is started on the hour, however many runs are sent', async (t) => {
+test('after a check that saved nothing, the next is started on the hour, however many runs are sent', async (t) => {
   const github = gitHub(t), s = service(Infinity, 'secret'), MINUTE = 60_000, noon = Math.floor(NOW / (60 * MINUTE)) * 60 * MINUTE;
   github.conclusion = 'failure';
   for (let i = 0; i < 24 * 12; i++) {
@@ -225,6 +226,10 @@ test('after a check that failed, the next is started on the hour, however many r
     await take(s.query, NOW, () => 0.9); // the new one, and the check dies
   }
   assert.equal(github.asked, 24);
+  github.saved = true; // and is red because the replay of one run broke down
+  await s.timer(noon + 5 * MINUTE);
+  assert.equal(github.asked, 25, 'which holds up no others');
+  github.asked = 24;
   github.conclusion = 'success';
   await s.timer(noon + 5 * MINUTE);
   assert.equal(github.asked, 25, 'the runs that check took are waiting, and it works again');

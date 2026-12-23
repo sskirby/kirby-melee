@@ -232,8 +232,8 @@ async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'save') {
     const verdicts = readVerdicts(readFileSync(files[0], 'utf8'));
     await save(await connect(), verdicts);
-    // (Only now, with all saved: red, so that someone looks at the log.)
-    if (verdicts.some((v) => 'broken' in v)) throw new Error('some replays broke down: see the job "replay"');
+    // (For the job `broken`, which ends red.)
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `broken=${verdicts.filter((v) => 'broken' in v).length}\n`);
     return;
   }
   if (command === 'remove') {

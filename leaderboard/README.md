@@ -20,9 +20,10 @@ pressed, and came to the points it shows.
    is fit to show and it wasn't sent before.
 2. If no other new run was waiting, it starts the job `leaderboard-check.yml`, which takes up to 200 of the unchecked
    runs. Every five minutes the service starts it again if any still wait and no check is under way, but only on the
-   hour if the last check failed. Only one check runs at a time, on one machine, however many runs are sent. GitHub
-   has a timer for the job too, but that can be hours late. The job plays each run with the code and config of the
-   commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
+   hour if the last check died before it saved anything. Only one check runs at a time, on one machine, however many
+   runs are sent. GitHub has a timer for the job too, but that can be hours late. The job plays each run with the code
+   and config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days
+   before.
 3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
    without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
 4. If the replay crashes or takes too long, that may be the machine's fault, so the run waits for another check, and
@@ -32,9 +33,9 @@ pressed, and came to the points it shows.
 The replay is all that counts: it says which upgrades were picked and how many fights were won, not the player. The job
 that plays runs has no access to the token, since the runs come from strangers.
 
-When a replay breaks down, the job ends red, with the error in the log of `replay`. If a release's game can't be started
-at all, that goes for all its runs. A run that failed this way keeps its keys, so once the cause is fixed it can be checked
-again. In the database's console on Cloudflare:
+When a replay breaks down, the job ends red after saving the others, with the error in the log of `replay`. If a
+release's game can't be started at all, that goes for all its runs. A run that failed this way keeps its keys, so once
+the cause is fixed it can be checked again. In the database's console on Cloudflare:
 
 ```sql
 UPDATE runs SET status = 'unchecked', taken = 0, breakdowns = 0 WHERE status = 'failed' AND keys <> '';

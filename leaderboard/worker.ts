@@ -88,8 +88,8 @@ const TICK_MS = 5 * 60_000;
 const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
 
 /**
- * Have the waiting runs checked now, unless a check is on its way or at work. Not after one that failed either, until it
- * is `time` to try again, or each run sent would start another while something is wrong. (If two ask at the same moment, GitHub
+ * Have the waiting runs checked now, unless a check is on its way or at work. Not after one that saved nothing either, until
+ * it is `time` to try again, or each run sent would start another while something is wrong. (If two ask at the same moment, GitHub
  * still runs one at a time: `concurrency` in the workflow.)
  */
 async function startCheck({ GITHUB_TOKEN }: Env, time: boolean): Promise<void> {
@@ -98,8 +98,13 @@ async function startCheck({ GITHUB_TOKEN }: Env, time: boolean): Promise<void> {
   const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' };
   const latest = await fetch(`${CHECK}/runs?per_page=1`, { headers });
   if (latest.ok) {
-    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string; conclusion: string | null }[] };
-    if (run && (run.status !== 'completed' || (run.conclusion !== 'success' && !time))) return;
+    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string; conclusion: string | null; jobs_url: string }[] };
+    if (run && run.status !== 'completed') return;
+    if (run && run.conclusion !== 'success' && !time) {
+      // (One that saved its runs is red only because the replay of one broke down, which need not hold up the others.)
+      const { jobs = [] } = await (await fetch(run.jobs_url, { headers })).json() as { jobs?: { name: string; conclusion: string | null }[] };
+      if (!jobs.some((j) => j.name === 'save' && j.conclusion === 'success')) return;
+    }
   }
   const res = await fetch(`${CHECK}/dispatches`, { method: 'POST', headers, body: JSON.stringify({ ref: 'main' }) });
   if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
@@ -143,7 +148,7 @@ export default {
   },
   /**
    * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
-   * If the last check failed, the next is started on the hour.
+   * If the last check saved nothing, the next is started on the hour.
    */
   async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
     if ((await waiting(env)).n) await startCheck(env, scheduledTime % HOUR_MS < TICK_MS);
