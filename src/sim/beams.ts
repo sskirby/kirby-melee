@@ -61,7 +61,7 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
     t.energy = Math.max(0, t.energy - ab.energyDrain * mult);
     world.emit({ type: 'drain', id: t.id, x, y, color: ab.color });
   }
-  // Crew stolen, from a ship it destroys too, comes too late to save the thief from a hit in the same step.
+  // Crew stolen, from a ship it destroys too, comes too late to save the thief from a shot, beam or bomb in the same step.
   if (ab.crewStolen) afterTurns(world, () => {
     if (!s.alive || s.crew >= s.crewMax) return;
     s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen!);

@@ -165,10 +165,13 @@ test('a ship that fires as it cloaks, jumps or dives fires first, from where it 
     assert.ok(s.cloak > 3 && w.events.some((e) => e.type === 'decloak'), 'one that fires from its cloak puts on a new one');
   }
   // Destroyed or shut down as it fires, it does not get to the other one, nor pay for it.
-  const raptor = bothWays(byId('kharr_raptor'), byId('mire_leech'), [BOTH, FIRE], (s, w) => ({ alive: s.alive, cloaks: w.events.filter((e) => e.type === 'cloak').length }), (a) => { a.crew = 1; });
-  assert.deepEqual(raptor.map((r) => r.a), same({ alive: false, cloaks: 0 }));
+  const raptor = bothWays(byId('kharr_raptor'), byId('mire_leech'), [BOTH, FIRE], (s, w) => ({ alive: s.alive, spent: Math.round(s.cfg.energy.max - s.energy), cloaks: w.events.filter((e) => e.type === 'cloak').length }), (a) => { a.crew = 1; });
+  assert.deepEqual(raptor.map((r) => r.a), same({ alive: false, spent: ability(byId('kharr_raptor'), 'primary', 'projectile').energyCost, cloaks: 0 }));
+  // With energy for the gun alone, the player is told so once.
+  const told = bothWays(byId('kharr_raptor'), byId('dominion_wedge'), [BOTH, {}], (_, w) => w.events.filter((e) => e.type === 'refused').length, (a) => { a.energy = ability(a.cfg, 'primary', 'projectile').energyCost + 1; });
+  assert.deepEqual(told.map((r) => r.a), [1, 1]);
   const raider = bothWays(byId('chrome_raider'), byId('hex_bloom'), [BOTH, { secondary: true }], (s, w) => ({ stopped: s.status.shutdown > 0, spool: s.spool, shots: w.projectiles.length }), (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
-  for (const { a } of raider) assert.deepEqual(a, { stopped: true, spool: null, shots: a.shots });
+  for (const { a } of raider) assert.ok(a.stopped && !a.spool && a.shots > 0, JSON.stringify(a));
 });
 
 test('of two abilities that rule each other out, a ship that uses both at once gets and pays for one, and otherwise both', () => {
