@@ -44,7 +44,7 @@ Without them the jobs do nothing.
 - The secret `CLOUDFLARE_API_TOKEN`: an account API token that may edit Workers Scripts and D1, and nothing else.
 - The variable `CLOUDFLARE_ACCOUNT_ID`.
 
-Then run the workflow "Deploy the leaderboard". It makes the database if there is none. After that, each push to `main`
+Then run the workflow "Deploy the leaderboard". It makes the database, and claims a `workers.dev` address if the account has none. After that, each push to `main`
 that changes the service deploys it.
 
 GitHub stops scheduled jobs in a public repository after 60 days without a commit. The Actions page has a button to

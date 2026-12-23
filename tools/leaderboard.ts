@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs the shared gauntlet leaderboard from GitHub's jobs (leaderboard/README.md):
 //
-//   node tools/leaderboard.ts prepare                    make the database if there is none, and tell wrangler which it is
+//   node tools/leaderboard.ts prepare                    make what the account lacks (the database, a web address), and tell wrangler which database it is
 //   node tools/leaderboard.ts fetch <runs.json>          write the runs that wait to be checked to a file
 //   node tools/leaderboard.ts replay <runs.json> <verdicts.json>   play each again, with the release it was played on
 //   node tools/leaderboard.ts save <verdicts.json>       put those that came to the same points on the list
@@ -40,10 +40,13 @@ type Row = Record<string, string | number | null>;
 /** Asks the database something. */
 export type Query = (sql: string, ...params: (string | number)[]) => Promise<Row[]>;
 
-async function cloudflare<T>(method: 'GET' | 'POST', at: string, body?: unknown): Promise<T> {
+/** The account's part of the service's web address (<service>.<this>.workers.dev), if it has none yet. */
+const SUBDOMAIN = 'kirby-melee-game';
+
+async function cloudflare<T>(method: 'GET' | 'POST' | 'PUT', at: string, body?: unknown): Promise<T> {
   const { CLOUDFLARE_API_TOKEN: token, CLOUDFLARE_ACCOUNT_ID: account } = process.env;
   if (!token || !account) throw new Error('CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be set');
-  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/d1/database${at}`, {
+  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}${at}`, {
     method, body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30_000),
   });
   const said = await res.json().catch(() => null) as { success: boolean; errors: { message: string }[]; result: T } | null;
@@ -52,19 +55,23 @@ async function cloudflare<T>(method: 'GET' | 'POST', at: string, body?: unknown)
 }
 
 const databaseId = async (): Promise<string | undefined> =>
-  (await cloudflare<{ uuid: string; name: string }[]>('GET', `?name=${DATABASE}`)).find((d) => d.name === DATABASE)?.uuid;
+  (await cloudflare<{ uuid: string; name: string }[]>('GET', `/d1/database?name=${DATABASE}`)).find((d) => d.name === DATABASE)?.uuid;
 
 async function connect(): Promise<Query> {
   const id = await databaseId();
   if (!id) throw new Error('there is no database yet: deploy the leaderboard first');
-  return async (sql, ...params) => (await cloudflare<{ results: Row[] }[]>('POST', `/${id}/query`, { sql, params }))[0].results;
+  return async (sql, ...params) => (await cloudflare<{ results: Row[] }[]>('POST', `/d1/database/${id}/query`, { sql, params }))[0].results;
 }
 
-async function prepare(): Promise<void> {
-  const id = await databaseId() ?? (await cloudflare<{ uuid: string }>('POST', '', { name: DATABASE })).uuid;
-  const config = JSON.parse(readFileSync(WRANGLER_CONFIG, 'utf8'));
+/** (Exported for the tests, which give it a file of their own.) */
+export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): Promise<void> {
+  // A new account has no address until someone picks one, and then this fails or is empty.
+  const address = await cloudflare<{ subdomain?: string } | null>('GET', '/workers/subdomain').catch((e: Error) => { console.log(e.message); return null; });
+  if (!address?.subdomain) await cloudflare('PUT', '/workers/subdomain', { subdomain: SUBDOMAIN });
+  const id = await databaseId() ?? (await cloudflare<{ uuid: string }>('POST', '/d1/database', { name: DATABASE })).uuid;
+  const config = JSON.parse(readFileSync(wranglerConfig, 'utf8'));
   config.d1_databases[0].database_id = id;
-  writeFileSync(WRANGLER_CONFIG, JSON.stringify(config, null, 2));
+  writeFileSync(wranglerConfig, JSON.stringify(config, null, 2));
 }
 
 /** The runs that wait to be checked, the oldest first. */

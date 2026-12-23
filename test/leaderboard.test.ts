@@ -2,13 +2,13 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import worker, * as exported from '../leaderboard/worker.ts';
 import type { ShownRun } from '../leaderboard/worker.ts';
 import { nameToShow } from '../leaderboard/names.ts';
-import { check, readVerdicts, releaseProblem, remove, save, waiting, type Checked } from '../tools/leaderboard.ts';
+import { check, prepare, readVerdicts, releaseProblem, remove, save, waiting, type Checked } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
 import type { SentRun } from '../src/sent-run.ts';
@@ -108,6 +108,28 @@ test('the verdicts of the job that replays runs are not taken on trust', () => {
   assert.deepEqual(readVerdicts(JSON.stringify(good)), good);
   for (const bad of [{ problem: 'x' }, { id: 1, played: { points: 5 } }, { ...passes(1), id: 'x' }, { id: 1, played: { season: 1, points: 1, won: 1, of: 8, repairs: 0, upgrades: [5] } }]) {
     assert.throws(() => readVerdicts(JSON.stringify([bad])));
+  }
+});
+
+test('the first deploy claims an address and makes the database, and the next ones leave both as they are', async (t) => {
+  const file = path.join(mkdtempSync(path.join(os.tmpdir(), 'kirby-wrangler-')), 'wrangler.json'), asked: string[] = [];
+  after(() => rmSync(path.dirname(file), { recursive: true, force: true }));
+  copyFileSync(new URL('../leaderboard/wrangler.json', import.meta.url), file);
+  let subdomain = '', databases = [{ uuid: 'other', name: 'kirby-melee-leaderboard-2' }];
+  t.mock.method(globalThis, 'fetch', async (url: string, { method, body }: RequestInit) => {
+    const at = url.split('/accounts/acc')[1], sent = body ? JSON.parse(body as string) : null;
+    if (method !== 'GET') asked.push(`${method} ${at}`);
+    if (at === '/workers/subdomain' && method === 'GET' && !subdomain) return Response.json({ success: false, errors: [{ message: 'no subdomain' }] }, { status: 404 });
+    if (at === '/workers/subdomain' && method === 'PUT') subdomain = sent.subdomain;
+    if (at === '/d1/database') databases = [...databases, { uuid: 'ours', name: sent.name }];
+    return Response.json({ success: true, errors: [], result: at === '/workers/subdomain' ? { subdomain } : method === 'POST' ? databases.at(-1) : databases });
+  });
+  Object.assign(process.env, { CLOUDFLARE_API_TOKEN: 'token', CLOUDFLARE_ACCOUNT_ID: 'acc' });
+  t.after(() => { delete process.env.CLOUDFLARE_API_TOKEN; delete process.env.CLOUDFLARE_ACCOUNT_ID; });
+  for (const round of ['first', 'second']) {
+    await prepare(file);
+    assert.deepEqual(asked, ['PUT /workers/subdomain', 'POST /d1/database'], round);
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).d1_databases[0].database_id, 'ours');
   }
 });
 
