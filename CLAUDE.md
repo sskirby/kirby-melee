@@ -119,6 +119,12 @@ floating-point operations, or the saved fights change.
   `drawScenes` draws. The composer's passes are outside it, and are built on
   the menu's first frames: add a new pass there, not mid-match.
 
+## Show options before building
+
+Before building a new feature, or a change to look, sound, feel or how something plays, show the owner two to four options first,
+as quick mockups, clips, sound samples or a short comparison, with one recommended, and build the one they pick.
+Skip this when they have already said exactly what they want, and for bug fixes, routine tooling, docs and tests.
+
 ## Tests
 
 Every bug you fix, whoever found it, needs a test that fails without the fix.
