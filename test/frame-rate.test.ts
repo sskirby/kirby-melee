@@ -51,6 +51,7 @@ test('ships move evenly on a 90 Hz screen, and hold still while the game is paus
   play(k, 2, 90); // (the first drawn frame has no step before it to go by)
   const at = () => k.renderer.shipView(s.id)!.obj.position.x;
   const moves = Array.from({ length: 30 }, () => { const was = at(); k.tick(1 / 90); return at() - was; });
+  assert.ok(Math.min(...moves) > 3, 'it moves at all');
   // (One step more or less a frame would be 3.3 of these 4.4 units; the planet's pull changes the speed only a little.)
   assert.ok(Math.max(...moves) - Math.min(...moves) < 0.5, moves.join());
   const was = at();

@@ -57,7 +57,7 @@ adding to that file or writing a helper of your own.
   touch, drawing) goes in `e2e/online.spec.ts`.
 - **Test of what is in the 3D scene, and how it moves:** the real renderer runs in Node too, all but the drawing itself:
   `setRendering(true)` on the game of `test/bare-game.ts`, in `test/scene.test.ts` and `test/frame-rate.test.ts`. That
-  every shader compiles: `e2e/effects.spec.ts`. A browser test of its own is only for what it looks like in pixels.
+  the shaders compile: `e2e/effects.spec.ts`. In a browser: its pixels, and what only a real GL knows (draw calls, GPU memory, shaders).
 - **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
   `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
 

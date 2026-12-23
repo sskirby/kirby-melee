@@ -20,6 +20,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithOxc } from 'vite';
 import { loadConfig } from '../src/config.ts';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { tweakedReadJson } from '../src/tweaks.ts';
 import { fakeGpu } from './fakes/gpu.ts';
 import { fakeEditor } from './fakes/editor.ts';
@@ -167,6 +168,9 @@ function close(): void {
 }
 afterEach(close);
 
+// After setRendering(true) the scene is worked out in full, but never drawn, by any renderer the game makes.
+EffectComposer.prototype.render = () => {};
+
 /**
  * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the
  * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game.
@@ -178,7 +182,6 @@ export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: Tw
   const screen = new Screen();
   const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: fakeEditor });
   game.setManual();
-  game.renderer.composer.render = () => {}; // after setRendering(true) the scene is worked out in full, but never drawn
   game.setRendering(false);
   game.startDemo();
   screen.game = open = game;

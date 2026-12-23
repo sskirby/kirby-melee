@@ -1,5 +1,5 @@
-// Everything a fight can put on the screen goes through the real three.js on a real GL: its shaders compile, and what
-// it made on the GPU is freed. What is in the scene, and how it moves, is in test/scene.test.ts.
+// Everything a fight can put on the screen goes through the real three.js on a real GL, so that its shaders compile,
+// and a flak cloud's shapes are freed (of the rest: gpu-memory.spec.ts). What is in the scene, and how it moves, is in test/scene.test.ts.
 import { test, expect, openGame, noPixels } from './fixtures.ts';
 
 // Tiny: nothing is looked at, and software GL pays per pixel. (The shaders are still compiled.)
@@ -45,6 +45,13 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
       play(0.05);
       draw();
     }
+    // A manoeuvre that turns the ship, which only a mod's does.
+    const turner = ids.findIndex((_, i) => k.config.ships[i].secondary?.type === 'maneuver');
+    match(turner, 1);
+    const [pilot] = k.world!.ships;
+    pilot.cfg = { ...pilot.cfg, secondary: { ...pilot.cfg.secondary, rotate: 90 } as typeof pilot.cfg.secondary };
+    k.world!.useAbility(pilot, 'secondary');
+    draw();
     for (let seed = 100; bodies.size < 3 && seed < 600; seed++) match(0, seed);
     const w = k.world!, [a, b] = w.ships;
     Object.assign(a.status, { invert: 2, freeze: 2 });

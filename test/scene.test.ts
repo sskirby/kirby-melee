@@ -436,3 +436,13 @@ test('only rocks burst into rock: a drone does not', async () => {
   assert.equal(r.rockChunks.pool.live, 0);
   assert.ok(r.pool.live - sparks > 20);
 });
+
+test('the scene is still worked out after a change of rules, which makes another renderer', async () => {
+  const { game: k } = await openGame(), before = k.renderer;
+  k.rulesChanged();
+  k.startMatch({ humans: [true, true], seed: 1 });
+  k.setRendering(true);
+  k.tick(1 / 60);
+  assert.notEqual(k.renderer, before);
+  assert.ok(k.renderer.shipView(k.world!.ships[0].id));
+});
