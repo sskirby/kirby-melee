@@ -396,7 +396,7 @@ function PlayerColumn({ g, i }: PlayerProps) {
       {/* On a phone these share a row. On one too narrow for that the skill has its own, which goes to the list while a person plays. */}
       <div className="phone:mb-1.5 phone:flex phone:shrink-0 phone:flex-wrap phone:items-center phone:gap-x-2 phone:gap-y-1">
         {/* Online your name goes beside it, in no more height than it takes offline. (A long name is cut short, rather than what is said of its player.) */}
-        <div className={cx('flex gap-2', o && 'w-0 min-w-full' /* so that no name makes the column wider */, o && !o.watching ? 'mb-1 h-8 items-center phone:mb-0' : cx('mb-2', !o && 'phone:contents'))}>
+        <div className={cx('flex gap-2', o && 'w-0 min-w-full' /* so that no name makes the column wider */, o && !o.watching ? 'mb-1 h-8 items-center phone:mb-0' : cx('mb-2', !o && 'phone:contents'), o && pick.ready && 'pr-[88px]' /* the READY tag */)}>
           <h2 className={cx('m-0 flex min-w-0 text-lg whitespace-pre text-(--pc) phone:text-sm', o && 'max-[800px]:text-sm', mine && 'shrink-0')}><span className="name truncate">{gauntlet ? 'Your ship' : mine ? `Player ${i + 1}` : o.nameOf(i)}</span><span className="shrink-0">{!o || o.watching ? '' : mine ? ' (you)' : o.theirAway ? ' (online, switched away)' : ' (online)'}</span></h2>
           {o && mine && <PlayerNameBox g={g} id="picker-name" className="h-full min-w-0 flex-1 py-0" />}
         </div>

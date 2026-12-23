@@ -15,7 +15,7 @@ import { EMPTY_INPUT, TRAIL_STEP, isNew, type BeamSpec } from './sim/common.ts';
 import { useAbility } from './sim/abilities.ts';
 import { fireBeam, autoTarget } from './sim/beams.ts';
 import { collide } from './sim/collisions.ts';
-import { damage, damageShip, damageAsteroid } from './sim/damage.ts';
+import { damage, damageShip, damageAsteroid, together } from './sim/damage.ts';
 import { followSight, framedShips, newSight, type Sight } from './framing.ts';
 import { moveAsteroids, placeAsteroid, startClearOfBelt, updateAsteroidSupply } from './sim/asteroids.ts';
 import { lureOf, updateDrone } from './sim/drones.ts';
@@ -112,7 +112,7 @@ export class World {
   energyUsed: number[] = [];
   /** How many saved worlds have replaced this one (loadWorld): after each, an id may belong to something else. */
   loads = 0;
-  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns). Null at any other time, when it happens at once. */
+  /** What waits until every ship has done the same part of its turn, while they take them (takeTurns), and then until every shot, and every drone, has moved (together). Null at any other time, when it happens at once. */
   turns: Turns | null = null;
   /** Called with every event as it happens (e.g. the sound system). */
   onEvent?: (ev: SimEvent, world: World) => void;
@@ -348,8 +348,8 @@ export class World {
     for (const wl of this.walls) { wl.t -= this.dt; if (wl.t <= 0) wl.alive = false; }
 
     takeTurns(this, inputs);
-    for (const p of this.projectiles) if (p.alive) updateProjectile(this, p);
-    for (const d of this.drones) if (d.alive) updateDrone(this, d);
+    together(this, () => { for (const p of this.projectiles) if (p.alive) updateProjectile(this, p); });
+    together(this, () => { for (const d of this.drones) if (d.alive) updateDrone(this, d); });
     followSight(this.sight, this.arena, framedShips(this), this.camera, this.dt);
     moveAsteroids(this);
     updatePowerUps(this);

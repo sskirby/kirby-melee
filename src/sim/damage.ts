@@ -63,6 +63,18 @@ export function settle(world: World, turns: Turns): void {
   } while (turns.after.length);
 }
 
+/**
+ * Do this for everything of a kind that flies (all shots, all drones), so that nothing hangs on which comes first: a ship
+ * they destroy still counts as there until all have had their go, as in the ships' own turns.
+ */
+export function together(world: World, act: () => void): void {
+  const turns: Turns = { after: [], strikes: null, dying: new Set(), firstNew: world.nextId };
+  world.turns = turns;
+  act();
+  settle(world, turns);
+  world.turns = null;
+}
+
 function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
   s.alive = false;
   s.crashedInto = crash;

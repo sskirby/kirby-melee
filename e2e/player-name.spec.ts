@@ -147,6 +147,14 @@ for (const [what, use] of [['phone', { viewport: { width: 568, height: 320 }, ha
       const lists = await page.locator('#players .ships').evaluateAll((all) => all.map((l) => l.getBoundingClientRect().top));
       expect(Math.abs(lists[0] - lists[1]), 'both lists start level').toBeLessThan(1);
       await expect(page.locator('#picker-name')).toBeInViewport({ ratio: 1 });
+      // The READY tags cover neither.
+      await page.evaluate(() => { const g = window.kirbyMelee; for (const pick of g.picks) pick.ready = true; g.render(); });
+      const readyTag = (i: number) => page.locator(`[data-player="${i}"] .ready-tag[aria-hidden="false"]`);
+      for (const [i, beside] of [[0, page.locator('#picker-name')], [1, heading]] as const) {
+        const box = (await beside.boundingBox())!, left = await readyTag(i).evaluate((t) => t.parentElement!.getBoundingClientRect().right - parseFloat(getComputedStyle(t).right) - (t as HTMLElement).offsetWidth); // (it grows in)
+        expect(box.x + box.width).toBeLessThanOrEqual(left);
+        expect(box.width).toBeGreaterThan(50);
+      }
 
       await page.evaluate(fight, false);
       const [left, right] = await Promise.all([0, 1].map(async (i) => (await page.locator(`#hud .p${i}`).boundingBox())!));

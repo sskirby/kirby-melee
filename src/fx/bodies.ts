@@ -53,6 +53,12 @@ const NOISE2 = /* glsl */ `
     for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.5; }
     return v;
   }
+  // The same round a circle: at angle th (from atan), going along the noise by k for each radian, from p. It doesn't come
+  // round to where it began, so the last stretch of the turn fades into what lies before the first, or there is a seam.
+  float fbmRound(float th, float k, vec2 p) {
+    float v = fbm(p + vec2(th * k, 0.0)), last = smoothstep(2.4, 3.14159265, th);
+    return last > 0.0 ? mix(v, fbm(p + vec2((th - 6.2831853) * k, 0.0)), last) : v;
+  }
 `;
 
 const FLAT_VERTEX = /* glsl */ `
@@ -110,7 +116,7 @@ const STAR_CORONA = /* glsl */ `
     // cards make NaN, and the bloom spreads one such pixel into a black screen.
     float out_ = min((r - inner) / (1.0 - inner), 1.0);
     // Streamers: bright rays that waver and slowly turn.
-    float rays = fbm(vec2(a * 5.0 + time * 0.05, out_ * 2.0 - time * 0.3));
+    float rays = fbmRound(a, 5.0, vec2(time * 0.05, out_ * 2.0 - time * 0.3));
     float fall = pow(1.0 - out_, 2.4);
     float lum = fall * (0.35 + 1.3 * smoothstep(0.35, 0.8, rays)) + exp(-out_ * 9.0) * 1.2;
     gl_FragColor = vec4(color * lum, 1.0);
@@ -159,9 +165,9 @@ const HOLE_DISC = /* glsl */ `
     if (r > 1.0) discard;
     float th = atan(vUv.y, vUv.x);
     // Inner matter orbits faster (roughly Keplerian), so the arms wind up.
-    float swirl = th + time * 0.9 / (r + 0.15);
+    float wound = time * 0.9 / (r + 0.15), swirl = th + wound;
     float arms = 0.5 + 0.5 * sin(2.0 * swirl + 5.0 * log(r + 0.02));
-    float grain = fbm(vec2(swirl * 2.5, r * 16.0 - time * 0.6));
+    float grain = fbmRound(th, 2.5, vec2(wound * 2.5, r * 16.0 - time * 0.6));
     float disc = smoothstep(horizon * 1.1, horizon * 1.5, r) * pow(1.0 - smoothstep(horizon * 1.3, 1.0, r), 1.3);
     float lum = disc * (0.1 + 0.9 * arms * grain);
     vec3 c = mix(outer, inner, 1.0 - smoothstep(horizon * 1.2, 0.85, r)) * lum;

@@ -57,6 +57,15 @@ export interface ProjectileAbility extends AbilityBase {
   holdCharge?: { maxTime: NonNegative; drainPerSecond?: NonNegative; maxMultiplier: NonNegative };
 }
 
+/** In how many places one volley sets off its shots: each side, from each muzzle unless they take turns. */
+export const volleyGroups = (ab: ProjectileAbility): number => (ab.sides?.length || 1) * (ab.alternateMuzzles ? 1 : ab.muzzles?.length || 1);
+
+/** The most shots that one use can lead to, with every round of a burst and every shard. */
+export function shotsPerUse(ab: ProjectileAbility): number {
+  const volley = (ab.count ?? 1) * volleyGroups(ab);
+  return (ab.maxActive ? Math.min(volley, ab.maxActive) : volley) * Math.max(1, ab.salvo?.count ?? 1) * (1 + (ab.burst?.count ?? 0));
+}
+
 /** Which way a volley goes instead of straight ahead: [90, -90] are broadsides, [180] fires backwards. */
 function sidesWords(sides: number[]): string {
   const named: Record<string, string> = { 90: 'left', '-90': 'right', 180: 'backwards', '-180': 'backwards' };

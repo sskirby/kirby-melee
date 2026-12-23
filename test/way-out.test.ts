@@ -11,15 +11,15 @@ import { engineThrust } from '../src/sim/ships.ts';
 import { byId, config, ships, still } from './arena.ts';
 import type { ShipConfig } from '../src/types.ts';
 
-/** How long `cfg` takes to get out of the biggest black hole (its jets left out) by following the arrow, `gap` above the surface at first and circling at `vy`. */
-function secondsOut(cfg: ShipConfig, gap: number, vy: number): number {
+/** How long `cfg` takes to get out of the biggest black hole (its jets left out) by following the arrow, `gap` above the surface at first, circling at `vy` and diving at `dive`. */
+function secondsOut(cfg: ShipConfig, gap: number, vy: number, dive = 0): number {
   const highest = HAZARD_LEVELS.reduce((a, b) => (hazardMultiplier(config, b) > hazardMultiplier(config, a) ? b : a));
   const size = withHazardLevel(config, highest).variety!.centralBodyRadiusMultiplier![1];
   const theme = structuredClone(rollTheme(config, 1));
   Object.assign(theme.centralBody, { kind: 'planet', radius: config.centralBody.radius * size, mass: config.centralBody.mass * size ** 3 * 1.6 });
   theme.asteroidCount = 0;
   const w = new World(config, [cfg], { seed: 1, theme }), [s] = w.ships;
-  Object.assign(s, { x: w.centralBody.r + s.r + gap, y: 0, vx: 0, vy, angle: radians(0) });
+  Object.assign(s, { x: w.centralBody.r + s.r + gap, y: 0, vx: -dive, vy, angle: radians(0), crew: 1e6 }); // (hitting the surface on the way doesn't count here, and would destroy a small ship at once)
   const last: LastWay = { shown: false };
   for (let i = 0; i < 60 / w.dt; i++) {
     if (w.arena.distance(s, w.centralBody) > 800) return i * w.dt;
@@ -28,7 +28,6 @@ function secondsOut(cfg: ShipConfig, gap: number, vy: number): number {
     // With no arrow, just burn straight up.
     const off = normAngle((way?.heading ?? angleOf(s.x, s.y)) - s.angle);
     w.step([{ thrust: way ? onTheWayOut(s, way) : true, left: off > 0.03, right: off < -0.03 }]);
-    s.crew = s.crewMax; // scraping the surface on the way doesn't count here
   }
   return Infinity;
 }
@@ -39,6 +38,10 @@ test('every ship that follows the arrow gets out of the well, from the surface u
   // The slowest two used to settle into a circle halfway up, with the arrow still on.
   for (const id of ['dominion_wedge', 'basilica_dreadnought']) {
     for (const gap of [1, 200, 400]) for (const vy of [-150, -100, 100, 150]) if (secondsOut(byId(id), gap, vy) === Infinity) stuck.push(`${id} ${gap} up at ${vy}`);
+  }
+  // Ones that come in at a dive, too late to turn.
+  for (const id of ['iron_swarm', 'talon_interceptor', 'dominion_wedge']) {
+    for (const gap of [120, 250]) for (const vy of [-50, 0, 50]) if (secondsOut(byId(id), gap, vy, 200) === Infinity) stuck.push(`${id} diving from ${gap} up at ${vy}`);
   }
   assert.deepEqual(stuck, []);
 });

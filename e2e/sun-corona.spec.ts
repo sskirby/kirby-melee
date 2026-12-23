@@ -2,7 +2,7 @@
 // a negative number undefined: software GL gives a harmless number, but a card may give none at all (NaN), and the bloom
 // spreads one such pixel over the whole picture, which goes black for that frame.
 import { test, expect, openGame } from './fixtures.ts';
-import type { Mesh, ShaderMaterial } from 'three';
+import type { Camera, Mesh, ShaderMaterial } from 'three';
 
 test.use({ viewport: { width: 320, height: 200 } });
 
@@ -49,4 +49,50 @@ test('a sun\'s glow cannot black out the screen where it fades to nothing', asyn
   expect(brightness.strict, 'the corona was drawn with the strict power').toBe('yes');
   expect(brightness.before, 'and it shows').toBeGreaterThan(brightness.without + 0.5);
   expect(brightness.after).toBeGreaterThan(5);
+});
+
+test('neither a sun\'s glow nor a black hole\'s disc has a seam to its left, where the angle round it starts again', async ({ page }) => {
+  await openGame(page);
+  const seams = await page.evaluate(async () => {
+    const k = window.kirbyMelee, r = k.renderer, gl = r.gl.getContext();
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, px = new Uint8Array(w * h * 4);
+    /** How much the rows either side of the middle differ on the left, and how much the ones just above them do. */
+    const seam = async (part: Mesh<never, ShaderMaterial>) => {
+      const Flat = Object.getPrototypeOf(r.camera.constructor) as new () => Camera; // (one that changes nothing: the picture fills the screen)
+      const alone = new (part.constructor as new (...of: unknown[]) => Mesh)(part.geometry, part.material), ahead = new Flat();
+      let drawn = false;
+      alone.onAfterRender = () => { drawn = true; };
+      const draw = () => { r.gl.setRenderTarget(null); r.gl.clear(); r.gl.render(alone as never, ahead); };
+      for (draw(); !drawn; draw()) await new Promise((f) => setTimeout(f, 20)); // (its shader may still be building)
+      const step = (y: number) => {
+        let sum = 0;
+        for (let x = 0; x < w * 0.3; x++) for (let c = 0; c < 3; c++) sum += Math.abs(px[(y * w + x) * 4 + c] - px[((y + 1) * w + x) * 4 + c]);
+        return sum;
+      };
+      let middle = 0, above = 0;
+      for (const time of [0, 5, 10, 15]) {
+        part.material.uniforms.time.value = time;
+        draw();
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        middle += step(h / 2 - 1);
+        above += step(h / 2 + 1);
+      }
+      return { middle, above };
+    };
+    const start = (kind: string) => {
+      for (let seed = 1; seed < 500; seed++) {
+        k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+        if (k.world!.theme.centralBody.kind === kind) break;
+      }
+      k.setRendering(true);
+      k.tick(1 / 60);
+      k.setRendering(false);
+      return r.centralBody!.look!.obj.children[0];
+    };
+    return { sun: await seam(start('star') as never), hole: await seam(start('blackHole').children[1] as never) };
+  });
+  for (const [what, { middle, above }] of Object.entries(seams)) {
+    expect(above, `${what} is drawn`).toBeGreaterThan(0);
+    expect(middle, what).toBeLessThan(above * 2);
+  }
 });

@@ -10,6 +10,7 @@ import { countActive } from './abilities.ts';
 import { flakHits } from './fields.ts';
 import { damage, damageShip, damageAsteroid, destroyAsteroid, shotBy, BLAST } from './damage.ts';
 import { cos, hypot, sin } from '../trig.ts';
+import { volleyGroups } from '../abilities/projectile.ts';
 import type { World } from '../sim.ts';
 import type { ProjectileAbility } from '../types.ts';
 import type { Body, CentralBody, Projectile, Ship, Zone } from '../entities.ts';
@@ -21,9 +22,10 @@ export function updateProjectile(world: World, p: Projectile): void {
     p.alive = false;
     if (p.burst) burst(world, p);
     else if (p.well) openWell(world, p);
-    else if (p.explode) detonate(world, p);
+    // (Two that go off in the same step both do, though each is in the other's blast.)
+    else if (p.explode) afterTurns(world, () => detonate(world, p));
     else if (p.zone) openZone(world, p);
-    else if (p.flak) burstFlak(world, p);
+    else if (p.flak) afterTurns(world, () => burstFlak(world, p));
     else world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color });
     return;
   }
@@ -176,7 +178,7 @@ export function fireProjectiles(world: World, s: Ship, ab: ProjectileAbility, mu
   let kickX = 0, kickY = 0;
   // `sides` fires the same volley in several directions (90 and -90 = broadsides).
   const sides = ab.sides?.length ? ab.sides : [degrees(0)];
-  const groups = sides.length * (ab.alternateMuzzles ? 1 : ab.muzzles?.length || 1);
+  const groups = volleyGroups(ab);
   // No more than it may have out, shared among the sides and muzzles. (One is always let go: a charged shot is paid for
   // before a stolen one, turned back, may take the last place.)
   const volley = ab.maxActive ? Math.min(count * groups, Math.max(1, ab.maxActive - countActive(world, s, ab))) : count * groups;

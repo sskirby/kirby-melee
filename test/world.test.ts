@@ -200,6 +200,59 @@ test('ships that shoot down each other\'s bombs in the same step are both hurt b
   assert.deepEqual(lost, same({ a, b: a }));
 });
 
+test('bombs and flak whose time is up in the same step all go off, each in the other\'s blast or not, and ships they destroy together draw', () => {
+  for (const id of ['ragnarok_ark', 'bastion_carrier'] as const) {
+    const slot = id === 'ragnarok_ark' ? 'secondary' : 'primary';
+    const { w, s, t } = duel(id, id, { rules: weightless });
+    oneCrewEach(s, t);
+    t.x = s.x + s.r + t.r + 5;
+    for (const ship of [s, t]) w.useAbility(ship, slot);
+    const shots = [s, t].map((ship) => w.projectiles.find((p) => p.owner === ship)!);
+    w.projectiles = shots;
+    for (const p of shots) Object.assign(p, { x: (s.x + t.x) / 2, y: s.y, vx: 0, vy: 0, age: p.lifetime - w.dt / 2 });
+    w.step([]);
+    assert.deepEqual([s.alive, t.alive], [false, false], id);
+    run(w, w.game.match.endDelay + 0.1);
+    assert.equal(w.winner, -1, id);
+  }
+});
+
+/** Two Ravager Hulks with one crew each, their boarding parties out in this order. */
+function boardings(first: 0 | 1) {
+  const { w } = duel('ravager_hulk', 'ravager_hulk', { rules: weightless });
+  const parties = [first, 1 - first].map((i) => {
+    assert.ok(w.useAbility(w.ships[i], 'secondary'));
+    return w.drones[w.drones.length - 1];
+  });
+  oneCrewEach(w.ships[0], w.ships[1]);
+  /** This one is on the enemy's hull, about to kill one more of its crew. */
+  const board = (d: Drone) => Object.assign(d, { attached: w.ships[1 - d.owner.player], offX: 0, offY: 30, acc: 1 - d.ab.crewPerSecond * w.dt / 2, drain: 1 });
+  return { w, parties: first ? parties.reverse() : parties, board };
+}
+
+test('boarding parties that destroy both ships in the same step make a draw, whichever was launched first', () => {
+  for (const first of [0, 1] as const) {
+    const { w, parties, board } = boardings(first);
+    parties.forEach(board);
+    w.step([]);
+    assert.deepEqual(w.ships.map((s) => s.alive), [false, false]);
+    run(w, w.game.match.endDelay + 0.1);
+    assert.equal(w.winner, -1);
+  }
+});
+
+test('a boarding party that comes home as its ship falls to boarders is too late to save it, whichever was launched first', () => {
+  for (const first of [0, 1] as const) {
+    const { w, parties: [mine, theirs], board } = boardings(first), [s] = w.ships;
+    board(theirs);
+    Object.assign(mine, { returning: true, x: s.x, y: s.y });
+    w.step([]);
+    assert.deepEqual([s.alive, s.crew], [false, 0]);
+    w.step([]);
+    assert.equal(w.drones.includes(mine), false, 'and has nowhere to go');
+  }
+});
+
 test('stolen crew does not save the thief from a bomb that goes off in the same step, whichever player is first', () => {
   const thief = { ...byId('nova_ascendant'), primary: byId('mire_leech').primary };
   const crew = bothWays(thief, byId('mire_leech'), [FIRE, FIRE], crewOf, (a, b, w) => {

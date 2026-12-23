@@ -178,7 +178,7 @@ export interface Projectile extends Body {
 }
 
 /**
- * While the ships take their turns (takeTurns, src/sim/ships.ts): what keeps the order they take them in from mattering.
+ * While the ships take their turns (takeTurns, src/sim/ships.ts), or all shots or drones move (together, src/sim/damage.ts): what keeps the order they take them in from mattering.
  * What one does to anything the others could notice waits here until all have done the same part of their turn.
  */
 export interface Turns {

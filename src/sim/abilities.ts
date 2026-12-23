@@ -30,19 +30,32 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
       return;
     }
     s.holdCharge = null;
+    if (!hasTarget(world, s, ab)) { world.emit({ type: 'fizzle', x: s.x, y: s.y, color: ab.color }); return; }
     const k = hc.maxTime > 0 ? ch.t / hc.maxTime : 1;
     const m = 1 + ((hc.maxMultiplier ?? 1) - 1) * k;
-    // (Let go of in the middle of a cloak, a jump or a charging beam, only its first volley comes out.)
-    fireShots(world, s, ab, slot, m * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m), !(s.cloak > 0 || s.spool || s.charging));
+    // (Let go of in the middle of a jump or a charging beam, only its first volley comes out.)
+    fireShots(world, s, ab, slot, m * endCloak(world, s) * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m), !(s.spool || s.charging));
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
-  if (!held || s.heldShot[slot] || s.spool || s.charging || s.salvo[slot] || allOut(world, s, ab)) return;
+  if (!held || s.heldShot[slot] || s.spool || s.charging || s.salvo[slot] || allOut(world, s, ab) || !hasTarget(world, s, ab)) return;
   if (!spend(world, s, slot, ab)) return;
   if (s.cloak > 0) afterTurns(world, () => decloak(world, s));
   s.heldShot[slot] = true;
   s.holdCharge = { ab, slot, t: 0 };
   world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
+}
+
+/** Whether there is an enemy to beam this shot in beside, for one that needs that. */
+function hasTarget(world: World, s: Ship, ab: ProjectileAbility): boolean {
+  return ab.spawnAt !== 'enemy' || inRange(world, s, world.enemyOf(s), ab.range ?? 0);
+}
+
+/** An attack takes the ship's cloak off, if it has one on, and hits this many times as hard for coming out of it. */
+function endCloak(world: World, s: Ship): number {
+  if (!(s.cloak > 0)) return 1;
+  afterTurns(world, () => decloak(world, s)); // for the enemy, it is hidden until it has fired
+  return abilityOfType(s.cfg, 'cloak')?.firstShotMultiplier ?? 1;
 }
 
 /** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo) if it is to be `whole`. */
@@ -61,7 +74,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   const { ab } = burst;
   burst.t -= world.dt;
   while (burst.left > 0 && burst.t <= 0) {
-    if (allOut(world, s, ab) || (ab.spawnAt === 'enemy' && !inRange(world, s, world.enemyOf(s), ab.range ?? 0))) { burst.left = 0; break; }
+    if (allOut(world, s, ab) || !hasTarget(world, s, ab)) { burst.left = 0; break; }
     fireProjectiles(world, s, ab, burst.mult, burst.size);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
@@ -129,17 +142,14 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   // A transformation flips once per press; holding the key doesn't flicker it.
   if (ab.type === 'transform' && !pressed) return false;
   // Shots that need a target (beamed onto the enemy, auto-aimed lasers) don't waste energy without one.
-  if (ab.type === 'projectile' && ab.spawnAt === 'enemy' && !inRange(world, s, world.enemyOf(s), ab.range ?? 0)) return false;
+  if (ab.type === 'projectile' && !hasTarget(world, s, ab)) return false;
   let aim: Body | null = null;
   if (ab.type === 'beam' && ab.autoAim) { aim = autoTarget(world, s, ab); if (!aim) return false; }
   if (!spend(world, s, slot, ab, pressed)) return false;
 
   // Attacking reveals a cloaked ship; the first shot hits harder.
   let mult = 1;
-  if (s.cloak > 0 && ab.type !== 'cloak' && ['projectile', 'beam', 'summon'].includes(ab.type)) {
-    mult = abilityOfType(s.cfg, 'cloak')?.firstShotMultiplier ?? 1;
-    afterTurns(world, () => decloak(world, s)); // for the enemy, it is hidden until it has fired
-  }
+  if (['projectile', 'beam', 'summon'].includes(ab.type)) mult = endCloak(world, s);
 
   if (ab.type !== 'transform') mult *= statMultiplier(s, 'damageMultiplier');
   if (ab.type === 'beam' && ab.scalesWithEnergy) {

@@ -25,6 +25,57 @@ test('the fire keys do nothing in the picker, in any mode: Enter starts the matc
   }
 });
 
+/** The game with these keys for player 1, in place of the usual ones. */
+const withKeys = async (keys: object) => {
+  const { players: [one, two] } = await readJson('config/controls.json');
+  return openGame({ tweaks: { 'config/controls.json': { players: [{ ...one, ...keys }, two] } } });
+};
+
+test('the numpad\'s Enter does what Enter does on the screens, unless controls.json gives it something else to do', async () => {
+  const p = await openGame(), { game } = p;
+  p.press('NumpadEnter');
+  assert.equal(game.state, 'playing');
+  p.press('Escape');
+  assert.equal(game.state, 'paused');
+  p.press('NumpadEnter');
+  assert.equal(game.state, 'playing', 'Resume');
+  p.destroy(1);
+  p.press('NumpadEnter');
+  assert.equal(game.state, 'playing', 'a rematch');
+
+  const bound = await withKeys({ primary: 'NumpadEnter' });
+  bound.press('NumpadEnter');
+  assert.equal(bound.game.state, 'menu');
+  bound.press('Enter');
+  bound.down('NumpadEnter');
+  assert.equal(bound.game.keys.player(0).primary, true);
+});
+
+test('an Enter that a screen answers doesn\'t fire too, until it is pressed again', async () => {
+  const p = await withKeys({ primary: 'Enter' }), { game } = p, fires = () => game.keys.player(0).primary;
+  /** Hold Enter for a while: whether the ship fires. */
+  const held = () => {
+    p.down('Enter');
+    p.tick();
+    p.down('Enter'); // the system repeats it
+    p.tick(5);
+    return fires();
+  };
+  assert.equal(held(), false);
+  assert.equal(game.state, 'playing');
+  p.up('Enter');
+  assert.equal(held(), true, 'pressed in the fight');
+  p.up('Enter');
+  p.press('Escape');
+  assert.equal(held(), false, 'on Resume');
+  assert.equal(game.state, 'playing');
+  p.blur();
+  p.held.clear(); // (let go of in another window: no key up comes)
+  assert.equal(game.state, 'paused');
+  p.press('Enter');
+  assert.equal(held(), true);
+});
+
 test('choosing who flies starts nothing, by click or by key', async () => {
   const p = await openGame();
   p.press('Slash');

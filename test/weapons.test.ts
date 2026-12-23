@@ -920,14 +920,52 @@ test('a burst that starts from a cloak goes on, as the shot takes the cloak off'
   assert.deepEqual([s.cloak, s.salvo.primary?.left], [0, 4]);
 });
 
-test('a charged burst let go of during a cloak, a jump or a charging beam is one round', () => {
+test('a charged burst let go of during a jump or a charging beam is one round', () => {
   const gun = { ...ability(byId('variable_kestrel'), 'primary', 'projectile'), ...five, energyCost: 1, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
-  for (const id of ['kharr_raptor', 'chrome_raider', 'dawnstar_battleship']) {
+  for (const id of ['chrome_raider', 'dawnstar_battleship']) {
     const { w, rounds } = burster(gun, byId(id).secondary);
     w.step([{ primary: true }]);
     w.step([{ primary: true, secondary: true }]);
     run(w, 0.45);
     assert.equal(rounds.primary, 1, id);
+  }
+});
+
+test('a charged shot let go of under a cloak ends it, hits as hard as any first shot from a cloak, and goes on as a burst', () => {
+  const holdCharge = { maxTime: 1, maxMultiplier: 1 };
+  const damageOf = (cloaks: boolean, count = 1) => {
+    const aCfg = withAbility('kharr_raptor', 'primary', { ...five, count: 1, salvo: { count, interval: 0.1 }, holdCharge });
+    const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg });
+    w.step([{ primary: true }]);
+    w.step([{ primary: true, secondary: cloaks }]);
+    assert.equal(s.cloak > 0, cloaks);
+    w.step([{}]);
+    assert.deepEqual([s.cloak, s.salvo.primary?.left ?? 0], [0, count - 1]);
+    return w.projectiles[0].damage;
+  };
+  assert.equal(damageOf(true), damageOf(false) * ability(byId('kharr_raptor'), 'secondary', 'cloak').firstShotMultiplier);
+  damageOf(true, 5);
+});
+
+test('a charged shot that is beamed in needs an enemy in range that it can see, to start it and to let it go', () => {
+  const lost: [string, (t: Ship) => void][] = [['cloaked', (t) => { t.cloak = 5; }], ['too far', (t) => { t.x += 1000; }]];
+  const gun = { ...five, spawnAt: 'enemy', range: 400, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
+  const seen = burster(gun);
+  seen.w.step([{ primary: true }]);
+  seen.w.step([{}]);
+  assert.equal(seen.w.projectiles.length, 1);
+  for (const [what, hide] of lost) {
+    const before = burster(gun);
+    hide(before.t);
+    const { energy } = before.s;
+    before.w.step([{ primary: true }]);
+    assert.deepEqual([before.s.holdCharge, before.s.energy], [null, energy], `${what}: it costs nothing`);
+    const { w, s, t } = burster(gun);
+    w.step([{ primary: true }]);
+    assert.ok(s.holdCharge);
+    hide(t);
+    w.step([{}]);
+    assert.deepEqual([s.holdCharge, w.projectiles.length], [null, 0], what);
   }
 });
 
