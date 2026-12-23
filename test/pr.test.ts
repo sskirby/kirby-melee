@@ -147,6 +147,9 @@ test('merge waits a little for the stamps\' job to start again, then says what i
   const cancelled = [...GREEN.slice(0, 2), check(3, 'Look for the stamps', 'cancelled')], old = check(4, 'Reviewed and verified', 'failure');
   const again = await pr(github({}, [cancelled, cancelled, [...cancelled, check(5, 'Look for the stamps', 'success')]]), 'merge', '7');
   assert.ok(again.ok && again.merged, again.said);
+  // CI is slow to be listed, for longer than the stamps' check gets once CI has passed.
+  const slow = await pr(github({}, [...Array.from({ length: 9 }, () => GREEN.slice(0, 1)), GREEN], { [`commits/${HEAD}/statuses?per_page=100`]: [...Array.from({ length: 9 }, () => [stamps('pending')]), [stamps('success')]] }), 'merge', '7');
+  assert.ok(slow.ok && slow.merged, slow.said);
   const pushed = github({}, [[check(1, 'unit', null)]]);
   pushed['pulls/7'].push({ ...PULL, head: { sha: 'c'.repeat(40) } });
   pushed[`commits/${'c'.repeat(40)}/check-runs?per_page=100`] = [{ check_runs: [] }];
