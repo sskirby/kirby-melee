@@ -71,15 +71,16 @@ test('a finished run is sent once, under the name typed on the result screen', a
   assert.ok(!p.shows('send-run'), 'nothing won, nothing to send');
 });
 
-test('a run that was not taken says why, and can be sent again if that may help', async () => {
+test('a run that was not taken says why, and can be sent again if that takes the player', async () => {
   const p = await goodRun(), { game } = p;
   game.setMyName('Sean');
   const send = async (next: typeof answer) => { answer = next; game.sendRun(); await answered(() => game.leaderboard.sending === 'sending'); return p.text('send-run'); };
   assert.match(await send(new Error('offline')), /can't be reached/);
   assert.match(await send({ status: 502, body: '<html>Bad gateway' }), /can't be reached/);
   assert.match(await send({ status: 500, body: { error: 'something new' } }), /can't be reached/);
-  assert.match(await send({ status: 429, body: { error: 'too-often' } }), /Try again in a minute/);
-  assert.match(await send({ status: 503, body: { error: 'full' } }), /Try again later/);
+  assert.match(await send({ status: 429, body: { error: 'too-often' } }), /sent by itself in a minute/);
+  assert.match(await send({ status: 503, body: { error: 'full' } }), /sent by itself later/);
+  assert.ok(!p.shows('btn-send-run'), 'there is nothing to press for a run that goes by itself');
   assert.match(await send({ status: 400, body: { error: 'name' } }), /Try another/);
   assert.equal(asked.length, 6);
   assert.ok(p.shows('btn-send-run'));

@@ -7,6 +7,7 @@ pressed, and came to the points it shows.
 |---|---|
 | The run as it is sent | `src/sent-run.ts`, with its keys from `src/run-keys.ts` |
 | The game's side: loading the list, sending a run, and the service's address | `src/leaderboard.ts` |
+| The runs that were sent and haven't arrived | `src/unsent-runs.ts` |
 | The service that takes runs and gives out the list, a Cloudflare Worker | `leaderboard/worker.ts` |
 | Its database, Cloudflare's D1 | `leaderboard/migrations/` |
 | Playing a run again | `src/gauntlet-replay.ts`, started by `tools/replay-run.ts` |
@@ -17,7 +18,9 @@ pressed, and came to the points it shows.
 ## How a run gets on the list
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
-   is fit to show and it wasn't sent before.
+   is fit to show and it wasn't sent before. The game keeps the run in the browser until the service has answered, and
+   tries again by itself, on later visits too (`src/unsent-runs.ts`). After three failed tries it shows a button that
+   sends every such run again. Sending one twice does no harm, since the database holds a ship and seed only once.
 2. If no other run was waiting, it starts the job `leaderboard-check.yml`, which takes the unchecked runs, up to 200
    at a time. Every five minutes the service starts it again if any still wait and no check is under way, but only
    once an hour when one has waited for an hour. Only one check runs at a time, on one machine, however many runs are

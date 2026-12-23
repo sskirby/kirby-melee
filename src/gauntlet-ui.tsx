@@ -10,7 +10,7 @@ import { Button, CardList, cx, Hint, Note, Overlay, Panel, Sub, SwitchButton, Ti
 import { scrollToShow } from './ui-layout.ts';
 import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
-import type { Sending } from './leaderboard.ts';
+import { SETTLED, type Sending } from './leaderboard.ts';
 import { LISTED, type ShownRun } from './sent-run.ts';
 import type { GauntletUpgrade, UpgradeStats } from './types.ts';
 import type { Game } from './main.ts';
@@ -39,6 +39,7 @@ export function GauntletPanel({ g }: GameProps) {
         <SwitchButton pressed={!everyone} onClick={() => setEveryone(false)}>Your best runs</SwitchButton>
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
       </div>
+      <UnsentNote g={g} className="mb-1.5 flex-none" />
       {everyone ? <SharedRuns g={g} className={LIST_IN_PANEL} /> : <BestRuns g={g} className={LIST_IN_PANEL} />}
     </Panel>);
 }
@@ -280,16 +281,37 @@ const SENT: Record<NonNullable<Sending>, string> = {
   'sent-before': 'This run has been sent already.',
   nameless: 'Type a name first, one of your own: "You" and "Player 1" don\'t count.',
   name: 'That name can\'t go on the leaderboard. Try another.',
-  'too-often': 'Too many runs at once. Try again in a minute.',
-  full: 'Too many runs are waiting to be checked. Try again later.',
+  'too-often': 'Too many runs at once. This one is kept, and sent by itself in a minute.',
+  full: 'Too many runs are waiting to be checked. This one is kept, and sent by itself later.',
   'not-a-run': 'The leaderboard can\'t take this run.',
-  down: 'The leaderboard can\'t be reached right now. Try again in a while.',
+  down: 'The leaderboard can\'t be reached right now. This run is kept, and sent by itself later.',
 };
-/** After these, sending the same run once more changes nothing. */
-const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
+/** Is it the player's to send this run? Not once it is settled, or goes by itself. */
+const mayPress = (sending: Sending): boolean => !SETTLED.includes(sending) && !['down', 'full', 'too-often'].includes(sending!);
 
 /** The same, for a screen reader. */
 export const sendingNews = ({ gauntlet, leaderboard: { sending } }: Game): string => (gauntlet?.over && sending ? SENT[sending] : '');
+
+/** What there is to say of the runs that wouldn't go by themselves. */
+export function unsentNews({ leaderboard: { unsent: { all }, stuck, resent, lapsed } }: Game): string {
+  const runs = all.length === 1 ? 'A run you sent hasn\'t' : `${all.length} runs you sent haven't`;
+  if (stuck) return all.some((u) => u.badName) ? `${runs} got onto the leaderboard: it refuses the name. Try another.` : `${runs} reached the leaderboard yet.`;
+  if (lapsed) return `${lapsed === 1 ? 'A run' : `${lapsed} runs`} couldn't be sent in time: the game has changed too much since.`;
+  return resent ? 'Sent!' : '';
+}
+
+/** Nothing, unless runs are stuck: then one button sends them all. */
+function UnsentNote({ g, className }: GameProps & { className?: string }) {
+  const { unsent, stuck, resending } = g.leaderboard, news = unsentNews(g), button = useRef<HTMLButtonElement>(null);
+  if (!news) return null;
+  return (
+    <div className={cx('unsent flex flex-wrap items-center gap-x-2 gap-y-1 text-sm phone:text-xs', className)}>
+      <span className="min-w-0 flex-1 basis-40 text-gold">{news}</span>
+      {stuck && !resending && unsent.all.some((u) => u.badName) && <PlayerNameBox g={g} id="unsent-name" className="w-36" next={() => button.current} />}
+      {/* (Never `disabled`: see SendRun.) */}
+      {stuck && <Button ref={button} id="btn-resend" className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={resending} onClick={() => g.resendRuns()}>{resending ? 'Sending…' : 'Send again'}</Button>}
+    </div>);
+}
 
 /** Send the run to the shared leaderboard, under the player's name. */
 function SendRun({ g }: GameProps) {
@@ -297,7 +319,7 @@ function SendRun({ g }: GameProps) {
   if (!g.runToSend) return null;
   return (
     <div id="send-run" className="flex max-w-[92vw] flex-col items-center gap-1.5 text-sm phone:text-xs">
-      {!SETTLED.includes(sending) && (
+      {mayPress(sending) && (
         <div className="flex items-center gap-2">
           {/* (Not while it sends: the answer may take the box away, and whoever types in it would press the game's keys.) */}
           {sending !== 'sending' && <PlayerNameBox g={g} id="run-name" className="w-44" next={() => button.current} />}
@@ -305,6 +327,7 @@ function SendRun({ g }: GameProps) {
           <Button ref={button} id="btn-send-run" className="aria-disabled:opacity-50" aria-disabled={sending === 'sending'} onClick={() => g.sendRun()}>Send to the leaderboard</Button>
         </div>)}
       {sending && <p className="sent m-0 max-w-md text-center text-gold">{SENT[sending]}</p>}
+      {!mayPress(sending) && g.leaderboard.stuck && <UnsentNote g={g} />}
     </div>);
 }
 
