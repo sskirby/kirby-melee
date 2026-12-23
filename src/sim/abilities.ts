@@ -32,16 +32,36 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     s.holdCharge = null;
     const k = hc.maxTime > 0 ? ch.t / hc.maxTime : 1;
     const m = 1 + ((hc.maxMultiplier ?? 1) - 1) * k;
-    fireProjectiles(world, s, ab, m * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m));
+    fireShots(world, s, ab, slot, m * statMultiplier(s, 'damageMultiplier'), Math.sqrt(m));
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
-  if (!held || s.heldShot[slot] || s.spool || s.charging || allOut(world, s, ab)) return;
+  if (!held || s.heldShot[slot] || s.spool || s.charging || (ab.salvo && s.salvo) || allOut(world, s, ab)) return;
   if (!spend(world, s, slot, ab)) return;
   if (s.cloak > 0) decloak(world, s);
   s.heldShot[slot] = true;
   s.holdCharge = { ab, slot, t: 0 };
   world.emit({ type: 'charge', id: s.id, slot, time: hc.maxTime, color: ab.color });
+}
+
+/** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo). */
+function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mult: number, size = 1): void {
+  fireProjectiles(world, s, ab, mult, size);
+  if (ab.salvo && ab.salvo.count > 1) s.salvo = { ab, slot, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
+}
+
+/** The rest of a burst: each volley goes where the nose points by now. It stops early if the ship has all the shots out it may. */
+export function continueSalvo(world: World, s: Ship): void {
+  const burst = s.salvo;
+  if (!burst) return;
+  burst.t -= world.dt;
+  while (burst.left > 0 && burst.t <= 0 && !allOut(world, s, burst.ab)) {
+    fireProjectiles(world, s, burst.ab, burst.mult, burst.size);
+    world.emit({ type: 'ability', id: s.id, slot: burst.slot, ability: burst.ab.type });
+    burst.left--;
+    burst.t += burst.ab.salvo!.interval;
+  }
+  if (burst.left <= 0 || burst.t <= 0) s.salvo = null;
 }
 
 /** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
@@ -89,6 +109,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'shield' && s.shield > 0) return false;
   if (ab.type === 'buff' && s.buff) return false;
   if (ab.type === 'beam' && s.sweep) return false;
+  if (ab.type === 'projectile' && ab.salvo && s.salvo) return false;
   // Abilities that last a while can't be renewed early: a held key fires
   // again only once the current one has run out.
   if (ab.type === 'projectile' && ab.tether && s.tether) return false;
@@ -118,7 +139,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   }
 
   switch (ab.type) {
-    case 'projectile': fireProjectiles(world, s, ab, mult); break;
+    case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
       if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult };

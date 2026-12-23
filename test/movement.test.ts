@@ -144,6 +144,7 @@ test('a transformation flips once per press and changes how the ship flies and h
   hold(w, 0.4, [{ primary: true }], s, t);
   assert.ok(hits.length > 0);
   for (const amount of hits) assert.equal(amount, gun.damage * ab.damageMultiplier);
+  s.energy = s.cfg.energy.max; // the bursts took most of it
   w.step([{}]);
   w.step([{ secondary: true }]);
   assert.equal(s.mode, 0);

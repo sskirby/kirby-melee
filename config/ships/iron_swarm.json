@@ -24,18 +24,20 @@
     "scale": 1
   },
   "primary": {
-    "name": "Rapid Lasers",
+    "name": "Chin Lasers",
     "type": "projectile",
     "energyCost": 1,
     "color": "#ffe066",
     "speed": 900,
     "inheritVelocity": true,
     "damage": 1,
-    "lifetime": 0.6,
+    "lifetime": 0.3,
     "radius": 2.6,
     "mass": 0,
     "gravity": false,
-    "look": "bolt"
+    "look": "bolt",
+    "count": 2,
+    "spacing": 8
   },
   "secondary": {
     "name": "Afterburner",
@@ -48,6 +50,6 @@
     "maxSpeedMultiplier": 1.6
   },
   "ai": {
-    "preferredRange": 324
+    "preferredRange": 170
   }
 }

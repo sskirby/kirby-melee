@@ -35,7 +35,18 @@
     "radius": 2.6,
     "mass": 0,
     "gravity": false,
-    "look": "bolt"
+    "look": "bolt",
+    "muzzles": [
+      {
+        "x": 7,
+        "y": 14
+      },
+      {
+        "x": 7,
+        "y": -14
+      }
+    ],
+    "alternateMuzzles": true
   },
   "secondary": {
     "name": "Seeker Torpedo",

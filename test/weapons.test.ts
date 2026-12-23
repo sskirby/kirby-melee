@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
-import type { SimEvent, World } from '../src/sim.ts';
+import { damageShip } from '../src/sim/damage.ts';
+import { applyStatus } from '../src/sim/ships.ts';
+import type { Ship, SimEvent, World } from '../src/sim.ts';
 import type { ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
 import { shootDown } from '../src/sim/projectiles.ts';
@@ -420,7 +422,7 @@ test('a hit says what struck the ship, so it can sound like it', () => {
     run(w, 1, [{ primary: true }]);
     return hits[0]?.type === 'hit' ? hits[0].by : undefined;
   };
-  assert.deepEqual(struck('chrome_raider'), { look: 'slug', kinetic: true });
+  assert.deepEqual(struck('singularity_frigate'), { look: 'slug', kinetic: true });
   assert.deepEqual(struck('talon_interceptor'), { look: 'bolt', kinetic: false });
 });
 
@@ -664,7 +666,7 @@ test('a knife missile that breaks off has its strike time to find its mark', () 
 test('a volley fans out over its spread, jitter stays within its limit, and alternating muzzles take turns', () => {
   const courses = (id: string, volleys: number) => {
     const { w, s } = duel(id, 'dominion_wedge', { rules: weightless });
-    for (let i = 0; i < volleys; i++) { s.energy = 99; s.cd.primary = 0; w.useAbility(s, 'primary'); }
+    for (let i = 0; i < volleys; i++) { s.energy = 99; s.cd.primary = 0; s.salvo = null; w.useAbility(s, 'primary'); }
     return w.projectiles.map((p) => courseOf(p));
   };
   const fan = ability(byId('paradox_box'), 'primary', 'projectile'), spread = toRadians(fan.spread!);
@@ -677,8 +679,8 @@ test('a volley fans out over its spread, jitter stays within its limit, and alte
   assert.ok(Math.max(...wobble) > jitter / 2 && Math.min(...wobble) < -jitter / 2, 'to both sides');
   assert.ok(wobble.every((a) => Math.abs(a) <= jitter));
 
-  const twin = withAbility('iron_swarm', 'primary', { muzzles: [{ x: 12, y: 5 }, { x: 12, y: -5 }], alternateMuzzles: true });
-  const { w, s } = duel('iron_swarm', 'dominion_wedge', { aCfg: twin });
+  const twin = withAbility('starwing_brawler', 'primary', { muzzles: [{ x: 12, y: 5 }, { x: 12, y: -5 }], alternateMuzzles: true });
+  const { w, s } = duel('starwing_brawler', 'dominion_wedge', { aCfg: twin });
   for (let i = 0; i < 4; i++) { s.cd.primary = 0; w.useAbility(s, 'primary'); }
   assert.deepEqual(w.projectiles.map((p) => Math.round(p.y - s.y)), [5, -5, 5, -5]);
 });
@@ -717,4 +719,83 @@ test('a charged shot is not started with all shots out, but one already paid for
   first.owner = s;
   w.step([{}]);
   assert.equal(w.projectiles.length, 2);
+});
+
+test('a gunpod burst is paid for once and goes on after a tap, each round where the nose points by then', () => {
+  const { w, s } = duel('variable_kestrel', 'dominion_wedge', { aCfg: withAbility('variable_kestrel', 'primary', { jitter: degrees(0) }), rules: weightless });
+  const gun = ability(s.cfg, 'primary', 'projectile'), { count, interval } = gun.salvo!;
+  s.angle = radians(Math.PI / 2); // away from the enemy
+  const full = s.energy;
+  w.step([{ primary: true }]);
+  assert.equal(w.projectiles.length, 1);
+  assert.equal(s.energy, full - gun.energyCost);
+  run(w, interval * (count + 2), [{ left: true }]);
+  const headings = w.projectiles.map((p) => normAngle(radians(p.angle - Math.PI / 2)));
+  assert.equal(headings.length, count);
+  headings.slice(1).forEach((a, i) => assert.ok(a > headings[i], 'each round is further round to the left'));
+  assert.equal(s.salvo, null);
+});
+
+test('a held burst starts again only once the last one is over', () => {
+  const { w, s } = duel('variable_kestrel', 'dominion_wedge', { aCfg: withAbility('variable_kestrel', 'primary', { energyCost: 1, salvo: { count: 4, interval: 0.1 } }), rules: weightless });
+  s.angle = radians(Math.PI / 2);
+  let rounds = 0;
+  w.onEvent = (e) => { if (e.type === 'ability') rounds++; };
+  const spentAt: number[] = [];
+  for (let i = 0; i < 0.7 / w.dt; i++) { const before = s.energy; w.step([{ primary: true }]); if (s.energy < before) spentAt.push(w.time); }
+  assert.equal(spentAt.length, 3);
+  assert.ok(spentAt[1] - spentAt[0] >= 0.3 - 1e-6, `${spentAt}`);
+  assert.equal(rounds, 9); // 4, 4 and the first of the next: every round is announced, so every round is heard
+});
+
+test('a burst ends with a shutdown, with the ship, and with all its shots out', () => {
+  const rounds = (patch: object, spoil: (s: Ship) => void) => {
+    const { w, s } = duel('variable_kestrel', 'dominion_wedge', { aCfg: withAbility('variable_kestrel', 'primary', patch), rules: weightless });
+    s.angle = radians(Math.PI / 2);
+    w.step([{ primary: true }]);
+    spoil(s);
+    if (s.crew <= 0) damageShip(w, s, 1);
+    run(w, 0.3);
+    return w.projectiles.filter((p) => p.owner === s).length;
+  };
+  const { count } = ability(byId('variable_kestrel'), 'primary', 'projectile').salvo!;
+  assert.equal(rounds({}, () => {}), count);
+  assert.equal(rounds({ maxActive: 2 }, () => {}), 2);
+  assert.equal(rounds({}, (s) => { s.crew = 0; }), 1);
+  const { w, s } = duel('variable_kestrel', 'dominion_wedge', { rules: weightless });
+  w.step([{ primary: true }]);
+  applyStatus(w, s, { kind: 'shutdown', duration: 1 }, '#ffffff');
+  assert.equal(s.salvo, null);
+});
+
+test('a blast shell that passes close still hurts, once it bursts at the end of its flight', () => {
+  const { w, s, t } = duel('chrome_raider', 'dominion_wedge', { rules: weightless });
+  const shell = ability(s.cfg, 'primary', 'projectile');
+  const end = shell.speed * shell.lifetime + s.r;
+  const lost = (gap: number) => {
+    t.crew = t.cfg.crew;
+    w.step([{ primary: true }]);
+    hold(w, shell.lifetime + 0.1, [{}], Object.assign(s, { x: -600, y: 600 }), Object.assign(t, { x: end - 600, y: 600 + t.r + gap }));
+    return t.cfg.crew - t.crew;
+  };
+  Object.assign(s, { x: -600, y: 600 });
+  assert.equal(lost(shell.explode!.radius - 10), shell.explode!.damage);
+  assert.equal(lost(shell.explode!.radius + 10), 0);
+});
+
+test('the Iron Swarm hits twice for one energy, but only close up; the Talon fires from its wingtips in turn', () => {
+  const lost = (gap: number) => {
+    const { w, s, t } = duel('iron_swarm', 'dominion_wedge', { rules: weightless });
+    t.x = s.r + t.r + gap;
+    w.step([{ primary: true }]);
+    hold(w, 1, [{}], s, t);
+    return t.cfg.crew - t.crew;
+  };
+  assert.equal(lost(150), 2);
+  assert.equal(lost(350), 0);
+  const { w, s } = duel('talon_interceptor', 'dominion_wedge', { rules: weightless });
+  s.energy = s.cfg.energy.max;
+  run(w, 0.2, [{ primary: true }]);
+  const [first, second] = w.projectiles.map((p) => p.y - s.y);
+  assert.ok(first > s.r / 2 && second < -s.r / 2, `${first}, ${second}`);
 });
