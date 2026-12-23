@@ -784,6 +784,17 @@ test('a burst ends for good with a shutdown, the ship, a cloak, a jump or all it
   assert.equal(after(() => {}, { salvo: { count: 5, interval: 0.1 }, maxActive: 2, lifetime: 0.25 }), 2);
 });
 
+test('a charged burst let go of during a cloak, a jump or a charging beam is one round', () => {
+  const gun = { ...ability(byId('variable_kestrel'), 'primary', 'projectile'), ...five, energyCost: 1, holdCharge: { maxTime: 1, maxMultiplier: 2 } };
+  for (const id of ['kharr_raptor', 'chrome_raider', 'dawnstar_battleship']) {
+    const { w, rounds } = burster(gun, byId(id).secondary);
+    w.step([{ primary: true }]);
+    w.step([{ primary: true, secondary: true }]);
+    run(w, 0.45);
+    assert.equal(rounds.primary, 1, id);
+  }
+});
+
 test('shots beamed in one after another stop once the enemy has cloaked or left their range', () => {
   const arrived = (spoil: (t: Ship) => void) => {
     const { w, t, rounds } = burster({ ...five, spawnAt: 'enemy', range: 400 });

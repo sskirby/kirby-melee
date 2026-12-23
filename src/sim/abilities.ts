@@ -47,7 +47,8 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
 /** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo). */
 function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mult: number, size = 1): void {
   fireProjectiles(world, s, ab, mult, size);
-  if (ab.salvo && ab.salvo.count > 1) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
+  // (A charged shot can be let go of in the middle of a cloak, a jump or a charging beam: only its first volley comes out.)
+  if (ab.salvo && ab.salvo.count > 1 && !(s.cloak > 0 || s.spool || s.charging)) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
 }
 
 /**
@@ -70,7 +71,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   if (burst.left <= 0) s.salvo[slot] = null;
 }
 
-/** Stop firing: on a cloak, a jump or a charging beam, none of which a ship can shoot during, and when it shuts down or dies. */
+/** Stop firing: on a cloak, a jump or a charging beam, and when it shuts down or dies. */
 export function endBursts(s: Ship): void { s.salvo.primary = s.salvo.secondary = null; }
 
 /** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
