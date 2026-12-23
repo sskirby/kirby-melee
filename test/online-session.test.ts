@@ -117,7 +117,7 @@ test('players on different versions of the game are told whose copy is older and
   };
   // Reloading helps only the older side.
   let left = await told('guest', older);
-  // (A host from before version 43 can't open its room again.)
+  // (A host from before version 44 can't open its room again.)
   assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again\.$/);
   assert.deepEqual([left.reload, left.rejoin, left.keepInvite], [undefined, undefined, undefined]);
   left = await told('guest', newer);

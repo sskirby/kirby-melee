@@ -127,7 +127,7 @@ const RELOAD_WAIT_SECONDS = 300, RELOAD_RETRY_MS = 2000, RELOAD_TRY_SECONDS = 8;
 const NOT_RELOADED = 'Could not get back into the host\'s room. Ask them for a new code.';
 const NO_CODE = 'Type the room code your friend sees.';
 /** The first protocol version whose host opens its room again when it reloads. */
-const REOPENS_SINCE = 43;
+const REOPENS_SINCE = 44;
 
 /** A join that is tried again until it works (or `until`, by performance.now()): in which room, how often (ms), and what the dialog says meanwhile. */
 interface Return {
