@@ -85,7 +85,7 @@ test('a mod can leave out what it does not change, or a whole file', async () =>
   assert.deepEqual(game.render.quality, { low: { ...shipped.game.render.quality.low, maxPixelRatio: 1 } });
   assert.deepEqual(game.ai, shipped.game.ai);
   assert.deepEqual(Object.keys(game), Object.keys(shipped.game), 'in the order of the shipped file');
-  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json']] as const) {
+  for (const [kind, file] of [['sound', 'config/sound.json'], ['net', 'config/net.json'], ['teams', 'config/teams.json'], ['gauntlet', 'config/gauntlet.json']] as const) {
     const gone = async (path: string) => { if (path === file) throw new Error(`Could not load ${path} (404)`); return fsRead(path); };
     assert.deepEqual((await loadConfig(gone))[kind], shipped[kind], kind);
   }
@@ -169,6 +169,9 @@ test('settings that contradict each other are pointed out, but can be played wit
   assert.equal(await harmless({ [GAME]: { powerUps: { kinds } } }), `${GAME}: powerUps.kinds[0] ("Rage") has multipliers that do nothing: they need seconds, how long they last`);
   assert.equal(await harmless({ [GAME]: { powerUps: { kinds: [{ ...kinds[0], seconds: 5 }, { name: 'Ward', weight: 1, color: '#ff0000', shieldSeconds: 3, thrustMultiplier: 2 }] } } }), '');
   assert.equal(await harmless({ 'config/teams.json': { minBudget: 400 } }), 'config/teams.json: minBudget (400) must not be more than maxBudget (300)\nconfig/teams.json: minBudget (400) must not be more than defaultBudget (100)');
+  const { gauntlet } = await load({}), [a, b] = gauntlet.upgrades, fight = gauntlet.fights[0];
+  assert.equal(await harmless({ 'config/gauntlet.json': { fights: [{ ...fight, score: [20, 10] }], upgrades: [a, b, { ...b, id: a.id }] } }),
+    'config/gauntlet.json: fights[0].score[0] (20) must not be more than fights[0].score[1] (10)\nconfig/gauntlet.json: upgrades[2].id is the same as upgrades[0].id, so the two share one limit');
 });
 
 test('a key that does nothing, or two things, is pointed out', async () => {
@@ -197,7 +200,7 @@ test('a hull the game does not have is pointed out, but can be played with', asy
 });
 
 test('a broken file is an error, even one the game can do without', async () => {
-  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json']) {
+  for (const file of ['config/sound.json', 'config/net.json', 'config/teams.json', 'config/gauntlet.json']) {
     const without = (message: string) => loadConfig(async (path) => { if (path === file) throw new Error(message); return fsRead(path); });
     await assert.rejects(without(`${file} is not valid JSON: oops`), /not valid JSON/);
     await without(`Could not load ${file} (404)`);

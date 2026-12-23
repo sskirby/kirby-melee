@@ -1,0 +1,225 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "type": "object",
+ "properties": {
+  "fights": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/GauntletFight"
+   },
+   "minItems": 1,
+   "maxItems": 100
+  },
+  "crewBackPerWin": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 1
+  },
+  "repair": {
+   "type": "number",
+   "minimum": 0,
+   "maximum": 1
+  },
+  "choices": {
+   "type": "integer",
+   "description": "How many choices there are after a win: a repair and upgrades.",
+   "minimum": 1,
+   "maximum": 6
+  },
+  "points": {
+   "type": "object",
+   "properties": {
+    "win": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "crewLeft": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "skill": {
+     "type": "object",
+     "properties": {
+      "easy": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "normal": {
+       "$ref": "#/definitions/NonNegative"
+      },
+      "hard": {
+       "$ref": "#/definitions/NonNegative"
+      }
+     },
+     "required": [
+      "easy",
+      "normal",
+      "hard"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^_": {}
+     }
+    }
+   },
+   "required": [
+    "win",
+    "crewLeft",
+    "skill"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "upgrades": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/GauntletUpgrade"
+   }
+  }
+ },
+ "required": [
+  "fights",
+  "crewBackPerWin",
+  "repair",
+  "choices",
+  "points",
+  "upgrades"
+ ],
+ "additionalProperties": false,
+ "definitions": {
+  "GauntletFight": {
+   "type": "object",
+   "properties": {
+    "score": {
+     "$ref": "#/definitions/NonNegativeRange",
+     "description": "The balance scores its ship may have."
+    },
+    "skill": {
+     "$ref": "#/definitions/Skill"
+    },
+    "hazards": {
+     "$ref": "#/definitions/HazardLevel"
+    }
+   },
+   "required": [
+    "score",
+    "skill",
+    "hazards"
+   ],
+   "additionalProperties": false,
+   "description": "One fight of a gauntlet: who comes, and where.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "NonNegativeRange": {
+   "type": "array",
+   "items": {
+    "$ref": "#/definitions/NonNegative"
+   },
+   "minItems": 2,
+   "maxItems": 2,
+   "description": "[min, max]"
+  },
+  "NonNegative": {
+   "type": "number",
+   "minimum": 0
+  },
+  "Skill": {
+   "type": "string",
+   "enum": [
+    "easy",
+    "normal",
+    "hard"
+   ]
+  },
+  "HazardLevel": {
+   "type": "string",
+   "enum": [
+    "low",
+    "normal",
+    "high"
+   ]
+  },
+  "GauntletUpgrade": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "name": {
+     "type": "string"
+    },
+    "icon": {
+     "type": "string",
+     "pattern": "^[Mm][MmLlHhVvCcSsQqTtAaZz0-9 ,.\\-]*$"
+    },
+    "description": {
+     "type": "string"
+    },
+    "limit": {
+     "$ref": "#/definitions/Count"
+    },
+    "multiply": {
+     "$ref": "#/definitions/UpgradeStats"
+    }
+   },
+   "required": [
+    "id",
+    "name",
+    "icon",
+    "description",
+    "limit",
+    "multiply"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Count": {
+   "type": "integer",
+   "description": "How many of something. The limit is far above any use, and there so that a slip can't freeze the page.",
+   "minimum": 0,
+   "maximum": 500
+  },
+  "UpgradeStats": {
+   "type": "object",
+   "properties": {
+    "crew": {
+     "$ref": "#/definitions/Positive"
+    },
+    "energy": {
+     "$ref": "#/definitions/Positive"
+    },
+    "regen": {
+     "$ref": "#/definitions/Positive"
+    },
+    "thrust": {
+     "$ref": "#/definitions/Positive"
+    },
+    "maxSpeed": {
+     "$ref": "#/definitions/Positive"
+    },
+    "turnRate": {
+     "$ref": "#/definitions/Positive"
+    },
+    "abilityCost": {
+     "$ref": "#/definitions/Positive"
+    }
+   },
+   "additionalProperties": false,
+   "description": "What an upgrade of the gauntlet multiplies: a ship's stats, and what its abilities cost.",
+   "patternProperties": {
+    "^_": {}
+   }
+  },
+  "Positive": {
+   "type": "number",
+   "exclusiveMinimum": 0
+  }
+ },
+ "patternProperties": {
+  "^_": {}
+ }
+}

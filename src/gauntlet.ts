@@ -1,0 +1,215 @@
+// The gauntlet: one player's ship against a line of ever stronger computer ships (config/gauntlet.json).
+// Crew carries over from fight to fight, and each win brings points and a choice of a repair or an upgrade.
+//
+// Who comes and the seed of each fight follow from the run's seed and ship alone, not from how it is played.
+// What a win offers also depends on the crew left and the upgrades already picked. So a run can be played
+// again from its seed, the ship, the choices and the keys pressed.
+//
+// Pure TypeScript with no DOM, so the tests and tools run it in Node.
+
+import { makeRng, type Rng } from './util.ts';
+import { times } from './angles.ts';
+import type { Ability, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
+
+/** What a win offers: crew back, or an upgrade. */
+export type Offer = { repair: number } | { upgrade: GauntletUpgrade };
+
+/** How far apart the seeds of a run's fights are. */
+const SEED_STEP = 7919;
+/** Sets the draws of what a win offers apart from those of the fight before it. */
+const OFFER_SEED = 0x5eed;
+
+export class GauntletRun {
+  readonly seed: number;
+  readonly rules: GauntletConfig;
+  /** The ship as it was picked, without upgrades. */
+  readonly base: ShipConfig;
+  /** The ships that come, one for each fight. */
+  readonly opponents: readonly ShipConfig[];
+  /** The ship as it flies now. */
+  ship: ShipConfig;
+  crew: number;
+  /** The upgrades picked so far, in order. */
+  readonly upgrades: GauntletUpgrade[] = [];
+  /** How many repairs were picked. */
+  repairs = 0;
+  won = 0;
+  points = 0;
+  /** What the last win was worth, and how much crew came back with it. */
+  gained = { points: 0, crew: 0 };
+  /** What the last win offers, until one is taken. */
+  offers: readonly Offer[] = [];
+  /** The ship is gone. */
+  lost = false;
+
+  constructor(ship: ShipConfig, ships: readonly ShipConfig[], rules: GauntletConfig, seed: number) {
+    this.seed = seed >>> 0;
+    this.rules = rules;
+    this.base = this.ship = ship;
+    this.crew = ship.crew;
+    this.opponents = drawOpponents(ship, ships, rules.fights, makeRng(this.seed));
+  }
+
+  get length(): number { return this.rules.fights.length; }
+  /** Every fight is won. */
+  get cleared(): boolean { return this.won >= this.length; }
+  get over(): boolean { return this.lost || this.cleared; }
+  /** The fight that is on or comes next; after the last, that one. */
+  get fight(): GauntletFight & { ship: ShipConfig; seed: number; number: number } {
+    const i = Math.min(this.won, this.length - 1);
+    return { ...this.rules.fights[i], ship: this.opponents[i], seed: (this.seed + (i + 1) * SEED_STEP) >>> 0, number: i + 1 };
+  }
+
+  /** The fight is over, with this much crew left: 0 if the ship is lost, and with it the run, even if it took the other along. */
+  record(crewLeft: number): void {
+    if (this.over || this.offers.length) return;
+    this.crew = crewLeft;
+    if (crewLeft <= 0) { this.lost = true; return; }
+    const points = this.worth(crewLeft);
+    const { seed } = this.fight;
+    this.points += points;
+    this.won++;
+    this.gained = { points, crew: this.cleared ? 0 : this.heal(this.rules.crewBackPerWin) };
+    if (!this.cleared) this.offers = this.drawOffers(makeRng(seed ^ OFFER_SEED));
+  }
+
+  /** What winning this fight with `crewLeft` is worth. Upgrades don't count against the ship. */
+  private worth(crewLeft: number): number {
+    const { win, skill, crewLeft: bonus } = this.rules.points, { fight } = this;
+    // (Scores can be 0 in a mod.)
+    const odds = Math.max(1, fight.ship.score) / Math.max(1, this.base.score);
+    return Math.round(win * skill[fight.skill] * odds * (1 + bonus * Math.min(1, crewLeft / this.ship.crew)));
+  }
+
+  /** How much crew this share of the full crew would bring back now. */
+  private missing(share: number): number {
+    return Math.max(0, Math.min(this.ship.crew - this.crew, Math.ceil(this.ship.crew * share)));
+  }
+
+  private heal(share: number): number {
+    const back = this.missing(share);
+    this.crew += back;
+    return back;
+  }
+
+  private drawOffers(rng: Rng): Offer[] {
+    const pool = this.rules.upgrades.filter((u) => this.upgrades.filter((taken) => taken.id === u.id).length < u.limit);
+    const repair = this.missing(this.rules.repair);
+    const offers: Offer[] = repair ? [{ repair }] : [];
+    while (offers.length < this.rules.choices && pool.length) offers.push({ upgrade: pool.splice(Math.floor(rng() * pool.length), 1)[0] });
+    // (Nothing left to offer: the run still has to go on.)
+    return offers.length ? offers : [{ repair: 0 }];
+  }
+
+  /** Take one of the offers, on to the next fight. Returns whether there was one to take. */
+  take(index: number): boolean {
+    const offer = this.offers[index];
+    if (!offer) return false;
+    this.offers = [];
+    if ('repair' in offer) {
+      this.crew += offer.repair;
+      if (offer.repair) this.repairs++;
+      return true;
+    }
+    this.upgrades.push(offer.upgrade);
+    const before = this.ship.crew;
+    this.ship = upgraded(this.ship, offer.upgrade.multiply);
+    const { crew, crewMax = crew } = this.ship;
+    this.crew = Math.max(1, Math.min(crewMax, this.crew + Math.max(0, crew - before)));
+    return true;
+  }
+}
+
+/** A ship for each fight: one at random from those with the right score that haven't come yet, or else the nearest score. Yours comes only if there is no other. */
+function drawOpponents(mine: ShipConfig, ships: readonly ShipConfig[], fights: readonly GauntletFight[], rng: Rng): ShipConfig[] {
+  const others = ships.filter((s) => s.id !== mine.id);
+  const all = others.length ? others : ships;
+  let left = [...all];
+  return fights.map(({ score: [min, max] }) => {
+    if (!left.length) left = [...all];
+    const off = (s: ShipConfig) => Math.max(0, min - s.score, s.score - max);
+    const least = Math.min(...left.map(off));
+    const fit = left.filter((s) => off(s) === least);
+    const ship = fit[Math.floor(rng() * fit.length)];
+    left = left.filter((s) => s !== ship);
+    return ship;
+  });
+}
+
+/** What these upgrades come to together: the product of their multipliers, for each stat they touch. */
+export function combined(upgrades: readonly GauntletUpgrade[]): UpgradeStats {
+  const all: UpgradeStats = {};
+  for (const { multiply } of upgrades) {
+    for (const stat of Object.keys(multiply) as (keyof UpgradeStats)[]) all[stat] = (all[stat] ?? 1) * (multiply[stat] ?? 1);
+  }
+  return all;
+}
+
+/** A copy of the ship with an upgrade built in. */
+export function upgraded(ship: ShipConfig, m: UpgradeStats): ShipConfig {
+  const crewed = (crew: number) => Math.max(1, Math.round(crew * (m.crew ?? 1)));
+  const copy: ShipConfig = {
+    ...ship,
+    crew: crewed(ship.crew),
+    ...(ship.crewMax !== undefined ? { crewMax: crewed(ship.crewMax) } : {}),
+    energy: { max: Math.round(ship.energy.max * (m.energy ?? 1)), regenPerSecond: ship.energy.regenPerSecond * (m.regen ?? 1) },
+    thrust: ship.thrust * (m.thrust ?? 1),
+    maxSpeed: ship.maxSpeed * (m.maxSpeed ?? 1),
+    turnRate: times(ship.turnRate, m.turnRate ?? 1),
+  };
+  const cost = m.abilityCost ?? 1;
+  for (const slot of ['primary', 'secondary'] as const) {
+    const ab = ship[slot];
+    if (ab && cost !== 1) copy[slot] = cheaper(ab, cost);
+  }
+  return copy;
+}
+
+/** The ability with everything it takes from the ship's energy multiplied, and what it gives back. */
+function cheaper(ab: Ability, by: number): Ability {
+  const energyCost = ab.energyCost * by;
+  if (ab.type === 'channel') return { ...ab, energyCost, drainPerSecond: ab.drainPerSecond * by };
+  if (ab.type !== 'projectile') return { ...ab, energyCost };
+  const { holdCharge, returns } = ab;
+  return {
+    ...ab, energyCost,
+    ...(holdCharge?.drainPerSecond ? { holdCharge: { ...holdCharge, drainPerSecond: holdCharge.drainPerSecond * by } } : {}),
+    ...(returns?.refund ? { returns: { ...returns, refund: returns.refund * by } } : {}),
+  };
+}
+
+// ---------------------------------------------------------------- best runs
+
+/** A run as the list of best runs keeps it. */
+export interface RunRecord {
+  /** When it began, which tells runs apart. */
+  at: number;
+  ship: string;
+  points: number;
+  won: number;
+  /** How many fights it could have won. */
+  of: number;
+  /** The ids of the upgrades picked, in order. */
+  upgrades: string[];
+  /** How many repairs were picked. */
+  repairs: number;
+}
+
+/** How many runs the list keeps. */
+export const BEST_RUNS = 10;
+
+/** The list with this run in it, best first, in place of what it said of the same run before. */
+export function withRun(runs: readonly RunRecord[], run: RunRecord): RunRecord[] {
+  return [...runs.filter((r) => r.at !== run.at), run].sort((a, b) => b.points - a.points || a.at - b.at).slice(0, BEST_RUNS);
+}
+
+/** The runs in a saved list, without whatever makes no sense in it. */
+export function parseRuns(text: string | null): RunRecord[] {
+  let saved: unknown;
+  try { saved = JSON.parse(text ?? 'null'); } catch { saved = null; }
+  if (!Array.isArray(saved)) return [];
+  const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+  const ids = (list: unknown): list is string[] => Array.isArray(list) && list.every((id) => typeof id === 'string');
+  return saved.flatMap((r: Partial<RunRecord> | null) => (r && typeof r.ship === 'string' && count(r.at) && count(r.points) && count(r.won) && count(r.of)
+    ? [{ at: r.at, ship: r.ship, points: r.points, won: r.won, of: r.of, upgrades: ids(r.upgrades) ? r.upgrades : [], repairs: count(r.repairs) ? r.repairs : 0 }] : [])).reduce<RunRecord[]>(withRun, []);
+}

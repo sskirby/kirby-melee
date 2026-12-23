@@ -310,7 +310,7 @@ export interface DuelReport {
   seconds: number;
   /** Who flew each ship: human, ai, ai-easy or ai-hard. */
   pilots: string[];
-  /** What was played: mode, players, quality, tweaked (as MatchStats.info). */
+  /** What was played: mode, players, quality, tweaked (as MatchStats.info), and in a gauntlet which fight, and the upgrades of player 1's ship. */
   info: Record<string, string>;
 }
 
