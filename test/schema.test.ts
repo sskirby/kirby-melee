@@ -290,7 +290,7 @@ function* pathsIn(v: Json, path: (string | number)[] = []): Generator<(string | 
 
 test('whatever the checks let through can be fought with', async () => {
   // One thing changed at a time, picked at random (from a fixed seed): left out, or a number at an extreme.
-  const index = await fsRead('config/ships/index.json');
+  const index = await fsRead('config/ships/index.json'), { ships } = await load({});
   const rng = makeRng(129), any = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
   let fights = 0;
   for (let i = 0; fights < 150; i++) {
@@ -305,10 +305,12 @@ test('whatever the checks let through can be fought with', async () => {
     else delete parent[key];
 
     const what = `${file} ${path.join('.')} = ${value}`;
-    const config = await loadConfig(async (p) => (p === file ? changed : fsRead(p))).catch((e) => { assert.equal(e.name === 'Error' && /^config\//.test(e.message), true, `${what}: ${e.stack}`); return null; });
+    // (With the one ship on the list, as reading and checking all of them every time takes longer than the fight.)
+    const config = await loadConfig(async (p) => (p === file ? changed : p === 'config/ships/index.json' ? { ...index, ships: [id] } : fsRead(p))).catch((e) => { assert.equal(e.name === 'Error' && /^config\//.test(e.message), true, `${what}: ${e.stack}`); return null; });
     if (!config) continue;
     fights++;
-    const world = new World(config.game, [config.ships.find((s) => s.id === id)!, any(config.ships)], { seed: i });
+    const [ship] = config.ships, foe = any(ships);
+    const world = new World(config.game, [ship, foe.id === id ? ship : foe], { seed: i });
     const pilots = world.ships.map((s) => new AIPilot(world, s));
     for (let i = 0; i < 2000 && world.time < 6; i++) world.step(pilots.map((p) => p.update()));
     assert.ok(world.time >= 6, `${what}: the clock stands still`);
