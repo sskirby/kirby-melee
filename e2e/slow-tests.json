@@ -1,8 +1,6 @@
 {
- "telemetry.spec.ts › a dropped connection or a browser without WebGL, which the player can mend, is logged and is no error": 14,
  "draw-cost.spec.ts › after a real reset of the GPU the sky and the ships are as bright as before": 14,
- "online-join.spec.ts › joining a code nobody hosts shows each step, says so, and is logged, not reported as an error": 7,
- "online-join.spec.ts › a failed join from an invite link: the room code in the address stays out of the report": 6,
+ "telemetry.spec.ts › a dropped connection or a browser without WebGL, which the player can mend, is logged and is no error": 6,
  "verify-kit.spec.ts › playing: keys, time, stills, close-ups, placed ships and errors": 6,
  "planets.spec.ts › a ringed planet is sketched, then painted in full, and its rings pass under the ships": 6,
  "editor.spec.ts › Save anyway is there while it is offered, and pressing it leaves the keyboard in the editor": 6,
@@ -19,6 +17,8 @@
  "how-to-play.spec.ts › the button is pointed out on the first visit only, until it is pressed": 3,
  "player-name.spec.ts › a player who typed a name and left the box as it was picks a ship with the keys once the opponent joins": 3,
  "online.spec.ts › while the other player's game has gone quiet, the ships standing still make no sound or exhaust": 3,
+ "online-join.spec.ts › joining a code nobody hosts shows each step, says so, and is logged, not reported as an error": 2,
+ "online-join.spec.ts › a failed join from an invite link: the room code in the address stays out of the report": 2,
  "telemetry.spec.ts › opening an invite link sends its room code to neither GoatCounter nor Sentry": 2,
  "editor.spec.ts › a saved edit changes the game, survives a reload and is highlighted": 2,
  "sound.spec.ts › the volume slider over the speaker button works at once, mutes at the bottom, and is remembered": 2,

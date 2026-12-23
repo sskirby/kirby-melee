@@ -185,7 +185,7 @@ A rule about one situation is better as one from the start.
 
 ### Writing browser tests
 
-- Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/telemetry.spec.ts` has it send at once.
+- Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/sentry-reports.ts` has it send at once.
 - `openGame` stops the game's clock before the first frame. Step it with
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only
