@@ -133,19 +133,6 @@ test('plating on the centre line is cut down the middle and mirrored', () => {
   assert.ok(starboard > 0);
 });
 
-test('a destroyed ship comes apart into the parts it was built from, none of them black', () => {
-  for (const cfg of ships) {
-    const { id } = cfg, ship = buildShipModel(cfg), scene = new THREE.Group();
-    const parts = new Set(meshesIn(ship.root).flatMap((m) => partsOf(m) ?? []).map((p) => p.geometry));
-    const ex = new Explosions(scene, game, () => {}, new Ground(new Arena(4800, 2700), game.centralBody));
-    ex.breakApart(ship.root, 0, 0, 40, 0, 0);
-    const wreckage = ex.debris.map((d) => d.obj);
-    assert.ok(wreckage.filter((m) => parts.has(m.geometry)).length > 5, `${id}: only ${wreckage.filter((m) => parts.has(m.geometry)).length} of its parts`);
-    // (A material that asks for corner colours draws a shape without any in black.)
-    for (const m of wreckage) assert.ok(!m.material.vertexColors || m.geometry.attributes.color, `${id}: a piece is drawn black`);
-  }
-});
-
 test('ships ordered ahead are ready to take, once each', () => {
   const yard = new ShipYard(), [a, b, c] = ships;
   yard.order([a, a, b]);
@@ -183,9 +170,15 @@ test('a decoy draws its ship’s own shapes, moves as it does and leaves out eff
   assert.deepEqual(decoy.moving.map((o) => [...o.quaternion.toArray(), o.visible]), ship.moving.map((o) => [...o.quaternion.toArray(), o.visible]));
 });
 
+/** Makes a thing when it is first asked for, and then gives the same one. */
+const once = <T>(make: () => T) => { let made: { it: T } | undefined; return () => (made ??= { it: make() }).it; };
+
 for (const cfg of ships) {
+  // Shared by the tests that only look at the shapes, as building a ship takes longer than looking.
+  const wholeShip = once(() => buildShipModel(cfg)), hullAlone = once(() => buildHull(cfg));
+
   test(`${cfg.name}: its hull is detailed, cheap to draw and inside its ring`, () => {
-    const model = buildShipModel(cfg);
+    const model = wholeShip();
     // The hull alone, without the flames and the shield bubble every ship gets.
     const hull = meshesIn(model.body).filter((m) => !model.flames.includes(m) && m !== model.shield);
     const total = hull.reduce((sum, m) => sum + triangles(m), 0);
@@ -202,7 +195,7 @@ for (const cfg of ships) {
   });
 
   test(`${cfg.name}: everything its animation changes is marked as moving or live`, () => {
-    const { group, update } = buildHull(cfg);
+    const { group, update } = hullAlone();
     const look = () => {
       const out = new Map<THREE.Object3D | THREE.Material, string>();
       group.traverse((o) => {
@@ -224,19 +217,38 @@ for (const cfg of ships) {
     }
   });
 
+  test(`${cfg.name}: destroyed, it comes apart into the parts it was built from, none of them black`, () => {
+    const ship = wholeShip(), scene = new THREE.Group();
+    const parts = new Set(meshesIn(ship.root).flatMap((m) => partsOf(m) ?? []).map((p) => p.geometry));
+    const ex = new Explosions(scene, game, () => {}, new Ground(new Arena(4800, 2700), game.centralBody));
+    ex.breakApart(ship.root, 0, 0, 40, 0, 0);
+    const wreckage = ex.debris.map((d) => d.obj), own = wreckage.filter((m) => parts.has(m.geometry)).length;
+    assert.ok(own > 5, `only ${own} of its parts`);
+    // (A material that asks for corner colours draws a shape without any in black.)
+    for (const m of wreckage) assert.ok(!m.material.vertexColors || m.geometry.attributes.color, 'a piece is drawn black');
+  });
+
   test(`${cfg.name}: no closed part is inside out`, () => {
-    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    for (const m of meshesIn(buildHull(cfg).group)) {
-      const p = m.geometry.attributes.position, index = m.geometry.index, edges = new Map<string, number>();
-      const key = (c: THREE.Vector3) => c.toArray().map((n) => Math.round(n * 1e5)).join();
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], cross = new THREE.Vector3();
+    for (const m of meshesIn(hullAlone().group)) {
+      const p = m.geometry.attributes.position, index = m.geometry.index;
+      // Corners in the same place count as one, by number: `at[i]` is that of corner `i`.
+      const numbers = new Map<string, number>();
+      const at = Array.from({ length: p.count }, (_, i) => {
+        const place = `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
+        let n = numbers.get(place);
+        if (n === undefined) numbers.set(place, n = numbers.size);
+        return n;
+      });
+      const edges = new Map<number, number>();
       let volume = 0;
       for (let i = 0; i < (index?.count ?? p.count); i += 3) {
-        v.forEach((c, j) => c.fromBufferAttribute(p, index ? index.getX(i + j) : i + j));
-        volume += v[0].dot(v[1].clone().cross(v[2])) / 6;
-        const keys = v.map(key);
+        const corners = [0, 1, 2].map((j) => (index ? index.getX(i + j) : i + j));
+        v.forEach((c, j) => c.fromBufferAttribute(p, corners[j]));
+        volume += v[0].dot(cross.crossVectors(v[1], v[2])) / 6;
         for (let j = 0; j < 3; j++) {
-          const [a, b] = [keys[j], keys[(j + 1) % 3]];
-          if (a !== b) edges.set(a < b ? `${a};${b}` : `${b};${a}`, (edges.get(a < b ? `${a};${b}` : `${b};${a}`) ?? 0) + (a < b ? 1 : -1));
+          const a = at[corners[j]], b = at[corners[(j + 1) % 3]], edge = Math.min(a, b) * p.count + Math.max(a, b);
+          if (a !== b) edges.set(edge, (edges.get(edge) ?? 0) + (a < b ? 1 : -1));
         }
       }
       // (Every edge of a closed shape is walked once each way.)

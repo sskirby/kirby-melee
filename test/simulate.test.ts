@@ -31,22 +31,23 @@ for (const [name, count, played] of [['with', ['1'], 1], ['without', [], 20]] as
   assert.match(r.stdout, /iron_swarm\s+vs talon_interceptor|talon_interceptor\s+vs iron_swarm/);
 });
 
-test('simulate given one ship flies it against every other, the same fights on any number of threads', () => {
-  const [one, three] = ['1', '3'].map((threads) => simulate('1', 'fold_navigator', '--threads', threads));
-  assert.equal(one.status, 0, one.stderr);
-  assert.equal(one.stdout, three.stdout);
-  assert.equal(one.stdout.match(/^fold_navigator vs /gm)?.length, ships.length - 1);
-  assert.equal(one.stdout.match(/^fold_navigator  /gm)?.length, 1, 'one row in the table');
+test('simulate given one ship flies it against every other', () => {
+  const r = simulate('1', 'fold_navigator');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.match(/^fold_navigator vs /gm)?.length, ships.length - 1);
+  assert.equal(r.stdout.match(/^fold_navigator  /gm)?.length, 1, 'one row in the table');
 });
 
-test('simulate flies every fight once, however they are dealt out to threads', () => {
-  // 25 is not a whole number of batches. The two ships are evenly matched, so both win some
+test('simulate flies every fight once, and the same ones, however they are dealt out to threads', () => {
+  // 11 is not a whole number of batches. Two of the ships are evenly matched, so both win some
   // whatever the rules do to single fights.
-  const [one, three] = ['1', '3'].map((threads) => simulate('25', 'talon_interceptor', 'concord_explorer', '--threads', threads).stdout);
-  assert.equal(one, three);
-  const [wins, losses, draws] = one.match(/ vs \w+ +(\d+) +(\d+) +(\d+)/)!.slice(1).map(Number);
-  assert.equal(wins + losses + draws, 25);
-  assert.ok(wins > 0 && losses > 0 && wins < 25, one);
+  const [one, three] = ['1', '3'].map((threads) => simulate('11', 'talon_interceptor', 'concord_explorer', 'iron_swarm', '--threads', threads));
+  assert.equal(one.status, 0, one.stderr);
+  assert.equal(one.stdout, three.stdout);
+  const pairings = [...one.stdout.matchAll(/^(\w+ vs \w+) +(\d+) +(\d+) +(\d+)/gm)].map(([, pairing, ...counts]) => ({ pairing, counts: counts.map(Number) }));
+  assert.deepEqual(pairings.map(({ counts }) => counts.reduce((a, b) => a + b)), [11, 11, 11]);
+  const [wins, losses] = pairings.find(({ pairing }) => !pairing.includes('iron_swarm'))!.counts;
+  assert.ok(wins > 0 && losses > 0, one.stdout);
 });
 
 test('simulate --against-all flies each ship against every other', () => {
