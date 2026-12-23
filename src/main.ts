@@ -8,7 +8,7 @@ import { ConfigEditor } from './editor.ts';
 import { MAX_BODIES, World } from './sim.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill, type Skill } from './skill.ts';
-import { firstVisit, homeHintClosed, loadHazardLevel, loadLocalChoices, saveHazardLevel, saveHomeHintClosed, saveLocalChoices, type LocalChoices, type PlayerChoice } from './choices.ts';
+import { firstVisit, homeHintClosed, loadHazardLevel, loadLocalChoices, saveHazardLevel, saveHomeHintClosed, saveLocalChoices, saveRoomToReopen, takeRoomToReopen, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { AIPilot } from './ai.ts';
 import { NoWebGLError, Renderer } from './render.ts';
 import { Keyboard, watchLookAway, watchTouch } from './input.ts';
@@ -31,7 +31,8 @@ import { rampUp } from './curves.ts';
 import { clock } from './util.ts';
 import { isFilter, isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort } from './picks.ts';
 import type { Ui } from './ui.tsx';
-import type { BrokerState, Channel, NetLink } from './net.ts';
+import { normalizeCode, type BrokerState, type Channel, type NetLink } from './net.ts';
+import { RELEASE, type Release } from './release.ts';
 import type { DuelResult } from './teams.ts';
 import type { Color, Config, Input, PlayerKeys, ReadJson, ShipConfig, Slot, TweakFiles } from './types.ts';
 
@@ -86,6 +87,18 @@ export interface PlayerPick {
 /** Saved config tweaks in use this visit. */
 export interface TweakInfo { files?: TweakFiles; tweaked?: number; tweaksOff?: boolean; saved?: number }
 
+/** What a player may do about an online game that ended. */
+export interface Leaving {
+  /** The invite link still leads to the room. */
+  keepInvite?: boolean;
+  /** Reload: this copy of the game is an old one... */
+  reload?: boolean;
+  /** ...and it is the host's: the reload opens this room again. */
+  reopen?: RoomToReopen;
+  /** Wait for the host to reload, and join this room again. */
+  rejoin?: string;
+}
+
 type Controller = { human: number } | { ai: AIPilot };
 /** `tweaks`: how many tweaked files they come from (countFightFiles). */
 type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & { tweaks?: number };
@@ -107,6 +120,7 @@ async function boot() {
     showFatal('The last time the game tried to start with your saved tweaks, it never got going.', store, { title: 'Start without your tweaks?', reload: 'Try again with them' });
     return;
   }
+  const room = takeRoomToReopen(); // (now: how long ago it closed counts, not how long this takes)
   let game: Game, where = 'config';
   try {
     let problems: Problem[] = [];
@@ -129,8 +143,9 @@ async function boot() {
     // Show the menu before building the demo battle behind it (ship models,
     // sky and central-body textures, shaders), which keeps the page busy for a while.
     clearStarting(); // (a tab in the background may wait here for long, and be closed)
-    await afterPaint();
-    if (tweaked) markStarting();
+    // (A host who reloaded is waited for, whether they look at the page or not.)
+    await (room ? Promise.race([afterPaint(), untilHidden()]) : afterPaint());
+    if (tweaked && !document.hidden) markStarting(); // (a hidden page plays no frame to take the mark off)
     // Once it runs, errors in frame after frame end the loop for good: the same way out.
     // The player's own tweaks are only to blame if they are in use, and not the host's.
     game.start((err) => showFatal(err, game.tweaks.tweaked && game.config.game === game.ownConfig.game ? store : null, { title: 'The game stopped' }), clearStarting);
@@ -144,7 +159,8 @@ async function boot() {
   void loadErrorReporting();
   // A shared link (?join=CODE) drops straight into that online game.
   const join = invitedTo();
-  if (join) game.lobby.open(join);
+  if (room && (!join || normalizeCode(join) === room.code)) { game.lobby.open(); void game.lobby.host(room); }
+  else if (join) game.lobby.open(join);
   else forgetInvite(); // (an empty one)
 }
 
@@ -155,6 +171,15 @@ const percent = (n: number, max: number): number => Math.round((100 * n) / max);
 function afterPaint(): Promise<void> {
   // requestAnimationFrame runs just before a paint; a task queued from it runs after.
   return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+}
+
+/** Resolves once nobody looks at the page, which then gets no more paints. */
+function untilHidden(): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => { if (document.hidden) { document.removeEventListener('visibilitychange', look); resolve(); } };
+    document.addEventListener('visibilitychange', look);
+    look();
+  });
 }
 
 /** `store`: the tweaks to offer a start without, if they may be to blame. `reload`: what the Reload button says. */
@@ -179,6 +204,8 @@ function showFatal(err: unknown, store: TweakStore | null, { title = 'Could not 
 const savingReadJson = readJsonWithin(20);
 
 export class Game {
+  /** Which release this page runs, as the other player of an online game is told. (A field for the tests, which set it.) */
+  release: Release = RELEASE;
   config: Config;
   tweaks: TweakInfo;
   ownConfig: GameFiles;
@@ -218,7 +245,7 @@ export class Game {
   /** Seconds for which Esc still does nothing in the online dialog, after it came up unasked (keepRoom), nor any key for `parted`. The dialog takes no focus then either. */
   dialogGrace = 0;
   /** Online, the other side is gone (`reason`) but the fight, or its result, stays on screen until the player moves on. */
-  parted: { reason: string; keepInvite?: boolean } | null = null;
+  parted: { reason: string } & Leaving | null = null;
   /** Online, while the match stands still: Esc has opened the box to leave from. */
   waitMenu = false;
   /** The page's own title, while the tab says something else (notify). */
@@ -308,6 +335,7 @@ export class Game {
       if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)
       this.pageClosing(e.persisted);
     });
+    window.addEventListener('pageshow', (e) => { if (e.persisted) takeRoomToReopen(); }); // Back to this page: that was no reload
     // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     this.render();
@@ -1460,11 +1488,11 @@ export class Game {
   }
 
   /** The other side is gone (`reason`) while a fight or its result is on screen: leave it there, the fight at a standstill. */
-  stayBehind(reason: string, { keepInvite }: { keepInvite?: boolean } = {}): void {
+  stayBehind(reason: string, may: Leaving = {}): void {
     this.endTracking('quit');
     this.notify(null);
-    if (!keepInvite) forgetInvite();
-    this.parted = { reason, keepInvite };
+    if (!may.keepInvite) forgetInvite();
+    this.parted = { reason, keepInvite: may.keepInvite, ...may };
     this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, as above
     this.hold = null;
     this.waitMenu = false;
@@ -1489,14 +1517,21 @@ export class Game {
     const esc = this.pausePressed(), enter = this.keys.consume('Enter');
     if (this.dialogGrace > 0) return;
     if (enter && this.online?.waiting) this.waitForNext();
+    else if (enter && this.parted?.rejoin) this.rejoinParted();
     else if (enter || esc) this.leaveParted();
   }
 
   /** Leave online play; from what was left on screen when the other side went, the invite stays if it still leads there. */
   leaveParted(): void { this.leaveOnline({ keepInvite: this.parted?.keepInvite }); }
 
+  /** From what was left on screen: wait for the host, who has to reload, and join them again. */
+  rejoinParted(): void {
+    const { reason, keepInvite, rejoin } = this.parted!;
+    this.leaveOnline({ reason, keepInvite, rejoin });
+  }
+
   /** Close the connection and go back to local play. `reason` is shown if the other side caused it. `keepInvite`: the game goes on, and the link we came by still leads there. */
-  leaveOnline({ reason, quiet, reload, keepInvite }: { reason?: string; quiet?: boolean; reload?: boolean; keepInvite?: boolean } = {}): void {
+  leaveOnline({ reason, quiet, reload, keepInvite, reopen, rejoin }: { reason?: string; quiet?: boolean } & Leaving = {}): void {
     this.lobby.cancel();
     this.notify(null);
     if (!keepInvite) forgetInvite();
@@ -1511,6 +1546,8 @@ export class Game {
     if (quiet) { this.render(); return; }
     this.restoreChoices(); // so was what the menu was set to
     this.showMenu();
+    if (reason && reopen) { this.lobby.askReload(reopen, reason); return; }
+    if (reason && rejoin) { this.lobby.waitForHost(rejoin, reason); return; }
     // A reason that asks for a reload (two versions of the game) offers one, and stays up long enough to read and press.
     if (reason) this.toast(reason, reload ? 30000 : 6000, reload ? { label: 'Reload', run: () => location.reload() } : null);
   }
@@ -1521,6 +1558,8 @@ export class Game {
    * A guest in the middle of a match may only be reloading: the host is told so, and the invite leads back to it.
    */
   pageClosing(kept: boolean): void {
+    const room = this.parted?.reopen ?? this.lobby.roomToReopen ?? this.lobby.again;
+    if (room) saveRoomToReopen(room);
     if (!this.online) return;
     if (this.online.me === 1 && this.online.inMatch) {
       this.online.close(true);

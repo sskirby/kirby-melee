@@ -33,6 +33,13 @@
 // saves new ones in the picker. Each side says which config it plays with
 // ('hello', again after loading the host's), and the host starts a match, or
 // shows one to a spectator, only once theirs is the host's.
+//
+// Releases: two copies of the game from before and after an update don't play each other, and the
+// older side is offered a reload (versionsDiffer). A host's reload would lose the room, which lives with the page:
+// the page that comes back opens it again with the same code (Game.pageClosing, OnlineLobby.host), and
+// the others try to join until it is there (waitForHost). Only a guest who comes back to a match with a newer copy
+// plays it to its end, if protocol and config are the same, as a reload of the host's would lose it: the host's
+// snapshots put right whatever goes differently. Whoever is ready for another match is told then.
 
 import { loadConfig, browserReadJson, DownloadError } from './config.ts';
 import { tweakedReadJson, checkTweakFiles, countFightFiles } from './tweaks.ts';
@@ -40,15 +47,16 @@ import { CONFIG_VERSION, migrateTweaks } from './migrations.ts';
 import { NetLink, JoinError, Lockstep, SPECTATOR, MAX_DELAY_TICKS, GOODBYE_MS, hashText, inputDelayFor, isPlayer, joinError, normalizeCode, linkCode, type BrokerState, type Channel, type JoinStage } from './net.ts';
 import { asReported, countEvent, reportError, reportOutOfTurn, reportOverLimit } from './telemetry.ts';
 import { PROTOCOL_VERSION, isInt, isNum, type MatchMode, type NetMessage, type Received, type StartInfo } from './protocol.ts';
+import { otherRelease, type Release } from './release.ts';
 import { isHazardLevel } from './hazard-level.ts';
 import { saveWorld, loadWorld } from './netstate.ts';
 import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
 import { WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
-import { seatToken, rememberSeat } from './choices.ts';
+import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
-import type { Game, PlayerPick } from './main.ts';
+import type { Game, Leaving, PlayerPick } from './main.ts';
 import type { DuelResult } from './teams.ts';
 import { NO_TALLY, packTally, unpackTally, type Tally } from './tally.ts';
 import type { Config, DelayTuning, Input, NetConfig, TweakFiles } from './types.ts';
@@ -108,8 +116,27 @@ const SERVER_LOST = 'Lost touch with the matchmaking server, so nobody can join 
 /** Seconds of trying to reach the host before the dialog says it is still trying. */
 const SLOW_CONNECT_SECONDS = 6;
 /** What a guest being taken back into a match is told, before the step it is at. */
-export const COMING_BACK = 'Lost the connection, so getting you back into the fight.';
+const COMING_BACK = 'Lost the connection, so getting you back into the fight.';
 const NOT_BACK = 'Could not get back into the fight.';
+/**
+ * A guest or spectator waits this long for a host who has to reload, with this long between two tries to join again. A try
+ * has only so many seconds to connect: one that began as the old page closed gets no answer, and must not hold up the next.
+ * After one that ran out of time they get as long as any join, for a connection that is slow to open.
+ */
+const RELOAD_WAIT_SECONDS = 300, RELOAD_RETRY_MS = 2000, RELOAD_TRY_SECONDS = 8;
+const NOT_RELOADED = 'Could not get back into the host\'s room. Ask them for a new code.';
+const NO_CODE = 'Type the room code your friend sees.';
+/** The first protocol version whose host opens its room again when it reloads. */
+const REOPENS_SINCE = 44;
+
+/** A join that is tried again until it works (or `until`, by performance.now()): in which room, how often (ms), and what the dialog says meanwhile. */
+interface Return {
+  code: string; until: number; every: number; why: string;
+  /** Whether we wait for a host who reloads, rather than go back to a match we were lost from. */
+  reload: boolean;
+  /** The most seconds each step of a try may take. */
+  trySeconds: number;
+}
 /** How long Esc does nothing after the online dialog comes up in the middle of something else (Game.dialogGrace). */
 export const DIALOG_GRACE_SECONDS = 1;
 /** The wait before the next try to get back into a match. */
@@ -176,8 +203,12 @@ export class OnlineLobby {
   /** The step `pending` is on. */
   stage: JoinStage | null = null;
   slowTimer?: ReturnType<typeof setTimeout>;
-  /** Trying to get back into the match we were lost from: in which room, and until when (performance.now()). Null for any other join. */
-  back: { code: string; until: number } | null = null;
+  /** Trying to get back into a room. Null for any other join. */
+  back: Return | null = null;
+  /** Host: this page has to be reloaded, which then opens this room again (Game.pageClosing). */
+  roomToReopen: RoomToReopen | null = null;
+  /** Host: the room from before a reload, until it is open again. If that fails, hosting tries for it once more. */
+  again: RoomToReopen | null = null;
   retryTimer?: ReturnType<typeof setTimeout>;
 
   constructor(game: Game) { this.game = game; }
@@ -188,9 +219,9 @@ export class OnlineLobby {
     if (code) this.join(code);
   }
 
-  /** The dialog afresh, with this code in its box. */
-  show(code = ''): void {
-    Object.assign(this, { code: null, link: '', joinCode: code, linked: normalizeCode(code), status: '', error: false });
+  /** The dialog afresh, with this code in its box, or asking for a reload that opens `roomToReopen` again. */
+  show(code = '', roomToReopen: RoomToReopen | null = null): void {
+    Object.assign(this, { code: null, link: '', joinCode: code, linked: normalizeCode(code), status: '', error: false, roomToReopen, again: null });
     this.game.setOverlay('online');
   }
 
@@ -207,13 +238,18 @@ export class OnlineLobby {
 
   /**
    * Join the code in the box, by its letters and digits. One of the wrong length is not looked up, unless an invite
-   * link gave it: its host's codes may be another length than ours.
+   * link gave it: its host's codes may be another length than ours. While we wait for a reload, theirs or our own,
+   * only the code of another room ends that.
    */
   submit(): void {
     const code = this.joinCode = normalizeCode(this.joinCode), want = this.game.config.net.roomCodeLength;
+    const { back } = this, waits = !!back?.reload, keeps = waits || !!(this.roomToReopen ?? this.again);
+    const wrong = (why: string) => this.setStatus(waits ? `${why} ${back.why}` : why, true);
+    if (waits && code === normalizeCode(back.code)) { this.setStatus(back.why); void this.join(code, back); return; }
+    if (!code && keeps) { wrong(NO_CODE); return; }
     if (!code || code.length === want || code === this.linked) { this.game.render(); void this.join(code); return; }
-    this.cancel(false); // whatever was still connecting would write over this
-    this.setStatus(`A room code has ${want} letters and digits.`, true);
+    if (!keeps) this.cancel(false); // whatever was still connecting would write over this
+    wrong(`A room code has ${want} letters and digits.`);
   }
 
   setStatus(text: string, isError = false): void {
@@ -221,19 +257,24 @@ export class OnlineLobby {
     this.game.render();
   }
 
-  async host(): Promise<void> {
+  /** Open a room: a new one, or the one from before a reload `again`, for whoever waits for it (waitForHost). */
+  async host(again: RoomToReopen | null = this.again): Promise<void> {
     forgetInvite();
     const link = this.newLink('host');
+    this.again = again;
+    this.game.render();
     try {
       const code = await link.host(() => {
         const { online } = this.game;
         if (online?.link === link && online.absence) online.guestBack();
         else if (this.pending === link) this.connected(link, 0, code); // (not if the host closed the room as they came in)
-      });
+      }, again ?? undefined);
       if (this.pending !== link) return;
+      this.again = null;
       this.showCode(code);
-      this.setStatus(WAITING);
-      countEvent('online/hosting');
+      this.setStatus(!again ? WAITING : code === again.code ? 'Your room is open again, with the same code. Waiting for your opponent to come back...'
+        : 'Your old room code could not be had again, so send your friend this one.', !!again && code !== again.code);
+      countEvent(again ? 'online/reopened' : 'online/hosting');
     } catch (err) {
       this.failed(link, err);
     }
@@ -262,13 +303,37 @@ export class OnlineLobby {
   comeBack(code: string): void {
     this.game.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, so an Esc now is meant for the fight
     this.show(code);
-    void this.join(code, { code, until: performance.now() + this.game.config.net.rejoinSeconds * 1000 });
+    void this.join(code, { code, until: performance.now() + this.game.config.net.rejoinSeconds * 1000, every: RETRY_MS, why: COMING_BACK, reload: false, trySeconds: Infinity });
+  }
+
+  /** Guest or spectator: the host has to reload (`reason`), which opens this room again. Join it once it is there. */
+  waitForHost(code: string, reason: string): void {
+    const why = `${reason} You will rejoin automatically.`;
+    this.game.dialogGrace = DIALOG_GRACE_SECONDS;
+    this.show(code);
+    this.back = { code, until: performance.now() + RELOAD_WAIT_SECONDS * 1000, every: RELOAD_RETRY_MS, why, reload: true, trySeconds: RELOAD_TRY_SECONDS };
+    this.setStatus(why);
+    this.retry(this.back); // (not at once: their page may still be saying goodbye)
+  }
+
+  /** Host: this page has to be reloaded (`why`), which opens the room again. */
+  askReload(room: RoomToReopen, why: string): void {
+    this.game.dialogGrace = DIALOG_GRACE_SECONDS;
+    this.show('', room);
+    this.setStatus(why, true);
+    this.game.notify('Reload to play');
+  }
+
+  /** Try this join again in a moment. */
+  retry(back: Return): void {
+    this.retryTimer = setTimeout(() => void this.join(back.code, back), back.every);
   }
 
   async join(raw: string, back: OnlineLobby['back'] = null): Promise<void> {
     if (normalizeCode(raw) !== normalizeCode(invitedTo())) forgetInvite(); // another room than the link's
     const link = this.newLink('join');
     this.back = back;
+    if (back) link.net = { ...link.net, connectTimeoutSeconds: Math.min(link.net.connectTimeoutSeconds, back.trySeconds) };
     try {
       const { code, role } = await link.join(raw, seatToken(normalizeCode(raw)));
       if (this.pending !== link) return;
@@ -285,10 +350,11 @@ export class OnlineLobby {
    */
   cancel(gaveUp = true): void {
     clearTimeout(this.retryTimer);
-    this.back = null;
+    const waited = this.back?.reload;
+    this.back = this.roomToReopen = this.again = null;
     const link = this.pending;
     if (!link) return;
-    if (gaveUp && this.role === 'join' && this.stage) countEvent(`online/gave-up/join/${this.stage}`);
+    if (gaveUp && !waited && this.role === 'join' && this.stage) countEvent(`online/gave-up/join/${this.stage}`);
     this.pending = null;
     this.stage = null;
     clearTimeout(this.slowTimer);
@@ -311,7 +377,8 @@ export class OnlineLobby {
     if (this.pending !== link) return;
     this.stage = stage;
     clearTimeout(this.slowTimer);
-    this.setStatus(`${this.back ? `${COMING_BACK} ` : ''}${STAGE_TEXT[stage] ?? ''}`);
+    if (this.back?.reload) return; // it says what we wait for all along
+    this.setStatus(`${this.back ? `${this.back.why} ` : ''}${STAGE_TEXT[stage] ?? ''}`);
     if (stage !== 'connect') return;
     this.slowTimer = setTimeout(() => {
       if (this.pending !== link || this.stage !== 'connect') return;
@@ -354,17 +421,24 @@ export class OnlineLobby {
     clearTimeout(this.slowTimer);
     const { back } = this, final = FINAL_KINDS.includes(e.kind);
     Object.assign(this, { pending: null, stage: null, code: null, link: '' });
-    if (back && !final && performance.now() + RETRY_MS < back.until) {
+    if (back && !final && performance.now() + back.every < back.until) {
       link.close();
-      this.setStatus(`${COMING_BACK} Could not reach the host yet, trying again...`);
-      this.retryTimer = setTimeout(() => void this.join(back.code, back), RETRY_MS);
+      if (e.kind === 'timeout') back.trySeconds = Infinity;
+      if (!back.reload) this.setStatus(`${back.why} Could not reach the host yet, trying again...`);
+      this.retry(back);
       return;
     }
+    this.back = null;
     if (this.game.online?.link !== link) link.close();
     // It was waiting for its next guest: tell the spectators, then close it.
     else if (this.game.parted) this.game.roomLost('Your room code has stopped working.');
     else this.game.leaveOnline({ quiet: true });
     if (e.kind === 'peer-unavailable') forgetInvite(); // the only failure that says the room is gone
+    if (back?.reload && !final) {
+      countEvent('online/not-reloaded');
+      this.setStatus(NOT_RELOADED, true);
+      return;
+    }
     if (back && !final) {
       countEvent('online/not-back/join'); // no fault of the join: the host is gone, or out of reach
       this.setStatus(e.kind === 'peer-unavailable' ? `${NOT_BACK} The host's game is gone.` : `${NOT_BACK} ${e.message}`, true);
@@ -464,6 +538,8 @@ export class OnlineSession {
   absent = false;
   /** The match goes on after a guest was lost, and nobody has resumed it yet. */
   resumed = false;
+  /** The release the other player named, if it isn't ours: one of us came back to the match with another copy of the game. */
+  mixed: unknown = null;
   /** performance.now() when keepInTouch last looked. */
   lastBeat = performance.now();
   /** Host: the other player came while this page was out of sight, as it still is. */
@@ -731,7 +807,7 @@ export class OnlineSession {
   }
 
   /** The game is over and no room is left. A fight or its result stays on screen. */
-  endHere(reason: string, may: { keepInvite?: boolean } = {}): void {
+  endHere(reason: string, may: Leaving = {}): void {
     const g = this.game;
     if (!this.hostMovedOn()) return; // the ending may be here already, though this screen has not played up to it
     if (!g.showsMatch) { g.leaveOnline({ reason, ...may }); return; }
@@ -815,21 +891,39 @@ export class OnlineSession {
   get role(): 'host' | 'join' | 'watch' { return this.me === 0 ? 'host' : this.watching ? 'watch' : 'join'; }
 
   /**
-   * The other side's hello names another protocol version: one of us loaded the page before the
-   * site was updated. Say whose copy is older (protocol versions only go up), offer the older side
-   * a reload, and leave.
+   * The other side runs another version of the game: one of us loaded the page before the
+   * site was updated. Say whose copy is older, by these two numbers of ours and theirs (protocol
+   * versions, or when the releases were built), offer the older side a reload, and leave. A fight or its result stays on screen.
+   * A reload leads an older guest back into the room; an older host's opens it again (unless it can't yet: `reopens`), and the others wait for that.
    */
-  versionsDiffer(v: unknown): void {
+  versionsDiffer(ours: number, theirs: unknown, reopens = true): void {
     const them = this.watching ? 'the host' : 'your opponent';
-    const mineOlder = isInt(v) && v > PROTOCOL_VERSION;
-    const theirsOlder = isInt(v) && v < PROTOCOL_VERSION;
-    const reason = mineOlder ? `Your copy of the game is older than ${them}'s. Reload the page for the latest version, then ${this.me === 0 ? 'host' : 'join'} again.`
+    const mineOlder = isNum(theirs) && theirs > ours;
+    const theirsOlder = isNum(theirs) && theirs < ours;
+    const reason = mineOlder ? `Your copy of the game is older than ${them}'s. Reload the page for the latest version, ${this.me === 0 ? 'which opens your room again with the same code.' : 'then join again.'}`
       : theirsOlder ? (this.me === 0 ? 'Your opponent\'s copy of the game is older than yours. Ask them to reload the page and join again.'
-        : 'The host\'s copy of the game is older than yours. Ask them to reload the page and host again.')
+        : `The host's copy of the game is older than yours. Ask them to reload the page${!reopens ? ' and host again' : this.watching ? ', then join again' : ''}.`)
         : `You and ${them} are running different versions of the game. Both reload the page, then host and join again.`;
-    reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
+    if (this.mixed) countEvent(`online/outdated/${this.role}`); // (they did play)
+    else reportJoinFailure(this.role, new JoinError('hello', mineOlder ? 'older' : theirsOlder ? 'newer' : 'version', reason));
     if (this.me === 0 && theirsOlder) this.guestLeft(reason);
-    else this.game.leaveOnline({ reason, reload: !theirsOlder, ...(!theirsOlder && this.mayReturn) });
+    // (Only a guest waits for the host's reload: nobody asks a host for one because of a spectator.)
+    else if (theirsOlder) this.endHere(reason, reopens ? { ...this.mayReturn, ...(!this.watching && { rejoin: this.code }) } : {});
+    else if (this.me === 0 && mineOlder) {
+      for (const sp of this.spectators) sp.ch.send({ type: 'bye', outdated: true }); // so they wait too
+      this.endHere(reason, { reload: true, reopen: { code: this.code, ...(this.link.token && { token: this.link.token }) } });
+    } else this.endHere(reason, { ...this.mayReturn, reload: true });
+  }
+
+  /** The same, for releases that differ (Release). */
+  releasesDiffer(theirs: unknown): void {
+    this.versionsDiffer(this.game.release.at, (theirs as Partial<Release>).at);
+  }
+
+  /** With two releases in the room, this is as far as we can play together: tell the other side so, and this player. */
+  endMixed(): void {
+    this.link.send({ type: 'bye', outdated: true });
+    this.releasesDiffer(this.mixed);
   }
 
   /** For leaving without a goodbye: the host's room stays open, so the invite link a guest or spectator came by still works. */
@@ -867,7 +961,9 @@ export class OnlineSession {
     this.spectators.push(sp);
     this.listenTo(sp);
     ch.send({ type: 'welcome', role: 'watch' });
-    ch.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash, n: 0 });
+    // (The guest of our match, whom we have yet to miss, only waits for its seat here, and may go on with another release.)
+    const guest = this.inMatch && !!ch.token && ch.token === this.link.token;
+    ch.send({ type: 'hello', v: PROTOCOL_VERSION, ...(!guest && { release: this.game.release }), config: this.configHash, n: 0 });
     if (mayPlay) this.offerSeat(sp);
     return true;
   }
@@ -912,7 +1008,7 @@ export class OnlineSession {
     }
     switch (msg.type) {
       case 'hello':
-        // Different config: they watch with our tweaks. (A different version leaves on its own, seeing our hello.)
+        // Different config: they watch with our tweaks. (A different version or release leaves on its own, seeing our hello.)
         // (A hello from before our latest tweaks reached them names a config they are about to leave, though we may be back on it.)
         sp.config = typeof msg.config === 'string' && msg.n === (this.tweaksSent.get(sp.ch)?.n ?? 0) ? msg.config : '';
         if (msg.v === PROTOCOL_VERSION && sp.config !== this.configHash) this.sendTweaks(sp.ch);
@@ -1064,22 +1160,23 @@ export class OnlineSession {
     switch (msg.type) {
       case 'hello':
         if (this.me === 0) this.guestConfig = typeof msg.config === 'string' ? msg.config : '';
-        if (msg.v === PROTOCOL_VERSION && msg.config !== this.configHash) {
+        if (msg.v !== PROTOCOL_VERSION) { this.versionsDiffer(PROTOCOL_VERSION, msg.v, isNum(msg.v) && msg.v >= REOPENS_SINCE); break; }
+        if (otherRelease(g.release, msg.release)) {
+          if (!this.mixed && !this.awaitsMatch && this.absence !== 'back') { this.releasesDiffer(msg.release); break; }
+          this.mixed = msg.release;
+        } else this.mixed = null; // (they may be back once more, with a copy like ours)
+        if (msg.config !== this.configHash) {
           // Different config: the host sends its tweaks and the guest plays with them for this session.
           // (A guest that has just loaded tweaks we have changed since was sent the newer ones as we saved them.)
           if (this.me === 0) this.sendTweaks(this.link);
           break;
         }
-        if (msg.v !== PROTOCOL_VERSION) {
-          this.versionsDiffer(msg.v);
-        } else {
-          this.settled = true;
-          if (this.watching) this.link.send({ type: 'watch' });
-          // Host: our pick again. The guest checked the one before by the config it had then, which may
-          // not know our ship or may cost our team differently.
-          if (this.me === 0 && this.betweenMatches) this.sendPick();
-          if (this.absence === 'back') this.sendGame();
-        }
+        this.settled = true;
+        if (this.watching) this.link.send({ type: 'watch' });
+        // Host: our pick again. The guest checked the one before by the config it had then, which may
+        // not know our ship or may cost our team differently.
+        if (this.me === 0 && this.betweenMatches) this.sendPick();
+        if (this.absence === 'back') this.sendGame();
         break;
       case 'tweaks':
         // The host changes them only in the picker. (A spectator behind it is there too by now: showNewestView, above.)
@@ -1198,7 +1295,9 @@ export class OnlineSession {
         break;
       case 'over': if (this.me !== 0 && !g.teamMatch) this.hostEnded(msg); break;
       case 'bye':
-        if (this.me === 0 && msg.closing === true) this.lost('Your opponent left the game.'); // perhaps a reload
+        if (this.mixed && msg.outdated === true) this.releasesDiffer(this.mixed);
+        else if (this.watching && msg.outdated === true) this.endHere('The host has to reload the page for the latest version of the game.', { ...this.mayReturn, rejoin: this.code });
+        else if (this.me === 0 && msg.closing === true) this.lost('Your opponent left the game.'); // perhaps a reload
         else if (this.me === 0) this.guestLeft('Your opponent left the game.');
         else if (this.me === 1 && msg.stopped === true) this.endHere('The host stopped waiting for you. Join again with the same code to play on.', this.mayReturn);
         else this.endHere(this.watching ? 'The host left, so the game is over.' : 'Your opponent left the game.');
@@ -1248,6 +1347,7 @@ export class OnlineSession {
     }
     // A match began meanwhile, which a real host starts only under the config it last sent us.
     if (this.me === 1 && !this.betweenMatches) { this.outOfTurn({ type: 'tweaks' }); return; }
+    if (this.mixed && !missing && hash !== config) { this.endMixed(); return; } // that is why
     if (!loaded || hash !== config) {
       const them = this.watching ? 'the host' : 'your opponent';
       const reason = missing ? `${missing.message}, so you left the game. Check your internet connection, then reload the page to join again.`
@@ -1397,7 +1497,7 @@ export class OnlineSession {
 
   /** Tell the other side which version and config we play with. */
   sayHello(): void {
-    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, config: this.configHash, n: this.tweaksLoaded });
+    this.link.send({ type: 'hello', v: PROTOCOL_VERSION, release: this.game.release, config: this.configHash, n: this.tweaksLoaded });
   }
 
   /** This player changed the mode or the hazard level in the menu: tell the other side, and that we are no longer ready. */
@@ -1478,6 +1578,10 @@ export class OnlineSession {
   /** Host: once both players are ready, pick a seed and start the same match on both screens. */
   maybeStart(): void {
     const g = this.game;
+    if (this.mixed && g.picks[this.me].ready && !this.awaitsMatch) { // there won't be another until one of us reloads
+      this.endMixed();
+      return;
+    }
     if (this.me !== 0 || !g.picks.every((p) => p.ready) || this.guestConfig !== this.configHash) return;
     // The host is changing the config (see Game.openEditor), or what it saved is still loading: ConfigEditor.onSettled asks again.
     if (g.overlay === 'tweaks' || g.editor.saving) return;

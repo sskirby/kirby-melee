@@ -334,9 +334,10 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
   expect((await built(2))[1], 'shaders built for a match just like the last').toBe(0);
   const before = await look();
   expect(before.ship, 'the ship is lit').toBeGreaterThan(20);
-  expect(before.empty[2], 'deep blue').toBeGreaterThan(0);
-  await page.evaluate(async () => {
-    const { canvas, gl } = window.kirbyMelee.renderer;
+  // The deep blue of EMPTY_SPACE (src/skygen.ts), which the nebulas are painted to go with, as it comes out on the screen.
+  [4, 9, 31].forEach((v, i) => expect(Math.abs(before.empty[i] - v), `empty space is ${before.empty}`).toBeLessThan(2));
+  const firstFrame = await page.evaluate(async () => {
+    const k = window.kirbyMelee, r = k.renderer, { canvas, gl } = r;
     const event = (name: string) => new Promise((done) => canvas.addEventListener(name, done, { once: true }));
     const ext = gl.getContext().getExtension('WEBGL_lose_context')!;
     const lost = event('webglcontextlost');
@@ -346,7 +347,14 @@ test('after a real reset of the GPU the sky and the ships are as bright as befor
     const back = event('webglcontextrestored');
     ext.restoreContext();
     await back;
+    r.scene.visible = r.bgScene.visible = false;
+    r.render(k.world, 0);
+    const copy = new OffscreenCanvas(1, 1).getContext('2d')!;
+    copy.drawImage(canvas, 0, 0);
+    r.scene.visible = r.bgScene.visible = true;
+    return copy.getImageData(0, 0, 1, 1).data[2];
   });
+  expect(firstFrame, 'deep blue from the first frame on').toBeGreaterThan(20);
   // (New shaders are built in the background, and what needs them waits out of sight.)
   await expect.poll(async () => { const now = await look(); return Math.abs(now.ship / before.ship - 1); }, { timeout: 40_000 }).toBeLessThan(0.05);
   const after = await look();

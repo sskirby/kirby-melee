@@ -26,6 +26,7 @@ import type { World } from './sim.ts';
 import { TooSlowError } from './flood.ts';
 import { PartJoiner, inParts } from './message-parts.ts';
 import { isInt, isReceived, type NetMessage, type Received } from './protocol.ts';
+import type { RoomToReopen } from './choices.ts';
 import type { DelayTuning, Input, NetConfig } from './types.ts';
 
 type Send = (msg: NetMessage) => void;
@@ -617,6 +618,10 @@ export const GOODBYE_MS = 200;
 
 /** Seconds between tries to get the host's matchmaking link back. */
 const RECONNECT_SECONDS = 2;
+/** After a reload, how often and how long apart (ms) the host tries to get its old room code back before it takes a new one. */
+const REOPEN_TRIES = 5, REOPEN_WAIT_MS = 1000;
+/** ...and how long the seat is only for the guest who had it: they try again every few seconds (OnlineLobby.waitForHost). */
+const EXPECTED_MS = 15_000;
 
 /** Bytes of keys messages waiting to go out above which a frame's keys are not queued. */
 export const KEYS_BUFFER_LIMIT = 4096;
@@ -665,6 +670,8 @@ export class NetLink implements Channel {
   /** Host: the seat is kept for the guest with that token. */
   kept = false;
   back = false;
+  /** Host of a room opened again: the seat is for the guest with this token until then (performance.now()), so nobody who watched is quicker. */
+  #expected: { token: string; until: number } | null = null;
   onReturn: () => boolean = () => false;
   /** Host: someone joined after the other player. Return false to turn them away. */
   onSpectator: ((ch: Channel) => boolean) | null = null;
@@ -714,17 +721,22 @@ export class NetLink implements Channel {
     return code;
   }
 
-  /** Register a room code with the broker. Resolves with the code; `onConnected` fires when the other player joins, and again for the next one after freeSeat. */
-  async host(onConnected: () => void): Promise<string> {
+  /** Register a room code with the broker: the one of the room `again`, if we can have it back. Resolves with the code; `onConnected` fires when the other player joins, and again for the next one after freeSeat. */
+  async host(onConnected: () => void, again?: RoomToReopen): Promise<string> {
     const Peer = await this.load();
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const code = this.newCode();
+    const triesForOld = again ? REOPEN_TRIES : 0;
+    for (let attempt = 0; attempt < triesForOld + 5; attempt++) {
+      const old = attempt < triesForOld;
+      const code = old ? again!.code : this.newCode();
       try {
         this.peer = await this.openWhileWanted(Peer, this.net.roomPrefix + code);
       } catch (err) {
-        if ((err as PeerError<string>)?.type === 'unavailable-id') continue; // someone else has that code: roll again
-        throw err;
+        if ((err as PeerError<string>)?.type !== 'unavailable-id') throw err;
+        // Someone else has that code: roll again. Or it is still ours, from before the reload: a moment later it is free.
+        if (old) await new Promise((r) => setTimeout(r, REOPEN_WAIT_MS));
+        continue;
       }
+      if (old && again!.token) this.#expected = { token: again!.token, until: performance.now() + EXPECTED_MS };
       this.keepRoom(this.peer);
       this.peer.on('connection', (conn: DataConnection) => {
         // The first whose connection gets through, and who asks, has the seat; the others watch. Not
@@ -736,6 +748,7 @@ export class NetLink implements Channel {
           if (role === 'watch') { this.knocks.delete(conn); return; }
           this.joined = true;
           this.kept = false;
+          this.#expected = null;
           this.knocks.clear(); // the others may still get in, to watch, but most likely one is this joiner's own first try
           onConnected();
           this.askAgain();
@@ -927,7 +940,9 @@ export class NetLink implements Channel {
         const ask = (token: string) => {
           if (settled || !conn.open) return;
           const back = !!token && token === this.token && (this.kept || (this.joined && this.onReturn()));
-          if (!back && (this.joined || this.kept)) { done(undefined, 'watch'); this.admitSpectator(conn, token); return; }
+          // (Turned away as from a full room, as there is no game to watch yet: a page that waits for the host tries again.)
+          const early = !!this.#expected && token !== this.#expected.token && performance.now() < this.#expected.until;
+          if (!back && (this.joined || this.kept || early)) { done(undefined, 'watch'); this.admitSpectator(conn, token); return; }
           if (this.conn) { this.#late.push(() => ask(token)); return; } // someone is taking the seat: soon we know whether they did
           this.conn = conn;
           this.token = token;

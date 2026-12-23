@@ -28,6 +28,7 @@ import { ShipYard } from './ship-yard.ts';
 import type { RockLook } from './views/view.ts';
 import { builtFrom, drawables, makeView, rockLook, hot, STATUS_COLORS, type Drawable, type EntityView, type AsteroidView, type ShipView } from './views/index.ts';
 import { CentralBodyView } from './views/central-body.ts';
+import { EMPTY_SPACE } from './skygen.ts';
 import { skyDrift, SkyView } from './views/sky.ts';
 import { glowSprite } from './textures.ts';
 import { rollTheme, type Theme } from './theme.ts';
@@ -61,8 +62,6 @@ interface Effect { obj: THREE.Object3D; t: number; duration: number; update: (k:
 
 interface Spark extends Particle { max: number; vx: number; vy: number; r: number; g: number; b: number }
 
-/** What the picture is cleared to: the deep blue behind the sky. */
-const CLEAR_COLOR = '#020309';
 const MAX_PARTICLES = 4000;
 /** How far from its position a particle's glow can reach (its sprite is 9 across). */
 const PARTICLE_REACH = 9;
@@ -183,7 +182,7 @@ export class Renderer {
     const draw = drawSettings(game);
     this.maxPixelRatio = draw.maxPixelRatio;
     this.gl.autoClear = false;
-    this.gl.setClearColor(CLEAR_COLOR);
+    this.bgScene.background = new THREE.Color(EMPTY_SPACE);
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
     this.gl.toneMappingExposure = 0.9;
     this.sprite = glowSprite();
@@ -240,11 +239,10 @@ export class Renderer {
     this.resize();
     window.addEventListener('resize', this.onResize);
     // A GPU that was reset has lost what was drawn into textures, the environment
-    // map, and three.js has forgotten its shaders and the clear colour: the next frame makes them again.
+    // map, and three.js has forgotten its shaders: the next frame makes them again.
     this.onContextRestored = () => {
       this.scene.environment = null;
       this.prepared = false;
-      this.gl.setClearColor(CLEAR_COLOR);
       forgetKept();
     };
     canvas.addEventListener('webglcontextrestored', this.onContextRestored);
