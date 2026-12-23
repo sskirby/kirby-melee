@@ -50,7 +50,7 @@ test('a finished run is sent once, under the name typed on the result screen', a
   assert.equal(asked[0].type, 'text/plain;charset=UTF-8', 'a browser asks first before it sends anything else, which the service refuses');
   assert.deepEqual([asked[0].url, asked[0].method, asked[0].body.name], [LEADERBOARD_URL, 'POST', 'Sean']);
   assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
-  assert.match(p.text('send-run'), /^Sent! .* half an hour/);
+  assert.match(p.text('send-run'), /^Sent! It should appear on the leaderboard within a few minutes if it makes the best 100\./);
   assert.match(p.text('announcer'), /Sent! /);
   assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
   // A screen reader hears it once, and not with the result of a duel.

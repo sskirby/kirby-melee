@@ -24,18 +24,11 @@ const crewText = (crew: number): string => `${crew} crew`;
 
 // ---------------------------------------------------------------- menu
 
-/** Beside the ship list, where the second player's would be: how a run goes, and the best ones so far. */
+/** Beside the ship list, where the second player's would be: the best runs so far. */
 export function GauntletPanel({ g }: GameProps) {
-  const { fights } = g.config.gauntlet;
   const [everyone, setEveryone] = useState(false);
   return (
     <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
-      <h2 className="m-0 mb-2 text-lg text-gold phone:mb-1 phone:text-sm">{fights.length} fight{fights.length === 1 ? '' : 's'}, one ship</h2>
-      <ul className={cx('m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs', everyone && 'short:[display:none]' /* the leaderboard needs the room */)}>
-        <li>Your crew carries over. Lose your ship and the run is over.</li>
-        <li>Upgrades last for the whole run.</li>
-        <li>Stronger opponents, a weaker ship and more crew left earn more points.</li>
-      </ul>
       <div id="run-lists" role="group" aria-label="Best runs" className="mb-1.5 flex flex-none text-sm phone:text-xs">
         <SwitchButton pressed={!everyone} onClick={() => setEveryone(false)}>Your best runs</SwitchButton>
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
@@ -81,8 +74,8 @@ function BestRuns({ g, className }: GameProps & { className: string }) {
 }
 
 /** The name that finished runs are sent under, to change it or to clear it: without one the result screen asks. It stays as long as the list, or typing in it could end up as keys for the menu. */
-export const SendAs = ({ g }: GameProps) => (
-  <label id="send-as" className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" label="Send my runs as" className="h-7 min-w-0 flex-1" /></label>);
+const SendAs = ({ g }: GameProps) => (
+  <label id="send-as" className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" label="Send my runs as" className="h-7 min-w-0 flex-1" next={() => document.getElementById('btn-resend')} /></label>);
 
 /** Every player's best runs, those from this browser marked, each with the balance version it was flown on. */
 export function SharedRuns({ g, className }: GameProps & { className: string }) {
@@ -318,7 +311,7 @@ export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsTe
 /** How sending the run went. */
 const SENT: Record<NonNullable<Sending>, string> = {
   sending: 'Sending…',
-  taken: 'Sent! It is played again to check the points, and joins the leaderboard within about half an hour if it makes the best 100, of all or on this balance version.',
+  taken: 'Sent! It should appear on the leaderboard within a few minutes if it makes the best 100.',
   'sent-before': 'This run has been sent already.',
   nameless: 'Type a name first, one of your own: "You" and "Player 1" don\'t count.',
   name: 'That name can\'t go on the leaderboard. Try another.',

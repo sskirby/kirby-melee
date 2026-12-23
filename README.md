@@ -328,7 +328,7 @@ have left. The menu lists the best ten runs played in this browser; press one to
 **Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, it is
 sent by itself under your name, which everyone sees. Without a name, the result screen asks for one first: type it and press **Send to the leaderboard**.
 Change or clear the name above the leaderboard (it is the one you have in online play too). GitHub plays the run again from its keys, and lists it if that comes to
-the same points, usually within half an hour ([how it works](leaderboard/README.md)). Only runs on the live site can be sent, and one you leave halfway can't.
+the same points, usually within a few minutes ([how it works](leaderboard/README.md)). Only runs on the live site can be sent, and one you leave halfway can't.
 Below the leaderboard it says how many runs were sent from that browser: hold **Delete my runs** for a second to erase them. Once the browser's data is cleared, or on another device, the button can't find them.
 
 `config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
