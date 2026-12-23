@@ -1,5 +1,6 @@
 // An online game between browsers without a page in one process (not a test file itself): a host, a
-// guest and any spectators, each a FakeGame with a real OnlineSession. What one sends is on its
+// guest and any spectators, each a FakeGame with a real OnlineSession. (One of them can be the real Game of
+// test/bare-game.ts instead: test/online-screens.test.ts.) What one sends is on its
 // way until settle() (or a frame of run()) delivers it, so a test can make messages cross: act on
 // both sides, then settle. Time stands still but for pass(). Every room closes when its test ends.
 import { afterEach, mock } from 'node:test';
@@ -11,13 +12,16 @@ import { SPECTATOR, GOODBYE_MS, type BrokerState, type Channel } from '../src/ne
 import { FakeGame } from './fakes/game.ts';
 import { readJson } from './helpers.ts';
 import type { NetMessage, Received } from '../src/protocol.ts';
+import type { MatchFlow } from '../src/match-flow.ts';
 import type { TweakFiles } from '../src/types.ts';
 
 // A guest loads the host's tweaks on top of its site's config files: these.
-globalThis.fetch = (async (path: string) => new Response(await readFile(new URL(`../${path}`, import.meta.url), 'utf8'))) as typeof fetch;
+globalThis.fetch = ((path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8').then((text) => new Response(text), () => new Response(null, { status: 404 }))) as typeof fetch;
 let now = 1;
 performance.now = () => now; // (not mock.method, which would remember every call)
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }); // the sessions' pings, and hanging up after a goodbye
+const { setTimeout: mocked } = globalThis;
+globalThis.setTimeout = ((done: () => void, ms = 0) => mocked(done, ms)) as typeof setTimeout; // (Node's stand-in runs one without a time after all the others)
 // The host draws the same seed for every match: with a random one, a ship nobody steers would now and then hit
 // a rock while a test looks at its crew.
 mock.method(crypto, 'getRandomValues', (a: Uint32Array) => a.fill(1));
@@ -115,7 +119,8 @@ export class RoomLink implements Channel {
   }
 }
 
-function connection(): [RoomLink, RoomLink] {
+/** Both ends of a new connection. */
+export function connection(): [RoomLink, RoomLink] {
   const a = new RoomLink(), b = new RoomLink();
   a.other = b;
   b.other = a;
@@ -128,17 +133,20 @@ export async function browser(files: TweakFiles = {}): Promise<FakeGame> {
   return new FakeGame(n ? await loadConfig(tweakedReadJson(readJson, files)) : shipped, { files });
 }
 
-export class Room {
-  host: FakeGame;
-  guest: FakeGame;
+/** Whoever sits at one of the browsers. */
+type Player = MatchFlow & { tick(dt: number): void };
+
+export class Room<H extends Player = FakeGame, G extends Player = FakeGame, W extends Player = FakeGame> {
+  host: H;
+  guest: G;
   /** The host's and the guest's end of their connection. */
   hostLink!: RoomLink;
   guestLink!: RoomLink;
-  watchers: FakeGame[] = [];
+  watchers: W[] = [];
   /** Every end of every connection. */
   links: RoomLink[] = [];
 
-  constructor(host: FakeGame, guest: FakeGame) {
+  constructor(host: H, guest: G) {
     this.host = host;
     this.guest = guest;
     this.connect();
@@ -153,7 +161,7 @@ export class Room {
   }
 
   /** Someone takes the free seat in the host's room. */
-  join(guest: FakeGame): void {
+  join(guest: G): void {
     this.guest = guest;
     this.guestLink = new RoomLink();
     this.guestLink.other = this.hostLink;
@@ -165,7 +173,7 @@ export class Room {
   }
 
   /** The guest, lost in the middle of a match, takes its seat again: from a page of its own, `guest`. */
-  rejoin(guest: FakeGame): void {
+  rejoin(guest: G): void {
     assert.ok(this.hostLink.kept || this.hostLink.onReturn(), 'the seat is kept for them');
     this.guest = guest;
     this.guestLink = new RoomLink();
@@ -180,7 +188,7 @@ export class Room {
   }
 
   /** Someone joins to watch. `heardFirst`: the host's first words arrive before their session begins. `token`: what they asked with. */
-  watch(watcher: FakeGame, { heardFirst = false, token = '' } = {}): RoomLink {
+  watch(watcher: W, { heardFirst = false, token = '' } = {}): RoomLink {
     const [hosts, theirs] = connection();
     hosts.token = token;
     this.links.push(hosts, theirs);
@@ -263,19 +271,24 @@ export class Room {
   }
 
   /** `f` of everyone, host first. */
-  all<T>(f: (g: FakeGame) => T): T[] { return [this.host, this.guest, ...this.watchers].map(f); }
+  all<T>(f: (g: H | G | W) => T): T[] { return [this.host, this.guest, ...this.watchers].map(f); }
 }
 
-const open: Room[] = [];
+const open: (() => void)[] = [];
 afterEach(() => {
-  for (const r of open.splice(0)) r.all((g) => { if (g.online) g.leaveOnline(); });
+  for (const close of open.splice(0)) close();
   mock.timers.tick(1000);
 });
 
-/** A host and a guest, joined, with the guest playing by the host's config. */
-export async function room({ host, guest }: { host?: TweakFiles; guest?: TweakFiles } = {}): Promise<Room> {
-  const r = new Room(await browser(host), await browser(guest));
-  open.push(r);
+/** These two, joined, with the guest playing by the host's config. */
+export async function meet<H extends Player, G extends Player, W extends Player = FakeGame>(host: H, guest: G): Promise<Room<H, G, W>> {
+  const r = new Room<H, G, W>(host, guest);
+  open.push(() => r.all((g) => { if (g.online) g.leaveOnline(); }));
   await r.until(() => r.guest.online?.settled === true && r.host.online!.guestConfig === r.host.online!.configHash, 'the guest has the host\'s config');
   return r;
+}
+
+/** A host and a guest, joined, with the guest playing by the host's config. */
+export async function room({ host, guest }: { host?: TweakFiles; guest?: TweakFiles } = {}): Promise<Room> {
+  return meet(await browser(host), await browser(guest));
 }

@@ -428,6 +428,10 @@ export class Renderer {
       this.explosions.small(e.x, e.y, e.size);
       this.spawnParticles(e.x, e.y, 40, '#bba98f', 90, 0.9);
       this.shakeAtLeast(4);
+    } else if (e.what === 'shot') {
+      // A missile or mine that a solar flare or an ion jet burnt up.
+      this.explosions.small(e.x, e.y, e.size);
+      this.spawnParticles(e.x, e.y, 24, e.color, 110, 0.5);
     } else if (e.what === 'asteroid') {
       // Chunks of it tumble away through its dust, and its pieces look like it. (One that broke before it was ever
       // drawn has no view, but may be a piece itself.)

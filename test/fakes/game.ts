@@ -1,7 +1,7 @@
 // A browser in an online game, for the unit tests: the real rules of the menu, matches and online play
 // (MatchFlow, src/match-flow.ts) without a page. Nothing is drawn or heard, nobody types, and what a player would
 // be told is kept for the test to look at. The real Game's own side of online play (its keys, screens and config
-// editor) is tested in e2e/online.spec.ts.
+// editor) is tested in test/online-screens.test.ts and test/online-tweaks.test.ts, against one of these.
 import { MatchFlow, type Leaving, type PlayerPick, type TweakInfo } from '../../src/match-flow.ts';
 import type { BrokerState, Channel, NetLink } from '../../src/net.ts';
 import type { Release } from '../../src/release.ts';
