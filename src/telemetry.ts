@@ -10,7 +10,7 @@
 // live/site.spec.ts) is kept apart from the players: see whoReports and send.
 //
 // The build stamps the commit it was made from (GITHUB_SHA in CI, see
-// vite.config.ts) as Sentry's release, so an error names the version it came
+// release.ts) as Sentry's release, so an error names the version it came
 // from. Source maps ship with the site, which Sentry reads to show the
 // TypeScript lines in a stack trace.
 //
@@ -18,6 +18,7 @@
 // costs the first paint nothing; errors thrown before it arrives are kept and
 // sent once it has.
 
+import { RELEASE } from './release.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import { ConfigError } from './schema.ts';
 
@@ -27,7 +28,6 @@ const GOATCOUNTER = 'https://kirby-melee.goatcounter.com/count';
 const GOATCOUNTER_BOT = '153';
 /** Where Sentry sends reports. Public by design: it only lets a page send events, not read them. */
 const SENTRY_DSN = 'https://1d350dc6dd422f2d404684c8e31017c0@o4512629913550848.ingest.us.sentry.io/4512629979807744';
-declare const __RELEASE__: string;
 
 /** The live site: the only host that reports unless ?telemetry says otherwise. */
 const LIVE_HOST = 'sskirby.github.io';
@@ -94,7 +94,7 @@ async function loadSentry(): Promise<void> {
     const s = await import('@sentry/browser');
     s.init({
       dsn: SENTRY_DSN,
-      release: typeof __RELEASE__ === 'string' ? __RELEASE__ : undefined,
+      release: RELEASE.id,
       environment: whoReports(),
       integrations: [s.browserTracingIntegration()],
       tracesSampleRate: 1, // a small game: keep every page load and match
