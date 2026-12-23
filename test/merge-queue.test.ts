@@ -409,10 +409,12 @@ test('merge tries again when main moved at the last moment, and gives up in the 
   assert.match(always.said, /Gave up on PR 7/);
   assert.deepEqual([always.ok, always.comments], [false, []]);
   // GitHub merged it, and only the answer was lost.
-  const lost = await merge(repo(t, {}, {}), { hook: `if (url === 'pulls/7/merge') { s.merged = fields.sha; fail('Bad Gateway (HTTP 502)'); }
-if (s.merged) pull = { state: 'closed', merged: true, merge_commit_sha: 'b'.repeat(40) };` });
-  assert.ok(lost.ok, lost.said);
-  assert.match(lost.said, /^Merged PR 7 .*\nbbbbbbb is live/);
+  for (const why of ['Bad Gateway (HTTP 502)', 'unexpected EOF']) {
+    const lost = await merge(repo(t, {}, {}), { hook: `if (url === 'pulls/7/merge') { s.merged = fields.sha; fail('${why}'); }
+if (s.merged && url === 'pulls/7' && (s.asked = (s.asked ?? 0) + 1) > 1) pull = { state: 'closed', merged: true, merge_commit_sha: 'b'.repeat(40) };` });
+    assert.ok(lost.ok, lost.said);
+    assert.match(lost.said, /^Merged PR 7 .*\nbbbbbbb is live/);
+  }
   // Main moves while the tests run: what is merged has been tested with that too.
   const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' });
   r.git('push', '--quiet', '--force', 'origin', 'main~1:main');
@@ -478,6 +480,14 @@ test('a merge that was cut off after it brought in main can be run again', async
   own.git('merge', '--quiet', '-m', 'Merge main', 'main');
   own.git('push', '--quiet', 'origin', 'flak');
   assert.match((await merge(own)).said, /Not ready to merge: no "Reviewed" stamp/);
+  // Nor does a merge of something else, whatever it is called.
+  const other = repo(t, { 'b.txt': 'mine\n' }, {});
+  other.git('checkout', '--quiet', '-b', 'other', 'main');
+  other.commit({ 'unreviewed.txt': 'other\n' }, 'other');
+  other.git('checkout', '--quiet', 'flak');
+  other.git('merge', '--quiet', '-m', 'Merge main, by the merge queue', 'other');
+  other.git('push', '--quiet', 'origin', 'flak');
+  assert.match((await merge(other)).said, /Not ready to merge: no "Reviewed" stamp/);
 });
 
 test('merge asks for the stamps on the commit it merges, and for its tests before it joins the queue', async (t) => {

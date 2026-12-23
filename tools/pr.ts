@@ -316,11 +316,14 @@ async function merge(number: string, readChecks: boolean): Promise<void> {
         ({ sha } = JSON.parse(run('gh', ['api', '-X', 'PUT', `${REPO}/pulls/${number}/merge`, '-f', 'merge_method=squash', '-f', `sha=${head}`])) as { sha: string });
       } catch (e) {
         const why = (e as { stderr?: string }).stderr?.trim() || String(e);
-        if (!/HTTP (40[59]|5\d\d)/.test(why)) throw e; // (the first two are for when main has just moved)
-        const { merged, merge_commit_sha } = await json<Pull & { merge_commit_sha: string }>(`pulls/${number}`);
-        if (merged) { sha = merge_commit_sha; break; } // only the answer was lost
-        console.log(`GitHub refused the merge, so it is tried again: ${why}`);
-        await sleep(POLL_SECONDS * 1000);
+        if (/HTTP 4(?!0[59])\d\d/.test(why)) throw e; // (those two are for when main has just moved)
+        // If only the answer was lost, GitHub shows it as merged, though maybe not at once.
+        for (let looks = 0; !sha && looks < 3; looks++) {
+          await sleep(POLL_SECONDS * 1000);
+          const { merged, merge_commit_sha } = await json<Pull & { merge_commit_sha: string }>(`pulls/${number}`);
+          if (merged) sha = merge_commit_sha;
+        }
+        if (!sha) console.log(`GitHub didn't merge it, so it is tried again: ${why}`);
       }
     }
     console.log(`Merged PR ${number} (${now.title}) as ${sha}. Waiting for the live site...`);
@@ -394,7 +397,9 @@ async function finishMove(pr: Pull): Promise<boolean> {
   if (!hasStamp(body, 'review', from) || !hasStamp(body, 'verify', from)) return false;
   // Somebody can have amended it since. Only what comes out the same when it is done again is all the queue's.
   const root = clone(), tree = (commit: string) => run('git', ['rev-parse', `${commit}^{tree}`], root);
+  const tip = run('git', ['ls-remote', 'origin', 'refs/heads/main'], root).split(/\s/)[0];
   fetch(root, 'refs/heads/main', `refs/heads/${pr.head.ref}`);
+  if (!succeeds('git', ['merge-base', '--is-ancestor', main, tip], root)) return false; // it isn't main that was merged in
   const again = await bringIn(root, from, main).catch((e) => { if (e instanceof Conflict) return undefined; throw e; });
   if (!again || tree(again.commit) !== tree(pr.head.sha)) return false;
   await ask('PATCH', `pulls/${pr.number}`, { body: carried(body, from, pr.head.sha, main, settledIn(message)) });
