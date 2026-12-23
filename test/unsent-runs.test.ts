@@ -198,6 +198,28 @@ test('a refused name waits for another, and is not tried alone', async () => {
   assert.match(p.text('gauntlet'), /All your runs are sent/);
 });
 
+test('a good name goes on every refused run at once, and those that one press doesn\'t get sent go by themselves', async () => {
+  const p = await menu(saved(...[1, 2, 3, 4, 5].map((seed) => ({ run: run(seed), name: 'Rude', at: AT, tries: 0, badName: true }))));
+  let left = 2;
+  answer = () => (left-- > 0 ? { taken: true } : { error: 'too-often' });
+  p.game.resendRuns();
+  await settle();
+  assert.deepEqual(inBrowser(p).map((u) => [u.run.seed, u.name, u.badName]), [3, 4, 5].map((seed) => [seed, 'Ann', undefined]));
+  assert.doesNotMatch(p.text('gauntlet'), /refuses the name/);
+  answer = taken;
+  await pass(60);
+  assert.deepEqual(inBrowser(p), []);
+});
+
+test('a run that went by itself counts that try, one that the player sent does not', async () => {
+  const p = await menu();
+  for (const byItself of [true, false]) {
+    p.game.leaderboard.nextRun();
+    await p.game.leaderboard.send(run(byItself ? 1 : 2), 'Ann', byItself);
+  }
+  assert.deepEqual(inBrowser(p).map((u) => u.tries), [1, 0]);
+});
+
 test('a run that the leaderboard no longer takes is given up, and the player told', async () => {
   const now = 'b'.repeat(40);
   const p = await menu(saved({ run: run(1), name: 'Ann', at: 1, tries: 0 }, { run: run(2, now), name: 'Ann', at: 1, tries: 0 }, { run: run(3), name: 'Ann', at: Date.now(), tries: 0 }));

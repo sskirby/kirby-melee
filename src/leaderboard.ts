@@ -131,7 +131,7 @@ export class Leaderboard {
     this.changed();
     if (!unsent) return;
     this.rounds = 0;
-    const outcome = await this.deliver(unsent, false);
+    const outcome = await this.deliver(unsent, byItself);
     this.retryIn(outcome === 'too-often' ? TOO_OFTEN_MS : undefined);
   }
 
@@ -239,14 +239,16 @@ export class Leaderboard {
   /** One round. Was it cut short for sending too often? */
   private async goThrough(name?: string): Promise<boolean> {
     let sent = false;
+    // (All of them first: a round that is cut short leaves the rest to go by themselves.)
+    if (name) for (const { run } of this.unsent.read().filter((u) => u.badName && !u.over)) this.unsent.add(run, name);
     for (const { run } of this.unsent.read()) {
       const unsent = this.unsent.find(run); // (much may have happened to it while the others were sent)
       if (!unsent && !this.sent.arrived(run)) this.someDeleted = true; // (not if it was sent)
       if (!unsent || unsent.over) continue;
       if (this.tooOld(unsent)) { this.end(run, 'old'); continue; }
-      if (unsent.badName && !name) continue;
+      if (unsent.badName) continue;
       // (Too often is no failure while others get through.)
-      const outcome = await this.deliver(unsent.badName ? this.unsent.add(run, name!) : unsent, name === undefined, sent);
+      const outcome = await this.deliver(unsent, name === undefined, sent);
       if (outcome === 'taken') sent = true;
       if (outcome === 'too-often' || outcome === 'full') return outcome === 'too-often'; // so would the others be
     }

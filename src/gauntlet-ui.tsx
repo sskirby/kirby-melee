@@ -31,7 +31,7 @@ export function GauntletPanel({ g }: GameProps) {
   return (
     <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
       <h2 className="m-0 mb-2 text-lg text-gold phone:mb-1 phone:text-sm">{fights.length} fight{fights.length === 1 ? '' : 's'}, one ship</h2>
-      <ul className="m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs">
+      <ul className={cx('m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs', everyone && 'short:[display:none]' /* the leaderboard needs the room */)}>
         <li>Your crew carries over. Lose your ship and the run is over.</li>
         <li>Upgrades last for the whole run.</li>
         <li>Stronger opponents, a weaker ship and more crew left earn more points.</li>
@@ -40,7 +40,7 @@ export function GauntletPanel({ g }: GameProps) {
         <SwitchButton pressed={!everyone} onClick={() => setEveryone(false)}>Your best runs</SwitchButton>
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
       </div>
-      <UnsentNote g={g} className="mb-1.5 flex-none" />
+      <UnsentNote g={g} askName={!everyone} className="mb-1.5 flex-none" />
       {everyone ? <><SendAs g={g} /><SharedRuns g={g} className={LIST_IN_PANEL} /><DeleteRuns g={g} /></> : <BestRuns g={g} className={LIST_IN_PANEL} />}
     </Panel>);
 }
@@ -80,19 +80,19 @@ function BestRuns({ g, className }: GameProps & { className: string }) {
   return <RunList g={g} className={cx('best-runs', className)} runs={bestRuns.map((r) => ({ ...r, id: r.at }))} marked={(r) => r.id === latest} first={latest} />;
 }
 
-/** The name that finished runs are sent under, to change it or to clear it: without one the result screen asks. (Not beside the box for a refused name.) */
-export const SendAs = ({ g }: GameProps) => (g.leaderboard.unsent.waiting.some((u) => u.badName) ? null : (
-  <label id="send-as" className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" className="min-w-0 flex-1 py-0.5" /></label>));
+/** The name that finished runs are sent under, to change it or to clear it: without one the result screen asks. It stays as long as the list, or typing in it could end up as keys for the menu. */
+export const SendAs = ({ g }: GameProps) => (
+  <label id="send-as" className="mb-1.5 flex flex-none items-center gap-2 text-sm phone:text-xs">Send my runs as <PlayerNameBox g={g} id="board-name" label="Send my runs as" className="h-7 min-w-0 flex-1" /></label>);
 
 /** Every player's best runs, those from this browser marked, each with the balance version it was flown on. */
 export function SharedRuns({ g, className }: GameProps & { className: string }) {
   const { leaderboard } = g, { runs, down, loading } = leaderboard;
-  const [only, setOnly] = useState(false);
+  const [only, setOnly] = useState(false), [name] = useState(g.myName); // (as the list came up: the box above it changes the name)
   useEffect(() => { void leaderboard.load(); }, [leaderboard]);
   // (The button stays while it tries, and keeps the focus: the next Enter would start a run.)
   if (!runs) return down ? <NoRuns>The leaderboard can't be reached right now. <Button className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={loading} onClick={() => void leaderboard.load()}>Try again</Button></NoRuns> : <NoRuns>Loading…</NoRuns>;
-  if (!runs.length) return <NoRuns>Nobody is on it yet. Finish a run with a win or more, and send it.</NoRuns>;
-  const own = (r: ShownRun) => r.name === g.myName && g.bestRuns.some((b) => b.ship === r.ship && b.points === r.points && b.won === r.won && b.repairs === r.repairs && b.upgrades.join() === r.upgrades.join());
+  if (!runs.length) return <NoRuns>Nobody is on it yet. Finish a run with a win or more to get on it.</NoRuns>;
+  const own = (r: ShownRun) => r.name === name && g.bestRuns.some((b) => b.ship === r.ship && b.points === r.points && b.won === r.won && b.repairs === r.repairs && b.upgrades.join() === r.upgrades.join());
   // (A page left open for long may be behind the newest runs.)
   const now = leaderboard.balance && Math.max(leaderboard.balance, ...runs.map((r) => r.balance ?? 0));
   const older = runs.some((r) => isOlder(r, now)), listed = only && older ? runs.filter((r) => r.balance === now) : runs;
@@ -390,15 +390,15 @@ function useFocusAfter() {
   };
 }
 
-/** Nothing, unless runs are stuck: then one button sends them all. */
-function UnsentNote({ g, className }: GameProps & { className?: string }) {
+/** Nothing, unless runs are stuck: then one button sends them all. `askName`: there is no box for the name on screen yet. */
+function UnsentNote({ g, askName = false, className }: GameProps & { askName?: boolean; className?: string }) {
   const { unsent, stuck, resending } = g.leaderboard, news = unsentNews(g), menu = g.overlay === 'menu';
   const { button, ref, left } = useFocusAfter();
   // (Without news it is still there, to keep the focus, but takes no room.)
   return (
     <div {...left} className={cx('unsent outline-none', news ? cx('flex flex-wrap items-center gap-x-2 gap-y-1 text-sm phone:text-xs', className) : 'absolute')}>
       {news && <span className="min-w-0 flex-1 basis-40 text-gold">{news}</span>}
-      {menu && stuck && !resending && unsent.waiting.some((u) => u.badName) && <PlayerNameBox g={g} id="unsent-name" className="w-36" next={() => button.current} />}
+      {menu && askName && stuck && !resending && unsent.waiting.some((u) => u.badName) && <PlayerNameBox g={g} id="unsent-name" className="w-36" next={() => button.current} />}
       {/* (Never `disabled`: see SendRun. Two keys, or the focus would go from the one to the other, and Enter with it.) */}
       {news && stuck
         ? <Button key="resend" ref={ref} id="btn-resend" className="px-2 py-0.5 aria-disabled:opacity-50" aria-disabled={resending} onClick={() => g.resendRuns()}>{resending ? 'Sending…' : 'Send again'}</Button>

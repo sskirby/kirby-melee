@@ -32,6 +32,7 @@ const answered = async (waiting: () => boolean) => { while (waiting()) await sle
 
 test('a finished run is sent once, under the name typed on the result screen', async () => {
   const p = await goodRun(), { game } = p, button = () => p.html('id="btn-send-run"');
+  assert.equal(game.leaderboard.sending, null, 'without a name, nothing is said of it unasked');
   game.setMyName('Player 1'); // which is no name
   game.sendRun();
   assert.equal(asked.length, 0);
@@ -165,17 +166,6 @@ test('the menu shows the list, which entries are the player\'s own, and why ther
   assert.deepEqual(entries.map((e) => e.own), [true, false, false, false]);
   assert.match(entries[0].says, /Ann Talon Interceptor/);
   assert.match(entries[3].says, /Ann A ship you don't have/);
-});
-
-test('above the list is the name runs are sent under, unless a refused one is asked for already', async () => {
-  const { game } = await openGame(), { SendAs } = await import('../src/gauntlet-ui.tsx');
-  const html = () => renderToStaticMarkup(createElement(SendAs, { g: game })), { unsent } = game.leaderboard;
-  const run = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [0], keys: 'AAAA', points: 9 };
-  game.setMyName('Sean');
-  unsent.add(run, 'Sean');
-  assert.match(html(), /Send my runs as <input[^>]*value="Sean"/);
-  unsent.change(run, { badName: true });
-  assert.equal(html(), '');
 });
 
 test('each run says which balance version it was flown on, and those on older ones are dimmed', async () => {
