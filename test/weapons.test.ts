@@ -6,12 +6,13 @@ import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { ships, still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { damageShip } from '../src/sim/damage.ts';
+import { subvertShot } from '../src/sim/abilities.ts';
 import { applyStatus } from '../src/sim/ships.ts';
 import type { Ship, SimEvent, World } from '../src/sim.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
 import type { Ability, ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
-import { shootDown } from '../src/sim/projectiles.ts';
+import { shootDown, spawnProjectile } from '../src/sim/projectiles.ts';
 import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
 
 test('charged lance fires after its charge time and pierces', () => {
@@ -718,6 +719,78 @@ test('a knife missile that breaks off has its strike time to find its mark', () 
   assert.ok(knife.alive);
   run(w, 0.2);
   assert.equal(knife.alive, false);
+});
+
+test('a knife missile lives no longer than its lifetime from when it was thrown, however late it breaks off', () => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless });
+  const { lifetime, orbit } = ability(s.cfg, 'primary', 'projectile');
+  const left = 1;
+  assert.ok(left < orbit!.strikeTime!);
+  t.x = 2300; t.y = -1200; // far off
+  w.useAbility(s, 'primary');
+  const knife = w.projectiles[0];
+  run(w, lifetime - left);
+  assert.ok(knife.alive && !knife.launched, 'still circling');
+  t.x = s.x + orbit!.strikeRange - orbit!.radius; t.y = s.y;
+  w.step([{}]);
+  assert.ok(knife.launched);
+  t.x = 2300; t.y = -1200; // gone again, out of its reach
+  run(w, left - 0.1);
+  assert.ok(knife.alive);
+  run(w, 0.2);
+  assert.equal(knife.alive, false);
+});
+
+test('a knife missile with no lifetime still has only its strike time once it breaks off', () => {
+  const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless, aCfg: withAbility('polite_disagreement', 'primary', { lifetime: 0 }) });
+  const { strikeTime } = ability(s.cfg, 'primary', 'projectile').orbit!;
+  t.x = 2300; t.y = -1200; // far off
+  w.useAbility(s, 'primary');
+  const knife = w.projectiles[0];
+  run(w, 20);
+  assert.ok(knife.alive && !knife.launched, 'still circling');
+  t.x = 300; t.y = s.y;
+  w.step([{}]);
+  assert.ok(knife.launched);
+  t.x = 2300; t.y = -1200;
+  run(w, strikeTime! - 0.1);
+  assert.ok(knife.alive);
+  run(w, 0.2);
+  assert.equal(knife.alive, false);
+});
+
+test('a knife missile with no lifetime has none again once an effector turns it round in mid-strike', () => {
+  const { w, s, t } = duel('polite_disagreement', 'polite_disagreement', { rules: weightless, aCfg: withAbility('polite_disagreement', 'primary', { lifetime: 0 }) });
+  t.x = s.x + 300; t.y = s.y;
+  w.useAbility(s, 'primary');
+  const knife = w.projectiles[0];
+  w.step([{}]);
+  assert.ok(knife.launched && knife.lifetime);
+  subvertShot(w, t, knife, ability(t.cfg, 'secondary', 'area'));
+  assert.equal(knife.owner, t);
+  assert.equal(knife.lifetime, 0);
+});
+
+test('a knife missile is used up on a rock or a shot that can be shot down, circling or striking', () => {
+  for (const launched of [false, true]) for (const what of ['rock', 'missile', 'mine'] as const) {
+    const { w, s, t } = duel('polite_disagreement', 'dominion_wedge', { rules: weightless });
+    t.x = 2300; t.y = -1200;
+    w.useAbility(s, 'primary');
+    w.step([{}]);
+    const knife = w.projectiles[0];
+    knife.launched = launched;
+    const at = { x: knife.x, y: knife.y, vx: 0, vy: 0 };
+    const other = what === 'rock' ? w.spawnAsteroid({ ...at, r: 34 }) : spawnProjectile(w, t, {
+      ...at, angle: radians(0), speed: 0,
+      ab: { damage: 1, radius: 6, lifetime: 5, mass: 0, gravity: false, color: '#ffffff', look: 'missile', shootable: true, ...(what === 'mine' ? { triggerRadius: 20 } : {}) },
+    });
+    const hp = other.kind === 'asteroid' ? other.hp : 0;
+    w.step([{}]);
+    const name = `${what}, ${launched ? 'striking' : 'circling'}`;
+    assert.equal(knife.alive, false, name);
+    if (other.kind === 'asteroid') assert.ok(other.hp < hp, name);
+    else assert.equal(other.alive, false, name);
+  }
 });
 
 test('a volley fans out over its spread, jitter stays within its limit, and alternating muzzles take turns', () => {

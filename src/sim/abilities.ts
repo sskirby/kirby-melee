@@ -575,6 +575,7 @@ export function subvertShot(world: World, s: Ship, p: Projectile, ab: AreaAbilit
   p.vx = s.vx + cos(a) * sp; p.vy = s.vy + sin(a) * sp;
   p.angle = a;
   p.color = ab.color;
+  if (p.ability?.type === 'projectile' && !p.ability.lifetime) p.lifetime = 0; // (a knife that lasts for ever is only given a lifetime to strike)
   p.age = Math.min(p.age, p.lifetime * 0.5); // fresh legs for the trip back
   world.emit({ type: 'subvert', x: p.x, y: p.y, color: ab.color });
 }
