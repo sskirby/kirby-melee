@@ -1,7 +1,8 @@
 // Power-ups: after a calm spell one drifts in on an orbit close to the central body, about as
 // far from one ship as from the other, and goes to whichever touches it first. Nobody can
 // take it while it is still arriving, so both have time to see it and come. Left alone, it
-// is gone after a while. What each kind does for a ship is up to its settings (game.json powerUps).
+// is gone after a while. A ship that comes near draws it in (pullRange), the nearest one if both do.
+// What each kind does for a ship is up to its settings (game.json powerUps).
 //
 // It circles slower than anything else could out there (orbitSpeedMultiplier), so that a pilot can
 // catch it: the central body pulls it only as hard as that speed needs. An ion jet or a
@@ -30,6 +31,7 @@ export function updatePowerUps(world: World): void {
   for (const p of world.powerUps) {
     easePull(world, p);
     world.integrate(p, true);
+    if (p.presence === undefined) drawIn(world, p);
     if (p.presence !== undefined) {
       p.presence = arrived(p.presence, dt, cfg.arrivalSeconds);
     } else {
@@ -64,6 +66,32 @@ function easePull(world: World, p: PowerUp): void {
   p.vy -= dy * unused * dt;
 }
 
+/**
+ * Move a power-up toward the nearest ship in reach, the faster the nearer it is. That comes on top of its
+ * orbit, which it is put on afresh wherever it gets to, so that it circles on from there if the ship leaves it behind.
+ */
+function drawIn(world: World, p: PowerUp): void {
+  const { arena, centralBody, dt } = world, { pullRange, pullSpeed } = world.game.powerUps;
+  const near = nearestShip(world, p);
+  if (!near || near.gap <= 0 || near.gap >= pullRange || pullSpeed === 0) return;
+  const { ship, gap } = near, distance = arena.distance(p, ship);
+  const step = Math.min(pullSpeed * (1 - gap / pullRange) * dt, distance);
+  // Never down into the central body, for a ship that skims past below: it slides round above the surface instead.
+  const lowest = Math.min(arena.distance(centralBody, p), centralBody.r + 2 * p.r);
+  arena.shift(p, arena.dx(p, ship) / distance * step, arena.dy(p, ship) / distance * step);
+  if (arena.distance(centralBody, p) < lowest) arena.placeFrom(p, centralBody, arena.bearing(centralBody, p), lowest);
+  circle(world, p);
+}
+
+/** Put a power-up on a circular orbit from where it is, the way round that the ships start on. */
+function circle(world: World, p: PowerUp): void {
+  const { arena, centralBody } = world;
+  const dx = arena.dx(centralBody, p), dy = arena.dy(centralBody, p), d = hypot(dx, dy);
+  const v = d > 0 ? Math.sqrt(world.GM / d) * world.game.powerUps.orbitSpeedMultiplier : 0;
+  p.vx = d > 0 ? (-dy / d) * v : 0;
+  p.vy = d > 0 ? (dx / d) * v : 0;
+}
+
 /** How much of an arriving power-up is there a step later: undefined once it all is. */
 function arrived(presence: number, dt: number, seconds: number): number | undefined {
   const now = seconds > 0 ? presence + dt / seconds : 1;
@@ -76,14 +104,12 @@ export function spawnPowerUp(world: World, what: PowerUpKind | null = rollKind(w
   const cfg = world.game.powerUps, body = world.centralBody;
   const distance = body.r * world.rng.range(cfg.orbitRadii[0], cfg.orbitRadii[1]);
   const { x, y } = fairSpot(world, distance);
-  // A circular orbit, the way round that the ships start on.
-  const dx = world.arena.dx(body, { x, y }), dy = world.arena.dy(body, { x, y }), d = hypot(dx, dy);
-  const v = d > 0 ? Math.sqrt(world.GM / d) * cfg.orbitSpeedMultiplier : 0;
   const p: PowerUp = {
     id: world.nextId++, kind: 'powerUp', what,
-    x, y, vx: d > 0 ? (-dy / d) * v : 0, vy: d > 0 ? (dx / d) * v : 0, r: cfg.radius,
+    x, y, vx: 0, vy: 0, r: cfg.radius,
     presence: 0, t: cfg.lifetime, duration: cfg.lifetime, alive: true,
   };
+  circle(world, p);
   world.add(world.powerUps, p);
   world.emit({ type: 'powerUp', phase: 'arriving', x, y, color: what.color });
   return p;
@@ -112,13 +138,19 @@ function fairSpot(world: World, distance: number): Point {
 
 /** The ship that touches it, the nearer one if both do. */
 function whoTakes(world: World, p: PowerUp): Ship | null {
-  let taker: Ship | null = null, nearest = Infinity;
-  for (const s of world.ships) {
-    if (!s.alive || !world.arena.touching(s, p)) continue;
-    const gap = world.arena.distance(s, p) - s.r;
-    if (gap < nearest) { nearest = gap; taker = s; }
+  const near = nearestShip(world, p);
+  return near && world.arena.touching(near.ship, p) ? near.ship : null;
+}
+
+/** The living ship whose hull is nearest to it, and the gap between the two. */
+function nearestShip(world: World, p: PowerUp): { ship: Ship; gap: number } | null {
+  let near: { ship: Ship; gap: number } | null = null;
+  for (const ship of world.ships) {
+    if (!ship.alive) continue;
+    const gap = world.arena.distance(ship, p) - ship.r - p.r;
+    if (!near || gap < near.gap) near = { ship, gap };
   }
-  return taker;
+  return near;
 }
 
 function take(world: World, p: PowerUp, s: Ship): void {

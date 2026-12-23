@@ -350,6 +350,8 @@ export interface GameConfig {
      * @maximum 2
      */
     orbitSpeedMultiplier: number;
+    pullRange: NonNegative;
+    pullSpeed: NonNegative;
     kinds: PowerUpKind[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */
