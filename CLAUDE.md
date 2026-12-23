@@ -311,3 +311,12 @@ live site reports, never under a test browser (`navigator.webdriver`); add
 fixture (`e2e/fixtures.ts`) answers every GoatCounter and Sentry request, so
 no test sends a real report even with `?telemetry`. Only the check of the live site does, under
 Sentry's environment `live-check`. Count a new kind of event with `countEvent(name)`.
+
+The owner relies on these reports to see how the game does, so report whatever goes wrong, and keep the noise out:
+
+- **An error** (`reportError`) is only for what we alone can mend, by changing code or configuration: a bug, a broken file,
+  a matchmaking server that is down.
+- **What a player can mend goes to Sentry's logs** (`reportPlayerProblem`): a wrong room code, an old copy of the game, a
+  dropped connection, a browser without WebGL. Tell the player what to do, too. Kinds of online failure are sorted in
+  `PLAYERS_TO_MEND` (`src/net.ts`).
+- Not sure which? Report an error. Report a thing once, not every frame, and never what players typed or a room code.
