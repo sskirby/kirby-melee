@@ -9,6 +9,8 @@ export interface BurstConfig { count: Count; damage: number; speed: number; life
 export interface FlakConfig { radius: Positive; damage: number; duration: NonNegative; shellScale?: Positive }
 export interface TetherConfig { duration: NonNegative; reelSpeed?: NonNegative; minLength?: NonNegative }
 
+export interface SalvoConfig { count: Count; interval: Positive }
+
 export interface ProjectileAbility extends AbilityBase {
   type: 'projectile';
   speed: number;
@@ -23,6 +25,7 @@ export interface ProjectileAbility extends AbilityBase {
   count?: Count;
   spread?: Degrees;
   spacing?: NonNegative;
+  salvo?: SalvoConfig;
   sides?: Degrees[];
   jitter?: Degrees;
   recoil?: number;
@@ -66,8 +69,12 @@ export const projectile = defineAbility<ProjectileAbility>({
   doc: 'Fires shots that fly on their own. Shots are energy bolts unless they have mass and gravity.',
   defaults: { energyCost: 1, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
   fields: {
-    damage: { doc: 'Crew each shot kills on a hit.', label: 'Damage' },
+    damage: { doc: 'Crew each shot kills on a hit. A shot with `explode` does only its blast\'s damage, unless a mine\'s `triggerRadius` sets it off.', card: (d, ab) => (d && (!ab.explode || ab.triggerRadius) ? [['Damage', d]] : []) },
     count: { doc: 'Shots per use, fanned out over `spread` or side by side `spacing` apart.', label: 'Shots' },
+    salvo: {
+      doc: 'Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump, a beam that charges up or a shutdown ends it early.',
+      card: (b) => [['Burst of', b.count, 'rounds']],
+    },
     speed: { doc: 'Launch speed, added to the ship\'s own velocity when inheritVelocity is on.', label: 'Speed' },
     lifetime: {
       doc: 'Seconds a shot lasts before it fizzles (or bursts, explodes, opens its well or zone, or turns into flak). 0 = it lasts until something destroys it.',
@@ -138,7 +145,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     inheritFraction: { doc: 'With inheritVelocity, how much of the ship\'s velocity: 1 = all of it, 0.8 = 80%.' },
     radius: { doc: 'Size of each shot, for hits and drawing.' },
     mass: { doc: 'Mass of each shot: how hard it shoves what it hits, and the recoil it gives.' },
-    look: { doc: 'How the shot is drawn: bolt, slug, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame.' },
+    look: { doc: 'How the shot is drawn: bolt, slug, shell, missile, crystal, mine, claw, spit, plasma, singularity, shard, knife, needle, disc, caustic, bomb, nova, storm, disruptor or flame.' },
     spread: { doc: 'Degrees the shots of one volley fan out over (360 fires a ring).' },
     spacing: { doc: 'With count > 1 and no spread, how far apart the side-by-side shots fly.' },
     jitter: { doc: 'Random aim error, in degrees either way.' },
@@ -147,7 +154,7 @@ export const projectile = defineAbility<ProjectileAbility>({
     alternateMuzzles: { doc: 'Fire from one muzzle at a time, in turn.' },
     spawnOffset: { doc: 'With spawnAt "enemy": how far outside the enemy\'s hull the shot appears.' },
     range: { doc: 'With spawnAt "enemy": how close the enemy must be.' },
-    shootable: { doc: 'Enemy shots can shoot it down.' },
+    shootable: { doc: 'Enemy shots can shoot it down, and are used up doing it unless they pierce, are flak, come back, or go off by a fuse or a trigger.' },
     destroysProjectiles: { doc: 'Destroys the enemy shots it touches (flak).' },
     triggerRadius: { doc: 'A mine: goes off when an enemy comes this close, hurting everything within it.' },
     maxActive: { doc: 'Most of these shots the ship can have out at once. A volley fires only as many as there is room for, at full price, and none when all are out. 0 for no limit. Shots it stole from an enemy don\'t count, and stolen ones it turns back can take it past the limit.' },

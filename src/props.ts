@@ -142,6 +142,26 @@ const projectiles: Record<string, ProjectileBuilder> = {
     return g;
   },
 
+  // Blast shell: a fat dark casing in the ship's metal with hot seams, a glowing
+  // fuse at the nose and a short, dirty flame behind.
+  shell(color, hullColor) {
+    const g = new THREE.Group();
+    const roll = new THREE.Group();
+    const casing = plain(new THREE.Color(hullColor).lerp(new THREE.Color('#2a2c32'), 0.55), { roughness: 0.4, metalness: 0.8 });
+    mesh(lathe([[-1.2, 0], [-1.2, 0.6], [-1.0, 0.85], [0.3, 0.85], [0.8, 0.6], [1.05, 0.3], [1.05, 0]], 18), casing, [0, 0, 0], roll);
+    for (const x of [-0.65, 0.1]) mesh(lathe([[x - 0.09, 0.88], [x + 0.09, 0.88]], 18), glow(color, 2.4), [0, 0, 0], roll);
+    for (let i = 0; i < 4; i++) {
+      const rib = mesh(new THREE.BoxGeometry(0.5, 0.1, 0.12).translate(0, 0, 0.88), dark(), [-0.27, 0, 0], roll);
+      rib.rotation.x = (i * PI) / 2;
+    }
+    roll.userData.anim = { type: 'spin', speed: 7 };
+    g.add(roll);
+    const fuse = mesh(new THREE.SphereGeometry(0.34, 12, 8), glow('#fff0d0', 2.6), [1.1, 0, 0], g);
+    fuse.userData.anim = { type: 'blink', speed: 26 };
+    addFlame(g, [-1.2, 0, 0], 0.5, 1.7, color);
+    return g;
+  },
+
   // Seeker torpedo: a finned body with a colored warhead band, a blinking
   // nose light and a flickering exhaust.
   missile(color) {
