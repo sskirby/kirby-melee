@@ -91,9 +91,8 @@ sticks to syntax that can simply be erased (no `enum` or `namespace`).
 | Player 2 | ← / → | ↑ | . | / |
 
 In the ship picker each player uses their own keys: thrust (W / ↑) or left moves up
-the list, down (S / ↓) or right moves down, special toggles human/computer, and primary marks you
-ready. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
-The match starts when every human player is ready (Enter also starts it).
+the list, down (S / ↓) or right moves down, and special toggles human/computer. Holding an up or down key repeats it, at your system's key-repeat delay and rate.
+Enter starts the match.
 Each ship list sorts by score or name, and its filter box finds ships by name, role or ability (Enter picks the first one found).
 The picked ship's stat card stands beside its player's column, in one narrow column of its own in a smaller window. In a window less than 960 px wide, point at a ship for its card. On a touch screen, tap one.
 T switches the menu between a single **Duel**, a **Team battle** and the **Gauntlet** (`mode` in `controls.json`).
@@ -300,7 +299,7 @@ it. There is no set team size: it follows from the budget, about one ship per 20
 (scores run 14 to 28), so 100 points gives 5 ships as a rule, sometimes 4. A team can hold the same ship
 twice, but never with fewer than 3 other ships between the copies. Budgets are per player, so a stronger player can take a smaller one as a handicap.
 In the picker, thrust (W / ↑) raises your budget, down (S / ↓) lowers it, left or right
-draws a new team, and primary marks you ready.
+draws a new team.
 
 The teams fight one duel at a time, in the order shown. The winner stays in with the
 crew it has left (crew still out in crewed drones counts as aboard) and faces the other
@@ -334,7 +333,7 @@ Two people on different computers can fight each other. Click **Play online**, t
 **Host a game** and send your friend the five-letter room code or the invite link
 (`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
 The host is Player 1. Each of you picks your own ship (either set of keys works) and
-presses ready; the match starts when you both are. Either of you can press Esc to pause
+presses **Ready!** (or Enter); the match starts when you both have. Press it again, or change your pick, to take it back. Either of you can press Esc to pause
 the match for both players, and either of you can resume it (or leave the game). Putting the
 game out of sight, with another tab in front or your phone asleep, pauses it too: your opponent is told why, and
 either of you can go on once you are back. A sleeping phone is waited for up to `awaySeconds`.

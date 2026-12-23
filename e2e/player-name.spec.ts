@@ -105,8 +105,11 @@ test('a player who typed a name and left the box as it was picks a ship with the
   await page.waitForTimeout(1600); // no longer typing
   await goOnline(page, 'Bob');
   await expect(page.locator('#picker-name')).toHaveValue('Sean');
-  await page.keyboard.press('KeyF');
-  expect(await page.evaluate(() => { const g = window.kirbyMelee; g.tick(1 / 60); return [g.picks[0].ready, g.myName]; })).toEqual([true, 'Sean']);
+  const before = await page.evaluate(() => window.kirbyMelee.picks[0].ship);
+  await page.keyboard.press('KeyS');
+  const after = await page.evaluate(() => { const g = window.kirbyMelee; g.tick(1 / 60); return { ship: g.picks[0].ship, name: g.myName }; });
+  expect(after.ship).not.toBe(before);
+  expect(after.name).toBe('Sean');
 });
 
 test('online, both columns fit a narrow window, whatever the players are called', async ({ page }) => {

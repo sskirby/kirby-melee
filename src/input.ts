@@ -8,8 +8,6 @@ import type { Radians } from './angles.ts';
 export class Keyboard {
   controls: ControlsConfig;
   down = new Set<string>();
-  /** Held keys that don't count as held until they are let go: see `ignoreUntilReleased`. */
-  private ignored = new Set<string>();
   /** Keys pressed while Ctrl made them the browser's, and not let go yet. */
   private shortcutKeys = new Set<string>();
   /** Keys pressed since last poll (for menus/pause). */
@@ -43,13 +41,13 @@ export class Keyboard {
       if (pressesButton(e)) return;
       if (e.code === 'Tab' && fighting()) e.preventDefault();
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
-      if (!e.repeat) { this.pressed.add(e.code); this.ignored.delete(e.code); }
+      if (!e.repeat) this.pressed.add(e.code);
       this.typed.add(e.code);
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => {
       this.released.add(e.code);
-      for (const keys of [this.down, this.ignored, this.shortcutKeys]) keys.delete(e.code);
+      for (const keys of [this.down, this.shortcutKeys]) keys.delete(e.code);
       // Ctrl comes up with a flight key still down: from now on it flies.
       if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
       // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
@@ -61,20 +59,11 @@ export class Keyboard {
   /** The input object the simulation expects, for player `i`. */
   player(i: number): Input {
     const k = this.controls.players[i];
-    const d = { has: (code: string) => this.down.has(code) && !this.ignored.has(code) }, t = this.touch[i] ?? {};
+    const d = this.down, t = this.touch[i] ?? {};
     return {
       thrust: d.has(k.thrust) || !!t.thrust, left: d.has(k.left) || !!t.left, right: d.has(k.right) || !!t.right,
       primary: d.has(k.primary) || !!t.primary, secondary: d.has(k.secondary) || !!t.secondary,
     };
-  }
-
-  /**
-   * A key press has done its job (it said "ready" in the picker): if it is
-   * still held when a match starts, it doesn't fly the ship until it is let go
-   * and pressed again.
-   */
-  ignoreUntilReleased(code: string): void {
-    if (this.down.has(code)) this.ignored.add(code);
   }
 
   /** Is this key down now? An unbound key (undefined) never is. */

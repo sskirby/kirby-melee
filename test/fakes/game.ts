@@ -29,7 +29,7 @@ export class FakeGame extends MatchFlow {
   held: Input = NO_KEYS;
   keys = {
     player: (i: number): Input => (i === 0 ? this.held : NO_KEYS),
-    consume: () => false, consumeRepeating: () => false, ignoreUntilReleased() {}, clearPressed() {},
+    consume: () => false, consumeRepeating: () => false, clearPressed() {},
   };
   /** What the last toast said. */
   toastText: string | null = null;
