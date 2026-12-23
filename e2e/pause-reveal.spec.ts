@@ -101,7 +101,7 @@ test('pausing leaves both ships clear of the dimming, under the pause menu\'s bu
   await expect.poll(() => page.locator('#pause .veil').evaluate((el) => (el as HTMLElement).style.maskImage)).toContain(`at ${Math.round(moved[0].x)}px ${Math.round(moved[0].y)}px`);
 
   // A cloaked ship of one of the players is drawn in full while a local match is paused, with its hole, so its
-  // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see the next test and online.spec.ts.)
+  // player can find it. (Online, and for the computer's ships, cloaked stays cloaked: see test/scene.test.ts and online.spec.ts.)
   const cloaked = await page.evaluate(() => {
     const k = window.kirbyMelee, s = k.world!.ships[1];
     k.renderer.composer.render = () => {}; // (nor are any of these: the GPU would be at them into the next test)

@@ -15,8 +15,28 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
   await openGame(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee, { gl } = k.renderer, ids = k.config.ships.map((s) => s.id);
-    const draw = () => { k.setRendering(true); k.tick(1 / 60); k.setRendering(false); };
-    const play = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) k.tick(1 / 60); };
+    /** The looks of the shots, drones and fields there have been, and whether each was drawn: a decoy flickers, and may be shot down soon. */
+    const looks = new Map<string, boolean>();
+    const there = () => {
+      const w = k.world!;
+      return [...w.projectiles, ...w.drones, ...w.zones, ...w.wells, ...w.walls].map((e) => {
+        const look = 'look' in e ? e.look : 'type' in e ? `${e.type} of ${e.owner.cfg.id}` : '';
+        return { id: e.id, name: `${e.kind} ${look}` };
+      });
+    };
+    const draw = () => {
+      k.setRendering(true);
+      k.tick(1 / 60);
+      k.setRendering(false);
+      for (const { id, name } of there()) looks.set(name, looks.get(name) || !!k.renderer.views.get(id)?.obj.visible);
+    };
+    const step = () => {
+      k.tick(1 / 60);
+      const isNew = there().filter(({ name }) => !looks.get(name));
+      for (const { name } of isNew) looks.set(name, false);
+      if (isNew.length) draw();
+    };
+    const play = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) step(); };
     const bodies = new Set<string>(), used = new Set<string>(), NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
     const match = (i: number, seed: number) => {
       k.keys.player = () => NO_KEYS;
@@ -41,7 +61,7 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
         for (let tries = 0; tries < 60; tries++) {
           if (w.useAbility(s, slot)) { used.add(`${s.cfg.id} ${slot}`); break; }
           k.keys.player = () => NO_KEYS;
-          k.tick(1 / 60);
+          step();
         }
       }
       k.keys.player = () => ({ ...NO_KEYS, thrust: true, [slot]: true });
@@ -67,10 +87,12 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
     w.powerUpTimer = 0;
     play(0.05);
     draw();
-    return { bodies: [...bodies].sort(), unused: ids.length * 2 - used.size, programs: gl.info.programs!.length };
+    return { bodies: [...bodies].sort(), looks: [...looks.keys()], undrawn: [...looks].filter(([, drawn]) => !drawn).map(([name]) => name), unused: ids.length * 2 - used.size, programs: gl.info.programs!.length };
   });
   expect(seen.bodies).toEqual(['blackHole', 'planet', 'star']);
   expect(seen.unused).toBe(0);
+  expect(seen.looks).toContain('drone decoy of red_marlin');
+  expect(seen.undrawn).toEqual([]);
   expect(seen.programs).toBeGreaterThan(30);
   expect(errors).toEqual([]);
 });
