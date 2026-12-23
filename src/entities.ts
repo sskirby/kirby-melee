@@ -179,11 +179,11 @@ export interface Projectile extends Body {
  */
 export interface Turns {
   after: (() => void)[];
-  /** What was switched on that hits others, to do with the attacks: a dive's damage, an improbable swap. */
-  strikes: (() => void)[];
+  /** What was switched on that hits others, to do with the attacks: a dive's damage, an improbable swap. Null once they attack. */
+  strikes: (() => void)[] | null;
   /** The ships out of crew: they blow up once every hit of this part has landed. */
   dying: Set<Ship>;
-  /** Shots and drones from this id on were launched in these turns, and can't be hit in them. */
+  /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
 }
 

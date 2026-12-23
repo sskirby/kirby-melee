@@ -5,7 +5,7 @@ import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../an
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
-import { TRAIL_STEP, afterTurns, isCloaked, isOwn, type JumpSpec } from './common.ts';
+import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
 import { statMultiplier, applyStatus, decloak } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
@@ -117,10 +117,13 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     world.useEnergy(s, s.energy);
   }
 
-  // What changes the ship waits for the others to switch theirs on. (An improbability sees to that itself.)
+  // What changes the ship waits for the others to switch theirs on, or, used along with a shot, until all their attacks
+  // have landed. (An improbability sees to the first of those itself.)
   const use = () => { doAbility(world, s, slot, ab, mult, aim); };
-  if (isSwitchedOn(ab) && ab.type !== 'improbability') afterTurns(world, use);
-  else use();
+  if (!isSwitchedOn(ab)) use();
+  else if (world.turns && !world.turns.strikes) afterTurns(world, () => { if (s.alive) use(); }, 4);
+  else if (ab.type === 'improbability') use();
+  else afterTurns(world, use);
   return true;
 }
 
@@ -178,7 +181,7 @@ function doAbility(world: World, s: Ship, slot: Slot, ab: Ability, mult: number,
       s.spool = { ab, t: ab.spoolTime ?? 0 };
       world.emit({ type: 'spool', id: s.id, x: s.x, y: s.y, time: ab.spoolTime ?? 0, color: ab.color });
       break;
-    case 'channel': break; // held: updateShip runs these through channel(), never through here
+    case 'channel': break; // held: `attack` (ships.ts) runs these through channel(), never through here
     // Every type has its case above, or this doesn't type-check.
     default: console.warn(`Unknown ability type "${(ab satisfies never as Ability).type}" on ${s.cfg.id}`);
   }
@@ -220,7 +223,7 @@ const TOO_SHORT = 0.25;
  * out. A key still held brings it back once there is combat.heldRestartSeconds of
  * drain in the battery (or it is full), so it doesn't flicker on every drop of
  * regen; a fresh press (`pressed`: the key went down on this step) brings it back on
- * whatever there is. A ship with one in each slot runs one at a time (see updateShip).
+ * whatever there is. A ship with one in each slot runs one at a time (see `attack` in ships.ts).
  */
 export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, held: boolean, pressed: boolean): void {
   const running = s.channel === ab; // rather than the other slot's
@@ -292,8 +295,10 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
   let kind = effects[effects.length - 1].kind;
   for (const e of effects) { roll -= e.weight ?? 1; if (roll < 0) { kind = e.kind; break; } }
   // Its own ship jumps or gets its energy as others switch theirs on; what it does to others comes once all attacks have landed.
-  if (!world.turns || kind === 'jump' || kind === 'tea') happen(world, s, ab, kind);
-  else world.turns.strikes.push(() => afterTurns(world, () => afterTurns(world, () => { if (s.alive) happen(world, s, ab, kind); })));
+  // (Swaps go before the rest, so that two in one step come out the same whichever ship is first.)
+  const { turns } = world, soon = !turns?.strikes; // it waited for the attacks already
+  if (!turns || (!soon && (kind === 'jump' || kind === 'tea'))) happen(world, s, ab, kind);
+  else withAttacks(world, () => afterTurns(world, () => { if (s.alive) happen(world, s, ab, kind); }, (soon ? 1 : 6) + (kind === 'swap' ? 0 : 1)));
 }
 
 function happen(world: World, s: Ship, ab: ImprobabilityAbility, kind: ImprobabilityAbility['effects'][number]['kind']): void {
@@ -372,8 +377,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
   if (ab.pathDamage) {
     const path = new Ray(world.arena, s.x, s.y, s.angle), length = landing ? d : 0;
     const strike = () => dive(world, s, ab, path, length);
-    if (world.turns) world.turns.strikes.push(strike);
-    else strike();
+    withAttacks(world, strike);
   }
   if (landing) jumpTo(s, landing);
   if (ab.invulnerableTime) s.invuln = ab.invulnerableTime;
@@ -489,17 +493,13 @@ export function summon(world: World, s: Ship, ab: SummonAbility): void {
 function pulse(world: World, s: Ship, ab: AreaAbility): void {
   const look = ab.look ?? (ab.subvert ? 'glyphs' : ab.status?.kind === 'shutdown' ? 'emp' : ab.destroysEnergyProjectiles ? 'deflector' : 'plain');
   world.emit({ type: 'pulse', x: s.x, y: s.y, radius: ab.radius, color: ab.color, look });
-  afterTurns(world, () => afterTurns(world, () => { // (shots let go to burst have burst by then)
-    const drones = world.drones.filter((d) => d.owner.player !== s.player), shots = world.projectiles.filter((p) => p.alive && p.owner.player !== s.player);
-    const act = () => sweepAway(world, s, ab, drones, shots);
-    // An effector turns them on a ship as it flies on from this step, pushed and all. (Two effectors turn each other's.)
-    if (ab.subvert) afterTurns(world, act);
-    else act();
-  }));
+  // (By the second round, shots let go to burst have burst.)
+  afterTurns(world, () => sweepAway(world, s, ab), 2);
 }
 
-/** What a pulse does to every ship and rock near it, and to these enemy drones and shots. */
-function sweepAway(world: World, s: Ship, ab: AreaAbility, drones: Drone[], shots: Projectile[]): void {
+/** What a pulse does to everything near it. */
+function sweepAway(world: World, s: Ship, ab: AreaAbility): void {
+  const reaches = (e: Body) => world.arena.distance(s, e) <= ab.radius + e.r;
   const push = (e: Body, k = 1) => {
     const dx = world.arena.dx(s, e), dy = world.arena.dy(s, e);
     const d = hypot(dx, dy);
@@ -508,15 +508,21 @@ function sweepAway(world: World, s: Ship, ab: AreaAbility, drones: Drone[], shot
     return true;
   };
   for (const t of world.ships) if (t !== s && t.alive && push(t) && t.player !== s.player) applyStatus(world, t, ab.status, ab.color);
-  for (const d of drones) {
-    if (ab.subvert && d.alive && world.arena.distance(s, d) <= ab.radius + d.r) { subvertDrone(world, s, d, ab); continue; }
-    push(d);
-  }
   for (const a of world.solidAsteroids()) push(a, 0.5);
+  const drones = world.drones.filter((d) => d.alive && d.owner.player !== s.player), shots = world.projectiles.filter((p) => p.alive && p.owner.player !== s.player);
+  if (ab.subvert) {
+    // An effector turns them on a ship as it flies on from this step, pushed and all. (Two effectors turn each other's.)
+    const caught = { drones: drones.filter(reaches), shots: shots.filter(reaches) };
+    afterTurns(world, () => {
+      for (const d of caught.drones) if (d.alive) subvertDrone(world, s, d, ab);
+      for (const p of caught.shots) if (p.alive) subvertShot(world, s, p, ab);
+    });
+    return;
+  }
+  for (const d of drones) push(d);
   for (const p of shots) {
-    if (world.arena.distance(s, p) > ab.radius + p.r) continue;
-    if (ab.subvert) subvertShot(world, s, p, ab);
-    else if (ab.destroysEnergyProjectiles && !p.gravity) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); }
+    if (!reaches(p)) continue;
+    if (ab.destroysEnergyProjectiles && !p.gravity) { p.alive = false; world.emit({ type: 'fizzle', x: p.x, y: p.y, color: p.color }); }
     else push(p);
   }
 }

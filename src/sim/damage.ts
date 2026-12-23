@@ -63,7 +63,6 @@ export function settle(world: World, turns: Turns): void {
 }
 
 function destroyShip(world: World, s: Ship, crash: Ship['crashedInto']): void {
-  if (s.cloak > 0) decloak(world, s);
   s.alive = false;
   s.crashedInto = crash;
   s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.spool = null;

@@ -106,7 +106,7 @@ test('players who loaded the page before and after an update are told to reload,
 });
 
 test('players on different versions of the game are told whose copy is older and what to do', async () => {
-  const older = { type: 'hello', v: PROTOCOL_VERSION - 1, config: 'x' } as const, newer = { ...older, v: PROTOCOL_VERSION + 1 };
+  const older = { type: 'hello', v: 43, config: 'x' } as const, newer = { ...older, v: PROTOCOL_VERSION + 1 };
   const told = async (who: 'host' | 'guest' | 'watcher', hello: Received) => {
     const r = await room();
     const watcherLink = r.watch(await browser());

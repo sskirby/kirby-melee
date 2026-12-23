@@ -227,9 +227,10 @@ export function burst(world: World, p: Projectile): void {
 /** A shot destroyed by another weapon. Bombs go off when hit, flak shells burst. */
 export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
   if (!p.alive) return;
-  if (p.explode) { detonate(world, p); return; }
-  if (p.flak) { burstFlak(world, p); return; }
   p.alive = false;
+  // (Two shot down in the same turns both go off, though each is in the other's blast.)
+  if (p.explode) { afterTurns(world, () => detonate(world, p)); return; }
+  if (p.flak) { afterTurns(world, () => burstFlak(world, p)); return; }
   world.emit({ type: 'impact', x, y, color: p.color, by: shotBy(p) });
 }
 

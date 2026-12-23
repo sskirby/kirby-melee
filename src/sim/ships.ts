@@ -20,6 +20,7 @@ type Keys = Readonly<Partial<Input>>;
  * Every ship's turn, in three parts: all of them move, then all switch on what they are switching on (shields, cloaks,
  * jumps...), then all attack. So an ability used in this step counts for the whole of it, whoever is player 1. A ship
  * destroyed by an attack still makes its own; one that corrosion ends as it moves does not.
+ * What would spoil the ship's own shot (a jump, a cloak...) comes after it, if both keys are down.
  */
 export function takeTurns(world: World, inputs: readonly (Keys | undefined)[]): void {
   const turns: Turns = { after: [], strikes: [], dying: new Set(), firstNew: world.nextId };
@@ -30,7 +31,9 @@ export function takeTurns(world: World, inputs: readonly (Keys | undefined)[]): 
   };
   all(moveShip);
   all(switchOn);
-  for (const strike of turns.strikes) strike();
+  const strikes = turns.strikes!;
+  turns.strikes = null;
+  for (const strike of strikes) strike();
   all(attack);
   world.turns = null;
 }
@@ -97,8 +100,15 @@ function switchOn(world: World, s: Ship, keys: Keys): void {
   const input = obeyed(s, keys);
   for (const slot of SLOTS) {
     const ab = s.cfg[slot];
-    if (ab && input[slot] && isSwitchedOn(ab)) useAbility(world, s, slot, justPressed(s, slot));
+    // (One at a time: the next sees what the first has done.)
+    if (ab && input[slot] && isSwitchedOn(ab) && !waitsForShot(s, slot, input) && useAbility(world, s, slot, justPressed(s, slot))) return;
   }
+}
+
+/** Whether what this slot switches on would move, hide or change the ship while its key to attack is down too: then it fires first, from where it was. */
+function waitsForShot(s: Ship, slot: Slot, input: Keys): boolean {
+  const ab = s.cfg[slot]!, other: Slot = slot === 'primary' ? 'secondary' : 'primary', gun = s.cfg[other];
+  return ab.type !== 'shield' && ab.type !== 'buff' && !!gun && !isSwitchedOn(gun) && !!input[other];
 }
 
 const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver?.[slot];
@@ -106,10 +116,15 @@ const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver?.[slot
 /** The last part: everything that does something to others. */
 function attack(world: World, s: Ship, keys: Keys): void {
   const c = s.cfg, input = obeyed(s, keys);
+  let last: (() => void) | null = null;
   updateOngoing(world, s);
   for (const slot of SLOTS) {
     const ab = c[slot];
-    if (!ab || isSwitchedOn(ab)) continue;
+    if (!ab) continue;
+    if (isSwitchedOn(ab)) {
+      if (input[slot] && waitsForShot(s, slot, input)) last = () => { useAbility(world, s, slot, justPressed(s, slot)); };
+      continue;
+    }
     const held = !!input[slot], was = !!s.prev[slot], pressed = held && justPressed(s, slot);
     if (ab.type === 'channel') {
       // One held ability at a time: while both keys are down, the primary's.
@@ -125,6 +140,7 @@ function attack(world: World, s: Ship, keys: Keys): void {
     if (!held) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
   }
+  last?.();
   // A shutdown lets go of every key for the pilot. One that was down before it and still is hasn't been pressed anew.
   const heldOver = (slot: Slot) => !!keys[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
   s.heldOver = s.status.shutdown > 0 ? { primary: heldOver('primary'), secondary: heldOver('secondary') } : null;

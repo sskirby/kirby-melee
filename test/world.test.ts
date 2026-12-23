@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { MAX_BODIES, World } from '../src/sim.ts';
 import { AIPilot } from '../src/ai.ts';
 import { rollTheme } from '../src/theme.ts';
-import { destroyAsteroid } from '../src/sim/damage.ts';
+import { damage, destroyAsteroid } from '../src/sim/damage.ts';
 import { HAZARD_LEVELS, hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { normalizeShip } from '../src/config.ts';
 import { ability } from './helpers.ts';
 import { config, ships, game, calm, still, weightless, byId, duel, run, withAbility } from './arena.ts';
-import type { Projectile, Ship } from '../src/sim.ts';
+import type { Drone, Projectile, Ship } from '../src/sim.ts';
 import type { Input, ShipConfig } from '../src/types.ts';
 import { radians } from '../src/angles.ts';
 
@@ -149,10 +149,109 @@ test('a shot let go of bursts in the step it is shot down in, and a pulse turns 
   assert.deepEqual(shards('polite_disagreement', { secondary: true }, 'b'), [count, count], 'turned by an effector');
 });
 
-test('a cloak put on in the step of a hit stays on, whichever player is first', () => {
+test('a ship that fires as it cloaks, jumps or dives fires first, from where it was, and one that boosts or shields does so first', () => {
+  const both = (id: string, ready?: (a: Ship, b: Ship, w: World) => void) => bothWays(byId(id), byId('dominion_wedge'), [BOTH, {}], (s, w) => ({ s, w, shot: w.projectiles.find((p) => p.owner === s) }), ready).map((r) => r.a);
+  for (const { s, shot } of both('kharr_raptor')) {
+    assert.ok(s.cloak > 1, 'the cloak stays on');
+    assert.equal(shot!.damage, ability(s.cfg, 'primary', 'projectile').damage, 'an ordinary shot');
+  }
+  for (const { s, w, shot } of both('teardrop_probe')) assert.ok(w.arena.distance(s, shot!) > ability(s.cfg, 'secondary', 'blink').distance / 2, 'the shot leaves from before the dive');
+  for (const { s, shot } of both('chrome_raider')) assert.ok(shot && s.spool, 'fires, and starts its jump');
+  for (const { s, w } of both('golden_improbability', (s) => { s.energy = ability(s.cfg, 'primary', 'beam').energyCost + 1; })) {
+    assert.ok(w.events.some((e) => e.type === 'beam') && s.energy < 2, 'with energy for one, the gun');
+  }
+  for (const { s } of both('tomb_scythe')) assert.ok(s.shield > 0);
+});
+
+test('of two abilities that rule each other out, a ship that uses both at once gets and pays for one', () => {
+  const shield = ability(byId('tomb_scythe'), 'secondary', 'shield');
+  const cfg = { ...byId('tomb_scythe'), primary: shield };
+  const { w, s } = duel('tomb_scythe', 'dominion_wedge', { aCfg: cfg });
+  const before = s.energy;
+  w.step([BOTH]);
+  assert.ok(s.shield > 0 && s.energy > before - 1.5 * shield.energyCost);
+});
+
+test('ships that shoot down each other\'s bombs in the same step are both hurt by their own, whichever player is first', () => {
+  const nova = byId('nova_ascendant');
+  const lost = bothWays(nova, nova, [FIRE, FIRE], (s) => s.cfg.crew - s.crew, (a, b, w) => {
+    const mid = (a.x + b.x) / 2, out = Math.sign(b.x - a.x);
+    a.x = mid - 250 * out; b.x = mid + 250 * out;
+    for (const s of [a, b]) w.useAbility(s, 'secondary');
+    for (const p of w.projectiles) { p.x = mid + (p.owner === a ? 60 : -60) * out; p.y = a.y; p.vx = p.vy = 0; p.age = 1; }
+  });
+  const { a } = lost[0];
+  assert.ok(a > 0);
+  assert.deepEqual(lost, same({ a, b: a }));
+});
+
+test('improbability drives, and pulses with them, do the same whichever player is first', () => {
+  const drive = (kind: 'swap' | 'spin' | 'whale') => withAbility('golden_improbability', 'secondary', { effects: [{ kind, weight: 1 }] });
+  const SECOND = { secondary: true };
+  for (const kind of ['spin', 'whale'] as const) {
+    const [one, two] = bothWays(drive('swap'), drive(kind), [SECOND, SECOND], (s, w) => ({ vy: Math.round(s.vy), rocks: w.asteroids.map((r) => Math.round(w.arena.distance(r, s))) }), (a, b) => {
+      Object.assign(a, { x: -300, vx: 0, vy: 70, angle: radians(0) });
+      Object.assign(b, { x: 300, vx: -40, vy: 0, angle: radians(Math.PI) });
+    });
+    assert.deepEqual(one, two, `swap and ${kind}`);
+  }
+  // The ring goes off where the ship was, so that is where it pushes.
+  const pushed = bothWays(byId('concord_explorer'), drive('swap'), [SECOND, SECOND], (_, w) => w.asteroids.map((r) => Math.hypot(r.vx, r.vy) > 1), (a, b, w) => {
+    for (const s of [a, b]) w.spawnAsteroid({ x: s.x + 10, y: s.y + 100, vx: 0, vy: 0, r: 10 });
+  });
+  assert.deepEqual(pushed.map((r) => r.a), [[true, false], [true, false]]);
+  // One whose ship is destroyed in the same step does nothing.
+  const dead = bothWays(drive('swap'), byId('mire_leech'), [SECOND, FIRE], (s, w) => ({ alive: s.alive, swapped: w.events.some((e) => e.type === 'improbable') }), (a) => { a.crew = 1; });
+  assert.deepEqual(dead.map((r) => r.a), same({ alive: false, swapped: false }));
+});
+
+test('two effectors turn each other\'s shots, pushed or not, whichever player is first', () => {
+  for (const push of [0, 400]) {
+    const ship = withAbility('polite_disagreement', 'secondary', { push });
+    const turned = bothWays(ship, ship, [{ secondary: true }, { secondary: true }], (s, w) => w.projectiles.filter((p) => p.owner === s).map((p) => [Math.round(Math.abs(p.vx)), Math.round(p.vy)]), (a, b, w) => {
+      b.x = a.x + (b.x > a.x ? 200 : -200);
+      for (const s of [a, b]) w.useAbility(s, 'primary');
+      for (const p of w.projectiles) p.y += 80;
+    });
+    assert.ok(turned[0].a.length > 0);
+    assert.deepEqual(turned[0].a, turned[0].b, 'both alike');
+    assert.deepEqual(turned[0], turned[1], `push ${push}`);
+  }
+});
+
+test('beams and arcs pass by a shot launched in the same step, whichever player is first', () => {
+  for (const foe of ['mire_leech', 'psion_arbiter']) {
+    const seen = bothWays(byId('hex_bloom'), byId(foe), [FIRE, FIRE], (s, w) => [s.crew, w.projectiles.filter((p) => p.owner === s).length], (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
+    assert.ok(seen[0].a[1] > 0, foe);
+    assert.deepEqual(seen[0].a, seen[1].a, foe);
+  }
+});
+
+test('a charge beamed next to a ship drifts as the ship did before the recoil of its own gun, whichever player is first', () => {
+  const gun = byId('ravager_hulk');
+  const drift = bothWays(byId('ragnarok_ark'), gun, [{ secondary: true }, FIRE], (s, w) => Math.abs(w.projectiles.find((p) => p.owner === s)!.vx)).map((r) => r.a);
+  assert.ok(drift.every((v) => v < 0.5), `${drift}`);
+});
+
+test('a jump behind an enemy that cloaks in the step it finishes still finds it, whichever player is first', () => {
+  const near = bothWays(byId('fold_navigator'), byId('kharr_raptor'), [{}, { secondary: true }], (s, w) => Math.round(w.arena.distance(s, w.ships[1 - s.player])), (a, _, w) => {
+    const ab = ability(a.cfg, 'secondary', 'teleport');
+    a.spool = { ab, t: w.dt / 2 };
+  }).map((r) => r.a);
+  assert.deepEqual(near, same(ability(byId('fold_navigator'), 'secondary', 'teleport').behindDistance));
+});
+
+test('a drone is destroyed once, however much hits it at the same time', () => {
+  const { w, s } = duel('formic_breaker', 'dominion_wedge');
+  w.drones.push({ kind: 'drone', id: w.nextId++, owner: s, x: 300, y: 600, vx: 0, vy: 0, r: 7, crew: 1, alive: true } as unknown as Drone); // only what damage reads
+  for (let i = 0; i < 2; i++) damage(w, w.drones[0], 1);
+  assert.equal(w.events.filter((e) => e.type === 'explosion').length, 1);
+});
+
+test('a cloak put on hides the ship from a laser that aims itself in the same step, and corrosion then does not take it off, whichever player is first', () => {
   const raptor = byId('kharr_raptor');
   const cloaks = (foe: string, ready?: (a: Ship, b: Ship, w: World) => void) => bothWays(raptor, byId(foe), [{ secondary: true }, foe === 'iron_swarm' ? {} : FIRE], (s) => s.cloak > 0, ready).map((r) => r.a);
-  assert.deepEqual(cloaks('nova_ascendant'), [true, true], 'hit by a laser that aims itself');
+  assert.deepEqual(cloaks('nova_ascendant'), [true, true], 'hidden from the laser');
   assert.deepEqual(cloaks('iron_swarm', (s, _, w) => s.dots.push({ damage: 1, left: 1, interval: 1, next: w.dt / 2, color: '#fff' })), [true, true], 'by corrosion');
 });
 
