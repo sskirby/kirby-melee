@@ -150,14 +150,8 @@ their failures and totals. Keep new tools that way. If you don't know how much a
   `src/online.ts`): if `tla/README.md` says a model covers them, change the model
   to match and run it.
 - **Messages, world snapshots or the simulation's rules** change: raise
-<<<<<<< HEAD
-  `PROTOCOL_VERSION` (`src/protocol.ts`), or old and new builds play each other
-  and disagree. No test notices.
-=======
   `PROTOCOL_VERSION` (`src/protocol.ts`). Players on different releases are told to reload anyway, but a guest
   who reloads mid-match into a newer one plays on with the host's older copy, unless the version differs. No test notices.
-- **UI behaviour:** add or update a spec in `e2e/`.
->>>>>>> origin/main
 
 ### Random-case tests
 

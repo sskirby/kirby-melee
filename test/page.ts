@@ -57,7 +57,7 @@ const { Game } = await import('../src/main.ts');
 
 const shipped = await loadConfig(readJson);
 
-/** What `KeyboardEvent.key` says for the key with this `code` on a US keyboard. */
+/** What `KeyboardEvent.key` says for the key with this `code` on a US keyboard. Shift changes only the letters here. */
 function keyName(code: string, shift: boolean): string {
   const letter = /^Key(.)$/.exec(code)?.[1];
   if (letter) return shift ? letter : letter.toLowerCase();
