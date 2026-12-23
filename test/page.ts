@@ -2,12 +2,13 @@
 // keys, in a page made by happy-dom. It takes a fraction of a browser test's time.
 //
 // Such a page has no layout, no styles and no pictures: nothing has a size or a place, and nothing is
-// drawn. Nor does it move the focus as a browser does. A test of any of those goes in e2e/.
+// drawn. Nor does it move the focus as a browser does. And it has no sound, which stays locked: a press of the
+// mute key only ever tries to unlock it, or takes the mute off. A test of any of those goes in e2e/.
 import { registerHooks } from 'node:module';
 import { readdir, readFile } from 'node:fs/promises';
 import { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Window } from 'happy-dom';
+import { Window, BrowserErrorCaptureEnum } from 'happy-dom';
 import { transformWithOxc } from 'vite';
 import { loadConfig } from '../src/config.ts';
 import { tweakedReadJson } from '../src/tweaks.ts';
@@ -37,7 +38,10 @@ const GLOBALS = ['document', 'location', 'history', 'navigator', 'localStorage',
 
 /** Show a new page, with what index.html has in it. */
 function newPage(): Window {
-  const page = new Window({ url: 'http://localhost/', width: 1400, height: 900 });
+  const page = new Window({
+    url: 'http://localhost/', width: 1400, height: 900,
+    settings: { errorCapture: BrowserErrorCaptureEnum.disabled }, // an error in a listener reaches the test
+  });
   page.document.body.innerHTML = '<canvas id="view"></canvas><div id="ui"></div><div id="tweaks" hidden></div>';
   page.HTMLCanvasElement.prototype.getContext = pictureless as unknown as typeof page.HTMLCanvasElement.prototype.getContext;
   const set = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -47,11 +51,19 @@ function newPage(): Window {
 }
 
 newPage(); // (some of the game's files look at the page as they load)
-// Where a browser would report an error that nobody caught, the test fails.
+// An error in a React event handler fails the test.
 globalThis.reportError = (err) => { queueMicrotask(() => { throw err; }); };
 const { Game } = await import('../src/main.ts');
 
 const shipped = await loadConfig(readJson);
+
+/** What `KeyboardEvent.key` says for the key with this `code` on a US keyboard. */
+function keyName(code: string, shift: boolean): string {
+  const letter = /^Key(.)$/.exec(code)?.[1];
+  if (letter) return shift ? letter : letter.toLowerCase();
+  const names: Record<string, string> = { Space: ' ', Period: '.', Slash: '/', Comma: ',', Semicolon: ';', Minus: '-', Equal: '=' };
+  return names[code] ?? code.replace(/^Digit/, '').replace(/^(Control|Meta|Shift|Alt)(Left|Right)$/, '$1');
+}
 
 /** The game in its page, and the players at it. */
 export class TestPage {
@@ -77,7 +89,7 @@ export class TestPage {
     const at = document.activeElement ?? document.body;
     assert.ok(!(at instanceof HTMLButtonElement && (code === 'Enter' || code === 'Space')), 'a browser would press the button that has the focus: test that in e2e/');
     const holds = (name: string) => [...this.held].some((c) => c.startsWith(name));
-    const e = new KeyboardEvent(type, { code, key: code, repeat, ctrlKey: holds('Control'), metaKey: holds('Meta'), shiftKey: holds('Shift'), bubbles: true, cancelable: true });
+    const e = new KeyboardEvent(type, { code, key: keyName(code, holds('Shift')), repeat, ctrlKey: holds('Control'), metaKey: holds('Meta'), shiftKey: holds('Shift'), bubbles: true, cancelable: true });
     at.dispatchEvent(e);
     return e;
   }

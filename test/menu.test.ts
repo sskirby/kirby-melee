@@ -125,7 +125,7 @@ test('Cancel in Play online leaves the picks as they were', async () => {
 
 test('the mute key works on the Play online screen, but not while typing a room code', async () => {
   const p = await openGame(), { game } = p, key = game.config.controls.mute!;
-  game.sound.muted = true; // (the first key press lets sound start, and does only that)
+  game.sound.muted = true; // (it can't be muted by key here: see page.ts)
   p.click('#menu', 'Play online');
   const box = p.one('#join-code');
   box.focus();
