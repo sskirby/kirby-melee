@@ -1,0 +1,28 @@
+name: Evals
+
+# Tests the leaderboard's word list and Claude models on telling rude names from innocent ones (evals/README.md).
+# Every run with the key costs money, so only for changes that can change the answers, or by hand.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['evals/*.ts', leaderboard/names.ts, .github/workflows/evals.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - run: npm ci
+      - run: if [ "$ANTHROPIC_API_KEY" ]; then node evals/run.ts; else node evals/run.ts --words; fi
+        env: # (a pull request from a fork doesn't get it)
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

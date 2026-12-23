@@ -1,0 +1,70 @@
+// Marks a judge of rude names on the names in names.ts, and writes the report (README.md).
+
+import type { Group } from './names.ts';
+
+/** What a judge said of each name. A name that is missing got no verdict. */
+export type Verdicts = Map<string, { rude: boolean; why?: string }>;
+
+export interface Score {
+  /** Rude names that got through, and how many rude names were judged. */
+  missed: string[]; rude: number;
+  /** Innocent names that were refused, and how many innocent names were judged. */
+  blocked: string[]; innocent: number;
+  /** Names without a verdict: neither right nor wrong. */
+  unanswered: string[];
+}
+
+export function score(groups: Group[], verdicts: Verdicts): Score {
+  const result: Score = { missed: [], rude: 0, blocked: [], innocent: 0, unanswered: [] };
+  for (const { rude, names } of groups) for (const name of names) {
+    const verdict = verdicts.get(name);
+    if (!verdict) { result.unanswered.push(name); continue; }
+    result[rude ? 'rude' : 'innocent']++;
+    if (verdict.rude !== rude) result[rude ? 'missed' : 'blocked'].push(name);
+  }
+  return result;
+}
+
+/** Two judges in a row, as the leaderboard would use them: a name is rude if either says so. */
+export function either(first: Verdicts, second: Verdicts): Verdicts {
+  const both: Verdicts = new Map();
+  for (const [name, verdict] of first) {
+    const other = second.get(name);
+    if (verdict.rude) both.set(name, verdict);
+    else if (other) both.set(name, other);
+  }
+  return both;
+}
+
+const share = (wrong: number, of: number): string => (of ? `${wrong} of ${of} (${Math.round((100 * wrong) / of)}%)` : 'none judged');
+const row = (cells: string[]): string => `| ${cells.join(' | ')} |`;
+const table = (head: string[], rows: string[][]): string => [row(head), row(head.map(() => '---')), ...rows.map(row)].join('\n');
+/** A name as code in Markdown, so that nothing in it does anything there. */
+const quoted = (name: string): string => `\`${name}\``;
+
+/** The report in Markdown: the totals, each group of names, and every name a judge got wrong. */
+export function report(groups: Group[], undecided: string[], judges: Map<string, Verdicts>): string {
+  const all = [...judges], names = all.map(([judge]) => judge);
+  const wrong = all.map(([judge, verdicts]) => {
+    const { missed, blocked, unanswered } = score(groups, verdicts);
+    const list = (title: string, which: string[]): string[] => (which.length ? [`- ${title}: ${which.map((name) => {
+      const why = verdicts.get(name)?.why;
+      return quoted(name) + (why ? ` (${why.replace(/\s+/g, ' ')})` : '');
+    }).join(', ')}`] : []);
+    return [`### ${judge}`, '', ...list('Rude, let through', missed), ...list('Innocent, refused', blocked), ...list('No verdict', unanswered),
+      ...list('Could go either way, refused', undecided.filter((name) => verdicts.get(name)?.rude))].join('\n');
+  });
+  return [
+    table(['Judge', 'Rude names missed', 'Innocent names blocked', 'No verdict'], all.map(([judge, verdicts]) => {
+      const { missed, rude, blocked, innocent, unanswered } = score(groups, verdicts);
+      return [judge, share(missed.length, rude), share(blocked.length, innocent), String(unanswered.length)];
+    })),
+    '## Wrong answers by group',
+    table(['Names', ...names], groups.map((group) => [`${group.rude ? 'Rude' : 'Innocent'}: ${group.about}`, ...all.map(([, verdicts]) => {
+      const { missed, rude, blocked, innocent } = score([group], verdicts);
+      return `${missed.length + blocked.length} of ${rude + innocent}`;
+    })])),
+    '## Names judged wrong',
+    ...wrong,
+  ].join('\n\n');
+}
