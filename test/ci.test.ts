@@ -38,6 +38,13 @@ test('CI runs every unit test file once on each kind of processor', () => {
   assert.match(workflow, /^        run: npm test -- '\$\{\{ matrix\.files \}\}'$/m);
 });
 
+test('what counts the balance version has all of main\'s history', () => {
+  for (const [file, before] of [['pages.yml', '- run: npx vite build'], ['leaderboard-check.yml', '- run: node tools/leaderboard.ts replay']]) {
+    const job = read(`.github/workflows/${file}`).split(before)[0].split('actions/checkout').at(-1)!;
+    assert.match(job, /^@v4\n +with:\n(?: +ref:.*\n)? +fetch-depth: 0/, file);
+  }
+});
+
 test('CI has one machine for each part of the browser tests', () => {
   const parts = /^        part: \[(.*?)\]$/m.exec(workflow)![1].split(', ').map(Number);
   assert.deepEqual(parts, parts.map((_, i) => i + 1));

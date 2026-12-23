@@ -173,6 +173,7 @@ their failures and totals. Keep new tools that way. If you don't know how much a
 - **The gauntlet's balance or points** change so much that new runs can't be compared with old ones: raise `SEASON`
   (`src/sent-run.ts`), which starts a new shared leaderboard. A run on that list is played again by GitHub on the release it was
   played on, so whatever a gauntlet fight starts with has to come from `GauntletRun.start` (`leaderboard/README.md`).
+  Smaller changes need nothing: the balance version on each run is counted from git (`tools/balance.ts`).
 
 ### Random-case tests
 

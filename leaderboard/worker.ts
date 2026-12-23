@@ -1,6 +1,6 @@
 // The shared gauntlet leaderboard's service, a Cloudflare Worker with a D1 database (README.md says how it all fits together).
 //
-//   GET  /runs?season=1   the best runs of a season that have been checked
+//   GET  /runs?season=1   the best runs of a season that have been checked, and the best on its newest balance version
 //   POST /runs            a finished run ({ name, ...SentRun }), which nobody sees until its replay came to the same points
 //
 // Cloudflare refuses a Worker that exports anything but its default (types are fine).
@@ -8,7 +8,7 @@
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), and reads and
 // writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
-import { asSentRun, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
+import { asSentRun, LISTED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
 import { senderOf } from './sender.ts';
 
@@ -28,8 +28,6 @@ export interface Env {
   SENDING: { limit(by: { key: string }): Promise<{ success: boolean }> };
 }
 
-/** How many runs the list shows. */
-const SHOWN = 100;
 /** How many runs may wait to be checked, so that nobody can fill the database, or keep the job busy for days. */
 const MAX_WAITING = 500;
 /** More than any run takes with its name around it. */
@@ -56,10 +54,14 @@ async function list(env: Env, season: number): Promise<Response> {
 }
 
 async function best(env: Env, season: number): Promise<ShownRun[]> {
-  const { results } = await env.DB.prepare(
-    `SELECT id, name, ship, points, won, of, upgrades, repairs, sent_at AS at FROM runs WHERE status = 'shown' AND season = ? ORDER BY points DESC, id LIMIT ${SHOWN}`,
-  ).bind(season).all<Omit<ShownRun, 'upgrades'> & { upgrades: string }>();
-  return results.map((r) => ({ ...r, upgrades: JSON.parse(r.upgrades) as string[] }));
+  const shown = `FROM runs WHERE status = 'shown' AND season = ?`;
+  const top = async (which: string, ...values: number[]) => (await env.DB.prepare(
+    `SELECT id, name, ship, points, won, of, upgrades, repairs, sent_at AS at, balance ${shown} ${which} ORDER BY points DESC, id LIMIT ${LISTED}`,
+  ).bind(season, ...values).all<Omit<ShownRun, 'upgrades'> & { upgrades: string }>()).results;
+  // (Two lists: runs flown on older versions may fill the first, and the game can show the newest version's alone.)
+  const rows = [...await top(''), ...await top(`AND balance = (SELECT MAX(balance) ${shown})`, season)];
+  return [...new Map(rows.map((r) => [r.id, { ...r, upgrades: JSON.parse(r.upgrades) as string[] }])).values()]
+    .sort((a, b) => b.points - a.points || a.id - b.id);
 }
 
 /** The body as text, or null if it is longer than any run. (Its length may be missing or a lie, so it is counted on the way.) */

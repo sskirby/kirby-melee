@@ -73,7 +73,7 @@ for (const [where, viewport, hasTouch] of [['a full list', { width: 960, height:
 }
 
 test('the leaderboard: look at it from the menu, and send a run to it under a typed name', async ({ page }) => {
-  const shown = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i ? `Pilot ${i}` : 'Ann', ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: ['gyros'], repairs: 1, at: i }));
+  const shown = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i ? `Pilot ${i}` : 'Ann', ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: ['gyros'], repairs: 1, at: i, balance: i % 3 ? 4 : 3 }));
   let full = true;
   const sent: string[] = [], headers = { 'access-control-allow-origin': '*' };
   await page.route(/workers\.dev\/runs/, (route) => {
@@ -82,12 +82,19 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
     return route.fulfill(full ? { status: 503, json: { error: 'full' }, headers } : { status: 202, json: { taken: true }, headers });
   });
   await openGauntlet(page);
+  await page.evaluate(() => { window.kirbyMelee.leaderboard.balance = 4; });
   await page.getByRole('button', { name: 'Leaderboard' }).click();
   const runs = page.locator('.shared-runs li');
   await expect(runs).toHaveCount(30);
   await runs.last().getByRole('button').click();
   await expect(page.locator('.shared-runs .picks')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.shared-runs .picks')).toHaveText('Gyros, 1 repair');
+  const only = page.getByRole('button', { name: 'Only v4 runs' });
+  await only.click();
+  await expect(runs).toHaveCount(20);
+  await expect(only).toHaveAttribute('aria-pressed', 'true');
+  await only.click();
+  await expect(runs).toHaveCount(30);
   await page.getByRole('button', { name: 'Your best runs' }).click();
   await expect(page.locator('#gauntlet')).toContainText('None yet');
 

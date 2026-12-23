@@ -11,6 +11,7 @@ pressed, and came to the points it shows.
 | Its database, Cloudflare's D1 | `leaderboard/migrations/` |
 | Playing a run again | `src/gauntlet-replay.ts`, started by `tools/replay-run.ts` |
 | What GitHub's jobs do with the database and the replays | `tools/leaderboard.ts` |
+| Which balance version a release has | `tools/balance.ts` |
 | The jobs | `.github/workflows/leaderboard-*.yml` |
 
 ## How a run gets on the list
@@ -28,6 +29,13 @@ that plays runs has no access to the token, since the runs come from strangers.
 If a release's game can't be started at all, its runs fail and the job ends red, with the error in the log of `replay`.
 
 A replay can't tell who pressed the keys, or how fast the game ran while they did.
+
+## The balance version
+
+Each run on the list shows the balance version it was flown on. Runs on older versions than the game's are dimmed, and
+can be left out. The version is counted from the history of `main`: one more for each commit that changed the recorded
+fights, the gauntlet's code, or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
+raise it. The site's build and the job that checks runs both count it, which takes a clone with the whole history.
 
 ## A new list
 
