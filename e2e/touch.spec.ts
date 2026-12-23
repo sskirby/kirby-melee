@@ -298,6 +298,57 @@ test('by touch the menus show no keys, and a tapped ship\'s stat card closes wit
   await expect(tip).toHaveCount(0);
 });
 
+test('a mouse or trackpad on a touch screen picks a ship from under its own stat card', async ({ page }) => {
+  await page.setViewportSize({ width: 893, height: 533 }); // narrow enough that the card lies over the list
+  await openGame(page);
+  const card = page.locator('.ships').first().locator('.ship-card').nth(1), tip = page.locator('#ship-tip');
+  const id = (await card.getAttribute('data-id'))!;
+  const pick = () => page.evaluate(() => window.kirbyMelee.picks[0].ship);
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
+  const b = (await card.boundingBox())!, x = b.x + 10, y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await expect(tip).toHaveCSS('pointer-events', 'none');
+  await expect(tip).not.toContainText('Tap to close');
+  const t = (await tip.boundingBox())!;
+  expect(x > t.x && x < t.x + t.width && y > t.y && y < t.y + t.height, 'the card is over the pointer').toBe(true);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await pick()).toBe(id);
+
+  // A finger on a card the mouse opened closes it, and picks nothing from under it.
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
+  await expect(tip).toBeVisible();
+  await page.touchscreen.tap(x, y);
+  await expect(tip).toHaveCount(0);
+  expect(await pick()).toBe('random');
+
+  // A finger on the ship the mouse is showing picks it and keeps its card, now one that a tap closes.
+  const right = b.x + b.width - 10; // (beyond the card)
+  await page.mouse.move(right, y);
+  await expect(tip).toBeVisible();
+  await page.touchscreen.tap(right, y);
+  await expect(tip).toContainText('Tap to close');
+  expect(await pick()).toBe(id);
+
+  // The mouse counts again as soon as it moves: the card goes from under it, and its click picks.
+  await page.evaluate(() => window.kirbyMelee.choose(0, 'random'));
+  await page.mouse.move(x, y, { steps: 5 });
+  await expect(tip).toHaveCSS('pointer-events', 'none');
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await pick()).toBe(id);
+
+  // Nor does the box under such a card take the focus (which would open the keyboard).
+  const find = page.locator('.find').first(), f = (await find.boundingBox())!;
+  await page.mouse.move(b.x + 10, y - 2, { steps: 2 });
+  await expect(tip).toBeVisible();
+  const over = (await tip.boundingBox())!, fx = f.x + 10, fy = f.y + f.height / 2;
+  expect(fx > over.x && fx < over.x + over.width && fy > over.y && fy < over.y + over.height, 'the card is over the box').toBe(true);
+  await page.touchscreen.tap(fx, fy);
+  await expect(tip).toHaveCount(0);
+  await expect(find).not.toBeFocused();
+});
+
 test('the pause button works while a thumb is on the stick or a button, and a tap on its own pauses once', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
