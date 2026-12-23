@@ -194,6 +194,12 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
   assert.equal((await busy.post({ ...RUN, name: 'Sean', seed: 3 }, '5.6.7.8')).status, 202, 'another address');
   await s.query(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 598) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', '', 0, 0 FROM n`);
   assert.deepEqual(await refused({ ...RUN, name: 'Sean', seed: 9 }), [503, 'full']);
+  // Nor do more get in when many come at once for the last place.
+  await s.query(`UPDATE runs SET status = 'failed' WHERE seed = 100`);
+  const waits = async () => (await s.query(`SELECT COUNT(*) AS n FROM runs WHERE status = 'unchecked'`))[0].n;
+  assert.equal(await waits(), 499);
+  const answers = await Promise.all([10, 11, 12, 13].map((seed) => s.post({ ...RUN, name: 'Sean', seed })));
+  assert.deepEqual([answers.map((r) => r.status).sort(), await waits()], [[202, 503, 503, 503], 500]);
 });
 
 /** GitHub, as the service sees it. `asked`: how often it was asked to start a check. */
