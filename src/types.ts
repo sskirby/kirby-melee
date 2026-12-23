@@ -68,7 +68,7 @@ export interface AsteroidLayouts {
     /** Speed as a share of the speed for a circular orbit there. */
     orbitalFraction: NonNegativeRange;
   };
-  /** Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
+  /** Rocks crossing the arena, all heading roughly the same way until the central body bends their course. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; destroyed ones follow asteroids.respawn. */
   shower?: {
     weight: NonNegative;
     /** How fast they fly, at random in this range. */
@@ -291,8 +291,8 @@ export interface GameConfig {
     restitution: NonNegative;
     damagePerSpeed: NonNegative;
     minDamage: NonNegative;
-    /** Inside `radiusMultiplier` central-body radii, thrust may pass a ship's top speed: up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
-    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative };
+    /** Inside `radiusMultiplier` central-body radii, a ship's engine is stronger and may pass its top speed: `thrustMultiplier` x and up to `maxSpeedMultiplier` x at the surface, falling linearly to 1x at the edge. */
+    slingshot?: { radiusMultiplier: NonNegative; maxSpeedMultiplier: NonNegative; thrustMultiplier: NonNegative };
     /** Stars' flares. */
     solarFlares?: SolarFlareConfig;
     /** Black holes' jets. */
@@ -344,6 +344,12 @@ export interface GameConfig {
     lifetime: Positive;
     radius: Positive;
     orbitRadii: NonNegativeRange;
+    /**
+     * Much faster and it couldn't hold its orbit at physics.absoluteMaxSpeed, and would fall in.
+     * @minimum 0
+     * @maximum 2
+     */
+    orbitSpeedMultiplier: number;
     kinds: PowerUpKind[];
   };
   /** The hazard levels picked on the menu (low, normal, high): each one's multiplier on the arena's hazards (see src/hazard-level.ts). */

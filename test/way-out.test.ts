@@ -7,6 +7,7 @@ import { hazardMultiplier, withHazardLevel } from '../src/hazard-level.ts';
 import { HAZARD_LEVELS } from '../src/hazard-level.ts';
 import { angleOf, fromDegrees, normAngle, radians, turned, type Radians } from '../src/angles.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../src/way-out.ts';
+import { engineThrust } from '../src/sim/ships.ts';
 import { byId, config, ships, still } from './arena.ts';
 import type { ShipConfig } from '../src/types.ts';
 
@@ -57,6 +58,15 @@ test('the arrow shows only when the ship is not getting out by itself', () => {
   assert.ok(at(300, -400, 0)); // diving straight at the body
 });
 
+test('the arrow counts on the stronger engine a ship has in the slingshot zone', () => {
+  const at = (d: number, vx = 0) => { const { w, s } = wedge(d, vx); return wayOut(w, s); };
+  // Its engine alone would beat gravity only from 365 out. With the zone's help it does from about 327.
+  assert.ok(at(315));
+  assert.equal(at(340), null);
+  assert.equal(at(300, 90), null); // coasts up to about 354
+  assert.ok(at(300, 50)); // and to only 315
+});
+
 test('no arrow for a ship that is gone, shut down, or that gravity does not hold', () => {
   const { w, s } = wedge();
   assert.ok(wayOut(w, s));
@@ -66,7 +76,7 @@ test('no arrow for a ship that is gone, shut down, or that gravity does not hold
   const buff = (patch: object) => { s.buff = { t: 1, ab: { thrustMultiplier: 1, ignoreGravity: false, ...patch } } as unknown as typeof s.buff; };
   buff({ ignoreGravity: true });
   assert.equal(wayOut(w, s), null);
-  buff({ thrustMultiplier: 3 }); // 180 against a pull of 127
+  buff({ thrustMultiplier: 3 }); // over 180 against a pull of 127
   assert.equal(wayOut(w, s), null);
   buff({});
   assert.ok(wayOut(w, s));
@@ -74,20 +84,34 @@ test('no arrow for a ship that is gone, shut down, or that gravity does not hold
   assert.equal(wayOut(w, s), null);
 });
 
+/** How far out the engine of `s` starts to beat gravity. */
+function crossover(w: World, s: World['ships'][0]): number {
+  let d = w.centralBody.r + s.r;
+  while (engineThrust(w, s, d) < w.GM / (d * d)) d += 0.05;
+  return d;
+}
+
 test('an arrow that shows stays until the ship is clearly getting out, so it does not flicker', () => {
   // Climbing just fast enough to reach the height where its engine beats gravity.
   const { w, s } = wedge(200);
-  s.vx = 1.002 * Math.sqrt(2 * w.GM * (1 / 200 - 1 / Math.sqrt(w.GM / s.cfg.thrust)));
+  s.vx = 1.002 * Math.sqrt(2 * w.GM * (1 / 200 - 1 / crossover(w, s)));
   assert.equal(wayOut(w, s), null);
   assert.ok(wayOut(w, s, { shown: true }));
   s.vx *= 1.2;
   assert.equal(wayOut(w, s, { shown: true }), null);
   // Hovering where its engine just beats gravity.
-  const top = Math.sqrt(w.GM / s.cfg.thrust);
+  const top = crossover(w, s);
   Object.assign(s, { x: top + 2, vx: 0 });
   assert.equal(wayOut(w, s), null);
   assert.ok(wayOut(w, s, { shown: true }));
-  s.x = top * 1.2;
+  s.x = top * 1.25;
+  assert.equal(wayOut(w, s, { shown: true }), null);
+  // Circling a little above that height, clearly on its way to where the arrow goes (1.25 times as far out).
+  Object.assign(s, { x: top * 1.09, vx: 0, vy: 0 });
+  const furthest = (r: number) => Math.sqrt(2 * w.GM * (1 / s.x - 1 / r) / (1 - (s.x / r) ** 2)); // the speed across that coasts out to r
+  s.vy = furthest(top * 1.22);
+  assert.ok(wayOut(w, s, { shown: true }));
+  s.vy = furthest(top * 1.28);
   assert.equal(wayOut(w, s, { shown: true }), null);
   // Falling fast enough to come back out as far, past the body with a little to spare: `vy` misses it by 5.
   const near = w.centralBody.r + s.r + 5, vx = -500;

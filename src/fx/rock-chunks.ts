@@ -9,6 +9,7 @@ import { rampUp } from '../curves.ts';
 import { freeMaterial } from '../dispose.ts';
 import { FULL_TURN } from '../angles.ts';
 import { makeRng } from '../util.ts';
+import type { Ground } from './ground.ts';
 
 const MAX_CHUNKS = 160;
 /** How many pieces one rock breaks into. */
@@ -22,6 +23,7 @@ interface Chunk extends Particle {
 
 export class RockChunks {
   root: THREE.Object3D;
+  ground: Ground;
   /** Made when the first rock breaks up. */
   batch?: THREE.InstancedMesh;
   pool = new ParticlePool<Chunk>(MAX_CHUNKS, () => ({
@@ -33,8 +35,9 @@ export class RockChunks {
   private step = new THREE.Quaternion();
   private matrix = new THREE.Matrix4();
 
-  constructor(root: THREE.Object3D) {
+  constructor(root: THREE.Object3D, ground: Ground) {
     this.root = root;
+    this.ground = ground;
   }
 
   /** Break up a rock `size` across that was moving at (vx, vy). */
@@ -62,6 +65,7 @@ export class RockChunks {
     let widest = 0;
     pool.step(dt, (c, i) => {
       c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt;
+      this.ground.keepOut(c, c, c.size);
       c.turn.multiply(this.step.setFromAxisAngle(c.axis, c.spin * dt));
       // Crumbling away through the last half second.
       this.scale.copy(c.stretch).multiplyScalar(c.size * rampUp(c.life, 0.5));

@@ -1,0 +1,68 @@
+# The shared gauntlet leaderboard
+
+One list of the best gauntlet runs, which every player sees. Each run on it was played again from the keys its player
+pressed, and came to the points it shows.
+
+| Part | Where |
+|---|---|
+| The run as it is sent | `src/sent-run.ts`, with its keys from `src/run-keys.ts` |
+| The service that takes runs and gives out the list, a Cloudflare Worker | `leaderboard/worker.ts` |
+| Its database, Cloudflare's D1 | `leaderboard/migrations/` |
+| Playing a run again | `src/gauntlet-replay.ts`, started by `tools/replay-run.ts` |
+| What GitHub's jobs do with the database and the replays | `tools/leaderboard.ts` |
+| The jobs | `.github/workflows/leaderboard-*.yml` |
+
+## How a run gets on the list
+
+1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
+   is fit to show and it wasn't sent before.
+2. Three times an hour, the job `leaderboard-check.yml` takes the unchecked runs. It plays each with the code and
+   config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
+3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
+   without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
+
+The replay is all that counts: it says which upgrades were picked and how many fights were won, not the player. The job
+that plays runs has no access to the token, since the runs come from strangers.
+
+If a release's game can't be started at all, its runs fail and the job ends red, with the error in the log of `replay`.
+
+A replay can't tell who pressed the keys, or how fast the game ran while they did.
+
+## A new list
+
+Raise `SEASON` in `src/sent-run.ts` when a change to the balance or the points makes new runs unfair to compare with
+old ones. Runs played on that release or a later one go on a new list. The old lists stay in the database.
+
+## Taking an entry off
+
+On GitHub, open Actions, then "Remove a leaderboard entry", then Run workflow, and give the name and points as the list
+shows them. The same run can't be sent again.
+
+## Setting it up
+
+It needs a free Cloudflare account, and two settings in the GitHub repository (Settings, Secrets and variables, Actions).
+Without them the jobs do nothing.
+
+- The secret `CLOUDFLARE_API_TOKEN`: an account API token that may edit Workers Scripts and D1, and nothing else.
+- The variable `CLOUDFLARE_ACCOUNT_ID`.
+
+Then run the workflow "Deploy the leaderboard". It makes the database, and claims a `workers.dev` address if the account has none. After that, each push to `main`
+that changes the service deploys it.
+
+GitHub stops scheduled jobs in a public repository after 60 days without a commit. The Actions page has a button to
+start them again.
+
+The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is 100 rows, so
+the service gives the same answer out again for a minute. Beyond the limits it answers with errors until midnight UTC,
+and nothing is charged.
+
+## Trying it locally
+
+From this folder, after `npm ci`:
+
+```sh
+npx wrangler d1 migrations apply kirby-melee-leaderboard --local
+npx wrangler dev
+```
+
+The unit tests (`test/leaderboard.test.ts`) run the service in Node on a SQLite database.

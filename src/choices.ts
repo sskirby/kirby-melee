@@ -2,7 +2,7 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the MatchFlow (match-flow.ts) and the Game (main.ts) say when, and check them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also the best runs of the gauntlet, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
+// Also the player's name, the best runs of the gauntlet, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
 // and the room that a host whose page reloads for an update opens again.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
@@ -13,12 +13,14 @@ import { isSkill } from './skill.ts';
 import { isShipSort } from './picks.ts';
 import { parseRuns, withRun, type RunRecord } from './gauntlet.ts';
 import { isMode, type Mode } from './modes.ts';
+import { cleanName } from './player-name.ts';
 import type { PlayerPick } from './match-flow.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
 const SHAKE_KEY = 'kirbyMelee.cameraShake';
 const VISITED_KEY = 'kirbyMelee.visited';
+const NAME_KEY = 'kirbyMelee.name';
 const RUNS_KEY = 'kirbyMelee.gauntlet';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 /** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
@@ -44,6 +46,11 @@ export function loadHazardLevel(): HazardLevel {
 }
 
 export function saveHazardLevel(level: HazardLevel): void { write(HAZARD_KEY, level); }
+
+/** The name this browser's player gave themselves, or '' if none. */
+export const loadName = (): string => cleanName(read(NAME_KEY));
+
+export function saveName(name: string): void { write(NAME_KEY, name); }
 
 /** The best runs of the gauntlet played in this browser, best first. */
 export const loadBestRuns = (): RunRecord[] => parseRuns(read(RUNS_KEY));

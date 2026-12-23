@@ -25,7 +25,7 @@ const START_MIN_BODY_RADII = 3;
 /** Tries at finding a clear spot before taking the last one. */
 const PLACE_TRIES = 30;
 /** How rocks fly in a config without a shower, when there is no belt either or no room for one. */
-const PLAIN_SHOWER = { speed: [200, 300], spread: degrees(0) } as const;
+const PLAIN_SHOWER = { speed: [100, 150], spread: degrees(0) } as const;
 
 /**
  * Where a new asteroid of radius `r` goes and how fast it moves, for the

@@ -33,7 +33,7 @@ test('one at a time comes, after the wait the config gives, near the central bod
     const hold = w.ships.map((s) => ({ x: s.x, y: s.y }));
     const seen: { type: string; phase: string; at: number }[] = [];
     let arrived: number | null = null;
-    while (w.time < 60) {
+    while (w.time < 70) {
       w.step();
       w.ships.forEach((s, i) => Object.assign(s, hold[i], { vx: 0, vy: 0 }));
       assert.ok(w.powerUps.length <= 1);
@@ -55,7 +55,7 @@ test('one at a time comes, after the wait the config gives, near the central bod
   }
 });
 
-test('left alone it circles the central body inside the slingshot zone, whatever the body', () => {
+test('left alone it circles the central body, slowly, inside the slingshot zone, whatever the body', () => {
   for (const type of ['terran', 'star', 'blackHole']) for (const size of config.variety.centralBodyRadiusMultiplier) {
     // (Its hazards are left out: a jet does throw it out.)
     const rules = oneBody({ ...calm, variety: config.variety, centralBody: { ...calm.centralBody, solarFlares: undefined, ionJets: undefined } }, type);
@@ -68,6 +68,9 @@ test('left alone it circles the central body inside the slingshot zone, whatever
       w.step();
       const far = w.arena.distance(p, w.centralBody) / w.centralBody.r;
       assert.ok(p.alive && far > 2.5 && far < 4.6, `${far} radii from a ${type} of size ${size}`);
+      // Slower than gravity alone would have it, and neither falling nor drifting off.
+      const share = Math.hypot(p.vx, p.vy) / Math.sqrt(w.GM / w.arena.distance(p, w.centralBody));
+      assert.ok(Math.abs(share - cfg.orbitSpeedMultiplier) < 0.03, `${share} of the speed of an orbit`);
     }
   }
 });
