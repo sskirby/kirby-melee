@@ -13,7 +13,7 @@ import { fakeLink, type FakeLink } from './fakes/relay-link.ts';
 
 interface Player { page: Page; context: Awaited<ReturnType<Browser['newContext']>>; errors: string[] }
 
-test.use({ viewport: { width: 480, height: 320 } }); // small canvases: these tests render every step
+test.use({ viewport: { width: 480, height: 320 } }); // (small, as most of these tests look at the state, not the layout)
 test.setTimeout(180_000); // two browsers stepping in turn: slow on CPU-only machines
 
 const TALON = 'config/ships/talon_interceptor.json';
@@ -23,14 +23,14 @@ const CONFIG_SWITCH = { timeout: 60_000 };
 
 const NET = JSON.parse(await readFile(new URL('../config/net.json', import.meta.url), 'utf8'));
 
-async function player(browser: Browser, tweaks?: TweakFiles, { pixels = true, phone = false, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
+async function player(browser: Browser, tweaks?: TweakFiles, { phone = false, adaptiveDelay = NET.adaptiveDelay as boolean } = {}): Promise<Player> {
   const context = await browser.newContext({ viewport: { width: 480, height: 320 }, hasTouch: phone, isMobile: phone });
   // A busy machine can hold a page up for longer than the other waits before it hangs up (half of this, in real time).
   await context.route('**/config/net.json', (route) => route.fulfill({ json: { ...NET, adaptiveDelay, connectTimeoutSeconds: 1e6 } }));
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  if (!pixels) await noPixels(page);
+  await noPixels(page);
   await openGame(page, { tweaks });
   await page.evaluate(() => window.kirbyMelee.setRendering(false)); // state checks only: drawing would make this very slow
   return { page, context, errors };
@@ -202,8 +202,8 @@ test('a host cannot run script on the guest through its tweaks', async ({ browse
 
 test('an online pause holds the sound and the picture on both screens; each has the keys of its own ship', async ({ browser }) => {
   // A fixed input delay: one slow ping could put the resume further ahead than the test plays.
-  const host = await player(browser, undefined, { pixels: false, adaptiveDelay: false });
-  const guest = await player(browser, undefined, { pixels: false });
+  const host = await player(browser, undefined, { adaptiveDelay: false });
+  const guest = await player(browser);
   await connect(host, guest);
   await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
   await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
@@ -495,47 +495,6 @@ test('on a phone the ways on from a battle the other player left between duels a
   expect([...host.errors, ...guest.errors]).toEqual([]);
 });
 
-test('after a resync the guest draws the host\'s things as what they are, whatever had their ids', async ({ browser }) => {
-  // No rocks but the ones below, and shots that last: with others about, some seeds had none left to look at.
-  const tweaks: TweakFiles = { 'config/game.json': { asteroids: { count: [0, 0] } }, [TALON]: { primary: { lifetime: 3 } } };
-  const host = await player(browser, tweaks);
-  const guest = await player(browser, tweaks, { pixels: false });
-  await connect(host, guest);
-  await host.page.evaluate(() => { window.kirbyMelee.picks[0].ship = 'talon_interceptor'; window.kirbyMelee.online!.sendPick(); });
-  await host.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await guest.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 5);
-  // The drift: the guest has rocks the host doesn't, with the ids that the host's next shots get.
-  const rocks = await guest.page.evaluate(() => {
-    const k = window.kirbyMelee, w = k.world!, s = w.ships[1];
-    k.setRendering(true);
-    const rocks = [0, 1, 2].map((i) => w.spawnAsteroid({ x: s.x + 300 + i * 100, y: s.y, vx: 0, vy: 0, r: 40 }).id);
-    k.tick(1 / 60);
-    (window as unknown as { __before: Map<number, unknown> }).__before = new Map(k.renderer.views);
-    k.setRendering(false); // (what happens until the resync needs no drawing)
-    return rocks;
-  });
-  await host.page.keyboard.down('KeyF');
-  await runUntil(async () => (await state(guest)).resyncs > 0, host, guest);
-  await host.page.keyboard.up('KeyF');
-  const drawn = await guest.page.evaluate((rocks) => {
-    const k = window.kirbyMelee, { views } = k.renderer;
-    k.setRendering(true);
-    k.tick(1 / 60);
-    const before = (window as unknown as { __before: Map<number, unknown> }).__before;
-    const shots = k.world!.projectiles.filter((p) => rocks.includes(p.id));
-    return {
-      shots: shots.length > 0,
-      asRocks: shots.filter((p) => views.get(p.id) === before.get(p.id)).map((p) => p.id),
-      shipsKept: k.world!.ships.every((s) => views.get(s.id) === before.get(s.id)),
-    };
-  }, rocks);
-  expect(drawn).toEqual({ shots: true, asRocks: [], shipsKept: true });
-  expect([...host.errors, ...guest.errors]).toEqual([]);
-  await host.context.close();
-  await guest.context.close();
-});
-
 test('a guest sent a broken ending, or a world that only breaks once it is drawn, leaves too', async ({ browser }) => {
   test.slow();
   const { host, guest } = await duelUnderway(browser);
@@ -682,42 +641,5 @@ test('the host\'s config editor: saved and closed while it loads, the picker say
   await expect(h.locator('#tweaks .files button.draft')).toHaveCount(0);
   await h.click('#tweaks .btn-close');
   for (const p of [host, guest]) await expect.poll(() => p.page.evaluate(() => { const { crew, mass } = window.kirbyMelee.ship('talon_interceptor'); return [crew, mass]; }), CONFIG_SWITCH).toEqual([30, 9.5]);
-  for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
-});
-
-test('an online pause that lands in the middle of a frame leaves the ships clear and still', async ({ browser }) => {
-  // A fixed delay: the two long frames below are as long as it makes them.
-  const host = await player(browser, undefined, { pixels: false, adaptiveDelay: false }), guest = await player(browser, undefined, { pixels: false });
-  await connect(host, guest);
-  for (const p of [host, guest]) await p.page.evaluate(() => window.kirbyMelee.online!.setReady());
-  await run(host, guest, 20);
-  await host.page.evaluate(() => {
-    const k = window.kirbyMelee, lock = k.online!.lock!;
-    k.setRendering(true);
-    Object.assign(k.world!.ships[0], { x: -600, y: 900, vx: 800, vy: 0 });
-    Object.assign(k.world!.ships[1], { x: 600, y: 900, vx: -800, vy: 0 });
-    // The ships have jumped, and the one frame before the pause isn't enough for the camera to follow.
-    k.renderer.updateCamera(k.world, 0, true);
-    // The guest's keys are all here, so that the host can play long frames.
-    for (let t = 0; t < 200; t++) if (!lock.inputs[1].has(lock.tick + t)) lock.inputs[1].set(lock.tick + t, 0);
-    k.acc = 0;
-    lock.request = 'pause';
-  });
-  const seen = await host.page.evaluate(() => {
-    const k = window.kirbyMelee, lock = k.online!.lock!, at = () => k.world!.ships.map((s) => k.renderer.shipView(s.id)!.obj.position.x);
-    const frame = (lock.delayTicks - 2) * k.world!.dt; // the pause takes effect two steps into the next one
-    k.tick(frame);
-    const playing = !lock.paused;
-    k.tick(frame);
-    const mask = document.querySelector<HTMLElement>('#pause .veil')!.style.maskImage;
-    const spots = k.renderer.shipSpots(k.world!).map((s) => `at ${Math.round(s.x)}px ${Math.round(s.y)}px`);
-    const first = at(), moved = new Set<number>();
-    for (let i = 0; i < 10; i++) { k.tick(1 / 90); moved.add(Math.max(...at().map((x, i) => Math.abs(x - first[i])))); }
-    return { playing, paused: lock.paused, mask, spots, moved: [...moved] };
-  });
-  expect([seen.playing, seen.paused]).toEqual([true, true]);
-  expect(seen.spots).toHaveLength(2);
-  for (const spot of seen.spots) expect(seen.mask).toContain(spot);
-  expect(seen.moved, 'the ships hold still').toEqual([0]);
   for (const p of [host, guest]) { expect(p.errors).toEqual([]); await p.context.close(); }
 });

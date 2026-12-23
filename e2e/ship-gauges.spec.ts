@@ -1,7 +1,6 @@
-// Crew and energy gauges: thin arcs just outside each ship's player ring (src/views/ship.ts).
-import { test, expect, openGame, noPixels } from './fixtures.ts';
+// Crew and energy gauges, thin arcs just outside each ship's player ring (src/views/ship.ts), as drawn. What they are told to show: test/scene.test.ts.
+import { test, expect, openGame, noPixels, noReflections } from './fixtures.ts';
 import type { Page } from '@playwright/test';
-import type { BufferGeometry, RingGeometry } from 'three';
 
 // Small: these tests read a few pixels and draw calls, and software GL pays per pixel.
 test.use({ viewport: { width: 640, height: 400 } });
@@ -20,34 +19,9 @@ async function startStill(page: Page): Promise<void> {
   });
 }
 
-test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no brighter than its ring', async ({ page }) => {
-  await noPixels(page);
-  await openGame(page);
-  await startStill(page);
-  const seen = await page.evaluate(() => {
-    const k = window.kirbyMelee, s = k.world!.ships[0];
-    const view = k.renderer.shipView(s.id)!;
-    const u = view.model.gauges!.mesh.material.uniforms;
-    const read = () => ({ crew: u.crew.value, energy: u.energy.value, opacity: u.opacity.value });
-    const full = read();
-    s.crew = s.cfg.crew / 2; s.energy = s.cfg.energy.max / 4;
-    k.renderer.render(k.world, 1 / 60);
-    const hurt = read();
-    s.cloak = 1;
-    const cloaked = [];
-    for (let i = 0; i < 20; i++) {
-      k.renderer.render(k.world, 1 / 60);
-      cloaked.push({ gauge: u.fillOpacity.value * u.opacity.value, ring: view.model.ring!.material.opacity });
-    }
-    return { full, hurt, cloaked };
-  });
-  expect(seen.full).toEqual({ crew: 1, energy: 1, opacity: 1 });
-  expect(seen.hurt).toEqual({ crew: 0.5, energy: 0.25, opacity: 1 });
-  for (const c of seen.cloaked) expect(c.gauge).toBeLessThanOrEqual(c.ring + 1e-6);
-});
-
 test('crew lights the left of the ring and energy the right, from the bottom up, whichever way the ship faces', async ({ page }) => {
-  await openGame(page);
+  await noReflections(page);
+  await openGame(page, { query: '?quality=low' });
   await startStill(page);
   const lit = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer, w = k.world!;
@@ -123,56 +97,4 @@ test('each ship\'s gauges are one draw call a frame', async ({ page }) => {
     return counts;
   });
   expect(draws).toEqual([1, 1]);
-});
-
-test('the gauges are half as thick as the player ring, the same for every ship', async ({ page }) => {
-  await noPixels(page);
-  await openGame(page);
-  await startStill(page);
-  const widths = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    const width = (m: { geometry: BufferGeometry }) => {
-      const { innerRadius, outerRadius } = (m.geometry as RingGeometry).parameters;
-      return outerRadius - innerRadius;
-    };
-    return k.world!.ships.map((s) => {
-      const { model } = k.renderer.shipView(s.id)!;
-      return { ring: width(model.ring!) * s.r, gauge: width(model.gauges!.mesh) * s.r };
-    });
-  });
-  for (const w of widths) expect(w.gauge).toBeCloseTo(w.ring / 2, 6);
-  expect(widths[0].gauge).toBeCloseTo(widths[1].gauge, 6);
-});
-
-test('render.showShipGauges false leaves them out', async ({ page }) => {
-  await noPixels(page);
-  await openGame(page, { tweaks: { 'config/game.json': { render: { showShipGauges: false } } } });
-  await startStill(page);
-  const gauges = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    return k.world!.ships.map((s) => !!k.renderer.shipView(s.id)!.model.gauges);
-  });
-  expect(gauges).toEqual([false, false]);
-});
-
-test('pressing an ability without the energy blinks the energy arc of a ship flown here, not the computer\'s', async ({ page }) => {
-  await noPixels(page);
-  await openGame(page);
-  const seen = await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, false], seed: 5 });
-    k.tick(1 / 60);
-    const w = k.world!;
-    const refused = () => w.ships.map((s) => k.renderer.shipView(s.id)!.model.gauges!.mesh.material.uniforms.refused.value);
-    const press = () => { for (const s of w.ships) { s.energy = 0; w.emit({ type: 'refused', id: s.id, slot: 'primary' }); } k.renderer.render(w, 1 / 60); };
-    const before = refused();
-    press();
-    const after = refused();
-    for (let i = 0; i < 40; i++) k.renderer.render(w, 1 / 60);
-    return { before, after, later: refused() };
-  });
-  expect(seen.before).toEqual([0, 0]);
-  expect(seen.after[0]).toBeGreaterThan(0.9);
-  expect(seen.after[1]).toBe(0);
-  expect(seen.later).toEqual([0, 0]);
 });

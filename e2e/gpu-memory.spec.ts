@@ -187,6 +187,7 @@ test('a planet whose picture arrives after the next match has begun is never sho
 
 test('the pictures of explosions are made once, and the next renderer goes on with them', async ({ page }) => {
   await noPixels(page);
+  await plainPictures(page);
   await openGame(page);
   const drawn = () => page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(true); k.tick(1 / 60); });
   await drawn();

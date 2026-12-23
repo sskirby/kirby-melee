@@ -1,16 +1,8 @@
 // What really reaches GoatCounter and Sentry (src/telemetry.ts): off in tests unless ?telemetry turns it on.
 // What the game reports, and when, is in test/reports.test.ts.
-import { test, expect, openGame, waitForGame } from './fixtures.ts';
-import { errorsSent, logsSent } from './sentry-reports.ts';
+import { test, expect, openGame } from './fixtures.ts';
+import { errorsSent, logsSent, sendNow } from './sentry-reports.ts';
 import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
-
-/** Sentry gathers what it is told for some seconds, unless the page goes out of sight: have it send all of it now. */
-const sendNow = (page: Page) => page.evaluate(() => {
-  Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true });
-  document.dispatchEvent(new Event('visibilitychange'));
-  delete (document as { visibilityState?: unknown }).visibilityState;
-});
 
 test('counts the page view and each match started, only when reporting is on', async ({ page }) => {
   const hits: URL[] = [];
@@ -147,7 +139,7 @@ test('a dropped connection or a browser without WebGL, which the player can mend
   const list = JSON.parse(await readFile('config/ships/index.json', 'utf8'));
   await page.route('**/config/ships/my_secret_ship.json', (route) => route.abort());
   await openGame(page, { query: '?telemetry', tweaks: { 'config/ships/index.json': { ships: [...list.ships, 'my_secret_ship'] } }, wait: false });
-  await expect.poll(() => logged(/^Could not download config\/ships\/custom\.json/), { timeout: 15000 }).toEqual([['warn', 'config', 'yes']]);
+  await expect.poll(async () => { await sendNow(page); return logged(/^Could not download config\/ships\/custom\.json/); }, { timeout: 15000 }).toEqual([['warn', 'config', 'yes']]);
   await page.addInitScript(() => {
     const { getContext } = HTMLCanvasElement.prototype;
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
@@ -157,7 +149,7 @@ test('a dropped connection or a browser without WebGL, which the player can mend
   await page.unroute('**/config/ships/my_secret_ship.json');
   await page.route('**/config/ships/my_secret_ship.json', async (route) => route.fulfill({ json: { ...JSON.parse(await readFile('config/ships/talon_interceptor.json', 'utf8')), id: 'my_secret_ship' } }));
   await page.reload();
-  await expect.poll(() => logged(/WebGL 2/), { timeout: 15000 }).toEqual([['warn', 'webgl', 'yes']]);
+  await expect.poll(async () => { await sendNow(page); return logged(/WebGL 2/); }, { timeout: 15000 }).toEqual([['warn', 'webgl', 'yes']]);
   const { attributes } = logsSent(bodies).find((l) => l.body.includes('WebGL 2'))!;
   expect(attributes.user_agent.value).toBe(await page.evaluate(() => navigator.userAgent));
   expect([attributes.quality.value, attributes.touch.value]).toEqual(['high', 'no']);
@@ -194,13 +186,12 @@ test('opening an invite link sends its room code to neither GoatCounter nor Sent
   });
   await page.route(/peerjs\.com/, (route) => route.abort()); // no matchmaking server: joining fails, which is reported too
   // Reached from another page with the code in its address, as after a reload without it.
-  await page.goto('/?telemetry&join=QWXYZ', { referer: `${baseURL}?join=QWXYZ` });
-  await waitForGame(page);
+  await openGame(page, { query: '?telemetry&join=QWXYZ', referer: `${baseURL}?join=QWXYZ` });
   expect(await page.evaluate(() => document.referrer)).toContain('QWXYZ');
+  await page.waitForFunction(() => '__SENTRY__' in window);
   // Sentry has sent the page load and what a match measured.
   await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.trackMatch(); for (let i = 0; i < 40; i++) k.matchStats!.frame(16); k.endTracking('quit'); });
-  await sendNow(page);
-  await expect.poll(() => ['pageload', 'game.match'].filter((op) => !bodies.some((b) => b.includes(`"${op}"`))), { timeout: 45_000 }).toEqual([]);
+  await expect.poll(async () => { await sendNow(page); return ['pageload', 'game.match'].filter((op) => !bodies.some((b) => b.includes(`"${op}"`))); }, { timeout: 45_000 }).toEqual([]);
   expect(sent.some((s) => s.includes('goatcounter.com'))).toBe(true);
   expect(sent.flatMap((s) => s.match(/.{0,80}QWXYZ/g) ?? [])).toEqual([]);
 });

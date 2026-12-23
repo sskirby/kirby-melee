@@ -1,5 +1,13 @@
-// Reads what the game sent to Sentry, for the browser tests: the bodies of its requests, which are envelopes (a line of
-// header, then two lines for each item: its header and what it holds).
+// What the game sent to Sentry, for the browser tests: how to have it sent at once, and to read it from the bodies of its
+// requests, which are envelopes (a line of header, then two lines for each item: its header and what it holds).
+import type { Page } from '@playwright/test';
+
+/** Sentry gathers what it is told for some seconds, unless the page goes out of sight: have it send all of it now. */
+export const sendNow = (page: Page) => page.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete (document as { visibilityState?: unknown }).visibilityState;
+});
 
 const itemsOf = (bodies: string[], type: string): string[] => bodies.flatMap((body) => {
   const lines = body.split('\n');

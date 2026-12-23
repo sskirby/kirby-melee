@@ -2,13 +2,14 @@
 // Nothing is drawn (test/bare-game.ts), so how it looks, and that the shaders compile, is checked in e2e/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Mesh, Object3D, RingGeometry, ShaderMaterial } from 'three';
+import type { Mesh, MeshBasicMaterial, Object3D, RingGeometry, ShaderMaterial } from 'three';
 import { openGame } from './bare-game.ts';
-import type { Radians } from '../src/angles.ts';
+import { toRadians, type Degrees, type Radians } from '../src/angles.ts';
 import type { Game } from '../src/main.ts';
 import type { AsteroidView } from '../src/views/asteroid.ts';
 import type { SolidMesh } from '../src/views/view.ts';
 import type { Ship } from '../src/entities.ts';
+import type { TweakFiles } from '../src/types.ts';
 
 const NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
 
@@ -445,4 +446,129 @@ test('the scene is still worked out after a change of rules, which makes another
   k.tick(1 / 60);
   assert.notEqual(k.renderer, before);
   assert.ok(k.renderer.shipView(k.world!.ships[0].id));
+});
+
+/** The arrows out of the well (src/fx/way-out.ts) of two ships at rest just above the central body that point straight out, the second flown by the computer. */
+async function sinking(tweaks?: TweakFiles) {
+  const { game: k } = await openGame({ tweaks });
+  k.startMatch({ ships: ['dominion_wedge', 'dominion_wedge'], humans: [true, false], seed: 5 });
+  k.setRendering(true);
+  k.tick(1 / 60);
+  const { ships } = k.world!;
+  ships.forEach((s, i) => Object.assign(s, { x: i ? -250 : 250, y: 0, vx: 0, vy: 0, angle: i ? Math.PI : 0 }));
+  /** The colour of each ship's arrow, if it shows. */
+  const now = () => ships.map(({ id }) => {
+    const mesh = (k.renderer.views.get(id) as unknown as { arrow?: { mesh: Mesh<never, ShaderMaterial> } }).arrow?.mesh;
+    return mesh?.visible ? mesh.material.uniforms.uColor.value.getHexString() as string : null;
+  });
+  /** The same after a second of drawing, without time passing in the world. */
+  const later = () => { for (let i = 0; i < 60; i++) k.renderer.render(k.world, 1 / 60); return now(); };
+  return { k, s: ships[0], now, later };
+}
+
+test('a player\'s ship stuck in the well gets an arrow, which turns green once it points that way', async () => {
+  const { k, s, now, later } = await sinking(), [turn, computer] = later();
+  assert.ok(turn);
+  assert.equal(computer, null, 'only for people');
+  s.angle = toRadians(75 as Degrees);
+  assert.equal(later()[0], '4dff88');
+  // Climbing out fast, it keeps its colour while it fades.
+  const { vx } = s;
+  s.vx = 900;
+  k.renderer.render(k.world, 1 / 60);
+  s.vx = vx;
+  assert.equal(now()[0], '4dff88');
+  s.cloak = 1;
+  assert.equal(later()[0], null, 'it would give a cloaked ship away');
+  s.cloak = 0;
+  assert.ok(later()[0]);
+  s.x = 1200;
+  assert.equal(later()[0], null);
+});
+
+test('the arrow goes when nobody steers the ship any more, and at once when the picture jumps', async () => {
+  const { k, s, now, later } = await sinking();
+  assert.ok(later()[0]);
+  k.renderer.views.get(s.id)!.cut!();
+  assert.equal(now()[0], null);
+  assert.ok(later()[0]);
+  // At once, since time stands still on some screens. (A replay, too, plays while the match is over.)
+  k.state = 'over';
+  k.tick(0);
+  assert.equal(now()[0], null);
+});
+
+test('the arrow can be turned off', async () => {
+  const { later } = await sinking({ 'config/game.json': { render: { showWayOut: false } } });
+  assert.deepEqual(later(), [null, null]);
+});
+
+test('the gauges show each ship\'s crew and energy, and a cloaked ship\'s are no brighter than its ring', async () => {
+  const { k, w, r } = await fighting(['red_marlin', 'bastion_carrier'], 5), [s] = w.ships;
+  k.tick(1 / 60);
+  const { model } = r.shipView(s.id)!, u = model.gauges!.mesh.material.uniforms;
+  const read = () => ({ crew: u.crew.value, energy: u.energy.value, opacity: u.opacity.value });
+  assert.deepEqual(read(), { crew: 1, energy: 1, opacity: 1 });
+  s.crew = s.cfg.crew / 2;
+  s.energy = s.cfg.energy.max / 4;
+  r.render(w, 1 / 60);
+  assert.deepEqual(read(), { crew: 0.5, energy: 0.25, opacity: 1 });
+  s.cloak = 1;
+  for (let i = 0; i < 20; i++) {
+    r.render(w, 1 / 60);
+    const gauge = u.fillOpacity.value * u.opacity.value, ring = (model.ring!.material as MeshBasicMaterial).opacity;
+    assert.ok(gauge <= ring + 1e-6, `${gauge}, and the ring ${ring}`);
+  }
+});
+
+test('the gauges are half as thick as the player ring, the same for every ship, and there only if the config says so', async () => {
+  const { k, w, r } = await fighting(['red_marlin', 'bastion_carrier'], 5);
+  k.tick(1 / 60);
+  const [a, b] = w.ships.map((s) => {
+    const { model } = r.shipView(s.id)!, width = (m: { geometry: unknown }) => { const { innerRadius, outerRadius } = (m.geometry as RingGeometry).parameters; return (outerRadius - innerRadius) * s.r; };
+    near(width(model.gauges!.mesh), width(model.ring!) / 2, 1e-6);
+    return width(model.gauges!.mesh);
+  });
+  near(a, b, 1e-6);
+
+  const { game: without } = await openGame({ tweaks: { 'config/game.json': { render: { showShipGauges: false } } } });
+  const { ships } = fight(without, ['red_marlin', 'bastion_carrier'], 5);
+  without.tick(1 / 60);
+  assert.deepEqual(ships.map((s) => !!without.renderer.shipView(s.id)!.model.gauges), [false, false]);
+});
+
+test('pressing an ability without the energy blinks the energy arc of a ship flown here, not the computer\'s', async () => {
+  const { game: k } = await openGame(), r = k.renderer;
+  k.startMatch({ ships: ['bastion_carrier', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  k.setRendering(true);
+  k.tick(1 / 60);
+  const w = k.world!, refused = () => w.ships.map((s) => r.shipView(s.id)!.model.gauges!.mesh.material.uniforms.refused.value as number);
+  assert.deepEqual(refused(), [0, 0]);
+  for (const s of w.ships) { s.energy = 0; w.emit({ type: 'refused', id: s.id, slot: 'primary' }); }
+  r.render(w, 1 / 60);
+  const [mine, computers] = refused();
+  assert.ok(mine > 0.9, `${mine}`);
+  assert.equal(computers, 0);
+  for (let i = 0; i < 40; i++) r.render(w, 1 / 60);
+  assert.deepEqual(refused(), [0, 0]);
+});
+
+test('a ship under a held beam glows until the beam is let go, then goes dark at once', async () => {
+  const { k, w, r } = await fighting(['bastion_carrier', 'zealot_lantern'], 5), [a, b] = w.ships, key = k.config.controls.players[1].secondary;
+  Object.assign(a, { x: -200, y: 700, vx: 0, vy: 0, angle: 0 });
+  Object.assign(b, { x: 150, y: 700, vx: 0, vy: 0, angle: Math.PI });
+  const level = () => r.shipView(a.id)!.hitFlash.glow.level;
+  k.keys.down.add(key);
+  for (let i = 0; i < 60; i++) { k.tick(1 / 60); if (i >= 30) assert.ok(level() > 0.3, `frame ${i}: ${level()}`); }
+  // Let go just after a hit, when the glow would otherwise wait for the next one.
+  for (let i = 0, { crew } = a; i < 30 && a.crew === crew; i++) k.tick(1 / 60);
+  k.keys.down.delete(key);
+  play(k, 9);
+  assert.equal(level(), 0);
+});
+
+test('a local pause shows only the players\' own ships when cloaked, not the computer\'s', async () => {
+  const { game: k } = await openGame();
+  k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, false], seed: 5 });
+  assert.deepEqual([...k.playersShips()], [k.world!.ships[0].id]);
 });

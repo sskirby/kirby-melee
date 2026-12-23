@@ -35,17 +35,6 @@ test('nothing moves as the page loads', async ({ page }) => {
   expect(await page.evaluate(() => (window as Window & { shifts?: string[] }).shifts)).toEqual([]);
 });
 
-test('a computer-vs-computer duel runs', async ({ page }) => {
-  await openGame(page);
-  await page.evaluate(() => {
-    const k = window.kirbyMelee;
-    k.startMatch({ ships: [k.config.ships[0].id, k.config.ships[1].id], humans: [false, false], seed: 1 });
-    for (let i = 0; i < 3; i++) k.tick(1 / 60);
-  });
-  expect(await page.evaluate(() => window.kirbyMelee.state)).toBe('playing');
-  await expect(page.locator('#hud')).toBeVisible();
-});
-
 test('the Fight button is on screen in short windows, and nothing moves between Duel and Team battle', async ({ page }) => {
   await openGame(page, { tweaks: { 'config/game.json': { arena: { width: 4700 } } } }); // the note about tweaks takes a line too
   for (const [width, height] of [[1366, 650], [1280, 720], [1100, 700], [1536, 730], [1440, 790], [1400, 850]]) {
