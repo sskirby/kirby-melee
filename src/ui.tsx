@@ -17,7 +17,7 @@ import { flushSync } from 'react-dom';
 import { keyLabel } from './input.ts';
 import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
-import { GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews } from './gauntlet-ui.tsx';
+import { GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews } from './gauntlet-ui.tsx';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
 import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
@@ -147,6 +147,7 @@ function Announcer({ g }: GameProps) {
     ...waitNews(g),
     screen: screenNews(g),
     tally: g.overlay === 'over' || g.overlay === 'replay' /* or it is read again afterwards */ ? (g.gauntlet ? runScoreNews(g) : tallyNews(g)) : '',
+    sending: g.overlay === 'over' ? sendingNews(g) : '',
     roasts: result ? roastLines(g).join(' ') : '',
     next: g.overlay === 'between' && !g.parted ? `Next: ${nextShips(g).join(' vs ')}.` : '',
     note: noteNews(g),
@@ -748,7 +749,7 @@ function Over({ g }: GameProps) {
   if (!r) return null;
   const again = !g.online || g.online.sameAgain;
   return (
-    <Overlay id="over" bar={!!g.online}>
+    <Overlay id="over" bar={!!g.online} dense={!!g.gauntlet /* with a run to send, there is more on it */}>
       <Title small={isLong(r.title)} color={r.color}>{r.title}</Title>
       {/* (Side by side on a phone, to leave more of its low screen to the buttons.) */}
       <div className="flex flex-col items-center gap-3.5 phone:flex-row phone:flex-wrap phone:justify-center phone:gap-x-6 phone:gap-y-1">

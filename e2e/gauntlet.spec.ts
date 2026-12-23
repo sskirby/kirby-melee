@@ -72,6 +72,41 @@ for (const [where, viewport, hasTouch] of [['a full list', { width: 960, height:
   });
 }
 
+test('the leaderboard: look at it from the menu, and send a run to it by mouse under a typed name', async ({ page }) => {
+  const shown = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i ? `Pilot ${i}` : 'Ann', ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: ['gyros'], repairs: 1, at: i }));
+  const sent: string[] = [], headers = { 'access-control-allow-origin': '*' };
+  await page.route(/workers\.dev\/runs/, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { runs: shown }, headers });
+    sent.push(route.request().postDataJSON().name);
+    return route.fulfill({ status: 202, json: { taken: true }, headers });
+  });
+  await openGauntlet(page);
+  await page.getByRole('button', { name: 'Leaderboard' }).click();
+  const runs = page.locator('.shared-runs li');
+  await expect(runs).toHaveCount(30);
+  await runs.last().getByRole('button').click();
+  await expect(page.locator('.shared-runs .picks')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.shared-runs .picks')).toHaveText('Gyros, 1 repair');
+  await page.getByRole('button', { name: 'Your best runs' }).click();
+  await expect(page.locator('#gauntlet')).toContainText('None yet');
+
+  await page.locator('#btn-fight').click();
+  await tick(page);
+  await destroy(page, 1);
+  await offers(page).first().click();
+  await destroy(page, 0);
+  await expect(page.locator('#send-run'), 'a copy that is no release can\'t send').toHaveCount(0);
+  await page.evaluate(() => { const g = window.kirbyMelee; g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [0], keys: 'AAAA', points: 9 }; g.render(); });
+  await expect(page.locator('#btn-send-run')).toBeDisabled();
+  await page.locator('#run-name').pressSequentially('Sam R');
+  await page.keyboard.press('Enter'); // leaves the box, and starts no new run
+  await tick(page);
+  expect(await state(page)).toBe('over');
+  await page.locator('#btn-send-run').click();
+  await expect(page.locator('#send-run')).toHaveText(/^Sent! /);
+  expect(sent).toEqual(['Sam R']);
+});
+
 test('the player\'s keys take the focus back from "End the run"', async ({ page }) => {
   await openGauntlet(page);
   await press(page, 'Enter');
@@ -150,6 +185,16 @@ test.describe('on a small phone', () => {
       k.render();
     });
     const { scrollHeight, clientHeight } = await page.locator('#gauntlet-between').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
+    expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
+  });
+
+  test('the result fits without scrolling, with a run to send', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('gauntlet'); k.choose(0, 'talon_interceptor'); k.startMatch({ seed: 5 }); });
+    await destroy(page, 0);
+    await page.evaluate(() => { const g = window.kirbyMelee; g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [], keys: 'AAAA', points: 9 }; g.render(); });
+    await expect(page.locator('#btn-send-run')).toBeVisible();
+    const { scrollHeight, clientHeight } = await page.locator('#over').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
     expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
   });
 

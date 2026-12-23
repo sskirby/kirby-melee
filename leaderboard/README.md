@@ -6,6 +6,7 @@ pressed, and came to the points it shows.
 | Part | Where |
 |---|---|
 | The run as it is sent | `src/sent-run.ts`, with its keys from `src/run-keys.ts` |
+| The game's side: loading the list, sending a run, and the service's address | `src/leaderboard.ts` |
 | The service that takes runs and gives out the list, a Cloudflare Worker | `leaderboard/worker.ts` |
 | Its database, Cloudflare's D1 | `leaderboard/migrations/` |
 | Playing a run again | `src/gauntlet-replay.ts`, started by `tools/replay-run.ts` |
@@ -31,7 +32,8 @@ A replay can't tell who pressed the keys, or how fast the game ran while they di
 ## A new list
 
 Raise `SEASON` in `src/sent-run.ts` when a change to the balance or the points makes new runs unfair to compare with
-old ones. Runs played on that release or a later one go on a new list. The old lists stay in the database.
+old ones. Runs played on that release or a later one go on a new list. The old lists stay in the database, and the
+service still gives them out (`/runs?season=1`), but the game shows only the newest.
 
 ## Taking an entry off
 

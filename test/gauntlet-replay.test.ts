@@ -58,20 +58,20 @@ test('a run that was not played like that does not count', async () => {
 test('only a finished run of the game as released, with a win in it, can be sent', async () => {
   const p = await goodRun(), { game } = p;
   assert.ok(game.runToSend);
-  const { release } = game;
+  const { release } = game, sendable = () => game['sendable'](game.gauntlet!);
   game.release = { ...release, id: 'dev' };
-  assert.equal(game.runToSend, null, 'nobody could tell what it was played on');
+  assert.equal(sendable(), null, 'nobody could tell what it was played on');
   game.release = { ...release, rules: 'other' };
-  assert.equal(game.runToSend, null, 'the page had another release\'s config');
+  assert.equal(sendable(), null, 'the page had another release\'s config');
   game.release = release;
   game.tweaksInUse = 1;
-  assert.equal(game.runToSend, null, 'tweaked');
+  assert.equal(sendable(), null, 'tweaked');
   game.tweaksInUse = 0;
   const log = game['runKeys'], { steps } = log;
   log.steps = 400_001;
-  assert.equal(game.runToSend, null, 'longer than the leaderboard plays');
+  assert.equal(sendable(), null, 'longer than the leaderboard plays');
   log.steps = steps;
-  assert.ok(game.runToSend);
+  assert.ok(sendable());
   game.startMatch({ seed: 3 });
   assert.equal(game.runToSend, null, 'still being flown');
   p.destroy(0);
