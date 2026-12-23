@@ -599,6 +599,7 @@ test('players can mend a wrong code, an old copy, their connection or browser; a
   for (const kind of ['timeout', 'network', 'socket-closed', 'disconnected']) {
     assert.deepEqual(['server', 'connect', 'answer'].map((stage) => playersCanMend(kind, stage)), [false, true, true], kind);
   }
+  assert.equal(playersCanMend('lost', 'server'), true, 'a host that had reached it');
 });
 
 test('invite codes stay out of addresses sent in reports', () => {
