@@ -85,7 +85,7 @@ Fires shots that fly on their own. Shots are energy bolts unless they have mass 
 | `explode` |  | Blows up on contact, or at the end of its life: { radius, damage, push, hurtsOwner, chain: { radiusPerSize } }. With chain, every asteroid in the blast blows up too. |
 | `spawnAt` |  | "enemy" beams the shot in right beside the enemy (if it is within `range`), drifting with it. |
 | `zone` |  | Leaves a damaging field where it stops: { radius, damagePerSecond, duration (s) }. |
-| `orbit` |  | Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again. |
+| `orbit` |  | Circles the ship until an enemy comes close, then homes in: { radius, degPerSecond, strikeRange, strikeTime (s) }. It homes in for strikeTime, or for what is left of its `lifetime` since it was thrown if that is less, or if strikeTime is 0 or left out. One that an enemy turns round (`subvert`) has at least half its lifetime left again, whatever strikeTime is. |
 | `returns` |  | Flies back after `after` seconds (or a hit) and refunds energy when caught: { after, refund, turnRate }. |
 | `holdCharge` |  | Charges while the key is held and fires on release, damage and size scaled by charge: { maxTime (s), drainPerSecond, maxMultiplier }. |
 | `inheritVelocity` | `true` | Shots start with the ship's velocity added to their own. |

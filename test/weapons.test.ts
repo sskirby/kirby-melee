@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { ability } from './helpers.ts';
 import { ships, still, weightless, byId, duel, run, hold, withAbility } from './arena.ts';
 import { damageShip } from '../src/sim/damage.ts';
+import { subvertShot } from '../src/sim/abilities.ts';
 import { applyStatus } from '../src/sim/ships.ts';
 import type { Ship, SimEvent, World } from '../src/sim.ts';
 import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
@@ -756,6 +757,18 @@ test('a knife missile with no lifetime still has only its strike time once it br
   assert.ok(knife.alive);
   run(w, 0.2);
   assert.equal(knife.alive, false);
+});
+
+test('a knife missile with no lifetime has none again once an effector turns it round in mid-strike', () => {
+  const { w, s, t } = duel('polite_disagreement', 'polite_disagreement', { rules: weightless, aCfg: withAbility('polite_disagreement', 'primary', { lifetime: 0 }) });
+  t.x = s.x + 300; t.y = s.y;
+  w.useAbility(s, 'primary');
+  const knife = w.projectiles[0];
+  w.step([{}]);
+  assert.ok(knife.launched && knife.lifetime);
+  subvertShot(w, t, knife, ability(t.cfg, 'secondary', 'area'));
+  assert.equal(knife.owner, t);
+  assert.equal(knife.lifetime, 0);
 });
 
 test('a knife missile is used up on a rock or a shot that can be shot down, circling or striking', () => {
