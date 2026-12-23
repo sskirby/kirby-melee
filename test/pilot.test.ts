@@ -76,6 +76,11 @@ const rows: Row[] = [
   { ship: 'ragnarok_ark', slot: 'secondary', type: 'projectile', decision: 'beams a bomb onto an enemy in range, wherever the nose points', press: enemyAt(600, 180), leave: enemyAt(850) },
   { ship: 'polite_disagreement', slot: 'primary', type: 'projectile', decision: 'sends out orbiting knives before the enemy is close', press: enemyAt(1000, 180), leave: enemyAt(1200) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova that would catch itself', press: enemyAt(420), leave: enemyAt(300) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy rushing in, which it would meet close by', press: enemyAt(420), leave: both(enemyAt(420), comingAtUs(150)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova with a rock in the way close by', press: both(enemyAt(420), rockAt(200, 90)), leave: both(enemyAt(420), rockAt(200)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into an enemy shot', press: both(enemyAt(420), shotAt(100)), leave: both(enemyAt(420), shotAhead(300)) },
+  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova at an enemy that faces it and would shoot it down', press: both(enemyAt(420), turnedFromUs(60)), leave: both(enemyAt(420), turnedFromUs(30)) },
+  { ship: withAbility('nova_ascendant', 'secondary', { shootable: false }), slot: 'secondary', type: 'projectile', decision: 'throws a nova that cannot be shot down at an enemy that faces it, but not at one too close', press: both(enemyAt(420), turnedFromUs(0)), leave: both(enemyAt(300), turnedFromUs(0)) },
   { ship: 'shard_lattice', slot: 'primary', type: 'projectile', decision: 'holds its crystal in flight, and bursts it beside the enemy', press: both(enemyAt(600), crystalShortOfEnemyBy(300)), leave: both(enemyAt(600), crystalShortOfEnemyBy(80)) },
   { ship: 'scrap_krusha', slot: 'secondary', type: 'projectile', decision: 'throws its claw, but not while it has the enemy hooked', press: enemyAt(300), leave: both(enemyAt(300), hooked) },
   { ship: 'mire_leech', slot: 'secondary', type: 'projectile', decision: 'lays mines when the enemy is near, wherever the nose points', press: enemyAt(400, 180), leave: enemyAt(500) },
@@ -186,6 +191,18 @@ function crystalShortOfEnemyBy(gap: number): Setup {
   };
 }
 function facingUs({ t }: Scene): void { t.angle = fromDegrees(180); }
+/** The enemy is heading straight at us (to our left) at this speed, whichever way its nose points. */
+function comingAtUs(speed: number): Setup { return ({ t }) => { t.vx = -speed; }; }
+/** The enemy's nose is this far round from pointing at us. */
+function turnedFromUs(degreesOff: number): Setup { return ({ t }) => { t.angle = fromDegrees(180 - degreesOff); }; }
+/** A rock hanging this far from us, so far round from our nose. */
+function rockAt(distance: number, degreesOff = 0): Setup {
+  return ({ w, s }) => { w.arena.placeFrom(w.spawnAsteroid({ x: 0, y: 0, vx: 0, vy: 0, r: 20 }), s, fromDegrees(degreesOff), distance); };
+}
+/** An enemy shot this far ahead of us, coming straight at us. */
+function shotAhead(distance: number): Setup {
+  return (at) => { shotAt(0, { vx: -400, vy: 0 })(at); at.w.arena.placeFrom(at.w.projectiles[0], at.s, radians(0), distance); };
+}
 function startingOut({ w }: Scene): void { w.time = 1; }
 function burning({ s }: Scene): void { s.channel = ability(s.cfg, 'secondary', 'channel'); }
 function cloaked({ t }: Scene): void { t.cloak = 3; }

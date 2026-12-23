@@ -7,6 +7,7 @@
 import { type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
 import type { World, Ship, Projectile } from './sim.ts';
+import type { Point } from './entities.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
@@ -153,8 +154,12 @@ const CHARGE_START_RANGES = 1.3;
 const CHARGE_START_AIM = fromDegrees(60);
 /** Launch shots that orbit us with an enemy within this distance. */
 const ORBIT_SHOT_DISTANCE = 1100;
-/** Don't throw a bomb that hurts its owner at an enemy less than this beyond where its blast reaches us. */
+/** Don't throw a bomb that hurts its owner at an enemy less than this beyond where its blast reaches us, nor if it would go off that near. */
 const OWN_BLAST_ROOM = 60;
+/** Throw one that can be shot down only while the enemy's nose is turned this far from us: one that faces us hits it before it is clear of us. */
+const BOMB_FACING_AWAY = fromDegrees(45);
+/** Step of the forecast of where it goes off. */
+const BOMB_FORECAST_STEP = 0.05;
 /** Burst a crystal when it is this close to the enemy's hull... */
 const BURST_DISTANCE = 90;
 /** ...or this long before it would expire. */
@@ -688,7 +693,30 @@ export class AIPilot {
       return this.hostileWithin(range + WIDE_SHOT_MARGIN) || distance < range + enemy.r;
     }
     const tolerance = ab.homing ? HOMING_AIM : sit.hitTolerance(this.minimumAim.shot, enemy.r) + toRadians(ab.spread ?? degrees(0)) * SPREAD_TOLERANCE_SHARE;
-    return distance < range && sit.aimedWithin(tolerance);
+    return distance < range && sit.aimedWithin(tolerance) && !this.bombsUs(ab, enemy);
+  }
+
+  /**
+   * Would the blast of this shot, fired now, catch us too? Either because it meets something (or runs out of
+   * time) while we are near, if everything keeps drifting as it does now, or because the enemy is facing us
+   * and can shoot it down on the way.
+   */
+  bombsUs(ab: ProjectileAbility, enemy: Ship): boolean {
+    if (!ab.explode?.hurtsOwner) return false;
+    const w = this.world, s = this.ship, { arena } = w;
+    if (ab.shootable && within(normAngle(arena.bearing(enemy, s) - enemy.angle), BOMB_FACING_AWAY)) return true;
+    const ownSpeed = ab.inheritVelocity ? ab.inheritFraction ?? 1 : 0;
+    const bomb = { ...arena.pointFrom(s, s.angle, s.r), vx: s.vx * ownSpeed + cos(s.angle) * ab.speed, vy: s.vy * ownSpeed + sin(s.angle) * ab.speed };
+    const us = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
+    const inTheWay = [...w.hostileTargets(s), ...w.solidAsteroids(), ...w.projectiles.filter((p) => p.owner.player !== s.player)]
+      .map((b) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, falls: b.kind !== 'projectile' || b.gravity }));
+    const meets = (b: Point & { r: number }) => arena.distance(bomb, b) < b.r + ab.radius;
+    for (let t = 0; t < ab.lifetime && !(meets(w.centralBody) || (!ab.fuse && inTheWay.some(meets))); t += BOMB_FORECAST_STEP) {
+      w.integrate(bomb, ab.gravity, BOMB_FORECAST_STEP);
+      w.integrate(us, true, BOMB_FORECAST_STEP);
+      for (const b of inTheWay) w.integrate(b, b.falls, BOMB_FORECAST_STEP);
+    }
+    return arena.distance(bomb, us) < ab.explode.radius + s.r + OWN_BLAST_ROOM;
   }
 
   /** Fire a beam? */
