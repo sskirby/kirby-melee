@@ -133,6 +133,21 @@ test('a number the game cannot work with is refused', async () => {
   await assert.rejects(load({ [TALON]: { mass: -6 } }), /mass must be more than 0, not -6/);
 });
 
+test('an ability whose numbers of shots multiply to far too many is refused', async () => {
+  const gun = (primary: object) => load({ [TALON]: { primary } });
+  const many = { count: 25, spread: 90 }, message = /talon_interceptor\.json: primary makes 525 shots each time it is used \(shards counted too\), and must make at most 500/;
+  await assert.rejects(gun({ ...many, muzzles: null, burst: { count: 20 } }), message); // 500 of each froze the page
+  await assert.rejects(gun({ ...many, muzzles: null, salvo: { count: 21, interval: 0.001 } }), message);
+  await assert.rejects(gun({ ...many, muzzles: null, sides: Array(21).fill(0) }), message);
+  await assert.rejects(gun({ ...many, alternateMuzzles: false, muzzles: Array(21).fill({ x: 0, y: 0 }) }), message);
+  await gun({ ...many, muzzles: null, salvo: { count: 20, interval: 0.001 } });
+  await gun({ ...many, muzzles: null, sides: Array(21).fill(0), maxActive: 100 });
+  await gun({ ...many, alternateMuzzles: true, muzzles: Array(21).fill({ x: 0, y: 0 }) });
+  // These come one at a time, whatever `count` says.
+  const oneByOne = { count: 100, salvo: { count: 6, interval: 0.1 }, maxActive: null };
+  await load({ 'config/ships/ragnarok_ark.json': { secondary: oneByOne }, 'config/ships/polite_disagreement.json': { primary: oneByOne } });
+});
+
 test('a big number that costs nothing is fine, and so is an arena without a planet', async () => {
   await load({ [TALON]: { primary: { bounces: 9999 } }, 'config/teams.json': { duplicateGap: 9999, drawAttempts: 1000, minBudget: 0, defaultBudget: 0 }, [GAME]: { centralBody: { radius: 0, mass: 0 }, render: { explosion: { sparks: 2000 } } } });
 });
@@ -275,7 +290,7 @@ function* pathsIn(v: Json, path: (string | number)[] = []): Generator<(string | 
 
 test('whatever the checks let through can be fought with', async () => {
   // One thing changed at a time, picked at random (from a fixed seed): left out, or a number at an extreme.
-  const index = await fsRead('config/ships/index.json');
+  const index = await fsRead('config/ships/index.json'), { ships } = await load({});
   const rng = makeRng(129), any = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
   let fights = 0;
   for (let i = 0; fights < 150; i++) {
@@ -290,10 +305,12 @@ test('whatever the checks let through can be fought with', async () => {
     else delete parent[key];
 
     const what = `${file} ${path.join('.')} = ${value}`;
-    const config = await loadConfig(async (p) => (p === file ? changed : fsRead(p))).catch((e) => { assert.equal(e.name === 'Error' && /^config\//.test(e.message), true, `${what}: ${e.stack}`); return null; });
+    // (With the one ship on the list, as reading and checking all of them every time takes longer than the fight.)
+    const config = await loadConfig(async (p) => (p === file ? changed : p === 'config/ships/index.json' ? { ...index, ships: [id] } : fsRead(p))).catch((e) => { assert.equal(e.name === 'Error' && /^config\//.test(e.message), true, `${what}: ${e.stack}`); return null; });
     if (!config) continue;
     fights++;
-    const world = new World(config.game, [config.ships.find((s) => s.id === id)!, any(config.ships)], { seed: i });
+    const [ship] = config.ships, foe = any(ships);
+    const world = new World(config.game, [ship, foe.id === id ? ship : foe], { seed: i });
     const pilots = world.ships.map((s) => new AIPilot(world, s));
     for (let i = 0; i < 2000 && world.time < 6; i++) world.step(pilots.map((p) => p.update()));
     assert.ok(world.time >= 6, `${what}: the clock stands still`);

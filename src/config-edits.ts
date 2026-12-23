@@ -171,7 +171,7 @@ export class ConfigEdits {
 
   /** The player changed the text to this. */
   edit(text: string): void {
-    if (this.current === SHIP_LIST) this.startList(this.savedText);
+    if (this.current === SHIP_LIST) this.startList(this.text); // (what the player sees, saved or not: `savedText` is behind while a save can't be applied)
     this.text = text;
     this.drafts.set(this.current!, text);
     this.status('');
@@ -230,7 +230,7 @@ export class ConfigEdits {
     this.view.showStatus(this.said);
   }
 
-  /** About to draft the ship list, which reads `from` as it was saved: note its ships, unless it is drafted already. */
+  /** About to draft the ship list, which reads `from` until then: note its ships, unless it is drafted already. */
   startList(from: string | undefined): void {
     if (!this.drafts.has(SHIP_LIST)) this.listSeen = shipsIn(from);
   }

@@ -1,14 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { cleanUp, deployFor, stampsCheck, standing, whatFailed } from '../tools/pr.ts';
 import type { Check, Run, Status } from '../tools/pr.ts';
 import { ticketText } from '../tools/merge-queue.ts';
+import { runPr } from './fakes/gh.ts';
 
 const check = (id: number, name: string, conclusion: string | null): Check => ({ id, name, status: conclusion ? 'completed' : 'in_progress', conclusion, html_url: '' });
 
@@ -117,26 +118,18 @@ const github = (pull: object, checks: Check[][], more: Record<string, unknown[]>
   ...more,
 });
 
-/** Runs tools/pr.ts with these answers. Returns what it printed, whether it succeeded, and what it asked GitHub. */
+/** Runs tools/pr.ts with these answers. Returns what it printed, whether it succeeded, and whether it merged. */
 async function pr(answers: Record<string, unknown[]>, ...args: string[]) {
-  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-gh-'));
+  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-gh-')), asked: string[] = [];
   try {
-    writeFileSync(path.join(folder, 'answers.json'), JSON.stringify(answers));
-    writeFileSync(path.join(folder, 'gh'), `#!${process.execPath}
-const fs = require('fs'), folder = ${JSON.stringify(folder)};
-const url = process.argv.find((a) => a.startsWith('repos/')).replace('repos/sskirby/kirby-melee/', '');
-const asked = fs.existsSync(folder + '/asked') ? fs.readFileSync(folder + '/asked', 'utf8').split('\\n') : [];
-fs.appendFileSync(folder + '/asked', url + '\\n');
-const answers = JSON.parse(fs.readFileSync(folder + '/answers.json', 'utf8'))[url];
-if (!answers) { console.error('gh: Not Found (HTTP 404)'); process.exit(1); }
-const answer = answers[Math.min(answers.length - 1, asked.filter((a) => a === url).length)];
-process.stdout.write(typeof answer === 'string' ? answer : JSON.stringify(answer));
-`, { mode: 0o755 });
-    const env = { ...process.env, PATH: `${folder}${path.delimiter}${process.env.PATH}`, PR_POLL_SECONDS: '0.01' };
-    const [ok, said] = await new Promise<[boolean, string]>((resolve) => {
-      execFile(process.execPath, ['tools/pr.ts', ...args], { cwd: new URL('../', import.meta.url), env, timeout: 30_000 }, (error, out, err) => resolve([!error, out + err]));
-    });
-    return { ok, said, merged: readFileSync(path.join(folder, 'asked'), 'utf8').split('\n').includes('pulls/7/merge') };
+    const { ok, said } = await runPr(folder, (gh) => {
+      const url = gh.find((a) => a.startsWith('repos/'))!.replace('repos/sskirby/kirby-melee/', ''), list = answers[url];
+      asked.push(url);
+      if (!list) throw new Error('gh: Not Found (HTTP 404)');
+      const answer = list[Math.min(list.length, asked.filter((a) => a === url).length) - 1];
+      return typeof answer === 'string' ? answer : JSON.stringify(answer);
+    }, args);
+    return { ok, said, merged: asked.includes('pulls/7/merge') };
   } finally { rmSync(folder, { recursive: true, force: true }); }
 }
 

@@ -178,7 +178,7 @@ export interface Projectile extends Body {
 }
 
 /**
- * While the ships take their turns (takeTurns, src/sim/ships.ts): what keeps the order they take them in from mattering.
+ * While the ships take their turns (takeTurns, src/sim/ships.ts), or all shots or drones move (together, src/sim/damage.ts): what keeps the order they take them in from mattering.
  * What one does to anything the others could notice waits here until all have done the same part of their turn.
  */
 export interface Turns {
@@ -189,6 +189,8 @@ export interface Turns {
   dying: Set<Ship>;
   /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
   firstNew: number;
+  /** The asteroids there were before these turns: a bomb that sets rocks off (explode.chain) does so to one that another shot broke first. */
+  rocks: Asteroid[];
 }
 
 /** A short-lived pocket of gravity (singularity). */
