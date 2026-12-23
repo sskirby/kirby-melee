@@ -81,6 +81,7 @@ test('one change can be put back without touching the others', async ({ page }) 
 test('restore default and reset all', async ({ page }) => {
   await openGame(page, { tweaks: { [TALON]: { crew: 30 }, 'config/game.json': { arena: { width: 3000 } } } });
   await openEditor(page, TALON);
+  await expect(page.locator('#tweaks .btn-default')).toHaveText('Restore default');
   await page.click('#tweaks .btn-default');
   await saveAndReload(page);
   expect(await savedTweaks(page)).toEqual({ 'config/game.json': { arena: { width: 3000 } } });

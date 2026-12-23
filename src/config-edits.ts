@@ -51,7 +51,7 @@ export interface Said { text: string; isError: boolean; offer: boolean }
 
 /** What draws the edits. */
 export interface EditsView {
-  /** Another file is shown, or its text, saved text or saved tweak has changed other than by `edit`. */
+  /** Another file is shown, or the same one again: draw its text and its marks. */
   showFile(): void;
   /** `loading` has changed. */
   showLoading(): void;
@@ -103,6 +103,8 @@ export class ConfigEdits {
   current: string | null = null;
   /** The file in the text box: the one before `current` while that loads. */
   shown: string | null = null;
+  /** What is in the text box. It outlives its draft, which goes as soon as it is saved. */
+  text = '';
   /** `current` is loading: nothing can be edited. */
   loading = false;
   /** The saved tweaks, as of the last open(). */
@@ -154,14 +156,12 @@ export class ConfigEdits {
     this.shown = path;
     this.defaultText = pretty(base);
     this.savedText = saved;
+    this.text = this.drafts.get(path) ?? saved;
     this.setLoading(false);
     this.view.showFile();
     this.status('');
     await this.listFiles();
   }
-
-  /** The text of the file shown, with the edits not saved yet. */
-  get text(): string { return this.drafts.get(this.shown!) ?? this.savedText; }
 
   setLoading(loading: boolean): void {
     this.loading = loading;
@@ -171,6 +171,7 @@ export class ConfigEdits {
   /** The player changed the text to this. */
   edit(text: string): void {
     if (this.current === SHIP_LIST) this.startList(this.savedText);
+    this.text = text;
     this.drafts.set(this.current!, text);
     this.status('');
     void this.listFiles();

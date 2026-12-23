@@ -516,6 +516,7 @@ test('a copied ship cannot take the place of one there is', async () => {
   await edits.restoreDefault();
   await edits.select(TALON);
   await taken('my_talon');
+  assert.ok(tab.files.some((f) => f.path === MINE && f.unlisted), 'still there to pick');
   await edits.select(MINE);
   assert.match(tab.text, /"crew": 30/);
   await edits.restoreDefault();
@@ -525,6 +526,21 @@ test('a copied ship cannot take the place of one there is', async () => {
   // Nor of one another tab has saved since the editor opened.
   b.put({ 'config/ships/theirs.json': { id: 'theirs' } });
   await taken('theirs');
+});
+
+test('Copy ship and the field help go by the text that is shown, also when what was saved could not be applied', async () => {
+  const b = new Browser(), tab = await b.edit(TALON);
+  tab.mayReload = false;
+  tab.edits.apply = async () => { throw new Error('No answer.'); };
+  tab.change('{', '{\n  "note": "a line more, so that every field moves down",');
+  tab.crew(30);
+  await tab.save(); // (which asks about the note)
+  await tab.save(tab.edits.doubts);
+  assert.equal(tab.said, 'No answer.');
+  assert.equal(b.tweaks()?.[TALON].crew, 30);
+  assert.equal(tab.edits.helpAt(tab.text.indexOf('"energyCost"') + 1)?.field, 'primary.energyCost');
+  assert.ok(await tab.edits.copyShip('mine'));
+  assert.match(tab.text, /"crew": 30/);
 });
 
 test('the editor explains the field under the cursor, in every kind of file', async () => {
