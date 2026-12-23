@@ -127,7 +127,7 @@ const STAT_NAMES: Record<keyof UpgradeStats, string> = {
 /** The upgrades the ship has, each with how often it was picked, and what they come to: "energy refill +56%, turning +6%". Null without any. */
 function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgrade, number][]; effects: string } | null {
   if (!upgrades.length) return null;
-  const all = { ...combined(upgrades), crew: ship.crew / base.crew }; // (whole crew: each upgrade rounds it)
+  const all = { ...combined(upgrades), crew: ship.crew / base.crew, energy: ship.energy.max / base.energy.max }; // (whole numbers: each upgrade rounds them)
   const effects = (Object.keys(STAT_NAMES) as (keyof UpgradeStats)[]).flatMap((stat) => {
     const percent = Math.round(((all[stat] ?? 1) - 1) * 100);
     return percent ? [`${STAT_NAMES[stat]} ${percent > 0 ? '+' : '−'}${Math.abs(percent)}%`] : [];

@@ -120,7 +120,7 @@ test('a run on the list keeps what was picked in it, up to the moment it is left
   assert.equal(best(p).length, 1);
 });
 
-test('the crew shown as added is what the ship has, on a browser without Map.groupBy (iOS 16) too', async (t) => {
+test('the crew and energy shown as added are what the ship has, on a browser without Map.groupBy (iOS 16) too', async (t) => {
   const { groupBy } = Map;
   t.after(() => { Map.groupBy = groupBy; });
   (Map as { groupBy?: unknown }).groupBy = undefined;
@@ -133,6 +133,17 @@ test('the crew shown as added is what the ship has, on a browser without Map.gro
   }
   win(p, 5);
   assert.match(p.text('gauntlet-between'), /of 24 crew.*Extra bunks ×3crew \+100%/, 'from 12, by way of 15 and 19');
+  p.press('Escape');
+  p.game.quitMatch();
+  only('battery')(p);
+  p.game.choose(0, 'chrome_raider');
+  p.game.startMatch();
+  for (let i = 0; i < 2; i++) {
+    win(p, 5);
+    take(p, 'Spare battery');
+  }
+  win(p, 5);
+  assert.match(p.text('gauntlet-between'), /Spare battery ×2energy \+80%/, 'and energy: from 20, by way of 27 to 36');
 });
 
 test('an upgrade is on the ship in the next fight, and a new run starts without it', async () => {
