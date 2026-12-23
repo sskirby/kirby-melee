@@ -1,14 +1,16 @@
 // The shared gauntlet leaderboard's service, a Cloudflare Worker with a D1 database (README.md says how it all fits together).
 //
 //   GET  /runs?season=1   the best runs of a season that have been checked, and the best on its newest balance version
-//   POST /runs            a finished run ({ name, ...SentRun }), which nobody sees until its replay came to the same points
+//   POST /runs            a finished run ({ name, secret, ...SentRun }), which nobody sees until its replay came to the same points
+//   POST /runs/delete     { secrets }: erases the runs that were sent with these, and says which those were ({ deleted: ids })
 //
 // Cloudflare refuses a Worker that exports anything but its default (types are fine).
 //
 // It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), which this starts
 // when a run comes in and none were waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
-import { asSentRun, LISTED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
+import { asSentRun, isSecret, LISTED, MAX_DELETED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
+import { ERASE } from './erase.ts';
 import { nameToShow } from './names.ts';
 import { senderOf } from './sender.ts';
 
@@ -17,7 +19,7 @@ export interface Database {
   prepare(sql: string): Statement;
 }
 interface Statement {
-  bind(...values: (string | number)[]): Statement;
+  bind(...values: (string | number | null)[]): Statement;
   first<T>(): Promise<T | null>;
   all<T>(): Promise<{ results: T[] }>;
 }
@@ -25,6 +27,8 @@ export interface Env {
   DB: Database;
   /** Counts what each address sent in the last minute (wrangler.json). */
   SENDING: { limit(by: { key: string }): Promise<{ success: boolean }> };
+  /** The same for who asks to delete runs, so that someone who just sent two can delete them at once. */
+  DELETING: Env['SENDING'];
   /** A token of GitHub's that may start the repository's workflows. Without one, runs wait for GitHub's own timer, which can be hours late. */
   GITHUB_TOKEN?: string;
 }
@@ -80,6 +84,11 @@ async function bodyOf(request: Request): Promise<string | null> {
   return text;
 }
 
+/** What was sent, or null if that is too long or no JSON. */
+async function jsonOf(request: Request): Promise<unknown> {
+  try { return JSON.parse(await bodyOf(request) ?? 'null'); } catch { return null; }
+}
+
 const HOUR_MS = 60 * 60_000;
 /** How far apart the timer's ticks are. */
 const TICK_MS = 5 * 60_000;
@@ -107,30 +116,53 @@ async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
 /** The run that has waited longest, and how many wait. */
 const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first, MIN(sent_at) AS since FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null; since: number | null }>())!;
 
+/** What is kept of a run's secret: enough to know it again, and no help to anyone who sees the database. */
+async function hashOf(secret: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const senderIn = (request: Request) => ({ key: senderOf(request.headers.get('cf-connecting-ip') ?? '') });
+
 async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
-  const { success } = await env.SENDING.limit({ key: senderOf(request.headers.get('cf-connecting-ip') ?? '') });
+  const { success } = await env.SENDING.limit(senderIn(request));
   if (!success) return refuse(429, 'too-often');
-  const text = await bodyOf(request);
-  let sent: unknown = null;
-  try { sent = JSON.parse(text ?? 'null'); } catch { /* no run, then */ }
+  const sent = await jsonOf(request);
   const run = asSentRun(sent);
   if (!run) return refuse(400, 'not-a-run');
-  const name = nameToShow((sent as { name?: unknown }).name);
+  const { name: typed, secret } = sent as { name?: unknown; secret?: unknown }, name = nameToShow(typed);
   if (!name) return refuse(400, 'name');
   if ((await waiting(env)).n >= MAX_WAITING) return refuse(503, 'full');
+  const hash = isSecret(secret) ? await hashOf(secret) : null;
   const stored = await env.DB.prepare(
-    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
-  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).first<{ id: number }>();
-  if (!stored) return refuse(409, 'sent-before');
+    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at, secret_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
+  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now(), hash).first<{ id: number }>();
+  // (`deletable`: the player can delete it with this secret. Not a run that somebody else sent, or that came without one.)
+  if (!stored) {
+    const theirs = await env.DB.prepare('SELECT id FROM runs WHERE seed = ? AND ship = ? AND secret_hash = ?').bind(run.seed, run.ship, hash).first();
+    return answer(409, { error: 'sent-before' satisfies Refusal, deletable: !!theirs });
+  }
   // (Only the first in line asks, so a flood of runs asks once. The timer below sees to any that its check doesn't take.)
   if ((await waiting(env)).first === stored.id) context.waitUntil(startCheck(env));
-  return answer(202, { taken: true });
+  return answer(202, { taken: true, deletable: !!hash });
+}
+
+/** Erase the runs that were sent with these secrets, whatever came of them. Those that no run has don't matter. */
+async function erase(request: Request, env: Env): Promise<Response> {
+  if (!(await env.DELETING.limit(senderIn(request))).success) return refuse(429, 'too-often');
+  const secrets = ((await jsonOf(request)) as { secrets?: unknown } | null)?.secrets;
+  if (!Array.isArray(secrets) || secrets.length > MAX_DELETED || !secrets.every(isSecret)) return answer(400, { error: 'secrets' });
+  const { results } = await env.DB.prepare(`UPDATE runs SET status = 'deleted', ${ERASE} WHERE secret_hash IN (SELECT value FROM json_each(?)) RETURNING id`)
+    .bind(JSON.stringify(await Promise.all(secrets.map(hashOf)))).all<{ id: number }>();
+  lists.delete(env.DB); // (Other copies of this Worker may give them out for up to a minute more.)
+  return answer(200, { deleted: results.map((r) => r.id) });
 }
 
 export default {
   async fetch(request: Request, env: Env, context: Context): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/runs/delete') return request.method === 'POST' ? erase(request, env) : answer(405, { error: 'method' });
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
       const season = Number(url.searchParams.get('season'));

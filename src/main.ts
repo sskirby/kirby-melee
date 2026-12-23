@@ -8,7 +8,7 @@ import { ConfigEditor, type ConfigEditorOptions } from './editor.ts';
 import { World } from './sim.ts';
 import { firstVisit, homeHintClosed, saveHomeHintClosed, saveRoomToReopen, takeRoomToReopen } from './choices.ts';
 import { Renderer, type Gpu } from './render.ts';
-import { Keyboard, watchLookAway, watchTouch } from './input.ts';
+import { HOLD_SECONDS, Keyboard, watchLookAway, watchTouch } from './input.ts';
 import { needsHomeScreen, ScreenLight, watchFullScreen } from './screen.ts';
 import { boundKeys } from './key-names.ts';
 import { headingOff, steerToward } from './touch.ts';
@@ -40,8 +40,6 @@ const NO_SHIPS: ReadonlySet<number> = new Set();
 const REPLAY_CATCH_UP_MS = 40;
 /** How fast a replay in slow motion plays. */
 const SLOW_MOTION = 0.5;
-/** How long Esc is held where that does more than a tap (HeldAction). */
-const HOLD_SECONDS = 1;
 
 /** The game stops for good once this many frames have failed without STEADY_SECONDS of good ones since. (Not in a row: many a frame does nothing that could fail.) */
 const MOST_FAILED_FRAMES = 10;
@@ -126,6 +124,7 @@ export class Game extends MatchFlow {
     // Engines and beams start again by themselves on return (a charge or spool-up under way in the menu's demo or online stays silent: only its start sounds).
     document.addEventListener('visibilitychange', () => { if (this.hidden) this.sound.pageHidden(); else this.seen(); this.online?.sightChanged(); });
     window.addEventListener('online', () => this.leaderboard.resume());
+    window.addEventListener('storage', () => this.leaderboard.otherTab());
     this.leaderboard.resume();
     this.render();
   }

@@ -665,6 +665,9 @@ export abstract class MatchFlow {
   /** Send every run that was sent before and hasn't arrived. */
   resendRuns(): void { void this.leaderboard.resend(this.myName); }
 
+  /** Delete every run that was sent to the shared leaderboard from this browser. */
+  deleteRuns(): void { void this.leaderboard.deleteSent(); }
+
   /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */
   chooseOffer(index: number): void {
     const run = this.gauntlet;

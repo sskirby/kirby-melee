@@ -8,6 +8,7 @@ pressed, and came to the points it shows.
 | The run as it is sent | `src/sent-run.ts`, with its keys from `src/run-keys.ts` |
 | The game's side: loading the list, sending a run, and the service's address | `src/leaderboard.ts` |
 | The runs that were sent and haven't arrived | `src/unsent-runs.ts` |
+| The secrets with which a browser can delete the runs it sent | `src/sent-runs.ts` |
 | The service that takes runs and gives out the list, a Cloudflare Worker | `leaderboard/worker.ts` |
 | Its database, Cloudflare's D1 | `leaderboard/migrations/` |
 | Playing a run again | `src/gauntlet-replay.ts`, started by `tools/replay-run.ts` |
@@ -53,7 +54,22 @@ service still gives them out (`/runs?season=1`), but the game shows only the new
 ## Taking an entry off
 
 On GitHub, open Actions, then "Remove a leaderboard entry", then Run workflow, and give the name and points as the list
-shows them. The same run can't be sent again.
+shows them. In the database, that erases the run as a player's own deletion does.
+
+## A player deletes their runs
+
+There are no accounts. The game makes a random secret for each run it sends, keeps it in the browser, and sends it along.
+The database has only the secret's SHA-256 hash. **Delete my runs** sends the secrets, and the service erases the runs whose
+hashes match: everything but the ship and seed, which stop the same run from being sent again. Runs that are waiting or
+failed go too, and those that haven't arrived aren't sent any more.
+
+- The service may still give a deleted run out for up to a minute.
+- Cloudflare can bring the database back as it was on any of the last 7 days (30 on the paid plan), deleted runs too. That can't
+  be turned off. After doing so, delete those runs again.
+- The job that checks runs keeps its files on GitHub for 7 days. They hold keys and seeds, but no names. Its log,
+  which GitHub keeps for longer, has each run's number and points.
+- Without the secret, because the browser was cleared or the run was sent before there were any, only the owner can take
+  a run off.
 
 ## Setting it up
 

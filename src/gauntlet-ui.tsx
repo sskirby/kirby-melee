@@ -6,11 +6,11 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { keyLabel } from './input.ts';
 import { SKILL_NAMES } from './skill.ts';
 import { scoreText } from './teams.ts';
-import { Button, CardList, cx, Hint, Note, Overlay, Panel, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
+import { Button, CardList, cx, Hint, HoldButton, Note, Overlay, Panel, Sub, SwitchButton, Title, useKeysTakeFocus } from './ui-kit.tsx';
 import { scrollToShow } from './ui-layout.ts';
 import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
 import { PlayerNameBox } from './player-name-box.tsx';
-import { goesLater, mayPress, TRIES_ALONE, type Sending } from './leaderboard.ts';
+import { goesLater, mayPress, TRIES_ALONE, type Deleting, type Sending } from './leaderboard.ts';
 import { LISTED, type ShownRun } from './sent-run.ts';
 import type { Over } from './unsent-runs.ts';
 import type { GauntletUpgrade, UpgradeStats } from './types.ts';
@@ -29,7 +29,7 @@ export function GauntletPanel({ g }: GameProps) {
   const { fights } = g.config.gauntlet;
   const [everyone, setEveryone] = useState(false);
   return (
-    <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
+    <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
       <h2 className="m-0 mb-2 text-lg text-gold phone:mb-1 phone:text-sm">{fights.length} fight{fights.length === 1 ? '' : 's'}, one ship</h2>
       <ul className="m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs">
         <li>Your crew carries over. Lose your ship and the run is over.</li>
@@ -41,11 +41,11 @@ export function GauntletPanel({ g }: GameProps) {
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>
       </div>
       <UnsentNote g={g} className="mb-1.5 flex-none" />
-      {everyone ? <SharedRuns g={g} className={LIST_IN_PANEL} /> : <BestRuns g={g} className={LIST_IN_PANEL} />}
+      {everyone ? <><SharedRuns g={g} className={LIST_IN_PANEL} /><DeleteRuns g={g} /></> : <BestRuns g={g} className={LIST_IN_PANEL} />}
     </Panel>);
 }
 
-const LIST_IN_PANEL = 'min-h-0 flex-1 phone:flex-none phone:overflow-visible';
+const LIST_IN_PANEL = 'min-h-16 flex-1 phone:flex-none phone:overflow-visible';
 
 /** The repair's picture, a cross. (The upgrades' are in config/gauntlet.json.) */
 const REPAIR_ICON = 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z';
@@ -101,6 +101,44 @@ export function SharedRuns({ g, className }: GameProps & { className: string }) 
         </div>)}
       {listed.length ? <RunList g={g} className={cx('shared-runs', className)} runs={listed.slice(0, LISTED)} marked={own} now={now} /> : <NoRuns>Nobody has a run on v{now} yet.</NoRuns>}
     </>);
+}
+
+/** How deleting the player's runs went, or goes. */
+const DELETING: Record<NonNullable<Deleting>, string> = {
+  deleting: 'Deleting…',
+  deleted: 'Your runs are deleted.',
+  'too-often': 'Not deleted yet: too many tries at once. Try again in a minute.',
+  down: 'Not deleted yet: the leaderboard can\'t be reached. Try again later.',
+};
+
+/** The same, for a screen reader. */
+export const deletingNews = ({ leaderboard: { deleting } }: Game): string => (deleting ? DELETING[deleting] : '');
+
+/** Deletes every run that was sent from this browser. */
+export function DeleteRuns({ g }: GameProps) {
+  const { sent, deleting } = g.leaderboard, count = sent.all.length, busy = deleting === 'deleting', news = deletingNews(g);
+  const [tapped, setTapped] = useState(false), { ref, left } = useFocusAfter();
+  const runs = `${count} run${count === 1 ? '' : 's'}`, them = count === 1 ? 'it' : 'them', hint = tapped && !busy && count > 0;
+  // (Without anything to say it is still there, to keep the focus, but takes no room.)
+  return (
+    <div {...left} className={cx('delete-runs outline-none', count ? 'mt-1.5 flex flex-none items-center gap-2 rounded border border-line px-2.5 py-1.5 text-xs short:py-1' : news ? 'mt-1.5 flex-none text-sm text-gold phone:text-xs' : 'absolute')}>
+      {count ? (
+        <>
+          <span id="delete-note" className="min-w-0 flex-1">
+            <span aria-live="polite" className="text-gold">{hint && 'Hold the button for a second.'}</span>
+            {hint ? null : news && !busy ? <span className="text-gold">{news}</span> : (
+              <>
+                <span className="short:[display:none] phone:inline">{runs} sent from this browser. Deleting {them} is for good.</span>
+                <span className="[display:none] short:inline phone:[display:none]">{runs} sent. No undo.</span>
+              </>)}
+          </span>
+          {/* (Never `disabled`: see SendRun.) */}
+          <HoldButton ref={ref} id="btn-delete-runs" aria-describedby="delete-note" className="flex-none px-2 py-0.5 text-xs aria-disabled:opacity-50" aria-disabled={busy} onTap={() => setTapped(true)}
+                      onHeld={() => { setTapped(false); g.deleteRuns(); }}>
+            {busy ? DELETING.deleting : <>Delete my runs <small>(hold)</small></>}
+          </HoldButton>
+        </>) : news}
+    </div>);
 }
 
 /** Was this run flown on an older balance version than `now`, so that it can't quite be compared with a new one? */
@@ -343,6 +381,7 @@ function useFocusAfter() {
       onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
         if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
         e.stopPropagation();
+        if (e.repeat) return; // still the press that made the button go
         e.currentTarget.blur();
       },
     },

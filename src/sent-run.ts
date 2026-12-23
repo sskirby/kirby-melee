@@ -42,6 +42,11 @@ export const MAX_KEYS_LENGTH = 100_000;
 /** The most choices a run may have. */
 const MAX_PICKS = 50;
 
+/** The most runs that can be deleted in one go. */
+export const MAX_DELETED = 200;
+/** Is this the secret of a run (src/sent-runs.ts), with which its player can delete it? */
+export const isSecret = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{32}$/.test(s);
+
 const whole = (n: unknown, most: number): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= most;
 
 /** The run in what somebody sent, without anything else that was in it, or null if it can't be one. */

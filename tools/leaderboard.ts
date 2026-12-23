@@ -5,7 +5,7 @@
 //   node tools/leaderboard.ts fetch <runs.json>          write the runs that wait to be checked to a file
 //   node tools/leaderboard.ts replay <runs.json> <verdicts.json>   play each again, with the release it was played on
 //   node tools/leaderboard.ts save <verdicts.json>       put those that came to the same points on the list
-//   node tools/leaderboard.ts remove                     take the entries of the name in $NAME with $POINTS points off it
+//   node tools/leaderboard.ts remove                     take the entries of the name and points that "Remove a leaderboard entry" was started with off it, and erase them
 //
 // All but `replay` need $CLOUDFLARE_API_TOKEN and $CLOUDFLARE_ACCOUNT_ID. `replay` works on what strangers sent, so
 // it must never have the token: it gets a file, and leaves one.
@@ -16,6 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { asSentRun, type SentRun } from '../src/sent-run.ts';
 import type { PlayedRun } from '../src/gauntlet-replay.ts';
+import { ERASE } from '../leaderboard/erase.ts';
 import { balanceOf } from './balance.ts';
 import type { Verdict } from './replay-run.ts';
 
@@ -115,9 +116,9 @@ export async function save(query: Query, verdicts: Checked[]): Promise<void> {
   }
 }
 
-/** Take the entries with this name and these points off the list. Returns how many there were. */
+/** Take the entries with this name and these points off the list, and erase what was sent. Returns how many there were. */
 export async function remove(query: Query, name: string, points: number): Promise<number> {
-  return (await query(`UPDATE runs SET status = 'removed' WHERE status = 'shown' AND name = ? AND points = ? RETURNING id`, name, points)).length;
+  return (await query(`UPDATE runs SET status = 'removed', ${ERASE} WHERE status = 'shown' AND name = ? AND points = ? RETURNING id`, name, points)).length;
 }
 
 // ---------------------------------------------------------------- playing the runs again
@@ -193,8 +194,9 @@ async function main([command, ...files]: string[]): Promise<void> {
     return;
   }
   if (command === 'remove') {
-    const points = Number((process.env.POINTS ?? '').replace(/[,\s]/g, ''));
-    const removed = await remove(await connect(), (process.env.NAME ?? '').trim(), points);
+    const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH!, 'utf8')) as { inputs: { name: string; points: string } };
+    const points = Number(inputs.points.replace(/[,\s]/g, ''));
+    const removed = await remove(await connect(), inputs.name.trim(), points);
     if (!removed) throw new Error('nobody on the list has that name and those points');
     console.log(`${removed} removed`);
     return;

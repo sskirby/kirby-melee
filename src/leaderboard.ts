@@ -1,10 +1,12 @@
 // The shared gauntlet leaderboard, as the game sees it: the list, and how sending a run to it goes. The service
 // it asks is leaderboard/worker.ts. The game goes on as ever if that can't be reached: a run that was sent is
-// kept (src/unsent-runs.ts) and tried again, on later visits too, until it has arrived.
+// kept (src/unsent-runs.ts) and tried again, on later visits too, until it has arrived. The player can delete all
+// they sent from this browser, with the secrets it kept of them (src/sent-runs.ts).
 
-import { SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
+import { MAX_DELETED, SEASON, type Refusal, type SentRun, type ShownRun } from './sent-run.ts';
 import { BALANCE, RELEASE } from './release.ts';
-import { countEvent, reportError } from './telemetry.ts';
+import { SentRuns, type SecretOfRun } from './sent-runs.ts';
+import { countEvent, reportError, reportPlayerProblem } from './telemetry.ts';
 import { sameRun, UnsentRuns, type Over, type UnsentRun } from './unsent-runs.ts';
 
 /** Where the service is: its name in leaderboard/wrangler.json, at the account's address. */
@@ -24,6 +26,8 @@ const TOO_OLD_MS = 7 * 24 * 60 * 60_000;
 
 /** How sending the run on screen goes: not sent, on its way, taken, or why it wasn't ('down': no answer that makes sense; 'nameless': there was no name to send it under). */
 export type Sending = null | 'sending' | Outcome | 'nameless';
+/** How deleting the runs that were sent goes ('down': it was not done, as far as we know). */
+export type Deleting = null | 'deleting' | 'deleted' | 'too-often' | 'down';
 type Outcome = 'taken' | Refusal | 'down';
 /** After these, sending the same run once more changes nothing. */
 const SETTLED: readonly Sending[] = ['taken', 'sent-before', 'not-a-run'];
@@ -56,6 +60,11 @@ export class Leaderboard {
   /** The run that `sending` is about: an answer about an earlier one says nothing about the one on screen. */
   private onScreen: SentRun | null = null;
   readonly unsent = new UnsentRuns();
+  /** The runs sent from this browser, those that haven't arrived too. */
+  readonly sent = new SentRuns();
+  deleting: Deleting = null;
+  /** The entries that were deleted: a list that was made before that may still come. */
+  private readonly gone = new Set<number>();
   /** The unsent runs are being sent because the player pressed the button for it. */
   resending = false;
   /** Runs were stuck and are no more, so the player is told how all of them stand. */
@@ -65,7 +74,7 @@ export class Leaderboard {
   /** Which release this page runs. */
   release = RELEASE;
   /** The runs on their way. */
-  private readonly underWay = new Set<SentRun>();
+  private readonly underWay = new Map<SentRun, Promise<unknown>>();
   /** The unsent runs are being gone through. */
   private round: Promise<void> | null = null;
   /** Runs were stuck as that began: the button stays until it is done. */
@@ -80,25 +89,28 @@ export class Leaderboard {
 
   constructor(changed: () => void) { this.changed = changed; }
 
-  /** Load the list, again if it is there already. */
-  async load(): Promise<void> {
+  /** Load the list, again if it is there already. `cache`: whether one that the browser has kept will do. */
+  async load(cache?: RequestCache): Promise<void> {
     if (this.loading) return;
     this.loading = true;
     await null; // the screen that asks is still being drawn
     this.changed();
     try {
-      const res = await fetch(`${LEADERBOARD_URL}?season=${SEASON}`, { signal: AbortSignal.timeout(GIVE_UP_MS) });
-      this.runs = shownRuns(await res.json());
+      const res = await fetch(`${LEADERBOARD_URL}?season=${SEASON}`, { cache, signal: AbortSignal.timeout(GIVE_UP_MS) });
+      this.show(shownRuns(await res.json()));
       this.down = false;
     } catch { this.down = true; }
     this.loading = false;
     this.changed();
   }
 
+  private show(runs: readonly ShownRun[]): void { this.runs = runs.filter((r) => !this.gone.has(r.id)); }
+
   /** Another run begins, which has not been sent. */
   nextRun(): void {
     this.onScreen = this.sending = null;
     this.unstuck = this.nameless = false;
+    if (this.deleting !== 'deleting') this.deleting = null;
   }
 
   /** Send the run on screen, unless it is on its way or has been taken. Without a name, only say so. */
@@ -124,6 +136,13 @@ export class Leaderboard {
     else this.retryIn(RESUME_MS);
   }
 
+  /** Another tab may have sent runs, or deleted them. */
+  otherTab(): void {
+    this.unsent.read();
+    this.sent.read();
+    this.changed();
+  }
+
   /** Stop trying. */
   stop(): void { clearTimeout(this.timer); }
 
@@ -145,6 +164,34 @@ export class Leaderboard {
     this.changed();
   }
 
+  /** Delete every run that was sent from this browser, and send none of those that haven't arrived. */
+  async deleteSent(): Promise<void> {
+    if (this.deleting === 'deleting') return;
+    this.deleting = 'deleting';
+    this.unstuck = false;
+    this.unsent.write([]);
+    this.changed();
+    await Promise.all(this.underWay.values()); // (one that arrives after its deletion would stay)
+    const secrets = this.sent.read().map((s) => s.secret); // (not those of runs that are sent from now on)
+    let outcome: Deleting = 'deleted';
+    for (let i = 0; i < secrets.length && outcome === 'deleted'; i += MAX_DELETED) outcome = await this.erase(secrets.slice(i, i + MAX_DELETED));
+    this.deleting = outcome;
+    this.changed();
+    if (outcome !== 'deleted') return;
+    countEvent('leaderboard/deleted');
+    if (this.runs) await this.load('reload'); // (an earlier try may have deleted some without our hearing which)
+  }
+
+  /** Delete the runs with these secrets, which are then forgotten. */
+  private async erase(secrets: string[]): Promise<Exclude<Deleting, null>> {
+    const ids = await eraseRuns(secrets);
+    if (typeof ids === 'string') return ids;
+    this.sent.forget(secrets);
+    for (const id of ids) this.gone.add(id);
+    if (this.runs) this.show(this.runs);
+    return 'deleted';
+  }
+
   /** Go through the unsent runs again later, if there are any that this may help. */
   private retryIn(ms = RETRY_MS[Math.min(this.rounds, RETRY_MS.length - 1)]): void {
     clearTimeout(this.timer);
@@ -161,7 +208,7 @@ export class Leaderboard {
       this.round = null;
       const { wereStuck } = this;
       this.wereStuck = false;
-      if (wereStuck && !this.stuck) this.unstuck = true;
+      if (wereStuck && !this.stuck && !this.deleting) this.unstuck = true; // (deleted runs were not sent)
       if (name !== undefined) this.resending = false;
       this.changed();
       this.rounds++;
@@ -185,7 +232,7 @@ export class Leaderboard {
       if (outcome === 'too-often' || outcome === 'full') return outcome === 'too-often'; // so would the others be
     }
     // Another tab may have sent the one on screen.
-    if (this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = 'sent-before'; this.changed(); }
+    if (!this.deleting && this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = 'sent-before'; this.changed(); }
     return false;
   }
 
@@ -201,12 +248,22 @@ export class Leaderboard {
     this.changed();
   }
 
+  /** A try to send a run is over. Keep its secret only if that is of use. */
+  private async afterSending(secret: SecretOfRun, outcome: Outcome, deletable: boolean): Promise<void> {
+    const arrived = outcome === 'taken' || outcome === 'sent-before';
+    if (outcome === 'not-a-run' || (arrived && !deletable)) this.sent.forget([secret.secret]);
+    // Another tab deleted the runs meanwhile, perhaps before this one arrived. If this fails, the player can do it again.
+    else if (arrived && !this.sent.has(secret) && await this.erase([secret.secret]) !== 'deleted') this.sent.write([...this.sent.read(), secret]);
+  }
+
   /** Send an unsent run, and see what became of it. `alone`: nobody asked for it. `othersSent`: some have just been taken. */
   private async deliver({ run, name }: UnsentRun, alone: boolean, othersSent = false): Promise<Outcome | null> {
-    if ([...this.underWay].some((r) => sameRun(r, run))) return null;
-    this.underWay.add(run);
-    let outcome = await post(run, name);
+    if ([...this.underWay.keys()].some((r) => sameRun(r, run))) return null;
+    const secret = this.sent.secretOf(run), answer = post(run, name, secret);
+    this.underWay.set(run, answer);
+    let { outcome, deletable } = await answer;
     this.underWay.delete(run);
+    await this.afterSending(secret, outcome, deletable);
     const now = this.unsent.find(run), onScreen = !!this.onScreen && sameRun(this.onScreen, run);
     if (outcome === 'name' && now && now.name !== name) outcome = 'down'; // it has another by now, which nobody refused
     if (outcome === 'taken') countEvent('leaderboard/sent');
@@ -228,11 +285,31 @@ export class Leaderboard {
   }
 }
 
-async function post(run: SentRun, name: string): Promise<Outcome> {
+/** Send a run. `deletable`: the service has it, with this secret. */
+async function post(run: SentRun, name: string, { secret }: SecretOfRun): Promise<{ outcome: Outcome; deletable: boolean }> {
   try {
     // (As plain text, which a browser sends to another site without asking it first.)
-    const res = await fetch(LEADERBOARD_URL, { method: 'POST', body: JSON.stringify({ name, ...run }), signal: AbortSignal.timeout(GIVE_UP_MS) });
-    const { taken, error } = await res.json() as { taken?: unknown; error?: unknown };
-    return taken === true ? 'taken' : REFUSALS.find((r) => r === error) ?? 'down';
-  } catch { return 'down'; }
+    const res = await fetch(LEADERBOARD_URL, { method: 'POST', body: JSON.stringify({ name, secret, ...run }), signal: AbortSignal.timeout(GIVE_UP_MS) });
+    const { taken, error, deletable } = await res.json() as { taken?: unknown; error?: unknown; deletable?: unknown };
+    return { outcome: taken === true ? 'taken' : REFUSALS.find((r) => r === error) ?? 'down', deletable: deletable === true };
+  } catch { return { outcome: 'down', deletable: false }; }
+}
+
+/** Have the service erase the runs with these secrets. Returns the ids of those it had, or why it didn't. */
+async function eraseRuns(secrets: string[]): Promise<number[] | 'too-often' | 'down'> {
+  let text: string, status: number;
+  try {
+    const res = await fetch(`${LEADERBOARD_URL}/delete`, { method: 'POST', body: JSON.stringify({ secrets }), signal: AbortSignal.timeout(GIVE_UP_MS) });
+    ({ status } = res);
+    text = await res.text();
+  } catch (cause) {
+    reportPlayerProblem(new Error('The leaderboard could not be reached to delete runs', { cause }), {});
+    return 'down';
+  }
+  let said: { deleted?: unknown; error?: unknown } | null = null;
+  try { said = JSON.parse(text); } catch { /* not the service's */ }
+  if (Array.isArray(said?.deleted)) return said.deleted.filter(whole);
+  if (said?.error === 'too-often') return said.error;
+  reportError(new Error('Runs can\'t be deleted from the leaderboard'), { why: `${status}` });
+  return 'down';
 }

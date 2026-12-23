@@ -5,9 +5,8 @@
 // run, the service takes it once.
 
 import { cleanName } from './player-name.ts';
+import { parseList, SavedList } from './saved-list.ts';
 import { asSentRun, type SentRun } from './sent-run.ts';
-
-const KEY = 'kirbyMelee.unsentRuns';
 
 export interface UnsentRun {
   run: SentRun;
@@ -33,35 +32,17 @@ export const sameRun = (a: SentRun, b: SentRun): boolean => a.seed === b.seed &&
 
 /** The runs in what was saved, without anything that makes no sense. */
 export function parseUnsent(text: string | null): UnsentRun[] {
-  let saved: unknown;
-  try { saved = JSON.parse(text ?? '[]'); } catch { saved = null; }
-  if (!Array.isArray(saved)) return [];
-  return saved.flatMap((s: Partial<Record<keyof UnsentRun, unknown>> | null) => {
+  return (parseList(text) as (Partial<Record<keyof UnsentRun, unknown>> | null)[]).flatMap((s) => {
     const run = asSentRun(s?.run), name = cleanName(s?.name), tries = Number.isSafeInteger(s?.tries) ? Math.max(0, s!.tries as number) : 0;
     return run && name && Number.isFinite(s!.at) ? [{ run, name, at: s!.at as number, tries, ...(s!.badName === true && { badName: true as const }), ...(OVER.includes(s!.over as Over) && { over: s!.over as Over }) }] : [];
   });
 }
 
-export class UnsentRuns {
-  /** The list as this page last knew it. */
-  all: readonly UnsentRun[] = [];
-  /** What the browser's storage, blocked or full, didn't take: it lasts until the page closes. */
-  private loose: readonly UnsentRun[] = [];
-
-  constructor() { this.read(); }
-
-  /** Are they all kept for the next visit? */
-  get kept(): boolean { return !this.loose.length; }
+export class UnsentRuns extends SavedList<UnsentRun> {
+  constructor() { super('kirbyMelee.unsentRuns', parseUnsent, (a, b) => sameRun(a.run, b.run)); }
 
   /** Those that are still to be sent. */
   get waiting(): readonly UnsentRun[] { return this.all.filter((u) => !u.over); }
-
-  /** The list as it is now, with what other tabs did to it. */
-  read(): readonly UnsentRun[] {
-    let stored: UnsentRun[] = [];
-    try { stored = parseUnsent(localStorage.getItem(KEY)); } catch { /* blocked */ }
-    return this.all = [...stored.filter((s) => !this.loose.some((l) => sameRun(l.run, s.run))), ...this.loose];
-  }
 
   /** This run as it is now, unless it is gone. */
   find(run: SentRun): UnsentRun | undefined { return this.read().find((u) => sameRun(u.run, run)); }
@@ -80,13 +61,4 @@ export class UnsentRuns {
 
   /** The player has read what became of the runs that are done with. */
   forgetOver(): void { this.write(this.read().filter((u) => !u.over)); }
-
-  private write(all: readonly UnsentRun[]): void {
-    this.all = all;
-    try {
-      if (all.length) localStorage.setItem(KEY, JSON.stringify(all));
-      else localStorage.removeItem(KEY); // (which even a full storage does)
-      this.loose = [];
-    } catch { this.loose = all; }
-  }
 }

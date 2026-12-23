@@ -24,8 +24,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: jdx/mise-action@v2 # Node version from mise.toml
       - run: node tools/leaderboard.ts remove
-        env: # (never in the command itself, where a name could be read as one)
-          NAME: ${{ inputs.name }}
-          POINTS: ${{ inputs.points }}
+        env: # (Not the name and points, as anyone can read the log: the command gets them from GitHub's file on what started it.)
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
