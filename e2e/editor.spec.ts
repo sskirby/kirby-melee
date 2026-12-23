@@ -1,5 +1,5 @@
 // The Tweak config editor: editing, saving, highlighting, restoring, export/import and recovery.
-import { test, expect, openGame, noBlur, waitForGame, savedTweaks, TWEAKS_KEY } from './fixtures.ts';
+import { test, expect, openGame, waitForGame, savedTweaks, TWEAKS_KEY } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import { CONFIG_VERSION } from '../src/migrations.ts';
 import type { Page } from '@playwright/test';
@@ -156,7 +156,6 @@ test('export, then import into a fresh browser', async ({ page, browser }) => {
   expect(JSON.parse(exported)).toMatchObject({ format: 'kirby-melee-tweaks', configVersion: CONFIG_VERSION, files: { [TALON]: { crew: 55 } } });
 
   const ctx = await browser.newContext();
-  await noBlur(ctx);
   const other = await ctx.newPage();
   await openGame(other);
   await other.click('#btn-tweaks');

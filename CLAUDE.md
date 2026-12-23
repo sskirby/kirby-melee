@@ -170,8 +170,6 @@ A rule about one situation is better as one from the start.
   checks state.
 - Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
   no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
-- A test's page has no blur behind the menus, which is slow to draw without a GPU. A test that looks at a
-  screenshot says `test.use({ blur: true })`.
 - Keep a test that draws under about 30 seconds on CI (its log lists each one),
   half the limit, so that a slow machine can't run it out of time.
 - Stand-ins for what tests can't use for real, such as PeerJS, each have a file in
