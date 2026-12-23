@@ -19,6 +19,7 @@ import { scoreText, teamScore } from './teams.ts';
 import { matchesIn } from './tally.ts';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
+import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
@@ -32,7 +33,7 @@ import type { TweakStore } from './tweaks.ts';
 import { clock, short } from './util.ts';
 import type { Ability, Color, PlayerKeys, ShipConfig, Slot } from './types.ts';
 import {
-  Badge, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
+  Badge, BAR_BUTTON, Button, Card, CardList, cx, Detail, Float, Hint, Logo, Note, Overlay, Panel, playerColor, Role, SheetBox, Slider, Sub, SwitchButton, SwitchRow, TextInput, Title,
 } from './ui-kit.tsx';
 
 /** What mountUi gives the game. */
@@ -100,7 +101,7 @@ function App({ g }: GameProps) {
     <>
       <Announcer g={g} />
       <Hud g={g} hidden={!hud} />
-      {ov === 'menu' && <Menu g={g} />}
+      {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
       {ov === 'replay' && <ReplayBar g={g} />}
@@ -177,6 +178,7 @@ function waitNews(g: Game): { wait: string; end: string; box: string } {
 function screenNews(g: Game): string {
   if (g.overlay === 'pause' || g.onlinePaused) return `Paused. ${whoIsLost(g) ? '' /* waitNews says so */ : pauseNote(g)}`;
   if (g.overlay === 'stopped') return `Match ended. ${partedNote(g)}`;
+  if (g.howToPlay) return 'How to play.';
   if (g.overlay === 'online') return g.lobby.code ? `Your room code: ${g.lobby.code}` : '';
   const r = g.overlay === 'over' ? matchResult(g) : g.overlay === 'between' ? betweenResult(g) : null;
   return r ? `${r.title}${/\W$/.test(r.title) ? '' : '.'} ${r.sub}` : '';
@@ -254,8 +256,9 @@ function Menu({ g }: GameProps) {
   const note = tweaksNote(g);
   return (
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
-      {/* On a phone the name, the switches and the full-screen button share one row. */}
-      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:px-2">
+      <HowToPlayButton g={g} />
+      {/* On a phone the name, the switches and the full-screen button share one row, beside the How to play button. */}
+      <div className="contents phone:flex phone:w-full phone:shrink-0 phone:items-center phone:justify-center phone:gap-3 phone:max-[720px]:gap-2 phone:pr-2 phone:pl-13">
         <Logo />
         <div className="flex max-w-[96vw] flex-wrap items-center justify-center gap-x-10 gap-y-2 min-[960px]:max-[1110px]:gap-x-4 phone:flex-nowrap phone:gap-x-3">
           {/* (Narrower, and without the hint, where the window has only just room for the picked ships' cards.) */}
@@ -313,8 +316,12 @@ const TakeSeat = ({ g, className }: GameProps & { className?: string }) => (g.sp
   ? <Button id="btn-take-seat" big className={className} onClick={() => g.online?.askForSeat()}>Take Player 2's place</Button>
   : null);
 
-/** The menu's main button, a size smaller on a phone. */
-const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';
+/** In the menu's top left corner, and pointed out to someone who has never been here. Where the corner has little room, as on a phone, it is a question mark. */
+const HowToPlayButton = ({ g }: GameProps) => (
+  <Button id="btn-how" className={cx('absolute top-3 left-3 phone:top-1.5 phone:left-2 phone:w-9 phone:px-0', g.newHere && 'border-gold text-gold motion-safe:animate-nudge')} onClick={() => g.showHowToPlay(true)}>
+    {g.newHere && <span className="max-[860px]:[display:none] phone:[display:none]">New here? </span>}
+    <span className="max-[700px]:sr-only phone:sr-only">How to play</span><span aria-hidden="true" className="[display:none] max-[700px]:inline phone:inline">?</span>
+  </Button>);
 
 /** By touch, while the page could be full screen and isn't: a button for it. `children`: words beside its icon. */
 const FullScreenButton = ({ g, className, children }: GameProps & { className?: string; children?: ReactNode }) => (g.touchUi && canGoFullScreen()
@@ -338,7 +345,7 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <SwitchRow id="hazard-level" label="Hazards" className="w-80 phone:w-auto phone:gap-2">
+  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className="w-80 phone:w-auto phone:gap-2">
     {HAZARD_LEVELS.map((level) => (
       <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
                     onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}
@@ -1206,7 +1213,7 @@ function ShipCards({ g }: GameProps) {
   // A redraw can take the row away (the next duel of a team battle starts) or give it another ship (a new team): its card goes too.
   useLayoutEffect(() => { if (hover && (!hover.el.isConnected || hover.el.dataset.tipShip !== hover.id)) hide(); });
   const roomy = useRoomForCards();
-  const picking = roomy && !g.touchUi && g.overlay === 'menu' && g.mode === 'duel';
+  const picking = roomy && !g.touchUi && g.overlay === 'menu' && !g.howToPlay && g.mode === 'duel';
   const hovered = picking && hover ? Number(hover.el.closest<HTMLElement>('.player')?.dataset.player) : null;
   const sheets = picking ? g.picks.map((p, i) => ({ i, s: g.shipById(i === hovered && hover ? hover.id : p.ship) })) : [];
   // Beside the player's column, level with the row (placeShipTip); measured after drawing, since that's when the card has a size.
@@ -1245,7 +1252,7 @@ function PickedSheet({ g, i, s, hovered }: PlayerProps & { s: ShipConfig; hovere
     // One too tall for the window keeps to the numbers. (If they don't fit either, it scrolls.)
     delete el.dataset.brief;
     if (el.scrollHeight > el.clientHeight) el.dataset.brief = '';
-    el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen })}px`;
+    el.style.top = `${pickedCardTop({ height: el.offsetHeight, column, screen, i })}px`;
   };
   useLayoutEffect(place);
   useEffect(() => {

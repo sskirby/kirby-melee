@@ -91,6 +91,7 @@ T switches the menu between a single **Duel** and a **Team battle** (`mode` in `
 Tab moves between the buttons outside a fight, and Enter or Space presses the one it is on.
 Each computer player has its own **Skill**: Easy, Normal or Hard. `ai.skillLevels` in `config/game.json` says what they do.
 The menu remembers its settings between visits: the mode, hazards, and each player's ship, budget, human or computer, skill, and how their ship list is sorted.
+**How to play** on the menu opens a screen with the basics; it is pointed out on a browser's first visit.
 Esc pauses; in the pause menu either player's up / down keys pick Resume or Quit to menu
 and Enter confirms. A local match that someone is flying in also pauses by itself when you
 switch to another window or tab, or turn a phone upright. Between the duels of a team battle that stops the

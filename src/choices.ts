@@ -2,7 +2,7 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also whether the camera shakes, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
+// Also whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
 // and the room that a host whose page reloads for an update opens again.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
@@ -16,6 +16,7 @@ import type { Mode, PlayerPick } from './main.ts';
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
 const SHAKE_KEY = 'kirbyMelee.cameraShake';
+const VISITED_KEY = 'kirbyMelee.visited';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 /** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
 const SEAT_KEY = 'kirbyMelee.seat';
@@ -53,6 +54,15 @@ export function saveCameraShake(on: boolean): void { write(SHAKE_KEY, on ? 'on' 
 export const homeHintClosed = (): boolean => read(HOME_HINT_KEY) === 'closed';
 
 export function saveHomeHintClosed(): void { write(HOME_HINT_KEY, 'closed'); }
+
+/** Is this the first visit from this browser? From then on it isn't. Nor is it if anything of ours is saved from before this was, or if nothing can be saved, as then every visit would be. */
+export function firstVisit(): boolean {
+  try {
+    const first = !Object.keys(localStorage).some((key) => /^kirby-?melee\./i.test(key)); // (other games may share the address)
+    localStorage.setItem(VISITED_KEY, 'yes');
+    return first;
+  } catch { return false; }
+}
 
 /** The local choices as this browser last had them; whatever is missing or makes no sense is left out. */
 export const loadLocalChoices = (): LocalChoices => parseLocalChoices(read(LOCAL_KEY));
