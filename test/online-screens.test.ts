@@ -1,0 +1,795 @@
+// Online play as one of the players sees it: what the screens and the tab say, the keys, pausing and leaving.
+// The real Game (test/bare-game.ts) sits at one end, and a FakeGame, which has no screens, at the other. The rules
+// behind it all, on every side at once, are in test/online-session.test.ts; the host's config editor is in
+// test/online-tweaks.test.ts; what needs a browser (layout, sound, touch, drawing) is in e2e/online.spec.ts.
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { openGame, type BareGame } from './bare-game.ts';
+import { browser, meet, Room, wait, type RoomLink } from './room.ts';
+import { readJson } from './helpers.ts';
+import { SPECTATOR, type Channel } from '../src/net.ts';
+import type { HazardLevel } from '../src/hazard-level.ts';
+import type { FakeGame } from './fakes/game.ts';
+import type { Game } from '../src/main.ts';
+import type { TweakFiles } from '../src/types.ts';
+
+const TALON = 'config/ships/talon_interceptor.json';
+
+/** This browser hosts, and someone has joined: `them`. */
+async function hosting({ host, guest }: { host?: TweakFiles; guest?: TweakFiles } = {}) {
+  const p = await openGame({ tweaks: host }), r = await meet(p.game, await browser(guest));
+  return { p, r, them: r.guest };
+}
+/** This browser has joined a host: `them`. */
+async function joined({ host, guest }: { host?: TweakFiles; guest?: TweakFiles } = {}) {
+  const p = await openGame({ tweaks: guest }), r = await meet(await browser(host), p.game);
+  return { p, r, them: r.host };
+}
+type Hosting = Awaited<ReturnType<typeof hosting>>;
+type Joined = Awaited<ReturnType<typeof joined>>;
+type Duel = (Hosting | Joined)['r'];
+
+/** Both press ready, and a duel is under way. */
+async function dueling<S extends Hosting | Joined>(sit: () => Promise<S>): Promise<S> {
+  const seat = await sit(), r: Duel = seat.r;
+  r.ready();
+  r.run(30);
+  assert.deepEqual([r.host.state, r.guest.state], ['playing', 'playing']);
+  return seat;
+}
+const SEATS = [['host', hosting], ['guest', joined]] as const;
+
+/** Destroy ship `i` in this copy of the match, which then ends with the next tick, not after the usual wait. */
+function destroy(g: Game | FakeGame, i: number): void {
+  const w = g.world!;
+  w.ships[i].alive = false;
+  w.endTimer = 0.5 * w.dt;
+}
+/** The host wins the duel, on both screens. */
+function hostWins(r: Duel, then = 'over'): void {
+  destroy(r.host, 1);
+  r.runUntil(() => r.host.state === then && r.guest.state === then, `both are ${then}`);
+}
+/** `seconds` of this screen alone: the other page doesn't run. */
+const alone = (p: BareGame, seconds: number) => p.tick(Math.round(seconds * 60));
+/** Press a key, and give what it did time to reach the other side and take effect. */
+function pressed(p: BareGame, r: Duel, key: string): void {
+  p.press(key);
+  r.run(30);
+}
+
+for (const [me, [seat, sit]] of SEATS.entries()) test(`a duel on the ${seat}'s screen: their own ship and keys, a pause by either player, and the result`, async () => {
+  const { p, r, them } = await sit();
+  r.watch(await browser());
+  r.settle();
+  r.ready();
+  r.run(30);
+  const { game } = p, at = (ids: ReadonlySet<number>) => [...ids].map((id) => game.world!.ships.findIndex((s) => s.id === id));
+  assert.deepEqual([game.playersHere(), at(game.sound.ownShips), at(game.renderer.ownShips)], [[me], [me], [me]]);
+  assert.match(p.text('net-info'), /1 watching/);
+
+  p.press('Escape');
+  r.run(20);
+  assert.equal(them.onlinePaused, true);
+  assert.match(p.text('pause'), /You paused/);
+  assert.match(p.text('pause-keys'), new RegExp(`Player ${me + 1} \\(you\\)`));
+  assert.match(p.text('pause-keys'), /W or ↑Thrust/);
+  assert.doesNotMatch(p.text('pause-keys'), new RegExp(`Player ${2 - me}`));
+  const frozen = game.world!.ships.map((s) => s.x);
+  r.run(20);
+  assert.deepEqual(game.world!.ships.map((s) => s.x), frozen);
+  them.togglePause();
+  r.run(20);
+  assert.equal(p.shows('pause'), false);
+  assert.notDeepEqual(game.world!.ships.map((s) => s.x), frozen);
+  them.togglePause();
+  r.run(20);
+  assert.match(p.text('pause'), /Your opponent paused/);
+  p.press('Enter'); // on the highlighted Resume
+  r.run(20);
+  assert.deepEqual([game.onlinePaused, them.onlinePaused], [false, false]);
+
+  hostWins(r);
+  assert.match(p.text('over'), me ? /You lose/ : /You win!/);
+  assert.equal(game.online!.lock!.resyncs, 0);
+});
+
+test('someone who joins after the guest watches the match live, with the host\'s tweaks, and can\'t change it', async () => {
+  const p = await openGame(), { game } = p;
+  const r = await meet<FakeGame, FakeGame, Game>(await browser({ 'config/game.json': { arena: { width: 3000 } } }), await browser());
+  // A match is under way, and paused, when they arrive.
+  r.ready();
+  r.run(60);
+  r.guest.togglePause();
+  r.run(20);
+  r.watch(game);
+  await r.until(() => game.state === 'playing', 'they see the match');
+  assert.equal(game.config.game.arena.width, 3000);
+  r.run(2);
+  assert.match(p.text('pause'), /Player 2 paused/);
+  assert.deepEqual([p.shows('btn-resume'), p.shows('pause-keys')], [false, false]);
+  r.guest.togglePause();
+  r.run(150); // over two fingerprint checks
+  assert.equal(p.shows('pause'), false);
+  assert.deepEqual(game.world!.ships.map((s) => s.cfg.id), r.host.world!.ships.map((s) => s.cfg.id));
+  assert.ok(game.online!.lock!.tick > r.host.online!.lock!.tick - 30);
+  assert.equal(game.online!.lock!.resyncs, 0);
+  assert.deepEqual([game.playersHere(), [...game.sound.ownShips], [...game.renderer.ownShips]], [[], [], []], 'no cues for a ship of their own');
+  assert.match(p.text('net-info'), /Watching/);
+  // Their Esc doesn't pause.
+  p.press('Escape');
+  r.run(20);
+  assert.equal(r.host.onlinePaused, false);
+
+  // Back in the picker they see the players' choices, but it isn't theirs.
+  r.host.showMenu();
+  r.guest.showMenu();
+  r.run(2);
+  assert.equal(game.state, 'menu');
+  r.host.pick({ ship: 'talon_interceptor' });
+  r.settle();
+  assert.equal(game.picks[0].ship, 'talon_interceptor');
+  assert.equal(p.shows('btn-fight'), false);
+  assert.match(p.text('menu'), /You're watching this game\. The match starts when both players are ready\./);
+  assert.doesNotMatch(p.text('mode-tabs'), /switches/);
+  for (const id of ['mode-tabs', 'hazard-level']) assert.match(p.html(`id="${id}"`), /<button[^>]* disabled/);
+  p.press('KeyT');
+  r.run(5);
+  assert.deepEqual([game.mode, r.host.mode, r.guest.mode], ['duel', 'duel', 'duel']);
+  r.guest.setHazardLevel('high');
+  r.run(2);
+  assert.equal(game.hazardLevel, 'high');
+
+  // A rematch, with the hazards the players picked, and then a team battle start on their screen too.
+  r.ready();
+  r.run(90);
+  const rocks = r.host.config.game.asteroids.respawnDelay / 2;
+  assert.deepEqual(r.all((g) => g.world!.game.asteroids.respawnDelay), [rocks, rocks, rocks]);
+  assert.deepEqual([game.state, game.world!.ships[0].cfg.id, game.online!.lock!.resyncs], ['playing', 'talon_interceptor', 0]);
+  r.host.showMenu();
+  r.guest.showMenu();
+  r.host.setMode('team');
+  r.run(2);
+  r.ready();
+  r.run(90);
+  assert.deepEqual([game.state, game.mode, game.online!.lock!.resyncs], ['playing', 'team', 0]);
+  const teams = r.all((g) => g.teamMatch!.teams.map((t) => t.map((e) => e.id)));
+  assert.deepEqual(teams[2], teams[0]);
+
+  // When the guest leaves, they wait with the host for the next one; when the host leaves, the game is over.
+  r.guest.leaveOnline();
+  r.settle();
+  assert.match(p.text('toast'), /The other player left/);
+  assert.match(p.text('menu'), /The other player left: take their place/);
+  assert.match(p.text('announcer'), /You're watching this game\. The other player left: take their place/);
+  assert.match(p.text('announcer'), /Player 2: nobody yet\./);
+  r.host.leaveOnline();
+  r.settle();
+  assert.match(p.text('toast'), /The host left/);
+  assert.equal(game.online, null);
+});
+
+test('the guest plays with the host\'s tweaks, in a duel and in a team battle, then gets its own back', async () => {
+  const [talon, index] = await Promise.all([readJson(TALON), readJson('config/ships/index.json')]) as [object, { ships: string[] }];
+  const mine = { [TALON]: { crew: 1 } }, p = await openGame({ tweaks: mine }), { game } = p, { gl } = game.renderer;
+  const r = await meet(await browser({
+    'config/game.json': { arena: { width: 3000 } },
+    'config/teams.json': { maxBudget: 60, defaultBudget: 60 },
+    'config/ships/index.json': { ships: [...index.ships, 'host_ship'] },
+    'config/ships/host_ship.json': { ...talon, id: 'host_ship', name: 'Host Ship' },
+  }), game);
+  assert.deepEqual([game.config.game.arena.width, game.config.teams.maxBudget, game.ship('talon_interceptor').crew, game.ship('host_ship').name], [3000, 60, 12, 'Host Ship']);
+  assert.equal(game.renderer.gl, gl, 'the new renderer keeps the GPU context: no slow shader compiles again');
+  assert.match(p.text('tweaks-note'), /host's config tweaks/);
+  assert.deepEqual(game.tweaks.files, mine, 'its own saved tweaks are untouched');
+  r.host.pick({ ship: 'host_ship' });
+  r.settle();
+  r.ready();
+  r.run(30);
+  assert.equal(game.world!.ships[0].cfg.id, 'host_ship');
+  r.host.showMenu();
+  game.showMenu();
+  r.host.setMode('team');
+  r.settle();
+  r.host.pick({ team: ['host_ship', 'talon_interceptor'] });
+  r.settle();
+  r.ready();
+  r.run(30);
+  assert.deepEqual([game.mode, game.state, game.world!.ships[0].cfg.id, game.online!.lock!.resyncs], ['team', 'playing', 'host_ship', 0]);
+  game.leaveOnline();
+  assert.deepEqual([game.config.game.arena.width, game.shipById('host_ship'), game.ship('talon_interceptor').crew], [4800, undefined, 1]);
+});
+
+test('a player whose copy of the game is older is offered a reload; one whose copy is newer is not, nor told anything else as the other side hangs up', async () => {
+  const { p: newer, r } = await joined();
+  let p = newer;
+  p.game.online!.receive({ type: 'hello', v: 1, config: 'x' }); // (protocol versions only go up)
+  assert.match(p.text('toast'), /The host's copy of the game is older than yours\. Ask them to reload/);
+  assert.equal(p.shows('btn-toast-action'), false);
+  assert.equal(p.game.online, null);
+  r.guestLink.onClose();
+  assert.match(p.text('toast'), /The host's copy of the game is older than yours/);
+
+  p = await openGame();
+  p.page.history.replaceState(null, '', '/?join=ABCDE');
+  p.game.release = { id: 'built at 1', at: 1 };
+  const host = await browser();
+  host.release = { id: 'built at 2', at: 2 };
+  new Room(host, p.game).settle();
+  assert.match(p.text('toast'), /Your copy of the game is older than your opponent's\. Reload the page/);
+  p.game.toastAction!.run();
+  assert.equal(p.page.location.reloads, 1);
+  assert.equal(p.page.location.search, '?join=ABCDE', 'the reload joins the host\'s room again');
+  assert.match(host.awaiting!.reason, /Your opponent's copy of the game is older than yours\. Ask them to reload/);
+});
+
+test('changing the hazards or the mode takes back both players\' "ready", and leaving brings back your own hazards', async () => {
+  for (const [me, [, sit]] of SEATS.entries()) {
+    const { p, r, them } = await sit(), both = [p.game, them];
+    const ready = () => both.map((g) => g.picks.map((x) => !!x.ready));
+    /** Here with the button. There as if it had one: both would save the choice in this one page's memory. */
+    const pickHazards = (g: Game | FakeGame, level: HazardLevel) => {
+      g.setHazardLevel(level, { fromNet: g === them });
+      if (g === them) g.online!.settingChanged('hazards');
+    };
+    for (const [changes, waits, seat, level] of [[p.game, them, 1 - me, 'high'], [them, p.game, me, 'low']] as const) {
+      for (const change of [() => pickHazards(changes, level), () => changes.setMode(changes.mode === 'duel' ? 'team' : 'duel')]) {
+        waits.online!.setReady();
+        r.settle();
+        assert.deepEqual(ready(), [[!seat, !!seat], [!seat, !!seat]]);
+        change();
+        r.settle();
+        assert.deepEqual(ready(), [[false, false], [false, false]]);
+      }
+    }
+    assert.deepEqual(both.map((g) => [g.hazardLevel, g.mode]), [['low', 'duel'], ['low', 'duel']]);
+    p.game.leaveOnline();
+    assert.equal(p.game.hazardLevel, 'high', 'the last level picked here');
+  }
+});
+
+test('closing the tab tells the other side at once: the host when the guest goes, the guest and spectators when the host goes', async () => {
+  // The guest's browser keeps its page to show again on Back: that page has left the game too.
+  const guest = await dueling(joined);
+  guest.p.leave(true);
+  assert.equal(guest.p.game.online, null, 'now: a page kept for Back is frozen, and hears no answer');
+  assert.equal(guest.p.shows('menu'), true);
+  guest.r.settle();
+  assert.match(guest.them.parted!.reason, /Your opponent left the game\./);
+
+  const host = await dueling(hosting), watcher = await browser();
+  host.r.watch(watcher);
+  host.r.settle();
+  host.p.leave();
+  host.r.settle();
+  assert.match(host.r.guest.parted!.reason, /Your opponent left the game\./);
+  assert.match(watcher.parted!.reason, /The host left/);
+
+  // A page kept for Back while playing offline goes on with its match.
+  const p = await openGame(), [a, b] = p.game.config.ships;
+  p.game.startMatch({ ships: [a.id, b.id], humans: [true, false], seed: 1 });
+  p.leave(true);
+  assert.equal(p.game.state, 'playing');
+});
+
+test('the key press that says ready online does not fire when it starts the match, but the next one does', async () => {
+  const { p, r } = await hosting(), { game } = p;
+  game.choose(0, 'talon_interceptor');
+  r.settle();
+  r.guest.online!.setReady();
+  r.settle();
+  const shots = () => { const s = game.world!.ships[0]; return { state: game.state, shots: game.world!.projectiles.filter((x) => x.owner === s).length, full: s.energy === s.cfg.energy.max }; };
+  p.down('KeyF');
+  r.run(40);
+  assert.deepEqual(shots(), { state: 'playing', shots: 0, full: true }, 'still held from the picker');
+  p.up('KeyF');
+  r.run(2);
+  p.down('KeyF');
+  r.run(20);
+  assert.ok(shots().shots > 0, 'pressed again');
+});
+
+test('a match whose guest has gone silent counts down on the host\'s screen, and the host can stop waiting and keep the room', async () => {
+  const { p, r } = await dueling(hosting), { game } = p, o = game.online!;
+  alone(p, 1.5);
+  assert.equal(p.text('net-wait'), 'Waiting for opponent...');
+  assert.doesNotMatch(p.text('announcer'), /Waiting/, 'a hiccup is not read out');
+  // A stall that lasts, with the guest still heard from (it switched tab, say): no countdown, but no need to wait either.
+  alone(p, 2);
+  assert.equal(p.shows('btn-stop-waiting'), true);
+  assert.equal(p.shows('net-wait-left'), false);
+  assert.equal(p.text('announcer'), 'Waiting for opponent...');
+  const silentFor = (seconds: number) => { o.heard = performance.now() - seconds * 1000; p.tick(); };
+  silentFor(4.5);
+  assert.equal(p.text('net-wait-left'), 'Ending the match in 6');
+  assert.equal(p.text('announcer'), 'Waiting for opponent...The match ends if this takes too long.');
+  silentFor(7.5);
+  assert.equal(p.text('net-wait-left'), 'Ending the match in 3');
+
+  // Holding Esc does it too, but not a tap, which opens the box to leave from (or closes it), nor a hold that the guest's return cuts short.
+  silentFor(5);
+  assert.equal(p.text('btn-stop-waiting'), 'Stop waiting (hold Esc)');
+  p.down('Escape');
+  alone(p, 0.4);
+  assert.match(p.html('id="btn-stop-waiting"'), /linear-gradient/);
+  assert.equal(game.waitMenu, false, 'not known yet to be a tap');
+  p.up('Escape');
+  alone(p, 0.1);
+  assert.equal(game.waitMenu, true);
+  p.press('Escape');
+  alone(p, 0.1);
+  assert.equal(game.waitMenu, false);
+  p.down('Escape');
+  alone(p, 0.4);
+  o.stalled = 0;
+  p.tick();
+  o.stalled = 5;
+  alone(p, 1.5);
+  p.up('Escape');
+  alone(p, 0.1);
+  assert.deepEqual([game.waitMenu, game.state], [false, 'playing']);
+  p.down('Escape');
+  alone(p, 1.1);
+  assert.match(p.text('online-status'), /^You stopped waiting for your opponent\. Your room is still open/);
+  alone(p, 1.5); // Esc still down
+  p.up('Escape');
+  p.tick();
+  assert.equal(p.shows('room-code'), true);
+  assert.equal(p.shows('net-wait'), false);
+  r.settle();
+  assert.match(r.guest.parted!.reason, /The host stopped waiting for you\./);
+});
+
+test('when the guest leaves, the fight stays on the host\'s screen until the host moves on, with what has become of the room', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { p, r } = await dueling(hosting), { game } = p;
+  const broker = (state: 'lost' | 'back' | 'gone') => { game.lobby.brokerChanged(game.lobby.pending!, state); };
+  r.guest.leaveOnline();
+  r.settle();
+  assert.match(p.text('stopped'), /Your opponent left the game\. Your room is still open\./);
+  broker('lost');
+  assert.match(p.text('stopped'), /Your opponent left the game\. Lost touch with the matchmaking server, so nobody can join right now\./);
+  broker('back');
+  assert.match(p.text('stopped'), /Your opponent left the game\. Your room is still open\./);
+  const then = game.world!.time;
+  p.down('Enter'); // meant for something else, as the box came up
+  p.up('Enter');
+  p.press('Escape');
+  alone(p, 1.1);
+  assert.equal(p.shows('stopped'), true);
+  assert.equal(game.world!.time, then);
+  p.press('Enter');
+  assert.equal(p.text('online-status'), 'Waiting for your opponent to join...');
+  assert.equal(p.text('room-code'), 'TEST');
+
+  // The room code dies while the host still looks at the next fight. That was paused, which held the sound: this is
+  // over at once, without a frame played, or a hidden host would not hear the next one join.
+  r.join(await browser());
+  await r.until(() => r.host.online!.guestConfig === r.host.online!.configHash, 'the next guest is there');
+  r.ready();
+  r.run(5);
+  pressed(p, r, 'Escape');
+  const held = () => game.sound['paused'];
+  assert.equal(held(), true);
+  r.guest.leaveOnline();
+  r.settle();
+  assert.match(p.text('stopped'), /Your room is still open\./);
+  assert.equal(held(), false);
+  broker('gone');
+  assert.match(p.text('stopped'), /Your opponent left the game\. Your room code has stopped working\./);
+  assert.deepEqual(p.buttons('stopped'), ['Back to menu (Enter)']);
+});
+
+test('when the host leaves, the result stays on the guest\'s screen until the guest moves on', async () => {
+  const { p, r } = await dueling(joined), { game } = p;
+  hostWins(r);
+  assert.deepEqual([r.host.tally.wins, game.tally.wins], [[1, 0], [1, 0]]);
+  r.host.leaveOnline();
+  assert.deepEqual(r.host.tally.wins, [0, 0], 'whoever plays here next starts at nothing');
+  r.settle();
+  assert.match(p.text('over'), /Your opponent left the game\./);
+  assert.match(p.text('over'), /You lose/);
+  assert.deepEqual(p.buttons('over').slice(0, 1), ['Back to menu (Enter)']);
+  assert.equal(p.shows('net-info'), false);
+  game.leaveParted();
+  assert.equal(p.shows('menu'), true);
+  assert.equal(game.online, null);
+});
+
+test('a player who switches away pauses the match, and the other is told why and goes on only once they are back', async () => {
+  const { p, r, them } = await dueling(hosting), { game } = p;
+  them.hide();
+  r.settle();
+  p.tickUntil(() => game.onlinePaused, 30);
+  assert.match(p.text('pause'), /Your opponent switched away\. You can go on once they are back\./);
+  assert.match(p.html('id="btn-resume"'), /^<button[^>]* disabled/);
+  // The waiting notice takes the place of the pause's own words, and still says why Resume is off.
+  alone(p, 3);
+  assert.match(p.text('net-wait'), /Your opponent switched away.*You can go on once they are back\./);
+  assert.equal(p.text('announcer').match(/switched away/g)?.length, 1, 'read out once');
+  for (const key of ['Enter', 'Escape']) p.press(key);
+  assert.equal(game.online!.lock!.request, null);
+
+  them.hide(false);
+  r.run(30);
+  assert.match(p.text('pause'), /Your opponent switched away, so the game is paused\. Either of you can resume\./);
+  game.resume();
+  r.run(20);
+  assert.deepEqual([game.onlinePaused, r.guest.onlinePaused], [false, false]);
+
+  // Lost as well as away: nobody can resume.
+  them.hide();
+  r.settle();
+  p.tickUntil(() => game.onlinePaused, 30);
+  alone(p, 3);
+  Object.assign(game.online!, { absence: 'gone', heldUntil: performance.now() + 60_000, away: [false, false] });
+  game.render();
+  assert.match(p.text('announcer'), /Your opponent lost connection\./);
+  assert.doesNotMatch(p.text('announcer'), /can resume/);
+});
+
+test('a player who comes back after switching away reads that the game is paused for that', async () => {
+  const { p, r } = await dueling(joined);
+  p.hide();
+  r.run(20);
+  p.hide(false);
+  r.run(30);
+  assert.match(p.text('pause'), /You switched away, so the game is paused\. Either of you can resume\./);
+});
+
+test('Esc opens a box to leave from while the match stands still, which closes once it goes on', async () => {
+  const { p, r } = await dueling(joined), { game } = p;
+  alone(p, 1.5);
+  assert.equal(p.text('net-wait'), 'Waiting for opponent...');
+  p.press('Escape');
+  assert.deepEqual(p.buttons('net-wait'), ['Keep waiting (Esc)', 'Leave online game']);
+  assert.match(p.text('announcer'), /Keep waiting, or leave the online game\?/);
+  p.press('Escape');
+  assert.equal(p.shows('btn-wait-leave'), false);
+  p.press('Escape');
+  assert.equal(p.shows('btn-wait-leave'), true);
+  r.runUntil(() => !p.shows('btn-wait-leave'), 'the match goes on');
+  assert.deepEqual([game.onlinePaused, game.online!.lock!.request], [false, null]);
+  alone(p, 1.5);
+  p.press('Escape');
+  p.press('KeyS');
+  p.press('Enter');
+  assert.equal(p.shows('menu'), true);
+  assert.equal(game.online, null);
+});
+
+test('the result screen offers no rematch once the other player has changed the next match, and is named after the one that ended', async () => {
+  const { p, r } = await dueling(joined), { game } = p;
+  hostWins(r);
+  r.host.showMenu();
+  r.settle();
+  assert.match(p.text('over'), /Your opponent is back in the picker\./);
+  assert.deepEqual(p.buttons('over').slice(0, 2), ['Rematch (Enter)', 'Change ships (Esc)']);
+  // The tab of a player who looks elsewhere says that the other is waiting for them, until they look.
+  const { document } = p.page, { title } = document;
+  p.hide();
+  r.settle();
+  r.host.setMode('team');
+  r.host.online!.setReady();
+  r.settle();
+  assert.equal(document.title, 'Opponent is ready');
+  p.hide(false);
+  assert.equal(document.title, title);
+  assert.match(p.text('over'), /has changed the next match/);
+  assert.deepEqual(p.buttons('over').slice(0, 1), ['To the picker (Enter)']);
+  p.press('Enter');
+  assert.match(p.html('id="menu"'), /team-list/);
+  assert.deepEqual(game.picks.map((x) => !!x.ready), [true, false]);
+});
+
+test('the picker says that the other player has switched away', async () => {
+  const { p, r } = await hosting();
+  assert.match(p.text('players'), /Player 2 \(online\)/);
+  r.guest.hide();
+  r.settle();
+  assert.match(p.text('players'), /Player 2 \(online, switched away\)/);
+});
+
+test('the tab of a host who looks elsewhere says that someone joined, until the host looks or they leave', async () => {
+  const p = await openGame(), { document } = p.page, { title } = document;
+  p.hide();
+  const r = await meet(p.game, await browser());
+  assert.equal(document.title, 'Opponent joined!');
+  p.hide(false);
+  assert.equal(document.title, title);
+  r.guest.leaveOnline();
+  r.settle();
+  p.hide();
+  r.join(await browser());
+  r.settle();
+  assert.equal(document.title, 'Opponent joined!');
+  r.guest.leaveOnline();
+  r.settle();
+  assert.equal(document.title, title);
+});
+
+test('a host who watches a replay of the match still sends the guest its last keys, so that it can play to the end', async () => {
+  const { p, r, them } = await dueling(hosting), { game } = p, lock = game.online!.lock!;
+  // The host's last keys are lost on the way: it has the ending, and the guest is held up short of it.
+  r.hostLink.loses = (m) => m.type === 'in';
+  game.world!.ships[1].alive = false;
+  game.world!.endTimer = (lock.scheduledTo + 1.5 - lock.tick) * game.world!.dt;
+  r.runUntil(() => game.state === 'over', 'the host\'s match is over');
+  r.run(5);
+  assert.equal(them.state, 'playing');
+  p.press('KeyR');
+  game.pauseReplay();
+  assert.ok(game.replay);
+  r.hostLink.loses = () => false;
+  r.runUntil(() => them.state === 'over', 'the guest\'s too');
+  assert.deepEqual(them.world!.ships.map((s) => s.alive), [true, false]);
+});
+
+test('someone who comes to watch between two duels sees the standings, not the picker', async () => {
+  const p = await openGame(), { game } = p, r = await meet<FakeGame, FakeGame, Game>(await browser(), await browser());
+  r.host.setMode('team');
+  r.settle();
+  r.ready();
+  r.run(5);
+  destroy(r.host, 1);
+  r.runUntil(() => r.host.state === 'between' && r.guest.state === 'between', 'the duel is over');
+  r.watch(game);
+  await r.until(() => game.state === 'between', 'they see how it stands');
+  assert.match(p.text('between'), /Player 1 won the duel/);
+  assert.match(p.text('between'), /Waiting for the players\.\.\./);
+  assert.equal(p.html('id="between"').match(/class="[^"]*\blost\b/g)?.length, 1);
+  assert.deepEqual(game.world!.ships.map((s) => s.cfg.id), r.host.world!.ships.map((s) => s.cfg.id));
+  alone(p, 1);
+});
+
+for (const me of [0, 1, SPECTATOR]) test(`a team battle on the screen of ${['the host', 'the guest', 'a spectator'][me]}: who is ready between the duels, the countdown, and the result`, async () => {
+  const p = await openGame(), { game } = p;
+  const [host, guest, watcher] = await Promise.all([0, 1, SPECTATOR].map((i) => (i === me ? game : browser())));
+  const r = await meet<Game | FakeGame, Game | FakeGame, Game | FakeGame>(host, guest), all = [host, guest, watcher];
+  r.watch(watcher);
+  r.host.setMode('team');
+  r.settle();
+  const ids = host.config.ships.toSorted((a, b) => a.score - b.score).slice(0, 3).map((s) => s.id);
+  for (const [g, team] of [[host, [ids[0]]], [guest, [ids[1], ids[2]]]] as const) {
+    g.picks[g.online!.me].team = [...team];
+    g.online!.sendPick();
+    r.settle();
+  }
+  r.ready();
+  r.run(5);
+  /** The guest's ship is destroyed on every screen, and the host's is left with this much crew. */
+  const win = (crew: number, then: string) => {
+    assert.deepEqual(all.map((g) => g.state), ['playing', 'playing', 'playing']);
+    for (const g of all) {
+      const w = g.world!;
+      g.online!.lock!.hashEvery = 1e9; // (the copies are changed at slightly different ticks)
+      w.ships[0].crew = crew;
+      w.ships[1].alive = false;
+      w.endTimer = 20 * w.dt;
+    }
+    r.runUntil(() => all.every((g) => g.state === then), then);
+  };
+  win(2, 'between');
+  assert.match(p.text('between'), [/You won the duel/, /Your opponent won the duel/, /Player 1 won the duel/][me]);
+  // Losing the focus stops nothing here, and a tap of Esc only says to hold it.
+  p.blur();
+  p.press('Escape');
+  r.run(2);
+  assert.doesNotMatch(p.text('between'), /paused/);
+  if (me === SPECTATOR) assert.match(p.text('between'), /Waiting for the players\.\.\./);
+  else {
+    assert.match(p.text('between'), /Hold Esc to leave\./);
+    assert.match(p.text('announcer'), /Hold Esc to leave\./);
+    game.parted = { reason: 'Gone.' };
+    game.render();
+    assert.doesNotMatch(p.text('announcer'), /Hold Esc/, 'a tap leaves once the other player is gone');
+    game.parted = null;
+    game.render();
+  }
+  if (me === 0) p.press('Enter');
+  else host.nextDuelPressed();
+  r.run(2);
+  if (me === 0) assert.match(p.text('between'), /Waiting for your opponent\.\.\. Hold Esc to leave\./);
+  if (me === 1) {
+    assert.match(p.text('between'), /Your opponent is ready\./);
+    assert.match(p.text('announcer'), /Your opponent is ready\./);
+  }
+  assert.deepEqual(all.map((g) => g.state), ['between', 'between', 'between']);
+
+  // The guest presses nothing: it is ready once its countdown runs out. The host's ship comes back as it was left.
+  for (let t = 0; t <= guest.config.teams.intermissionSeconds; t += 0.1) guest.tick(0.1);
+  r.settle();
+  assert.deepEqual(game.world!.ships.map((s) => [s.cfg.id, s.crew]), [[ids[0], 2], [ids[2], game.ship(ids[2]).crew]]);
+  r.run(5);
+  win(1, 'over');
+  assert.match(p.text('over'), [/Your team wins!/, /Your team lost/, /Player 1's team wins!/][me]);
+  assert.equal(p.text('tally'), ['You 1 – 0 Your opponent', 'Your opponent 1 – 0 You', 'Player 1 1 – 0 Player 2'][me]);
+  // The host goes back to the picker while the guest still looks at the result: the spectator follows the host.
+  host.showMenu();
+  r.run(2);
+  assert.deepEqual(all.map((g) => g.state), ['menu', 'over', 'menu']);
+});
+
+test('Esc held between duels leaves, whoever starts the next one meanwhile; a tap only says to hold it, for that countdown', async () => {
+  const { p, r } = await dueling(joined), { game } = p, ids = game.config.ships.map((s) => s.id);
+  p.blur();
+  r.run(30);
+  assert.equal(game.onlinePaused, false, 'losing the focus pauses nothing online');
+  // A team battle seen from this page alone, between two duels.
+  const lost = { crew: [5, 0], energy: [5, 0] };
+  game.startMatch({ teams: [ids.slice(0, 3), ids.slice(3, 6)], seed: 1 });
+  game.endDuel(lost);
+  p.press('Escape');
+  assert.match(p.text('between'), /Hold Esc to leave\./);
+  game.startDuel();
+  game.endDuel(lost);
+  assert.doesNotMatch(p.text('between'), /Hold Esc to leave\./);
+  const before = game.betweenTimer;
+  p.down('Escape');
+  p.tick(30);
+  assert.ok(Math.abs(before - game.betweenTimer - 0.5) < 1e-6, 'the countdown runs on, as the other side\'s does');
+  game.startDuel(); // as when the other player is ready
+  p.tick(10);
+  assert.equal(game.state, 'playing');
+  p.tick(25);
+  p.up('Escape');
+  assert.equal(game.state, 'menu');
+  assert.equal(game.online, null);
+});
+
+test('each player is told when the other wants a rematch, and a "ready" outlasts the other going back to the picker', async () => {
+  for (const [me, [, sit]] of SEATS.entries()) {
+    const { p, r, them } = await dueling<Hosting | Joined>(sit), { game } = p;
+    const ready = () => r.all((g) => g.picks.map((x) => !!x.ready));
+    hostWins(r);
+    p.press('Enter');
+    r.settle();
+    assert.match(p.text('over'), /Waiting for your opponent\.\.\./);
+    // The other one looks at the ships first: the picker shows who is ready, on both screens.
+    them.showMenu();
+    r.settle();
+    assert.deepEqual(ready(), [[!me, !!me], [!me, !!me]]);
+    them.online!.setReady();
+    r.run(5);
+    assert.equal(game.state, 'playing');
+
+    hostWins(r);
+    them.online!.setReady();
+    r.settle();
+    assert.match(p.text('over'), /Your opponent wants a rematch\./);
+    game.showMenu();
+    r.settle();
+    assert.deepEqual(ready(), [[!!me, !me], [!!me, !me]]);
+    p.press('KeyF'); // ready, by the fire key
+    r.run(5);
+    assert.deepEqual([game.state, them.state], ['playing', 'playing']);
+  }
+});
+
+test('two players whose releases turn out to differ keep the result: the older side is offered a reload, and a guest on the newer to join again', async () => {
+  for (const [me, [, sit]] of SEATS.entries()) {
+    const { p, r } = await dueling<Hosting | Joined>(sit), { game } = p;
+    hostWins(r);
+    // The guest came back to this match with a newer release, say: they can't play another.
+    for (const [at, g] of [r.host, r.guest].entries()) {
+      g.release = { id: `built at ${at}`, at };
+      g.online!.mixed = { id: 'other', at: 1 - at };
+    }
+    if (me) p.press('Enter');
+    else r.guest.online!.setReady();
+    r.settle();
+    if (me === 0) {
+      assert.match(p.text('over'), /Your copy of the game is older than your opponent's\./);
+      assert.deepEqual(p.buttons('over'), ['Reload', 'Back to menu (Enter)', 'Watch replay (R)']);
+    } else {
+      assert.match(p.text('over'), /The host's copy of the game is older than yours\./);
+      assert.doesNotMatch(p.text('over'), /automatically/);
+      assert.deepEqual(p.buttons('over').slice(0, 2), ['Join again (Enter)', 'Back to menu (Esc)']);
+      alone(p, 1.1);
+      p.press('Enter');
+      assert.match(p.text('online-status'), /You will rejoin automatically/);
+      game.leaveOnline();
+    }
+  }
+});
+
+// Broken or hostile worlds, and matches too big or slow to play: the player leaves, and the page goes on.
+
+/** The page is back in the menu, says so, and still runs. */
+function leftUsable(p: BareGame): void {
+  p.tick(3);
+  assert.equal(p.game.state, 'menu');
+  assert.match(p.text('toast'), /Something went wrong in the online game/);
+  assert.equal(p.game.online, null);
+}
+/** A world with nothing in it but ships that are empty: enough for the checks on what arrives. */
+const hollow = (p: BareGame, projectiles: unknown[] = []) => ({ ships: p.game.world!.ships.map((x) => ({ id: x.id, player: x.player })), projectiles, drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null });
+
+for (const [what, world] of [['a broken world', () => ({})], ['a world that turns out to be broken halfway through loading', (p: BareGame) => hollow(p, [null])]] as const) {
+  test(`a guest sent ${what} leaves the match and can go on using the page`, async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const { p } = await dueling(joined), o = p.game.online!;
+    o.lock!.awaitingSnapshot = true;
+    o.receive({ type: 'snap', n: o.lock!.tick, s: world(p), p: false });
+    leftUsable(p);
+  });
+}
+
+test('an ending that cannot be shown leaves the page usable', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { p } = await dueling(joined), { game } = p, o = game.online!;
+  game.showResult = () => { throw new Error('no such ship'); };
+  o.final = { n: o.lock!.tick, s: hollow(p) };
+  game.tick(0.001); // reached from a step, not from a message
+  leftUsable(p);
+});
+
+test('a match whose every step takes a second ends after a few', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { p } = await dueling(joined), lock = p.game.online!.lock!;
+  let steps = 0;
+  lock.advance = () => { steps++; wait(1000); return true; };
+  p.game.tick(0.25);
+  assert.ok(steps < 5, `${steps} steps`);
+  leftUsable(p);
+});
+
+test('a match with far too much in its world ends with a message, not a frozen page', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { p, r } = await dueling(hosting);
+  p.game.world!.theme.asteroidCount = 1e9; // as many rocks as a host's tweaks could ask for
+  r.run(5);
+  leftUsable(p);
+  assert.match(r.guest.parted!.reason, /Your opponent left the game/);
+});
+
+test('a player whose own config asks for too much for an online game leaves it with a message, and still has it', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const p = await openGame(), { game } = p;
+  game.config.game.asteroids.count = [1100, 1100]; // more than the config checks let in
+  game.showMenu();
+  game.connectOnline({ send() {}, close() {}, onMessage() {}, onClose() {} } as unknown as Channel, 0, 'TEST');
+  p.tick();
+  leftUsable(p);
+  assert.ok(game.world!.bodies() > 1000);
+});
+
+test('a page that sends messages without end is hung up on, once the goodbye has had time to arrive: a spectator, and the other player', async () => {
+  const { p, r } = await dueling(hosting), watcher = await browser(), link = r.watch(watcher), theirs = link.other as RoomLink;
+  r.run(5);
+  for (let i = 0; i < 200; i++) link.send({ type: 'resync' });
+  r.settle();
+  assert.equal(p.game.online!.spectators.length, 0);
+  assert.match(watcher.parted!.reason, /The host left/);
+  assert.equal(p.game.state, 'playing', 'the players play on');
+  assert.equal(theirs.closed, false);
+  wait(1000);
+  assert.equal(theirs.closed, true);
+  for (let i = 0; i < 200; i++) r.guestLink.send({ type: 'resync' });
+  r.settle();
+  assert.match(p.text('toast'), /Your opponent's game sent far too many messages/);
+  assert.equal(p.game.state, 'menu');
+});
+
+test('a spectator sent the picker many times at once draws it twice: the first, and the newest', async () => {
+  const p = await openGame(), { game } = p, r = await meet<FakeGame, FakeGame, Game>(await browser(), await browser());
+  r.watch(game);
+  r.settle();
+  wait(200);
+  const o = game.online!, show = mock.method(o, 'showView');
+  const pick = (budget: number) => ({ ship: 'red_marlin', ready: false, budget, team: ['red_marlin'] });
+  for (let i = 0; i < 100; i++) o.receive({ type: 'view', mode: 'team', hazards: 'normal', menu: true, picks: [pick(50 + i), pick(50 + i)] });
+  wait(200);
+  assert.deepEqual([show.mock.callCount(), game.picks[0].budget], [2, 149]);
+});
+
+test('the online status line and the match\'s stats note the ping and the input delay', async () => {
+  const { p, r } = await hosting(), { game } = p;
+  r.pass(2);
+  r.ready();
+  r.play(3, 60, 0.01);
+  assert.match(p.text('net-info'), /ms ping · 50 ms delay/);
+  const { pings, delays, resyncs } = game.matchStats!.net!;
+  assert.ok(pings.length > 0);
+  assert.deepEqual([Math.round(delays[0]), resyncs], [50, 0]);
+});

@@ -49,6 +49,18 @@ class PageDocument extends Target {
   createElement = () => new PageElement();
 }
 
+/** The address. `reload` only counts. */
+class PageLocation {
+  url = new URL('http://localhost/');
+  reloads = 0;
+  get href(): string { return this.url.href; }
+  get origin(): string { return this.url.origin; }
+  get pathname(): string { return this.url.pathname; }
+  get search(): string { return this.url.search; }
+  get hash(): string { return this.url.hash; }
+  reload(): void { this.reloads++; }
+}
+
 function memory(saved: Record<string, string>) {
   const items = new Map(Object.entries(saved));
   return {
@@ -62,11 +74,12 @@ function memory(saved: Record<string, string>) {
 
 /** Go to a new page, in place of the one before. `saved`: what the browser remembers (localStorage). */
 export function newPage(saved: Record<string, string> = {}) {
-  const page = { window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved) };
-  const globals = {
-    ...page, sessionStorage: memory({}), navigator: { userAgent: 'Node', language: 'en' }, history: { replaceState() {} },
-    location: { href: 'http://localhost/', origin: 'http://localhost', pathname: '/', search: '', hash: '' },
+  const location = new PageLocation();
+  const page = {
+    window: new PageWindow(), document: new PageDocument(), localStorage: memory(saved), location,
+    history: { state: null, replaceState(_state: unknown, _title: string, to: string) { location.url = new URL(to, location.url); } },
   };
+  const globals = { ...page, sessionStorage: memory({}), navigator: { userAgent: 'Node', language: 'en' } };
   for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   // Nothing here is one of these, but the game asks.
   for (const name of ['HTMLElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement']) Object.assign(globalThis, { [name]: class {} });
