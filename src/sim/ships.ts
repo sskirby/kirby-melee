@@ -5,7 +5,7 @@ import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.
 import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
 import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
-import { continueSalvo, chargeShot, useAbility, release, channel, jump } from './abilities.ts';
+import { continueSalvo, endBursts, chargeShot, useAbility, release, channel, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
 import { damageShip } from './damage.ts';
 import type { World } from '../sim.ts';
@@ -131,7 +131,7 @@ export function updateDots(world: World, s: Ship): void {
 export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
   if (!st || t.kind !== 'ship' || !t.alive || t.shield > 0 || t.invuln > 0) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
-  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.salvo = { primary: null, secondary: null }; t.spool = null; }
+  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; endBursts(t); t.spool = null; }
   world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });
 }
 

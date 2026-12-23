@@ -153,6 +153,7 @@ test('a card shows the damage of a shot that explodes as its blast, not the dama
   const shell = ships.find((s) => s.id === 'chrome_raider')!.primary!, bolt = ships.find((s) => s.id === 'talon_interceptor')!.primary!;
   const labels = (ab: Ability) => cardRows(ab).map(([label]) => label);
   assert.ok(!labels({ ...shell, damage: 10 } as Ability).includes('Damage'));
+  assert.ok(labels({ ...shell, damage: 10, triggerRadius: 40 } as Ability).includes('Damage'), 'a mine does it');
   assert.ok(labels(shell).includes('Blast'));
   assert.ok(labels(bolt).includes('Damage'));
 });

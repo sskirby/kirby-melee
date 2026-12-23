@@ -4,6 +4,7 @@ import { FULL_TURN, radians } from '../angles.ts';
 import { decloak } from './ships.ts';
 import { killDrone } from './drones.ts';
 import { cos, sin } from '../trig.ts';
+import { endBursts } from './abilities.ts';
 import type { World } from '../sim.ts';
 import type { Asteroid, HitBy, Projectile, Ship, Target } from '../entities.ts';
 
@@ -45,7 +46,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   if (s.crew <= 0) {
     s.alive = false;
     s.crashedInto = crash;
-    s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.salvo = { primary: null, secondary: null }; s.spool = null;
+    s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; endBursts(s); s.spool = null;
     world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
   }
 }

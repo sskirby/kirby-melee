@@ -51,8 +51,8 @@ function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mul
 }
 
 /**
- * The rest of a slot's burst: each volley goes where the nose points by now. It ends early if the ship cloaks, starts
- * to jump, has all the shots out it may, or (for shots beamed in beside the enemy) loses its target.
+ * The rest of a slot's burst: each volley goes where the nose points by now. It ends early if the ship has all the
+ * shots out it may or (for shots beamed in beside the enemy) loses its target. See also endBursts.
  */
 export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   const burst = s.salvo[slot];
@@ -60,7 +60,7 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   const { ab } = burst;
   burst.t -= world.dt;
   while (burst.left > 0 && burst.t <= 0) {
-    if (s.cloak > 0 || s.spool || allOut(world, s, ab) || (ab.spawnAt === 'enemy' && !inRange(world, s, world.enemyOf(s), ab.range ?? 0))) { burst.left = 0; break; }
+    if (allOut(world, s, ab) || (ab.spawnAt === 'enemy' && !inRange(world, s, world.enemyOf(s), ab.range ?? 0))) { burst.left = 0; break; }
     fireProjectiles(world, s, ab, burst.mult, burst.size);
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
@@ -69,6 +69,9 @@ export function continueSalvo(world: World, s: Ship, slot: Slot): void {
   }
   if (burst.left <= 0) s.salvo[slot] = null;
 }
+
+/** Stop firing: on a cloak, a jump or a charging beam, none of which a ship can shoot during, and when it shuts down or dies. */
+export function endBursts(s: Ship): void { s.salvo.primary = s.salvo.secondary = null; }
 
 /** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
 function refuse(world: World, s: Ship, slot: Slot): void {
@@ -147,7 +150,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   switch (ab.type) {
     case 'projectile': fireShots(world, s, ab, slot, mult); break;
     case 'beam':
-      if (ab.chargeTime > 0) { s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
+      if (ab.chargeTime > 0) { endBursts(s); s.charging = { ab, slot, t: ab.chargeTime, mult }; world.emit({ type: 'charge', id: s.id, slot, time: ab.chargeTime, color: ab.color }); }
       else if (ab.sweepArc > 0) s.sweep = { ab, t: 0, hit: new Set(), mult };
       else if (aim) fireBeam(world, s, ab, world.arena.bearing(s, aim), { mult, allShots: true });
       else fireBeam(world, s, ab, s.angle, { mult });
@@ -164,6 +167,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       break;
     case 'area': pulse(world, s, ab); break;
     case 'cloak':
+      endBursts(s);
       s.cloak = ab.duration;
       world.emit({ type: 'cloak', id: s.id, x: s.x, y: s.y, color: ab.color });
       break;
@@ -190,6 +194,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
       break;
     case 'improbability': improbable(world, s, ab); break;
     case 'teleport':
+      endBursts(s);
       s.spool = { ab, t: ab.spoolTime ?? 0 };
       world.emit({ type: 'spool', id: s.id, x: s.x, y: s.y, time: ab.spoolTime ?? 0, color: ab.color });
       break;

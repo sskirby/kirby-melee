@@ -775,6 +775,11 @@ test('a burst ends for good with a shutdown, the ship, a cloak, a jump or all it
   assert.equal(after(({ w, s }) => { damageShip(w, s, 99); assert.equal(s.salvo.primary, null); }), 1);
   assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, five, byId('kharr_raptor').secondary), 1, 'a cloak');
   assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, five, byId('chrome_raider').secondary), 1, 'a jump');
+  // Rounds so far apart that the cloak or the jump is over before the next is due.
+  const slow = { salvo: { count: 3, interval: 0.55 } };
+  assert.equal(after(({ w, s }) => { w.step([{ secondary: true }]); damageShip(w, s, 1); assert.equal(s.cloak, 0); }, slow, byId('kharr_raptor').secondary), 1, 'a cloak that is off again');
+  assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, slow, { ...byId('chrome_raider').secondary, spoolTime: 0 } as Ability), 1, 'a jump at once');
+  assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, five, byId('dawnstar_battleship').secondary), 1, 'a beam that charges');
   // The shots are gone well before the burst would be over, but it doesn't start up again.
   assert.equal(after(() => {}, { salvo: { count: 5, interval: 0.1 }, maxActive: 2, lifetime: 0.25 }), 2);
 });
