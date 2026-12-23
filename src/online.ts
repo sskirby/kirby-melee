@@ -1091,7 +1091,7 @@ export class OnlineSession {
   /** Host: the picker as spectators see it. */
   view(): NetMessage {
     const g = this.game;
-    return { type: 'view', mode: g.mode, hazards: g.hazardLevel, menu: g.state === 'menu' || (this.waiting && g.state !== 'over'), waiting: this.waiting, picks: g.picks.map((p) => ({ ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team })) };
+    return { type: 'view', mode: matchMode(g), hazards: g.hazardLevel, menu: g.state === 'menu' || (this.waiting && g.state !== 'over'), waiting: this.waiting, picks: g.picks.map((p) => ({ ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team })) };
   }
 
   /** Host: the running match for spectators; `now` sends the world as it is (for someone arriving mid-match). */
@@ -1509,7 +1509,7 @@ export class OnlineSession {
 
   sendSetting(what: 'mode' | 'hazards'): void {
     const g = this.game, n = this.guestChanges[what];
-    this.link.send(what === 'mode' ? { type: 'mode', mode: g.mode, n } : { type: 'hazards', level: g.hazardLevel, n });
+    this.link.send(what === 'mode' ? { type: 'mode', mode: matchMode(g), n } : { type: 'hazards', level: g.hazardLevel, n });
   }
 
   /**
@@ -1528,7 +1528,7 @@ export class OnlineSession {
   sendPick(): void {
     if (this.watching) return;
     const p = this.game.picks[this.me];
-    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, mode: this.game.mode, hazards: this.game.hazardLevel, menu: this.game.state === 'menu' });
+    this.link.send({ type: 'pick', ship: p.ship, ready: !!p.ready, budget: p.budget, team: p.team, round: this.matches, mode: matchMode(this.game), hazards: this.game.hazardLevel, menu: this.game.state === 'menu' });
     this.syncView();
   }
 
@@ -1589,7 +1589,7 @@ export class OnlineSession {
     if (g.mode === 'team' && !g.picks.every((p) => p.team && teamFits(p.team, p.budget, g.config.ships, g.config.teams))) return;
     const start: StartInfo = {
       seed: crypto.getRandomValues(new Uint32Array(1))[0],
-      mode: g.mode,
+      mode: matchMode(g),
       ships: g.resolveShips(), // the host draws Random picks for both
       teams: g.mode === 'team' ? g.picks.map((p) => p.team) : null,
       hazards: g.hazardLevel,
@@ -1859,6 +1859,9 @@ export class OnlineSession {
     this.playable(() => this.beginDuel());
   }
 }
+
+/** The mode to tell the other side. (connectOnline sees to it that it isn't a gauntlet.) */
+const matchMode = ({ mode }: Pick<Game, 'mode'>): MatchMode => (mode === 'team' ? 'team' : 'duel');
 
 /** Fingerprint of the config both sides must share. */
 function configHash({ game, ships, teams }: Pick<Config, 'game' | 'ships' | 'teams'>): string {

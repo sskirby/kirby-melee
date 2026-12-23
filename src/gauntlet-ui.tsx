@@ -1,0 +1,237 @@
+// The gauntlet's screens: its side of the menu, the choice between two fights, and its part of the
+// result screen. The rules are in src/gauntlet.ts, and Game (src/main.ts) runs it.
+
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode, MouseEvent as ReactMouseEvent } from 'react';
+import { keyLabel } from './input.ts';
+import { SKILL_NAMES } from './skill.ts';
+import { scoreText } from './teams.ts';
+import { Button, CardList, cx, Hint, Note, Overlay, Panel, Sub, Title, useKeysTakeFocus } from './ui-kit.tsx';
+import { scrollToShow } from './ui-layout.ts';
+import { combined, type GauntletRun, type Offer, type RunRecord } from './gauntlet.ts';
+import type { GauntletUpgrade, UpgradeStats } from './types.ts';
+import type { Game } from './main.ts';
+import type { Result } from './ui.tsx';
+
+type GameProps = { g: Game };
+
+const pointsText = (points: number): string => `${points.toLocaleString('en')} point${points === 1 ? '' : 's'}`;
+const crewText = (crew: number): string => `${crew} crew`;
+
+// ---------------------------------------------------------------- menu
+
+/** Beside the ship list, where the second player's would be: how a run goes, and the best ones so far. */
+export function GauntletPanel({ g }: GameProps) {
+  const { fights } = g.config.gauntlet;
+  return (
+    <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
+      <h2 className="m-0 mb-2 text-lg text-gold phone:mb-1 phone:text-sm">{fights.length} fight{fights.length === 1 ? '' : 's'}, one ship</h2>
+      <ul className="m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs">
+        <li>Your crew carries over. Lose your ship and the run is over.</li>
+        <li>Upgrades last for the whole run.</li>
+        <li>Stronger opponents, a weaker ship and more crew left earn more points.</li>
+      </ul>
+      <h3 className="m-0 mb-1.5 text-md phone:text-xs">Your best runs</h3>
+      <BestRuns g={g} className="min-h-0 flex-1 phone:flex-none phone:overflow-visible" />
+    </Panel>);
+}
+
+/** The repair's picture, a cross. (The upgrades' are in config/gauntlet.json.) */
+const REPAIR_ICON = 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z';
+
+const Icon = ({ d, className }: { d: string; className?: string }) => (
+  <svg className={cx('inline-block flex-none fill-current', className ?? 'size-[1.1em]')} viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d={d} /></svg>);
+
+/** Each thing once, in the order they first come, with how often it comes. (Not Map.groupBy: an iPhone on iOS 16 has none.) */
+function counted<T>(things: readonly T[]): [thing: T, times: number][] {
+  const times = new Map<T, number>();
+  for (const t of things) times.set(t, (times.get(t) ?? 0) + 1);
+  return [...times];
+}
+/** "Tuned reactor ×2", or "Gyros" for one. */
+const nameTimes = (name: string, times: number): string => (times > 1 ? `${name} ×${times}` : name);
+
+/** What was picked in a run: "Tuned reactor ×2, Gyros, 1 repair", with their icons. */
+function Picks({ g, run: { upgrades, repairs } }: GameProps & { run: RunRecord }) {
+  const known = (id: string) => g.config.gauntlet.upgrades.find((u) => u.id === id);
+  const picks = counted(upgrades.map(known)).map(([u, times]) => ({ text: nameTimes(u?.name ?? 'An upgrade you no longer have', times), icon: u?.icon }));
+  if (repairs) picks.push({ text: `${repairs} repair${repairs === 1 ? '' : 's'}`, icon: REPAIR_ICON });
+  return (
+    <span className="picks mt-0.5 block pl-7 text-xs opacity-80 phone:pl-5.5">
+      {picks.length ? picks.map(({ text, icon }, i) => <Fragment key={text}>{i > 0 && ' '}<span className="inline-flex items-center gap-1">{icon && <Icon d={icon} />}{text}{i < picks.length - 1 && ','}</span></Fragment>) : 'No upgrades or repairs'}
+    </span>);
+}
+
+/** This browser's best runs. The one just played stands out. A run pressed shows what was picked in it, the one just played from the start. */
+function BestRuns({ g, className }: GameProps & { className: string }) {
+  const runs = g.bestRuns, latest = g.gauntlet?.over ? g.runRank : -1;
+  const [open, setOpen] = useState<number | undefined>(runs[latest]?.at);
+  const list = useRef<HTMLUListElement>(null), shown = useRef<HTMLLIElement>(null);
+  // Low in the list, what a press opens would be out of sight. (On a phone it is the whole panel that scrolls.)
+  useLayoutEffect(() => {
+    for (const box of [list.current, list.current?.closest('#gauntlet')]) {
+      if (box && shown.current) box.scrollTop += scrollToShow(shown.current.getBoundingClientRect(), box.getBoundingClientRect());
+    }
+  }, [open]);
+  if (!runs.length) return <p className="none m-0 text-sm opacity-70 phone:text-xs">{g.keepsRuns ? 'None yet. Win a fight to get on the list.' : NOT_KEPT}</p>;
+  return (
+    <CardList ref={list} className={cx('best-runs m-0 pl-0', className)}>
+      {runs.map((r, i) => (
+        <li key={r.at} ref={open === r.at ? shown : null} aria-current={i === latest || undefined} className="flex-none">
+          <Button aria-expanded={open === r.at} onClick={() => setOpen(open === r.at ? undefined : r.at)}
+                  className={cx('block w-full px-2.5 py-1 text-left text-sm phone:py-0.5 phone:text-xs', i === latest ? 'border-gold bg-white/6' : 'border-line bg-transparent')}>
+            <span className="flex items-baseline gap-2 tabular-nums">
+              <span className="w-5 flex-none text-right opacity-60 phone:w-3.5">{i + 1}</span>
+              <span className="min-w-0 flex-1 wrap-anywhere">{g.shipById(r.ship)?.name ?? 'A ship you no longer have'}</span>
+              <span className={cx('flex-none text-xs', r.won >= r.of ? 'text-gold' : 'opacity-70')}>{r.won >= r.of ? 'Cleared' : `${r.won} of ${r.of}`}</span>
+              <b className="w-12 flex-none text-right phone:w-9">{r.points.toLocaleString('en')}</b>
+              <span aria-hidden="true" className="flex-none text-xs opacity-60">{open === r.at ? '▾' : '▸'}</span>
+            </span>
+            {open === r.at && <Picks g={g} run={r} />}
+          </Button>
+        </li>))}
+    </CardList>);
+}
+
+const NOT_KEPT = 'Runs with tweaked ships or rules are not kept.';
+
+// ---------------------------------------------------------------- in a fight
+
+/** Between the two HUD panels: which fight this is, and the points so far. */
+export const RunLine = ({ g }: GameProps) => (g.gauntlet && !g.overlay
+  ? <div id="run-line" className={cx('absolute left-1/2 -translate-x-1/2 rounded-md bg-space/60 px-2.5 py-1 text-sm whitespace-nowrap tabular-nums max-[760px]:[display:none] phone:[display:none]', g.touchUi && 'top-15' /* below the pause button */)}>{fightName(g.gauntlet)} · {pointsText(g.gauntlet.points)}</div>
+  : null);
+
+const fightName = (run: GauntletRun): string => `Fight ${run.fight.number} of ${run.length}`;
+
+// ---------------------------------------------------------------- between two fights
+
+function offerText(run: GauntletRun, offer: Offer): { name: string; what: string; icon?: string } {
+  if ('upgrade' in offer) return { name: offer.upgrade.name, what: offer.upgrade.description, icon: offer.upgrade.icon };
+  if (!offer.repair) return { name: 'Carry on', what: 'On to the next fight' };
+  return { name: 'Repair', what: `${crewText(offer.repair)} back aboard, for ${run.crew + offer.repair} of ${run.ship.crew}`, icon: REPAIR_ICON };
+}
+
+/** What there is to pick from. (If the next fight failed to start, the pick is made and only that is left to try again.) */
+const offersOf = ({ offers }: GauntletRun): readonly Offer[] => (offers.length ? offers : [{ repair: 0 }]);
+
+const wonTitle = (run: GauntletRun): string => `Fight ${run.won} of ${run.length} won`;
+const wonSub = ({ gained, points }: GauntletRun): string => `+${pointsText(gained.points)}, ${points.toLocaleString('en')} in all`;
+const crewLine = ({ crew, ship, gained }: GauntletRun): string => `${ship.name}: ${crew} of ${ship.crew} crew${gained.crew ? `, ${gained.crew} of them just back` : ''}.`;
+const nextLine = ({ fight }: GauntletRun): string => `${fight.ship.name}, ${SKILL_NAMES[fight.skill]} pilot, balance score ${scoreText(fight.ship.score)}`;
+
+const STAT_NAMES: Record<keyof UpgradeStats, string> = {
+  crew: 'crew', energy: 'energy', regen: 'energy refill', abilityCost: 'ability costs', thrust: 'thrust', maxSpeed: 'top speed', turnRate: 'turning',
+};
+
+/** The upgrades the ship has, each with how often it was picked, and what they come to: "energy refill +56%, turning +6%". Null without any. */
+function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgrade, number][]; effects: string } | null {
+  if (!upgrades.length) return null;
+  const all = { ...combined(upgrades), crew: ship.crew / base.crew, energy: ship.energy.max / base.energy.max }; // (whole numbers: each upgrade rounds them)
+  const effects = (Object.keys(STAT_NAMES) as (keyof UpgradeStats)[]).flatMap((stat) => {
+    const percent = Math.round(((all[stat] ?? 1) - 1) * 100);
+    return percent ? [`${STAT_NAMES[stat]} ${percent > 0 ? '+' : '−'}${Math.abs(percent)}%`] : [];
+  });
+  return { picked: counted(upgrades), effects: effects.join(', ') || 'no change' };
+}
+
+/** The same screen in words, for a screen reader. */
+export function gauntletNews({ gauntlet: run }: Game): string {
+  if (!run) return '';
+  const offers = offersOf(run).map((o) => offerText(run, o)).map(({ name, what }) => `${name}: ${what}.`);
+  const built = builtIn(run);
+  return `${wonTitle(run)}. ${wonSub(run)}. ${crewLine(run)}${built ? ` Your upgrades: ${built.picked.map(([u, times]) => nameTimes(u.name, times)).join(', ')}. In all: ${built.effects}.` : ''} Next: ${nextLine(run)}. Pick one: ${offers.join(' ')}`;
+}
+
+type Press = (act: () => void) => { onPointerDown: (e: ReactPointerEvent) => void; onClick: (e: ReactMouseEvent) => void };
+
+/**
+ * For the buttons of a screen that comes up unasked, under the thumbs that were flying: a press counts only once the
+ * screen has been there for a moment (Game.dialogGrace), and a finger's only if it came down on that button. One still
+ * down from the fight may be lifted over it, and a browser can take that for a tap.
+ */
+function useFreshPress(g: Game): Press {
+  const touched = useRef<EventTarget | null>(null);
+  return (act) => ({
+    onPointerDown: (e) => { touched.current = e.currentTarget; },
+    onClick: (e) => {
+      const { nativeEvent: click } = e, byTouch = 'pointerType' in click && click.pointerType === 'touch';
+      if (g.dialogGrace <= 0 && (!byTouch || touched.current === e.currentTarget)) act();
+    },
+  });
+}
+
+/** A fight is won: pick what the ship gets before the next. */
+export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: (press: Press) => ReactNode }) {
+  const run = g.gauntlet;
+  const { players } = g.config.controls;
+  useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
+  const press = useFreshPress(g);
+  if (!run) return null;
+  const choose = (i: number) => { if (g.gauntletChoice !== i) { g.gauntletChoice = i; g.render(); } };
+  const [{ left, right }] = players, built = builtIn(run);
+  return (
+    <Overlay id="gauntlet-between" dense>
+      <Title small color={g.colors[0]}>{wonTitle(run)}</Title>
+      <p className="gained m-0 text-lg phone:text-md text-gold tabular-nums">{wonSub(run)}</p>
+      {roasts}
+      <Sub>{crewLine(run)}</Sub>
+      {built && (
+        <div className="upgrades flex max-w-[min(96vw,44rem)] flex-col items-center gap-1 text-center text-sm phone:gap-0.5 phone:text-xs">
+          <ul aria-label="Your upgrades" className="m-0 flex list-none flex-wrap justify-center gap-3 p-0">
+            {built.picked.map(([u, times]) => (
+              <li key={u.id} title={u.name} className="flex items-center gap-0.5">
+                <Icon d={u.icon} className="size-6 phone:size-4.5" /><span className="sr-only">{u.name}</span>{times > 1 && <b> ×{times}</b>}
+              </li>))}
+          </ul>
+          <span className="effects text-gold">{built.effects}</span>
+        </div>)}
+      <div className="offers flex max-w-[96vw] items-stretch justify-center gap-3 max-[500px]:flex-col phone:gap-2">
+        {offersOf(run).map((offer, i) => {
+          const { name, what, icon } = offerText(run, offer);
+          return (
+            <Button key={i} data-offer={i} selected={g.gauntletChoice === i} onFocus={() => choose(i)} {...press(() => g.chooseOffer(i))}
+                    className="flex w-60 flex-col items-center gap-1 px-3 py-3 phone:gap-0 max-[500px]:w-72 phone:px-2 phone:py-1.5">
+              <span className="flex items-center gap-2 text-lg font-bold phone:leading-tight">{icon && <Icon d={icon} className="size-5 text-gold phone:size-4" />}{name}</span>
+              <span className="text-sm opacity-80 phone:text-xs">{what}</span>
+            </Button>);
+        })}
+      </div>
+      <p className="next m-0 text-center text-md">Next: <b className="cursor-help" data-tip-ship={run.fight.ship.id} style={{ color: g.colors[1] }}>{run.fight.ship.name}</b>{nextLine(run).slice(run.fight.ship.name.length)}</p>
+      {/* (A phone needs the room for the upgrades, and who has some knows how this goes.) */}
+      <Hint className={cx(built && 'phone:[display:none]')}>{g.touchUi ? 'Tap one, and the next fight starts.' : `${keyLabel(left)} and ${keyLabel(right)} choose, Enter confirms. The next fight starts at once.`}</Hint>
+      {leave(press)}
+    </Overlay>);
+}
+
+// ---------------------------------------------------------------- result
+
+/** How a run ended. */
+export function gauntletResult(g: Game): Result | null {
+  const run = g.gauntlet;
+  if (!run?.over) return null;
+  const { ship, skill, number } = run.fight;
+  if (run.cleared) return { title: 'Gauntlet cleared!', color: g.colors[0], sub: `${run.base.name} beat ${run.length === 1 ? 'the only ship that came' : `all ${run.length}`}, with ${crewText(run.crew)} left` };
+  const who = `${ship.name} (${SKILL_NAMES[skill]})`;
+  return { title: 'Run over', color: g.colors[1], sub: (g.resultWorld ?? g.world)?.winner === -1 ? `You and the ${who} took each other out in fight ${number} of ${run.length}` : `The ${who} won fight ${number} of ${run.length}` };
+}
+
+const RANKS = ['Your best run yet!', 'Your second best run.', 'Your third best run.'];
+
+const rankText = (g: Game): string => (!g.keepsRuns ? NOT_KEPT : g.runRank >= 0 ? RANKS[g.runRank] ?? `Number ${g.runRank + 1} of your best runs.` : '');
+
+/** What the run was worth, for a screen reader. */
+export const runScoreNews = (g: Game): string => (g.gauntlet?.over ? `${pointsText(g.gauntlet.points)}. ${rankText(g)}` : '');
+
+/** What the run was worth, and the list it may have got into. */
+export function RunScore({ g }: GameProps) {
+  const run = g.gauntlet;
+  if (!run) return null;
+  return (
+    <>
+      <p id="run-points" className="m-0 text-2xl font-bold text-gold tabular-nums">{pointsText(run.points)}</p>
+      <Note>{rankText(g)}</Note>
+      {/* (A phone has no room for it here: the menu shows it.) */}
+      {g.bestRuns.length > 0 && <div className="w-[380px] max-w-[92vw] phone:[display:none]"><BestRuns g={g} className="max-h-[26vh]" /></div>}
+    </>);
+}

@@ -56,6 +56,38 @@ test('reports each finished duel to Sentry: ships, crew at start and end, winner
   expect(attr('tweaked')).toBe('no');
 });
 
+test('a fight of the gauntlet is told apart from a duel, with the upgrades of the ship', async ({ page }) => {
+  const bodies: string[] = [], hits: string[] = [];
+  await page.route('https://*.goatcounter.com/**', (route) => {
+    hits.push(new URL(route.request().url()).searchParams.get('p')!);
+    return route.fulfill({ status: 200, contentType: 'image/gif', body: '' });
+  });
+  await page.route('https://*.sentry.io/**', (route) => {
+    bodies.push(route.request().postData() ?? '');
+    return route.fulfill({ status: 200, body: '{}' });
+  });
+  await openGame(page, { query: '?telemetry' });
+  await page.waitForFunction(() => '__SENTRY__' in window);
+  const upgrade = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.setRendering(false);
+    k.setHuman(1, true); // of the duel, who has no part in this
+    k.setMode('gauntlet');
+    k.startMatch({ seed: 1 });
+    const run = k.gauntlet!;
+    k.endGauntletFight(run, { crew: [run.ship.crew, 0] } as never);
+    k.chooseOffer(0);
+    const [me] = k.world!.ships;
+    k.world!.damageShip(me, 999);
+    for (let i = 0; i < 600 && !k.world!.over; i++) k.tick(1 / 60);
+    return run.upgrades[0].id;
+  });
+  await expect.poll(() => bodies.some((x) => x.includes('gauntlet_fight')), { timeout: 15000 }).toBe(true);
+  const { attributes } = bodies.flatMap((x) => x.split('\n')).filter((l) => l.includes('gauntlet_fight')).flatMap((l) => JSON.parse(l).items)[0];
+  expect([attributes.mode.value, attributes.gauntlet_fight.value, attributes.upgrades.value]).toEqual(['gauntlet', '2', upgrade]);
+  expect(hits).toContain('match/gauntlet/vs-ai');
+});
+
 test.describe('a player with a ship of their own', () => {
   test.use({ allowedErrors: /test error of/ });
 

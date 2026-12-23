@@ -2,7 +2,7 @@
 // mode and each player's ship, budget, how their ship list is sorted, whether a person or the computer flies it, and how well the computer does. Read and written
 // here; the Game (main.ts) says when, and checks them against the config. Nothing of
 // that is remembered from the menu of an online game, and neither is a hazard level the other player picks there.
-// Also whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
+// Also the best runs of the gauntlet, whether the camera shakes, whether this browser has been here before, whether an iPhone player has closed the hint about the home screen, the online seat this browser last had,
 // and the room that a host whose page reloads for an update opens again.
 //
 // localStorage may be blocked or hold anything (private mode, an older version of the game), so
@@ -11,12 +11,15 @@
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
 import { isSkill } from './skill.ts';
 import { isShipSort } from './picks.ts';
-import type { Mode, PlayerPick } from './main.ts';
+import { parseRuns, withRun, type RunRecord } from './gauntlet.ts';
+import { isMode, type Mode } from './modes.ts';
+import type { PlayerPick } from './main.ts';
 
 const HAZARD_KEY = 'kirbyMelee.hazards';
 const LOCAL_KEY = 'kirbyMelee.picks';
 const SHAKE_KEY = 'kirbyMelee.cameraShake';
 const VISITED_KEY = 'kirbyMelee.visited';
+const RUNS_KEY = 'kirbyMelee.gauntlet';
 const HOME_HINT_KEY = 'kirbyMelee.homeScreenHint';
 /** In the tab's own storage, which a reload keeps, and in the browser's, for a tab that was closed: another tab may play in another room. */
 const SEAT_KEY = 'kirbyMelee.seat';
@@ -41,6 +44,16 @@ export function loadHazardLevel(): HazardLevel {
 }
 
 export function saveHazardLevel(level: HazardLevel): void { write(HAZARD_KEY, level); }
+
+/** The best runs of the gauntlet played in this browser, best first. */
+export const loadBestRuns = (): RunRecord[] => parseRuns(read(RUNS_KEY));
+
+/** The list as it is once this run is in it, which is saved. (Read afresh: another tab may have played too.) `known`: the list as the page has it, for when nothing can be read. */
+export function saveBestRun(run: RunRecord, known: readonly RunRecord[]): RunRecord[] {
+  const runs = withRun([...known, ...loadBestRuns()].reduce<RunRecord[]>(withRun, []), run);
+  write(RUNS_KEY, JSON.stringify(runs));
+  return runs;
+}
 
 /** Whether the camera shakes, as last picked on the pause screen, or null if it never was. */
 export function loadCameraShake(): boolean | null {
@@ -74,7 +87,7 @@ export function parseLocalChoices(text: string | null): LocalChoices {
   try { saved = JSON.parse(text ?? 'null'); } catch { saved = null; }
   const players: unknown[] = Array.isArray(saved?.players) ? saved.players : [];
   return {
-    ...(saved?.mode === 'duel' || saved?.mode === 'team' ? { mode: saved.mode } : {}),
+    ...(isMode(saved?.mode) ? { mode: saved.mode } : {}),
     players: players.map((p: any) => ({
       ...(typeof p?.ship === 'string' ? { ship: p.ship } : {}),
       ...(typeof p?.human === 'boolean' ? { human: p.human } : {}),
