@@ -97,3 +97,15 @@ test('a deploy that is run again finds the site it uploaded, not the first try\'
   const names = [...read('.github/workflows/pages.yml').matchAll(/^          (?:artifact_)?name: ([^#\n]*[^#\n ])/gm)].map((m) => m[1]);
   assert.deepEqual(names, Array(3).fill('github-pages-${{ github.run_attempt }}')); // the upload, and both tries at deploying it
 });
+
+test('the job that plays strangers\' leaderboard runs never has a secret, and the ones with the token never play a run', () => {
+  const workflow = code('leaderboard-check.yml'), jobs = workflow.split(/^  (?=\w+:$)/m).filter((j) => /^(fetch|replay|save):/.test(j));
+  assert.equal(jobs.length, 3);
+  for (const job of jobs) {
+    const plays = /leaderboard\.ts replay/.test(job);
+    assert.equal(/secrets\.|github\.token/.test(job), !plays, job.split('\n')[0]);
+  }
+  assert.match(workflow, /^permissions:\n  contents: read$/m);
+  // What a person or a stranger typed goes in through the environment, not into a command.
+  for (const f of ['leaderboard-check.yml', 'leaderboard-remove.yml', 'leaderboard-deploy.yml']) for (const [line] of code(f).matchAll(/run: .*/g)) assert.doesNotMatch(line, /\$\{\{/, f);
+});

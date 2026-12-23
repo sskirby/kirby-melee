@@ -1,0 +1,43 @@
+// A gauntlet run as a player sends it to the shared leaderboard, and what may be sent. The game, the leaderboard's
+// service (leaderboard/worker.ts) and the job that checks runs (tools/leaderboard.ts) share this, so it needs no DOM
+// and imports nothing.
+
+/**
+ * Which list a run belongs on. Raise it when a change of the balance or of the points makes new runs unfair
+ * to compare with old ones: a new list starts, and the old ones stay to look at.
+ */
+export const SEASON = 1;
+
+/** What a run can be played again from (src/gauntlet-replay.ts), and what it is said to have come to. */
+export interface SentRun {
+  /** The commit of the release it was played on (src/release.ts): how fights go changes from one to the next. */
+  release: string;
+  /** The ship's id. */
+  ship: string;
+  seed: number;
+  /** Which of the offers was taken after each win but the last. */
+  picks: number[];
+  /** Every key pressed (KeyLog, src/run-keys.ts). */
+  keys: string;
+  points: number;
+}
+
+/** The longest run that can be sent, in steps of the simulation: close to an hour of fighting. */
+export const MAX_RUN_STEPS = 400_000;
+/** The most text its keys may take: many times what a person presses in that time. */
+export const MAX_KEYS_LENGTH = 48_000;
+/** The most choices a run may have. */
+const MAX_PICKS = 50;
+
+const whole = (n: unknown, most: number): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= most;
+
+/** The run in what somebody sent, without anything else that was in it, or null if it can't be one. */
+export function asSentRun(sent: unknown): SentRun | null {
+  const { release, ship, seed, picks, keys, points } = (sent ?? {}) as Partial<Record<keyof SentRun, unknown>>;
+  if (typeof release !== 'string' || !/^[0-9a-f]{40}$/.test(release)) return null; // (a copy not built by GitHub is 'dev')
+  if (typeof ship !== 'string' || !/^[\w-]{1,60}$/.test(ship)) return null;
+  if (!whole(seed, 2 ** 32 - 1) || !whole(points, 1e9)) return null;
+  if (!Array.isArray(picks) || picks.length > MAX_PICKS || !picks.every((p) => whole(p, 99))) return null;
+  if (typeof keys !== 'string' || !keys || keys.length > MAX_KEYS_LENGTH || !/^[A-Za-z0-9+/]+={0,2}$/.test(keys)) return null;
+  return { release, ship, seed, picks: [...picks], keys, points };
+}

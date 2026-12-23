@@ -1,0 +1,76 @@
+name: Check the leaderboard's runs
+
+# Plays the gauntlet runs that players sent again, each with the release it was played on, and puts those that came to
+# the same points on the shared leaderboard (leaderboard/README.md). Does nothing until the account is set up.
+#
+# Three jobs, because the runs come from strangers: `replay` works on them and never has the token, and the two that
+# have it never play a run.
+
+on:
+  schedule:
+    - cron: '7,27,47 * * * *' # (GitHub is late when it is busy, most of all on the hour)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leaderboard-check # one at a time, or two would check the same runs
+
+jobs:
+  fetch:
+    if: vars.CLOUDFLARE_ACCOUNT_ID && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.fetch.outputs.runs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - id: fetch
+        run: node tools/leaderboard.ts fetch runs.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      - if: steps.fetch.outputs.runs != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: runs
+          path: runs.json
+          retention-days: 1
+
+  replay:
+    needs: fetch
+    if: needs.fetch.outputs.runs != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90 # (every run it takes at once, each as long as it may last)
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the older releases too
+          persist-credentials: false
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - uses: actions/download-artifact@v4
+        with:
+          name: runs
+      - run: node tools/leaderboard.ts replay runs.json verdicts.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdicts
+          path: verdicts.json
+          retention-days: 7
+
+  save:
+    needs: replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2 # Node version from mise.toml
+      - uses: actions/download-artifact@v4
+        with:
+          name: verdicts
+      - run: node tools/leaderboard.ts save verdicts.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

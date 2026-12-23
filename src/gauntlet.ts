@@ -9,6 +9,8 @@
 
 import { makeRng, type Rng } from './util.ts';
 import { times } from './angles.ts';
+import type { HazardLevel } from './hazard-level.ts';
+import type { Skill } from './skill.ts';
 import type { Ability, GauntletConfig, GauntletFight, GauntletUpgrade, ShipConfig, UpgradeStats } from './types.ts';
 
 /** What a win offers: crew back, or an upgrade. */
@@ -33,6 +35,8 @@ export class GauntletRun {
   readonly upgrades: GauntletUpgrade[] = [];
   /** How many repairs were picked. */
   repairs = 0;
+  /** Which offer was taken after each win. */
+  readonly picks: number[] = [];
   won = 0;
   points = 0;
   /** What the last win was worth, and how much crew came back with it. */
@@ -58,6 +62,12 @@ export class GauntletRun {
   get fight(): GauntletFight & { ship: ShipConfig; seed: number; number: number } {
     const i = Math.min(this.won, this.length - 1);
     return { ...this.rules.fights[i], ship: this.opponents[i], seed: (this.seed + (i + 1) * SEED_STEP) >>> 0, number: i + 1 };
+  }
+
+  /** What that fight is started with, the player's ship first. */
+  get start(): { ships: ShipConfig[]; seed: number; crew: (number | null)[]; skills: Skill[]; hazards: HazardLevel } {
+    const { ship, seed, skill, hazards } = this.fight;
+    return { ships: [this.ship, ship], seed, crew: [this.crew, null], skills: ['normal', skill], hazards };
   }
 
   /** The fight is over, with this much crew left: 0 if the ship is lost, and with it the run, even if it took the other along. */
@@ -106,6 +116,7 @@ export class GauntletRun {
     const offer = this.offers[index];
     if (!offer) return false;
     this.offers = [];
+    this.picks.push(index);
     if ('repair' in offer) {
       this.crew += offer.repair;
       if (offer.repair) this.repairs++;
