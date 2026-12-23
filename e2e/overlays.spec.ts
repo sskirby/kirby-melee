@@ -34,6 +34,8 @@ test('the team picker changes budget and shows the stat card on hover', async ({
   const after = await page.evaluate(() => window.kirbyMelee.picks[0].budget);
   expect(after).toBeGreaterThan(before);
   await expect(p1.locator('.budget .val')).toHaveText(String(after));
+  await p1.getByTitle('Smaller budget').click();
+  await expect(p1.locator('.budget .val')).toHaveText(String(before));
 
   const first = p1.locator('.team-list li').first();
   const name = await page.evaluate(() => { const k = window.kirbyMelee; return k.ship(k.picks[0].team[0]).name; });
@@ -147,6 +149,24 @@ test('every ship\'s stat card is written out in words', async ({ page }) => {
     expect(stats.length, id).toBeGreaterThan(8);
     expect(stats.filter((r) => r.height > 60 || r.gap < 7), id).toEqual([]);
   }
+});
+
+test('the mute key works on the Play online screen, but not while typing a room code', async ({ page }) => {
+  await openGame(page);
+  await page.getByRole('button', { name: 'Play online' }).click();
+  await expect(page.locator('#join-code')).toBeVisible();
+  const muted = () => page.evaluate(() => window.kirbyMelee.sound.muted);
+  const before = await muted();
+  const key = await page.evaluate(() => window.kirbyMelee.config.controls.mute!);
+  await page.locator('#join-code').press(key);
+  await tick(page);
+  expect(await muted()).toBe(before);
+
+  await page.locator('#join-code').blur();
+  await page.keyboard.press(key);
+  await tick(page);
+  expect(await muted()).toBe(!before);
+  await expect(page.locator('#join-code')).toBeVisible(); // the dialog stays open
 });
 
 test('Esc closes Play online while the room code box has focus', async ({ page }) => {

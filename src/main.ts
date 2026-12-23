@@ -1,5 +1,5 @@
 // The game itself: the menu, matches, HUD and game loop. The page starts it in boot.ts. Importing this
-// starts nothing, so the unit tests can run it in Node too (test/page.ts).
+// starts nothing, so the unit tests can run it in Node too (test/bare-game.ts).
 
 import { loadConfig, readJsonWithin } from './config.ts';
 import { countFightFiles, tweakedReadJson } from './tweaks.ts';
@@ -203,14 +203,14 @@ export class Game {
   /** The world the result screen is about, while a replay's is shown. */
   resultWorld: World | null = null;
 
-  /** `gpu`: what to draw with, for the unit tests, which have no GPU. The page leaves it to the Renderer. */
-  constructor(config: Config, tweaks: TweakInfo = {}, gpu?: Gpu) {
+  /** `standIns`: for the unit tests, which have neither a GPU nor a page to draw on (test/bare-game.ts). */
+  constructor(config: Config, tweaks: TweakInfo = {}, standIns?: { gpu: Gpu; ui: Ui; editor: ConfigEditor }) {
     this.config = config;
     this.tweaks = tweaks;
     this.tweaksInUse = countFightFiles(tweaks.files);
     this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams, tweaks: this.tweaksInUse }; // put back after playing with the host's tweaks
     this.colors = config.game.render.playerColors;
-    this.renderer = new Renderer($('#view'), config.game, gpu);
+    this.renderer = new Renderer($('#view'), config.game, standIns?.gpu);
     this.keys = new Keyboard(config.controls, () => this.fighting);
     this.touchUi = watchTouch((on) => { this.touchUi = on; this.render(); });
     watchFullScreen(() => this.render());
@@ -228,8 +228,9 @@ export class Game {
     this.restoreChoices();
     this.overlay = 'menu'; // which overlay is up
     this.lobby = new OnlineLobby(this);
-    this.ui = mountUi($('#ui'), this);
-    this.setupEditor();
+    this.ui = standIns?.ui ?? mountUi($('#ui'), this);
+    if (standIns) this.editor = standIns.editor;
+    else this.setupEditor();
     this.sound.onChange = () => this.render();
     window.addEventListener('pagehide', (e) => {
       if (this.played < 2 && performance.now() - this.last < LEFT_WITHIN_MS) this.isUp(); // (from the second frame on, `frame` knows better)

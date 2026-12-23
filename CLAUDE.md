@@ -51,7 +51,7 @@ adding to that file or writing a helper of your own.
   `room` of players from `test/room.ts`. Only what needs the page (screens, keys,
   sound, the config editor) goes in `e2e/online.spec.ts`.
 - **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
-  `openGame` from `test/page.ts` (happy-dom), in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
+  `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
 
 ### Config fields
 
@@ -117,9 +117,10 @@ Every bug you fix, whoever found it, needs a test that fails without the fix.
 Changing an existing test is fine as long as it still covers what it did.
 
 Cover all behaviour with tests, each at the lowest level that still covers it: a plain function, then a
-`World`, then the whole game in Node (`test/page.ts`), and a browser (`e2e/`) last, as that costs CI by far the most.
+`World`, then the whole game in Node (`test/bare-game.ts`), and a browser (`e2e/`) last, as that costs CI by far the most.
 A browser test is for what only a browser does (layout, styles, pixels, focus, touch, sound, loading the
-page), and for one happy path through each screen, which shows that it is all wired up.
+page), and for one happy path through each screen, which shows that its buttons are connected. Don't add a DOM
+emulator (jsdom, happy-dom): it is several times slower than testing without a page.
 
 CI runs these on every PR, except where noted. In a new checkout, run `mise run install` first.
 

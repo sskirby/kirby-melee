@@ -45,6 +45,34 @@ test('explosions shake the camera unless the system asks for less motion, and th
   expect(await shake()).toBe(0);
 });
 
+test('messages and results reach a screen reader through a live region that is always there', async ({ page }) => {
+  await openGame(page);
+  await expect(heard(page)).toHaveAttribute('role', 'status');
+  await expect(heard(page), 'only the line that changed is read').toHaveAttribute('aria-atomic', 'false');
+  await heard(page).evaluate((el) => { el.dataset.same = 'yes'; }); // a region made anew with its text would go unread
+  await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.toast('Something to know.'); });
+  await expect(heard(page)).toContainText('Something to know.');
+
+  // A duel, from its pause to its result.
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['red_marlin', 'bastion_carrier'], humans: [true, true], seed: 1 });
+    k.tick(1 / 60);
+    k.togglePause();
+  });
+  await expect(heard(page)).toContainText('Paused.');
+  await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.togglePause();
+    k.world!.damageShip(k.world!.ships[1], 999);
+    for (let i = 0; i < 1200 && k.state !== 'over'; i++) k.tick(1 / 60);
+  });
+  const title = await page.locator('#over h1').innerText(), sub = await page.locator('#over h1 + div > p:first-child').innerText();
+  expect(title).toMatch(/^Player 1 wins!$/);
+  await expect(heard(page)).toContainText(`${title} ${sub}`);
+  await expect(heard(page)).toHaveAttribute('data-same', 'yes');
+});
+
 test('online, a screen reader hears the room code, how joining goes and what the opponent does', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
