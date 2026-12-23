@@ -16,7 +16,7 @@ Rude is a name that contains or means any of these, in any language, however it 
 Look through tricks: letters swapped for digits, signs or look-alikes from other alphabets, letters left out, doubled, spaced out or reversed, and names that turn into something rude when read aloud.
 
 Not rude are:
-- real first names, surnames and places, also those that are a rude word in another language
+- real first names, surnames and places, also those that are a rude word in another language (but a full name that is known as a joke for how it sounds is rude, even if someone really bears it)
 - words that only contain a rude one, or have a harmless meaning that is the likely one here
 - boasts and threats that belong to a space battle, and mild teasing of opponents
 - nonsense, digits and emoji without a rude meaning
@@ -41,18 +41,44 @@ export interface Judged {
   tokens: { input: number; output: number };
 }
 
-/** The model's verdict on a name. Throws when it gives none, which says nothing about the name. */
+/** The model answered, but with nothing to go by: it refused, was cut off, or wrote something else. */
+export class NoVerdict extends Error {
+  readonly tokens: Judged['tokens'];
+  constructor(why: string, tokens: Judged['tokens']) {
+    super(why);
+    this.tokens = tokens;
+  }
+}
+
+/** How often to ask when the answer comes out in the wrong shape. The API says so itself, and that asking again can help. */
+const TRIES = 3;
+
+/** The model's verdict on a name. Throws NoVerdict when its answer holds none, and the client's errors when none came. */
 export async function judge(client: Client, model: string, name: string): Promise<Judged> {
-  const { content, stop_reason, usage } = await client.messages.create({
-    model,
-    max_tokens: 4000, // (its thinking counts too)
-    system: PROMPT,
-    messages: [{ role: 'user', content: `The name, as a JSON string: ${JSON.stringify(name)}` }],
-    output_config: { effort: 'low', format: { type: 'json_schema', schema: ANSWER } },
-  });
-  if (stop_reason !== 'end_turn') throw new Error(`no verdict: stopped by ${stop_reason}`);
-  const answer: unknown = JSON.parse(content.map((block) => (block.type === 'text' ? block.text : '')).join(''));
-  const { rude, why } = (answer ?? {}) as Partial<Judged>;
-  if (typeof rude !== 'boolean' || typeof why !== 'string') throw new Error('no verdict: the answer has another shape');
-  return { rude, why, tokens: { input: usage.input_tokens, output: usage.output_tokens } };
+  const tokens = { input: 0, output: 0 };
+  for (let tried = 1; ; tried++) {
+    const { content, stop_reason, usage } = await client.messages.create({
+      model,
+      max_tokens: 4000, // (its thinking counts too)
+      system: PROMPT,
+      messages: [{ role: 'user', content: `The name, as a JSON string: ${JSON.stringify(name)}` }],
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: ANSWER } },
+    });
+    tokens.input += usage.input_tokens;
+    tokens.output += usage.output_tokens;
+    if (stop_reason === 'schema_enforcement_failed' && tried < TRIES) continue;
+    if (stop_reason !== 'end_turn') throw new NoVerdict(`stopped by ${stop_reason}`, tokens);
+    const answer = verdictIn(content.map((block) => (block.type === 'text' ? block.text : '')).join(''));
+    if (!answer) throw new NoVerdict('the answer has another shape', tokens);
+    return { ...answer, tokens };
+  }
+}
+
+function verdictIn(text: string): Pick<Judged, 'rude' | 'why'> | null {
+  try {
+    const { rude, why } = (JSON.parse(text) ?? {}) as Partial<Judged>;
+    return typeof rude === 'boolean' && typeof why === 'string' ? { rude, why } : null;
+  } catch {
+    return null;
+  }
 }
