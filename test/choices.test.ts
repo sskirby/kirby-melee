@@ -1,7 +1,7 @@
 // The remembered menu choices (src/choices.ts): whatever a browser hands back, only what makes sense is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLocalChoices, rememberSeat, saveRoomToReopen, seatToken, takeRoomToReopen } from '../src/choices.ts';
+import { loadBestRuns, parseLocalChoices, rememberSeat, saveBestRun, saveRoomToReopen, seatToken, takeRoomToReopen } from '../src/choices.ts';
 
 test('local choices read back as they were saved', () => {
   const saved = { mode: 'team' as const, players: [{ ship: 'a', human: true, skill: 'normal' as const, budget: 60, sort: 'name' as const }, { ship: 'random', human: false, skill: 'easy' as const, budget: 100 }] };
@@ -51,4 +51,16 @@ test('the room to open again after a reload is asked for once, and only just aft
     kept.set('kirbyMelee.room', junk);
     assert.equal(takeRoomToReopen(), null, junk);
   }
+});
+
+test('a run joins the best runs another tab saved meanwhile, and those of this page when nothing can be stored', () => {
+  const run = (at: number) => ({ at, ship: 'talon_interceptor', points: at, won: 1, of: 8, upgrades: [], repairs: 0 });
+  const kept = new Map<string, string>();
+  globalThis.localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } } as Storage;
+  saveBestRun(run(1), []);
+  assert.deepEqual(saveBestRun(run(2), []), [run(2), run(1)]);
+  assert.deepEqual(loadBestRuns(), [run(2), run(1)]);
+  const blocked = () => { throw new Error('blocked'); };
+  globalThis.localStorage = { getItem: blocked, setItem: blocked } as unknown as Storage;
+  assert.deepEqual(saveBestRun(run(3), [run(2)]), [run(3), run(2)]);
 });

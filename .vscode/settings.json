@@ -42,6 +42,12 @@
         "config/teams.json"
       ],
       "url": "./schemas/teams.json"
+    },
+    {
+      "fileMatch": [
+        "config/gauntlet.json"
+      ],
+      "url": "./schemas/gauntlet.json"
     }
   ]
 }

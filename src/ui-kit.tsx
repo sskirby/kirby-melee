@@ -5,7 +5,7 @@
 // Components that set a player's colour take it as `color` and pass it down as
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
 import type { Spot } from './framing.ts';
@@ -60,8 +60,8 @@ export function Logo() {
 }
 
 /** A screen's headline, in a player's colour when one won. */
-export const Title = ({ color, children }: Children & { color?: Color }) =>
-  <h1 className="m-0 text-4xl tracking-[2px]" style={color ? { color } : undefined}>{children}</h1>;
+export const Title = ({ color, small, children }: Children & { color?: Color; small?: boolean }) =>
+  <h1 className={cx('m-0 text-4xl tracking-[2px]', small && 'phone:text-2xl phone:leading-none')} style={color ? { color } : undefined}>{children}</h1>;
 
 /** The line under a title. */
 export const Sub = ({ children }: Children) => <p className="m-0 opacity-80">{children}</p>;
@@ -135,6 +135,21 @@ export function Button({ big, selected, filled = 0, className, ...props }: Compo
 
 /** A big button in the bar at the bottom of a menu: a size smaller on a phone. */
 export const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';
+
+/**
+ * For a screen with one highlight, which Tab moves along with the focus: these keys, which move it too, take the focus
+ * back from whichever button has it, or that button would get the Enter.
+ */
+export function useKeysTakeFocus(codes: readonly (string | undefined)[]): void {
+  const all = codes.join(' ');
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (all.split(' ').includes(e.code) && document.activeElement instanceof HTMLButtonElement) document.activeElement.blur();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [all]);
+}
 
 /** One half of a two-button switch (Duel / Team battle, Human / Computer): lit up in --pc while pressed. */
 export function SwitchButton({ pressed, ...props }: ComponentProps<'button'> & { pressed: boolean }) {

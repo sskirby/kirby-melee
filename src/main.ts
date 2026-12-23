@@ -23,6 +23,7 @@ import { TeamMatch } from './teams.ts';
 import { Replay } from './replay.ts';
 import { mountUi, netInfoText } from './ui.tsx';
 import { MatchFlow, percent, type HeldAction, type Overlay, type TweakInfo } from './match-flow.ts';
+import type { GauntletRun } from './gauntlet.ts';
 import { rampUp } from './curves.ts';
 import { clock } from './util.ts';
 import { $ } from './element.ts';
@@ -144,6 +145,8 @@ export class Game extends MatchFlow {
 
   /** The ships the next match (or the next duel of a team battle) will be between, as far as this browser knows. */
   nextShips(): ShipConfig[] {
+    if (this.gauntlet && this.state === 'between') return [this.gauntlet.ship, this.gauntlet.fight.ship];
+    if (this.mode === 'gauntlet') return [this.ship(this.upcoming(0))]; // (who comes is drawn as the run starts)
     // (On the way back to the menu, the battle is gone before the state changes.)
     if (this.state === 'between' && this.teamMatch) return this.teamMatch.nextDuel().ids.map((id) => this.ship(id));
     if (this.mode === 'team') return this.picks.flatMap((p) => p.team.slice(0, 1).map((id) => this.ship(id)));
@@ -163,7 +166,7 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- menu
 
-  /** The key that switches between duel and team battle: none if a player flies with it, as their key does something else here. */
+  /** The key that switches between duel, team battle and gauntlet: none if a player flies with it, as their key does something else here. */
   get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode); }
 
   /** The key that starts the result screen's replay: none if a player flies with it, as they may still be pressing it when the fight ends, or if tweaks from before it came gave it another use. */
@@ -236,7 +239,7 @@ export class Game extends MatchFlow {
     const loaded = await loadConfig(tweakedReadJson(savingReadJson, files));
     const n = Object.keys(files).length;
     this.tweaks = { ...this.tweaks, files, tweaked: n, tweaksOff: false, saved: n };
-    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams, tweaks: countFightFiles(files) };
+    this.ownConfig = { game: loaded.game, ships: loaded.ships, teams: loaded.teams, gauntlet: loaded.gauntlet, tweaks: countFightFiles(files) };
     const hosting = this.online?.me === 0;
     if (hosting || (!this.online && this.state === 'menu')) {
       this.useGameConfig(this.ownConfig);
@@ -280,7 +283,7 @@ export class Game extends MatchFlow {
   /** A match starts (here or online): count it, and start measuring how smoothly it draws. */
   trackMatch(): void {
     if (this.matchStats) reportMatch(this.matchStats, 'quit');
-    const humans = this.picks.filter((p) => p.human).length;
+    const humans = this.mode === 'gauntlet' ? 1 : this.picks.filter((p) => p.human).length;
     const who = this.online ? (this.online.watching ? 'watching' : 'online') : ['ai-vs-ai', 'vs-ai', 'two-players'][humans];
     const quality = this.renderer.lowPower ? 'low' : 'high';
     countEvent(`match/${this.mode}/${who}`);
@@ -305,8 +308,13 @@ export class Game extends MatchFlow {
       seconds: world.time,
       // Who flew each ship: wins by a person against the computer say little about balance on their own.
       pilots: this.online ? ['human', 'human'] : this.controllers.map((c) => ('ai' in c ? (c.ai.skill === 'normal' ? 'ai' : `ai-${c.ai.skill}`) : 'human')),
-      info: this.matchStats?.info ?? { mode: this.mode, tweaked: this.fightTweaked },
+      info: { ...this.matchStats?.info ?? { mode: this.mode, tweaked: this.fightTweaked }, ...(this.gauntlet ? this.runInfo(this.gauntlet) : {}) },
     });
+  }
+
+  /** What sets a fight of the gauntlet apart from a duel between the same ships. (Upgrades of a player's own go unnamed.) */
+  private runInfo({ fight, upgrades }: GauntletRun): Record<string, string> {
+    return { gauntlet_fight: String(fight.number), upgrades: this.fightTweaked === 'yes' ? String(upgrades.length) : upgrades.map((u) => u.id).join(' ') };
   }
 
   /** The match being measured is over: send its numbers. */
@@ -432,6 +440,18 @@ export class Game extends MatchFlow {
       return;
     }
     if (choice !== this.pauseChoice) { this.pauseChoice = choice; this.render(); }
+  }
+
+  /** The highlight moves with either player's keys, and Enter takes what is under it. Not the fire keys: the last fight may have ended with one held. */
+  gauntletKeys(run: GauntletRun): void {
+    const last = Math.max(0, run.offers.length - 1);
+    let choice = this.gauntletChoice;
+    for (const k of this.config.controls.players) {
+      if (this.keys.consume(k.left) || this.keys.consume(k.thrust)) choice = Math.max(0, choice - 1);
+      if (this.keys.consume(k.right) || (k.down && this.keys.consume(k.down))) choice = Math.min(last, choice + 1);
+    }
+    if (choice !== this.gauntletChoice) { this.gauntletChoice = choice; this.render(); }
+    if (this.keys.consume('Enter')) this.chooseOffer(choice);
   }
 
   // ---------------------------------------------------------------- replay
@@ -684,6 +704,7 @@ export class Game extends MatchFlow {
       return;
     }
     this.hold = null;
+    if (this.gauntlet) return; // no countdown to stop
     if (!keys.some((k) => k !== undefined && this.keys.released.has(k))) return; // cut short, not let go
     if (action === 'stopWaiting') {
       if (this.state !== 'between') this.pauseOrWait();
@@ -731,11 +752,12 @@ export class Game extends MatchFlow {
       else if (this.state === 'between') this.hold = { action: 'leave', seconds: 0 };
     }
     if (this.state === 'paused' || this.onlinePaused || this.waitMenu) this.pauseKeys();
+    if (this.gauntlet && this.choosing) { this.dialogGrace -= dt; this.gauntletKeys(this.gauntlet); }
     if (this.keys.consume('Enter')) {
       if (this.state === 'menu' || this.state === 'over') this.startMatch();
       else if (this.state === 'between') this.nextDuelPressed();
     }
-    if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.mode === 'team' ? 'duel' : 'team');
+    if (this.keys.consume(this.modeKey) && this.state === 'menu') this.setMode(this.modes[(this.modes.indexOf(this.mode) + 1) % this.modes.length]);
     if (this.canReplay && !this.replay && this.keys.consume(this.replayKey)) this.watchReplay();
     this.holdEsc(dt);
     this.countDown(dt);
@@ -764,7 +786,7 @@ export class Game extends MatchFlow {
     // so the ships stay where the pause screen leaves them clear. One waiting for an opponent gone quiet
     // moves only as far as the match does.
     const standstill = this.onlinePaused || this.netWaiting();
-    const passed = !running || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
+    const passed = (!running && !this.choosing /* the last explosion still fades */) || this.onlinePaused ? 0 : standstill ? this.online!.played : dt;
     if (!passed) this.renderer.shake = 0;
     this.renderer.revealCloaked = this.state === 'paused' ? this.playersShips() : NO_SHIPS;
     this.renderer.steered = this.state === 'playing' || this.state === 'paused' ? this.renderer.ownShips : NO_SHIPS;
@@ -774,7 +796,7 @@ export class Game extends MatchFlow {
     this.sound.setAmbient(this.state === 'menu');
     this.holdSound();
     if (this.onlinePaused) { /* the sound is held */ }
-    else if (standstill) this.sound.reset();
+    else if (standstill || this.choosing) this.sound.reset();
     else if (running) {
       const v = this.renderer.view;
       this.sound.update(this.world, v && { x: v.x, width: v.h * (this.renderer.aspect ?? 16 / 9) });

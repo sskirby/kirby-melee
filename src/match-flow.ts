@@ -7,9 +7,11 @@
 // main.ts, called through one of the abstract methods if it can't wait for the next frame.
 
 import { AIPilot } from './ai.ts';
-import { loadHazardLevel, loadLocalChoices, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
+import { loadBestRuns, loadHazardLevel, loadLocalChoices, saveBestRun, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
+import { GauntletRun, type RunRecord } from './gauntlet.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
+import { isMode, MODES, type Mode } from './modes.ts';
 import { DIALOG_GRACE_SECONDS, OnlineSession, type OnlineLobby } from './online.ts';
 import { isFilter, isShipSort, listShips, RANDOM_SHIP, stepPick, type ShipSort } from './picks.ts';
 import { RELEASE, type Release } from './release.ts';
@@ -18,11 +20,11 @@ import { MAX_BODIES, World } from './sim.ts';
 import { isSkill, type Skill } from './skill.ts';
 import { forSeats, NO_TALLY, withResult, type Tally } from './tally.ts';
 import { drawTeam, teamFits, TeamMatch, type DuelResult } from './teams.ts';
+import { countEvent, type MatchStats } from './telemetry.ts';
 import { countFightFiles } from './tweaks.ts';
 import type { SimEvent } from './entities.ts';
 import type { Keyboard } from './input.ts';
 import type { BrokerState, Channel, NetLink } from './net.ts';
-import type { MatchStats } from './telemetry.ts';
 import type { Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
@@ -30,8 +32,7 @@ export type HeldAction = 'leave' | 'stopWaiting';
 
 /** 'stopped': an online fight that stands still for good, as the other side has gone. */
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over' | 'stopped';
-export type Overlay = 'menu' | 'pause' | 'over' | 'replay' | 'between' | 'online' | 'tweaks' | 'stopped' | null;
-export type Mode = 'duel' | 'team';
+export type Overlay = 'menu' | 'pause' | 'over' | 'replay' | 'between' | 'gauntlet' | 'online' | 'tweaks' | 'stopped' | null;
 
 /** One player's column of the menu. */
 export interface PlayerPick {
@@ -63,7 +64,7 @@ export interface Leaving {
 
 export type Controller = { human: number } | { ai: AIPilot };
 /** `tweaks`: how many tweaked files they come from (countFightFiles). */
-export type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & { tweaks?: number };
+export type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & { gauntlet?: Config['gauntlet']; tweaks?: number };
 
 /** `n` out of `max`, as a whole percentage. */
 export const percent = (n: number, max: number): number => Math.round((100 * n) / max);
@@ -93,6 +94,14 @@ export abstract class MatchFlow {
   hazardLevel: HazardLevel = loadHazardLevel();
   teamMatch: TeamMatch | null = null;
   teamSeed?: number;
+  /** The gauntlet being flown, or whose result is on screen. */
+  gauntlet: GauntletRun | null = null;
+  /** When it began: which run it is in the list of best runs. */
+  private gauntletStart = 0;
+  /** This browser's best runs, best first. */
+  bestRuns: RunRecord[] = loadBestRuns();
+  /** The highlighted choice between two fights of a gauntlet. */
+  gauntletChoice = 0;
   /** The screen that is up. */
   overlay: Overlay = 'menu';
   /** The How to play screen is up, in place of the menu (`overlay` is still 'menu'). */
@@ -131,7 +140,7 @@ export abstract class MatchFlow {
     this.config = config;
     this.tweaks = tweaks;
     this.tweaksInUse = countFightFiles(tweaks.files);
-    this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams, tweaks: this.tweaksInUse }; // put back after playing with the host's tweaks
+    this.ownConfig = { game: config.game, ships: config.ships, teams: config.teams, gauntlet: config.gauntlet, tweaks: this.tweaksInUse }; // put back after playing with the host's tweaks
     // Team battles: each player has their own budget (a handicap when they differ) and a random team.
     this.picks = [0, 1].map((i) => ({ ...this.firstChoice(i), team: [], filter: '' }));
     this.drawn = this.picks.map(() => this.randomShip());
@@ -273,7 +282,7 @@ export abstract class MatchFlow {
   }
 
   setMode(mode: unknown, { fromNet = false } = {}): void {
-    if (mode !== 'duel' && mode !== 'team') return;
+    if (!isMode(mode) || (mode === 'gauntlet' && this.online)) return;
     if (this.spectating && !fromNet) return; // only the players choose the mode
     if (mode !== this.mode) {
       this.mode = mode;
@@ -283,6 +292,9 @@ export abstract class MatchFlow {
     }
     this.render();
   }
+
+  /** The modes there are to pick from here. */
+  get modes(): readonly Mode[] { return this.online ? MODES.filter((m) => m !== 'gauntlet') : MODES; }
 
   /** Pick the hazard level: here, or from the other player online (which isn't saved as this browser's own choice). */
   setHazardLevel(level: unknown, { fromNet = false } = {}): void {
@@ -383,21 +395,25 @@ export abstract class MatchFlow {
     let changed = this.pilotClicked;
     this.pilotClicked = false;
     this.picks.forEach((pick, i) => {
+      if (this.mode === 'gauntlet' && i) return; // one player's
       // Online, this browser drives only its own column, with either set of keys.
       if (this.online) { if (i === this.online.me) changed = this.online.menuKeys(pick) || changed; return; }
       const k = controls.players[i];
       changed = this.pickKeys(pick, k) || changed;
-      if (this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
+      if (this.mode !== 'gauntlet' && this.keys.consume(k.secondary)) { pick.human = !pick.human; pick.ready = false; changed = true; }
       if (this.keys.consume(k.primary)) { pick.ready = !pick.ready; this.keys.ignoreUntilReleased(k.primary); changed = true; }
     });
     if (changed) { this.rememberChoices(); this.render(); }
+    if (this.mode === 'gauntlet') { if (changed) this.startGauntletIfReady(); return; }
     if (this.online) { if (changed) { this.online.sendPick(); this.online.maybeStart(); } return; }
     // Start once every human is ready (computer players are always ready), and at least one human pressed ready.
     const humans = this.picks.filter((p) => p.human);
     if (changed && humans.length && humans.every((p) => p.ready)) this.startMatch();
   }
 
-  /** The keys that change a pick, in either mode, locally and online. Returns whether they changed anything. */
+  private startGauntletIfReady(): void { if (this.picks[0].ready) this.startMatch(); }
+
+  /** The keys that change a pick, in any mode, locally and online. Returns whether they changed anything. */
   pickKeys(pick: PlayerPick, k: PlayerKeys): boolean {
     return this.mode === 'team' ? this.teamPickKeys(pick, k) : this.duelPickKeys(pick, k);
   }
@@ -435,7 +451,7 @@ export abstract class MatchFlow {
     this.parted = null;
     this.waitMenu = false;
     if (!this.online) this.useGameConfig(this.ownConfig); // tweaks that finished loading during a match (applyTweaks)
-    this.teamMatch = null;
+    this.teamMatch = this.gauntlet = null;
     // Online, only this player goes back to the picker: the other may be ready already, and still is.
     this.picks.forEach((p, i) => { if (!this.online || i === this.online.me) p.ready = false; });
     if (this.online) this.online.lock = null;
@@ -462,14 +478,14 @@ export abstract class MatchFlow {
   }
 
   /** Switch the game rules and ships (online guests play with the host's tweaks). */
-  useGameConfig({ game, ships, teams, tweaks = 0 }: GameFiles): void {
-    if (game === this.config.game && ships === this.config.ships && teams === this.config.teams) return;
-    this.config = { ...this.config, game, ships, teams };
+  useGameConfig({ game, ships, teams, gauntlet = this.config.gauntlet, tweaks = 0 }: GameFiles): void {
+    if (game === this.config.game && ships === this.config.ships && teams === this.config.teams && gauntlet === this.config.gauntlet) return;
+    this.config = { ...this.config, game, ships, teams, gauntlet };
     this.tweaksInUse = tweaks;
     this.rulesChanged();
     this.world = null;
     this.recording = this.replay = this.resultWorld = null;
-    this.teamMatch = null; // its ships may not exist in this config
+    this.teamMatch = this.gauntlet = null; // its ships may not exist in this config
     for (const p of this.picks) {
       if (p.ship !== RANDOM_SHIP && !this.shipById(p.ship)) p.ship = ships[0].id;
       // Teams are drawn from these ships under these budget rules, so draw again if they no longer fit.
@@ -481,10 +497,10 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- matches
 
-  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[] } = {}): void {
+  newWorld(shipCfgs: ShipConfig[], humans: boolean[], seed?: number, start: { crew?: (number | null)[]; energy?: (number | null)[]; skills?: Skill[]; hazards?: HazardLevel } = {}): void {
     const setup: FightSetup = {
       game: this.config.game, ships: shipCfgs, humans, skills: start.skills,
-      options: { crew: start.crew, energy: start.energy, hazardLevel: this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
+      options: { crew: start.crew, energy: start.energy, hazardLevel: start.hazards ?? this.hazardLevel, maxBodies: this.online ? MAX_BODIES : undefined },
     };
     const world = new World(setup.game, setup.ships, { ...setup.options, seed });
     this.world = world;
@@ -525,6 +541,8 @@ export abstract class MatchFlow {
     if (ships) { this.mode = 'duel'; ships.forEach((id, i) => Object.assign(this.picks[i], { ship: id, human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     if (teams) { this.mode = 'team'; teams.forEach((t, i) => Object.assign(this.picks[i], { team: t.slice(), human: humans?.[i] ?? false, skill: skills?.[i] ?? 'normal' })); }
     for (const p of this.picks) p.ready = false;
+    this.teamMatch = this.gauntlet = null;
+    if (this.mode === 'gauntlet') { this.startGauntlet(seed); return; }
     this.tally = forSeats(this.tally, [this.picks[0].human, this.picks[1].human]);
     this.trackMatch();
     if (this.mode === 'team') {
@@ -533,7 +551,6 @@ export abstract class MatchFlow {
       this.startDuel();
       return;
     }
-    this.teamMatch = null;
     this.newWorld(this.resolveShips().map((id) => this.ship(id)), this.picks.map((p) => p.human), seed, { skills: this.picks.map((p) => p.skill) });
     this.beginPlaying();
   }
@@ -569,16 +586,69 @@ export abstract class MatchFlow {
     this.playResult(resultCue(null, [], true));
   }
 
+  // ---------------------------------------------------------------- gauntlet
+
+  /** One run of the gauntlet, with player 1's ship. The same seed brings the same opponents and offers. */
+  private startGauntlet(seed = Math.floor(Math.random() * 2 ** 32)): void {
+    const [ship] = this.resolveShips();
+    this.trackMatch();
+    this.gauntletStart = Date.now();
+    this.gauntlet = new GauntletRun(this.ship(ship), this.config.ships, this.config.gauntlet, seed);
+    this.startGauntletFight(this.gauntlet);
+  }
+
+  private startGauntletFight(run: GauntletRun): void {
+    const { ship, seed, skill, hazards } = run.fight;
+    this.newWorld([run.ship, ship], [true, false], seed, { crew: [run.crew, null], skills: ['normal', skill], hazards });
+    this.beginPlaying();
+  }
+
+  /** A fight of the gauntlet ended: offer something for a win, or show how the run went. */
+  endGauntletFight(run: GauntletRun, { crew }: DuelResult): void {
+    run.record(crew[0]);
+    this.saveRun(run); // after every win, or closing the page would lose it
+    if (run.over) { countEvent(`gauntlet/won-${run.won}`); this.showResult(); return; }
+    this.state = 'between';
+    this.gauntletChoice = 0;
+    this.dialogGrace = DIALOG_GRACE_SECONDS; // it comes up unasked, under the thumbs that were flying
+    this.setOverlay('gauntlet');
+    this.playResult(resultCue(null, [], true));
+  }
+
+  /** Are runs kept in the list of best runs? Not with tweaked rules or ships: they could be made as easy as you like. */
+  get keepsRuns(): boolean { return this.fightTweaked === 'no'; }
+
+  private saveRun({ base, points, won, length, upgrades, repairs }: GauntletRun): void {
+    if (won && this.keepsRuns) this.bestRuns = saveBestRun({ at: this.gauntletStart, ship: base.id, points, won, of: length, upgrades: upgrades.map((u) => u.id), repairs }, this.bestRuns);
+  }
+
+  /** Where the run on screen stands in the list of best runs: 0 is the best, -1 not in it. */
+  get runRank(): number { return this.bestRuns.findIndex((r) => r.at === this.gauntletStart); }
+
+  /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */
+  chooseOffer(index: number): void {
+    const run = this.gauntlet;
+    if (this.state !== 'between' || !run || (run.offers.length && !run.take(index))) return;
+    this.gauntletChoice = 0;
+    this.saveRun(run); // with what was picked, in case the run is left before the next win
+    this.startGauntletFight(run);
+  }
+
+  /** The player is choosing between two fights of a gauntlet, for as long as they like: the last fight stands still behind it. */
+  get choosing(): boolean { return !!this.gauntlet && this.state === 'between'; }
+
+  // ---------------------------------------------------------------- going on
+
   /** Enter / Next battle, or the intermission running out. */
   nextDuelPressed() {
-    if (this.state !== 'between') return;
+    if (this.state !== 'between' || this.gauntlet) return;
     if (this.online) { this.online.sendNextReady(); return; }
     this.startDuel();
   }
 
   /** The countdown between two duels, unless the other side is gone. */
   countDown(dt: number): void {
-    if (this.state !== 'between' || this.parted) return;
+    if (this.state !== 'between' || this.parted || this.gauntlet) return;
     if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
@@ -587,15 +657,15 @@ export abstract class MatchFlow {
   showResult() {
     this.endTracking('finished');
     this.crewLeft = this.world ? TeamMatch.resultOf(this.world).crew : [];
-    const winner = (this.teamMatch ?? this.world)?.winner ?? null;
-    if (winner !== null) this.tally = withResult(this.tally, winner);
+    const winner = this.gauntlet ? (this.gauntlet.cleared ? 0 : 1) : (this.teamMatch ?? this.world)?.winner ?? null;
+    if (winner !== null && !this.gauntlet) this.tally = withResult(this.tally, winner);
     this.state = 'over';
     this.setOverlay('over');
     this.playResult(resultCue(winner, this.playersHere()));
   }
 
   /** Time passes in this state. */
-  get running(): boolean { return this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between'; }
+  get running(): boolean { return !this.choosing && (this.state === 'playing' || this.state === 'menu' || this.state === 'over' || this.state === 'between'); }
 
   /** `dt` seconds go by: play the match on, or whatever else is on screen. */
   advance(dt: number): void {
@@ -627,7 +697,8 @@ export abstract class MatchFlow {
     if (this.online) this.online.playable(() => this.online!.work.run(play));
     else play();
     if (this.world!.over && this.state === 'playing') {
-      if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world!));
+      if (this.gauntlet) this.endGauntletFight(this.gauntlet, TeamMatch.resultOf(this.world!));
+      else if (this.teamMatch) this.endDuel(TeamMatch.resultOf(this.world!));
       else this.showResult();
     }
     if (this.world!.over && this.state === 'menu') this.startDemo();
@@ -684,6 +755,7 @@ export abstract class MatchFlow {
   connectOnline(link: Channel, me: number, code: string): void {
     // (A host whose last guest left has a session waiting for this one, with the spectators.)
     if (!this.online?.waiting || this.online.link !== link) this.online = new OnlineSession(this, link, me, code);
+    if (this.mode === 'gauntlet') this.mode = 'duel'; // (the menu's own mode is back on leaving: restoreChoices)
     const session = this.online;
     const reading = this.state === 'over' && !!this.parted;
     if (reading) this.parted = null;
