@@ -1,7 +1,7 @@
 // A stand-in for the Game (src/main.ts) that an OnlineSession runs in, for its unit tests: the
-// picker's state, the world and which screen is up, with nothing drawn or heard. The real one
-// needs a browser. What the session asks of it (Pick<Game, ...> below) does here what it does
-// there, cut down to what other browsers can notice; the real Game's own side of online play
+// picker's state, the world and which screen is up, with nothing drawn or heard. (The real one runs
+// in bare-game.ts, one at a time: a room needs several.) What the session asks of it (Pick<Game, ...>
+// below) does here what it does there, cut down to what other browsers can notice; the real Game's own side of online play
 // (its keys, screens and config editor) is tested in e2e/online.spec.ts.
 import { World } from '../../src/sim.ts';
 import { Recording } from '../../src/replay.ts';

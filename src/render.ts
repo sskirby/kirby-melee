@@ -83,7 +83,7 @@ function drawSettings(game: GameConfig): QualityConfig & { lowPower: boolean } {
 const WRAP_MARGIN = 1300;
 
 /** What one renderer hands the next: see Renderer.handOver. */
-interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture | null }
+export interface Gpu { gl: THREE.WebGLRenderer; environment: THREE.Texture | null }
 
 /** Composer pass that draws the background, then the world once per copy in view, for wraparound. */
 class WrapWorldPass extends Pass {

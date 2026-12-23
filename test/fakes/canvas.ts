@@ -1,16 +1,17 @@
 // Enough of a browser's canvas for src/models.ts to build ships, and
 // src/explosions.ts to blow them up, under plain Node: textures are made but never hold a picture.
 
+/** Stands in for a canvas's getContext: takes what is drawn and forgets it. */
+export const pictureless = () => ({
+  fillStyle: '', fillRect() {}, putImageData() {},
+  createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  createRadialGradient: () => ({ addColorStop() {} }),
+});
+
 class FakeCanvas {
   width = 0;
   height = 0;
-  getContext() {
-    return {
-      fillStyle: '', fillRect() {}, putImageData() {},
-      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
-      createRadialGradient: () => ({ addColorStop() {} }),
-    };
-  }
+  getContext = pictureless;
 }
 
 /** Stand in for `document` and `ImageData`. Call before building a ship. */

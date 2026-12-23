@@ -92,8 +92,8 @@ nothing: move the camera or the moment and take it again. If something looks wro
 something you didn't touch, find out why: fix it if your change caused it (with a test that fails
 without the fix), otherwise mention it.
 
-A check here doesn't replace a test. Anything you had to look for that a spec could assert
-belongs in `e2e/`.
+A check here doesn't replace a test. Anything you had to look for that a test could assert
+belongs in one, at the lowest level that covers it (`CLAUDE.md`, Tests).
 
 ## 4. Report
 

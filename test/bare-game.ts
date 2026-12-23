@@ -1,0 +1,171 @@
+// The real game under plain Node (not a test file itself): Game (src/main.ts) with its rules, its keys and
+// the words on its menus and screens, but no page. That is many times faster than a browser, or than a
+// library that imitates one.
+//
+// - Keys go to the game as from a keyboard: `press`, `down`, `up`.
+// - A button's job is a call of the game's own method, as in its onClick (src/ui.tsx).
+// - `text` and `html` read the screen as the game last drew it: a change that it forgets to draw
+//   (Game.render) isn't there. Words that the styles hide are. React's effects don't run.
+//
+// The HUD's numbers aren't there: the game writes those to the page itself (updateHud). They,
+// what a button is connected to, focus, layout, styles, sound and touch need a browser: e2e/.
+import { registerHooks } from 'node:module';
+import { readdir, readFile } from 'node:fs/promises';
+import { afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { transformWithOxc } from 'vite';
+import { loadConfig } from '../src/config.ts';
+import { tweakedReadJson } from '../src/tweaks.ts';
+import { fakeGpu } from './fakes/gpu.ts';
+import { newPage, type Page } from './fakes/page.ts';
+import { readJson } from './helpers.ts';
+import type { ConfigEditor } from '../src/editor.ts';
+import type { Game as RealGame } from '../src/main.ts';
+import type { TweakFiles } from '../src/types.ts';
+
+// Node runs .ts by stripping the types, but doesn't read the JSX of .tsx files.
+const SRC = new URL('../src/', import.meta.url);
+const compiled = new Map<string, string>();
+for (const name of (await readdir(SRC)).filter((f) => f.endsWith('.tsx'))) {
+  const url = new URL(name, SRC);
+  compiled.set(url.href, (await transformWithOxc(await readFile(url, 'utf8'), name, { jsx: { runtime: 'automatic', development: false } })).code);
+}
+registerHooks({
+  load(url, context, next) {
+    const source = compiled.get(url);
+    return source === undefined ? next(url, context) : { format: 'module', source, shortCircuit: true };
+  },
+});
+
+newPage(); // (some of the game's files look at the page as they load)
+const { Game } = await import('../src/main.ts');
+const { App } = await import('../src/ui.tsx');
+
+const shipped = await loadConfig(readJson);
+
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#x27;': '\'' };
+/** The words in some HTML. */
+export const words = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|#x27);/g, (e) => ENTITIES[e]).replace(/\s+/g, ' ').trim();
+
+/** The HTML of every element with this attribute, such as `id="over"`, with what is in it. */
+function elements(html: string, attribute: string): string[] {
+  const found: string[] = [];
+  for (const open of html.matchAll(/<(\w+)[^>]*>/g)) {
+    if (!open[0].includes(` ${attribute}`)) continue;
+    if (open[0].endsWith('/>')) { found.push(open[0]); continue; } // (an <input>, say)
+    let depth = 0;
+    for (const tag of html.slice(open.index).matchAll(new RegExp(`<(/?)${open[1]}\\b[^>]*>`, 'g'))) {
+      depth += tag[1] ? -1 : 1;
+      if (depth === 0) { found.push(html.slice(open.index, open.index + tag.index + tag[0].length)); break; }
+    }
+  }
+  return found;
+}
+
+/** What the game drew last. */
+class Screen {
+  html = '';
+  game: RealGame | null = null;
+  render(): void { if (this.game) this.html = renderToStaticMarkup(createElement(App, { g: this.game })); }
+}
+
+/** The game, and the players at it. */
+export class BareGame {
+  readonly game: RealGame;
+  readonly page: Page;
+  private readonly screen: Screen;
+  /** The keys held down, by `code`. */
+  held = new Set<string>();
+
+  constructor(game: RealGame, page: Page, screen: Screen) { this.game = game; this.page = page; this.screen = screen; }
+
+  /** Play this many frames of 1/60 s. */
+  tick(frames = 1): void { for (let i = 0; i < frames; i++) this.game.tick(1 / 60); }
+
+  /** Play frames until `done`, and fail if that takes more than `most`. */
+  tickUntil(done: () => boolean, most: number): void {
+    for (let i = 0; !done(); i++) {
+      assert.ok(i < most, `not after ${most} frames: ${done}`);
+      this.tick();
+    }
+  }
+
+  private key(type: 'keydown' | 'keyup', code: string, repeat = false) {
+    const holds = (name: string) => [...this.held].some((c) => c.startsWith(name));
+    return this.page.window.send(type, { code, repeat, ctrlKey: holds('Control'), metaKey: holds('Meta') });
+  }
+
+  /** Hold a key down (by `code`). Again while it is held is the system repeating it. */
+  down(code: string) {
+    const repeat = this.held.has(code);
+    this.held.add(code);
+    return this.key('keydown', code, repeat);
+  }
+
+  up(code: string): void {
+    this.held.delete(code);
+    this.key('keyup', code);
+  }
+
+  /** Press a key and let it go, and play the frame that sees it. */
+  press(code: string): void {
+    this.down(code);
+    this.up(code);
+    this.tick();
+  }
+
+  /** The players look at another window. */
+  blur(): void { this.page.window.send('blur'); }
+
+  /** The HTML of every element with this attribute, such as `id="over"`. */
+  all(attribute: string): string[] { return elements(this.screen.html, attribute); }
+
+  /** The HTML of the one element with this attribute. */
+  html(attribute: string): string {
+    const all = this.all(attribute);
+    assert.equal(all.length, 1, `elements with ${attribute}`);
+    return all[0];
+  }
+
+  /** The words in the element with this id. */
+  text(id: string): string { return words(this.html(`id="${id}"`)); }
+
+  /** Whether the element with this id is on the screen. */
+  shows(id: string): boolean { return this.all(`id="${id}"`).length > 0; }
+
+  /** Destroy these players' ships, and play on until the match or duel is called. */
+  destroy(...players: number[]): void {
+    const world = this.game.world!;
+    for (const i of players) world.damageShip(world.ships[i], 999);
+    this.tickUntil(() => this.game.state !== 'playing', 300);
+  }
+}
+
+let open: RealGame | null = null;
+
+function close(): void {
+  if (open?.online) open.leaveOnline({ quiet: true });
+  clearTimeout(open?.toastTimer); // (or it would keep Node waiting)
+  open = null;
+}
+afterEach(close);
+
+/**
+ * Open the game's menu, with these saved tweaks. Its clock stands still but for `tick`. `saved`: what the
+ * browser remembers from before (localStorage), such as `page.localStorage.all()` of an earlier game.
+ */
+export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: TweakFiles; saved?: Record<string, string> } = {}): Promise<BareGame> {
+  close();
+  const page = newPage(saved), tweaked = Object.keys(files).length;
+  const config = tweaked ? await loadConfig(tweakedReadJson(readJson, files)) : structuredClone(shipped);
+  const screen = new Screen();
+  const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: { isOpen: false, saving: false } as ConfigEditor });
+  game.setManual();
+  game.setRendering(false);
+  game.startDemo();
+  screen.game = open = game;
+  screen.render();
+  return new BareGame(game, page, screen);
+}
