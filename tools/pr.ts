@@ -3,26 +3,31 @@
 // went in a few lines, so that nobody has to poll GitHub or read whole logs:
 //
 //   node tools/pr.ts ci 144           wait for CI on the PR's last commit; if it fails, show each failed test
-//   node tools/pr.ts merge 144        wait for the checks, squash-merge if all is in order, then do `live`
+//   node tools/pr.ts merge 144        wait for the checks and for its turn, bring in main, squash-merge if all is in order, then do `live`
 //   node tools/pr.ts live <commit>    wait until that commit of main is deployed and the live site has been played
 //   node tools/pr.ts clean <branch>   once its PR is merged: stop the branch's local server, remove its worktree, delete it
 //
 // `merge` only checks that a PR is ready. Whether an agent may merge it at all is for the owner to say
 // (CLAUDE.md, Merging). It needs GitHub's `gh`, signed in.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { stripVTControlCharacters } from 'node:util';
-import { byUs, missing, STAMPS } from './stamp.ts';
+import { promisify, stripVTControlCharacters } from 'node:util';
+import { bringIn, Conflict, MESSAGE, settledIn } from './bring-in-main.ts';
+import { Place } from './merge-queue.ts';
+import type { Ask } from './merge-queue.ts';
+import { byUs, carried, hasStamp, missing, STAMPS } from './stamp.ts';
 import type { Review } from './stamp.ts';
 
 const REPO = 'repos/sskirby/kirby-melee';
 const POLL_SECONDS = Number(process.env.PR_POLL_SECONDS ?? 10); // (the tests are in more of a hurry)
-const GIVE_UP_MINUTES = 20;
+const GIVE_UP_MINUTES = 20, GIVE_UP_QUEUE_MINUTES = 120;
 /** How many times to look for a check, or a deploy, that GitHub is bound to start, before its absence means something. */
 const LOOKS_FOR_CHECK = 6, LOOKS_FOR_DEPLOY = 30;
+/** How many times to bring in main before giving up, if something else is merged each time. */
+const TRIES = 5;
 /** The checks a PR needs (CLAUDE.md, Merging). */
 const CI = 'CI passed'; // and STAMPS
 /** The job that sets STAMPS (.github/workflows/stamps.yml). */
@@ -96,7 +101,7 @@ export interface Run { id: number; head_sha: string; status: string; conclusion:
 export const deployFor = (own: Run, newest: Run): Run => (own.status === 'completed' && own.conclusion !== 'success' ? newest : own);
 
 /** The files a PR can change its own checks with. */
-const CHECKS = /^(\.github\/workflows\/|tools\/(pr|stamp)\.ts$)/;
+const CHECKS = /^(\.github\/workflows\/|tools\/(pr|stamp|merge-queue|bring-in-main)\.ts$)/;
 
 // ---- Cleaning up after a merge ----
 
@@ -158,6 +163,8 @@ export function cleanUp(root: string, branch: string, merged: string): string[] 
 
 /** Why a command stops, for whoever ran it: printed without a stack. */
 class Stop extends Error {}
+/** It stops as the PR is in conflict with main. */
+class InConflict extends Stop {}
 
 /** Asks GitHub, trying again if it doesn't answer: a wait shouldn't end because of one lost request. */
 async function get(url: string): Promise<string> {
@@ -165,25 +172,47 @@ async function get(url: string): Promise<string> {
     try { return run('gh', ['api', `${REPO}/${url}`]); } catch (e) {
       const why = (e as { stderr?: string }).stderr?.trim() || String(e);
       if (tries === 4 || why.includes('HTTP 404')) throw new Stop(`GitHub didn't answer ${url}: ${why}`);
-      await sleep(tries * 3000);
+      await sleep(tries * 300 * POLL_SECONDS);
     }
   }
 }
+
+/** Sends GitHub a request without blocking, so that the place in the queue can be kept meanwhile. It tries again too, unless GitHub refused. */
+const ask: Ask = async <T>(method: string, url: string, fields: Record<string, string> = {}) => {
+  for (let tries = 1; ; tries++) {
+    try {
+      const { stdout } = await promisify(execFile)('gh', ['api', '-X', method, `${REPO}/${url}`, ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`])], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+      return (stdout.trim() ? JSON.parse(stdout) : undefined) as T;
+    } catch (e) {
+      const why = (e as { stderr?: string }).stderr?.trim() || String(e);
+      if (tries === 4 || /HTTP 4(?!29)\d\d/.test(why)) throw new Stop(`GitHub didn't take ${method} ${url}: ${why}`);
+      await sleep(tries * 300 * POLL_SECONDS);
+    }
+  }
+};
 const json = async <T>(url: string): Promise<T> => JSON.parse(await get(url)) as T;
 
 interface Pull {
   number: number; title: string; state: string; draft: boolean; merged: boolean; mergeable_state: string;
-  body: string | null; author_association: string; head: { sha: string }; base: { ref: string };
+  body: string | null; author_association: string; head: { sha: string; ref: string; repo: { full_name: string } | null }; base: { ref: string };
 }
 const pull = (number: string) => json<Pull>(`pulls/${number}`);
 
+/** Stops if the PR is no longer what was asked to be merged: open, going into main, and at one of these commits. */
+function still(pr: Pull, ...heads: string[]): void {
+  if (pr.state !== 'open') throw new Stop(`PR ${pr.number} is ${pr.merged ? 'already merged' : 'closed'}.`);
+  if (!heads.includes(pr.head.sha)) throw new Stop(`PR ${pr.number} got a new commit meanwhile.`);
+  if (pr.base.ref !== 'main') throw new Stop(`PR ${pr.number} goes into ${pr.base.ref}, not main.`);
+  if (pr.draft) throw new Stop(`PR ${pr.number} is a draft.`);
+}
+
 /** Asks `look` until it has an answer. */
-async function until<T>(waitingFor: string, look: () => Promise<T | undefined>): Promise<T> {
-  const end = Date.now() + GIVE_UP_MINUTES * 60_000;
+async function until<T>(waitingFor: string, look: () => Promise<T | undefined>, minutes = GIVE_UP_MINUTES): Promise<T> {
+  const end = Date.now() + minutes * 60_000;
   for (;;) {
     const found = await look();
     if (found !== undefined) return found;
-    if (Date.now() > end) throw new Stop(`Gave up after ${GIVE_UP_MINUTES} minutes waiting for ${waitingFor}.`);
+    if (Date.now() > end) throw new Stop(`Gave up after ${minutes} minutes waiting for ${waitingFor}.`);
     await sleep(POLL_SECONDS * 1000);
   }
 }
@@ -197,11 +226,11 @@ async function explain(jobs: { id: number; name: string; html_url: string }[]): 
 
 /** Waits until the PR's last commit has these checks and none is still running. Returns the PR as it then is. Stops if that commit isn't `head`, if given. */
 async function checked(number: string, needed: string[], head?: string): Promise<Pull> {
-  let looks = 0, stopped = 0;
+  let looks = 0, stopped = 0, dirty = 0;
   const { pr, failed } = await until(`the checks of PR ${number}`, async () => {
     const pr = await pull(number);
-    if (pr.state !== 'open') throw new Stop(`PR ${number} is ${pr.merged ? 'already merged' : 'closed'}.`);
-    if (head && pr.head.sha !== head) throw new Stop(`PR ${number} got a new commit meanwhile.`);
+    if (head) still(pr, head);
+    else if (pr.state !== 'open') throw new Stop(`PR ${number} is ${pr.merged ? 'already merged' : 'closed'}.`);
     const { check_runs } = await json<{ check_runs: Check[] }>(`commits/${pr.head.sha}/check-runs?per_page=100`);
     // The stamps say nothing about CI. (A job of their check's name is from before it was a status, and was red until both were there.)
     const stamps = needed.includes(STAMPS);
@@ -215,7 +244,8 @@ async function checked(number: string, needed: string[], head?: string): Promise
     if (!waiting.length) return { pr, failed };
     // Only a check that hasn't started is missing, or the stamps' is still waiting: right after a stamp, or because its job broke.
     if (waiting.every((w) => needed.includes(w) && !runs.some((c) => c.name === w))) {
-      if (pr.mergeable_state === 'dirty') throw new Stop(`PR ${number} is in conflict with main, so its checks don't start: merge main into it first.`);
+      // (Right after a push, GitHub may still be saying this of the commit before.)
+      if (pr.mergeable_state === 'dirty' && ++dirty >= 3) throw new InConflict(`PR ${number} is in conflict with main, so its checks don't start: merge main into it first.`);
       // A run cancelled before it began never gets to `CI passed`.
       if (failed.length && ++looks >= LOOKS_FOR_CHECK) return { pr, failed };
       // Everything else has passed, and no job is at work on this one.
@@ -252,12 +282,12 @@ gh api -X POST ${REPO}/actions/runs/${deploy.id}/rerun-failed-jobs && node tools
 }
 
 async function merge(number: string, readChecks: boolean): Promise<void> {
-  const now = await pull(number);
+  let now = await pull(number);
   if (!byUs(now)) throw new Stop('This PR comes from outside the project: the owner decides about it.');
-  if (now.base.ref !== 'main') throw new Stop(`PR ${number} goes into ${now.base.ref}, not main.`);
-  if (now.draft) throw new Stop(`PR ${number} is a draft.`);
+  still(now, now.head.sha);
   // Looked at before the wait, as without the stamps their check would never pass.
   const reviews = await json<Review[]>(`pulls/${number}/reviews?per_page=100`);
+  if (missing(now.body ?? '', now.head.sha, reviews).length && await finishMove(now)) now = await pull(number);
   const lacks = missing(now.body ?? '', now.head.sha, reviews);
   if (lacks.length) throw new Stop(`Not ready to merge: ${lacks.join('; ')}.`);
   if (!readChecks) {
@@ -268,16 +298,118 @@ async function merge(number: string, readChecks: boolean): Promise<void> {
       more = files.length === 100;
     }
   }
-  const pr = await checked(number, [CI, STAMPS], now.head.sha);
-  const { sha } = JSON.parse(run('gh', ['api', '-X', 'PUT', `${REPO}/pulls/${number}/merge`, '-f', 'merge_method=squash', '-f', `sha=${pr.head.sha}`])) as { sha: string };
-  console.log(`Merged PR ${number} (${pr.title}) as ${sha}. Waiting for the live site...`);
+  const place = new Place(ask, Number(number));
+  let sha = '';
+  try {
+    await place.resume();
+    // Before it joins the queue, so that a PR that isn't ready keeps nobody waiting. In conflict with main it has no checks yet.
+    if (now.mergeable_state !== 'dirty') await checked(number, [CI, STAMPS], now.head.sha).catch((e) => { if (!(e instanceof InConflict)) throw e; });
+    await place.join();
+    for (let head = now.head.sha, tries = 1; !sha; tries++) {
+      if (tries > TRIES) throw new Stop(`Gave up on PR ${number}: main moved, or GitHub refused the merge, ${TRIES} times.`);
+      await turn(place);
+      head = await withMain(number, head);
+      const pr = await checked(number, [CI, STAMPS], head).catch((e) => { if (e instanceof InConflict) return undefined; throw e; });
+      // Main can have moved all the same, as when the owner merges by hand. And a computer that slept has lost its turn.
+      if (!pr || (await place.ahead())?.length !== 0 || await behind(head)) continue;
+      try {
+        ({ sha } = JSON.parse(run('gh', ['api', '-X', 'PUT', `${REPO}/pulls/${number}/merge`, '-f', 'merge_method=squash', '-f', `sha=${head}`])) as { sha: string });
+      } catch (e) {
+        const why = (e as { stderr?: string }).stderr?.trim() || String(e);
+        if (/HTTP 4(?!0[59])\d\d/.test(why)) throw e; // (those two are for when main has just moved)
+        // If only the answer was lost, GitHub shows it as merged, though maybe not at once.
+        for (let looks = 0; !sha && looks < 3; looks++) {
+          await sleep(POLL_SECONDS * 1000);
+          const { merged, merge_commit_sha } = await json<Pull & { merge_commit_sha: string }>(`pulls/${number}`);
+          if (merged) sha = merge_commit_sha;
+        }
+        if (!sha) console.log(`GitHub didn't merge it, so it is tried again: ${why}`);
+      }
+    }
+    console.log(`Merged PR ${number} (${now.title}) as ${sha}. Waiting for the live site...`);
+  } finally { await place.leave(); }
   await live(sha);
+}
+
+/** Waits until no PR is ahead in the queue. */
+async function turn(place: Place): Promise<void> {
+  let said = '';
+  await until('its turn to be merged', async () => {
+    const ahead = await place.ahead();
+    if (ahead?.length === 0) return true;
+    const now = ahead ? `Waiting for its turn, after PR ${ahead.join(', ')}.` : said;
+    if (now !== said) console.log(said = now);
+    return undefined;
+  }, GIVE_UP_QUEUE_MINUTES);
+}
+
+/** Files that neither the game, the tests nor CI read. */
+const PROSE = /^(?!docs\/).*\.md$/;
+
+/** Whether main has something that the tests of this commit should have run with. */
+async function behind(head: string): Promise<boolean> {
+  const { ahead_by, files } = await json<{ ahead_by: number; files?: { filename: string; previous_filename?: string }[] }>(`compare/${head}...main?per_page=1`);
+  // (GitHub lists at most 300 files.)
+  return ahead_by > 0 && !(files && files.length < 300 && files.every((f) => PROSE.test(f.filename) && PROSE.test(f.previous_filename ?? f.filename)));
+}
+
+/** The clone this runs in, whichever of its worktrees that is. */
+const clone = (): string => path.dirname(run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+
+/** Fetches these, with all that came before them, which a merge has to know. */
+function fetch(root: string, ...refs: string[]): void {
+  const whole = run('git', ['rev-parse', '--is-shallow-repository'], root) === 'true' ? ['--unshallow'] : [];
+  run('git', ['fetch', '--quiet', ...whole, 'origin', ...refs], root);
+}
+
+/** Brings main into the PR if it lacks something of it, and moves the stamps along. Returns the PR's last commit. */
+async function withMain(number: string, head: string): Promise<string> {
+  const pr = await pull(number);
+  still(pr, head);
+  if (pr.mergeable_state !== 'dirty' && !await behind(head)) return head;
+  if (pr.head.repo?.full_name !== REPO.replace('repos/', '')) throw new Stop(`PR ${number} comes from a fork, so merge main into it there.`);
+  const root = clone();
+  const main = run('git', ['ls-remote', 'origin', 'refs/heads/main'], root).split(/\s/)[0];
+  fetch(root, 'refs/heads/main', `refs/heads/${pr.head.ref}`);
+  const { commit, settled } = await bringIn(root, head, main).catch((e: Error) => {
+    if (e instanceof Conflict) throw new Stop(`PR ${number} needs somebody to merge main into it: ${e.message}\nDo that, push, stamp the new commit as the skills say, and merge again.`);
+    throw e;
+  });
+  if (commit === head) return head; // (GitHub's word for a conflict was from before it got main)
+  // (The lease only says that the branch must still be where it was, or a commit that its author has taken back would return.)
+  run('git', ['push', '--quiet', `--force-with-lease=refs/heads/${pr.head.ref}:${head}`, 'origin', `${commit}:refs/heads/${pr.head.ref}`], root);
+  console.log(`Brought main into PR ${number} as ${commit.slice(0, 7)}${settled.map((s) => `; ${s}`).join('')}. Waiting for its tests...`);
+  // The stamps' job looks at the commit GitHub has by then.
+  const { body } = await until(`GitHub to show ${commit.slice(0, 7)}`, async () => {
+    const now = await pull(number);
+    still(now, head, commit);
+    return now.head.sha === commit ? now : undefined;
+  });
+  await ask('PATCH', `pulls/${number}`, { body: carried(body ?? '', head, commit, main, settled) });
+  return commit;
+}
+
+/** Moves the stamps along to a PR's last commit if that is one of `withMain`'s, whose command was stopped before it did. Returns whether it was. */
+async function finishMove(pr: Pull): Promise<boolean> {
+  const { commit: { message }, parents } = await json<{ commit: { message: string }; parents: { sha: string }[] }>(`commits/${pr.head.sha}`);
+  if (parents.length !== 2 || message.split('\n')[0] !== MESSAGE) return false;
+  const [from, main] = parents.map((p) => p.sha), body = pr.body ?? '';
+  if (!hasStamp(body, 'review', from) || !hasStamp(body, 'verify', from)) return false;
+  // Somebody can have amended it since. Only what comes out the same when it is done again is all the queue's.
+  const root = clone(), tree = (commit: string) => run('git', ['rev-parse', `${commit}^{tree}`], root);
+  const tip = run('git', ['ls-remote', 'origin', 'refs/heads/main'], root).split(/\s/)[0];
+  fetch(root, 'refs/heads/main', `refs/heads/${pr.head.ref}`);
+  if (!succeeds('git', ['merge-base', '--is-ancestor', main, tip], root)) return false; // it isn't main that was merged in
+  const again = await bringIn(root, from, main).catch((e) => { if (e instanceof Conflict) return undefined; throw e; });
+  if (!again || tree(again.commit) !== tree(pr.head.sha)) return false;
+  await ask('PATCH', `pulls/${pr.number}`, { body: carried(body, from, pr.head.sha, main, settledIn(message)) });
+  return true;
 }
 
 async function clean(branch: string): Promise<void> {
   const pulls = await json<{ merged_at: string | null; head: { sha: string }; number: number }[]>(`pulls?state=all&head=sskirby:${encodeURIComponent(branch)}&per_page=100`);
   if (branch === 'main' || !pulls.length || !pulls[0].merged_at) throw new Stop(`The newest PR of ${branch} isn't merged, so it stays.`);
-  const root = path.dirname(run('git', ['rev-parse', '--path-format=absolute', '--git-common-dir']));
+  const root = clone();
   // GitHub has deleted the branch by now, but keeps the PR's commits under this name.
   run('git', ['fetch', '--quiet', 'origin', `pull/${pulls[0].number}/head`], root);
   const did = cleanUp(root, branch, pulls[0].head.sha);

@@ -1,0 +1,114 @@
+// Merges main into a pull request's branch when its turn to be merged has come (tools/pr.ts, tools/merge-queue.ts),
+// and settles the two conflicts that parallel work keeps causing, neither of which needs any thought:
+//
+// - Both raised PROTOCOL_VERSION (src/protocol.ts), often to the same number, which git takes for agreement. Main's
+//   stays, and the PR gets the numbers after it.
+// - Both changed the recorded fights (test/golden/replays.json). They are recorded again, with both changes.
+//
+// Any other conflict is for whoever wrote the PR. It works in a clone of its own, so it touches no checkout or worktree.
+
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+const PROTOCOL = 'src/protocol.ts', REPLAYS = 'test/golden/replays.json';
+const LINE = /^export const PROTOCOL_VERSION = (\d+);(.*)$/m;
+
+/**
+ * The line of PROTOCOL_VERSION once a PR's changes to it follow main's. Undefined if they can't be told from the lines, and
+ * null if they didn't both raise it: then git can merge the lines like any others.
+ */
+export function nextVersion(base: string, ours: string, main: string): string | null | undefined {
+  const [was, mine, theirs] = [base, ours, main].map((text) => LINE.exec(text));
+  if (!was || !mine || !theirs) return undefined;
+  const from = Number(was[1]), to = Number(mine[1]), on = Number(theirs[1]);
+  if (to === from || on === from) return null;
+  if (to < from || on < from || !mine[2].startsWith(was[2])) return undefined;
+  // What the PR's versions are for, each as "; 55: ...". They move up by as many as main has added.
+  let notes = mine[2].slice(was[2].length);
+  for (let v = to; v > from; v--) {
+    if (notes.split(`; ${v}: `).length !== 2) return undefined;
+    notes = notes.replace(`; ${v}: `, () => `; ${v + on - from}: `);
+  }
+  return `export const PROTOCOL_VERSION = ${to + on - from};${theirs[2]}${notes}`;
+}
+
+/** A conflict that somebody has to look at. */
+export class Conflict extends Error {}
+
+/** The first line of the commits made here, whose parents are the PR's last commit and main. */
+export const MESSAGE = 'Merge main, by the merge queue';
+const SETTLED = 'Settled: ';
+
+/** What was settled in a commit made here, from its message. */
+export const settledIn = (message: string): string[] => message.split('\n').find((l) => l.startsWith(SETTLED))?.slice(SETTLED.length).split('; ') ?? [];
+
+export interface Brought { commit: string; settled: string[] }
+
+/**
+ * Merges `main` into `head` (both commits that the clone at `root` has) and returns the new commit, which no branch points at yet;
+ * or `head`, if it has all of main. `record` records the fights again in the folder it is given. Throws a Conflict if somebody has to look at it.
+ */
+export async function bringIn(root: string, head: string, main: string, record: (folder: string) => Promise<void> = recordFights): Promise<Brought> {
+  if (spawnSync('git', ['merge-base', '--is-ancestor', main, head], { cwd: root }).status === 0) return { commit: head, settled: [] };
+  const parent = mkdtempSync(path.join(tmpdir(), 'kirby-merge-')), folder = path.join(parent, 'pr');
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: folder, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+  try {
+    // It shares the objects of the clone at `root`, so it takes no time.
+    execFileSync('git', ['clone', '--quiet', '--shared', '--no-checkout', root, folder], { stdio: ['ignore', 'ignore', 'pipe'] });
+    git('checkout', '--quiet', '--detach', head);
+    const base = git('merge-base', head, main).trim();
+    const author = git('log', '-1', '--format=%an%n%ae', head).trim().split('\n');
+    const [, name, email] = /^(.*) <(.*)> \d+ [+-]\d+$/.exec(execFileSync('git', ['var', 'GIT_COMMITTER_IDENT'], { cwd: root, encoding: 'utf8' }).trim())!;
+    const who = { ...process.env, GIT_AUTHOR_NAME: author[0], GIT_AUTHOR_EMAIL: author[1], GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+    // It fails at a conflict, and those are listed next. If it failed at anything else, there is no merge to finish.
+    const merge = spawnSync('git', ['merge', '--no-commit', '--no-ff', main], { cwd: folder, encoding: 'utf8', env: who });
+    if (spawnSync('git', ['rev-parse', '--verify', '--quiet', 'MERGE_HEAD'], { cwd: folder }).status !== 0) throw new Error(`git merge failed: ${merge.stderr || merge.stdout}`);
+    const conflicts = new Set(git('diff', '--name-only', '--diff-filter=U').split('\n').filter(Boolean));
+    const bothChanged = (file: string) => [head, main].every((c) => spawnSync('git', ['diff', '--quiet', base, c, '--', file], { cwd: folder }).status === 1);
+    const settled: string[] = [];
+
+    if (bothChanged(PROTOCOL)) {
+      const [was, mine, theirs] = [base, head, main].map((c) => git('show', `${c}:${PROTOCOL}`));
+      const line = nextVersion(was, mine, theirs);
+      if (line === undefined) conflicts.add(PROTOCOL);
+      else if (line !== null) {
+        // With the same line in all three, git merges the rest of the file.
+        const files = [mine, was, theirs].map((text, i) => {
+          const file = path.join(parent, `${i}.ts`);
+          writeFileSync(file, text.replace(LINE, () => line));
+          return file;
+        });
+        const merged = spawnSync('git', ['merge-file', '-p', '--quiet', ...files], { encoding: 'utf8' });
+        if (merged.status === 0) {
+          writeFileSync(path.join(folder, PROTOCOL), merged.stdout);
+          git('add', PROTOCOL);
+          conflicts.delete(PROTOCOL);
+          settled.push(`PROTOCOL_VERSION is ${LINE.exec(line)![1]}`);
+        }
+      }
+    }
+    const again = bothChanged(REPLAYS);
+    if (again) conflicts.delete(REPLAYS);
+    if (conflicts.size) throw new Conflict(`main and this PR both changed the same lines of ${[...conflicts].join(', ')}.`);
+    if (again) {
+      git('checkout', '--quiet', main, '--', REPLAYS);
+      await record(folder);
+      git('add', REPLAYS);
+      settled.push('the fights are recorded again');
+    }
+    execFileSync('git', ['commit', '--quiet', '--no-verify', '-m', MESSAGE, ...(settled.length ? ['-m', `${SETTLED}${settled.join('; ')}`] : [])], { cwd: folder, env: who, stdio: ['ignore', 'ignore', 'pipe'] });
+    const commit = git('rev-parse', 'HEAD').trim();
+    execFileSync('git', ['fetch', '--quiet', '--no-write-fetch-head', folder, 'HEAD'], { cwd: root, stdio: ['ignore', 'ignore', 'pipe'] });
+    return { commit, settled };
+  } finally { rmSync(parent, { recursive: true, force: true }); }
+}
+
+/** As `mise run record-replays` does, which may not be there. (The fights need no packages.) Without blocking, as the place in the queue has to be kept meanwhile. */
+async function recordFights(folder: string): Promise<void> {
+  await promisify(execFile)(process.execPath, ['tools/test.ts', 'test/replays.test.ts'], { cwd: folder, env: { ...process.env, CI: '', RECORD_REPLAYS: '1' }, maxBuffer: 64 * 1024 * 1024 }).catch((e: { stdout?: string; stderr?: string }) => {
+    throw new Conflict(`with main in it, the fights can't be recorded again.\n${`${e.stdout ?? ''}${e.stderr ?? ''}`.trim().split('\n').slice(0, 20).join('\n')}\n`);
+  });
+}

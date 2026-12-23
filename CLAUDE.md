@@ -216,13 +216,26 @@ A PR that changes nothing the page loads (docs, tests, CI) needs no playing: its
 
 ## Merging
 
-An agent merges only what the owner has said agents may merge, and only when the PR is ready: its last commit
+An agent merges what the owner asked for, and any bug fix, tooling, docs or tests, without asking again, once the PR is ready. It
+then tells the owner, with a clip or a still if anything looks different. It asks first when:
+
+- **something surprising came up**: the change does more than was asked, or something else; a choice had to be made that the owner would
+  want to make; a balance number moved that the request didn't name; a review finding is left for the owner; or it took three rounds to get right.
+- the PR changes the checks themselves (CI, the review and verify skills, the merge tools and rules), adds a dependency or fixes a security hole.
+- it changes a sound, or its look, feel or balance was an agent's idea and not the owner's.
+
+A PR is ready when its last commit
 has the checks `CI passed` and `Reviewed and verified`, and no other check is red (of a check that ran twice, the newer counts). The second passes once both
 skills have stamped that commit (`tools/stamp.ts`), and is waiting, never red, from the first edit of the description until then (missing before that; a PR in conflict with `main` gets no update of it).
-Never stamp a commit for work that wasn't done on it.
+Never stamp a commit for work that wasn't done on it. (Only the merge queue moves stamps along, when git merged `main` in without a conflict but the two below; the stamps then say so.)
 
-Merge with `mise run pr merge <number>`: it waits for the checks, refuses if anything above is missing, squashes exactly the commit it
-checked, and waits for the live site. If the PR changes `.github/workflows/`, `tools/pr.ts` or `tools/stamp.ts`, it can
+Merge with `mise run pr merge <number>`: it waits for the checks, refuses if anything above is missing, waits for the PR's turn in the merge queue
+(`tools/merge-queue.ts`), squashes exactly the commit it checked, and waits for the live site. Don't merge `main` in beforehand to keep up: when its turn comes, the
+command does that (`tools/bring-in-main.ts`), puts your `PROTOCOL_VERSION` after `main`'s, records the fights again if both changed them, moves the
+stamps along, saying so in them, and waits for CI on the result. If you are told to merge `main` in yourself, do, and have the new commit reviewed and verified
+as the skills say. It can take longer than one command may run: start it in the background, or run it again: when it is cut off, its place is kept for four minutes.
+A branch from before the queue has no `tools/merge-queue.ts`: merge `main` into that one first, or it goes past the queue.
+If the PR changes `.github/workflows/`, `tools/pr.ts`, `tools/stamp.ts` or one of the two tools of the queue, it can
 change its own checks: read that change first, and merge from a checkout of `main`, adding `--read-checks`.
 
 A merge deploys, and then the site itself is played (`live/site.spec.ts`, the `live` job of `pages.yml`).

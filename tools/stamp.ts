@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Marks a pull request's last commit as reviewed (/adversarial-review) or verified (/verify), with a
-// line in the PR's description that names the commit, so that it stops counting at the next push:
+// line in the PR's description that names the commit, so that it stops counting at the next push (but the merge queue
+// moves it along when all it pushes is main, and says so in it: tools/pr.ts):
 //
 //   node tools/stamp.ts review 144 "7 findings, 4 stood, all fixed"
 //   node tools/stamp.ts verify 144 "Fired the flak gun on two ships; the shells burst where they should"
@@ -43,6 +44,23 @@ export function withStamp(body: string, stamp: Stamp, commit: string, note: stri
   if (old < 0) return `${stamped}\n\n${body}`;
   lines[old] = stamped;
   return lines.join('\n');
+}
+
+/**
+ * The description with its stamps for commit `from` moved to `to`, which only brings in main (tools/bring-in-main.ts). They say so, and
+ * at which commit the work was done.
+ */
+export function carried(body: string, from: string, to: string, main: string, settled: string[]): string {
+  let out = body;
+  for (const stamp of ['review', 'verify'] as const) {
+    const line = body.split(/\r?\n/).find((l) => l.startsWith(`${start(stamp)}${from}: `));
+    if (line === undefined) continue;
+    // Of a stamp that has moved before, the commit it was first given for stays, and so does what was settled then.
+    const [, note, at, before = ''] = /^(.*?)(?: \(Done at ([0-9a-f]{7}); since then the merge queue brought in main, up to [0-9a-f]{7}(.*)\.\))?$/.exec(line.slice(start(stamp).length + from.length + 2))!;
+    const about = (s: string) => s.split(' is ')[0], kept = before.split('; ').filter((s) => s && !settled.some((n) => about(n) === about(s)));
+    out = withStamp(out, stamp, to, `${note} (Done at ${at ?? from.slice(0, 7)}; since then the merge queue brought in main, up to ${main.slice(0, 7)}${[...kept, ...settled].map((s) => `; ${s}`).join('')}.)`);
+  }
+  return out;
 }
 
 /** What a PR's last commit still lacks, in words (nothing: it is ready). */
