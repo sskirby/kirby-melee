@@ -63,6 +63,10 @@ test('each kind of event plays its sound', () => {
       [hazard('flare', 'warning'), ['flareBuild']], [hazard('flare', 'firing'), ['flareBurst']],
       [hazard('jets', 'warning'), ['jetBuild']], [hazard('jets', 'firing'), ['jetBlast']],
     ],
+    powerUp: [
+      [{ type: 'powerUp', phase: 'arriving', ...at }, ['powerUpArrive']], [{ type: 'powerUp', phase: 'gone', ...at }, ['fizzle']],
+      [{ type: 'powerUp', phase: 'taken', ...ship }, ['powerUpTake']],
+    ],
     dock: [[{ type: 'dock', crew: 1, ...ship }, ['heal']]],
     transform: [[{ type: 'transform', mode: 1, ...ship }, []]], // heard through the ability that did it
     spool: [[{ type: 'spool', time: 1, ...ship }, ['spool']]],

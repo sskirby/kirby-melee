@@ -801,6 +801,7 @@ export class Sound {
         this.play(ev2sound[`hazard.${ev.hazard}.${ev.phase}`], ev.x, { time: ev.time });
         return;
       }
+      case 'powerUp': this.play(ev2sound[`powerUp.${ev.phase}`], ev.x); return;
       case 'hit': case 'impact': case 'deflect': {
         // By weapon: "hit.<look>", then "hit.kinetic" / "hit.energy", then plain "hit".
         let x: number | undefined = ev.x;

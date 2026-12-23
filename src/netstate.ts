@@ -21,7 +21,7 @@ export type WorldState = Record<string, Json>;
 /** The World as the encoder sees it: its state fields by name. */
 type Fields = Record<string, Json>;
 
-const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer'];
+const STATE_KEYS = ['time', 'nextId', 'ships', 'projectiles', 'drones', 'asteroids', 'wells', 'zones', 'walls', 'hazards', 'powerUps', 'powerUpTimer', 'asteroidRespawnTimers', 'sight', 'over', 'winner', 'endTimer'];
 const ENTITY_LISTS = ['ships', 'projectiles', 'drones', 'asteroids'] as const;
 const ENTITY_KINDS = new Set(['ship', 'projectile', 'drone', 'asteroid']);
 const HAZARD_PHASES = ['calm', 'warning', 'firing'];
@@ -84,7 +84,7 @@ export function saveWorld(world: World): WorldState {
 }
 
 /** Lists of other things that take time every step. */
-const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'asteroidRespawnTimers'];
+const OTHER_LISTS = ['wells', 'zones', 'walls', 'hazards', 'powerUps', 'asteroidRespawnTimers'];
 /** The longest list inside anything in a saved world, and the longest trail of a ship that can rewind (20 places a second). */
 const MAX_LIST = 5000, MAX_TRAIL = 50_000;
 
@@ -163,6 +163,8 @@ export function hashWorld(world: World): number {
   for (const w of world.walls) { mix(w.x); mix(w.y); mix(w.t); }
   // A match has its hazard from start to end, so its count needs no mixing (and planet matches hash as they always did).
   for (const z of world.hazards) { mix(HAZARD_PHASES.indexOf(z.phase)); mix(z.t); mix(z.angle); mix(z.front); mix(z.caught.length); }
+  mix(world.powerUpTimer);
+  for (const p of world.powerUps) { mix(p.id); mix(p.x); mix(p.y); mix(p.presence ?? 1); mix(p.t); }
   for (const k of ENTITY_LISTS) {
     mix(world[k].length);
     for (const e of world[k] as Fields[]) {

@@ -35,9 +35,9 @@ import { rollTheme, type Theme } from './theme.ts';
 import { makeRng, type Rng } from './util.ts';
 import { Arena } from './arena.ts';
 import { abilityOfType } from './abilities/index.ts';
-import { follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
+import { edgeSpot, follow, followWorld, maxViewHeight, screenSpots, type Spot } from './framing.ts';
 import { FULL_TURN, fromDegrees } from './angles.ts';
-import type { Ship, SimEvent, World } from './sim.ts';
+import type { PowerUp, Ship, SimEvent, World } from './sim.ts';
 import type { CameraConfig, Color, GameConfig, QualityConfig } from './types.ts';
 import { rampUp } from './curves.ts';
 import { ShaderGate } from './shader-gate.ts';
@@ -314,6 +314,9 @@ export class Renderer {
     return screenSpots(this.arena, this.view, window.innerWidth, window.innerHeight, ships);
   }
 
+  /** Where to point from the edge of the screen to a power-up that is out of view (edgeSpot in src/framing.ts). */
+  powerUpPointer(p: PowerUp): ReturnType<typeof edgeSpot> { return edgeSpot(this.arena, this.view, window.innerWidth, window.innerHeight, p); }
+
   /** Largest visible height that never shows more than one copy of the arena. */
   maxViewHeight(): number {
     return maxViewHeight(this.arena, this.aspect);
@@ -545,6 +548,13 @@ export class Renderer {
           break;
         case 'board':
           this.spawnParticles(e.x, e.y, 20, '#ffb060', 100, 0.5);
+          break;
+        case 'powerUp':
+          if (e.phase === 'gone') this.spawnParticles(e.x, e.y, 10, e.color, 40, 0.5);
+          if (e.phase !== 'taken') break;
+          this.flash(e.x, e.y, 50, e.color, 0.3);
+          this.explosions.wave(e.x, e.y, 110, e.color, 0.4);
+          this.spawnParticles(e.x, e.y, 40, e.color, 130, 0.6);
           break;
         case 'dock':
           this.spawnParticles(e.x, e.y, 10, e.color, 50, 0.5);

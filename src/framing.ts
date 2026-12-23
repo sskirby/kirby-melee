@@ -6,6 +6,7 @@
 // follows the ships for the widest and the squarest windows the game is played
 // in, which between them see all that any other window does.
 
+import { angleOf, type Radians } from './angles.ts';
 import type { Arena } from './arena.ts';
 import type { Point, Ship } from './entities.ts';
 import type { CameraConfig } from './types.ts';
@@ -194,4 +195,21 @@ export function screenSpots(arena: Arena, view: View, width: number, height: num
     }
   }
   return spots;
+}
+
+/** Room to keep between a pointer at the edge of the window and that edge, in CSS pixels: enough to clear the players' panels at the top, and the sound button at the bottom. */
+const EDGE_ROOM = { side: 80, top: 165, bottom: 75 };
+/** In a low window (a phone's, whose panels are smaller) the room at the top and bottom is no more than this share of its height. */
+const EDGE_ROOM_SHARE = 0.3;
+
+/**
+ * Where to put a pointer to a thing that is out of view: at the edge of the window, on the straight line from the middle of
+ * it, the short way round the arena. `angle` is the way it points, clockwise from right as CSS turns things. Null while the thing is in view.
+ */
+export function edgeSpot(arena: Arena, view: View, width: number, height: number, p: Point & { r: number }): { x: number; y: number; angle: Radians } | null {
+  if (screenSpots(arena, view, width, height, [p]).length) return null;
+  const dx = arena.dx(view, p), dy = -arena.dy(view, p); // down the screen
+  const roomX = Math.max(1, width / 2 - EDGE_ROOM.side), roomY = height / 2 - Math.min(dy < 0 ? EDGE_ROOM.top : EDGE_ROOM.bottom, height * EDGE_ROOM_SHARE);
+  const k = Math.min(roomX / Math.abs(dx), roomY / Math.abs(dy));
+  return { x: width / 2 + dx * k, y: height / 2 + dy * k, angle: angleOf(dx, dy) };
 }

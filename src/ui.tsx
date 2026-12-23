@@ -102,6 +102,8 @@ export function App({ g }: GameProps) {
     <>
       <Announcer g={g} />
       <Hud g={g} hidden={!hud} />
+      {/* (It would lie over the pause menu and the result.) */}
+      {((ov === null && !g.onlinePaused) || ov === 'replay') && <PowerUpPointer />}
       {ov === 'menu' && (g.howToPlay ? <HowToPlay g={g} /> : <Menu g={g} />)}
       {(ov === 'pause' || g.onlinePaused) && <Pause g={g} />}
       {ov === 'over' && <Over g={g} />}
@@ -1035,9 +1037,19 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
             <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
+            {/* The power-up that is working for this ship, and its seconds left (Game.updateHud). */}
+            <div className="boost mt-1 text-2xs leading-4 font-bold" hidden></div>
             {ship && labelled.includes(i) && SLOTS.map((slot) => <AbilityLabel key={slot} g={g} i={i} slot={slot} ship={ship.cfg} />)}
           </HudPanel>);
       })}
+    </div>);
+}
+
+/** At the edge of the screen: the name of a power-up that is out of view, and an arrow the way it is. Game.updatePowerUpPointer moves it. It is over a phone's controls, which have the edges there, and lets touches through. */
+function PowerUpPointer() {
+  return (
+    <div id="power-up-pointer" className="pointer-events-none absolute top-0 left-0 z-15 flex items-center gap-1.5 rounded-md border border-current bg-space/85 px-2 py-0.5 text-2xs font-bold whitespace-nowrap" hidden>
+      <span className="name"></span><span className="arrow leading-none">➤</span>
     </div>);
 }
 

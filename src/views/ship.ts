@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { ShipModel } from '../models.ts';
 import { HeldBeam, KlawChain } from '../fx/beams.ts';
 import { StartHighlight } from '../fx/start-highlight.ts';
+import { BOOST_GLOW, BoostRing } from '../fx/power-up.ts';
 import { WayOutArrow } from '../fx/way-out.ts';
 import { onTheWayOut, wayOut, type LastWay } from '../way-out.ts';
 import { HitFlash, HitGlow } from '../fx/hit-flash.ts';
@@ -44,6 +45,9 @@ const GAUGE_COLORS = { crew: '#5fd68a', energy: '#5fa8ff' };
 /** The gauges' gap outside the player ring and their thickness (half the ring's), in arena units. */
 const GAUGE_GAP = 3;
 const GAUGE_WIDTH = RING_WIDTH / 2;
+/** The ring that shows how long a power-up still works, outside the gauges: its gap and thickness. */
+const BOOST_GAP = 4;
+const BOOST_WIDTH = 4;
 /** The gap left between the two gauges at the top and at the bottom of the circle, each side of the middle (radians). */
 const GAUGE_END_GAP = 0.32;
 /** How bright a gauge's filled part and its empty track are. */
@@ -130,6 +134,7 @@ export class ShipView implements EntityView<Ship> {
   held: HeldBeam;
   chain: KlawChain;
   hitFlash: HitFlash;
+  boost: BoostRing;
   exhaustPuffs = new Emission();
   sparks = new Emission();
   /** The player ring closing in from wide at the start of a duel, so players can find their ships. */
@@ -172,6 +177,8 @@ export class ShipView implements EntityView<Ship> {
     }
     // The model is scaled up to the ship's size; the hull stays inside the ring.
     this.reach = model.root.scale.x * (1.3 + (RING_INSET + RING_WIDTH + GAUGE_GAP + GAUGE_WIDTH) / e.r);
+    this.boost = new BoostRing(this.reach / model.root.scale.x + BOOST_GAP / e.r, BOOST_WIDTH / e.r);
+    model.root.add(this.boost.mesh);
     if (r.showWayOut && host.ownShips.has(e.id)) {
       this.arrow = new WayOutArrow(this.reach, model.root.scale.x);
       model.root.add(this.arrow.mesh);
@@ -219,8 +226,9 @@ export class ShipView implements EntityView<Ship> {
     m.body.visible = !cloaked && !phasing;
     const ringOpacity = cloaked ? CLOAKED_RING_OPACITY + CLOAKED_RING_FLICKER * wave(world.time, 12) : RING_OPACITY;
     if (m.ring) m.ring.material.opacity = ringOpacity;
-    // A cloaked ship's gauges fade to no brighter than its ring.
+    // A cloaked ship's gauges fade to no brighter than its ring, and so does a power-up's ring.
     m.gauges?.update(e.crew / e.cfg.crew, e.energy / e.cfg.energy.max, cloaked ? ringOpacity / GAUGE_OPACITY : 1, e.angle, frameDt);
+    this.boost.update(e.boost && e.boost.t / e.boost.duration, e.boost?.what.color ?? '#ffffff', cloaked ? ringOpacity / BOOST_GLOW : 1, e.angle);
     this.highlight?.update(world.time, !cloaked);
     this.showCharge(e, world.time);
     this.showWayOut(e, world, cloaked, frameDt);

@@ -2,16 +2,16 @@
 // input shape a keyboard player produces: { thrust, left, right, primary, secondary }.
 //
 // Priorities, in order: don't hit the central body, get out of the way of its
-// flare or jets, don't hit an asteroid, then fight.
+// flare or jets, don't hit an asteroid, fetch a power-up, then fight.
 
 import { clamp, type Rng } from './util.ts';
 import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUARTER_TURN, radians, turned, times, toRadians, within, type Degrees, type Radians } from './angles.ts';
-import type { World, Ship, Projectile } from './sim.ts';
+import type { World, Ship, Point, PowerUp, Projectile } from './sim.ts';
+import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { Moving } from './entities.ts';
-import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
-import { separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
+import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
 import { isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
 import { chasesDecoys } from './sim/drones.ts';
@@ -40,6 +40,20 @@ const FALL_FORECAST_STEP = 0.1;
 const PURSUIT_BURN = 1;
 /** Leaving the central body: this far to the side of straight away from it. */
 const ESCAPE_ANGLE = fromDegrees(50);
+/** Fetch a power-up we could reach within this many seconds (and before it goes), while the enemy is too far off to fight... */
+const FETCH_TIME = 5;
+/** ...which is this many times the distance we like to fight at... */
+const FETCH_ENEMY_RANGES = 1.5;
+/** ...or within this many seconds in the middle of a fight: turning away for longer costs more than it brings. */
+const FETCH_TIME_FIGHTING = 1.2;
+/** ...flying this share of our top speed on the way... */
+const FETCH_SPEED = 0.8;
+/** ...unless an enemy would be there in less than this share of the time we need. */
+const FETCH_LOST_RACE = 0.6;
+/** Fetch crew only when this much of what it gives would fit aboard. */
+const FETCH_CREW_SHARE = 0.5;
+/** Stop burning toward it once we close in on it at this share of our top speed. */
+const FETCH_TOP_SPEED = 0.9;
 /** Room to leave beyond the edge of a solar flare's wedge or an ion jet. */
 const HAZARD_MARGIN = 60;
 /** Raise a shield when a flare's front is this close behind us. */
@@ -236,6 +250,8 @@ class Situation {
   closingSpeed = 0;
   /** The distance we like to fight at. */
   preferredRange = DEFAULT_PREFERRED_RANGE;
+  /** Where the power-up we are going for will be when we get there. */
+  fetch: Point | null = null;
   /** An ability wants the engine on whatever else is going on. */
   thrustOverride = false;
   /** An ability wants our prow pointed straight at the enemy. */
@@ -370,11 +386,14 @@ export class AIPilot {
     const sit = new Situation(enemy, w.arena.dx(s, w.centralBody), w.arena.dy(s, w.centralBody), w.centralBody.r + s.r + this.cfg.centralBodySafetyMargin * w.theme.centralBody.densityMultiplier);
     const steer: Steering = { heading: null, thrust: false };
 
+    sit.fetch = this.powerUpToFetch();
     this.avoidCentralBody(sit, steer);
     if (!sit.danger) this.avoidHazards(sit, steer);
     if (!sit.danger) out.primary = this.avoidAsteroids(sit, steer);
     if (enemy) this.fight(sit, steer, enemy);
     else if (!sit.danger) this.cruise(sit, steer);
+    // (Not while a beam charges or sweeps: it goes where the nose points, which fight() keeps on the enemy.)
+    if (sit.fetch && !sit.danger && !s.charging && !s.sweep) this.fetch(sit.fetch, steer);
 
     out.primary = out.primary || (this.mayUse('primary', sit) && this.want('primary', sit));
     out.secondary = this.mayUse('secondary', sit) && this.want('secondary', sit);
@@ -407,7 +426,8 @@ export class AIPilot {
     const s = this.ship;
     const { bodyDx, bodyDy, bodyDistance, bodySafeDistance } = sit;
     const approach = speedToward(s.vx, s.vy, bodyDx, bodyDy, bodyDistance);
-    const timeToSurface = approach > 0 ? (bodyDistance - bodySafeDistance) / approach : Infinity;
+    // (A power-up orbits close in: on the way to it, only a real fall is one too many.)
+    const timeToSurface = approach > 0 && !sit.fetch ? (bodyDistance - bodySafeDistance) / approach : Infinity;
     if (!(bodyDistance < bodySafeDistance || timeToSurface < this.cfg.lookAheadTime || this.fallsIn())) return;
     sit.danger = true;
     // Leave at a slant, on whichever side we're already drifting toward.
@@ -483,7 +503,7 @@ export class AIPilot {
   }
 
   /**
-   * Priority 4: work out where to aim, and (unless we are busy avoiding
+   * Priority 5: work out where to aim, and (unless we are busy avoiding
    * something) turn there and keep to our preferred range.
    */
   fight(sit: Situation, steer: Steering, enemy: Ship): void {
@@ -522,6 +542,51 @@ export class AIPilot {
 
     steer.heading = aim;
     if (distance > preferred && sit.aimedWithin(CLOSE_IN_AIM) && closingSpeed < c.maxSpeed * CLOSE_IN_SPEED) steer.thrust = true;
+  }
+
+  /** Where to meet a power-up that is worth having and that we can get to first; null if there is none. */
+  powerUpToFetch(): Point | null {
+    const w = this.world, s = this.ship;
+    const p = w.powerUps[0];
+    if (!p || !this.wantsPowerUp(p.what)) return null;
+    const speed = Math.max(1, s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier') * FETCH_SPEED);
+    let meet: Point = p, time = 0;
+    // It moves while we fly: work out where it will be when we get there, then how long that takes.
+    for (let i = 0; i < 3; i++) {
+      time = w.arena.distance(s, meet) / speed;
+      meet = this.onItsOrbit(p, time);
+    }
+    // Nobody can take it before it is all there: no use waiting beside it.
+    if (time < (1 - (p.presence ?? 1)) * w.game.powerUps.arrivalSeconds) return null;
+    const enemy = this.visibleEnemy();
+    const fighting = !!enemy && w.arena.distance(s, enemy) < (s.cfg.ai?.preferredRange ?? DEFAULT_PREFERRED_RANGE) * FETCH_ENEMY_RANGES;
+    if (time > Math.min(fighting ? FETCH_TIME_FIGHTING : FETCH_TIME, p.t)) return null;
+    if (enemy && w.arena.distance(enemy, p) / Math.max(1, enemy.cfg.maxSpeed * FETCH_SPEED) < time * FETCH_LOST_RACE) return null;
+    return meet;
+  }
+
+  wantsPowerUp(what: PowerUpKind): boolean {
+    const s = this.ship;
+    if (what.shieldSeconds || what.seconds) return true;
+    if (what.crewShare && s.crewMax - s.crew >= s.cfg.crew * what.crewShare * FETCH_CREW_SHARE) return true;
+    return !!what.energyShare && s.energy < s.cfg.energy.max * (1 - what.energyShare * FETCH_CREW_SHARE);
+  }
+
+  /** Where something circling the central body will be `seconds` from now. */
+  onItsOrbit(p: PowerUp, seconds: number): Point {
+    const { arena, centralBody } = this.world;
+    const dx = arena.dx(centralBody, p), dy = arena.dy(centralBody, p), d = hypot(dx, dy);
+    const turnRate = d > 0 ? (dx * p.vy - dy * p.vx) / (d * d) : 0; // radians a second
+    return arena.pointFrom(centralBody, turned(angleOf(dx, dy), radians(turnRate * seconds)), d);
+  }
+
+  /** Priority 4: fly to where a power-up will be, against our drift. The guns still fire at whatever they happen to point at. */
+  fetch(meet: Point, steer: Steering): void {
+    const { arena } = this.world, s = this.ship;
+    const dx = arena.dx(s, meet), dy = arena.dy(s, meet);
+    const topSpeed = s.cfg.maxSpeed * statMultiplier(s, 'maxSpeedMultiplier');
+    steer.heading = aimAgainstDrift(dx, dy, s.vx, s.vy, topSpeed);
+    steer.thrust = speedToward(s.vx, s.vy, dx, dy, Math.max(hypot(dx, dy), 1)) < topSpeed * FETCH_TOP_SPEED;
   }
 
   /** Nobody to fight (or they're cloaked): cruise in a loose orbit round the central body. */

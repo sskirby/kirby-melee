@@ -152,7 +152,7 @@ test('counts online games that go over a limit, in what they ask of the page or 
     return ships;
     function saved() {
       const w = k.world!;
-      return { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+      return { ships: w.ships.map((x) => ({ id: x.id, player: x.player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null };
     }
   });
   expect(await page.evaluate(() => !!window.kirbyMelee.online)).toBe(false);

@@ -15,8 +15,8 @@ export function oneBody<G extends GameConfig>(game: G, type = 'terran'): G {
 }
 /** Most tests want one plain planet of the configured size, not a random match look, and always the same asteroid layout (a belt). */
 export const game = oneBody({ ...config, asteroids: { ...config.asteroids, layout: 'belt' as const } });
-/** No asteroids. */
-export const calm = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as [number, number] } };
+/** No asteroids or power-ups. */
+export const calm = { ...game, asteroids: { ...game.asteroids, count: [0, 0] as [number, number] }, powerUps: { ...game.powerUps, enabled: false } };
 /** No asteroids, and ships start at rest instead of in orbit. */
 export const still = { ...calm, match: { ...calm.match, startOrbiting: false } };
 

@@ -1,0 +1,305 @@
+// Power-ups (src/sim/power-ups.ts): when and where they come, who gets them, what they do, and that the
+// computer pilot goes for them.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { World, type SimEvent } from '../src/sim.ts';
+import { AIPilot } from '../src/ai.ts';
+import { ability } from './helpers.ts';
+import { normAngle, radians } from '../src/angles.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
+import { spawnPowerUp } from '../src/sim/power-ups.ts';
+import { burst } from '../src/sim/projectiles.ts';
+import { byId, calm, config, duel, game, oneBody, run, still, weightless } from './arena.ts';
+import type { BuffAbility, GameConfig, PowerUpKind } from '../src/types.ts';
+
+/** `rules` with power-ups on. */
+const withPowerUps = (rules: GameConfig, patch: Partial<GameConfig['powerUps']> = {}): GameConfig => ({ ...rules, powerUps: { ...config.powerUps, ...patch } });
+const cfg = config.powerUps;
+/** The shipped kind that has this effect. */
+const kind = (effect: keyof PowerUpKind): PowerUpKind => cfg.kinds.find((k) => k[effect])!;
+
+/** Two ships with nothing pulling at them, and a power-up of this kind, all there, touching the first. */
+function handed(what: PowerUpKind, a = 'red_marlin') {
+  const { w, s, t } = duel(a, 'bastion_carrier', { rules: weightless });
+  const p = spawnPowerUp(w, what)!;
+  p.presence = undefined;
+  Object.assign(p, { x: s.x + s.r + p.r - 1, y: s.y, vx: 0, vy: 0 });
+  return { w, s, t, p };
+}
+
+test('one at a time comes, after the wait the config gives, near the central body and about as far from both ships', () => {
+  for (let seed = 1; seed <= 25; seed++) {
+    const w = new World(withPowerUps(still), [byId('red_marlin'), byId('bastion_carrier')], { seed });
+    const hold = w.ships.map((s) => ({ x: s.x, y: s.y }));
+    const seen: { type: string; phase: string; at: number }[] = [];
+    let arrived: number | null = null;
+    while (w.time < 60) {
+      w.step();
+      w.ships.forEach((s, i) => Object.assign(s, hold[i], { vx: 0, vy: 0 }));
+      assert.ok(w.powerUps.length <= 1);
+      for (const e of w.drainEvents()) if (e.type === 'powerUp') {
+        seen.push({ type: e.type, phase: e.phase, at: w.time });
+        if (e.phase !== 'arriving') continue;
+        const [p] = w.powerUps, far = w.arena.distance(p, w.centralBody) / w.centralBody.r;
+        assert.ok(far > cfg.orbitRadii[0] - 0.1 && far < cfg.orbitRadii[1] + 0.1, `${far} radii out`);
+        const [a, b] = w.ships.map((s) => w.arena.distance(s, p));
+        assert.ok(Math.abs(a - b) < 60, `${a} from one and ${b} from the other`);
+      }
+      if (arrived === null && w.powerUps[0]) arrived = w.time;
+    }
+    assert.ok(arrived! >= cfg.firstInterval[0] && arrived! <= cfg.firstInterval[1] + 0.1, `${arrived}`);
+    assert.deepEqual(seen.slice(0, 3).map((e) => e.phase), ['arriving', 'gone', 'arriving']);
+    assert.ok(Math.abs(seen[1].at - seen[0].at - cfg.arrivalSeconds - cfg.lifetime) < 0.1, 'it stays as long as the config says');
+    const wait = seen[2].at - seen[1].at;
+    assert.ok(wait >= cfg.interval[0] - 0.1 && wait <= cfg.interval[1] + 0.1, `${wait}`);
+  }
+});
+
+test('left alone it circles the central body inside the slingshot zone, whatever the body', () => {
+  for (const type of ['terran', 'star', 'blackHole']) for (const size of config.variety.centralBodyRadiusMultiplier) {
+    // (Its hazards are left out: a jet does throw it out.)
+    const rules = oneBody({ ...calm, variety: config.variety, centralBody: { ...calm.centralBody, solarFlares: undefined, ionJets: undefined } }, type);
+    rules.variety = { ...rules.variety, centralBodyRadiusMultiplier: [size, size] };
+    const w = new World(rules, [byId('red_marlin'), byId('bastion_carrier')], { seed: 3 });
+    const p = spawnPowerUp(w, kind('crewShare'))!;
+    w.ships.forEach((s) => { s.invuln = 99; });
+    for (let i = 0; i < (cfg.arrivalSeconds + cfg.lifetime - 0.1) / w.dt; i++) {
+      w.ships.forEach((s, n) => Object.assign(s, { x: n ? 1500 : -1500, y: 1000, vx: 0, vy: 0 }));
+      w.step();
+      const far = w.arena.distance(p, w.centralBody) / w.centralBody.r;
+      assert.ok(p.alive && far > 2.5 && far < 4.6, `${far} radii from a ${type} of size ${size}`);
+    }
+  }
+});
+
+test('nobody can take one that is still arriving; then the first ship to touch it has it, and it is gone', () => {
+  const { w, s, p } = handed(kind('crewShare'));
+  s.crew = 5;
+  p.presence = 0;
+  const events: SimEvent[] = [];
+  const go = (seconds: number) => { run(w, seconds); events.push(...w.drainEvents().filter((e) => e.type === 'powerUp')); };
+  go(cfg.arrivalSeconds - 0.05);
+  assert.equal(s.crew, 5);
+  go(0.1);
+  assert.equal(s.crew, 5 + Math.round(14 * 0.25));
+  assert.deepEqual(w.powerUps, []);
+  assert.deepEqual(events.map((e) => e.type === 'powerUp' && [e.phase, 'id' in e && e.id]), [['arriving', false], ['taken', s.id]]);
+});
+
+test('when both ships touch it, the nearer has it, whichever player that is', () => {
+  for (const nearer of [0, 1]) {
+    const { w, p } = handed(kind('damageMultiplier'));
+    w.ships.forEach((s, i) => Object.assign(s, { x: p.x + (i ? 1 : -1) * (s.r + p.r - (i === nearer ? 10 : 2)), y: p.y }));
+    w.step();
+    assert.deepEqual(w.ships.map((s) => !!s.boost), [nearer === 0, nearer === 1]);
+  }
+});
+
+test('crew never passes what the ship can hold', () => {
+  const { w, s } = handed(kind('crewShare'));
+  s.crew = s.crewMax - 1;
+  w.step();
+  assert.equal(s.crew, s.crewMax);
+});
+
+test('a power cell fills the battery, which then refills twice as fast for as long as it says', () => {
+  const what = kind('energyShare'), { w, s } = handed(what);
+  s.energy = 1;
+  w.step();
+  assert.equal(s.energy, s.cfg.energy.max);
+  s.energy = 0;
+  run(w, 1);
+  assert.ok(Math.abs(s.energy - 2 * s.cfg.energy.regenPerSecond) < 0.1, `${s.energy}`);
+  run(w, what.seconds!);
+  assert.equal(s.boost, null);
+  s.energy = 0;
+  run(w, 1);
+  assert.ok(Math.abs(s.energy - s.cfg.energy.regenPerSecond) < 0.1, `${s.energy}`);
+});
+
+test('a shield stops damage until it runs out, and never cuts short a longer one', () => {
+  const what = kind('shieldSeconds'), { w, s } = handed(what), full = s.crew;
+  w.step();
+  w.damageShip(s, 5);
+  assert.equal(s.crew, full);
+  run(w, what.shieldSeconds! + 0.05);
+  w.damageShip(s, 5);
+  assert.equal(s.crew, full - 5);
+  const other = handed(what);
+  other.s.shield = 60;
+  other.w.step();
+  assert.ok(other.s.shield > 59);
+});
+
+test('double damage also doubles what a shot does after it: shards, a storm and corrosion', () => {
+  const what = kind('damageMultiplier');
+  /** The enemy's crew lost to one shot of this ability, going off beside it. */
+  const lost = (ship: string, slot: 'primary' | 'secondary', boosted: boolean) => {
+    const { w, s, t } = duel(ship, 'bastion_carrier', { rules: weightless });
+    ability(s.cfg, slot, 'projectile');
+    if (boosted) s.boost = { what, t: 9, duration: 9 };
+    Object.assign(s, { x: t.x - 200, y: t.y, angle: radians(0) });
+    w.useAbility(s, slot);
+    const [p] = w.projectiles;
+    if (p.burst) { Object.assign(p, { x: t.x - 60, y: t.y }); burst(w, p); p.alive = false; }
+    run(w, 6);
+    return t.crewMax - t.crew;
+  };
+  for (const [ship, slot] of [['psion_arbiter', 'secondary'], ['shard_lattice', 'primary'], ['hex_bloom', 'primary']] as const) {
+    const plain = lost(ship, slot, false);
+    assert.ok(plain > 0, ship);
+    // (A storm's damage a second is counted out in whole crew.)
+    const boosted = lost(ship, slot, true);
+    assert.ok(Math.abs(boosted - 2 * plain) <= 1, `${ship}: ${boosted} against ${plain}`);
+  }
+});
+
+test('double damage doubles shots and held beams', () => {
+  const what = kind('damageMultiplier');
+  const fired = (boosted: boolean) => {
+    const { w, s } = duel('red_marlin', 'bastion_carrier', { rules: weightless });
+    if (boosted) s.boost = { what, t: 5, duration: 5 };
+    w.useAbility(s, 'primary');
+    return w.projectiles.reduce((sum, p) => sum + p.damage, 0);
+  };
+  assert.ok(fired(false) > 0);
+  assert.equal(fired(true), 2 * fired(false));
+  const burnt = (boosted: boolean) => {
+    const { w, s, t } = duel('zealot_lantern', 'bastion_carrier', { rules: weightless });
+    if (boosted) s.boost = { what, t: 5, duration: 5 };
+    const slot = s.cfg.primary!.type === 'channel' ? 'primary' : 'secondary';
+    run(w, 1, [{ [slot]: true }]);
+    return t.crewMax - t.crew;
+  };
+  assert.ok(burnt(false) > 0);
+  assert.ok(Math.abs(burnt(true) - 2 * burnt(false)) <= 1, `${burnt(true)} against ${burnt(false)}`);
+});
+
+test('overdrive makes a ship faster and quicker to turn, on top of a buff of its own', () => {
+  const what = kind('thrustMultiplier'), { w, s } = handed(what);
+  w.step();
+  Object.assign(s, { x: 0, y: 1200 }); // clear of the slingshot zone
+  run(w, 2, [{ thrust: true }]);
+  assert.ok(Math.abs(Math.hypot(s.vx, s.vy) - s.cfg.maxSpeed * what.maxSpeedMultiplier!) < 1);
+  /** How far it turns in one step. */
+  const turned = () => { const from = s.angle; w.step([{ left: true }]); return normAngle(s.angle - from); };
+  const boosted = turned();
+  const own = { maxSpeedMultiplier: 1.2 } as BuffAbility;
+  s.buff = { ab: own, t: 9 };
+  run(w, 2, [{ thrust: true }]);
+  assert.ok(Math.abs(Math.hypot(s.vx, s.vy) - s.cfg.maxSpeed * what.maxSpeedMultiplier! * 1.2) < 1);
+  s.boost = s.buff = null;
+  assert.ok(Math.abs(boosted - turned() * what.turnMultiplier!) < 1e-9);
+});
+
+test('one that touches the central body is gone', () => {
+  const w = new World(withPowerUps(still), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 }), p = spawnPowerUp(w)!;
+  w.drainEvents();
+  Object.assign(p, { x: w.centralBody.r, y: 0, presence: undefined });
+  w.step();
+  assert.deepEqual(w.powerUps, []);
+  assert.deepEqual(w.drainEvents().flatMap((e) => (e.type === 'powerUp' ? [e.phase] : [])), ['gone']);
+});
+
+test('kinds come as often as their weights say, and even a tiny ship gets a crew member from a crate', () => {
+  const [a, b, c] = cfg.kinds;
+  const w = new World(withPowerUps(weightless, { kinds: [{ ...a, weight: 3 }, { ...b, weight: 0 }, { ...c, weight: 1 }] }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
+  const rolled = Array.from({ length: 400 }, () => spawnPowerUp(w)!.what.name);
+  const share = rolled.filter((n) => n === a.name).length / 400;
+  assert.ok(share > 0.68 && share < 0.82, `${share}`);
+  assert.ok(!rolled.includes(b.name));
+  const { w: w2, s } = handed({ ...kind('crewShare'), crewShare: 0.01 });
+  s.crew = 3;
+  w2.step();
+  assert.equal(s.crew, 4);
+});
+
+test('once a ship is lost, no more come', () => {
+  const w = new World(withPowerUps(weightless, { firstInterval: [1, 1] }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
+  w.damageShip(w.ships[1], 999);
+  run(w, 2.4);
+  assert.deepEqual(w.powerUps, []);
+});
+
+test('turned off, or with no kind to give, none come', () => {
+  for (const patch of [{ enabled: false }, { kinds: [] }, { kinds: cfg.kinds.map((k) => ({ ...k, weight: 0 })) }]) {
+    const w = new World(withPowerUps(weightless, { firstInterval: [0, 0], ...patch }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 1 });
+    run(w, 1);
+    assert.deepEqual(w.powerUps, []);
+  }
+});
+
+test('a world saved with a power-up in it, and one at work on a ship, goes on the same on the other side', () => {
+  const make = () => new World(withPowerUps(game, { firstInterval: [0, 0], arrivalSeconds: 0.5 }), [byId('red_marlin'), byId('bastion_carrier')], { seed: 4 });
+  const a = make(), b = make();
+  run(a, 0.3);
+  a.ships[1].boost = { what: a.game.powerUps.kinds[1], t: 3, duration: 8 };
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  assert.equal(b.powerUps[0].what, b.game.powerUps.kinds.find((k) => k.name === a.powerUps[0].what.name), 'it is the other side\'s own config');
+  for (let i = 0; i < 4 / a.dt; i++) { a.step(); b.step(); }
+  assert.equal(hashWorld(a), hashWorld(b));
+  // And the two sides notice when they disagree about one.
+  if (!a.powerUps[0]) spawnPowerUp(a);
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  b.powerUps[0].t -= 0.1;
+  assert.notEqual(hashWorld(a), hashWorld(b));
+  loadWorld(b, JSON.parse(JSON.stringify(saveWorld(a))));
+  assert.equal(hashWorld(a), hashWorld(b));
+  b.powerUpTimer += 0.1;
+  assert.notEqual(hashWorld(a), hashWorld(b));
+  // They count towards the most a world may hold, and a saved world must have them.
+  const bodies = a.bodies();
+  spawnPowerUp(a);
+  assert.equal(a.bodies(), bodies + 1);
+  const { powerUps: _, ...without } = saveWorld(a) as unknown as Record<string, unknown>;
+  assert.throws(() => loadWorld(b, JSON.parse(JSON.stringify(without))), /without its lists/);
+});
+
+test('the computer pilot fetches one it can use, but not in vain', () => {
+  /** The pilot at rest beside the central body, facing up, with the enemy far off and a power-up 250 to its right. */
+  const scene = (what: PowerUpKind, setup: (w: World) => void = () => {}) => {
+    const w = new World(withPowerUps(weightless), [byId('red_marlin'), byId('bastion_carrier')], { seed: 2 }), [s, t] = w.ships;
+    Object.assign(s, { x: 0, y: 700, vx: 0, vy: 0, angle: radians(Math.PI / 2) });
+    Object.assign(t, { x: -1200, y: 700, vx: 0, vy: 0 });
+    const p = spawnPowerUp(w, what)!;
+    Object.assign(p, { x: 250, y: 700, vx: 0, vy: 0, presence: undefined });
+    setup(w);
+    return new AIPilot(w, s).think();
+  };
+  assert.ok(scene(kind('damageMultiplier')).right, 'it turns to the power-up, not to the enemy');
+  assert.ok(scene(kind('damageMultiplier'), (w) => { w.ships[1].x = -500; w.powerUps[0].x = 500; }).left, 'nor out of a fight at close range...');
+  assert.ok(scene(kind('damageMultiplier'), (w) => { w.ships[1].x = -500; w.powerUps[0].x = 80; }).right, '...unless it is at hand');
+  const charge = (w: World) => { const ab = ability(byId('dawnstar_battleship'), 'secondary', 'beam'); w.ships[0].charging = { ab, slot: 'secondary', t: 0.5 }; };
+  assert.ok(scene(kind('damageMultiplier'), charge).left, 'nor while it charges a beam, which goes where the nose points');
+  assert.ok(scene(kind('damageMultiplier'), (w) => { charge(w); w.ships[0].sweep = { ab: w.ships[0].charging!.ab, t: 0, hit: new Set(), mult: 1 }; w.ships[0].charging = null; }).left, 'or sweeps one');
+  assert.ok(scene({ ...kind('energyShare'), seconds: undefined }).left, 'not for energy with a full battery');
+  assert.ok(scene({ ...kind('energyShare'), seconds: undefined }, (w) => { w.ships[0].energy = 0; }).right);
+  assert.ok(scene(kind('crewShare')).left, 'not for crew with a full ship');
+  assert.ok(scene(kind('crewShare'), (w) => { w.ships[0].crew = 4; }).right);
+  assert.ok(scene(kind('damageMultiplier'), (w) => { w.powerUps[0].t = 0.2; }).left, 'not for one that will be gone');
+  // Nor when it is about to fall in.
+  const low = (vy: number) => scene(kind('damageMultiplier'), (w) => { Object.assign(w.ships[0], { y: 300, vy }); w.powerUps[0].y = 300; });
+  assert.ok(low(0).right);
+  assert.ok(!low(-200).right);
+  // Nor for one that the enemy is sure to have first. The nose is between the two: the power-up is to its right, the enemy to its left.
+  const race = (x: number, y: number) => scene(kind('damageMultiplier'), ({ ships: [s, t], powerUps: [p] }) => { s.angle = radians(0.15); p.x = 700; Object.assign(t, { x, y }); });
+  assert.ok(race(1400, 1120).right);
+  assert.ok(race(650, 900).left, 'the enemy is beside it');
+  assert.ok(scene(kind('damageMultiplier'), (w) => { w.powerUps[0].presence = 0; }).left, 'nor to wait beside one that is still arriving');
+});
+
+test('computer pilots take most of their power-ups on purpose, and seldom fall in doing it', () => {
+  let taken = 0, fell = 0;
+  const rules = withPowerUps(game, { interval: cfg.firstInterval }); // more of them than the game has, to have enough to count
+  for (let seed = 1; seed <= 24; seed++) {
+    const w = new World(rules, [byId('red_marlin'), byId('tomb_scythe')], { seed });
+    const pilots = w.ships.map((s) => new AIPilot(w, s));
+    while (!w.over && w.time < 60) {
+      w.step(pilots.map((p) => p.update()));
+      for (const e of w.drainEvents()) if (e.type === 'powerUp' && e.phase === 'taken') taken++;
+    }
+    fell += w.ships.filter((s) => s.crashedInto?.what === 'centralBody').length;
+  }
+  assert.ok(taken >= 15, `${taken} taken`);
+  assert.ok(fell <= 3, `${fell} fell`);
+});
