@@ -2,7 +2,7 @@
 // result screen. The rules are in src/gauntlet.ts, and Game (src/main.ts) runs it.
 
 import { useRef } from 'react';
-import type { ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent, ReactNode, MouseEvent as ReactMouseEvent } from 'react';
 import { keyLabel } from './input.ts';
 import { SKILL_NAMES } from './skill.ts';
 import { scoreText } from './teams.ts';
@@ -84,15 +84,30 @@ export function gauntletNews({ gauntlet: run }: Game): string {
   return `${wonTitle(run)}. ${wonSub(run)}. ${crewLine(run)} Next: ${nextLine(run)}. Pick one: ${offers.join(' ')}`;
 }
 
-const byTouch = (e: MouseEvent): boolean => 'pointerType' in e && e.pointerType === 'touch';
+type Press = (act: () => void) => { onPointerDown: (e: ReactPointerEvent) => void; onClick: (e: ReactMouseEvent) => void };
+
+/**
+ * For the buttons of a screen that comes up unasked, under the thumbs that were flying: a press counts only once the
+ * screen has been there for a moment (Game.dialogGrace), and a finger's only if it came down on that button. One still
+ * down from the fight may be lifted over it, and a browser can take that for a tap.
+ */
+function useFreshPress(g: Game): Press {
+  const touched = useRef<EventTarget | null>(null);
+  return (act) => ({
+    onPointerDown: (e) => { touched.current = e.currentTarget; },
+    onClick: (e) => {
+      const { nativeEvent: click } = e, byTouch = 'pointerType' in click && click.pointerType === 'touch';
+      if (g.dialogGrace <= 0 && (!byTouch || touched.current === e.currentTarget)) act();
+    },
+  });
+}
 
 /** A fight is won: pick what the ship gets before the next. */
-export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: ReactNode }) {
+export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: (press: Press) => ReactNode }) {
   const run = g.gauntlet;
   const { players } = g.config.controls;
   useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
-  // The finger that flew the last fight may still be down where a choice is now, and a browser can take its lifting for a tap.
-  const touched = useRef(-1);
+  const press = useFreshPress(g);
   if (!run) return null;
   const choose = (i: number) => { if (g.gauntletChoice !== i) { g.gauntletChoice = i; g.render(); } };
   const [{ left, right }] = players;
@@ -106,8 +121,7 @@ export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: Reac
         {offersOf(run).map((offer, i) => {
           const { name, what } = offerText(run, offer);
           return (
-            <Button key={i} data-offer={i} selected={g.gauntletChoice === i} onFocus={() => choose(i)}
-                    onPointerDown={() => { touched.current = i; }} onClick={(e) => { if (!byTouch(e.nativeEvent) || touched.current === i) g.offerPressed(i); }}
+            <Button key={i} data-offer={i} selected={g.gauntletChoice === i} onFocus={() => choose(i)} {...press(() => g.chooseOffer(i))}
                     className="flex w-56 flex-col items-center gap-1 px-3 py-3 max-[500px]:w-72 phone:py-2">
               <span className="text-lg font-bold">{name}</span>
               <span className="text-sm opacity-80">{what}</span>
@@ -116,7 +130,7 @@ export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: Reac
       </div>
       <p className="next m-0 text-center text-md">Next: <b className="cursor-help" data-tip-ship={run.fight.ship.id} style={{ color: g.colors[1] }}>{run.fight.ship.name}</b>{nextLine(run).slice(run.fight.ship.name.length)}</p>
       <Hint>{g.touchUi ? 'Tap one, and the next fight starts.' : `${keyLabel(left)} and ${keyLabel(right)} choose, Enter confirms. The next fight starts at once.`}</Hint>
-      {leave}
+      {leave(press)}
     </Overlay>);
 }
 

@@ -933,11 +933,9 @@ export class Game {
   chooseOffer(index: number): void {
     const run = this.gauntlet;
     if (this.state !== 'between' || !run || (run.offers.length && !run.take(index))) return;
+    this.gauntletChoice = 0;
     this.startGauntletFight(run);
   }
-
-  /** A choice was clicked or tapped: not one meant for the controls that were there a moment ago. */
-  offerPressed(index: number): void { if (this.dialogGrace <= 0) this.chooseOffer(index); }
 
   /** The player is choosing between two fights of a gauntlet, for as long as they like: the last fight stands still behind it. */
   private get choosing(): boolean { return !!this.gauntlet && this.state === 'between'; }

@@ -109,7 +109,7 @@ function App({ g }: GameProps) {
       {ov === 'replay' && <ReplayBar g={g} />}
       {ov === 'stopped' && <Stopped g={g} />}
       {ov === 'between' && <Between g={g} />}
-      {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={<HoldEscButton g={g} action="leave" id="btn-between-quit" onClick={() => g.quitMatch()}>End the run</HoldEscButton>} />}
+      {ov === 'gauntlet' && <GauntletBetween g={g} roasts={<Roasts g={g} />} leave={(press) => <HoldEscButton g={g} action="leave" id="btn-between-quit" {...press(() => g.quitMatch())}>End the run</HoldEscButton>} />}
       {ov === 'online' && <Online g={g} />}
       {g.online && !g.online.closed && ov !== 'online' && <NetInfo g={g} flying={flying} />}
       {/* (While paused it has its place in the pause menu.) */}
@@ -350,7 +350,7 @@ const HomeScreenHint = ({ g }: GameProps) => (g.homeHint
 
 /** How many hazards the arena has: low, normal or high (game.json hazardMultipliers). */
 const HazardPicker = ({ g }: GameProps) => (
-  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className={cx('w-80 phone:w-auto phone:gap-2', g.mode === 'gauntlet' && 'invisible phone:[display:none]' /* each of its fights has its own */)}>
+  <SwitchRow id="hazard-level" label="Hazards" title={HAZARDS_HELP} className={cx('w-80 phone:w-auto phone:gap-2', g.mode === 'gauntlet' && 'invisible' /* each of its fights has its own; it keeps its room, so the tabs stay under the finger */)}>
     {HAZARD_LEVELS.map((level) => (
       <SwitchButton key={level} data-level={level} pressed={g.hazardLevel === level} disabled={g.spectating}
                     onClick={() => g.setHazardLevel(level)}>{level[0].toUpperCase() + level.slice(1)}</SwitchButton>))}

@@ -53,7 +53,9 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   // The ship stands still meanwhile, wherever it was heading, and the screen is read out.
   const places = () => page.evaluate(() => window.kirbyMelee.world!.ships.map(({ x, y }) => [x, y]));
   const before = await places();
+  await page.evaluate(() => { const { sound } = window.kirbyMelee, { reset } = sound; sound.reset = () => { sound.reset = reset; reset.call(sound); document.body.dataset.quiet = ''; }; });
   await tick(page, 1200);
+  await expect(page.locator('body'), 'no engine goes on').toHaveAttribute('data-quiet');
   expect(await state(page)).toBe('between');
   expect(await places()).toEqual(before);
   await expect(page.locator('#announcer')).toContainText(/Fight 1 of 8 won\. .* in all\. Talon Interceptor: 8 of 12 crew.* Pick one: Repair/);
@@ -182,6 +184,7 @@ test('the player\'s keys take the focus back from "End the run", and a fight tha
     k.render();
   });
   await expect(offers(page)).toHaveText([/Carry on/]);
+  await expect(offers(page).first()).toHaveClass(/sel/);
   await press(page, 'Enter');
   expect(await state(page)).toBe('playing');
   await expect(page.locator('#run-line')).toContainText('Fight 2 of 8');
@@ -211,8 +214,8 @@ test('what else is on the page keeps out of a run, and a run out of it', async (
   expect(await page.evaluate(() => window.kirbyMelee.mode)).toBe('duel');
 });
 
-for (const [hasTouch, sizes] of [[true, [[1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
-  test.describe(hasTouch ? 'on a tablet' : 'on a computer', () => {
+for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [1024, 768], [768, 1024], [1180, 820]]], [false, [[960, 640], [1024, 640], [1280, 720], [1400, 900], [1920, 1080]]]] as const) {
+  test.describe(hasTouch ? 'on a phone or tablet' : 'on a computer', () => {
     test.use({ hasTouch, isMobile: hasTouch });
 
     test('switching to the gauntlet moves nothing in the menu, and nothing covers its text', async ({ page }) => {
@@ -226,7 +229,9 @@ for (const [hasTouch, sizes] of [[true, [[1024, 768], [768, 1024], [1180, 820]]]
         await page.evaluate(() => window.kirbyMelee.setMode('duel'));
         const duel = await layout();
         await page.evaluate(() => window.kirbyMelee.setMode('gauntlet'));
-        expect(await layout(), `${width}x${height}`).toEqual(duel);
+        // (The lit tab's bolder name takes a pixel or two.)
+        const moved = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (duel[i][j] as number)) > 2));
+        expect(moved, `${width}x${height}`).toEqual([]);
         const covered = await page.evaluate(async () => {
           const k = window.kirbyMelee, range = document.createRange(), hit: string[] = [];
           range.selectNodeContents(document.querySelector('#menu .intro')!);
@@ -255,24 +260,31 @@ for (const [hasTouch, sizes] of [[true, [[1024, 768], [768, 1024], [1180, 820]]]
 test.describe('on a small phone', () => {
   test.use({ viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true });
 
-  test('a thumb still flying, or lifting off the stick, picks nothing', async ({ page }) => {
-    await openGame(page);
-    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('gauntlet'); k.choose(0, 'talon_interceptor'); k.startMatch({ seed: 5 }); });
-    await tick(page);
-    const cdp = await page.context().newCDPSession(page), thumb = { x: 100, y: 180, id: 1 };
-    const touch = (type: 'touchStart' | 'touchEnd') => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchStart' ? [thumb] : [] });
-    await touch('touchStart');
-    await destroy(page, 1);
-    const card = (await offers(page).first().boundingBox())!;
-    expect(card.x < thumb.x && card.x + card.width > thumb.x && card.y < thumb.y && card.y + card.height > thumb.y, 'the thumb is over a choice').toBe(true);
-    await tick(page, 90);
-    await touch('touchEnd');
-    await page.evaluate(() => { window.kirbyMelee.dialogGrace = 1; }); // as it comes up
-    await page.touchscreen.tap(thumb.x, thumb.y);
-    await tick(page);
-    expect(await state(page)).toBe('between');
-    await tick(page, 70);
-    await page.touchscreen.tap(thumb.x, thumb.y);
-    expect(await state(page)).toBe('playing');
-  });
+  for (const [what, sel] of [['the first choice', '#gauntlet-between .offers button'], ['End the run', '#btn-between-quit']]) {
+    test(`a thumb still flying, or lifting off the stick, does not press ${what}`, async ({ page }) => {
+      await openGame(page);
+      const begin = async () => {
+        await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('gauntlet'); k.choose(0, 'talon_interceptor'); k.startMatch({ seed: 5 }); });
+        await tick(page);
+      };
+      await begin();
+      await destroy(page, 1);
+      const button = (await page.locator(sel).first().boundingBox())!, stick = await page.evaluate(() => innerWidth / 2);
+      const thumb = { x: Math.min(button.x + button.width / 2, stick - 10), y: button.y + button.height / 2, id: 1 }; // over the button, and the stick before it
+      await begin();
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+      await destroy(page, 1);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await tick(page);
+      expect(await state(page), 'lifted').toBe('between');
+      await page.evaluate(() => { window.kirbyMelee.dialogGrace = 1; }); // as it comes up
+      await page.touchscreen.tap(thumb.x, thumb.y);
+      await tick(page);
+      expect(await state(page), 'tapped at once').toBe('between');
+      await tick(page, 70);
+      await page.touchscreen.tap(thumb.x, thumb.y);
+      expect(await state(page)).not.toBe('between');
+    });
+  }
 });
