@@ -85,7 +85,8 @@ export function updateProjectile(world: World, p: Projectile): void {
 
 /**
  * A knife missile circling its ship (orbit {radius, degPerSecond, strikeRange, strikeTime}).
- * When an enemy comes within strikeRange it breaks off and homes in, for strikeTime seconds.
+ * When an enemy comes within strikeRange it breaks off and homes in, for strikeTime seconds or
+ * what is left of its lifetime since it was thrown, whichever is less.
  */
 export function orbitProjectile(world: World, p: Projectile): void {
   const o = p.owner, ob = p.orbit!;
@@ -99,7 +100,11 @@ export function orbitProjectile(world: World, p: Projectile): void {
   const t = lureOf(world, o, p);
   if (!t || isCloaked(t) || world.arena.distance(p, t) > ob.strikeRange) return;
   p.launched = true;
-  if (ob.strikeTime) p.age = Math.max(0, p.lifetime - ob.strikeTime); // it has world long to find its mark
+  // It has this long to find its mark, or what is left of its life if that is less.
+  if (ob.strikeTime) {
+    p.lifetime ||= p.age + ob.strikeTime; // (a lifetime of 0 is no limit)
+    p.age = Math.max(p.age, p.lifetime - ob.strikeTime);
+  }
   const a = world.arena.bearing(p, t);
   p.vx = o.vx + cos(a) * p.speed; p.vy = o.vy + sin(a) * p.speed;
   p.angle = a;
