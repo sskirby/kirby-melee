@@ -324,6 +324,10 @@ A win is worth 100 points against an easy pilot, 200 against a normal one and 30
 opponent's balance score over your ship's (without its upgrades), and up to half as much again for the crew you
 have left. The menu lists the best ten runs played in this browser; press one to see the upgrades and repairs picked in it. Runs with tweaked rules or ships are not kept.
 
+**Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, type a name on
+the result screen and press **Send to the leaderboard**. Everyone sees the name. GitHub plays the run again from its keys, and lists it if that comes to
+the same points, usually within half an hour ([how it works](leaderboard/README.md)). Only runs on the live site can be sent, and one you leave halfway can't.
+
 `config/gauntlet.json` sets the fights, the upgrades and the points. Every setting is in
 [docs/config-reference.md](docs/config-reference.md#configgauntletjson). The gauntlet isn't played online.
 

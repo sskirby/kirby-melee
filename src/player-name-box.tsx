@@ -16,16 +16,18 @@ const stillTyping = () => (inUse && performance.now() - inUse.typedAt < STILL_TY
 /** A box has the focus, which nothing that comes up may take from it. */
 export const nameBoxInUse = (): boolean => inUse !== null;
 
-/** Typing a name presses none of the game's keys. Enter and Esc leave the box. */
-export function nameKey(e: KeyboardEvent<HTMLInputElement>): void {
+/** Typing a name presses none of the game's keys. Enter and Esc leave the box, and Enter goes on to `next`. */
+function nameKey(e: KeyboardEvent<HTMLInputElement>, next?: () => HTMLElement | null): void {
   e.stopPropagation();
   // (229: Safari's Enter that accepts what an input method composed.)
   if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229 || (e.key !== 'Enter' && e.key !== 'Escape')) return;
   e.preventDefault();
   e.currentTarget.blur();
+  if (e.key === 'Enter') next?.()?.focus();
 }
 
-export function PlayerNameBox({ g, id, className, placeholder = 'Your name' }: { g: Game; id: string; className?: string; placeholder?: string }) {
+/** `next`: what gets the focus after Enter. */
+export function PlayerNameBox({ g, id, className, placeholder = 'Your name', next }: { g: Game; id: string; className?: string; placeholder?: string; next?: () => HTMLElement | null }) {
   const [typed, setTyped] = useState(() => stillTyping()?.text ?? g.myName);
   const box = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -57,7 +59,7 @@ export function PlayerNameBox({ g, id, className, placeholder = 'Your name' }: {
   };
   return (
     <TextInput ref={box} id={id} className={`name-box ${className ?? ''}`} aria-label="Your name" placeholder={placeholder} autoComplete="off" autoCapitalize="words" spellCheck="false" enterKeyHint="done" value={typed}
-               onChange={(e) => change(e.target, (e.nativeEvent as InputEvent).isComposing)} onKeyDown={nameKey}
+               onChange={(e) => change(e.target, (e.nativeEvent as InputEvent).isComposing)} onKeyDown={(e) => nameKey(e, next)}
                onCompositionEnd={(e) => change(e.currentTarget, false)}
                onFocus={() => { inUse ??= { text: typed, typedAt: -Infinity }; }}
                onBlur={() => { inUse = null; setTyped(g.myName); g.online?.sayName(); }} />);

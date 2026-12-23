@@ -1,0 +1,146 @@
+// The shared leaderboard on the gauntlet's screens (src/leaderboard.ts, src/gauntlet-ui.tsx), in the real game. (Its service: test/leaderboard.test.ts.)
+import { afterEach, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { openGame, words } from './bare-game.ts';
+import { goodRun } from './gauntlet-player.ts';
+import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
+import { asSentRun, SEASON, type ShownRun } from '../src/sent-run.ts';
+
+const RUN: ShownRun = { id: 3, name: 'Ann', ship: 'talon_interceptor', points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, at: 5 };
+
+/** What the service was asked, and the answer it gives next (an Error: it can't be reached). */
+let asked: { url: string; method: string; type: string | null; body: any }[] = [];
+let answer: { status?: number; body: unknown } | Error;
+const { fetch } = globalThis;
+beforeEach(() => {
+  asked = [];
+  answer = { body: { runs: [RUN] } };
+  globalThis.fetch = async (url, init) => {
+    asked.push({ url: String(url), method: init?.method ?? 'GET', type: new Request(url, init).headers.get('content-type'), body: init?.body && JSON.parse(String(init.body)) });
+    assert.ok(init?.signal, 'a service that never answers is given up on');
+    if (answer instanceof Error) throw answer;
+    return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status ?? 200 });
+  };
+});
+afterEach(() => { globalThis.fetch = fetch; });
+
+/** Wait until the answer has been read, which takes a few turns of Node's loop. */
+const answered = async (waiting: () => boolean) => { while (waiting()) await sleep(1); };
+
+test('a finished run is sent once, under the name typed on the result screen', async () => {
+  const p = await goodRun(), { game } = p, button = () => p.html('id="btn-send-run"');
+  game.setMyName('Player 1'); // which is no name
+  game.sendRun();
+  assert.equal(asked.length, 0);
+  assert.match(p.text('send-run'), /Type a name first/);
+  game.setMyName('Sean');
+  answer = { status: 202, body: { taken: true } };
+  game.sendRun();
+  assert.match(button(), /aria-disabled="true"/, 'on its way');
+  assert.doesNotMatch(button(), / disabled=/, 'which would lose the focus, and the next Enter starts a run');
+  assert.ok(!p.shows('run-name'), 'nobody is typing in it as the answer takes it away');
+  game.sendRun();
+  await answered(() => game.leaderboard.sending === 'sending');
+  game.sendRun();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].type, 'text/plain;charset=UTF-8', 'a browser asks first before it sends anything else, which the service refuses');
+  assert.deepEqual([asked[0].url, asked[0].method, asked[0].body.name], [LEADERBOARD_URL, 'POST', 'Sean']);
+  assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
+  assert.match(p.text('send-run'), /^Sent! .* half an hour/);
+  assert.match(p.text('announcer'), /Sent! /);
+  assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
+  // A screen reader hears it once, and not with the result of a duel.
+  p.press('KeyR');
+  p.tickUntil(() => game.overlay === 'replay', 600);
+  assert.match(p.text('announcer'), /Sent! /);
+  p.press('Escape');
+  p.press('Escape');
+  game.setMode('duel');
+  p.press('Enter');
+  p.destroy(1);
+  assert.equal(game.overlay, 'over');
+  assert.doesNotMatch(p.text('announcer'), /Sent! /);
+  // The next run has not been sent.
+  game.setMode('gauntlet');
+  game.startMatch({ seed: 3 });
+  assert.equal(game.leaderboard.sending, null);
+  p.destroy(0);
+  assert.ok(!p.shows('send-run'), 'nothing won, nothing to send');
+});
+
+test('a run that was not taken says why, and can be sent again if that may help', async () => {
+  const p = await goodRun(), { game } = p;
+  game.setMyName('Sean');
+  const send = async (next: typeof answer) => { answer = next; game.sendRun(); await answered(() => game.leaderboard.sending === 'sending'); return p.text('send-run'); };
+  assert.match(await send(new Error('offline')), /can't be reached/);
+  assert.match(await send({ status: 502, body: '<html>Bad gateway' }), /can't be reached/);
+  assert.match(await send({ status: 500, body: { error: 'something new' } }), /can't be reached/);
+  assert.match(await send({ status: 429, body: { error: 'too-often' } }), /Try again in a minute/);
+  assert.match(await send({ status: 503, body: { error: 'full' } }), /Try again later/);
+  assert.match(await send({ status: 400, body: { error: 'name' } }), /Try another/);
+  assert.equal(asked.length, 6);
+  assert.ok(p.shows('btn-send-run'));
+  assert.match(await send({ status: 409, body: { error: 'sent-before' } }), /sent already/); // (the first answer may have got lost)
+  assert.ok(!p.shows('btn-send-run'));
+  game.leaderboard.nextRun();
+  assert.match(await send({ status: 400, body: { error: 'not-a-run' } }), /can't take this run/);
+  assert.ok(!p.shows('btn-send-run'));
+});
+
+test('an answer about the last run says nothing about the next', async () => {
+  const p = await goodRun(), { game } = p;
+  game.setMyName('Sean');
+  answer = { body: { taken: true } };
+  const sending = game.leaderboard.send(game.runToSend!, 'Sean');
+  assert.equal(game.leaderboard.sending, 'sending');
+  game.startMatch({ seed: 3 });
+  await sending;
+  assert.equal(game.leaderboard.sending, null);
+});
+
+test('the list is loaded when it is looked at, and stays if it can\'t be loaded again', async () => {
+  let drawn = 0;
+  const board = new Leaderboard(() => { drawn++; });
+  const loading = board.load();
+  void board.load(); // while that one is under way
+  await loading;
+  assert.deepEqual(asked.map((a) => a.url), [`${LEADERBOARD_URL}?season=${SEASON}`]);
+  assert.deepEqual([board.runs, board.down, drawn], [[RUN], false, 2]);
+  answer = new Error('offline');
+  await board.load();
+  assert.deepEqual([board.runs, board.down, board.loading], [[RUN], true, false]);
+  answer = { body: { error: 'season' }, status: 400 };
+  const downs: boolean[] = [], other = new Leaderboard(() => { downs.push(other.down); });
+  await other.load();
+  assert.deepEqual([other.runs, other.down], [null, true]);
+  await other.load();
+  answer = { body: { runs: [] } };
+  await other.load();
+  assert.deepEqual(downs, [false, true, true, true, true, false], '"Try again" stays, with the focus, until there is a list');
+});
+
+test('the menu shows the list, which entries are the player\'s own, and why there is none', async () => {
+  const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
+  const html = () => renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })), board = game.leaderboard;
+  assert.equal(words(html()), 'Loading…');
+  board.down = true;
+  assert.match(words(html()), /can't be reached right now\. Try again/);
+  board.runs = [];
+  assert.match(words(html()), /Nobody is on it yet/);
+  const { id, name, ...own } = RUN;
+  game.setMyName(name);
+  game.bestRuns = [own];
+  board.runs = [RUN, { ...RUN, id: 4, repairs: 0 }, { ...RUN, id: 5, name: 'Bob' }, { ...RUN, id: 6, ship: 'not_yet_made' }];
+  const entries = [...html().matchAll(/<li.*?<\/li>/gs)].map(([li]) => ({ own: /aria-current/.test(li), says: words(li) }));
+  assert.deepEqual(entries.map((e) => e.own), [true, false, false, false]);
+  assert.match(entries[0].says, /Ann Talon Interceptor/);
+  assert.match(entries[3].says, /Ann A ship you don't have/);
+});
+
+test('entries that make no sense are left out of the list', () => {
+  assert.deepEqual(shownRuns({ runs: [null, 4, { ...RUN, name: 5 }, { ...RUN, points: -1 }, { ...RUN, upgrades: [{}] }, { ...RUN, id: '3' }, RUN] }), [RUN]);
+  for (const junk of [null, 'x', {}, { runs: 5 }]) assert.throws(() => shownRuns(junk));
+});
