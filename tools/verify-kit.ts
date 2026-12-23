@@ -42,6 +42,8 @@ export interface KitOptions {
   tweaks?: TweakFiles;
   /** The address's query, such as '?fps'. */
   query?: string;
+  /** Something to do to the page before the game opens in it, such as a stand-in for a part of the browser. */
+  setUp?: (page: Page) => Promise<void>;
   /** The browser window: its size, or a phone from Playwright's `devices`. */
   context?: BrowserContextOptions;
 }
@@ -80,7 +82,7 @@ const draw = (page: Page, scale: number, closeUp?: StillOptions['closeUp']) => p
   Object.assign(r.view, was);
 }, [scale, closeUp] as const);
 
-export async function openKit({ url = process.env.VERIFY_URL, out = process.env.VERIFY_OUT ?? path.join(ROOT, '.verify/out'), tweaks, query, context }: KitOptions = {}) {
+export async function openKit({ url = process.env.VERIFY_URL, out = process.env.VERIFY_OUT ?? path.join(ROOT, '.verify/out'), tweaks, query, setUp, context }: KitOptions = {}) {
   mkdirSync(out, { recursive: true });
   let server: Awaited<ReturnType<typeof preview>> | undefined;
   if (!url) {
@@ -94,6 +96,7 @@ export async function openKit({ url = process.env.VERIFY_URL, out = process.env.
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await setUp?.(page);
   await openGame(page, { tweaks, query });
   // The menu's demo fight is rolled afresh on each load: always show the same one, so two stills of the menu compare.
   await page.evaluate(() => { const k = window.kirbyMelee; k.newWorld(k.config.ships.slice(0, 2), [false, false], 1); });

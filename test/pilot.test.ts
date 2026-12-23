@@ -9,7 +9,7 @@ import { AIPilot } from '../src/ai.ts';
 import { ABILITY_TYPES } from '../src/abilities/index.ts';
 import { ability } from './helpers.ts';
 import { config, still, byId, duel, ships, withAbility } from './arena.ts';
-import { degrees, fromDegrees, radians } from '../src/angles.ts';
+import { degrees, fromDegrees, radians, turned } from '../src/angles.ts';
 import { makeRng } from '../src/util.ts';
 import { burstFlak } from '../src/sim/projectiles.ts';
 import type { AbilityType, DroneType, Input, ShipConfig, Slot } from '../src/types.ts';
@@ -189,6 +189,19 @@ const rows: Row[] = [
   { ship: 'iron_swarm', slot: 'secondary', type: 'buff', decision: 'boosts out of a fall', press: falling(0), leave: enemyAt(500) },
   { ship: 'basilica_dreadnought', slot: 'secondary', type: 'buff', decision: 'rams once its prow is on the enemy', press: enemyAt(400), leave: enemyAt(400, 30) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a shot about to hit', press: shotAt(100), leave: shotAt(500) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'shields against lightning that would arc to it from an asteroid', press: lightningAt(180), leave: lightningAt(500) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning that is spent on other asteroids first', press: lightningAt(180, 2), leave: lightningAt(180, 3) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against a plain beam that hits an asteroid beside it', press: lightningAt(180), leave: both(lightningAt(180), ({ t }) => { t.cfg = byId('concord_explorer'); }) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning from a beam that will aim itself elsewhere', press: lightningAt(180), leave: both(lightningAt(180), ({ w, s, t }) => {
+    t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true });
+    shotAt(100)({ w, s, t: s });
+    w.arena.placeFrom(w.projectiles[0], t, radians(0), 100);
+  }) },
+  { ship: 'tomb_scythe', slot: 'secondary', type: 'shield', decision: 'does not shield against lightning from a beam that its own shot will stop', press: lightningAt(180), leave: both(lightningAt(180), ({ w, s, t }) => {
+    t.cfg = withAbility('psion_arbiter', 'primary', { autoAim: true });
+    shotAt(100)({ w, s, t: s });
+    w.arena.placeFrom(w.projectiles[0], t, t.angle, 100);
+  }) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field when an enemy beam bears on it', press: beamBears(180), leave: beamBears(0) },
   { ship: 'wraithsong_corsair', slot: 'secondary', type: 'buff', decision: 'raises its holo-field against a beam that aims itself, wherever the enemy\'s nose points', press: beamBears(0, 'nova_ascendant'), leave: beamBears(0) },
   { ship: 'veiled_crescent', slot: 'secondary', type: 'buff', decision: 'stops dead before it hits the central body', press: both(falling(90), energy(6)), leave: enemyAt(400) },
@@ -272,6 +285,14 @@ function beamBears(degreesOff: number, foe = 'concord_explorer', distance = 300)
     Object.assign(t, { cfg: byId(foe), r: byId(foe).radius, angle: fromDegrees(degreesOff) });
     w.arena.placeFrom(t, s, radians(0), distance);
   };
+}
+/** A Psion Arbiter 250 to our right, its nose 60 degrees off us, and an asteroid this far ahead of it (at 180, 223 from us), with this many more in a row beside that one, as far from us. */
+function lightningAt(distance: number, more = 0): Setup {
+  return both(beamBears(180 - 60, 'psion_arbiter', 250), ({ w, s, t }) => {
+    const rock = () => w.spawnAsteroid({ x: 0, y: 0, vx: 0, vy: 0, r: 20 }), first = rock();
+    w.arena.placeFrom(first, t, fromDegrees(180 - 60), distance);
+    for (let i = 1; i <= more; i++) w.arena.placeFrom(rock(), s, turned(w.arena.bearing(s, first), fromDegrees(12 * i)), w.arena.distance(s, first));
+  });
 }
 /** An Umbral Weaver in the middle of its sweep, which has or hasn't hit us yet, with this much energy left. */
 function sweeping(hitUs: boolean, left: number): Setup {

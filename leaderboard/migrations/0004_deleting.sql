@@ -3,4 +3,5 @@ ALTER TABLE runs ADD COLUMN secret_hash TEXT;
 CREATE INDEX runs_by_secret ON runs (secret_hash);
 -- A run that is taken off now loses all that was sent but its seed and ship (leaderboard/erase.ts). So do those that were before.
 UPDATE runs SET name = '', release = '', picks = '', keys = '', points = 0, sent_at = 0,
-  season = NULL, won = NULL, of = NULL, upgrades = NULL, repairs = NULL, balance = NULL, problem = NULL WHERE status = 'removed';
+  season = NULL, won = NULL, of = NULL, upgrades = NULL, repairs = NULL, balance = NULL, problem = NULL,
+  taken = 0, breakdowns = 0, retry_at = 0 WHERE status = 'removed';

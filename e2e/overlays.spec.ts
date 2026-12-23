@@ -133,19 +133,29 @@ test('two players\' pause cards stay three across, or both go under the menu, be
 test('every ship\'s stat card is written out in words', async ({ page }) => {
   await page.setViewportSize({ width: 940, height: 720 }); // (wider, and the picker has its own place for it: picker.spec)
   await openGame(page);
-  const ships = await page.evaluate(() => window.kirbyMelee.config.ships.map((s) => ({ id: s.id, name: s.name })));
-  const list = page.locator('#players .player').first().locator('.ships');
-  const tip = page.locator('#ship-tip');
-  for (const { id, name } of ships) {
-    await list.locator(`li[data-id="${id}"]`).hover();
-    await expect(tip).toContainText(name);
-    const text = await tip.textContent();
+  // (In one go: hovering over each with the mouse takes ten times as long.)
+  const cards = await page.evaluate(async () => {
+    const cards = [];
+    for (const { id, name } of window.kirbyMelee.config.ships) {
+      const row = document.querySelector(`#players .player .ships li[data-id="${id}"]`)!;
+      row.scrollIntoView({ block: 'nearest' });
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      const card = () => document.querySelector('#ship-tip'), giveUp = Date.now() + 5000;
+      while (!card()?.textContent.includes(name) && Date.now() < giveUp) await new Promise((next) => setTimeout(next));
+      const tip = card();
+      if (!tip) throw new Error(`no card for ${id}`);
+      cards.push({ id, name, text: tip.textContent, stats: [...tip.querySelectorAll('.stat')].map((r) => {
+        const [label, value] = [...r.children].map((c) => c.getBoundingClientRect());
+        return { text: r.textContent, height: r.getBoundingClientRect().height, gap: value.left - label.right };
+      }) });
+    }
+    return cards;
+  });
+  expect(cards.length).toBeGreaterThan(30);
+  for (const { id, name, text, stats } of cards) {
+    expect(text).toContain(name);
     expect(text, id).not.toMatch(/\[object|undefined|NaN/);
     // Laid out to be read: a value never touches its label, and only a long list takes more than a line or two.
-    const stats = await tip.locator('.stat').evaluateAll((rows) => rows.map((r) => {
-      const [label, value] = [...r.children].map((c) => c.getBoundingClientRect());
-      return { text: r.textContent, height: r.getBoundingClientRect().height, gap: value.left - label.right };
-    }));
     expect(stats.length, id).toBeGreaterThan(8);
     expect(stats.filter((r) => r.height > 60 || r.gap < 7), id).toEqual([]);
   }

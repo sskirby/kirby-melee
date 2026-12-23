@@ -271,6 +271,12 @@
      "minimum": 0,
      "maximum": 2
     },
+    "pullRange": {
+     "$ref": "#/definitions/NonNegative"
+    },
+    "pullSpeed": {
+     "$ref": "#/definitions/NonNegative"
+    },
     "kinds": {
      "type": "array",
      "items": {
@@ -287,6 +293,8 @@
     "radius",
     "orbitRadii",
     "orbitSpeedMultiplier",
+    "pullRange",
+    "pullSpeed",
     "kinds"
    ],
    "additionalProperties": false,

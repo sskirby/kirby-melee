@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { openGame, words, type BareGame } from './bare-game.ts';
+import { readJson } from './helpers.ts';
 import type { NetLink } from '../src/net.ts';
 
 const TALON = 'talon_interceptor';
@@ -159,6 +160,19 @@ test('an upgrade is on the ship in the next fight, and a new run starts without 
   assert.equal(game.state, 'playing');
   assert.deepEqual([regen(), game.world!.ships[0].crew], [plain, 12]);
   assert.equal(p.text('run-line'), 'Fight 1 of 8 · 0 points');
+});
+
+test('a player who flies with Enter takes the highlighted choice with it', async () => {
+  const { players: [one, two] } = await readJson('config/controls.json');
+  const p = await gauntlet({ tweaks: { 'config/controls.json': { players: [{ ...one, thrust: 'Enter' }, two] } } }), { game } = p;
+  game.startMatch();
+  win(p);
+  p.tickUntil(() => offers(p).length > 0, 1200);
+  p.tick(120);
+  p.press('KeyD');
+  assert.equal(highlighted(p), 1);
+  p.press('Enter');
+  assert.equal(game.state, 'playing');
 });
 
 test('leaving halfway keeps what was won, and holding Esc is what leaves', async () => {

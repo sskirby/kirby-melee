@@ -15,26 +15,35 @@ pressed, and came to the points it shows.
 | What GitHub's jobs do with the database and the replays | `tools/leaderboard.ts` |
 | Which balance version a release has | `tools/balance.ts` |
 | The jobs | `.github/workflows/leaderboard-*.yml` |
+| Reports to Sentry when something is wrong | `leaderboard/report.ts` |
 
 ## How a run gets on the list
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
-   is fit to show and it wasn't sent before. The game keeps the run in the browser until the service has answered, and
-   tries again by itself, on later visits too (`src/unsent-runs.ts`). After three failed tries it shows a button that
-   sends every such run again. Sending one twice does no harm, since the database holds a ship and seed only once.
-2. If no other run was waiting, it starts the job `leaderboard-check.yml`, which takes the unchecked runs, up to 200
-   at a time. Every five minutes the service starts it again if any still wait and no check is under way, but only
-   once an hour when one has waited for an hour. Only one check runs at a time, on one machine, however many runs are
-   sent. GitHub has a timer for the job too, but that can be hours late. The job plays each run with the code and
-   config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days
-   before.
-3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
-   without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
+   is fit to show and it wasn't sent before. The same run under the same name gets the same answer again, as the
+   first may have got lost, but is stored once. The game keeps the run in the browser until the service has answered,
+   and tries again by itself, on later visits too (`src/unsent-runs.ts`). After three failed tries it shows a button
+   that sends every such run again.
+2. If no other new run was waiting, it starts the job `leaderboard-check.yml`, which takes up to 200 of the unchecked
+   runs. Every five minutes the service starts it again if any still wait and no check is under way, but only on the
+   hour if the last check failed. Only one check runs at a time, on one machine, however many runs are sent. GitHub
+   has a timer for the job too, but that can be hours late. The job plays each run with the code and config of the
+   commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
+3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`.
+   The newest 1,000 failed runs are kept whole, to look at, and older ones are deleted.
+4. If the replay crashes or takes too long, that may be the machine's fault, so the run is tried again an hour later,
+   and fails the third time. If a whole job dies, its runs wait too, however often that happens. As one of them may be
+   the cause, they are then checked apart from new ones, a random half at a time.
 
 The replay is all that counts: it says which upgrades were picked and how many fights were won, not the player. The job
 that plays runs has no access to the token, since the runs come from strangers.
 
-If a release's game can't be started at all, its runs fail and the job ends red, with the error in the log of `replay`.
+If a release's game can't be started at all, all its runs break down. Once the
+cause is fixed they can be checked again. In the database's console on Cloudflare:
+
+```sql
+UPDATE runs SET status = 'unchecked', taken = 0, breakdowns = 0, retry_at = 0 WHERE status = 'failed' AND breakdowns >= 3;
+```
 
 A replay can't tell who pressed the keys, or how fast the game ran while they did.
 
@@ -44,6 +53,22 @@ Each run on the list shows the balance version it was flown on. Runs on older ve
 can be left out. The version is counted from the history of `main`: one more for each commit that changed the recorded
 fights (whole gauntlet runs among them), `src/gauntlet.ts`, or a setting of the ships, the game or the gauntlet that is more than looks. So nobody has to
 raise it. The site's build and the job that checks runs both count it, which takes a clone with the whole history.
+
+## When something is wrong
+
+The owner hears of it from Sentry (project `kirby-melee`, environment `leaderboard`):
+
+| Report | The check |
+|---|---|
+| The replay of some runs broke down | stays green, and the other runs are saved |
+| Runs came to other points than they were sent with: somebody cheats, or our replay differs from the game | stays green |
+| The check itself failed | is red, and the next starts on the hour. No run is held to blame |
+| GitHub doesn't start the check, for example because the token has run out. Looked at once an hour, while runs wait | |
+
+To tell the runs' faults from its own, the check also replays `tools/good-run.json`, a run that is known to be good,
+whenever a run doesn't pass. If that one doesn't pass either, the check itself has failed.
+
+Sentry keeps each kind in one issue. Resolve it when it is dealt with, and it comes back when it happens again.
 
 ## A new list
 
@@ -66,7 +91,7 @@ failed go too, and those that haven't arrived aren't sent any more.
 - The service may still give a deleted run out for up to a minute.
 - Cloudflare can bring the database back as it was on any of the last 7 days (30 on the paid plan), deleted runs too. That can't
   be turned off. After doing so, delete those runs again.
-- The job that checks runs keeps its files on GitHub for 7 days. They hold keys and seeds, but no names. Its log,
+- The job that checks runs keeps its files on GitHub for a day, where anyone can download them. They hold keys and seeds, but no names. Its log,
   which GitHub keeps for longer, has each run's number and points.
 - Without the secret, because the browser was cleared or the run was sent before there were any, only the owner can take
   a run off.

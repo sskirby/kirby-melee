@@ -1,15 +1,16 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { bringIn, Conflict, nextVersion } from '../tools/bring-in-main.ts';
 import { LOST_AFTER_SECONDS, Place, sorted, ticketFor, ticketText } from '../tools/merge-queue.ts';
 import type { Ask, Ticket } from '../tools/merge-queue.ts';
 import { carried, hasStamp, withStamp } from '../tools/stamp.ts';
+import { runPr } from './fakes/gh.ts';
 
 // ---- Taking turns ----
 
@@ -180,19 +181,9 @@ type Files = Record<string, string>;
 const VERSIONS = 'src/protocol.ts', FIGHTS = 'test/golden/replays.json';
 const BASE: Files = { [VERSIONS]: `// Messages\n\n\n${version(3, '')}\n\n\nexport type A = 1;\n`, [FIGHTS]: '{\n "a": 1,\n "b": 1\n}\n', 'a.txt': 'one\ntwo\n' };
 
-/** A clone with a main and a PR's branch `flak` that both start from BASE, and the "GitHub" it was cloned from. */
-function repo(t: TestContext, ours: Files, main: Files) {
-  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-queue-')), root = path.join(folder, 'clone'), origin = path.join(folder, 'origin');
-  t.after(() => rmSync(folder, { recursive: true, force: true }));
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(folder, 'config'), GIT_CONFIG_SYSTEM: '/dev/null' };
-  writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\n name = Committer\n email = committer@example.com\n[init]\n defaultBranch = main\n');
+const gitIn = (folder: string) => {
+  const root = path.join(folder, 'clone'), env = { ...process.env, GIT_CONFIG_GLOBAL: path.join(folder, 'config'), GIT_CONFIG_SYSTEM: '/dev/null' };
   const git = (...args: string[]) => execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  mkdirSync(root);
-  execFileSync('git', ['init', '--quiet', '--bare', origin], { env });
-  git('init', '--quiet');
-  git('remote', 'add', 'origin', origin);
-  git('config', 'user.name', 'Committer'); // (for the commits that the tool makes)
-  git('config', 'user.email', 'committer@example.com');
   const commit = (files: Files, message: string) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -202,13 +193,37 @@ function repo(t: TestContext, ours: Files, main: Files) {
     git('commit', '--quiet', '--allow-empty', '--author', 'Author <author@example.com>', '-m', message);
     return git('rev-parse', 'HEAD');
   };
+  return { root, origin: path.join(folder, 'origin'), env, git, commit };
+};
+
+/** A clone with nothing but BASE in it, and the "GitHub" it was cloned from. Every test gets a copy, which is much faster than making one. */
+const TEMPLATE = mkdtempSync(path.join(tmpdir(), 'kirby-queue-'));
+after(() => rmSync(TEMPLATE, { recursive: true, force: true }));
+{
+  const { root, env, git, commit } = gitIn(TEMPLATE);
+  writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\n name = Committer\n email = committer@example.com\n[init]\n defaultBranch = main\n');
+  mkdirSync(root);
+  git('init', '--quiet', '--bare', '../origin');
+  git('init', '--quiet');
+  git('remote', 'add', 'origin', '../origin'); // (so that a copy has its own)
+  git('config', 'user.name', 'Committer'); // (for the commits that the tool makes)
+  git('config', 'user.email', 'committer@example.com');
+  git('config', 'commit.gpgsign', 'false'); // (whatever the machine's own settings say)
   commit(BASE, 'base');
+}
+
+/** A clone with a main and a PR's branch `flak` that both start from BASE, and the "GitHub" it was cloned from. */
+function repo(t: TestContext, ours: Files, main: Files) {
+  const folder = mkdtempSync(path.join(tmpdir(), 'kirby-queue-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  cpSync(TEMPLATE, folder, { recursive: true });
+  const at = gitIn(folder), { git, commit } = at;
   git('checkout', '--quiet', '-b', 'flak');
   const head = commit(ours, 'flak');
   git('checkout', '--quiet', 'main');
   const tip = commit(main, 'main moves');
   git('push', '--quiet', 'origin', 'main', 'flak');
-  return { root, origin, git, commit, env, head, main: tip };
+  return { ...at, head, main: tip };
 }
 
 const recordNothing = () => Promise.reject(new Error('nothing to record'));
@@ -309,53 +324,57 @@ test('stamps move along with main brought in, and say where the work was done', 
 // ---- The whole of it, with git for real and a stand-in for GitHub ----
 
 /** Runs `pr merge 7` in the clone. `more` is added to the stand-in, which knows the PR by what is on `origin`. Returns what it did. */
-async function merge(r: ReturnType<typeof repo>, { ci = 'success', hook = '', more = {} as object } = {}) {
-  // `hook` runs before each answer. `s` is kept from one to the next.
+async function merge(r: ReturnType<typeof repo>, { ci = 'success', hook = '', more = {} as object, slow = 0 } = {}) {
+  // `hook` runs before each answer, and can return one of its own. `s` is kept from one to the next.
   const at = path.join(r.root, '..'), state = path.join(at, 'state.json');
   const stamped = withStamp(withStamp('', 'review', r.head, 'fine'), 'verify', r.head, 'played');
   writeFileSync(state, JSON.stringify({ body: stamped, comments: [], merged: null, ...more }));
-  writeFileSync(path.join(at, 'gh'), `#!${process.execPath}
-const fs = require('fs'), { execFileSync } = require('child_process'), state = ${JSON.stringify(state)}, s = JSON.parse(fs.readFileSync(state, 'utf8'));
-const args = process.argv.slice(3), url = args.find((a) => a.startsWith('repos/')).replace('repos/sskirby/kirby-melee/', ''), x = args.indexOf('-X'), method = x < 0 ? 'GET' : args[x + 1];
-const fields = Object.fromEntries(args.flatMap((a, i) => args[i - 1] === '-f' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : []));
-const git = (...a) => execFileSync('git', ['--git-dir', ${JSON.stringify(r.origin)}, ...a], { encoding: 'utf8' }).trim();
-const head = git('rev-parse', 'flak'), first = ${JSON.stringify(r.head)}, now = new Date().toISOString(), us = 'OWNER';
-const check = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion, html_url: '' });
-const fail = (why) => { fs.writeFileSync(state, JSON.stringify(s)); console.error('gh: ' + why); process.exit(1); };
-let pull = {};
-${hook}
-const answer = () => {
-  if (url === 'pulls/7' && method === 'PATCH') { s.body = fields.body; return {}; }
-  if (url === 'pulls/7') return { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: s.body, author_association: us, head: { sha: head, ref: 'flak', repo: { full_name: 'sskirby/kirby-melee' } }, base: { ref: 'main' }, ...pull };
-  if (url.startsWith('commits/') && !url.slice(8).includes('/')) return { commit: { message: git('log', '-1', '--format=%B', url.slice(8)) }, parents: git('log', '-1', '--format=%P', url.slice(8)).split(' ').map((sha) => ({ sha })) };
-  if (url.startsWith('pulls/7/reviews')) return [{ body: 'Adversarial review: fine', author_association: us }];
-  if (url.startsWith('pulls/7/files')) return [{ filename: 'src/ai.ts' }];
-  if (url === 'pulls/7/merge') { s.merged = fields.sha; return { sha: 'b'.repeat(40) }; }
-  if (url.startsWith('compare/')) { const from = url.slice(8, 48), files = git('diff', '--name-only', from + '...main').split('\\n').filter(Boolean); return { ahead_by: Number(git('rev-list', '--count', from + '..main')), files: files.map((filename) => ({ filename })) }; }
-  if (url.includes('/check-runs')) return { check_runs: [check(1, 'unit', head === first ? 'success' : ${JSON.stringify(ci)}), check(2, 'CI passed', head === first ? 'success' : ${JSON.stringify(ci)})] };
-  if (url.includes('/statuses')) return [{ id: 1, context: 'Reviewed and verified', state: s.body.split(head).length === 3 ? 'success' : 'pending', description: 'x', target_url: null, creator: { login: 'github-actions[bot]' } }];
-  if (url.startsWith('actions/workflows/pages.yml')) return { workflow_runs: [{ id: 5, head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', html_url: '' }] };
-  if (url.startsWith('actions/jobs/')) return 'It broke';
-  if (url === 'issues/292/comments') { const c = { id: 100, body: fields.body, updated_at: now, author_association: us }; s.comments.push(c); return c; }
-  if (url.startsWith('issues/292/comments?')) return s.comments;
-  const c = s.comments.find((c) => url === 'issues/comments/' + c.id);
-  if (c && method === 'DELETE') { s.comments.splice(s.comments.indexOf(c), 1); return ''; }
-  if (c) return Object.assign(c, { body: fields.body, updated_at: now });
-  console.error('gh: Not Found (HTTP 404) ' + url); process.exit(1);
+  const answers = path.join(at, 'answers.mjs');
+  writeFileSync(answers, `import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+const state = ${JSON.stringify(state)}, git = (...a) => execFileSync('git', ['--git-dir', ${JSON.stringify(r.origin)}, ...a], { encoding: 'utf8' }).trim();
+export default (args) => {
+  const s = JSON.parse(fs.readFileSync(state, 'utf8'));
+  const url = args.find((a) => a.startsWith('repos/')).replace('repos/sskirby/kirby-melee/', ''), x = args.indexOf('-X'), method = x < 0 ? 'GET' : args[x + 1];
+  const fields = Object.fromEntries(args.flatMap((a, i) => args[i - 1] === '-f' ? [[a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]] : []));
+  const head = fs.readFileSync(${JSON.stringify(path.join(r.origin, 'refs/heads/flak'))}, 'utf8').trim(), first = ${JSON.stringify(r.head)}, now = new Date().toISOString(), us = 'OWNER';
+  const check = (id, name, conclusion) => ({ id, name, status: 'completed', conclusion, html_url: '' });
+  const fail = (why) => { throw new Error('gh: ' + why); };
+  const answer = () => {
+    let pull = {};
+    ${hook}
+    if (url === 'pulls/7' && method === 'PATCH') { s.body = fields.body; return {}; }
+    if (url === 'pulls/7') return { number: 7, title: 'Flak', state: 'open', draft: false, merged: false, mergeable_state: 'clean', body: s.body, author_association: us, head: { sha: head, ref: 'flak', repo: { full_name: 'sskirby/kirby-melee' } }, base: { ref: 'main' }, ...pull };
+    if (url.startsWith('commits/') && !url.slice(8).includes('/')) return { commit: { message: git('log', '-1', '--format=%B', url.slice(8)) }, parents: git('log', '-1', '--format=%P', url.slice(8)).split(' ').map((sha) => ({ sha })) };
+    if (url.startsWith('pulls/7/reviews')) return [{ body: 'Adversarial review: fine', author_association: us }];
+    if (url.startsWith('pulls/7/files')) return [{ filename: 'src/ai.ts' }];
+    if (url === 'pulls/7/merge') { s.merged = fields.sha; return { sha: 'b'.repeat(40) }; }
+    if (url.startsWith('compare/')) { const from = url.slice(8, 48), files = git('diff', '--name-only', from + '...main').split('\\n').filter(Boolean); return { ahead_by: Number(git('rev-list', '--count', from + '..main')), files: files.map((filename) => ({ filename })) }; }
+    if (url.includes('/check-runs')) return { check_runs: [check(1, 'unit', head === first ? 'success' : ${JSON.stringify(ci)}), check(2, 'CI passed', head === first ? 'success' : ${JSON.stringify(ci)})] };
+    if (url.includes('/statuses')) return [{ id: 1, context: 'Reviewed and verified', state: s.body.split(head).length === 3 ? 'success' : 'pending', description: 'x', target_url: null, creator: { login: 'github-actions[bot]' } }];
+    if (url.startsWith('actions/workflows/pages.yml')) return { workflow_runs: [{ id: 5, head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'success', html_url: '' }] };
+    if (url.startsWith('actions/jobs/')) return 'It broke';
+    if (url === 'issues/292/comments') { const c = { id: 100, body: fields.body, updated_at: now, author_association: us }; s.comments.push(c); return c; }
+    if (url.startsWith('issues/292/comments?')) return s.comments;
+    const c = s.comments.find((c) => url === 'issues/comments/' + c.id);
+    if (c && method === 'DELETE') { s.comments.splice(s.comments.indexOf(c), 1); return ''; }
+    if (c) return Object.assign(c, { body: fields.body, updated_at: now });
+    fail('Not Found (HTTP 404) ' + url);
+  };
+  try {
+    const a = answer();
+    return typeof a === 'string' ? a : JSON.stringify(a);
+  } finally { fs.writeFileSync(state, JSON.stringify(s)); }
 };
-const a = answer();
-fs.writeFileSync(state, JSON.stringify(s));
-process.stdout.write(typeof a === 'string' ? a : JSON.stringify(a));
-`, { mode: 0o755 });
-  const env = { ...r.env, PATH: `${at}${path.delimiter}${process.env.PATH}`, PR_POLL_SECONDS: '0.01' };
-  const [ok, said] = await new Promise<[boolean, string]>((resolve) => {
-    execFile(process.execPath, [fileURLToPath(new URL('../tools/pr.ts', import.meta.url)), 'merge', '7'], { cwd: r.root, env, timeout: 40_000 }, (error, out, err) => resolve([!error, out + err]));
-  });
+`);
+  // (It is another file each time, or the module of the last one would be used again.)
+  const { default: answer } = await import(`${pathToFileURL(answers).href}?${Math.random()}`) as { default: (args: string[]) => string };
+  const { ok, said } = await runPr(at, answer, ['merge', '7'], { cwd: r.root, env: r.env, slow });
   return { ok, said, head: execFileSync('git', ['rev-parse', 'flak'], { cwd: r.origin, encoding: 'utf8' }).trim(), ...JSON.parse(readFileSync(state, 'utf8')) as { body: string; comments: unknown[]; merged: string | null } };
 }
 
 test('merge brings main into a PR that lacks it, moves its stamps, and merges what was tested', async (t) => {
-  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), done = await merge(r);
+  const r = repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), done = await merge(r, { slow: 500 });
   assert.ok(done.ok, done.said);
   assert.match(done.said, /^Brought main into PR 7 .*\nMerged PR 7 /);
   assert.notEqual(done.merged, r.head);
@@ -470,7 +489,7 @@ test('a merge that was cut off after it brought in main can be run again', async
   r.git('push', '--quiet', '--force', 'origin', 'HEAD:flak');
   assert.match((await merge(r, { more: { body: cut.body } })).said, /Not ready to merge: no "Reviewed" stamp/);
   r.git('push', '--quiet', '--force', 'origin', `${cut.head}:flak`);
-  const again = await merge(r, { more: { body: cut.body } });
+  const again = await merge(r, { more: { body: cut.body }, slow: 500 });
   assert.ok(again.ok, again.said);
   assert.equal(again.merged, cut.head);
   assert.match(again.body, /played \(Done at/);
@@ -495,7 +514,7 @@ test('merge asks for the stamps on the commit it merges, and for its tests befor
   const unstamped = await merge(r, { hook: "if (url.includes('/statuses') && head !== first) s.body = '';" });
   assert.match(unstamped.said, /"Reviewed and verified" is still waiting/);
   assert.equal(unstamped.merged, null);
-  const red = await merge(repo(t, {}, {}), { hook: "if (url.includes('/check-runs')) { s.log = (s.log ?? 0) + s.comments.length; console.log(JSON.stringify({ check_runs: [{ id: 2, name: 'unit', status: 'completed', conclusion: 'failure', html_url: '' }, { id: 3, name: 'CI passed', status: 'completed', conclusion: 'failure', html_url: '' }] })); fs.writeFileSync(state, JSON.stringify(s)); process.exit(); }" });
+  const red = await merge(repo(t, {}, {}), { hook: "if (url.includes('/check-runs')) { s.log = (s.log ?? 0) + s.comments.length; return { check_runs: [{ id: 2, name: 'unit', status: 'completed', conclusion: 'failure', html_url: '' }, { id: 3, name: 'CI passed', status: 'completed', conclusion: 'failure', html_url: '' }] }; }" });
   assert.match(red.said, /^Failed on/);
   assert.equal((red as unknown as { log: number }).log, 0, 'it had no ticket yet');
 });
@@ -506,6 +525,6 @@ test('merge believes git, not GitHub, about a conflict', async (t) => {
 });
 
 test('what main got counts as prose only if nothing else can have changed', async (t) => {
-  const brought = async (hook: string) => (await merge(repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), { hook: `if (url.startsWith('compare/') && head === first) { console.log(JSON.stringify({ ahead_by: 1, files: ${hook} })); process.exit(); }` })).said.includes('Brought main');
+  const brought = async (hook: string) => (await merge(repo(t, { 'b.txt': 'mine\n' }, { 'c.txt': 'theirs\n' }), { hook: `if (url.startsWith('compare/') && head === first) return { ahead_by: 1, files: ${hook} };` })).said.includes('Brought main');
   assert.deepEqual(await Promise.all(["[{ filename: 'README.md' }]", "[{ filename: 'docs/config-reference.md' }]", "[{ filename: 'a.md', previous_filename: 'src/a.ts' }]", "Array(300).fill({ filename: 'README.md' })", 'undefined'].map(brought)), [false, true, true, true, true]);
 });

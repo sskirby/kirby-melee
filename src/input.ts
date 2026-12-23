@@ -10,6 +10,10 @@ export class Keyboard {
   down = new Set<string>();
   /** Keys pressed while Ctrl made them the browser's, and not let go yet. */
   private shortcutKeys = new Set<string>();
+  /** Keys whose press did something on a screen, and not let go yet: they do nothing in the fight that this may have started. */
+  private spent = new Set<string>();
+  /** What counts as Enter on the screens: the numpad's too, unless controls.json gives it something else to do. */
+  private enterKeys: string[];
   /** Keys pressed since last poll (for menus/pause). */
   pressed = new Set<string>();
   /** Keys let go since last poll. One that is only no longer in `down` may still be held: losing the focus empties that. */
@@ -30,6 +34,7 @@ export class Keyboard {
     if (controls.mute) gameKeys.add(controls.mute);
     if (controls.mode) gameKeys.add(controls.mode);
     if (controls.replay) gameKeys.add(controls.replay);
+    this.enterKeys = gameKeys.has('NumpadEnter') ? ['Enter'] : ['Enter', 'NumpadEnter'];
     const binds = (key: 'Control' | 'Meta') => gameKeys.has(`${key}Left`) || gameKeys.has(`${key}Right`);
     const ctrlIsShortcut = !binds('Control'), metaIsShortcut = !binds('Meta');
     window.addEventListener('keydown', (e) => {
@@ -38,16 +43,18 @@ export class Keyboard {
         if (!e.metaKey) this.shortcutKeys.add(e.code);
         return;
       }
-      if (pressesButton(e)) return;
+      if (!e.repeat) this.spent.delete(e.code);
+      if (pressesButton(e)) { this.spent.add(e.code); return; }
       if (e.code === 'Tab' && fighting()) e.preventDefault();
       if (gameKeys.has(e.code) && !(e.target instanceof HTMLSelectElement)) e.preventDefault();
+      if (this.spent.has(e.code)) return;
       if (!e.repeat) this.pressed.add(e.code);
       this.typed.add(e.code);
       this.down.add(e.code);
     });
     window.addEventListener('keyup', (e) => {
       this.released.add(e.code);
-      for (const keys of [this.down, this.shortcutKeys]) keys.delete(e.code);
+      for (const keys of [this.down, this.shortcutKeys, this.spent]) keys.delete(e.code);
       // Ctrl comes up with a flight key still down: from now on it flies.
       if (e.code.startsWith('Control') && !e.ctrlKey) { for (const code of this.shortcutKeys) this.down.add(code); this.shortcutKeys.clear(); }
       // Browsers on a Mac never say that a key came up while Cmd was down: take it that all did.
@@ -76,6 +83,16 @@ export class Keyboard {
     this.pressed.delete(code);
     this.typed.delete(code);
     return had;
+  }
+
+  /**
+   * Was Enter pressed, for a screen to do something at? A ship that fires with it doesn't, until it is pressed again.
+   * Ask only where Enter means that, never in a fight.
+   */
+  consumeEnter(): boolean {
+    const pressed = this.enterKeys.filter((key) => this.consume(key));
+    for (const key of pressed) if (this.down.delete(key)) this.spent.add(key);
+    return pressed.length > 0;
   }
 
   /**
@@ -122,7 +139,7 @@ export function watchLookAway(onAway: () => void): void {
 export const HOLD_SECONDS = 1;
 
 /** Enter or Space on a button that has the focus presses that button, so it is not a key press for the game. */
-const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && (e.code === 'Enter' || e.code === 'Space');
+const pressesButton = (e: KeyboardEvent): boolean => e.target instanceof HTMLButtonElement && ['Enter', 'NumpadEnter', 'Space'].includes(e.code);
 
 const isTextBox = (target: EventTarget | null): boolean => target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
