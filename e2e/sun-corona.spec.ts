@@ -1,0 +1,46 @@
+// The sun's glow on a graphics card that is strict about the maths (as many desktop ones are). GLSL leaves a power of
+// a negative number undefined: software GL gives a harmless number, those cards give none at all (NaN), and the bloom
+// spreads one such pixel over the whole picture, which goes black for that frame.
+import { test, expect, openGame } from './fixtures.ts';
+import type { Mesh, ShaderMaterial } from 'three';
+
+test.use({ viewport: { width: 320, height: 200 } });
+
+test('a sun\'s glow cannot black out the screen where it fades to nothing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const send = WebGL2RenderingContext.prototype.shaderSource;
+    WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+      const [head, main] = source.split('void main()');
+      send.call(this, shader, !source.includes('Streamers') ? source : `${head}
+        float strictPow(float x, float y) { return x < 0.0 ? uintBitsToFloat(0x7fc00000u) : pow(x, y); }
+        void main()${main.replaceAll('pow(', 'strictPow(')}`);
+    };
+  });
+  await openGame(page);
+  const brightness = await page.evaluate(async () => {
+    const k = window.kirbyMelee, r = k.renderer, gl = r.gl.getContext();
+    for (let seed = 1; seed < 500; seed++) {
+      k.startMatch({ ships: ['red_marlin', 'tomb_scythe'], humans: [true, true], seed });
+      if (k.world!.theme.centralBody.kind === 'star') break;
+    }
+    k.world!.ships.forEach((s, i) => { s.x = i ? 330 : -330; s.y = 60; s.vx = s.vy = 0; }); // the sun is between them
+    k.setRendering(true);
+    k.tick(1 / 60);
+    const corona = r.centralBody!.look!.obj.children[0] as Mesh<never, ShaderMaterial>;
+    let drawn = false;
+    corona.onAfterRender = () => { drawn = true; };
+    while (!drawn) { k.tick(1 / 240); await new Promise((f) => setTimeout(f, 20)); } // (its shader may still be building)
+    const { drawingBufferWidth: w, drawingBufferHeight: h } = gl, px = new Uint8Array(w * h * 4);
+    const mean = () => {
+      k.tick(1 / 240);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) / (w * h * 3);
+    };
+    const before = mean();
+    // A card's rounding puts a pixel at the rim a hair past it, too rarely to wait for. This puts the whole rim past it.
+    corona.material.uniforms.inner.value = 1.01;
+    return { before, after: mean() };
+  });
+  expect(brightness.before).toBeGreaterThan(5);
+  expect(brightness.after).toBeGreaterThan(5);
+});
