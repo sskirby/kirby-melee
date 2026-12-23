@@ -4,7 +4,7 @@
 // test/online-tweaks.test.ts; what needs a browser (layout, sound, touch, drawing) is in e2e/online.spec.ts.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { openGame, type BareGame } from './bare-game.ts';
+import { words, openGame, type BareGame } from './bare-game.ts';
 import { browser, meet, Room, wait, type RoomLink } from './room.ts';
 import { readJson } from './helpers.ts';
 import { SPECTATOR, type Channel } from '../src/net.ts';
@@ -272,7 +272,7 @@ test('closing the tab tells the other side at once: the host when the guest goes
   assert.equal(p.game.state, 'playing');
 });
 
-test('online, Enter says ready and no fire key does, and changing the pick or clicking the same ship takes it back', async () => {
+test('online, Enter or the button says ready and no fire key does, and the same again or a changed pick takes it back', async () => {
   const { p, r } = await hosting(), { game } = p, { ships, teams } = game.config;
   const tags = () => [...p.html('id="players"').matchAll(/<[^>]*class="[^"]*\bready-tag\b[^>]*>/g)].map(([tag]) => tag.includes('aria-hidden="false"'));
   const ready = () => { r.settle(); assert.deepEqual(tags(), [!!game.picks[0].ready, false]); assert.equal(!!r.guest.picks[0].ready, !!game.picks[0].ready, 'as the guest sees it'); return tags()[0]; };
@@ -284,11 +284,20 @@ test('online, Enter says ready and no fire key does, and changing the pick or cl
     act();
     assert.equal(ready(), false, how);
   };
+  const button = () => words(p.html('id="btn-fight"'));
+  assert.equal(button(), 'Ready! (Enter)');
+  p.press('Enter');
+  assert.equal(button(), 'Not ready (Enter)');
+  p.press('Enter');
   takenBack('a key', () => p.press('KeyS'));
   takenBack('another ship', () => game.choose(0, ships[5].id));
   takenBack('the same ship', () => game.choose(0, ships[5].id));
 
   game.setMode('team');
+  const { team } = game.picks[0];
+  takenBack('Enter again', () => p.press('Enter'));
+  takenBack('the button again', () => game.startMatch());
+  assert.equal(game.picks[0].team, team, 'with the same team');
   takenBack('a new team', () => p.press('KeyD'));
   // A budget already at its limit changes nothing.
   for (const [limit, step, key] of [['maxBudget', 1, 'KeyW'], ['minBudget', -1, 'KeyS']] as const) {
@@ -297,6 +306,7 @@ test('online, Enter says ready and no fire key does, and changing the pick or cl
     game.stepBudget(0, step);
     p.press(key);
     assert.equal(ready(), true, limit);
+    p.press('Enter');
   }
   takenBack('a budget', () => p.press('KeyW'));
   assert.equal(game.state, 'menu');

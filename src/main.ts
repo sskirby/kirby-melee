@@ -166,8 +166,8 @@ export class Game extends MatchFlow {
 
   // ---------------------------------------------------------------- menu
 
-  /** The key that switches between duel, team battle and gauntlet: none if a player flies with it, as their key does something else here. */
-  get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode); }
+  /** The key that switches between duel, team battle and gauntlet: none if a player's key does something else here. (Their primary ability's does nothing.) */
+  get modeKey(): string | undefined { return this.unlessFlown(this.config.controls.mode, ['primary']); }
 
   /** The key that starts the result screen's replay: none if a player flies with it, as they may still be pressing it when the fight ends, or if tweaks from before it came gave it another use. */
   get replayKey(): string | undefined {
@@ -175,8 +175,9 @@ export class Game extends MatchFlow {
     return [pause, mute, mode].includes(replay) ? undefined : this.unlessFlown(replay);
   }
 
-  private unlessFlown(key: string | undefined): string | undefined {
-    return this.config.controls.players.some((keys) => boundKeys(keys).some(([, flown]) => flown === key)) ? undefined : key;
+  /** The key, unless a player has it for one of their own uses, `except` these. */
+  private unlessFlown(key: string | undefined, except: string[] = []): string | undefined {
+    return this.config.controls.players.some((keys) => boundKeys(keys).some(([use, flown]) => flown === key && !except.includes(use))) ? undefined : key;
   }
 
   closeHomeHint(): void {

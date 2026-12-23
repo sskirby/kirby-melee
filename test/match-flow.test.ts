@@ -29,6 +29,10 @@ test('choosing who flies starts nothing, by click or by key', async () => {
   const p = await openGame();
   p.press('Slash');
   assert.deepEqual(humans(p), [true, true]);
+  p.press('KeyF');
+  clickPilot(p, 1, 'Computer');
+  assert.equal(p.game.state, 'menu', 'no key says that player 1 is waiting');
+  p.press('Slash');
   p.press('KeyG');
   assert.deepEqual(humans(p), [false, true]);
   clickPilot(p, 1, 'Computer');
@@ -108,11 +112,17 @@ test('T switches between duel, team battle and gauntlet', async () => {
 
 test('a player who flies with T uses it on the menu, where it no longer switches modes', async () => {
   const { players: [one, two] } = await readJson('config/controls.json');
-  const p = await openGame({ tweaks: { 'config/controls.json': { players: [{ ...one, secondary: 'KeyT' }, two] } } });
+  const flies = (use: string) => openGame({ tweaks: { 'config/controls.json': { players: [{ ...one, [use]: 'KeyT' }, two] } } });
+  const p = await flies('secondary');
   assert.doesNotMatch(p.text('mode-tabs'), /switches/);
   p.press('KeyT');
   assert.deepEqual(humans(p), [false, false]);
   assert.equal(p.game.mode, 'duel');
+  // The primary ability's key does nothing on the menu, so there it is free to switch modes.
+  const q = await flies('primary');
+  assert.match(q.text('mode-tabs'), /T switches/);
+  q.press('KeyT');
+  assert.equal(q.game.mode, 'team');
 });
 
 test('holding a picker key repeats it, as the system repeats the key', async () => {

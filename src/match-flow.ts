@@ -331,7 +331,7 @@ export abstract class MatchFlow {
 
   // ---------------------------------------------------------------- picker actions (mouse, keys or the network)
 
-  /** A player clicked a ship in the duel picker. (Their own again too: online by touch, that is how to take a ready back.) */
+  /** A player clicked a ship in the duel picker. (Their own again too: online that takes a ready back.) */
   choose(i: number, id: string): void {
     if (this.online && i !== this.online.me) return; // the other player picks their own ship
     this.picks[i].ship = id;
@@ -543,10 +543,11 @@ export abstract class MatchFlow {
 
   /** Start a match from the menu picks, or from explicit ship ids (e.g. for replays: same seed, same fight). */
   startMatch({ ships, teams, humans, skills, seed }: { ships?: string[]; teams?: string[][]; humans?: boolean[]; skills?: Skill[]; seed?: number } = {}): void {
-    // Online, Fight / Rematch / Enter means "I'm ready"; the host starts once both are.
+    // Online, Ready! / Rematch / Enter means "I'm ready"; the host starts once both are. In the picker, a second press takes it back.
     if (this.online && !ships && !teams) {
       // From the result screen it is for the same match again. If the other player has changed something, go and see.
       if (this.state === 'over' && !this.online.watching && !this.online.sameAgain) this.showMenu();
+      else if (this.state === 'menu' && this.picks[this.online.me]?.ready) this.pickChanged(this.picks[this.online.me]);
       else this.online.setReady();
       return;
     }

@@ -292,7 +292,7 @@ function Menu({ g }: GameProps) {
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
       <div id="menu-bar" className="flex shrink-0 flex-col items-center gap-3.5 phone:sticky phone:bottom-0 phone:z-1 phone:bg-veil/90 phone:grid phone:w-full phone:grid-cols-[1fr_auto_1fr] phone:gap-3 phone:px-3">
         <div className="flex items-center gap-3 phone:col-start-2">
-          {!g.spectating && <Button id="btn-fight" big className={BAR_BUTTON} onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
+          {!g.spectating && <Button id="btn-fight" big className={BAR_BUTTON} onClick={() => g.startMatch()}>{offlineOnline(g, 'Fight!', g.online && g.picks[g.online.me]?.ready ? 'Not ready' : 'Ready!')} <Shortcut g={g}>Enter</Shortcut></Button>}
           <TakeSeat g={g} className={BAR_BUTTON} />
           {!g.online && <Button id="btn-online" className="phone:py-2" onClick={() => g.lobby.open()}>Play online</Button>}
           {/* Online, the host's tweaks are everyone's: only the host changes them. A phone has no room for the editor. */}

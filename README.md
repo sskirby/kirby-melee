@@ -333,7 +333,7 @@ Two people on different computers can fight each other. Click **Play online**, t
 **Host a game** and send your friend the five-letter room code or the invite link
 (`?join=CODE`). They type the code under **join a friend's game**, or just open the link.
 The host is Player 1. Each of you picks your own ship (either set of keys works) and
-presses **Ready!** (or Enter); the match starts when you both have. Pick again, even the same ship, to take it back. Either of you can press Esc to pause
+presses **Ready!** (or Enter); the match starts when you both have. Press it again, or change your pick, to take it back. Either of you can press Esc to pause
 the match for both players, and either of you can resume it (or leave the game). Putting the
 game out of sight, with another tab in front or your phone asleep, pauses it too: your opponent is told why, and
 either of you can go on once you are back. A sleeping phone is waited for up to `awaySeconds`.

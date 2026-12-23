@@ -40,7 +40,7 @@ test('a run: pick a ship, win, choose with the keys, lose, and find the run on t
   assert.match(p.html('id="hazard-level"'), /class="[^"]*\binvisible\b/, 'each fight sets its own hazards');
   assert.equal(p.all('data-player').length, 1);
   p.press('KeyG'); // switches a duel's player to the computer: nothing here
-  assert.equal(game.state, 'menu');
+  assert.deepEqual([game.state, game.picks[0].human], ['menu', true]);
   p.press('Enter');
   assert.equal(game.state, 'playing');
   assert.equal(p.text('run-line'), 'Fight 1 of 8 · 0 points');

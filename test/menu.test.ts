@@ -87,6 +87,15 @@ test('online there is no computer player, so no skill to choose', async () => {
   assert.equal(p.game.picks[1].skill, 'normal');
 });
 
+test('picks made by key are remembered', async () => {
+  const p = await openGame(), before = shown(p).picks;
+  for (const key of ['KeyS', 'Slash']) p.press(key);
+  const { picks } = shown(p);
+  assert.notEqual(picks[0].ship, before[0].ship);
+  assert.notEqual(picks[1].human, before[1].human);
+  assert.deepEqual(p.game.localChoices.players.map((c) => ({ ship: c?.ship, human: c?.human })), picks.map(({ ship, human }) => ({ ship, human })));
+});
+
 test('what is picked online is neither kept nor remembered', async () => {
   const p = await openGame(), { game } = p;
   const playOnline = () => {
