@@ -2,7 +2,7 @@
 import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import worker, * as exported from '../leaderboard/worker.ts';
@@ -75,37 +75,46 @@ const BROKEN = { problem: 'its replay breaks down', broken: true } as const;
 const rows = async (query: Query, what: string) => (await query(`SELECT ${what} FROM runs ORDER BY id`)).map((r) => Object.values(r));
 
 test('a run whose replay breaks down is tried again, and fails only the third time', async () => {
-  const s = service();
+  const s = service(), ids = async () => (await take(s.query, NOW)).map((r) => r.id);
   for (const seed of [1, 2]) await s.post({ ...RUN, seed, name: 'Sean' });
   for (let i = 0; i < 2; i++) {
-    assert.deepEqual((await take(s.query, NOW)).map((r) => r.id), [1, 2]);
-    await save(s.query, [1, 2].map((id) => ({ id, ...BROKEN })));
+    assert.deepEqual(await ids(), [1, 2]);
+    // (Twice: "Re-run failed jobs" saves the same verdicts again.)
+    for (let again = 0; again < 2; again++) await save(s.query, [1, 2].map((id) => ({ id, ...BROKEN })));
   }
-  assert.deepEqual(await rows(s.query, 'status, tries, problem'), [['unchecked', 2, BROKEN.problem], ['unchecked', 2, BROKEN.problem]]);
-  await take(s.query, NOW);
+  assert.deepEqual(await rows(s.query, 'status, breakdowns, problem'), [['unchecked', 2, BROKEN.problem], ['unchecked', 2, BROKEN.problem]]);
+  await ids();
   await save(s.query, [passes(1), { id: 2, ...BROKEN }]);
+  await save(s.query, [{ id: 1, ...BROKEN }]);
   assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['shown', null, RUN.keys], ['failed', BROKEN.problem, RUN.keys]], 'with its keys, to try it again by hand');
   // As README.md says to.
   await s.query(/```sql\n(UPDATE [^`]*);\n```/.exec(readFileSync(new URL('../leaderboard/README.md', import.meta.url), 'utf8'))![1]);
-  assert.deepEqual((await take(s.query, NOW)).map((r) => r.id), [2]);
+  assert.deepEqual(await ids(), [2]);
 });
 
-test('runs that were taken by a job that died are taken again, but after new ones, and not for ever', async () => {
+test('runs of a check that died are taken again, apart from new ones and half at a time, however often that happens', async () => {
   const s = service();
-  await s.query(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 201) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', 'k', 0, ? FROM n`, NOW);
-  const ids = async (now: number) => (await take(s.query, now)).map((r) => r.id);
-  const first = await ids(NOW);
+  const add = (n: number, seed: number) => s.query(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i + ?, '[]', 'k', 0, 0 FROM n`, n, seed);
+  const ids = async (random: number) => (await take(s.query, NOW, () => random)).map((r) => r.id);
+  await add(201, 0);
+  const first = await ids(0.9);
   assert.deepEqual([first.length, first[0], first.at(-1)], [200, 1, 200]);
-  assert.deepEqual((await ids(NOW)).at(-1), 201, 'the one that was not taken yet');
-  // Those there was no time for were not tried.
-  await s.query('UPDATE runs SET tries = 1');
-  await ids(NOW);
-  await save(s.query, first.map((id) => ({ id, late: true })));
-  assert.deepEqual(await s.query('SELECT DISTINCT tries FROM runs').then((r) => r.map((x) => x.tries)), [1]);
-  await s.query('DELETE FROM runs WHERE id > 1');
-  for (let i = 0; i < 5; i++) assert.deepEqual(await ids(NOW + DAY), [1], 'however often, for a day');
-  assert.deepEqual(await ids(NOW + DAY + 1), []);
-  assert.deepEqual(await rows(s.query, 'status, problem, keys'), [['failed', 'no check of it was ever finished', 'k']]);
+  assert.deepEqual(await ids(0.9), [201], 'the new one alone');
+  assert.equal((await ids(0.9)).length, 101, 'half of those taken before');
+  await add(1, 1000);
+  assert.equal((await ids(0.4)).length, 101, 'which have their turn while new ones keep coming');
+  assert.deepEqual(await ids(0.6), [202]);
+  // One run stops every check it is in. The others all come through, and it goes on waiting.
+  await s.query('DELETE FROM runs WHERE id > 20');
+  let x = 1, checks = 0;
+  const random = () => (x = (x * 16807) % 2147483647) / 2147483647;
+  for (let waiting = 20; waiting > 1; checks++) {
+    const batch = (await take(s.query, NOW + checks * DAY, random)).map((r) => r.id);
+    if (!batch.includes(7)) await save(s.query, batch.map((id) => passes(id, 0)));
+    waiting = (await s.query(`SELECT id FROM runs WHERE status = 'unchecked'`)).length;
+  }
+  assert.ok(checks < 40, `${checks} checks`);
+  assert.deepEqual(await rows(s.query, `id, status`).then((r) => r.filter(([, status]) => status !== 'shown')), [[7, 'unchecked']]);
 });
 
 test('an entry can be taken off the list, and the same run does not come back', async () => {
@@ -136,14 +145,14 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
 
 /** GitHub, as the service sees it. `asked`: how often it was asked to start a check. */
 function gitHub(t: TestContext) {
-  const it = { asked: 0, status: 204, latest: 'completed', answers: Promise.resolve() };
+  const it = { asked: 0, status: 204, latest: 'completed', conclusion: 'success', answers: Promise.resolve() };
   t.mock.method(console, 'error', () => {});
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     await it.answers;
     const headers = new Headers(init.headers), at = url.split('https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml')[1];
     assert.ok(headers.get('user-agent'));
     assert.equal(headers.get('authorization'), 'Bearer secret');
-    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest }] : [] }) : new Response(null, { status: it.status });
+    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest, conclusion: it.latest === 'completed' ? it.conclusion : null }] : [] }) : new Response(null, { status: it.status });
     assert.deepEqual([at, init.method, init.body], ['/dispatches', 'POST', '{"ref":"main"}']);
     it.asked++;
     return new Response(null, { status: it.status });
@@ -189,32 +198,22 @@ test('runs that are sent at the same moment ask GitHub for one check', async (t)
   assert.equal(github.asked, 1);
 });
 
-test('a check that keeps failing is started only once an hour', async (t) => {
-  const github = gitHub(t), s = service(Infinity, 'secret'), MINUTE = 60_000;
-  await s.post({ ...RUN, name: 'Sean' });
+test('after a check that failed, the next is started on the hour, however many runs are sent', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), MINUTE = 60_000, noon = Math.floor(NOW / (60 * MINUTE)) * 60 * MINUTE;
+  github.conclusion = 'failure';
+  for (let i = 0; i < 24 * 12; i++) {
+    await s.post({ ...RUN, seed: i, name: 'Sean' });
+    await s.settled();
+    await s.timer(noon + i * 5 * MINUTE + 1500); // (Cloudflare may be a little late)
+    await take(s.query, NOW); // and the check dies
+  }
+  assert.equal(github.asked, 24);
+  github.conclusion = 'success';
+  await s.timer(noon + 5 * MINUTE);
+  assert.equal(github.asked, 25, 'the runs that check took are waiting, and it works again');
+  await s.post({ ...RUN, seed: 1000, name: 'Sean' });
   await s.settled();
-  await s.query('UPDATE runs SET sent_at = ?', NOW);
-  github.asked = 0;
-  for (let at = NOW + 5 * MINUTE; at < NOW + 60 * MINUTE; at += 5 * MINUTE) await s.timer(at);
-  assert.equal(github.asked, 11, 'every time in the first hour');
-  for (let at = NOW + 60 * MINUTE; at < NOW + DAY; at += 5 * MINUTE) await s.timer(at + 1500); // (Cloudflare may be a little late)
-  assert.equal(github.asked, 11 + 23);
-});
-
-test('a run that a check has taken holds up no new ones, and is itself tried again on the hour', async (t) => {
-  const github = gitHub(t), s = service(Infinity, 'secret'), HOUR = 60 * 60_000, noon = Math.floor(NOW / HOUR) * HOUR;
-  await s.post({ ...RUN, name: 'Sean' });
-  await s.query('UPDATE runs SET sent_at = ?', noon - HOUR / 6);
-  await take(s.query, NOW); // and the job dies
-  await s.settled();
-  github.asked = 0;
-  await s.timer(noon - 5 * 60_000);
-  assert.equal(github.asked, 0);
-  await s.timer(noon);
-  assert.equal(github.asked, 1);
-  await s.post({ ...RUN, seed: 8, name: 'Sean' });
-  await s.settled();
-  assert.equal(github.asked, 2);
+  assert.equal(github.asked, 26, 'they hold up no new one');
 });
 
 test('a run is taken before GitHub answers, and whatever it answers', { timeout: 10_000 }, async (t) => {
@@ -270,7 +269,7 @@ test('names are made fit to show, and rude ones are refused', () => {
 });
 
 test('the verdicts of the job that replays runs are not taken on trust', () => {
-  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }, { id: 4, late: true }];
+  const good: Checked[] = [passes(1), { id: 2, problem: 'x' }, { id: 3, problem: 'y', broken: true }];
   assert.deepEqual(readVerdicts(JSON.stringify(good)), good);
   for (const bad of [{ problem: 'x' }, { id: 1, played: { points: 5 } }, { ...passes(1), id: 'x' }, { id: 1, played: { season: 1, points: 1, won: 1, of: 8, repairs: 0, upgrades: [5] } }]) {
     assert.throws(() => readVerdicts(JSON.stringify([bad])));
@@ -351,6 +350,16 @@ test('each run is played again with the release it was played on, which needs no
   ], { main: 'main' });
   // (What goes wrong around a replay says nothing about the run either.)
   assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'nowhere' }), [{ id: 1, problem: 'its check breaks down', broken: true }]);
+  // Nor does a git that is killed, or that left half a release behind.
+  const bin = path.join(repo, '.git', 'bin'), { PATH } = process.env;
+  mkdirSync(bin);
+  for (const command of ['cat-file', 'worktree']) {
+    writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nif [ "$1" = ${command} ] && [ "$2" != prune ]; then [ "$2" = add ] && mkdir -p "$4"; kill -9 $$; fi\nPATH='${PATH}' exec git "$@"\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${PATH}`;
+    const both = check(repo, [1, 2].map((id) => ({ ...sent, id, sentAt: at })), { main: 'main' });
+    process.env.PATH = PATH;
+    assert.deepEqual(both, [1, 2].map((id) => ({ id, problem: 'its check breaks down', broken: true })), command);
+  }
   console.error = error;
   const { points, won } = game.gauntlet!;
   assert.ok('played' in verdicts[0] && verdicts[0].played.points === points && verdicts[0].played.won === won, JSON.stringify(verdicts[0]));
@@ -362,7 +371,7 @@ test('each run is played again with the release it was played on, which needs no
     { id: 6, problem: 'a choice that was not offered' },
   ]);
   assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', replaySeconds: 0.01 }), [{ id: 1, problem: 'its replay takes too long', broken: true }]);
-  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [{ id: 1, late: true }], 'the rest wait for the next job');
+  assert.deepEqual(check(repo, [{ ...sent, id: 1, sentAt: at }], { main: 'main', minutes: 0 }), [], 'the rest wait for the next job');
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'nothing is left behind');
 });
 

@@ -17,17 +17,16 @@ pressed, and came to the points it shows.
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
    is fit to show and it wasn't sent before.
-2. If no other new run was waiting, it starts the job `leaderboard-check.yml`, which takes the unchecked runs, up to
-   200 at a time. Every five minutes the service starts it again if a new run still waits and no check is under way,
-   but only once an hour when one has waited for an hour, or when the only runs left are ones that a check has taken
-   before. Only one check runs at a time, on one machine, however many runs are sent. GitHub has a timer for the job
-   too, but that can be hours late. The job plays each run with the code and config of the commit it was played on,
-   which has to be on `main` and not have been replaced more than 7 days before.
+2. If no other new run was waiting, it starts the job `leaderboard-check.yml`, which takes up to 200 of the unchecked
+   runs. Every five minutes the service starts it again if any still wait and no check is under way, but only on the
+   hour if the last check failed. Only one check runs at a time, on one machine, however many runs are sent. GitHub
+   has a timer for the job too, but that can be hours late. The job plays each run with the code and config of the
+   commit it was played on, which has to be on `main` and not have been replaced more than 7 days before.
 3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
    without its keys, and deleted after 90 days. The keys are in the job's file `runs` for a week.
-4. If the replay crashes or takes too long, that may be the machine's fault, so the run waits for the next check, and
-   fails after the third such try. If a whole job dies, its runs wait too. `tries` counts how often a run was taken,
-   and one taken three times or more without a result fails a day after it was sent.
+4. If the replay crashes or takes too long, that may be the machine's fault, so the run waits for another check, and
+   fails the third time. If a whole job dies, its runs wait too, however often that happens. As one of them may be the
+   cause, they are then checked apart from new ones, a random half at a time.
 
 The replay is all that counts: it says which upgrades were picked and how many fights were won, not the player. The job
 that plays runs has no access to the token, since the runs come from strangers.
@@ -37,7 +36,7 @@ at all, that goes for all its runs. A run that failed this way keeps its keys, s
 again. In the database's console on Cloudflare:
 
 ```sql
-UPDATE runs SET status = 'unchecked', tries = 0 WHERE status = 'failed' AND keys <> '';
+UPDATE runs SET status = 'unchecked', taken = 0, breakdowns = 0 WHERE status = 'failed' AND keys <> '';
 ```
 
 A replay can't tell who pressed the keys, or how fast the game ran while they did.

@@ -37,7 +37,7 @@ jobs:
         with:
           name: runs
           path: runs.json
-          retention-days: 7 # the only copy of a failed run's keys
+          retention-days: 7 # for a run that failed, mostly the only copy of its keys
 
   replay:
     needs: fetch

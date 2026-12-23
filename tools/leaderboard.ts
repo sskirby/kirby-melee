@@ -2,7 +2,7 @@
 // Runs the shared gauntlet leaderboard from GitHub's jobs (leaderboard/README.md):
 //
 //   node tools/leaderboard.ts prepare                    make what the account lacks (the database, a web address), and tell wrangler which database it is
-//   node tools/leaderboard.ts fetch <runs.json>          take the runs to check now, and write them to a file
+//   node tools/leaderboard.ts fetch <runs.json>          take runs to check now, and write them to a file
 //   node tools/leaderboard.ts replay <runs.json> <verdicts.json>   play each again, with the release it was played on
 //   node tools/leaderboard.ts save <verdicts.json>       put those that came to the same points on the list
 //   node tools/leaderboard.ts remove                     take the entries of the name in $NAME with $POINTS points off it
@@ -28,16 +28,16 @@ const CHECK_MINUTES = 40;
 const REPLAY_SECONDS = 90;
 /** How long after the next release a run of the one before still counts: someone may have the page open for days, but nobody should go back to a version that was easier. */
 const OLD_RELEASE_DAYS = 7;
-/** Runs that failed are kept for this long, to look at, but not their keys, which would fill the database. (The job's file has those for a week.) */
+/** How often a run's replay may break down, by its own doing or the machine's, before the run fails. */
+const BREAKDOWNS = 3;
+/** Runs that failed are kept for this long, to look at. Their keys, which would fill the database, are kept only of those whose replay broke down. (The job's file has all for a week.) */
 const KEEP_FAILED_DAYS = 90;
-/** How often a run is taken before it fails because its replay broke down, which may be the machine's doing. */
-const TRIES = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A run that waits to be checked: without its name, as the file is open to anyone who can see the repository's jobs. */
 export interface Waiting extends SentRun { id: number; sentAt: number }
-/** What came of a run: its replay's verdict, `broken` if the replay broke down and so says nothing about the run, or `late` if there was no time for it. */
-export type Checked = { id: number } & (Verdict | { problem: string; broken: true } | { late: true });
+/** What came of a run. `broken`: its replay broke down, which says nothing about the run. */
+export type Checked = { id: number } & (Verdict | { problem: string; broken: true });
 
 // ---------------------------------------------------------------- the database
 
@@ -85,15 +85,22 @@ export async function prepare(wranglerConfig: URL | string = WRANGLER_CONFIG): P
 }
 
 /**
- * Take the runs to check now, and count the try at once, so that it counts even if this job dies before it saves anything.
- * Those tried least go first, or a few that stop every job would keep the rest from being checked. After a day of that a
- * run fails. (Old failed ones are deleted here, as only this part of the job always runs.)
+ * Take runs to check now, and note that they are taken. Those that were taken already are of a check that died, and one of
+ * them may have been the cause. So they go apart from the others, and only half of them at a time, drawn at random: the
+ * rest is then checked sooner or later without that one, and nobody waits long after an outage.
+ * (Old failed ones are deleted here, as only this part of the job always runs.)
  */
-export async function take(query: Query, now: number): Promise<Waiting[]> {
+export async function take(query: Query, now: number, random = Math.random): Promise<Waiting[]> {
   await query(`DELETE FROM runs WHERE status = 'failed' AND sent_at < ?`, now - KEEP_FAILED_DAYS * DAY_MS);
-  await query(`UPDATE runs SET status = 'failed', problem = COALESCE(problem, 'no check of it was ever finished') WHERE status = 'unchecked' AND tries >= ${TRIES} AND sent_at < ?`, now - DAY_MS);
-  const rows = await query(`UPDATE runs SET tries = tries + 1 WHERE id IN (SELECT id FROM runs WHERE status = 'unchecked' ORDER BY tries, id LIMIT ${AT_ONCE})
-    RETURNING id, release, ship, seed, picks, keys, points, sent_at`);
+  const all = await query(`SELECT id, taken FROM runs WHERE status = 'unchecked' ORDER BY id`);
+  const fresh = all.filter((r) => !r.taken), again = all.filter((r) => r.taken);
+  let batch = fresh;
+  if (!fresh.length || (again.length && random() < 0.5)) {
+    for (let i = again.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [again[i], again[j]] = [again[j], again[i]]; }
+    batch = again.slice(0, Math.ceil(again.length / 2));
+  }
+  const ids = batch.slice(0, AT_ONCE).map((r) => r.id as number);
+  const rows = await query(`UPDATE runs SET taken = 1 WHERE status = 'unchecked' AND id IN (SELECT value FROM json_each(?)) RETURNING id, release, ship, seed, picks, keys, points, sent_at`, JSON.stringify(ids));
   return rows.sort((a, b) => (a.id as number) - (b.id as number)).map(({ sent_at, picks, ...r }) => ({ ...r, picks: JSON.parse(picks as string), sentAt: sent_at }) as unknown as Waiting);
 }
 
@@ -103,7 +110,6 @@ const count = (n: unknown): n is number => Number.isSafeInteger(n) && (n as numb
 export function readVerdicts(text: string): Checked[] {
   return (JSON.parse(text) as Checked[]).map((v) => {
     if (!count(v.id)) throw new Error('a verdict on no run');
-    if ('late' in v) return { id: v.id, late: true };
     if ('problem' in v) return { id: v.id, problem: String(v.problem).slice(0, 300), ...('broken' in v ? { broken: true } : {}) };
     const { season, points, won, of, upgrades, repairs } = v.played;
     if (![season, points, won, of, repairs].every(count) || !Array.isArray(upgrades) || !upgrades.every((u) => typeof u === 'string')) throw new Error(`a verdict that makes no sense, on run ${v.id}`);
@@ -113,12 +119,15 @@ export function readVerdicts(text: string): Checked[] {
 
 /**
  * Show or fail each run. Only those still unchecked: a job that is run again brings its old verdicts. One whose replay broke
- * down waits for the next check, and fails after a few, with its keys, so that the owner can still have it checked (README.md).
+ * down waits for another check, and fails after a few, with its keys, so that the owner can still have it checked (README.md).
  */
 export async function save(query: Query, verdicts: Checked[]): Promise<void> {
   for (const v of verdicts) {
-    if ('late' in v) { await query(`UPDATE runs SET tries = tries - 1 WHERE id = ? AND status = 'unchecked' AND tries > 0`, v.id); continue; }
-    if ('broken' in v) { await query(`UPDATE runs SET status = CASE WHEN tries >= ${TRIES} THEN 'failed' ELSE status END, problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
+    if ('broken' in v) {
+      await query(`UPDATE runs SET taken = 0, breakdowns = breakdowns + 1, status = CASE WHEN breakdowns + 1 >= ${BREAKDOWNS} THEN 'failed' ELSE status END, problem = ?
+        WHERE id = ? AND status = 'unchecked' AND taken = 1`, v.problem, v.id);
+      continue;
+    }
     if ('problem' in v) { await query(`UPDATE runs SET status = 'failed', keys = '', problem = ? WHERE id = ? AND status = 'unchecked'`, v.problem, v.id); continue; }
     const { season, points, won, of, upgrades, repairs } = v.played;
     await query(
@@ -136,7 +145,11 @@ export async function remove(query: Query, name: string, points: number): Promis
 // ---------------------------------------------------------------- playing the runs again
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const succeeds = (cwd: string, ...args: string[]): boolean => spawnSync('git', args, { cwd, stdio: 'ignore' }).status === 0;
+function succeeds(cwd: string, ...args: string[]): boolean {
+  const { status, signal, error } = spawnSync('git', args, { cwd, stdio: 'ignore' });
+  if (status === null) throw error ?? new Error(`git was stopped: ${signal}`); // (which is no answer)
+  return status === 0;
+}
 
 /** Why a run on this release doesn't count, or null if it does: it has to be a commit of `main` itself, as players get those, and not one replaced long before the run was sent. */
 export function releaseProblem(repo: string, release: string, sentAt: number, main = 'origin/main'): string | null {
@@ -157,7 +170,12 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
     const problem = releaseProblem(repo, run.release, sentAt, main);
     if (problem) return { id, problem };
     const game = path.join(folder, run.release);
-    if (!existsSync(game)) git(repo, 'worktree', 'add', '--detach', game, run.release);
+    if (!existsSync(game)) {
+      try { git(repo, 'worktree', 'add', '--detach', game, run.release); } catch (e) {
+        rmSync(game, { recursive: true, force: true }); // half a release, which the next run would take for all of it
+        throw e;
+      }
+    }
     if (!existsSync(path.join(game, 'src/gauntlet-replay.ts'))) return { id, problem: 'a release from before there was a leaderboard' };
     const played = spawnSync(process.execPath, [path.join(import.meta.dirname, 'replay-run.ts'), game], { input: JSON.stringify(run), encoding: 'utf8', timeout: replaySeconds * 1000, killSignal: 'SIGKILL' });
     if ((played.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') return { id, problem: 'its replay takes too long', broken: true };
@@ -170,11 +188,11 @@ export function check(repo: string, runs: Waiting[], { main, replaySeconds = REP
   };
   try {
     const end = performance.now() + minutes * 60_000;
-    return runs.map((run): Checked => {
-      if (performance.now() >= end) return { id: run.id, late: true };
-      try { return verdict(run); } catch (e) {
+    return runs.flatMap((run) => {
+      if (performance.now() >= end) return [];
+      try { return [verdict(run)]; } catch (e) {
         console.error(`run ${run.id} on ${run.release}:`, e);
-        return { id: run.id, problem: 'its check breaks down', broken: true };
+        return [{ id: run.id, problem: 'its check breaks down', broken: true }];
       }
     });
   } finally {
@@ -197,7 +215,7 @@ async function main([command, ...files]: string[]): Promise<void> {
   if (command === 'replay') {
     if (process.env.CLOUDFLARE_API_TOKEN) throw new Error('not with the token about');
     const verdicts = check(path.join(import.meta.dirname, '..'), JSON.parse(readFileSync(files[0], 'utf8')) as Waiting[]);
-    for (const v of verdicts) console.log(v.id, 'late' in v ? 'left for the next check' : 'problem' in v ? v.problem : `${v.played.points} points`);
+    for (const v of verdicts) console.log(v.id, 'problem' in v ? v.problem : `${v.played.points} points`);
     writeFileSync(files[1], JSON.stringify(verdicts));
     return;
   }
