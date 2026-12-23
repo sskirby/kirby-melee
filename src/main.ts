@@ -366,8 +366,8 @@ export class Game extends MatchFlow {
   }
 
   playerName(p: number): string {
-    if (this.you === null) return `Player ${p + 1}`;
-    return p === this.you ? 'You' : this.online ? 'Your opponent' : 'The computer';
+    if (p === this.you) return 'You';
+    return this.fightNames[p] || (this.you === null ? `Player ${p + 1}` : this.online ? 'Your opponent' : 'The computer');
   }
 
   togglePause(): void {

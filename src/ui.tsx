@@ -21,6 +21,7 @@ import { GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, 
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
 import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
+import { PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
 import { canGoFullScreen, goFullScreen } from './screen.ts';
@@ -161,7 +162,7 @@ function pickNews(g: Game, i: number): string {
   const pick = g.picks[i], o = g.online, theirs = !!o && (o.watching || i !== o.me);
   if (theirs && o.waiting && i === 1) return 'Player 2: nobody yet.'; // the guest left
   const picked = g.mode === 'team' ? `${pick.budget} points, ${pick.team.map((id) => g.ship(id).name).join(', ')}` : pick.ship === RANDOM_SHIP ? 'Random' : g.shipById(pick.ship)?.name;
-  return `Player ${i + 1}: ${[
+  return `${theirs ? o.nameOf(i) : `Player ${i + 1}`}: ${[
     theirs && !pick.ready ? 'choosing' : picked,
     !o && (pick.human || g.mode === 'gauntlet' ? 'human' : `computer (${SKILL_NAMES[pick.skill]})`),
     theirs && !o.watching && o.theirAway && 'switched away',
@@ -206,21 +207,21 @@ function noteNews(g: Game): string {
 function whoIsAway(g: Game): string | null {
   const o = g.online;
   if (o?.absent || o?.absence) return null; // worse than that: whoIsLost
-  if (!o?.watching) return o?.theirAway ? 'Your opponent' : null;
-  return o.away.includes(true) ? `Player ${o.away.indexOf(true) + 1}` : null;
+  if (!o?.watching) return o?.theirAway ? o.opponent : null;
+  return o.away.includes(true) ? o.nameOf(o.away.indexOf(true)) : null;
 }
 
 /** What to say of a guest who was lost in the middle of the match, if they are still awaited. `short`: where a phone has one line for it. */
 function whoIsLost(g: Game, short?: boolean): string | null {
   const o = g.online;
-  if (o?.absence === 'back') return 'Your opponent is coming back...';
-  const who = o?.absent ? 'Player 2' : o?.absence ? 'Your opponent' : null;
+  if (o?.absence === 'back') return `${o.opponent} is coming back...`;
+  const who = o?.absent ? o.nameOf(1) : o?.absence ? o.opponent : null;
   return who && `${who} lost connection${short ? '' : '. Waiting for them to come back...'}`;
 }
 
 /** Why the match stands still. `short`: see whoIsLost. */
 const waitReason = (g: Game, short?: boolean): string =>
-  whoIsLost(g, short) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : 'Waiting for opponent...');
+  whoIsLost(g, short) ?? (whoIsAway(g) ? `${whoIsAway(g)} switched away` : g.spectating ? 'Waiting for the host...' : `Waiting for ${g.online?.names[1 - g.online.me] || 'opponent'}...`);
 
 /**
  * The match stands still for want of the other side's keys: why, how long until we give up on them, and the host's
@@ -393,7 +394,11 @@ function PlayerColumn({ g, i }: PlayerProps) {
     <Panel color={g.colors[i]} data-player={i} className={cx('player flex w-[380px] flex-col px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* room for the cards; in both modes, so that switching moves nothing */, pick.ready && 'shadow-[0_0_24px_-6px_var(--pc)]')}>
       {/* On a phone these share a row. On one too narrow for that the skill has its own, which goes to the list while a person plays. */}
       <div className="phone:mb-1.5 phone:flex phone:shrink-0 phone:flex-wrap phone:items-center phone:gap-x-2 phone:gap-y-1">
-        <h2 className="m-0 mb-2 text-lg whitespace-nowrap text-(--pc) phone:mb-0 phone:text-sm">{gauntlet ? 'Your ship' : `Player ${i + 1}`}<span>{!o || o.watching ? '' : mine ? ' (you)' : o.theirAway ? ' (online, switched away)' : ' (online)'}</span></h2>
+        {/* Online your name goes beside it, in no more height than it takes offline. (A long name is cut short, rather than what is said of its player.) */}
+        <div className={cx('flex gap-2', o && !o.watching ? 'mb-1 h-8 items-center phone:mb-0 phone:w-full' : 'mb-2 phone:contents')}>
+          <h2 className={cx('m-0 flex min-w-0 text-lg whitespace-pre text-(--pc) phone:text-sm', mine && 'shrink-0')}><span className="name truncate">{gauntlet ? 'Your ship' : mine ? `Player ${i + 1}` : o.nameOf(i)}</span><span className="shrink-0">{!o || o.watching ? '' : mine ? ' (you)' : o.theirAway ? ' (online, switched away)' : ' (online)'}</span></h2>
+          {o && mine && <PlayerNameBox g={g} id="picker-name" className="h-full min-w-0 flex-1 py-0" />}
+        </div>
         {!o && (
           <>
             <div className={cx('relative mb-1.5 flex phone:mb-0 phone:flex-1 phone:text-xs phone:[&>button]:px-2', gauntlet && 'phone:[display:none]')}>
@@ -597,7 +602,7 @@ function Pause({ g }: GameProps) {
         </div>
         {ships.map((s, i) => (
           <SheetBox key={i} color={g.colors[i]} seeThrough className={cx('pause-ship', `p${i}`, 'w-[300px] text-left', i === 0 && 'xl:-order-1')}>
-            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">Player {i + 1}{playerTag(g, i)}</div>
+            <div className="mb-1 text-2xs font-bold tracking-wide text-(--pc) uppercase">{othersName(g, i) || `Player ${i + 1}`}{playerTag(g, i)}</div>
             <ShipSheet s={s.cfg} />
           </SheetBox>))}
       </div>
@@ -609,10 +614,10 @@ function pauseNote(g: Game): string {
   const o = g.online, by = o?.lock?.pausedBy;
   if (!o || by === undefined) return '';
   const what = o.wentAway[by] ? 'switched away, so the game is paused.' : 'paused the game.';
-  if (o.watching) return o.resumed ? 'Player 2 is back. The game goes on once a player resumes it.' : `Player ${by + 1} ${what}`;
-  if (o.theirAway) return 'Your opponent switched away. You can go on once they are back.';
-  if (o.resumed) return `${o.me === 0 ? 'Your opponent is back.' : 'You are back in the fight.'} Either of you can resume.`;
-  return `${by === o.me ? 'You' : 'Your opponent'} ${what} Either of you can resume.`;
+  if (o.watching) return o.resumed ? `${o.nameOf(1)} is back. The game goes on once a player resumes it.` : `${o.nameOf(by)} ${what}`;
+  if (o.theirAway) return `${o.opponent} switched away. You can go on once they are back.`;
+  if (o.resumed) return `${o.me === 0 ? `${o.opponent} is back.` : 'You are back in the fight.'} Either of you can resume.`;
+  return `${by === o.me ? 'You' : o.opponent} ${what} Either of you can resume.`;
 }
 
 /** The pause screen's title, buttons and keys. */
@@ -698,17 +703,20 @@ function PauseKeys({ g }: GameProps) {
 /** Why the other side is gone, and whether someone else can still come. */
 const partedNote = (g: Game): string => `${g.parted?.reason ?? ''}${g.online?.waiting ? ` ${g.lobby.roomNote}` : ''}`;
 
+/** This player is ready, and the other is not. */
+const waitingForThem = (o: OnlineSession): string => `Waiting for ${o.theOpponent}${o.theirAway ? ', who switched away' : ''}...`;
+
 /** Online, after a match: whom or what the next one waits for. */
 function rematchNote(g: Game): string {
   const o = g.online;
   if (!o) return '';
   if (o.watching) return o.waiting ? 'The other player left: take their place, or stay and watch whoever does.' : 'Waiting for the players to start the next match...';
-  if (g.picks[o.me].ready) return o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...';
-  if (!o.matches) return 'Someone else has joined, and is in the picker.';
-  if (!o.sameAgain) return 'Your opponent is back in the picker, and has changed the next match.';
-  if (g.picks[1 - o.me].ready) return 'Your opponent wants a rematch.';
-  if (o.theirAway) return 'Your opponent switched away.';
-  return o.themInPicker ? 'Your opponent is back in the picker.' : '';
+  if (g.picks[o.me].ready) return waitingForThem(o);
+  if (!o.matches) return `${o.names[1 - o.me] || 'Someone else'} has joined, and is in the picker.`;
+  if (!o.sameAgain) return `${o.opponent} is back in the picker, and has changed the next match.`;
+  if (g.picks[1 - o.me].ready) return `${o.opponent} wants a rematch.`;
+  if (o.theirAway) return `${o.opponent} switched away.`;
+  return o.themInPicker ? `${o.opponent} is back in the picker.` : '';
 }
 
 /** What to do once the other side is gone: a host's room is open for someone else. `why`: say first that they are gone, and how. */
@@ -801,7 +809,7 @@ function duelResult(g: Game): Result | null {
   const world = g.world, w = world?.winner;
   if (!world || w == null) return null;
   if (w < 0) return { title: 'Mutual destruction', sub: 'Nobody made it home.' };
-  const title = g.you === null ? `Player ${w + 1} wins!` : w === g.you ? 'You win!' : 'You lose';
+  const title = w === g.you ? 'You win!' : g.you === null || othersName(g, w) ? `${g.playerName(w)} wins!` : 'You lose';
   return { title, color: g.colors[w], sub: `${world.ships[w].cfg.name} with ${g.crewLeft[w]} crew left` };
 }
 
@@ -810,7 +818,7 @@ function teamResult(g: Game): Result | null {
   const w = tm?.winner;
   if (!tm || w == null) return null;
   if (w < 0) return { title: 'Both teams destroyed', sub: 'The last two ships took each other out.' };
-  const title = g.you === null ? `Player ${w + 1}'s team wins!` : w === g.you ? 'Your team wins!' : 'Your team lost';
+  const title = w === g.you ? 'Your team wins!' : g.you === null || othersName(g, w) ? `${g.playerName(w)}'s team wins!` : 'Your team lost';
   const left = tm.teams[w].filter((e) => !e.lost);
   const lead = left[0], more = left.length - 1, n = tm.duels.length;
   const sub = `${g.ship(lead.id).name}${lead.crew != null ? ` with ${lead.crew} crew` : ''}${more ? ` and ${more} more ship${more === 1 ? '' : 's'}` : ''} left, after ${n} duel${n === 1 ? '' : 's'}.`;
@@ -828,7 +836,7 @@ const tallyNews = (g: Game): string => (matchesIn(g.tally)
 function TallyLine({ g }: GameProps) {
   const { tally } = g;
   if (!matchesIn(tally)) return null;
-  const side = (i: number) => <span style={{ color: g.colors[i] }}>{g.playerName(i)}</span>;
+  const side = (i: number) => <bdi style={{ color: g.colors[i] }}>{g.playerName(i)}</bdi>; // (a name in a script that runs the other way must not swap the numbers)
   return (
     <p id="tally" className="m-0 text-lg tabular-nums">
       {side(0)} <b>{tally.wins[0]} – {tally.wins[1]}</b> {side(1)}<span className="opacity-60">{drawsNote(tally.draws)}</span>
@@ -852,9 +860,9 @@ function betweenNote(g: Game): string {
   const lost = whoIsLost(g);
   if (lost) return lost;
   if (o.watching) return 'Waiting for the players...';
-  if (o.next?.me) return o.theirAway ? 'Waiting for your opponent, who switched away...' : 'Waiting for your opponent...';
-  if (o.next?.them) return 'Your opponent is ready.';
-  return o.theirAway ? 'Your opponent switched away.' : '';
+  if (o.next?.me) return waitingForThem(o);
+  if (o.next?.them) return `${o.opponent} is ready.`;
+  return o.theirAway ? `${o.opponent} switched away.` : '';
 }
 
 /** The ships of the next duel of a team battle. */
@@ -896,6 +904,10 @@ function Roasts({ g }: GameProps) {
   return <>{roastLines(g).map((line, i) => <Note key={i} className="roast max-w-[560px] text-center italic">{line}</Note>)}</>;
 }
 
+/** Whose team p is. */
+const teamName = (g: Game, p: number): string => (p === g.you ? 'Your team' : othersName(g, p) ? `${othersName(g, p)}'s team`
+  : g.you === null ? `Player ${p + 1}` : g.online ? 'Their team' : 'The computer\'s team');
+
 /** Both teams as two lists: lost ships struck out, the ship in the fight highlighted with its crew. */
 function Teams({ g }: GameProps) {
   const tm = g.teamMatch;
@@ -904,7 +916,7 @@ function Teams({ g }: GameProps) {
     <div className="teams flex gap-[18px]">
       {tm.teams.map((team, p) => (
         <Panel key={p} color={g.colors[p]} className="side min-w-[230px] px-3 py-2">
-          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{g.you === null ? `Player ${p + 1}` : p === g.you ? 'Your team' : g.online ? 'Their team' : 'The computer\'s team'} · {tm.remaining(p)} left</h3>
+          <h3 className="m-0 mb-1.5 text-md text-(--pc)">{teamName(g, p)} · {tm.remaining(p)} left</h3>
           <ol className="m-0 list-decimal pl-5 text-sm leading-[1.6]">
             {team.map((e, i) => {
               const s = g.ship(e.id);
@@ -950,6 +962,7 @@ function Online({ g }: GameProps) {
   return (
     <Overlay id="online" dense>
       <Title>Play online</Title>
+      <label className="flex shrink-0 items-center gap-2">Your name <PlayerNameBox g={g} id="lobby-name" className="w-[190px]" placeholder="Optional" /></label>
       {u.code
         ? (
           <div className="flex flex-col items-center gap-1.5">
@@ -1015,6 +1028,9 @@ function NetInfo({ g, flying }: GameProps & { flying: boolean }) {
 
 // ---------------------------------------------------------------- HUD and sound
 
+/** Online, what the other player of this fight, or either one to a spectator, calls themselves; '' if nothing, or if it is this one. */
+const othersName = (g: Game, i: number): string => (i === g.you ? '' : g.fightNames[i]);
+
 /** Who flies player i's ship, after its name: " (CPU)", or its skill if not normal (no longer than CPU: with a long name it must fit the panel), or online " (you)" / " (online)". */
 function playerTag(g: Game, i: number) {
   const c = g.controllers[i];
@@ -1038,7 +1054,7 @@ function Hud({ g, hidden }: GameProps & { hidden: boolean }) {
         const tag = ship ? playerTag(g, i) : '';
         return (
           <HudPanel key={i} i={i} color={g.colors[i]}>
-            <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">P{i + 1}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
+            <div className="wrap-anywhere phone:text-2xs"><span className="font-bold text-(--pc)">{(ship && othersName(g, i)) || `P${i + 1}`}</span> <span className="ship">{ship?.cfg.name}<span className="phone:[display:none]">{tag}</span></span></div>
             <HudBar kind="crew" right={i > 0} />
             <HudBar kind="energy" right={i > 0} />
             {/* The power-up that is working for this ship, and its seconds left (Game.updateHud). */}

@@ -54,6 +54,7 @@ import { FloodGuard, TooSlowError, WorkBudget } from './flood.ts';
 import { WorldFullError } from './sim.ts';
 import { TeamMatch, checkTeam, checkDuelResult, teamFits } from './teams.ts';
 import { clamp } from './util.ts';
+import { cleanName } from './player-name.ts';
 import { seatToken, rememberSeat, type RoomToReopen } from './choices.ts';
 import { RANDOM_SHIP } from './picks.ts';
 import type { Leaving, MatchFlow, PlayerPick } from './match-flow.ts';
@@ -528,6 +529,10 @@ export class OnlineSession {
   away: [boolean, boolean] = [false, false];
   /** Whether each player's page has been out of sight since the match last ran. */
   wentAway: [boolean, boolean] = [false, false];
+  /** What each player calls themselves, by player: '' if nothing (or, to a spectator, if nobody has the seat). */
+  names: [string, string] = ['', ''];
+  /** The players of the fight on screen still have their seats, so a new name is for that fight too. */
+  samePlayers = false;
   /** Host: the guest was lost in the middle of the match, which waits for them: 'gone', or 'back' in their seat but without the match yet. */
   absence: 'gone' | 'back' | null = null;
   /** Host: performance.now() until which their seat is kept. */
@@ -567,6 +572,14 @@ export class OnlineSession {
     this.code = code;
     this.configHash = configHash(game.config);
   }
+
+  /** Player `p`, as the others call them. */
+  nameOf(p: number): string { return this.names[p] || `Player ${p + 1}`; }
+
+  /** Who a player plays against, at the start of a sentence... */
+  get opponent(): string { return this.names[1 - this.me] || 'Your opponent'; }
+  /** ...and further on in one. */
+  get theOpponent(): string { return this.names[1 - this.me] || 'your opponent'; }
 
   /** This session is over for us: we left the game, or the other side did. */
   get gone(): boolean { return this.closed || this.game.online !== this; }
@@ -617,6 +630,7 @@ export class OnlineSession {
     // Hello first: what the other side said before we listened is taken in as soon as we do, and
     // a spectator answers a hello that matches with 'watch', which the host only takes after ours.
     this.sayHello();
+    if (isPlayer(this.me)) this.link.send({ type: 'name', who: this.me, name: this.names[this.me] = this.game.myName });
     link.onMessage = (msg) => this.receive(msg);
     if (this.gone) return false; // that was their goodbye
     link.onPart = () => { this.heard = performance.now(); };
@@ -627,7 +641,7 @@ export class OnlineSession {
       if (this.gone) return;
       // They said no goodbye: a closed tab, a crash, or a send that failed (PeerJS closes the connection over one without a word).
       countEvent(`online/closed/${this.role}`);
-      this.lost(this.watching ? 'Lost the connection to the host.' : this.me === 1 ? 'Lost the connection to your opponent.' /* (they may have given up on us) */ : 'Your opponent left the game.');
+      this.lost(this.watching ? 'Lost the connection to the host.' : this.me === 1 ? `Lost the connection to ${this.theOpponent}.` /* (they may have given up on us) */ : `${this.opponent} left the game.`);
     };
     if (this.me === 0 && 'onSpectator' in link) link.onSpectator = (ch) => this.addSpectator(ch);
     if (this.me === 0) link.onReturn = () => !this.gone && performance.now() - this.heard >= SILENT_SECONDS * 1000 && this.hold();
@@ -658,7 +672,7 @@ export class OnlineSession {
     if (!this.mayStopWaiting) return;
     countEvent('online/stopped-waiting');
     this.link.send({ type: 'bye', stopped: true }); // should they still be there after all
-    this.lost('You stopped waiting for your opponent.', { stay: false });
+    this.lost(`You stopped waiting for ${this.theOpponent}.`, { stay: false });
   }
 
   /** This page went out of sight or came back: tell everyone, and pause the match. It goes on once a player says so. */
@@ -671,6 +685,21 @@ export class OnlineSession {
     if (!this.lock || this.game.state !== 'playing') return;
     if (hidden) this.lock.pauseNow();
     else this.lock.pauseAgain();
+  }
+
+  /** This player's name, if it has changed since the others were told. */
+  sayName(): void {
+    const { me } = this, name = this.game.myName;
+    if (this.gone || !isPlayer(me) || name === this.names[me]) return;
+    this.link.send({ type: 'name', who: me, name });
+    this.setName(me, name);
+  }
+
+  setName(who: 0 | 1, name: string): void {
+    this.names[who] = name;
+    if (this.samePlayers) this.game.fightNames = [...this.names];
+    if (this.me === 0) this.broadcast({ type: 'name', who, name });
+    this.game.render();
   }
 
   setAway(who: 0 | 1, away: boolean): void {
@@ -698,14 +727,14 @@ export class OnlineSession {
       // Out of sight no frames are played, so what was lost of our last keys, the pause among them, goes again from here.
       if (this.game.hidden) this.lock?.flush();
       if (this.absence === 'gone') {
-        if (now >= this.heldUntil) { countEvent('online/not-back'); this.guestLeft('Your opponent lost the connection and did not come back.'); return; }
+        if (now >= this.heldUntil) { countEvent('online/not-back'); this.guestLeft(`${this.opponent} lost the connection and did not come back.`); return; }
       } else if (this.watching || !this.waiting) {
         const ts = performance.now();
         this.pings.add(ts);
         link.send({ type: 'ping', ts });
         if (ts - this.heard > quiet) {
           countEvent(`online/dropped/${this.role}`);
-          this.lost(this.watching ? 'Lost the connection to the host.' : 'Lost the connection to your opponent.');
+          this.lost(this.watching ? 'Lost the connection to the host.' : `Lost the connection to ${this.theOpponent}.`);
           return;
         }
       }
@@ -1018,6 +1047,7 @@ export class OnlineSession {
         if (sp.ready || sp.config !== this.configHash) break;
         this.flushFeed(); // what's in it predates them
         sp.ready = true;
+        this.names.forEach((name, who) => sp.ch.send({ type: 'name', who, name }));
         sp.ch.send(this.view());
         if (this.lock && g.state === 'playing' && this.start) sp.ch.send(this.matchMessage(true));
         else this.sendEnded(sp.ch);
@@ -1131,7 +1161,7 @@ export class OnlineSession {
     this.heard = performance.now();
     if (!this.flood.allows(msg.type, performance.now())) {
       countEvent(`online/flooded/${this.role}`);
-      g.leaveOnline({ reason: `${this.watching ? 'The host' : 'Your opponent'}'s game sent far too many messages, so you left it.` });
+      g.leaveOnline({ reason: `${this.watching ? 'The host' : this.opponent}'s game sent far too many messages, so you left it.` });
       return;
     }
     this.playable(() => this.work.run(() => this.take(msg)));
@@ -1293,14 +1323,19 @@ export class OnlineSession {
         if (!isPlayer(msg.who) || typeof msg.away !== 'boolean' || (!this.watching && msg.who !== them)) { this.outOfTurn(msg); break; }
         this.setAway(msg.who, msg.away);
         break;
+      case 'name':
+        // Likewise.
+        if (!isPlayer(msg.who) || (!this.watching && msg.who !== them)) { this.outOfTurn(msg); break; }
+        this.setName(msg.who, cleanName(msg.name));
+        break;
       case 'over': if (this.me !== 0 && !g.teamMatch) this.hostEnded(msg); break;
       case 'bye':
         if (this.mixed && msg.outdated === true) this.releasesDiffer(this.mixed);
         else if (this.watching && msg.outdated === true) this.endHere('The host has to reload the page for the latest version of the game.', { ...this.mayReturn, rejoin: this.code });
-        else if (this.me === 0 && msg.closing === true) this.lost('Your opponent left the game.'); // perhaps a reload
-        else if (this.me === 0) this.guestLeft('Your opponent left the game.');
+        else if (this.me === 0 && msg.closing === true) this.lost(`${this.opponent} left the game.`); // perhaps a reload
+        else if (this.me === 0) this.guestLeft(`${this.opponent} left the game.`);
         else if (this.me === 1 && msg.stopped === true) this.endHere('The host stopped waiting for you. Join again with the same code to play on.', this.mayReturn);
-        else this.endHere(this.watching ? 'The host left, so the game is over.' : 'Your opponent left the game.');
+        else this.endHere(this.watching ? 'The host left, so the game is over.' : `${this.opponent} left the game.`);
         break;
       default: break;
     }
@@ -1404,7 +1439,7 @@ export class OnlineSession {
     if (this.waiting && msg.waiting !== true) g.tally = NO_TALLY; // someone took the seat: the host counts from nothing too
     this.waiting = msg.waiting === true;
     this.absent = false;
-    if (this.waiting) this.away[1] = false; // whoever comes next is another
+    if (this.waiting) { this.away[1] = this.samePlayers = false; this.names[1] = ''; } // whoever comes next is another
     if (!this.betweenMatches) return;
     g.setMode(msg.mode, { fromNet: true });
     g.setHazardLevel(msg.hazards, { fromNet: true });
@@ -1636,6 +1671,8 @@ export class OnlineSession {
     this.final = null;
     this.waitingStart = null;
     this.start = start;
+    g.fightNames = [...this.names];
+    this.samePlayers = true;
     this.results = results.slice();
     g.mode = mode === 'team' && teams ? 'team' : 'duel';
     this.themInPicker = false;

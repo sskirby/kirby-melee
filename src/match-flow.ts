@@ -7,7 +7,7 @@
 // main.ts, called through one of the abstract methods if it can't wait for the next frame.
 
 import { AIPilot } from './ai.ts';
-import { loadBestRuns, loadHazardLevel, loadLocalChoices, saveBestRun, saveHazardLevel, saveLocalChoices, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
+import { loadBestRuns, loadHazardLevel, loadLocalChoices, loadName, saveBestRun, saveHazardLevel, saveLocalChoices, saveName, type LocalChoices, type PlayerChoice, type RoomToReopen } from './choices.ts';
 import { resultCue, type ResultCue } from './fight-cues.ts';
 import { GauntletRun, type RunRecord } from './gauntlet.ts';
 import { isHazardLevel, type HazardLevel } from './hazard-level.ts';
@@ -25,6 +25,7 @@ import { countFightFiles } from './tweaks.ts';
 import type { SimEvent } from './entities.ts';
 import type { Keyboard } from './input.ts';
 import type { BrokerState, Channel, NetLink } from './net.ts';
+import { cleanName } from './player-name.ts';
 import type { Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
 /** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
@@ -68,6 +69,8 @@ export type GameFiles = Pick<Config, 'game' | 'ships' | 'teams'> & { gauntlet?: 
 
 /** `n` out of `max`, as a whole percentage. */
 export const percent = (n: number, max: number): number => Math.round((100 * n) / max);
+
+const NO_NAMES: readonly string[] = ['', ''];
 
 export abstract class MatchFlow {
   /** Which release this page runs, as the other player of an online game is told. (A field for the tests, which set it.) */
@@ -121,6 +124,10 @@ export abstract class MatchFlow {
   crewLeft: number[] = [];
   /** Who won how many matches since a seat last went from human to computer or back, or someone joined online (a guest who reloads between two matches too). A match someone leaves counts for nobody. */
   tally: Tally = NO_TALLY;
+  /** What this browser's player calls themselves ('' if nothing): shown to the others in online play. Two at one keyboard are Player 1 and Player 2. */
+  myName = loadName();
+  /** The names of the players of the online match on screen, '' for one who has none. Kept with its result, even once someone else has the seat. */
+  fightNames: readonly string[] = NO_NAMES;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
   /** What Esc is being held for, and for how many seconds so far. */
@@ -306,6 +313,15 @@ export abstract class MatchFlow {
       if (!fromNet) saveHazardLevel(level);
       if (!fromNet) this.online?.settingChanged('hazards');
     }
+    this.render();
+  }
+
+  /** This player typed a name. It is saved as it is typed; the other side hears of it once it is done (OnlineSession.sayName). */
+  setMyName(text: string): void {
+    const name = cleanName(text);
+    if (name === this.myName) return;
+    this.myName = name;
+    saveName(name);
     this.render();
   }
 
@@ -835,7 +851,7 @@ export abstract class MatchFlow {
     const o = this.online;
     this.online = null;
     o?.close();
-    if (o) this.tally = NO_TALLY; // it was against them
+    if (o) { this.tally = NO_TALLY; this.fightNames = NO_NAMES; } // it was against them
     this.hazardLevel = loadHazardLevel(); // the other player's pick was only for playing together
     if (!quiet) this.world = null; // what is left of the match may be broken, and showMenu starts a demo
     // A guest who played with the host's config goes back to their own.

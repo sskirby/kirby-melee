@@ -1069,8 +1069,9 @@ async function withToken(begin: () => Promise<Room> = duelUnderway): Promise<Roo
   return r;
 }
 /** The guest is back, from a page of its own, and has what the host sent it. */
-async function backAgain(r: Room, files: TweakFiles = {}): Promise<FakeGame> {
+async function backAgain(r: Room, files: TweakFiles = {}, name = ''): Promise<FakeGame> {
   const guest = await browser(files);
+  guest.myName = name;
   r.rejoin(guest);
   await r.until(() => r.host.online!.absence === null, 'the guest has the match');
   r.settle();
@@ -2441,4 +2442,77 @@ test('a match goes on at full speed though one player\'s screen is slow, or the 
     }
     assert.ok(played > 9.85, `${name}: ${played.toFixed(2)} s of the match in 10 s`);
   }
+});
+
+const names = (r: Room) => r.all((g) => g.online!.names);
+
+test('the players\' names reach each other and the spectators, whenever they come and whenever they change', async () => {
+  const r = await room();
+  assert.deepEqual(names(r), [['', ''], ['', '']]);
+  r.host.myName = 'Ann';
+  r.host.online!.sayName();
+  r.settle();
+  assert.deepEqual(names(r), [['Ann', ''], ['Ann', '']]);
+  r.watch(await browser());
+  r.settle();
+  r.guest.myName = 'Bob';
+  r.guest.online!.sayName();
+  r.settle();
+  assert.deepEqual(names(r), Array(3).fill(['Ann', 'Bob']));
+  r.ready();
+  r.run(30);
+  r.watch(await browser()); // in the middle of the match
+  r.settle();
+  assert.deepEqual(r.all((g) => g.fightNames), Array(4).fill(['Ann', 'Bob']));
+  // A player who was still typing as the match began.
+  r.guest.myName = 'Bobby';
+  r.guest.online!.sayName();
+  r.settle();
+  assert.deepEqual(r.all((g) => g.fightNames), Array(4).fill(['Ann', 'Bobby']));
+});
+
+test('a name says who it is from: only a player gives theirs, or the host both to a spectator; one that is none counts as no name', async () => {
+  const r = await room();
+  r.watch(await browser());
+  r.settle();
+  r.host.online!.receive({ type: 'name', who: 0, name: 'Mallory' });
+  r.guest.online!.receive({ type: 'name', who: 1, name: 'Mallory' });
+  r.watchers[0].online!.receive({ type: 'name', who: 2, name: 'Mallory' });
+  for (const g of r.all((g) => g)) assert.deepEqual([g.online!.names, [...g.online!.odd]], [['', ''], ['name']]);
+  r.host.online!.receive({ type: 'name', who: 1, name: ' \u202eBob\n' });
+  r.settle();
+  assert.deepEqual([r.host, r.watchers[0]].map((g) => g.online!.names[1]), ['Bob', 'Bob'], 'cleaned');
+  r.host.online!.receive({ type: 'name', who: 1, name: { length: 3 } });
+  r.settle();
+  assert.deepEqual([r.host, r.watchers[0]].map((g) => g.online!.names[1]), ['', '']);
+});
+
+test('the next guest doesn\'t get the name of the last, whose result keeps it', async () => {
+  const r = await duelUnderway();
+  const first = r.guest;
+  first.myName = 'Bob';
+  first.online!.sayName();
+  r.watch(await browser());
+  r.settle();
+  const [watcher] = r.watchers;
+  finish(r);
+  first.leaveOnline();
+  r.settle();
+  assert.equal(r.host.parted!.reason, 'Bob left the game.');
+  assert.deepEqual([r.host, watcher].map((g) => g.online!.names[1]), ['', '']);
+  const next = await browser();
+  next.myName = 'Cleo';
+  r.join(next);
+  await r.until(() => r.host.online!.guestConfig === r.host.online!.configHash, 'the next guest is in');
+  assert.deepEqual([r.host, watcher].map((g) => [g.online!.names[1], g.fightNames[1]]), [['Cleo', 'Bob'], ['Cleo', 'Bob']]);
+});
+
+test('a guest who comes back to a match knows the host\'s name again, and brings its own', async () => {
+  const r = await withToken(duelUnderway);
+  r.host.myName = 'Ann';
+  r.host.online!.sayName();
+  r.settle();
+  r.hostLink.drop();
+  const back = await backAgain(r, {}, 'Bob');
+  assert.deepEqual([r.host.fightNames, back.fightNames], [['Ann', 'Bob'], ['Ann', 'Bob']]);
 });

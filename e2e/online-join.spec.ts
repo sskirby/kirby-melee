@@ -666,7 +666,7 @@ test('a host whose guest is lost mid-match sees how long it waits, and goes on, 
   await knock(page, undefined, 'secret');
   await expect.poll(() => page.evaluate(() => window.kirbyMelee.online!.absence)).toBe('back');
   await hello(2);
-  expect((await sentTypes(page, 2)).slice(0, 3)).toEqual(['welcome', 'hello', 'part']); // (the match, with the world in it)
+  expect((await sentTypes(page, 2)).slice(0, 4)).toEqual(['welcome', 'hello', 'name', 'part']); // (the match, with the world in it)
   await play(page, 0.1);
   await expect(wait).toHaveCount(0);
   await expect(page.locator('#pause')).toContainText('Your opponent is back. Either of you can resume.');
