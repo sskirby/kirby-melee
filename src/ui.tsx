@@ -1195,11 +1195,11 @@ function SoundToggle({ g }: GameProps) {
 /**
  * The stat sheets on screen. The ship each player has picked for a duel has its own beside their
  * column, if the window has room. Hovering any ship in a list shows that ship's beside the list, or
- * in place of the picked one's. On a touch screen there is no hover: tapping a ship shows its sheet,
- * and the next tap anywhere else (the sheet itself too) closes it.
+ * in place of the picked one's. A finger can't hover: tapping a ship shows its sheet, and the next tap
+ * anywhere else (the sheet itself too) closes it. A mouse on a touch screen still hovers.
  */
 function ShipCards({ g }: GameProps) {
-  const [hover, setHover] = useState<{ id: string; el: HTMLElement } | null>(null);
+  const [hover, setHover] = useState<{ id: string; el: HTMLElement; tapped?: boolean } | null>(null);
   const tip = useRef<HTMLDivElement>(null);
   const shown = useRef<HTMLElement | null>(null);
   const hide = () => { shown.current = null; setHover(null); };
@@ -1211,7 +1211,7 @@ function ShipCards({ g }: GameProps) {
       const el = (e.target as Element | null)?.closest?.<HTMLElement>('[data-tip-ship]') ?? null;
       if (!el || el === shown.current) { hide(); return; }
       shown.current = el;
-      setHover({ id: el.dataset.tipShip ?? '', el });
+      setHover({ id: el.dataset.tipShip ?? '', el, tapped: true });
     };
     // After a key press the mouse counts again once it moves: until then, only the list may be moving, under it.
     let mouse = '', resting = false;
@@ -1266,8 +1266,10 @@ function ShipCards({ g }: GameProps) {
   return (
     <SheetBox id="ship-tip" ref={tip}
          className={cx('fixed z-20 max-h-[calc(100dvh-24px)] w-[300px] overflow-y-auto',
-           !g.touchUi && 'pointer-events-none' /* by touch, a tap on the card closes it rather than reaching what's under it */)}>
-      {g.touchUi && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
+           // One a tap opened takes the next tap, to close. One the mouse is showing lets the mouse through to the ship under it,
+           // on a touch screen too: a card that took the pointer would close, open again and eat the click.
+           !hover.tapped && 'pointer-events-none')}>
+      {hover.tapped && <div className="-mt-1 mb-0.5 text-right text-2xs opacity-60">Tap to close ✕</div>}
       <ShipSheet s={s} />
     </SheetBox>);
 }

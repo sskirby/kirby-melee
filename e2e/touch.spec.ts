@@ -299,6 +299,22 @@ test('by touch the menus show no keys, and a tapped ship\'s stat card closes wit
   await expect(tip).toHaveCount(0);
 });
 
+test('a mouse or trackpad on a touch screen picks a ship from under its own stat card', async ({ page }) => {
+  await page.setViewportSize({ width: 893, height: 533 }); // narrow enough that the card lies over the list
+  await openGame(page);
+  const card = page.locator('.ships').first().locator('.ship-card').nth(1), tip = page.locator('#ship-tip');
+  const id = (await card.getAttribute('data-id'))!;
+  const b = (await card.boundingBox())!, x = b.x + 10, y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await expect(tip).toHaveCSS('pointer-events', 'none');
+  await expect(tip).not.toContainText('Tap to close');
+  const t = (await tip.boundingBox())!;
+  expect(x > t.x && x < t.x + t.width && y > t.y && y < t.y + t.height, 'the card is over the pointer').toBe(true);
+  await page.mouse.down();
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.kirbyMelee.picks[0].ship)).toBe(id);
+});
+
 test('the pause button works while a thumb is on the stick or a button, and a tap on its own pauses once', async ({ page }) => {
   await openGame(page);
   await page.evaluate(() => {
