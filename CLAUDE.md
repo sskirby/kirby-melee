@@ -55,6 +55,9 @@ adding to that file or writing a helper of your own.
   stand-ins. The Play online dialog, and what is counted and reported (`test/fakes/reports.ts`), in `test/online-dialog.test.ts`.
   The host's config editor, in `test/online-tweaks.test.ts`. Only what needs the page (layout, sound,
   touch, drawing) goes in `e2e/online.spec.ts`.
+- **Test of what is in the 3D scene, and how it moves:** the real renderer runs in Node too, all but the drawing itself:
+  `setRendering(true)` on the game of `test/bare-game.ts`, in `test/scene.test.ts` and `test/frame-rate.test.ts`. That
+  every shader compiles: `e2e/effects.spec.ts`. A browser test of its own is only for what it looks like in pixels.
 - **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
   `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
 
@@ -169,6 +172,7 @@ A rule about one situation is better as one from the start.
 
 ### Writing browser tests
 
+- Sentry's library sends what it is told some seconds later. `sendNow` in `e2e/telemetry.spec.ts` has it send at once.
 - `openGame` stops the game's clock before the first frame. Step it with
   `window.kirbyMelee.tick(1 / 60)` in a loop: one call plays at most a quarter of
   a second, however much you ask for. Call `setRendering(false)` when a test only

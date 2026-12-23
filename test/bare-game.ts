@@ -7,6 +7,9 @@
 // - `text` and `html` read the screen as the game last drew it: a change that it forgets to draw
 //   (Game.render) isn't there. Words that the styles hide are. React's effects don't run.
 //
+// - `game.renderer` keeps the real scene, with its ships, shots and effects, for the tests that turn it on
+//   (`game.setRendering(true)`): test/scene.test.ts. Its painted pictures never arrive.
+//
 // The HUD's numbers aren't there: the game writes those to the page itself (updateHud). They,
 // what a button is connected to, focus, layout, styles, sound and touch need a browser: e2e/.
 import { registerHooks } from 'node:module';
@@ -175,6 +178,7 @@ export async function openGame({ tweaks: files = {}, saved = {} }: { tweaks?: Tw
   const screen = new Screen();
   const game = new Game(config, { files, tweaked, saved: tweaked }, { gpu: fakeGpu(), ui: screen, editor: fakeEditor });
   game.setManual();
+  game.renderer.composer.render = () => {}; // after setRendering(true) the scene is worked out in full, but never drawn
   game.setRendering(false);
   game.startDemo();
   screen.game = open = game;
