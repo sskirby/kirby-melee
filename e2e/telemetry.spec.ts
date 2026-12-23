@@ -1,6 +1,6 @@
 // What really reaches GoatCounter and Sentry (src/telemetry.ts): off in tests unless ?telemetry turns it on.
 // What the game reports, and when, is in test/reports.test.ts.
-import { test, expect, openGame, waitForGame } from './fixtures.ts';
+import { test, expect, openGame } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 
@@ -177,13 +177,12 @@ test('opening an invite link sends its room code to neither GoatCounter nor Sent
   });
   await page.route(/peerjs\.com/, (route) => route.abort()); // no matchmaking server: joining fails, which is reported too
   // Reached from another page with the code in its address, as after a reload without it.
-  await page.goto('/?telemetry&join=QWXYZ', { referer: `${baseURL}?join=QWXYZ` });
-  await waitForGame(page);
+  await openGame(page, { query: '?telemetry&join=QWXYZ', referer: `${baseURL}?join=QWXYZ` });
   expect(await page.evaluate(() => document.referrer)).toContain('QWXYZ');
+  await page.waitForFunction(() => '__SENTRY__' in window);
   // Sentry has sent the page load and what a match measured.
   await page.evaluate(() => { const k = window.kirbyMelee; k.setRendering(false); k.trackMatch(); for (let i = 0; i < 40; i++) k.matchStats!.frame(16); k.endTracking('quit'); });
-  await sendNow(page);
-  await expect.poll(() => ['pageload', 'game.match'].filter((op) => !bodies.some((b) => b.includes(`"${op}"`))), { timeout: 45_000 }).toEqual([]);
+  await expect.poll(async () => { await sendNow(page); return ['pageload', 'game.match'].filter((op) => !bodies.some((b) => b.includes(`"${op}"`))); }, { timeout: 45_000 }).toEqual([]);
   expect(sent.some((s) => s.includes('goatcounter.com'))).toBe(true);
   expect(sent.flatMap((s) => s.match(/.{0,80}QWXYZ/g) ?? [])).toEqual([]);
 });

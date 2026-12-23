@@ -1,9 +1,11 @@
 // The kit that /verify checks are written with (tools/verify-kit.ts): it plays with real keys and takes pictures.
 import { test, expect } from '@playwright/test';
+import { noReflections } from './fixtures.ts';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { openKit } from '../tools/verify-kit.ts';
+import { plainPictures } from './fakes/painter.ts';
 
 // Small: software GL pays per pixel.
 const context = { viewport: { width: 320, height: 200 } };
@@ -16,10 +18,9 @@ function jpegSize(jpg: Buffer): { width: number; height: number } {
   return { width: jpg.readUInt16BE(i + 7), height: jpg.readUInt16BE(i + 5) };
 }
 
-// One test, as opening the game takes most of the time, and CI deals tests out to different machines. So does each new
-// sky: the one step with another match than `match` comes after those that share it.
+// One test, as opening the game takes most of the time, and CI deals tests out to different machines.
 test('playing: keys, time, stills, close-ups, placed ships and errors', async ({ baseURL }) => {
-  const out = await mkdtemp(path.join(tmpdir(), 'verify-kit-')), v = await openKit({ url: baseURL, out, context });
+  const out = await mkdtemp(path.join(tmpdir(), 'verify-kit-')), v = await openKit({ url: baseURL, out, setUp: async (page) => { await plainPictures(page); await noReflections(page); }, context });
   let closed = false;
   try {
     await test.step('the menu shows the same demo fight every time, and a tapped key fires', async () => {

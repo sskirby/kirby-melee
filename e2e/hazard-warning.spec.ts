@@ -1,12 +1,13 @@
 // What a star's flare and a black hole's jets look like (src/views/hazard.ts).
 // While they build: a slow pulse however long the match has run, and a marked
 // area that fills outward until the hazard lets go. And the jets touch the hole.
-import { test, expect, openGame } from './fixtures.ts';
+import { test, expect, openGame, noReflections } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { CentralBodyKind } from '../src/types.ts';
 
 // Tiny: software GL pays per pixel, and a slow spec slows the ones beside it on CI.
 test.use({ viewport: { width: 320, height: 200 } });
+test.beforeEach(({ page }) => noReflections(page));
 
 /**
  * Pictures to take: this long into a match, at these moments (seconds into the warning, or into `phase`), read this many
@@ -28,6 +29,7 @@ async function drawHazard(page: Page, kind: CentralBodyKind, shoots: Shoot[]) {
     }
     const w = k.world!;
     k.setRendering(true);
+    k.renderer.composer.render = () => {}; // (only the hazard is looked at, drawn on its own below)
     k.tick(1 / 60);
     const h = w.hazards[0], view = k.renderer.views.get(h.id)!, gl = k.renderer.gl;
     const mesh = view.obj!;

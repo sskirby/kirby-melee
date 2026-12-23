@@ -1,6 +1,7 @@
 // Everything a fight can put on the screen goes through the real three.js on a real GL, so that its shaders compile,
 // and a flak cloud's shapes are freed (of the rest: gpu-memory.spec.ts). What is in the scene, and how it moves, is in test/scene.test.ts.
 import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
 
 // Tiny: nothing is looked at, and software GL pays per pixel. (The shaders are still compiled.)
 test.use({ viewport: { width: 320, height: 200 } });
@@ -10,6 +11,7 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
   const errors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await noPixels(page);
+  await plainPictures(page);
   await openGame(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee, { gl } = k.renderer, ids = k.config.ships.map((s) => s.id);
@@ -28,16 +30,21 @@ test('every ability, status, hazard and power-up is drawn without an error', asy
       bodies.add(w.theme.centralBody.kind);
       for (const h of w.hazards) for (const phase of ['warning', 'firing'] as const) { Object.assign(h, { phase, t: 2, duration: 2, front: w.centralBody.r + 100 }); draw(); }
     };
-    // Every ship with each of its abilities.
-    for (const slot of ['primary', 'secondary'] as const) for (let i = 0; i < ids.length; i += 2) {
-      match(i, i + 1);
+    // Every ship with each of its abilities, in one match, as building a hull takes most of the time.
+    for (let i = 0; i < ids.length; i += 2) for (const slot of ['primary', 'secondary'] as const) {
+      if (slot === 'primary') match(i, i + 1);
       const w = k.world!;
-      k.keys.player = () => ({ ...NO_KEYS, thrust: true, [slot]: true });
       for (const s of w.ships) {
         s.crew = 99;
         s.energy = s.cfg.energy.max;
-        if (w.useAbility(s, slot)) used.add(`${s.cfg.id} ${slot}`);
+        // (A lance that still charges, or the like, holds up the other ability.)
+        for (let tries = 0; tries < 60; tries++) {
+          if (w.useAbility(s, slot)) { used.add(`${s.cfg.id} ${slot}`); break; }
+          k.keys.player = () => NO_KEYS;
+          k.tick(1 / 60);
+        }
       }
+      k.keys.player = () => ({ ...NO_KEYS, thrust: true, [slot]: true });
       draw();
       play(0.15);
       draw();

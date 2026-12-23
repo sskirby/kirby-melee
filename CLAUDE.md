@@ -193,6 +193,9 @@ A rule about one situation is better as one from the start.
   no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
 - Call `plainPictures(page)` (`e2e/fakes/painter.ts`) before `openGame` when a test waits for the sky, a planet or the hulls' pictures
   but doesn't look at what is painted: the workers take 5 to 10 seconds of a CI machine over them.
+- A page's first drawn frame takes about 2 seconds on software GL. Half of that is the reflections on the hulls: call
+  `noReflections(page)` (`e2e/fixtures.ts`) before `openGame` when a test compares pixels but not those. `query: '?quality=low'`
+  leaves the bloom out, which halves every frame.
 - CI deals the tests out to its machines one by one, so tests that share a slow `beforeAll` each pay for it. Make them steps of one test.
 - Don't step the game inside `expect.poll`: it waits up to a second between tries. Loop until it is so, as
   `runUntil` in `e2e/online.spec.ts` does.
