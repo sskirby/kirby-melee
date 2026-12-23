@@ -50,9 +50,10 @@ adding to that file or writing a helper of your own.
 - **Simulation test:** the `test/<feature>.test.ts` it belongs to. Set up worlds
   with `duel`, `run` and `hold` from `test/arena.ts`, and get an ability as its
   exact type with `ability(cfg, slot, type)` from `test/helpers.ts`.
-- **Online session test** (`src/online.ts`): `test/online-session.test.ts`, with a
-  `room` of players from `test/room.ts`. Only what needs the page (screens, keys,
-  sound, the config editor) goes in `e2e/online.spec.ts`.
+- **Online play** (`src/online.ts`): `test/online-session.test.ts`, with a `room` of players from `test/room.ts`,
+  for the rules. What a player sees and presses, in `test/online-screens.test.ts`: the real `Game` in a room with
+  stand-ins. The host's config editor, in `test/online-tweaks.test.ts`. Only what needs the page (layout, sound,
+  touch, drawing) goes in `e2e/online.spec.ts`.
 - **Test of a menu, a result screen, the keys or the flow of a match:** the real `Game` runs in Node with
   `openGame` from `test/bare-game.ts`, without a page or an imitation of one, in `test/menu.test.ts`, `test/match-flow.test.ts`, `test/results.test.ts`...
 
@@ -177,6 +178,8 @@ A rule about one situation is better as one from the start.
   checks state.
 - Call `noPixels(page)` before `openGame` when a test counts or measures what is drawn but reads
   no pixels. Otherwise software GL draws it all, and the next test on that machine waits for it.
+- Don't step the game inside `expect.poll`: it waits up to a second between tries. Loop until it is so, as
+  `runUntil` in `e2e/online.spec.ts` does.
 - Keep a test that draws under about 30 seconds on CI (its log lists each one),
   half the limit, so that a slow machine can't run it out of time.
 - Stand-ins for what tests can't use for real, such as PeerJS, each have a file in
