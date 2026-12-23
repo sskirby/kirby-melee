@@ -529,8 +529,9 @@ export class AIPilot {
     if (!ab) return false;
     const { enemy, distance, danger } = sit;
     const other = s.cfg[slot === 'primary' ? 'secondary' : 'primary'];
-    // A second ability leaves enough energy for a shot and a half of the main weapon, unless it is there to save us.
-    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) ? other.energyCost * RESERVE_SHOTS : 0;
+    // A second ability leaves enough energy for a shot and a half of the main weapon, unless it is there to save us
+    // or changes how we fly and hit from then on.
+    const reserve = slot === 'secondary' && isWeapon(other) && !isDefence(ab) && ab.type !== 'transform' ? other.energyCost * RESERVE_SHOTS : 0;
     const affordable = s.energy >= ab.energyCost + reserve && s.cd[slot] <= 0;
 
     switch (ab.type) {
@@ -829,12 +830,12 @@ function isWeapon(ab: Ability | undefined): ab is ProjectileAbility | BeamAbilit
 }
 
 /**
- * A special that saves us (an effector turning shots around, a dead stop before a crash), so it is worth more
+ * A special that saves us (an effector turning shots around, a dead stop before a crash, a jump away), so it is worth more
  * than keeping back a shot. Doing the same for Basilica's ram lost it fights, and for Hex Bloom's shutdown field
  * it made no difference.
  */
 function isDefence(ab: Ability): boolean {
-  return (ab.type === 'area' && !!ab.subvert) || (ab.type === 'buff' && !!ab.zeroVelocity);
+  return (ab.type === 'area' && !!ab.subvert) || (ab.type === 'buff' && !!ab.zeroVelocity) || (ab.type === 'teleport' && ab.destination !== 'behindEnemy');
 }
 
 function isBeam(ab: Ability | undefined): ab is BeamAbility {

@@ -69,10 +69,10 @@ export const projectile = defineAbility<ProjectileAbility>({
   doc: 'Fires shots that fly on their own. Shots are energy bolts unless they have mass and gravity.',
   defaults: { energyCost: 1, speed: 500, inheritVelocity: true, damage: 1, lifetime: 1, radius: 3, mass: 0, gravity: false, color: '#ffffff', look: 'bolt' },
   fields: {
-    damage: { doc: 'Crew each shot kills on a hit.', label: 'Damage' },
+    damage: { doc: 'Crew each shot kills on a hit. A shot with `explode` does only its blast\'s damage.', card: (d, ab) => (d && !ab.explode ? [['Damage', d]] : []) },
     count: { doc: 'Shots per use, fanned out over `spread` or side by side `spacing` apart.', label: 'Shots' },
     salvo: {
-      doc: 'Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. The next use waits for the burst to end.',
+      doc: 'Fires a burst: { count, interval (s) }. One use fires `count` volleys, one after another, each wherever the nose points by then, whether or not the key is still held. All of them do the damage the first did, even if the ship transforms or came out of a cloak. The next use waits for the burst to end; a cloak, a jump or a shutdown ends it early.',
       card: (b) => [['Burst of', b.count, 'rounds']],
     },
     speed: { doc: 'Launch speed, added to the ship\'s own velocity when inheritVelocity is on.', label: 'Speed' },

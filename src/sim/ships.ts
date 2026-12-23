@@ -131,7 +131,7 @@ export function updateDots(world: World, s: Ship): void {
 export function applyStatus(world: World, t: Target, st: StatusConfig | null | undefined, color: Color): void {
   if (!st || t.kind !== 'ship' || !t.alive || t.shield > 0 || t.invuln > 0) return;
   t.status[st.kind] = Math.max(t.status[st.kind] ?? 0, st.duration);
-  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.salvo = null; t.spool = null; }
+  if (st.kind === 'shutdown') { t.channel = null; t.tractorTarget = null; t.charging = null; t.sweep = null; t.salvo = { primary: null, secondary: null }; t.spool = null; }
   world.emit({ type: 'status', id: t.id, kind: st.kind, x: t.x, y: t.y, color });
 }
 
@@ -155,7 +155,7 @@ export function updateOngoing(world: World, s: Ship): void {
     fireBeam(world, s, sw.ab, angle, { hitSet: sw.hit, visualDuration: dt * 2.5, mult: sw.mult });
     if (k >= 1) s.sweep = null;
   }
-  continueSalvo(world, s);
+  for (const slot of SLOTS) continueSalvo(world, s, slot);
   if (s.spool) {
     s.spool.t -= dt;
     if (s.spool.t <= 0) {

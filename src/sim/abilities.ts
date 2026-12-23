@@ -36,7 +36,7 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
     world.emit({ type: 'ability', id: s.id, slot, ability: ab.type, look: ab.look, charge: k });
     return;
   }
-  if (!held || s.heldShot[slot] || s.spool || s.charging || (ab.salvo && s.salvo) || allOut(world, s, ab)) return;
+  if (!held || s.heldShot[slot] || s.spool || s.charging || s.salvo[slot] || allOut(world, s, ab)) return;
   if (!spend(world, s, slot, ab)) return;
   if (s.cloak > 0) decloak(world, s);
   s.heldShot[slot] = true;
@@ -47,21 +47,27 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
 /** Fire a projectile weapon that has been paid for: one volley, or the first of a burst of them (salvo). */
 function fireShots(world: World, s: Ship, ab: ProjectileAbility, slot: Slot, mult: number, size = 1): void {
   fireProjectiles(world, s, ab, mult, size);
-  if (ab.salvo && ab.salvo.count > 1) s.salvo = { ab, slot, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
+  if (ab.salvo && ab.salvo.count > 1) s.salvo[slot] = { ab, left: ab.salvo.count - 1, t: ab.salvo.interval, mult, size };
 }
 
-/** The rest of a burst: each volley goes where the nose points by now. It stops early if the ship has all the shots out it may. */
-export function continueSalvo(world: World, s: Ship): void {
-  const burst = s.salvo;
+/**
+ * The rest of a slot's burst: each volley goes where the nose points by now. It ends early if the ship cloaks, starts
+ * to jump, has all the shots out it may, or (for shots beamed in beside the enemy) loses its target.
+ */
+export function continueSalvo(world: World, s: Ship, slot: Slot): void {
+  const burst = s.salvo[slot];
   if (!burst) return;
+  const { ab } = burst;
   burst.t -= world.dt;
-  while (burst.left > 0 && burst.t <= 0 && !allOut(world, s, burst.ab)) {
-    fireProjectiles(world, s, burst.ab, burst.mult, burst.size);
-    world.emit({ type: 'ability', id: s.id, slot: burst.slot, ability: burst.ab.type });
+  while (burst.left > 0 && burst.t <= 0) {
+    if (s.cloak > 0 || s.spool || allOut(world, s, ab) || (ab.spawnAt === 'enemy' && !inRange(world, s, world.enemyOf(s), ab.range ?? 0))) { burst.left = 0; break; }
+    fireProjectiles(world, s, ab, burst.mult, burst.size);
+    world.emit({ type: 'ability', id: s.id, slot, ability: ab.type });
     burst.left--;
-    burst.t += burst.ab.salvo!.interval;
+    burst.t += ab.salvo!.interval;
+    s.cd[slot] = world.repeatInterval[slot]; // the next burst keeps its distance from this one's last round
   }
-  if (burst.left <= 0 || burst.t <= 0) s.salvo = null;
+  if (burst.left <= 0) s.salvo[slot] = null;
 }
 
 /** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
@@ -109,7 +115,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'shield' && s.shield > 0) return false;
   if (ab.type === 'buff' && s.buff) return false;
   if (ab.type === 'beam' && s.sweep) return false;
-  if (ab.type === 'projectile' && ab.salvo && s.salvo) return false;
+  if (ab.type === 'projectile' && s.salvo[slot]) return false;
   // Abilities that last a while can't be renewed early: a held key fires
   // again only once the current one has run out.
   if (ab.type === 'projectile' && ab.tether && s.tether) return false;

@@ -45,7 +45,7 @@ export function damageShip(world: World, s: Ship, amount: number, x = s.x, y = s
   if (s.crew <= 0) {
     s.alive = false;
     s.crashedInto = crash;
-    s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.salvo = null; s.spool = null;
+    s.channel = null; s.tractorTarget = null; s.charging = null; s.sweep = null; s.salvo = { primary: null, secondary: null }; s.spool = null;
     world.emit({ type: 'explosion', x: s.x, y: s.y, size: s.r * 4, color: s.cfg.model?.engine ?? '#ffaa55', id: s.id, what: 'ship' });
   }
 }

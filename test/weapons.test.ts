@@ -8,7 +8,8 @@ import { still, weightless, byId, duel, run, hold, withAbility } from './arena.t
 import { damageShip } from '../src/sim/damage.ts';
 import { applyStatus } from '../src/sim/ships.ts';
 import type { Ship, SimEvent, World } from '../src/sim.ts';
-import type { ShipConfig, Slot } from '../src/types.ts';
+import { hashWorld, loadWorld, saveWorld } from '../src/netstate.ts';
+import type { Ability, ShipConfig, Slot } from '../src/types.ts';
 import { courseOf } from '../src/motion.ts';
 import { shootDown } from '../src/sim/projectiles.ts';
 import { degrees, normAngle, radians, toDegrees, toRadians } from '../src/angles.ts';
@@ -666,7 +667,7 @@ test('a knife missile that breaks off has its strike time to find its mark', () 
 test('a volley fans out over its spread, jitter stays within its limit, and alternating muzzles take turns', () => {
   const courses = (id: string, volleys: number) => {
     const { w, s } = duel(id, 'dominion_wedge', { rules: weightless });
-    for (let i = 0; i < volleys; i++) { s.energy = 99; s.cd.primary = 0; s.salvo = null; w.useAbility(s, 'primary'); }
+    for (let i = 0; i < volleys; i++) { s.energy = 99; s.cd.primary = 0; s.salvo.primary = null; w.useAbility(s, 'primary'); }
     return w.projectiles.map((p) => courseOf(p));
   };
   const fan = ability(byId('paradox_box'), 'primary', 'projectile'), spread = toRadians(fan.spread!);
@@ -733,39 +734,93 @@ test('a gunpod burst is paid for once and goes on after a tap, each round where 
   const headings = w.projectiles.map((p) => normAngle(radians(p.angle - Math.PI / 2)));
   assert.equal(headings.length, count);
   headings.slice(1).forEach((a, i) => assert.ok(a > headings[i], 'each round is further round to the left'));
-  assert.equal(s.salvo, null);
+  assert.equal(s.salvo.primary, null);
 });
 
-test('a held burst starts again only once the last one is over', () => {
-  const { w, s } = duel('variable_kestrel', 'dominion_wedge', { aCfg: withAbility('variable_kestrel', 'primary', { energyCost: 1, salvo: { count: 4, interval: 0.1 } }), rules: weightless });
-  s.angle = radians(Math.PI / 2);
-  let rounds = 0;
-  w.onEvent = (e) => { if (e.type === 'ability') rounds++; };
-  const spentAt: number[] = [];
-  for (let i = 0; i < 0.7 / w.dt; i++) { const before = s.energy; w.step([{ primary: true }]); if (s.energy < before) spentAt.push(w.time); }
-  assert.equal(spentAt.length, 3);
-  assert.ok(spentAt[1] - spentAt[0] >= 0.3 - 1e-6, `${spentAt}`);
-  assert.equal(rounds, 9); // 4, 4 and the first of the next: every round is announced, so every round is heard
-});
-
-test('a burst ends with a shutdown, with the ship, and with all its shots out', () => {
-  const rounds = (patch: object, spoil: (s: Ship) => void) => {
-    const { w, s } = duel('variable_kestrel', 'dominion_wedge', { aCfg: withAbility('variable_kestrel', 'primary', patch), rules: weightless });
-    s.angle = radians(Math.PI / 2);
-    w.step([{ primary: true }]);
-    spoil(s);
-    if (s.crew <= 0) damageShip(w, s, 1);
-    run(w, 0.3);
-    return w.projectiles.filter((p) => p.owner === s).length;
-  };
-  const { count } = ability(byId('variable_kestrel'), 'primary', 'projectile').salvo!;
-  assert.equal(rounds({}, () => {}), count);
-  assert.equal(rounds({ maxActive: 2 }, () => {}), 2);
-  assert.equal(rounds({}, (s) => { s.crew = 0; }), 1);
+test('held fire leaves a full repeat between one burst\'s last round and the next burst', () => {
   const { w, s } = duel('variable_kestrel', 'dominion_wedge', { rules: weightless });
-  w.step([{ primary: true }]);
-  applyStatus(w, s, { kind: 'shutdown', duration: 1 }, '#ffffff');
-  assert.equal(s.salvo, null);
+  const { count, interval } = ability(s.cfg, 'primary', 'projectile').salvo!;
+  const rounds: number[] = [];
+  w.onEvent = (e) => { if (e.type === 'ability') rounds.push(w.time); };
+  run(w, 0.7, [{ primary: true }]);
+  assert.ok(rounds.length >= 2 * count, `${rounds.length} rounds`);
+  rounds.slice(1).forEach((at, i) => {
+    const gap = at - rounds[i], least = (i + 1) % count ? interval : w.repeatInterval.primary;
+    assert.ok(gap > least - 1.01 * w.dt && gap < least + 1.01 * w.dt, `round ${i + 1} came ${gap} s after the one before`);
+  });
+});
+
+/** A Kestrel pointed away from its enemy, with these changes to its gun and its second ability, and a count of the rounds each slot fires. */
+function burster(gun: object, secondary?: Ability) {
+  const cfg = withAbility('variable_kestrel', 'primary', { energyCost: 1, ...gun });
+  const { w, s, t } = duel('variable_kestrel', 'dominion_wedge', { aCfg: secondary ? { ...cfg, secondary } : cfg, rules: weightless });
+  s.angle = radians(Math.PI / 2);
+  const rounds = { primary: 0, secondary: 0 };
+  w.onEvent = (e) => { if (e.type === 'ability' && e.id === s.id) rounds[e.slot]++; };
+  return { w, s, t, rounds };
+}
+const five = { salvo: { count: 5, interval: 0.1 } };
+
+test('a burst ends for good with a shutdown, the ship, a cloak, a jump or all its shots out', () => {
+  const after = (spoil: (b: ReturnType<typeof burster>) => void, gun: object = five, secondary?: Ability) => {
+    const b = burster(gun, secondary);
+    b.w.step([{ primary: true }]);
+    spoil(b);
+    run(b.w, 0.6);
+    assert.equal(b.s.salvo.primary, null);
+    return b.rounds.primary;
+  };
+  assert.equal(after(() => {}), 5);
+  assert.equal(after(({ w, s }) => { applyStatus(w, s, { kind: 'shutdown', duration: 1 }, '#ffffff'); }), 1);
+  assert.equal(after(({ w, s }) => { damageShip(w, s, 99); assert.equal(s.salvo.primary, null); }), 1);
+  assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, five, byId('kharr_raptor').secondary), 1, 'a cloak');
+  assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, five, byId('chrome_raider').secondary), 1, 'a jump');
+  // The shots are gone well before the burst would be over, but it doesn't start up again.
+  assert.equal(after(() => {}, { salvo: { count: 5, interval: 0.1 }, maxActive: 2, lifetime: 0.25 }), 2);
+});
+
+test('shots beamed in one after another stop once the enemy has cloaked or left their range', () => {
+  const arrived = (spoil: (t: Ship) => void) => {
+    const { w, t, rounds } = burster({ ...five, spawnAt: 'enemy', range: 400 });
+    w.step([{ primary: true }]);
+    spoil(t);
+    run(w, 0.6);
+    return rounds.primary;
+  };
+  assert.deepEqual([arrived(() => {}), arrived((t) => { t.x += 1000; }), arrived((t) => { t.cloak = 5; })], [5, 1, 1]);
+});
+
+test('each slot has a burst of its own', () => {
+  const second = { ...ability(byId('variable_kestrel'), 'primary', 'projectile'), energyCost: 1, salvo: { count: 10, interval: 0.1 } };
+  const both = burster(five, second);
+  run(both.w, 0.95, [{ primary: true, secondary: true }]);
+  assert.deepEqual(both.rounds, { primary: 10, secondary: 10 });
+  // Letting go of a charged shot leaves the other slot's burst alone.
+  const charged = burster({ ...five, holdCharge: { maxTime: 1, maxMultiplier: 2 } }, second);
+  charged.w.step([{ primary: true }]);
+  charged.w.step([{ primary: true, secondary: true }]);
+  run(charged.w, 1.2);
+  assert.deepEqual(charged.rounds, { primary: 5, secondary: 10 });
+});
+
+test('a world saved in the middle of a burst goes on the same once loaded', () => {
+  const { w, s } = burster(five), copy = burster(five).w;
+  run(w, 0.25, [{ primary: true }]);
+  assert.ok(s.salvo.primary);
+  loadWorld(copy, JSON.parse(JSON.stringify(saveWorld(w))));
+  for (const world of [w, copy]) run(world, 0.4);
+  assert.equal(hashWorld(copy), hashWorld(w));
+  assert.equal(copy.projectiles.length, w.projectiles.length);
+});
+
+test('a Talon hits a torpedo coming straight at it', () => {
+  const { w, s, t } = duel('talon_interceptor', 'talon_interceptor', { rules: weightless });
+  t.x = 500; t.angle = radians(Math.PI);
+  w.step([{}, { secondary: true }]);
+  const [torpedo] = w.projectiles;
+  run(w, 1.5, [{ primary: true }]);
+  assert.equal(torpedo.alive, false);
+  assert.equal(s.crew, s.cfg.crew);
 });
 
 test('a blast shell that passes close still hurts, once it bursts at the end of its flight', () => {
@@ -783,7 +838,7 @@ test('a blast shell that passes close still hurts, once it bursts at the end of 
   assert.equal(lost(shell.explode!.radius + 10), 0);
 });
 
-test('the Iron Swarm hits twice for one energy, but only close up; the Talon fires from its wingtips in turn', () => {
+test('the Iron Swarm hits twice for one energy, but only close up; the Talon fires from either side in turn', () => {
   const lost = (gap: number) => {
     const { w, s, t } = duel('iron_swarm', 'dominion_wedge', { rules: weightless });
     t.x = s.r + t.r + gap;
@@ -797,5 +852,5 @@ test('the Iron Swarm hits twice for one energy, but only close up; the Talon fir
   s.energy = s.cfg.energy.max;
   run(w, 0.2, [{ primary: true }]);
   const [first, second] = w.projectiles.map((p) => p.y - s.y);
-  assert.ok(first > s.r / 2 && second < -s.r / 2, `${first}, ${second}`);
+  assert.ok(first > 4 && second < -4, `${first}, ${second}`);
 });
