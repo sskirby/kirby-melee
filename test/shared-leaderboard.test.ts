@@ -1,7 +1,7 @@
 // The shared leaderboard on the gauntlet's screens (src/leaderboard.ts, src/gauntlet-ui.tsx), in the real game. (Its service: test/leaderboard.test.ts.)
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { setImmediate as answered } from 'node:timers/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { goodRun } from './gauntlet-player.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
 import { asSentRun, type ShownRun } from '../src/sent-run.ts';
@@ -23,18 +23,21 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.fetch = fetch; });
 
+/** Wait until the answer has been read, which takes a few turns of Node's loop. */
+const answered = async (waiting: () => boolean) => { while (waiting()) await sleep(1); };
+
 test('a finished run is sent once, under the name typed on the result screen', async () => {
   const p = await goodRun(), { game } = p, button = () => p.html('id="btn-send-run"');
-  assert.match(button(), /disabled/, 'not without a name');
+  assert.match(button(), / disabled=/, 'not without a name');
   game.sendRun();
   assert.equal(asked.length, 0);
   game.setMyName('Sean');
-  assert.doesNotMatch(button(), /disabled/);
+  assert.doesNotMatch(button(), / disabled=/);
   answer = { status: 202, body: { taken: true } };
   game.sendRun();
-  assert.match(button(), /disabled/, 'on its way');
+  assert.match(button(), / disabled=/, 'on its way');
   game.sendRun();
-  await answered();
+  await answered(() => game.leaderboard.sending === 'sending');
   assert.equal(asked.length, 1);
   assert.deepEqual([asked[0].url, asked[0].method, asked[0].body.name], [LEADERBOARD_URL, 'POST', 'Sean']);
   assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
@@ -51,7 +54,7 @@ test('a finished run is sent once, under the name typed on the result screen', a
 test('a run that was not taken says why, and can be sent again if that may help', async () => {
   const p = await goodRun(), { game } = p;
   game.setMyName('Sean');
-  const send = async (next: typeof answer) => { answer = next; game.sendRun(); await answered(); return p.text('send-run'); };
+  const send = async (next: typeof answer) => { answer = next; game.sendRun(); await answered(() => game.leaderboard.sending === 'sending'); return p.text('send-run'); };
   assert.match(await send(new Error('offline')), /can't be reached/);
   assert.match(await send({ status: 502, body: '<html>Bad gateway' }), /can't be reached/);
   assert.match(await send({ status: 500, body: { error: 'something new' } }), /can't be reached/);
@@ -68,9 +71,10 @@ test('an answer about the last run says nothing about the next', async () => {
   const p = await goodRun(), { game } = p;
   game.setMyName('Sean');
   answer = { body: { taken: true } };
-  game.sendRun();
+  const sending = game.leaderboard.send(game.runToSend!, 'Sean');
+  assert.equal(game.leaderboard.sending, 'sending');
   game.startMatch({ seed: 3 });
-  await answered();
+  await sending;
   assert.equal(game.leaderboard.sending, null);
 });
 
