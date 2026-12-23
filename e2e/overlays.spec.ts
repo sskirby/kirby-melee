@@ -19,10 +19,10 @@ test('clicking picks a ship and switches human / computer', async ({ page }) => 
   await expect(p2.locator('.ships li.sel')).toHaveAttribute('data-id', id);
   expect(await page.evaluate(() => window.kirbyMelee.picks[1].ship)).toBe(id);
 
-  await expect(p2.locator('.keys.fly')).toBeHidden(); // computer: no flight keys
+  await expect(p2.locator('.skill')).toBeVisible();
   await p2.getByRole('button', { name: 'Human' }).click();
   await expect(p2.getByRole('button', { name: 'Human' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(p2.locator('.keys.fly')).toBeVisible();
+  await expect(p2.locator('.skill')).toBeHidden(); // that is for the computer
 });
 
 test('the team picker changes budget and shows the stat card on hover', async ({ page }) => {

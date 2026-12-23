@@ -13,7 +13,6 @@ test('boots to the menu with every ship listed, plus Random', async ({ page }) =
   await expect(page.locator('#menu')).toBeVisible();
   const count = await page.evaluate(() => window.kirbyMelee.config.ships.length);
   await expect(page.locator('#players .player').first().locator('.ships li')).toHaveCount(count + 1);
-  await expect(page.locator('#menu .hint.main')).not.toContainText('config/');
 });
 
 test('nothing moves as the page loads', async ({ page }) => {

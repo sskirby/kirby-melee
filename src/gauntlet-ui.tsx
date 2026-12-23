@@ -24,18 +24,11 @@ const crewText = (crew: number): string => `${crew} crew`;
 
 // ---------------------------------------------------------------- menu
 
-/** Beside the ship list, where the second player's would be: how a run goes, and the best ones so far. */
+/** Beside the ship list, where the second player's would be: the best runs so far. */
 export function GauntletPanel({ g }: GameProps) {
-  const { fights } = g.config.gauntlet;
   const [everyone, setEveryone] = useState(false);
   return (
     <Panel color="var(--color-gold)" id="gauntlet" className={cx('flex w-[380px] flex-col overflow-y-auto px-3.5 py-3 phone:min-w-0 phone:flex-1 phone:overflow-y-auto phone:px-2.5 phone:py-1.5', !g.touchUi && 'min-[960px]:max-[1110px]:w-[calc(50vw-175px)]' /* as the player's column */)}>
-      <h2 className="m-0 mb-2 text-lg text-gold phone:mb-1 phone:text-sm">{fights.length} fight{fights.length === 1 ? '' : 's'}, one ship</h2>
-      <ul className="m-0 mb-3 flex list-none flex-col gap-1 p-0 text-sm opacity-85 phone:mb-1.5 phone:gap-0 phone:text-xs">
-        <li>Your crew carries over. Lose your ship and the run is over.</li>
-        <li>Upgrades last for the whole run.</li>
-        <li>Stronger opponents, a weaker ship and more crew left earn more points.</li>
-      </ul>
       <div id="run-lists" role="group" aria-label="Best runs" className="mb-1.5 flex flex-none text-sm phone:text-xs">
         <SwitchButton pressed={!everyone} onClick={() => setEveryone(false)}>Your best runs</SwitchButton>
         <SwitchButton pressed={everyone} onClick={() => setEveryone(true)}>Leaderboard</SwitchButton>

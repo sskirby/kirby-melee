@@ -11,6 +11,10 @@ import type { Game } from './main.ts';
 /** What the menu's Hazards switch does (src/hazard-level.ts). */
 export const HAZARDS_HELP = 'High brings more asteroids, more stars and black holes, bigger planets, and more frequent flares and jets. Low brings less of it all.';
 
+/** How a run of the gauntlet goes (src/gauntlet.ts), against so many ships. */
+export const gauntletHelp = (fights: number): string =>
+  `${fights} ever harder computer ships, until you lose yours. Crew carries over, and each win brings a repair or a lasting upgrade. Stronger opponents, a weaker ship and more crew left earn more points.`;
+
 /** One subject: a heading and a few short sentences. */
 const Topic = ({ title, className, children }: { title: string; className?: string; children: ReactNode }) => (
   <section className={cx('rounded-lg border border-line bg-panel/85 px-3.5 py-2.5 phone:px-3 phone:py-2 [&_p]:m-0 [&_p+p]:mt-1.5', className)}>
@@ -41,7 +45,7 @@ export function HowToPlay({ g }: { g: Game }) {
   return (
     <Overlay id="how-to-play" dim="dark" bar={!!g.online} dense>
       <Title>How to play</Title>
-      {/* No cell is left empty: ten in two columns, nine in three, where Hazards is beside Flying, the other tall one. */}
+      {/* No cell is left empty: ten in two columns, nine in three (and on a phone one more row), where Hazards is beside Flying, the other tall one. */}
       <div className="grid w-[1000px] max-w-[96vw] shrink-0 grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[900px]:grid-cols-3 phone:gap-2">
         <Topic title="Goal" className="min-[560px]:max-[899px]:col-span-2"><p>Take the other ship's crew down to zero, and it explodes. Crew doesn't grow back by itself. Alone? Try the <b>Gauntlet</b>.</p></Topic>
         <Topic title="Energy"><p>Both of your ship's abilities use energy. It refills by itself, faster on some ships than on others.</p></Topic>
@@ -55,6 +59,10 @@ export function HowToPlay({ g }: { g: Game }) {
           <p>The planet in the middle pulls in ships, asteroids and solid shots, and crashing into it costs crew: more, the faster you hit. If you are in too deep to climb straight out, an arrow by your ship shows which way to thrust.</p>
         </Topic>
         <Topic title="Slingshot" className="min-[900px]:order-2"><p>Inside the dashed ring around the planet, your engine is stronger and can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
+        {/* The menu says this over the ship list, except on a phone, which has no room for it there. */}
+        <Topic title="Gauntlet" className="[display:none] phone:block min-[560px]:col-span-2 min-[900px]:order-3 min-[900px]:col-span-3">
+          <p>{gauntletHelp(g.config.gauntlet.fights.length)}</p>
+        </Topic>
         <Topic title="Hazards" className="min-[560px]:max-[899px]:col-span-2 min-[900px]:order-1">
           <p>Stars throw flares that shut ships down. Black holes fire jets that fling them away. Both burn up missiles, mines and drones. The area is marked first.</p>
           <p><b>Hazards</b> on the menu: {HAZARDS_HELP}</p>

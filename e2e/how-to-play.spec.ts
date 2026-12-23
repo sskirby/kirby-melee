@@ -92,6 +92,18 @@ test('it fits a laptop\'s window, and in a small one opens at its top with the w
   expect(await screen(page).evaluate((el) => el.scrollTop)).toBe(0);
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+
+  test('it says how a gauntlet goes, which the menu says only where there is room', async ({ page }) => {
+    await openGame(page);
+    await page.evaluate(() => window.kirbyMelee.setMode('gauntlet'));
+    await expect(page.locator('#menu .intro')).toBeHidden();
+    await page.locator('#btn-how').tap();
+    await expect(screen(page).getByRole('heading', { name: 'Gauntlet' })).toBeVisible();
+  });
+});
+
 /** What is on screen at the window's bottom left, where the text would show through if the strip with the button stopped short of it. */
 const inStrip = (page: Page) => page.evaluate(() => {
   const strip = document.querySelector('#btn-how-close')!.parentElement!, { bottom } = strip.getBoundingClientRect();

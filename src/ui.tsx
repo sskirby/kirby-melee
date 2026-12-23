@@ -20,7 +20,7 @@ import { matchesIn } from './tally.ts';
 import { deletingNews, GauntletBetween, GauntletPanel, gauntletNews, gauntletResult, RunLine, RunScore, runScoreNews, sendingNews, unsentNews } from './gauntlet-ui.tsx';
 import { roasts } from './roast.ts';
 import { cardRows, energyPrice, SLOTS } from './abilities/index.ts';
-import { HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
+import { gauntletHelp, HAZARDS_HELP, HowToPlay } from './how-to-play.tsx';
 import { nameBoxInUse, PlayerNameBox } from './player-name-box.tsx';
 import { RotateNote, TouchControls } from './touch-ui.tsx';
 import { pickedCardSide, pickedCardTop, placeShipTip, ROOM_FOR_CARDS, scrollToShow } from './ui-layout.ts';
@@ -261,9 +261,7 @@ const watchingNote = (g: Game): string => `You're watching this game. ${g.online
   : 'The match starts when both players are ready.'}`;
 
 function Menu({ g }: GameProps) {
-  const { controls } = g.config;
   const team = g.mode === 'team', gauntlet = g.mode === 'gauntlet';
-  const muteKey = g.sound.status !== 'off' && controls.mute;
   const note = tweaksNote(g);
   return (
     <Overlay id="menu" dim="dark" bar={!!g.online} dense>
@@ -286,9 +284,9 @@ function Menu({ g }: GameProps) {
       {/* No online match starts until the host's save is done (OnlineSession.maybeStart): say so, as it can take a while on a slow connection. */}
       {g.online && g.editor.saving
         ? <p className="saving m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm font-bold text-gold short:lg:h-10 short:lg:w-[960px] phone:h-auto">{LOADING_TWEAKS}</p>
-        : <p className="intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 short:lg:w-[960px] phone:[display:none]">{team
+        : <p className={cx('intro m-0 h-14 w-[760px] max-w-[96vw] shrink-0 text-center text-sm opacity-75 short:lg:h-10 phone:[display:none]', gauntlet ? 'min-[960px]:max-w-[calc(100vw-338px)]' /* between the picked ships' cards, the tall ones of which reach up beside it */ : 'short:lg:w-[960px]')}>{team
         ? 'Each player gets a random team of ships whose balance scores fit their budget. Give a stronger player a smaller budget. The winner of each duel stays in, with the crew it has left, and faces the other team\'s next ship.'
-        : gauntlet ? 'Harder and harder computer ships, one after another. Each win brings a repair or an upgrade.'
+        : gauntlet ? gauntletHelp(g.config.gauntlet.fights.length)
         : 'One ship each, one fight. Each player picks a ship; the number on each ship is its balance score.'}</p>}
       <div id="players" className="flex max-w-[96vw] gap-7 min-[960px]:max-[1435px]:gap-3 phone:min-h-(--phone-least)! phone:w-full phone:max-w-none phone:flex-1 phone:gap-2 phone:px-2" style={{ minHeight: leastPickerHeight(g), '--phone-least': leastPhonePickerHeight(g) } as CSSProperties}>{g.picks.map((_, i) => (gauntlet && i ? <GauntletPanel key="gauntlet" g={g} /> : <PlayerColumn key={i} g={g} i={i} />))}</div>
       {/* On a phone the buttons are always at the bottom, with the notes to their left and as much room for the sound button to their right. */}
@@ -315,8 +313,8 @@ function Menu({ g }: GameProps) {
               : g.online
               ? <Hint>{g.touchUi ? 'Online: tap your ship' : 'Online: pick with either set of keys'}, then press ready. The match starts when you both are.</Hint>
               : g.touchUi
-              ? <Hint className="hint main">Tap a ship to pick it and see its stats. <span className="phone:[display:none]"><b>Tweak config</b> changes ships and rules.</span></Hint>
-              : <Hint className="hint main">Esc pauses. <span className="phone:[display:none]"><b>Tweak config</b> changes ships and rules.</span>{muteKey && <> <b>{keyLabel(muteKey)}</b> toggles sound.</>}</Hint>}
+              ? <Hint className="hint main">Tap a ship to pick it and see its stats.</Hint>
+              : null}
           </div>
         </div>
       </div>
@@ -383,7 +381,6 @@ const Shortcut = ({ g, children }: GameProps & { children: ReactNode }) => (g.to
 /** One player's column of the picker: human or computer, then a ship (duel) or a budget and team (team battle). */
 function PlayerColumn({ g, i }: PlayerProps) {
   const pick = g.picks[i];
-  const k = g.config.controls.players[i];
   const o = g.online;
   const mine = !o || i === o.me;
   const gauntlet = g.mode === 'gauntlet', human = pick.human || gauntlet;
@@ -412,11 +409,8 @@ function PlayerColumn({ g, i }: PlayerProps) {
                   <p key={`${p} ${mode}`} className="col-start-1 row-start-1 m-0" style={{ visibility: p === i && mode === g.mode ? 'visible' : 'hidden' }}><PickerKeys g={g} i={p} mode={mode} /></p>)))}
               </div>)}
           </>)}
-        {/* A person's flight keys or the computer's skill, in the same place, so that switching between them moves nothing. */}
+        {/* (Out of sight for a person, to hold the room, so that switching to the computer moves nothing.) */}
         <div className={cx('grid items-center phone:flex-1 phone:max-[800px]:basis-full', g.touchUi && (human || o) && 'phone:max-[800px]:[display:none]')}>
-          {!g.touchUi && <p className={cx('keys fly col-start-1 row-start-1', keys, 'opacity-55')} style={{ visibility: human && mine ? 'visible' : 'hidden' }}>
-            In battle: {keyLabel(k.left)} {keyLabel(k.thrust)} {keyLabel(k.right)} fly · <Key code={k.primary} /> primary · <Key code={k.secondary} /> special
-          </p>}
           {!o && <SkillPicker g={g} i={i} hidden={human} />}
         </div>
       </div>
@@ -461,7 +455,7 @@ const LIST_HEIGHT = 'h-[46vh] min-h-0 phone:h-auto phone:flex-1';
 
 /** ...down to this much of the picker, which leaves 180 px for a list with the row over it (filter and sort, or budget). In a window shorter still the menu scrolls. */
 function leastPickerHeight(g: Game): string {
-  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */) + (g.touchUi ? (g.online ? 0 : 42 /* Skill */) : g.online ? 25 : 56 /* a line about the keys, and another or Skill */);
+  const rest = 61 + (g.online ? 0 : 39 /* Human / Computer */ + (g.touchUi ? 42 /* Skill */ : 56 /* a line about the keys, and Skill */));
   return `calc(min(46vh, 180px) + ${rest}px)`;
 }
 
@@ -670,31 +664,26 @@ const abilityName = (ship: ShipConfig, slot: Slot): string => ship[slot]?.name |
 
 /** The battle keys of each player at this keyboard, with their ship's ability names: on the pause screen. */
 function PauseKeys({ g }: GameProps) {
-  const { controls } = g.config;
   const ships = g.world?.ships ?? [];
   const o = g.online;
   const shown = ships.map((s, i) => ({ s, i })).filter(({ i }) => (o ? !o.watching && i === o.me : 'human' in (g.controllers[i] ?? {})));
   if (!shown.length) return null;
   const keys = (i: number, action: keyof PlayerKeys) => keysFor(g, i, action).join(' or ');
-  const muteKey = g.sound.status !== 'off' && controls.mute;
   return (
-    <div id="pause-keys" className="mt-2 flex flex-col items-center gap-2">
-      <div className="flex gap-4">
-        {shown.map(({ s, i }) => (
-          <Panel key={i} color={g.colors[i]} className={cx('keys', `p${i}`, 'w-64 px-3.5 py-2.5')}>
-            <h2 className="m-0 mb-1.5 text-base text-(--pc)">Player {i + 1}{o && ' (you)'} <Role>{s.cfg.name}</Role></h2>
-            <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
-              {([
-                ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
-                ['Thrust', keys(i, 'thrust')],
-                [abilityName(s.cfg, 'primary'), keys(i, 'primary')],
-                [abilityName(s.cfg, 'secondary'), keys(i, 'secondary')],
-              ] as const).map(([what, key]) => (
-                <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
-            </dl>
-          </Panel>))}
-      </div>
-      {muteKey && <Hint><Key code={muteKey} /> toggles sound.</Hint>}
+    <div id="pause-keys" className="mt-2 flex gap-4">
+      {shown.map(({ s, i }) => (
+        <Panel key={i} color={g.colors[i]} className={cx('keys', `p${i}`, 'w-64 px-3.5 py-2.5')}>
+          <h2 className="m-0 mb-1.5 text-base text-(--pc)">Player {i + 1}{o && ' (you)'} <Role>{s.cfg.name}</Role></h2>
+          <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">
+            {([
+              ['Turn', `${keys(i, 'left')}  ${keys(i, 'right')}`],
+              ['Thrust', keys(i, 'thrust')],
+              [abilityName(s.cfg, 'primary'), keys(i, 'primary')],
+              [abilityName(s.cfg, 'secondary'), keys(i, 'secondary')],
+            ] as const).map(([what, key]) => (
+              <div key={what} className="contents"><dt className="font-bold whitespace-pre">{key}</dt><dd className="m-0 opacity-80">{what}</dd></div>))}
+          </dl>
+        </Panel>))}
     </div>);
 }
 
@@ -1129,12 +1118,12 @@ const CLICK_WAIT = 400;
  */
 function SoundToggle({ g }: GameProps) {
   const st = g.sound.status;
-  const key = g.config.controls.mute ? keyLabel(g.config.controls.mute) : null;
+  const muteKey = g.config.controls.mute && !g.touchUi ? ` (${keyLabel(g.config.controls.mute)})` : '';
   // A press on the speaker can let sound start before it lifts. The label, and so the button's size, stays until the
   // press is over, or the click lands on whatever is behind where the button was.
   const [pressed, setPressed] = useState(false);
   const shown = pressed && st === 'on' ? 'locked' : st;
-  const label = shown === 'muted' ? `Muted${key && !g.touchUi ? ` (${key})` : ''}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
+  const label = shown === 'muted' ? `Muted${muteKey}` : shown === 'locked' ? (g.touchUi ? 'Tap for sound' : 'Press any key for sound') : '';
   const press = ({ pointerId }: ReactPointerEvent) => {
     unlocking.current = st === 'locked';
     if (st !== 'locked') return;
@@ -1169,7 +1158,7 @@ function SoundToggle({ g }: GameProps) {
   };
   return (
     <div ref={box} className="group absolute right-3 bottom-3 z-5">
-      <Button id="sound-toggle" title={st === 'muted' ? 'Sound is muted: click to unmute' : 'Click to mute'}
+      <Button id="sound-toggle" title={st === 'muted' ? `Sound is muted: click to unmute${muteKey}` : `Click to mute${muteKey}`}
               className={cx('flex items-center gap-1.5 bg-space/65 px-2.5 py-[5px] text-xs',
                             st === 'muted' && 'border-danger text-muted', st === 'locked' && 'motion-safe:animate-nudge text-gold')}
               onPointerDown={press} onClick={click} onKeyDown={(e) => { if (!e.repeat) unlocking.current = st === 'locked'; }}>

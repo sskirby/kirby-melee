@@ -22,6 +22,26 @@ test('the team battle tab shows teams', async () => {
   assert.doesNotMatch(p.text('players'), /surprise me/, 'no ship lists');
 });
 
+test('how to fly and how a gauntlet goes are told once, not all over the menu', async () => {
+  const p = await openGame(), rules = /8 ever harder computer ships.*Crew carries over/;
+  for (const mode of ['duel', 'team', 'gauntlet'] as const) {
+    p.game.setMode(mode);
+    assert.doesNotMatch(p.text('menu'), /In battle|Esc pauses|toggles sound|changes ships and rules/, mode);
+    assert.ok(p.buttons('menu').includes('Tweak config'), 'the way to the config editor stays');
+  }
+  assert.match(p.text('menu'), rules);
+  assert.doesNotMatch(p.text('gauntlet'), /crew|Upgrades|points/, 'the best runs stand alone');
+  p.game.showHowToPlay(true);
+  assert.match(p.text('how-to-play'), /Esc pauses/);
+  assert.match(p.text('how-to-play'), rules); // (seen on a phone only: e2e/how-to-play.spec.ts)
+  p.game.showHowToPlay(false);
+  p.game.startMatch({ seed: 1 });
+  p.press('Escape');
+  assert.ok(p.shows('pause-keys'));
+  assert.doesNotMatch(p.text('pause'), /toggles sound/);
+  assert.match(p.html('id="sound-toggle"'), /title="[^"]*\(M\)"/, 'the sound button names its key');
+});
+
 test('the hazards switch sets the arena\'s hazards for the next match, and the browser remembers it', async () => {
   let p = await openGame();
   const pressed = () => words(p.html('id="hazard-level"').match(/<button[^>]* aria-pressed="true".*?<\/button>/)![0]);
