@@ -408,10 +408,11 @@ export class AIPilot {
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
-    // A fold keeps our facing and drift: while it spools up, turn the way the enemy will face, and fly along with them.
+    // A fold keeps our facing and drift: while it spools up, turn the way the enemy will face, and catch up with them that way.
     if (s.spool?.ab.destination === 'behindEnemy' && enemy && !sit.danger) {
-      steer.heading = this.facingAfter(enemy, s.spool.t);
-      steer.thrust = true;
+      const facing = steer.heading = this.facingAfter(enemy, s.spool.t);
+      const speedThatWay = (e: Moving) => speedToward(e.vx, e.vy, cos(facing), sin(facing), 1);
+      steer.thrust = speedThatWay(s) < speedThatWay(enemy); // (any faster, and we'd fly into their back)
     }
 
     if (steer.heading !== null) {
@@ -700,7 +701,8 @@ export class AIPilot {
     const then = { x: enemy.x, y: enemy.y };
     w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
     const facing = this.facingAfter(enemy, ab.spoolTime);
-    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, ab.spoolTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
+    const turnTime = Math.max(0, ab.spoolTime - this.cfg.reactionTime * this.level.reactionTimeMultiplier); // we start turning at our next thought
+    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, turnTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
     const landing = foldSpot(w, s, then, facing, ab.behindDistance);
     if (!landing) return false; // too near the central body: the jump would go somewhere random
     const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;
