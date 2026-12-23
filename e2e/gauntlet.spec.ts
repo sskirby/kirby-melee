@@ -143,21 +143,23 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
         // (The lit tab's bolder name takes a few pixels, more in some fonts.)
         const moved = (await layout()).filter((box, i) => box.some((v, j) => typeof v === 'number' && Math.abs(v - (duel[i][j] as number)) > 8));
         expect(moved, `${width}x${height}`).toEqual([]);
-        const covered = await page.evaluate(async () => {
+        const covered = await page.evaluate(() => {
           const k = window.kirbyMelee, range = document.createRange(), hit: string[] = [];
+          let cards = 0;
           range.selectNodeContents(document.querySelector('#menu .intro')!);
           const text = range.getBoundingClientRect();
           for (const { id } of k.config.ships) {
             k.choose(0, id);
-            await new Promise(requestAnimationFrame);
             for (const card of document.querySelectorAll('.picked-sheet')) {
               const c = card.getBoundingClientRect();
+              if (c.width) cards++;
               if (c.width && c.right > text.left && c.left < text.right && c.bottom > text.top && c.top < text.bottom) hit.push(id);
             }
           }
-          return hit;
+          return { hit, cards: cards / k.config.ships.length };
         });
-        expect(covered, `${width}x${height}`).toEqual([]);
+        // (By touch there is no card beside the list to cover anything.)
+        expect(covered, `${width}x${height}`).toEqual({ hit: [], cards: hasTouch ? 0 : 1 });
       }
       if (!hasTouch) return;
       await page.locator('#btn-fight').tap();

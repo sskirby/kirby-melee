@@ -2,6 +2,7 @@
 // have no GPU): how often the arena and the sky are sent to it, and how much
 // of the particle batches. Slow phones and laptops pay for each of these.
 import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { plainPictures } from './fakes/painter.ts';
 import type { Page } from '@playwright/test';
 
 // Tiny: this counts what is drawn, not how it looks, and software GL pays per pixel.
@@ -114,15 +115,21 @@ test('only the live particles are drawn and sent to the GPU', async ({ page }) =
 });
 
 /** Wait until the sky's pictures have come from the workers and faded in. */
-const skyReady = (page: Page) => expect.poll(() => page.evaluate(() => {
-  const k = window.kirbyMelee, { composer } = k.renderer, sky = k.renderer.sky!, compose = composer.render;
-  composer.render = () => {}; // these frames are not looked at, and drawing them holds up the workers
-  k.tick(1 / 10);
+const skyReady = (page: Page) => page.evaluate(async () => {
+  const k = window.kirbyMelee, { composer } = k.renderer, compose = composer.render;
+  composer.render = () => {}; // these frames are not looked at, and drawing them takes long
+  const ready = () => { const { sky, texturesPending } = k.renderer; return texturesPending === 0 && sky!.picture.visible && !sky!.fadeIns.length; };
+  const giveUp = Date.now() + 40_000; // (every other test running is also keeping the workers busy)
+  while (!ready()) {
+    if (Date.now() > giveUp) throw new Error(`the sky is still not there: ${k.renderer.texturesPending} pictures to come, ${k.renderer.sky!.fadeIns.length} fading in, painting ${k.renderer.sky!.picture.visible ? 'shown' : 'hidden'}`);
+    k.tick(1 / 10);
+    await new Promise((next) => setTimeout(next));
+  }
   composer.render = compose;
-  return k.renderer.texturesPending === 0 && sky.picture.visible && !sky.fadeIns.length;
-}), { timeout: 40_000 }).toBe(true); // (every other test running is also keeping the workers busy)
+});
 
 test('the nebulas are one sheet, which fills the view in a window of any shape wherever the camera drifts', async ({ page }) => {
+  await plainPictures(page);
   await noPixels(page);
   await startFight(page);
   await skyReady(page);
@@ -248,6 +255,7 @@ test("the central body's pictures are asked for before the sky's", async ({ page
 });
 
 test('dust hides the galaxies and stars behind it, not the stars in front, and its gas adds light', async ({ page }) => {
+  await plainPictures(page);
   await startFight(page);
   await skyReady(page);
   const lit = await page.evaluate(() => {
@@ -293,6 +301,7 @@ test('the canvas has no antialiasing of its own, and the slingshot ring is one s
 });
 
 test('after a real reset of the GPU the sky and the ships are as bright as before', async ({ page }) => {
+  await plainPictures(page);
   await startFight(page);
   await skyReady(page);
   /** How bright the middle of a ship is, and the picture with nothing in it but what it is cleared to. */

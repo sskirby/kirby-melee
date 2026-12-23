@@ -4,6 +4,7 @@ import { test, expect, openGame, noPixels } from './fixtures.ts';
 test.use({ viewport: { width: 640, height: 400 } });
 
 test('a hit lights up the hull of the ship that took it, and leaves a decloak or transform flash alone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 200 }); // (it reads only a few pixels of each ship)
   await openGame(page);
   const seen = await page.evaluate(() => {
     const k = window.kirbyMelee, r = k.renderer;
@@ -21,7 +22,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
       r.render(w, dt);
       ctx.drawImage(canvas, 0, 0); // read in the same task as the draw, before the browser clears it
       return r.shipSpots(w).map(({ x, y }) => {
-        const k = W / window.innerWidth, d = ctx.getImageData(Math.round(x * k) - 8, Math.round(y * k) - 8, 16, 16).data;
+        const k = W / window.innerWidth, d = ctx.getImageData(Math.round(x * k) - 4, Math.round(y * k) - 4, 8, 8).data;
         let sum = 0;
         for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
         return sum / (d.length / 4) / 3;
@@ -39,7 +40,7 @@ test('a hit lights up the hull of the ship that took it, and leaves a decloak or
     // Once to have the shader built (a new one shows a frame or a few late).
     const [a] = w.ships;
     w.damageShip(a, 1);
-    for (let i = 0; i < 12; i++) r.render(w, 1 / 60);
+    passTime(12);
     const before = look(0);
     const [light, hard] = [1, 6].map((damage) => {
       w.damageShip(a, damage);
