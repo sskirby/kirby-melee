@@ -582,6 +582,30 @@ export class JoinError extends Error {
   }
 }
 
+/**
+ * What goes wrong online that players can mend themselves, by what they are told to do (check the code or the connection,
+ * reload, try another network or browser) and we can't by changing the game: kinds of JoinError, and of PeerJS's errors
+ * on a connection in use. They go to Sentry's logs; every other kind, a new one too, is reported as an error. So is a
+ * matchmaking server that can't be reached: it may be down or wrong in net.json, and a player who is offline reports nothing.
+ */
+const PLAYERS_TO_MEND: ReadonlySet<string> = new Set([
+  // The room: no such code, taken, or the host's page is closed or asleep ('timeout').
+  'peer-unavailable', 'full', 'timeout',
+  // One of the two has to reload.
+  'older', 'newer', 'version',
+  // The internet connection, also to the matchmaking server, once that was reached.
+  'load', 'download', 'lost', 'network', 'socket-closed', 'disconnected',
+  // No direct connection between the two networks, or one that dropped.
+  'closed', 'negotiation-failed', 'connection-closed',
+  'browser-incompatible',
+]);
+
+/** Those that are ours to mend if they come while the matchmaking server is still to be reached. */
+const SERVER_UNREACHED: ReadonlySet<string> = new Set(['timeout', 'network', 'socket-closed', 'disconnected']);
+
+/** Whether players can mend this kind of failure (at this step, if it was one of joining) themselves, so that it is no error of the game's. */
+export const playersCanMend = (kind: string, stage?: string): boolean => PLAYERS_TO_MEND.has(kind) && !(stage === 'server' && SERVER_UNREACHED.has(kind));
+
 const SERVER_LOST = 'Lost touch with the matchmaking server. Check your internet connection and try again.';
 const NO_DIRECT = 'Could not open a direct connection to the other player. Some networks (strict firewalls, some office, school and mobile networks) block it: try again, or try another network such as a phone hotspot.';
 export const NO_GAME = 'No game with that code. Check it, or ask your friend to host again.';

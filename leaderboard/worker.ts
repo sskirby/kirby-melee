@@ -5,8 +5,8 @@
 //
 // Cloudflare refuses a Worker that exports anything but its default (types are fine).
 //
-// It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), and reads and
-// writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
+// It never plays a run: the free plan gives a request 10 ms. A GitHub job does (tools/leaderboard.ts), which this starts
+// when a run comes in and none were waiting. That job reads and writes the database itself, so there is nothing here that anyone could use to get a run on the list unchecked.
 
 import { asSentRun, LISTED, MAX_KEYS_LENGTH, SEASON, type Refusal, type ShownRun } from '../src/sent-run.ts';
 import { nameToShow } from './names.ts';
@@ -20,13 +20,16 @@ interface Statement {
   bind(...values: (string | number)[]): Statement;
   first<T>(): Promise<T | null>;
   all<T>(): Promise<{ results: T[] }>;
-  run(): Promise<{ meta: { changes: number } }>;
 }
 export interface Env {
   DB: Database;
   /** Counts what each address sent in the last minute (wrangler.json). */
   SENDING: { limit(by: { key: string }): Promise<{ success: boolean }> };
+  /** A token of GitHub's that may start the repository's workflows. Without one, runs wait for GitHub's own timer, which can be hours late. */
+  GITHUB_TOKEN?: string;
 }
+/** What Cloudflare lets a Worker do besides answering: work on after the answer has gone. */
+interface Context { waitUntil(work: Promise<unknown>): void }
 
 /** How many runs may wait to be checked, so that nobody can fill the database, or keep the job busy for days. */
 const MAX_WAITING = 500;
@@ -77,7 +80,34 @@ async function bodyOf(request: Request): Promise<string | null> {
   return text;
 }
 
-async function take(request: Request, env: Env): Promise<Response> {
+const HOUR_MS = 60 * 60_000;
+/** How far apart the timer's ticks are. */
+const TICK_MS = 5 * 60_000;
+
+/** The workflow that checks runs. */
+const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
+
+/**
+ * Have the waiting runs checked now, unless a check is on its way or at work. (If two ask at the same moment, GitHub
+ * still runs one at a time: `concurrency` in the workflow.)
+ */
+async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
+  if (!GITHUB_TOKEN) return;
+  // (GitHub answers nobody who doesn't say who they are.)
+  const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' };
+  const latest = await fetch(`${CHECK}/runs?per_page=1`, { headers });
+  if (latest.ok) {
+    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string }[] };
+    if (run && run.status !== 'completed') return;
+  }
+  const res = await fetch(`${CHECK}/dispatches`, { method: 'POST', headers, body: JSON.stringify({ ref: 'main' }) });
+  if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
+}
+
+/** The run that has waited longest, and how many wait. */
+const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first, MIN(sent_at) AS since FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null; since: number | null }>())!;
+
+async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
   const { success } = await env.SENDING.limit({ key: senderOf(request.headers.get('cf-connecting-ip') ?? '') });
   if (!success) return refuse(429, 'too-often');
@@ -88,16 +118,18 @@ async function take(request: Request, env: Env): Promise<Response> {
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  const waiting = await env.DB.prepare(`SELECT COUNT(*) AS n FROM runs WHERE status = 'unchecked'`).first<{ n: number }>();
-  if (waiting!.n >= MAX_WAITING) return refuse(503, 'full');
-  const { meta } = await env.DB.prepare(
-    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
-  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).run();
-  return meta.changes ? answer(202, { taken: true }) : refuse(409, 'sent-before');
+  if ((await waiting(env)).n >= MAX_WAITING) return refuse(503, 'full');
+  const stored = await env.DB.prepare(
+    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
+  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).first<{ id: number }>();
+  if (!stored) return refuse(409, 'sent-before');
+  // (Only the first in line asks, so a flood of runs asks once. The timer below sees to any that its check doesn't take.)
+  if ((await waiting(env)).first === stored.id) context.waitUntil(startCheck(env));
+  return answer(202, { taken: true });
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, context: Context): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname !== '/runs') return answer(404, { error: 'not-found' });
     if (request.method === 'GET') {
@@ -105,7 +137,16 @@ export default {
       return Number.isInteger(season) && season > 0 && season <= SEASON ? list(env, season) : answer(400, { error: 'season' });
     }
     // The game sends its run as plain text: a browser asks for leave first (OPTIONS) before it sends JSON to another site.
-    if (request.method === 'POST') return take(request, env);
+    if (request.method === 'POST') return take(request, env, context);
     return answer(405, { error: 'method' });
+  },
+  /**
+   * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
+   * When one has waited for an hour, the check itself seems to fail, and is started only once an hour.
+   */
+  async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
+    const { since } = await waiting(env);
+    if (since === null) return;
+    if (scheduledTime - since < HOUR_MS || scheduledTime % HOUR_MS < TICK_MS) await startCheck(env);
   },
 };

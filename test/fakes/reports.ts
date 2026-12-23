@@ -34,7 +34,8 @@ Object.assign(globalThis, {
 
 // What it uses of Sentry's library.
 export const init = (): void => { sentry.loaded = true; };
-export const setTag = (): void => {};
+export const setTags = (): void => {};
+export const getGlobalScope = () => ({ setAttributes(): void {} });
 export const browserTracingIntegration = (): object => ({});
 export function captureException(err: Error, { tags = {} }: { tags?: Record<string, string> } = {}): void { errors.push({ err, tags }); }
 const log = (line: string, attributes: Record<string, string>): void => { logs.push({ line, attributes }); };
