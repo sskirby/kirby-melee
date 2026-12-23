@@ -9,9 +9,10 @@ import { World } from '../src/sim.ts';
 import { HAZARD_LEVELS } from '../src/hazard-level.ts';
 import { countActive } from '../src/sim/abilities.ts';
 import { isOwn } from '../src/sim/common.ts';
+import { takeTurns } from '../src/sim/ships.ts';
 import { unpackInput } from '../src/net.ts';
 import { radians } from '../src/angles.ts';
-import type { Ability, ShipConfig, Slot } from '../src/types.ts';
+import type { Ability, ImprobabilityAbility, ShipConfig, Slot } from '../src/types.ts';
 
 const SLOTS: Slot[] = ['primary', 'secondary'];
 const abilities = (cfg: ShipConfig) => SLOTS.map((slot) => cfg[slot]).filter((ab): ab is Ability => !!ab);
@@ -85,6 +86,43 @@ test('fights: whatever the ships and keys, the rules hold on every step', () => 
     }
   }
 }, { runs: 120 }));
+
+test('turns: the ships end up the same whichever of them is player 1', () => {
+  const start = fc.record({ ship, effect: fc.constantFrom<ImprobabilityAbility['effects'][number]['kind']>('swap', 'petunias', 'whale', 'tea', 'spin', 'jump'), crew: fc.constantFrom(1, 3, 100), energy: fc.constantFrom(3, 8, 100), cloak: fc.constantFrom(0, 0, 2), vx: fc.integer({ min: -50, max: 50 }), facing: fc.integer({ min: -3, max: 3 }) });
+  const turns = fc.record({ a: start, b: start, gap: fc.integer({ min: 60, max: 400 }), roll: fc.nat(99), rock: fc.boolean(), keys: fc.array(fc.tuple(fc.nat(31), fc.nat(31)), { minLength: 1, maxLength: 4 }) });
+  return check(turns, ({ a, b, gap, roll, rock, keys }) => {
+    /** With an improbability that always does the same, so that the two can differ. */
+    const luck = ({ ship, effect }: typeof a) => {
+      const cfg = byId(ship);
+      return cfg.secondary?.type === 'improbability' ? { ...cfg, secondary: { ...cfg.secondary, effects: [{ kind: effect, weight: 1 }] } } : cfg;
+    };
+    /** Everything alive after those turns, first what is on the side of `a`. */
+    const end = (swapped: boolean) => {
+      const order = swapped ? [1, 0] : [0, 1], start = [a, b];
+      const w = new World(calm, order.map((i) => luck(start[i])), { seed: 1 });
+      // The same luck for both: they would draw their numbers in another order.
+      w.rng = Object.assign(() => roll / 100, { range: (lo: number, hi: number) => lo + (hi - lo) * roll / 100, state: 0 });
+      const mine = order.map((i) => w.ships[i]);
+      mine.forEach((s, i) => {
+        const { crew, energy, cloak, vx, facing } = start[i];
+        w.arena.place(s, i * (mine[0].r + mine[1].r + gap), 600);
+        Object.assign(s, { vx, vy: 0, angle: radians((i ? Math.PI : 0) + facing / 10), crew: Math.min(s.crew, crew), energy: Math.min(s.energy, energy), cloak });
+      });
+      if (rock) w.spawnAsteroid({ x: mine[0].r + 30, y: 600, vx: 0, vy: 0, r: 10 });
+      // Each press lasts long enough for a charged beam to go off and a repeat to come round.
+      for (const press of keys) {
+        for (let i = 0; i < 20; i++) takeTurns(w, order.map((at) => unpackInput(press[at])));
+        for (const p of w.projectiles) { p.x += p.vx * 0.3; p.y += p.vy * 0.3; } // so that they meet the other's next press
+      }
+      const facts = (e: object) => JSON.stringify(e, (key, v) => {
+        if (['id', 'player', 'cfg', 'ab', 'hit', 'owner', 'launcher', 'target', 'tether', 'tractorTarget', 'attached'].includes(key)) return undefined;
+        return typeof v === 'number' ? Math.round(v * 1e4) / 1e4 + 0 : v;
+      });
+      return [...mine.map((s) => [facts(s), ...[...w.projectiles, ...w.drones, ...w.walls].filter((e) => e.alive && e.owner === s).map(facts).sort()]), w.solidAsteroids().map(facts).sort()];
+    };
+    assert.deepEqual(end(true), end(false));
+  }, { runs: 3000 });
+});
 
 test('jumps: none lands in the central body, outside the arena, or near an enemy it was to escape', () => {
   const jumpers = ships.flatMap((s) => SLOTS.filter((slot) => s[slot]?.type === 'blink' || s[slot]?.type === 'teleport').map((slot) => ({ id: s.id, slot })));

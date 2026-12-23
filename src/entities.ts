@@ -175,6 +175,20 @@ export interface Projectile extends Body {
   look: string;
 }
 
+/**
+ * While the ships take their turns (takeTurns, src/sim/ships.ts): what keeps the order they take them in from mattering.
+ * What one does to anything the others could notice waits here until all have done the same part of their turn.
+ */
+export interface Turns {
+  after: (() => void)[];
+  /** What was switched on that hits others, to do with the attacks: a dive's damage, an improbable swap. Null once they attack. */
+  strikes: (() => void)[] | null;
+  /** The ships out of crew: they blow up once every hit of this part has landed. */
+  dying: Set<Ship>;
+  /** Shots and drones from this id on were launched in these turns: no beam hits them yet (isNew). */
+  firstNew: number;
+}
+
 /** A short-lived pocket of gravity (singularity). */
 export interface Well extends Moving {
   id: number;

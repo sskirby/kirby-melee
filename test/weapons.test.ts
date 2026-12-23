@@ -73,7 +73,7 @@ test('a transporter charge appears beside the enemy, drifts with it and blows up
   assert.equal(w.projectiles.length, 1);
   const bomb = w.projectiles[0];
   assert.ok(w.arena.distance(bomb, t) < t.r + bomb.r + 20);
-  assert.equal(bomb.vx, 30);
+  assert.equal(bomb.vx, t.vx);
   const crew = t.crew;
   run(w, ab.lifetime - 0.1);
   assert.equal(t.crew, crew, 'nothing until the fuse runs out');
@@ -640,6 +640,62 @@ test('two shots that can be shot down take each other out', () => {
   assert.deepEqual([a.alive, b.alive], [false, false]);
 });
 
+test('a shot that shoots down a missile or a mine is used up, unless it pierces or is flak', () => {
+  /** Puts player 1's shot in the middle of two of player 2's, and says what is left. */
+  const meet = (id: string, slot: Slot, foe: string, foeSlot: Slot, first = true) => {
+    const { w, s, t } = duel(id, foe, { rules: weightless });
+    const fire = [() => w.useAbility(s, slot), () => { w.useAbility(t, foeSlot); t.cd[foeSlot] = 0; w.useAbility(t, foeSlot); }];
+    for (const f of first ? fire : fire.reverse()) f();
+    for (const p of w.projectiles) Object.assign(p, { x: 0, y: 900 });
+    const shot = w.projectiles.find((p) => p.owner === s)!;
+    w.collide();
+    const left = () => w.projectiles.filter((p) => p.alive && p.owner === t).length;
+    return { w, shot, left: left() };
+  };
+  // Whichever was fired first.
+  for (const first of [true, false]) {
+    const bolt = meet('talon_interceptor', 'primary', 'talon_interceptor', 'secondary', first);
+    assert.deepEqual([bolt.shot.alive, bolt.left], [false, 1], 'a bolt stops at the first missile');
+  }
+  const mine = meet('talon_interceptor', 'primary', 'mire_leech', 'secondary');
+  assert.deepEqual([mine.shot.alive, mine.left], [false, 1], 'and at the first mine');
+  for (const id of ['teardrop_probe', 'torch_corvette']) {
+    const through = meet(id, 'primary', 'talon_interceptor', 'secondary');
+    assert.deepEqual([through.shot.alive, through.left], [true, 0], `${id} flies on`);
+  }
+});
+
+test('a shot that carries something leaves it where it shoots a missile down', () => {
+  const at = (id: string, slot: Slot, aCfg = byId(id), foe = 'talon_interceptor') => {
+    const { w, s, t } = duel(id, foe, { aCfg, rules: weightless });
+    w.useAbility(s, slot);
+    const [shot] = w.projectiles;
+    w.useAbility(t, 'secondary');
+    for (const p of w.projectiles) Object.assign(p, { x: 0, y: 900 });
+    w.collide();
+    return { w, shot, missile: w.projectiles.find((p) => p.owner === t)! };
+  };
+  const charge = at('singularity_frigate', 'secondary');
+  assert.deepEqual([charge.shot.alive, charge.missile.alive, charge.w.wells.length], [false, false, 1]);
+  const storm = at('psion_arbiter', 'secondary');
+  assert.deepEqual([storm.shot.alive, storm.missile.alive, storm.w.zones.length], [false, false, 1]);
+  const disruptor = at('formic_breaker', 'secondary');
+  assert.deepEqual([disruptor.shot.alive, disruptor.missile.alive], [false, false]);
+  assert.ok(disruptor.w.events.some((e) => e.type === 'explosion' && e.what === 'blast'), 'it goes off');
+  const disc = at('grid_lightjet', 'primary');
+  assert.deepEqual([disc.shot.alive, disc.shot.returning, disc.missile.alive], [true, true, false], 'a disc turns back');
+  const bomb = at('ragnarok_ark', 'secondary');
+  assert.deepEqual([bomb.shot.alive, bomb.missile.alive], [true, false], 'a bomb on a timer waits for it');
+  // Two that only a mod has.
+  const mine = at('mire_leech', 'secondary', withAbility('mire_leech', 'secondary', { shootable: false }));
+  assert.deepEqual([mine.shot.alive, mine.missile.alive], [true, false], 'so does a mine for a ship');
+  const shell = at('bastion_carrier', 'primary', withAbility('bastion_carrier', 'primary', { destroysProjectiles: false }));
+  assert.deepEqual([shell.shot.alive, shell.missile.alive, shell.w.zones.length], [false, false, 1], 'a shell bursts');
+  // A nova bomb goes off when it is hit, and its blast takes the shot with it.
+  const caught = at('singularity_frigate', 'secondary', undefined, 'nova_ascendant');
+  assert.deepEqual([caught.shot.alive, caught.missile.alive, caught.w.wells.length], [false, false, 0]);
+});
+
 test('a piercing shot goes on through a ship to what is behind it, hitting each once', () => {
   const { w, s, t } = duel('teardrop_probe', 'dominion_wedge');
   const rock = w.spawnAsteroid({ x: 450, y: 400, vx: 0, vy: 0, r: 34 }), hp = rock.hp;
@@ -782,6 +838,13 @@ test('a burst ends for good with a shutdown, the ship, a cloak, a jump or all it
   assert.equal(after(({ w }) => { w.step([{ secondary: true }]); }, five, byId('dawnstar_battleship').secondary), 1, 'a beam that charges');
   // The shots are gone well before the burst would be over, but it doesn't start up again.
   assert.equal(after(() => {}, { salvo: { count: 5, interval: 0.1 }, maxActive: 2, lifetime: 0.25 }), 2);
+});
+
+test('a burst that starts from a cloak goes on, as the shot takes the cloak off', () => {
+  const { w, s } = duel('kharr_raptor', 'dominion_wedge', { aCfg: withAbility('kharr_raptor', 'primary', { ...five, count: 1 }) });
+  s.cloak = 3;
+  w.step([{ primary: true }]);
+  assert.deepEqual([s.cloak, s.salvo.primary?.left], [0, 4]);
 });
 
 test('a charged burst let go of during a cloak, a jump or a charging beam is one round', () => {
