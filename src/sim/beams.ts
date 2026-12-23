@@ -66,7 +66,7 @@ function beamHit(world: World, s: Ship, ab: BeamSpec, t: Exclude<BeamTarget, Cen
     if (!s.alive || s.crew >= s.crewMax) return;
     s.crew = Math.min(s.crewMax, s.crew + ab.crewStolen!);
     world.emit({ type: 'heal', id: s.id, x: s.x, y: s.y, color: ab.color });
-  });
+  }, 2);
 }
 
 /** Everything in the beam's way, nearest first, with how far down the beam each is met. */

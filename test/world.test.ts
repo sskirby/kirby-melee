@@ -161,15 +161,27 @@ test('a ship that fires as it cloaks, jumps or dives fires first, from where it 
     assert.ok(w.events.some((e) => e.type === 'beam') && s.energy < 2, 'with energy for one, the gun');
   }
   for (const { s } of both('tomb_scythe')) assert.ok(s.shield > 0);
+  for (const { s, w } of both('kharr_raptor', (s) => { s.cloak = 3; })) {
+    assert.ok(s.cloak > 3 && w.events.some((e) => e.type === 'decloak'), 'one that fires from its cloak puts on a new one');
+  }
+  // Destroyed or shut down as it fires, it does not get to the other one, nor pay for it.
+  const raptor = bothWays(byId('kharr_raptor'), byId('mire_leech'), [BOTH, FIRE], (s, w) => ({ alive: s.alive, cloaks: w.events.filter((e) => e.type === 'cloak').length }), (a) => { a.crew = 1; });
+  assert.deepEqual(raptor.map((r) => r.a), same({ alive: false, cloaks: 0 }));
+  const raider = bothWays(byId('chrome_raider'), byId('hex_bloom'), [BOTH, { secondary: true }], (s, w) => ({ stopped: s.status.shutdown > 0, spool: s.spool, shots: w.projectiles.length }), (a, b) => { b.x = a.x + (b.x > a.x ? 150 : -150); });
+  for (const { a } of raider) assert.deepEqual(a, { stopped: true, spool: null, shots: a.shots });
 });
 
-test('of two abilities that rule each other out, a ship that uses both at once gets and pays for one', () => {
+test('of two abilities that rule each other out, a ship that uses both at once gets and pays for one, and otherwise both', () => {
   const shield = ability(byId('tomb_scythe'), 'secondary', 'shield');
   const cfg = { ...byId('tomb_scythe'), primary: shield };
   const { w, s } = duel('tomb_scythe', 'dominion_wedge', { aCfg: cfg });
   const before = s.energy;
   w.step([BOTH]);
   assert.ok(s.shield > 0 && s.energy > before - 1.5 * shield.energyCost);
+  // Those that don't both go.
+  const both = duel('tomb_scythe', 'dominion_wedge', { aCfg: { ...cfg, primary: ability(byId('variable_kestrel'), 'secondary', 'transform') } });
+  both.w.step([BOTH]);
+  assert.deepEqual([both.s.mode, both.s.shield > 0], [1, true]);
 });
 
 test('ships that shoot down each other\'s bombs in the same step are both hurt by their own, whichever player is first', () => {
@@ -183,6 +195,17 @@ test('ships that shoot down each other\'s bombs in the same step are both hurt b
   const { a } = lost[0];
   assert.ok(a > 0);
   assert.deepEqual(lost, same({ a, b: a }));
+});
+
+test('stolen crew does not save the thief from a bomb that goes off in the same step, whichever player is first', () => {
+  const thief = { ...byId('nova_ascendant'), primary: byId('mire_leech').primary };
+  const crew = bothWays(thief, byId('mire_leech'), [FIRE, FIRE], crewOf, (a, b, w) => {
+    a.crew = ability(a.cfg, 'secondary', 'projectile').explode!.damage;
+    b.x = a.x + (b.x > a.x ? 200 : -200);
+    w.useAbility(a, 'secondary');
+    Object.assign(w.projectiles[0], { x: (a.x + b.x) / 2, y: a.y, vx: 0, vy: 0 });
+  }).map((r) => r.a);
+  assert.deepEqual(crew, same(0));
 });
 
 test('improbability drives, and pulses with them, do the same whichever player is first', () => {

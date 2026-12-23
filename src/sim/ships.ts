@@ -4,12 +4,12 @@
 import { degrees, normAngle, times, toRadians, turned, turnIn } from '../angles.ts';
 import { inverseMass, kick, limitSpeed, moveApart, speedAlong, speedOf } from '../motion.ts';
 import { SLOTS } from '../abilities/index.ts';
-import { EMPTY_INPUT, TRAIL_STEP } from './common.ts';
+import { EMPTY_INPUT, TRAIL_STEP, afterTurns } from './common.ts';
 import { chargeShot, useAbility, release, channel, isSwitchedOn, jump } from './abilities.ts';
 import { fireBeam } from './beams.ts';
 import { damageShip, isGuarded, settle } from './damage.ts';
 import type { World } from '../sim.ts';
-import type { Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
+import type { Ability, Color, Input, Slot, StatMultipliers, StatusConfig, TetherConfig } from '../types.ts';
 import type { Moving, Ship, Target, Turns } from '../entities.ts';
 import { rampUp } from '../curves.ts';
 import { cos, hypot, sin } from '../trig.ts';
@@ -98,10 +98,12 @@ function switchOn(world: World, s: Ship, keys: Keys): void {
     }
   }
   const input = obeyed(s, keys);
+  let used: Ability['type'] | null = null;
   for (const slot of SLOTS) {
     const ab = s.cfg[slot];
-    // (One at a time: the next sees what the first has done.)
-    if (ab && input[slot] && isSwitchedOn(ab) && !waitsForShot(s, slot, input) && useAbility(world, s, slot, justPressed(s, slot))) return;
+    // (What the first does counts only once both ships are done, so what it rules out is judged here.)
+    if (!ab || !input[slot] || !isSwitchedOn(ab) || waitsForShot(s, slot, input) || (used && (used === 'teleport' || used === ab.type))) continue;
+    if (useAbility(world, s, slot, justPressed(s, slot))) used = ab.type;
   }
 }
 
@@ -111,18 +113,19 @@ function waitsForShot(s: Ship, slot: Slot, input: Keys): boolean {
   return ab.type !== 'shield' && ab.type !== 'buff' && !!gun && !isSwitchedOn(gun) && !!input[other];
 }
 
-const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver?.[slot];
+/** Whether a key went down in this step. */
+export const justPressed = (s: Ship, slot: Slot) => !s.prev[slot] && !s.heldOver?.[slot];
 
 /** The last part: everything that does something to others. */
 function attack(world: World, s: Ship, keys: Keys): void {
   const c = s.cfg, input = obeyed(s, keys);
-  let last: (() => void) | null = null;
+  let after: { slot: Slot; pressed: boolean } | null = null;
   updateOngoing(world, s);
   for (const slot of SLOTS) {
     const ab = c[slot];
     if (!ab) continue;
     if (isSwitchedOn(ab)) {
-      if (input[slot] && waitsForShot(s, slot, input)) last = () => { useAbility(world, s, slot, justPressed(s, slot)); };
+      if (input[slot] && waitsForShot(s, slot, input)) after = { slot, pressed: justPressed(s, slot) };
       continue;
     }
     const held = !!input[slot], was = !!s.prev[slot], pressed = held && justPressed(s, slot);
@@ -140,7 +143,11 @@ function attack(world: World, s: Ship, keys: Keys): void {
     if (!held) s.heldShot[slot] = false;
     if (!held && was) release(world, s, slot);
   }
-  last?.();
+  // (Unless a hit destroys it or shuts it down first.)
+  if (after) {
+    const { slot, pressed } = after;
+    afterTurns(world, () => { if (s.alive && s.status.shutdown <= 0) useAbility(world, s, slot, pressed); }, 4);
+  }
   // A shutdown lets go of every key for the pilot. One that was down before it and still is hasn't been pressed anew.
   const heldOver = (slot: Slot) => !!keys[slot] && (!!s.prev[slot] || !!s.heldOver?.[slot]);
   s.heldOver = s.status.shutdown > 0 ? { primary: heldOver('primary'), secondary: heldOver('secondary') } : null;

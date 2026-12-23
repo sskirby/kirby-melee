@@ -6,7 +6,7 @@ import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
 import { TRAIL_STEP, afterTurns, withAttacks, isCloaked, isOwn, type JumpSpec } from './common.ts';
-import { statMultiplier, applyStatus, decloak } from './ships.ts';
+import { statMultiplier, applyStatus, decloak, justPressed } from './ships.ts';
 import { fireProjectiles, burst, shootDown } from './projectiles.ts';
 import { fireBeam, inRange, autoTarget } from './beams.ts';
 import { damage, damageAsteroid } from './damage.ts';
@@ -45,8 +45,8 @@ export function chargeShot(world: World, s: Ship, ab: ProjectileAbility, slot: S
 }
 
 /** There isn't the energy for this ability: say so if its key has only just gone down, not at every step of a held one. */
-function refuse(world: World, s: Ship, slot: Slot): void {
-  if (!s.prev[slot] && !s.heldOver?.[slot]) world.emit({ type: 'refused', id: s.id, slot });
+function refuse(world: World, s: Ship, slot: Slot, pressed: boolean): void {
+  if (pressed) world.emit({ type: 'refused', id: s.id, slot });
 }
 
 /** Is there the energy to use this ability now? For a held one, enough to run for a moment (TOO_SHORT). */
@@ -68,8 +68,8 @@ export function isPowered(world: World, s: Ship, slot: Slot): boolean {
 }
 
 /** Pay for an ability. False if it can't be used yet, or there isn't the energy. */
-export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
-  if (!hasEnergyFor(s, ab)) { refuse(world, s, slot); return false; }
+export function spend(world: World, s: Ship, slot: Slot, ab: Ability, pressed = justPressed(s, slot)): boolean {
+  if (!hasEnergyFor(s, ab)) { refuse(world, s, slot, pressed); return false; }
   if (s.cd[slot] > 0) return false;
   world.useEnergy(s, ab.energyCost);
   // A transformation flips once per press, so it needs no slower rate to keep one press from
@@ -78,7 +78,7 @@ export function spend(world: World, s: Ship, slot: Slot, ab: Ability): boolean {
   return true;
 }
 
-/** `pressed` is true on the step the key went down (for transformations). */
+/** `pressed` is true on the step the key went down (for transformations, and for telling the player there isn't the energy). */
 export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): boolean {
   const ab = s.cfg[slot];
   if (!ab) return false;
@@ -101,7 +101,7 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
   if (ab.type === 'projectile' && ab.spawnAt === 'enemy' && !inRange(world, s, world.enemyOf(s), ab.range ?? 0)) return false;
   let aim: Body | null = null;
   if (ab.type === 'beam' && ab.autoAim) { aim = autoTarget(world, s, ab); if (!aim) return false; }
-  if (!spend(world, s, slot, ab)) return false;
+  if (!spend(world, s, slot, ab, pressed)) return false;
 
   // Attacking reveals a cloaked ship; the first shot hits harder.
   let mult = 1;
@@ -117,13 +117,10 @@ export function useAbility(world: World, s: Ship, slot: Slot, pressed = true): b
     world.useEnergy(s, s.energy);
   }
 
-  // What changes the ship waits for the others to switch theirs on, or, used along with a shot, until all their attacks
-  // have landed. (An improbability sees to the first of those itself.)
+  // What changes the ship waits for the others to switch theirs on. (An improbability sees to that itself.)
   const use = () => { doAbility(world, s, slot, ab, mult, aim); };
-  if (!isSwitchedOn(ab)) use();
-  else if (world.turns && !world.turns.strikes) afterTurns(world, () => { if (s.alive) use(); }, 4);
-  else if (ab.type === 'improbability') use();
-  else afterTurns(world, use);
+  if (isSwitchedOn(ab) && ab.type !== 'improbability') afterTurns(world, use);
+  else use();
   return true;
 }
 
@@ -230,7 +227,7 @@ export function channel(world: World, s: Ship, ab: ChannelAbility, slot: Slot, h
   if (running) { s.channel = null; s.tractorTarget = null; }
   const cost = ab.drainPerSecond * world.dt;
   const restart = Math.min(s.cfg.energy.max, ab.drainPerSecond * world.heldRestartSeconds);
-  if (pressed && !hasEnergyFor(s, ab)) refuse(world, s, slot);
+  if (pressed && !hasEnergyFor(s, ab)) refuse(world, s, slot, true);
   if (pressed || s.energy >= restart) s.ranDry[slot] = false;
   if (held && s.energy < cost) s.ranDry[slot] = true;
   if (!held || s.ranDry[slot]) return;
@@ -298,7 +295,7 @@ export function improbable(world: World, s: Ship, ab: ImprobabilityAbility): voi
   // (Swaps go before the rest, so that two in one step come out the same whichever ship is first.)
   const { turns } = world, soon = !turns?.strikes; // it waited for the attacks already
   if (!turns || (!soon && (kind === 'jump' || kind === 'tea'))) happen(world, s, ab, kind);
-  else withAttacks(world, () => afterTurns(world, () => { if (s.alive) happen(world, s, ab, kind); }, (soon ? 1 : 6) + (kind === 'swap' ? 0 : 1)));
+  else withAttacks(world, () => afterTurns(world, () => { if (s.alive) happen(world, s, ab, kind); }, (soon ? 2 : 7) + (kind === 'swap' ? 0 : 1)));
 }
 
 function happen(world: World, s: Ship, ab: ImprobabilityAbility, kind: ImprobabilityAbility['effects'][number]['kind']): void {
@@ -390,7 +387,7 @@ export function blink(world: World, s: Ship, ab: BlinkAbility): void {
  * where it lands `distance` on, including what it overlaps at either end.
  * Enemy shots in the way are destroyed. A dive that finds nowhere to land
  * goes nowhere (`distance` 0) and hurts only what the ship is touching.
- * An enemy that jumps in the same step is met where it lands.
+ * An enemy that jumps in the same step, without firing first, is met where it lands.
  */
 function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: number): void {
   const pool: (Target | Asteroid | Projectile)[] = [...world.hostileTargets(s), ...world.solidAsteroids(), ...world.projectiles.filter((p) => p.owner.player !== s.player)];

@@ -230,7 +230,7 @@ export function shootDown(world: World, p: Projectile, x = p.x, y = p.y): void {
   p.alive = false;
   // (Two shot down in the same turns both go off, though each is in the other's blast.)
   if (p.explode) { afterTurns(world, () => detonate(world, p)); return; }
-  if (p.flak) { afterTurns(world, () => burstFlak(world, p)); return; }
+  if (p.flak) { burstFlak(world, p); return; }
   world.emit({ type: 'impact', x, y, color: p.color, by: shotBy(p) });
 }
 

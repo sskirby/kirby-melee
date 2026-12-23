@@ -49,8 +49,8 @@ export const isOwn = (e: Projectile | Drone, s: Ship, ab: Ability) =>
 /**
  * Do something at once or, while the ships take their turns, when every ship has done this part of its own. It waits
  * `rounds` rounds, so that nothing hangs on which of two things in the same round comes first. From an attack, they are:
- * 1. hits, pushes and recoil; 2. bombs shot down going off, pulses, crew stolen; 3. effectors turning shots; 4. what a
- * ship switches on after its own shot; 5. what a dive like that meets; 6. an improbable swap; 7. what else an improbability does to others.
+ * 1. hits, pushes and recoil; 2. bombs shot down going off, pulses; 3. effectors turning shots, crew stolen; 4. a ship
+ * uses what waited for its own shot; 5. that takes effect; 6. what such a dive meets; 7. an improbable swap; 8. what else an improbability does to others.
  */
 export function afterTurns(world: World, act: () => void, rounds = 1): void {
   if (!world.turns) act();
