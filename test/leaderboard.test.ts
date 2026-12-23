@@ -1,7 +1,7 @@
 // The shared leaderboard: its service (leaderboard/worker.ts), and the job that plays its runs again (tools/leaderboard.ts).
-import { after, test } from 'node:test';
+import { after, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,18 +17,23 @@ const RUN: SentRun = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed:
 const NOW = Date.UTC(2026, 11, 23), DAY = 24 * 60 * 60 * 1000;
 
 /** The service with an empty database. `limit`: how many runs each address may send. */
-function service(limit = Infinity) {
+function service(limit = Infinity, token?: string) {
   const { db, query } = leaderboardDatabase(), sent = new Map<string, number>();
-  let env = { DB: db, SENDING: { limit: async ({ key }: { key: string }) => { sent.set(key, (sent.get(key) ?? 0) + 1); return { success: sent.get(key)! <= limit }; } } };
+  const work: Promise<unknown>[] = [];
+  let env = { DB: db, GITHUB_TOKEN: token, SENDING: { limit: async ({ key }: { key: string }) => { sent.set(key, (sent.get(key) ?? 0) + 1); return { success: sent.get(key)! <= limit }; } } };
   const ask = async (at: string, init?: RequestInit) => {
-    const res = await worker.fetch(new Request(`https://scores.test${at}`, init), env);
+    const res = await worker.fetch(new Request(`https://scores.test${at}`, init), env, { waitUntil: (w) => { work.push(w); } });
     assert.equal(res.headers.get('access-control-allow-origin'), '*', 'the game may read every answer');
     return { status: res.status, body: await res.json() as { error?: string; runs?: ShownRun[] } };
   };
   const post = (body: unknown, from = '1.2.3.4') => ask('/runs', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'cf-connecting-ip': from } });
   /** The list as a Worker that has just started gives it out: one remembers its answers for a minute. */
   const list = async () => { env = { ...env, DB: { prepare: (sql) => db.prepare(sql) } }; return (await ask(`/runs?season=${SEASON}`)).body.runs!; };
-  return { query, ask, post, list };
+  /** Cloudflare's timer goes off. */
+  const timer = (at = Date.now()) => worker.scheduled({ scheduledTime: at }, env);
+  /** All that the service went on doing after its answers is done. */
+  const settled = () => Promise.all(work);
+  return { query, ask, post, list, timer, settled };
 }
 const passes = (id: number, points = RUN.points, season = SEASON): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 } });
 
@@ -90,6 +95,108 @@ test('what is no run, has no fit name, was sent before, or comes too often or to
   assert.equal((await busy.post({ ...RUN, name: 'Sean', seed: 3 }, '5.6.7.8')).status, 202, 'another address');
   await s.query(`WITH RECURSIVE n(i) AS (SELECT 100 UNION ALL SELECT i + 1 FROM n WHERE i < 598) INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) SELECT 'x', '', 's', i, '[]', '', 0, 0 FROM n`);
   assert.deepEqual(await refused({ ...RUN, name: 'Sean', seed: 9 }), [503, 'full']);
+});
+
+/** GitHub, as the service sees it. `asked`: how often it was asked to start a check. */
+function gitHub(t: TestContext) {
+  const it = { asked: 0, status: 204, latest: 'completed', answers: Promise.resolve() };
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    await it.answers;
+    const headers = new Headers(init.headers), at = url.split('https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml')[1];
+    assert.ok(headers.get('user-agent'));
+    assert.equal(headers.get('authorization'), 'Bearer secret');
+    if (at === '/runs?per_page=1' && !init.method) return it.status === 204 ? Response.json({ workflow_runs: it.latest ? [{ status: it.latest }] : [] }) : new Response(null, { status: it.status });
+    assert.deepEqual([at, init.method, init.body], ['/dispatches', 'POST', '{"ref":"main"}']);
+    it.asked++;
+    return new Response(null, { status: it.status });
+  });
+  return it;
+}
+
+test('the first run to wait has GitHub start the check, and the timer asks again while any wait', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret');
+  github.latest = ''; // no check ever ran
+  await s.timer();
+  assert.equal(github.asked, 0, 'nothing waits');
+  await s.post({ ...RUN, name: 'Sean' });
+  await s.post({ ...RUN, name: 'Sean' }); // sent before
+  await s.post('junk');
+  await s.settled();
+  assert.equal(github.asked, 1);
+  await s.post({ ...RUN, seed: 9, name: 'Ann' });
+  await s.settled();
+  assert.equal(github.asked, 1, 'a check was asked for already');
+  for (const status of ['queued', 'pending', 'in_progress']) {
+    github.latest = status;
+    await s.timer();
+    assert.equal(github.asked, 1, `a check is ${status}`);
+  }
+  github.latest = 'completed';
+  await s.timer();
+  assert.equal(github.asked, 2);
+  await save(s.query, [passes(1), passes(2)]);
+  await s.timer();
+  assert.equal(github.asked, 2, 'all are checked');
+  const without = service();
+  assert.equal((await without.post({ ...RUN, name: 'Sean' })).status, 202);
+  await without.settled();
+  assert.equal(github.asked, 2, 'no token, no asking');
+});
+
+test('runs that are sent at the same moment ask GitHub for one check', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret');
+  const answers = await Promise.all(Array.from({ length: 50 }, (_, seed) => s.post({ ...RUN, seed, name: 'Sean' })));
+  assert.ok(answers.every((a) => a.status === 202));
+  await s.settled();
+  assert.equal(github.asked, 1);
+});
+
+test('a check that keeps failing is started only once an hour', async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret'), MINUTE = 60_000;
+  await s.post({ ...RUN, name: 'Sean' });
+  await s.settled();
+  await s.query('UPDATE runs SET sent_at = ?', NOW);
+  github.asked = 0;
+  for (let at = NOW + 5 * MINUTE; at < NOW + 60 * MINUTE; at += 5 * MINUTE) await s.timer(at);
+  assert.equal(github.asked, 11, 'every time in the first hour');
+  for (let at = NOW + 60 * MINUTE; at < NOW + DAY; at += 5 * MINUTE) await s.timer(at + 1500); // (Cloudflare may be a little late)
+  assert.equal(github.asked, 11 + 23);
+});
+
+test('a run is taken before GitHub answers, and whatever it answers', { timeout: 10_000 }, async (t) => {
+  const github = gitHub(t), s = service(Infinity, 'secret');
+  github.status = 401; // the token has run out
+  let answer = () => {};
+  github.answers = new Promise((done) => { answer = done; });
+  assert.equal((await s.post({ ...RUN, name: 'Sean' })).status, 202);
+  answer();
+  await s.settled();
+  assert.equal(github.asked, 1);
+  await save(s.query, [passes(1)]);
+  github.answers = Promise.reject(new Error('GitHub is down'));
+  github.answers.catch(() => {});
+  assert.equal((await s.post({ ...RUN, seed: 8, name: 'Sean' })).status, 202);
+  await assert.rejects(s.settled(), /GitHub is down/);
+});
+
+test('Cloudflare has a timer that goes off as often as the service expects', () => {
+  assert.deepEqual(JSON.parse(readFileSync(new URL('../leaderboard/wrangler.json', import.meta.url), 'utf8')).triggers, { crons: ['*/5 * * * *'] });
+});
+
+test('a deploy hands the service its GitHub token and tries it, or takes it away once the secret is gone', () => {
+  const step = /check, if there is one[^\n]*\n        run: \|\n((?: {10}.*\n)+)/.exec(readFileSync(new URL('../.github/workflows/leaderboard-deploy.yml', import.meta.url), 'utf8'))![1];
+  const deploy = (token: string, has = '', refused = false) => {
+    // (Stand-ins that say what they were asked to do. What `wrangler secret put` reads is the token.)
+    const standIns = `npx() { if [ "$3" = list ]; then echo '${has}'; else echo "$*" >&2; [ "$3" = put ] && cat >&2; fi; true; }\ngh() { echo "gh $*" >&2; ${refused ? 'false' : 'true'}; }\n`;
+    const { status, stderr } = spawnSync('bash', ['-ec', standIns + step], { encoding: 'utf8', env: { ...process.env, GH_TOKEN: token, GITHUB_REPOSITORY: 'o/r' } });
+    return [status === 0, stderr.trim()];
+  };
+  const started = 'wrangler secret put GITHUB_TOKEN\nt0kengh api -X POST repos/o/r/actions/workflows/leaderboard-check.yml/dispatches -f ref=main';
+  assert.deepEqual(deploy('t0ken'), [true, started]);
+  assert.deepEqual(deploy('t0ken', '', true), [false, started], 'red when GitHub refuses it');
+  assert.deepEqual(deploy(''), [true, '']);
+  assert.deepEqual(deploy('', '[{ "name": "GITHUB_TOKEN" }]'), [true, 'wrangler secret delete GITHUB_TOKEN']);
 });
 
 test('the service answers nothing else, and exports nothing else, or Cloudflare would not start it', async () => {

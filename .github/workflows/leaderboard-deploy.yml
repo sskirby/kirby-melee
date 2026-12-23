@@ -43,3 +43,19 @@ jobs:
         run: npx wrangler deploy
         working-directory: leaderboard
         env: *cloudflare
+      - name: Give it the token that starts the check, if there is one, and start one with it to see that it works
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "No LEADERBOARD_GITHUB_TOKEN: runs wait for GitHub's timer"
+            has=$(npx wrangler secret list)
+            case "$has" in *'"GITHUB_TOKEN"'*) npx wrangler secret delete GITHUB_TOKEN;; esac
+            exit
+          fi
+          printf %s "$GH_TOKEN" | npx wrangler secret put GITHUB_TOKEN
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/leaderboard-check.yml/dispatches" -f ref=main
+        working-directory: leaderboard
+        env: # (GitHub can't add to *cloudflare)
+          GH_TOKEN: ${{ secrets.LEADERBOARD_GITHUB_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'

@@ -10,3 +10,4 @@ tla/*_TTrace_*
 
 # What wrangler keeps while the leaderboard is tried locally
 .wrangler/
+.dev.vars

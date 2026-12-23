@@ -15,7 +15,6 @@ export function leaderboardDatabase(): { db: Database; query: Query } {
     bind: (...bound) => statement(sql, bound),
     first: async <T>() => (sqlite.prepare(sql).get(...values) ?? null) as T | null,
     all: async <T>() => ({ results: sqlite.prepare(sql).all(...values) as T[] }),
-    run: async () => ({ meta: { changes: Number(sqlite.prepare(sql).run(...values).changes) } }),
   });
   return { db: { prepare: (sql) => statement(sql, []) }, query };
 }
