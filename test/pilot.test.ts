@@ -38,6 +38,9 @@ const think = ({ w, s }: Scene): Input => new AIPilot(w, s).think();
 /** The enemy is `distance` away, `degreesOff` to the left of where our nose points. */
 const enemyAt = (distance: number, degreesOff = 0): Setup => ({ w, s, t }) => { w.arena.placeFrom(t, s, fromDegrees(degreesOff), distance); };
 const drifting = (vx: number): Setup => ({ s }) => { s.vx = vx; };
+const enemyFacing = (deg: number): Setup => ({ t }) => { t.angle = fromDegrees(deg); };
+/** The enemy is this far to the right of the central body's centre, its nose turned this way. */
+const enemyBeside = (distance: number, facing: number): Setup => ({ w, t }) => { w.arena.placeFrom(t, w.centralBody, fromDegrees(0), distance); t.angle = fromDegrees(facing); };
 const enemyDrifting = (vx: number): Setup => ({ t }) => { t.vx = vx; };
 const energy = (amount: number): Setup => ({ s }) => { s.energy = amount; };
 const both = (...setups: Setup[]): Setup => (scene) => { for (const setup of setups) setup(scene); };
@@ -150,8 +153,12 @@ const rows: Row[] = [
   { ship: 'teardrop_probe', slot: 'secondary', type: 'blink', decision: 'dives through an enemy dead ahead', press: enemyAt(250), leave: enemyAt(250, 60) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in behind a distant enemy', press: enemyAt(800), leave: enemyAt(400) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in as the fight starts', press: enemyAt(800), leave: both(enemyAt(800), startingOut) },
-  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in only if its own drift, which the jump keeps, won\'t carry it off', press: both(enemyAt(800), drifting(200)), leave: both(enemyAt(800), drifting(-200)) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in only if its own drift, which the jump keeps, won\'t carry it off', press: both(enemyAt(800), drifting(60)), leave: both(enemyAt(800), drifting(-200)) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'counts how the enemy moves in that drift', press: both(enemyAt(800), drifting(-200), enemyDrifting(-200)), leave: both(enemyAt(800), enemyDrifting(200)) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in to drift past an enemy, but not into its back', press: both(enemyAt(800), enemyFacing(90), drifting(290)), leave: both(enemyAt(800), drifting(290)) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in on a course into the central body', press: both(enemyBeside(700, 90), drifting(200)), leave: both(enemyBeside(700, 90), drifting(-200)) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold to a spot too near the central body, which would end somewhere random', press: enemyBeside(300, 180), leave: enemyBeside(300, 0) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'counts how far the enemy gets while the drive spools up', press: both(enemyBeside(400, 0), drifting(100), enemyDrifting(200)), leave: both(enemyBeside(400, 0), drifting(100), enemyDrifting(-20)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a close enemy when badly hurt', press: both(enemyAt(250), crewLeft(0.3)), leave: both(enemyAt(250), crewLeft(0.6)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps on just enough energy for it', press: both(enemyAt(250), crewLeft(0.3), energy(12)), leave: both(enemyAt(250), crewLeft(0.3), energy(11)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps out of a fall', press: falling(90), leave: enemyAt(400) },
@@ -723,4 +730,13 @@ test('while a beam charges, the computer pilot aims that beam and not its main g
   };
   assert.deepEqual(steer(false), { left: true, right: false }, 'leads the target for its bolts');
   assert.deepEqual(steer(true), { left: false, right: false }, 'keeps an instant beam right on it');
+});
+
+test('the pilot folds in with a jump that lands far back, or a ship that fights close in', () => {
+  const folds = (cfg: ShipConfig, enemySpeed = 0) => { const at = scene(cfg); both(enemyAt(1000), enemyDrifting(enemySpeed))(at); return think(at).secondary; };
+  const navigator = byId('fold_navigator');
+  const farBack = withAbility('fold_navigator', 'secondary', { behindDistance: 500 });
+  assert.ok(folds(farBack));
+  assert.ok(!folds(farBack, 400), 'but not where it would be left behind');
+  for (const preferredRange of [0, 100]) assert.ok(folds({ ...navigator, ai: { ...navigator.ai, preferredRange } }), `${preferredRange}`);
 });

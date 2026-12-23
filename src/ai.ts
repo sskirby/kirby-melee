@@ -12,7 +12,7 @@ import type { Moving } from './entities.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
-import { isPowered } from './sim/abilities.ts';
+import { foldSpot, isPowered } from './sim/abilities.ts';
 import { isOwn } from './sim/common.ts';
 import { chasesDecoys } from './sim/drones.ts';
 import { wallDist } from './sim/fields.ts';
@@ -95,7 +95,7 @@ const FOLD_MIN_DISTANCE = 500;
 const FOLD_SHOTS_TO_SPARE = 2;
 /** ...and only if this many seconds after landing... */
 const FOLD_DRIFT_TIME = 1;
-/** ...our drift would still have us within this many times the distance we like to fight at. */
+/** ...our drift would still have us within this many times the distance we like to fight at (or the jump's own distance, if longer), without hitting them on the way. */
 const FOLD_DRIFT_RANGES = 1.5;
 /** Turn a single shot around only with this share of the battery full; two are always worth it. */
 const EFFECTOR_SPARE_ENERGY = 0.6;
@@ -443,14 +443,14 @@ export class AIPilot {
 
   /**
    * Will gravity pull us into the central body (or as good as) if we burn the
-   * engine along our nose for `burnFor` seconds, and otherwise coast? (Counts a
+   * engine along our nose for `burnFor` seconds, and otherwise coast, starting `from` here or somewhere else? (Counts a
    * singularity well or ion jet as staying as it is now: they seldom matter here.)
    */
-  fallsIn(burnFor = 0): boolean {
+  fallsIn(burnFor = 0, from: Point = this.ship): boolean {
     const w = this.world, s = this.ship;
     const tooClose = w.centralBody.r + s.r + FALL_CLEARANCE;
     const lookAhead = Math.min(FALL_LOOK_AHEAD + FALL_TURN / (s.cfg.turnRate * statMultiplier(s, 'turnMultiplier')), FALL_LOOK_AHEAD_MAX);
-    const ghost = { x: s.x, y: s.y, vx: s.vx, vy: s.vy };
+    const ghost = { x: from.x, y: from.y, vx: s.vx, vy: s.vy };
     for (let t = 0; t < lookAhead; t += FALL_FORECAST_STEP) {
       if (w.arena.distance(ghost, w.centralBody) < tooClose) return true;
       if (t < burnFor) burnEngine(w, s, ghost, FALL_FORECAST_STEP);
@@ -677,17 +677,27 @@ export class AIPilot {
     const { enemy, distance, danger } = sit;
     if (ab.destination === 'behindEnemy') {
       return this.world.time >= FOLD_HOLD_BACK && !!enemy && !danger && distance > FOLD_MIN_DISTANCE && s.energy >= ab.energyCost + (other?.energyCost ?? 0) * FOLD_SHOTS_TO_SPARE
-        && this.driftKeepsUsBehind(ab, enemy, sit.preferredRange);
+        && this.foldsInWell(ab, enemy, sit.preferredRange);
     }
     if (sit.bodyDistance < sit.bodySafeDistance * TELEPORT_FALL_SHARE) return true;
     return !!enemy && s.crew < s.crewMax * TELEPORT_LOW_CREW && distance < TELEPORT_ENEMY_DISTANCE;
   }
 
-  /** If we folded in behind this enemy now, would our own drift (a jump doesn't change it) leave us near enough to fight for a while? */
-  driftKeepsUsBehind(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
-    const s = this.ship;
-    const dx = cos(enemy.angle) * ab.behindDistance, dy = sin(enemy.angle) * ab.behindDistance; // from where we'd land to the enemy
-    return separationAfter(dx, dy, enemy.vx - s.vx, enemy.vy - s.vy, FOLD_DRIFT_TIME) < preferredRange * FOLD_DRIFT_RANGES;
+  /**
+   * If we folded in behind this enemy now, would our own drift (a jump doesn't change it) keep us near enough to fight
+   * for a while, clear of the enemy and out of the central body? Counts on both flying straight while the drive spools up.
+   */
+  foldsInWell(ab: TeleportAbility, enemy: Ship, preferredRange: number): boolean {
+    const w = this.world, s = this.ship;
+    const then = { x: enemy.x, y: enemy.y };
+    w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
+    const landing = foldSpot(w, s, then, enemy.angle, ab.behindDistance);
+    if (!landing) return false; // too near the central body: the jump would go somewhere random
+    const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;
+    if (separationAfter(dx, dy, rvx, rvy, FOLD_DRIFT_TIME) > Math.max(preferredRange, ab.behindDistance) * FOLD_DRIFT_RANGES) return false;
+    const closest = clamp(timeOfClosestApproach(dx, dy, rvx, rvy), 0, FOLD_DRIFT_TIME);
+    if (separationAfter(dx, dy, rvx, rvy, closest) < s.r + enemy.r) return false;
+    return !this.fallsIn(0, landing);
   }
 
   /** Start a buff (a ram, an evasive field, a dead stop or a boost)? Also steers a ram, through `sit`. */
