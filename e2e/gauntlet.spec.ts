@@ -72,13 +72,14 @@ for (const [where, viewport, hasTouch] of [['a full list', { width: 960, height:
   });
 }
 
-test('the leaderboard: look at it from the menu, and send a run to it by mouse under a typed name', async ({ page }) => {
+test('the leaderboard: look at it from the menu, and send a run to it under a typed name', async ({ page }) => {
   const shown = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: i ? `Pilot ${i}` : 'Ann', ship: 'red_marlin', points: 3000 - i, won: 8, of: 8, upgrades: ['gyros'], repairs: 1, at: i }));
+  let full = true;
   const sent: string[] = [], headers = { 'access-control-allow-origin': '*' };
   await page.route(/workers\.dev\/runs/, (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { runs: shown }, headers });
     sent.push(route.request().postDataJSON().name);
-    return route.fulfill({ status: 202, json: { taken: true }, headers });
+    return route.fulfill(full ? { status: 503, json: { error: 'full' }, headers } : { status: 202, json: { taken: true }, headers });
   });
   await openGauntlet(page);
   await page.getByRole('button', { name: 'Leaderboard' }).click();
@@ -95,16 +96,21 @@ test('the leaderboard: look at it from the menu, and send a run to it by mouse u
   await destroy(page, 1);
   await offers(page).first().click();
   await destroy(page, 0);
-  await expect(page.locator('#send-run'), 'a copy that is no release can\'t send').toHaveCount(0);
   await page.evaluate(() => { const g = window.kirbyMelee; g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [0], keys: 'AAAA', points: 9 }; g.render(); });
-  await expect(page.locator('#btn-send-run')).toBeDisabled();
-  await page.locator('#run-name').pressSequentially('Sam R');
-  await page.keyboard.press('Enter'); // leaves the box, and starts no new run
-  await tick(page);
-  expect(await state(page)).toBe('over');
   await page.locator('#btn-send-run').click();
+  await expect(page.locator('#send-run')).toContainText('Type a name first');
+  await page.locator('#run-name').pressSequentially('Sam R');
+  // Enter goes on to the button, which keeps the focus: no Enter starts a new run before this one is sent.
+  await press(page, 'Enter');
+  await expect(page.locator('#btn-send-run')).toBeFocused();
+  await press(page, 'Enter');
+  await expect(page.locator('#send-run')).toContainText('Try again later');
+  await expect(page.locator('#btn-send-run')).toBeFocused();
+  full = false;
+  await press(page, 'Enter');
   await expect(page.locator('#send-run')).toHaveText(/^Sent! /);
-  expect(sent).toEqual(['Sam R']);
+  expect(await state(page)).toBe('over');
+  expect(sent).toEqual(['Sam R', 'Sam R']);
 });
 
 test('the player\'s keys take the focus back from "End the run"', async ({ page }) => {
@@ -162,6 +168,36 @@ for (const [hasTouch, sizes] of [[true, [[568, 320], [661, 331], [844, 390], [10
   });
 }
 
+for (const [width, height, hasTouch] of [[568, 320, true], [667, 331, true], [960, 640, false], [1366, 650, false]] as const) {
+  test.describe(`at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, hasTouch, isMobile: hasTouch });
+
+    test('the result fits without scrolling, with a crash, a full list of best runs, and a run that was refused', async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem('kirbyMelee.gauntlet', JSON.stringify(Array.from({ length: 10 }, (_, i) => ({ at: i, ship: 'talon_interceptor', points: 900 - i, won: 7, of: 8, upgrades: ['reactor'], repairs: 1 })))));
+      await openGame(page);
+      await page.evaluate(() => {
+        const k = window.kirbyMelee;
+        k.setMode('gauntlet');
+        k.choose(0, 'talon_interceptor');
+        k.startMatch({ seed: 5 });
+        const w = k.world!, [me] = w.ships;
+        w.damageShip(me, 999, me.x, me.y, { what: 'centralBody', speed: 999 });
+      });
+      await tick(page, 230);
+      await page.evaluate(() => {
+        const g = window.kirbyMelee;
+        g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [], keys: 'AAAA', points: 9 };
+        g.leaderboard.sending = 'full';
+        g.render();
+      });
+      await expect(page.locator('#over .roast')).toHaveCount(1);
+      await expect(page.locator('#send-run')).toContainText('Try again later');
+      const { scrollHeight, clientHeight } = await page.locator('#over').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
+      expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
+    });
+  });
+}
+
 test.describe('on a small phone', () => {
   test.use({ viewport: { width: 568, height: 320 }, hasTouch: true, isMobile: true });
 
@@ -185,16 +221,6 @@ test.describe('on a small phone', () => {
       k.render();
     });
     const { scrollHeight, clientHeight } = await page.locator('#gauntlet-between').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
-    expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
-  });
-
-  test('the result fits without scrolling, with a run to send', async ({ page }) => {
-    await openGame(page);
-    await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('gauntlet'); k.choose(0, 'talon_interceptor'); k.startMatch({ seed: 5 }); });
-    await destroy(page, 0);
-    await page.evaluate(() => { const g = window.kirbyMelee; g.runToSend = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 1, picks: [], keys: 'AAAA', points: 9 }; g.render(); });
-    await expect(page.locator('#btn-send-run')).toBeVisible();
-    const { scrollHeight, clientHeight } = await page.locator('#over').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
     expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
   });
 

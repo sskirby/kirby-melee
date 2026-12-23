@@ -666,7 +666,7 @@ export abstract class MatchFlow {
 
   /** Send the finished run to the shared leaderboard, under this player's name. */
   sendRun(): void {
-    if (this.runToSend && this.myName) void this.leaderboard.send(this.runToSend, this.myName);
+    if (this.runToSend) void this.leaderboard.send(this.runToSend, this.myName);
   }
 
   /** Take what a win offered, and on to the next fight. (With nothing left to take, that fight failed to start: try again.) */

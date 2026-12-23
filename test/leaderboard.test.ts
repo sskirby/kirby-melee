@@ -11,7 +11,7 @@ import { nameToShow } from '../leaderboard/names.ts';
 import { check, prepare, readVerdicts, releaseProblem, remove, save, waiting, type Checked } from '../tools/leaderboard.ts';
 import { leaderboardDatabase } from './fakes/d1.ts';
 import { goodRun } from './gauntlet-player.ts';
-import type { SentRun, ShownRun } from '../src/sent-run.ts';
+import { SEASON, type SentRun, type ShownRun } from '../src/sent-run.ts';
 
 const RUN: SentRun = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed: 7, picks: [0, 2], keys: 'AAAA', points: 120 };
 const NOW = Date.UTC(2026, 11, 23), DAY = 24 * 60 * 60 * 1000;
@@ -27,10 +27,10 @@ function service(limit = Infinity) {
   };
   const post = (body: unknown, from = '1.2.3.4') => ask('/runs', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'cf-connecting-ip': from } });
   /** The list as a Worker that has just started gives it out: one remembers its answers for a minute. */
-  const list = async () => { env = { ...env, DB: { prepare: (sql) => db.prepare(sql) } }; return (await ask('/runs?season=1')).body.runs!; };
+  const list = async () => { env = { ...env, DB: { prepare: (sql) => db.prepare(sql) } }; return (await ask(`/runs?season=${SEASON}`)).body.runs!; };
   return { query, ask, post, list };
 }
-const passes = (id: number, points = RUN.points, season = 1): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 } });
+const passes = (id: number, points = RUN.points, season = SEASON): Checked => ({ id, played: { season, points, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 } });
 
 test('a run is on the list once its replay came to the same points, the best first', async () => {
   const s = service();
@@ -46,10 +46,10 @@ test('a run is on the list once its replay came to the same points, the best fir
     { id: 1, name: 'Sean', ship: RUN.ship, points: 120, won: 2, of: 8, upgrades: ['gyros'], repairs: 1 },
   ]);
   // A minute goes by before a Worker looks again, and it knows no season that is yet to come.
-  await s.query(`UPDATE runs SET season = 2 WHERE id = 1`);
-  assert.equal((await s.ask('/runs?season=1')).body.runs!.length, 2);
+  await s.query(`UPDATE runs SET season = ${SEASON + 1} WHERE id = 1`);
+  assert.equal((await s.ask(`/runs?season=${SEASON}`)).body.runs!.length, 2);
   assert.equal((await s.list()).length, 1, 'each season has a list of its own');
-  assert.equal((await s.ask('/runs?season=2')).status, 400);
+  assert.equal((await s.ask(`/runs?season=${SEASON + 1}`)).status, 400);
 });
 
 test('a run whose replay comes to something else is kept off the list, and why is noted', async () => {

@@ -9,8 +9,8 @@ export const LEADERBOARD_URL = 'https://kirby-melee-leaderboard.sskirby-melee.wo
 /** How long to wait for an answer. */
 const GIVE_UP_MS = 15_000;
 
-/** How sending the run on screen goes: not sent, on its way, taken, or why it wasn't ('down': no answer that makes sense). */
-export type Sending = null | 'sending' | 'taken' | Refusal | 'down';
+/** How sending the run on screen goes: not sent, on its way, taken, or why it wasn't ('down': no answer that makes sense; 'nameless': there was no name to send it under). */
+export type Sending = null | 'sending' | 'taken' | Refusal | 'down' | 'nameless';
 const REFUSALS: readonly Refusal[] = ['too-often', 'not-a-run', 'name', 'sent-before', 'full'];
 
 const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
@@ -41,11 +41,12 @@ export class Leaderboard {
   async load(): Promise<void> {
     if (this.loading) return;
     this.loading = true;
-    this.down = false;
+    await null; // the screen that asks is still being drawn
     this.changed();
     try {
       const res = await fetch(`${LEADERBOARD_URL}?season=${SEASON}`, { signal: AbortSignal.timeout(GIVE_UP_MS) });
       this.runs = shownRuns(await res.json());
+      this.down = false;
     } catch { this.down = true; }
     this.loading = false;
     this.changed();
@@ -57,12 +58,13 @@ export class Leaderboard {
     this.sending = null;
   }
 
-  /** Send a run, unless it is on its way or has been taken. */
+  /** Send a run, unless it is on its way or has been taken. Without a name, only say so. */
   async send(run: SentRun, name: string): Promise<void> {
     if (this.sending === 'sending' || this.sending === 'taken') return;
     const { run: which } = this;
-    this.sending = 'sending';
+    this.sending = name ? 'sending' : 'nameless';
     this.changed();
+    if (!name) return;
     const outcome = await post(run, name);
     if (outcome === 'taken') countEvent('leaderboard/sent');
     if (which !== this.run) return;

@@ -2,21 +2,25 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { openGame, words } from './bare-game.ts';
 import { goodRun } from './gauntlet-player.ts';
 import { Leaderboard, LEADERBOARD_URL, shownRuns } from '../src/leaderboard.ts';
-import { asSentRun, type ShownRun } from '../src/sent-run.ts';
+import { asSentRun, SEASON, type ShownRun } from '../src/sent-run.ts';
 
 const RUN: ShownRun = { id: 3, name: 'Ann', ship: 'talon_interceptor', points: 300, won: 2, of: 8, upgrades: ['gyros'], repairs: 1, at: 5 };
 
 /** What the service was asked, and the answer it gives next (an Error: it can't be reached). */
-let asked: { url: string; method: string; body: any }[] = [];
+let asked: { url: string; method: string; type: string | null; body: any }[] = [];
 let answer: { status?: number; body: unknown } | Error;
 const { fetch } = globalThis;
 beforeEach(() => {
   asked = [];
   answer = { body: { runs: [RUN] } };
   globalThis.fetch = async (url, init) => {
-    asked.push({ url: String(url), method: init?.method ?? 'GET', body: init?.body && JSON.parse(String(init.body)) });
+    asked.push({ url: String(url), method: init?.method ?? 'GET', type: new Request(url, init).headers.get('content-type'), body: init?.body && JSON.parse(String(init.body)) });
+    assert.ok(init?.signal, 'a service that never answers is given up on');
     if (answer instanceof Error) throw answer;
     return new Response(typeof answer.body === 'string' ? answer.body : JSON.stringify(answer.body), { status: answer.status ?? 200 });
   };
@@ -28,23 +32,39 @@ const answered = async (waiting: () => boolean) => { while (waiting()) await sle
 
 test('a finished run is sent once, under the name typed on the result screen', async () => {
   const p = await goodRun(), { game } = p, button = () => p.html('id="btn-send-run"');
-  assert.match(button(), / disabled=/, 'not without a name');
+  game.setMyName('Player 1'); // which is no name
   game.sendRun();
   assert.equal(asked.length, 0);
+  assert.match(p.text('send-run'), /Type a name first/);
   game.setMyName('Sean');
-  assert.doesNotMatch(button(), / disabled=/);
   answer = { status: 202, body: { taken: true } };
   game.sendRun();
-  assert.match(button(), / disabled=/, 'on its way');
+  assert.match(button(), /aria-disabled="true"/, 'on its way');
+  assert.doesNotMatch(button(), / disabled=/, 'which would lose the focus, and the next Enter starts a run');
+  assert.match(p.html('id="run-name"'), /readonly/i);
   game.sendRun();
   await answered(() => game.leaderboard.sending === 'sending');
+  game.sendRun();
   assert.equal(asked.length, 1);
+  assert.equal(asked[0].type, 'text/plain;charset=UTF-8', 'a browser asks first before it sends anything else, which the service refuses');
   assert.deepEqual([asked[0].url, asked[0].method, asked[0].body.name], [LEADERBOARD_URL, 'POST', 'Sean']);
   assert.deepEqual(asSentRun(asked[0].body), game.runToSend);
   assert.match(p.text('send-run'), /^Sent! .* half an hour/);
   assert.match(p.text('announcer'), /Sent! /);
   assert.ok(!p.shows('btn-send-run') && !p.shows('run-name'));
+  // A screen reader hears it once, and not with the result of a duel.
+  p.press('KeyR');
+  p.tickUntil(() => game.overlay === 'replay', 600);
+  assert.match(p.text('announcer'), /Sent! /);
+  p.press('Escape');
+  p.press('Escape');
+  game.setMode('duel');
+  p.press('Enter');
+  p.destroy(1);
+  assert.equal(game.overlay, 'over');
+  assert.doesNotMatch(p.text('announcer'), /Sent! /);
   // The next run has not been sent.
+  game.setMode('gauntlet');
   game.startMatch({ seed: 3 });
   assert.equal(game.leaderboard.sending, null);
   p.destroy(0);
@@ -65,6 +85,9 @@ test('a run that was not taken says why, and can be sent again if that may help'
   assert.ok(p.shows('btn-send-run'));
   assert.match(await send({ status: 409, body: { error: 'sent-before' } }), /sent already/); // (the first answer may have got lost)
   assert.ok(!p.shows('btn-send-run'));
+  game.leaderboard.nextRun();
+  assert.match(await send({ status: 400, body: { error: 'not-a-run' } }), /can't take this run/);
+  assert.ok(!p.shows('btn-send-run'));
 });
 
 test('an answer about the last run says nothing about the next', async () => {
@@ -84,7 +107,7 @@ test('the list is loaded when it is looked at, and stays if it can\'t be loaded 
   const loading = board.load();
   void board.load(); // while that one is under way
   await loading;
-  assert.deepEqual(asked.map((a) => a.url), [`${LEADERBOARD_URL}?season=1`]);
+  assert.deepEqual(asked.map((a) => a.url), [`${LEADERBOARD_URL}?season=${SEASON}`]);
   assert.deepEqual([board.runs, board.down, drawn], [[RUN], false, 2]);
   answer = new Error('offline');
   await board.load();
@@ -93,6 +116,24 @@ test('the list is loaded when it is looked at, and stays if it can\'t be loaded 
   const other = new Leaderboard(() => {});
   await other.load();
   assert.deepEqual([other.runs, other.down], [null, true]);
+});
+
+test('the menu shows the list, which entries are the player\'s own, and why there is none', async () => {
+  const { game } = await openGame(), { SharedRuns } = await import('../src/gauntlet-ui.tsx');
+  const html = () => renderToStaticMarkup(createElement(SharedRuns, { g: game, className: '' })), board = game.leaderboard;
+  assert.equal(words(html()), 'Loading…');
+  board.down = true;
+  assert.match(words(html()), /can't be reached right now\. Try again/);
+  board.runs = [];
+  assert.match(words(html()), /Nobody is on it yet/);
+  const { id, name, ...own } = RUN;
+  game.setMyName(name);
+  game.bestRuns = [own];
+  board.runs = [RUN, { ...RUN, id: 4, repairs: 0 }, { ...RUN, id: 5, name: 'Bob' }, { ...RUN, id: 6, ship: 'not_yet_made' }];
+  const entries = [...html().matchAll(/<li.*?<\/li>/gs)].map(([li]) => ({ own: /aria-current/.test(li), says: words(li) }));
+  assert.deepEqual(entries.map((e) => e.own), [true, false, false, false]);
+  assert.match(entries[0].says, /Ann Talon Interceptor/);
+  assert.match(entries[3].says, /Ann A ship you don't have/);
 });
 
 test('entries that make no sense are left out of the list', () => {

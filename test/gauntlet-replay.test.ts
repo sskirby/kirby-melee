@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import { flyRun, goodRun, openReleased } from './gauntlet-player.ts';
 import { playRun } from '../src/gauntlet-replay.ts';
 import { KeyLog, readKeys } from '../src/run-keys.ts';
-import type { SentRun } from '../src/sent-run.ts';
+import { SEASON, type SentRun } from '../src/sent-run.ts';
 
 test('a run comes to the same when it is played again from what is sent', async () => {
   for (const rate of [60, 7]) { // (seven frames a second: many steps to a frame, so some fights end in the middle of one)
     const { game } = await goodRun(rate), run = game.gauntlet!, sent = game.runToSend!;
     assert.equal(sent.points, run.points);
     const played = playRun(game.config, JSON.parse(JSON.stringify(sent)) as SentRun);
-    assert.deepEqual(played, { season: 1, points: run.points, won: run.won, of: 8, upgrades: run.upgrades.map((u) => u.id), repairs: run.repairs });
+    assert.deepEqual(played, { season: SEASON, points: run.points, won: run.won, of: 8, upgrades: run.upgrades.map((u) => u.id), repairs: run.repairs });
     assert.ok(sent.keys.length < 8000, 'and is small to send');
   }
 });
