@@ -38,7 +38,7 @@ export interface SkySpec {
 export const EMPTY_SPACE = '#161c35';
 
 /** How fast glowing gas hides what is behind it as it gets brighter. */
-const GAS_HIDES = 10;
+const GAS_HIDES = 25;
 
 /** The brown that dust turns starlight, whatever the gas's colours. */
 const EARTH = [1, 0.62, 0.36] as const;

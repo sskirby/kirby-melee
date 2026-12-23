@@ -26,18 +26,18 @@ for (const kind of NEBULA_KINDS) {
   });
 }
 
-test('the thick gas of a sky hides the galaxies behind it, and empty space shows them', () => {
+test('the coloured gas of a sky hides the galaxies behind it, and empty space shows them', () => {
   for (const kind of NEBULA_KINDS) {
     const px = skyPixels({ kind, palettes: [['#1a0b3a', '#c04f9e', '#ff9a8b']], seed: 5 }, 0, 135, 135);
-    let thick = 0, hidden = 0, bare = 0;
+    let gas = 0, hidden = 0, bare = 0;
     for (let i = 0; i < px.length; i += 4) {
       const brightest = Math.max(px[i], px[i + 1], px[i + 2]);
-      if (brightest > 130) { thick++; if (px[i + 3] > 170) hidden++; }
+      if (brightest > 90) { gas++; if (px[i + 3] > 128) hidden++; }
       if (brightest < 10 && px[i + 3] < 25) bare++;
     }
-    assert.ok(thick > 500, `${kind}: ${thick} pixels of thick gas`);
+    assert.ok(gas > 500, `${kind}: ${gas} pixels of gas`);
     // (The haze at the dust's lit edges is bright too, and see-through.)
-    assert.ok(hidden / thick > 0.9, `${kind}: only ${hidden} of them hide what is behind`);
+    assert.ok(hidden / gas > 0.9, `${kind}: only ${hidden} of ${gas} hide what is behind`);
     assert.ok(bare > 500, `${kind}: ${bare} pixels of empty space`);
   }
 });
@@ -52,6 +52,28 @@ test('gas keeps its colour over empty space, however much it hides', () => {
   const usual = blues[blues.length >> 1];
   assert.ok(blues.length > 500, `${blues.length} pixels of gas`);
   assert.ok(Math.abs(usual / space - 1) < 0.1, `${usual} of ${space}`);
+});
+
+test('dust in front of glowing gas stays as dark as it is painted', () => {
+  const H = 270, W = 480, linear = (v: number) => new Color().setRGB(v / 255, 0, 0, SRGBColorSpace).r, space = new Color(EMPTY_SPACE).b;
+  const spec = { kind: 'pillars' as const, palettes: [['#ff0000']], seed: 5 }, px = skyPixels(spec, 0, H, H), { broad, light, aspect } = plan(spec);
+  // Inside the dust close to the stars, where the gas behind is bright, none of empty space's blue should show.
+  const blues: number[] = [];
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const x = (i / W - 0.5) * aspect, y = j / H - 0.5, { dust, thin, gas } = broad(x, y), o = (j * W + i) * 4;
+    if (dust > 0.05 && thin < 0.05 && gas > 0.4 && Math.hypot(light.x - x, light.y - y) < 0.5) blues.push(linear(px[o + 2]) + space * (1 - px[o + 3] / 255));
+  }
+  blues.sort((a, b) => a - b);
+  assert.ok(blues.length > 100, `${blues.length} pixels of dust`);
+  assert.ok(blues[blues.length >> 1] < space * 0.4, `${blues[blues.length >> 1]} of ${space}`);
+});
+
+test('the far cloud hides what is behind it too', () => {
+  const px = skyPixels({ kind: 'pillars', palettes: [['#000000'], ['#000000'], ['#ff0000']], seed: 5 }, 0, 135, 135);
+  let cloud = 0, hidden = 0;
+  for (let i = 0; i < px.length; i += 4) if (px[i] > 80) { cloud++; if (px[i + 3] > 170) hidden++; }
+  assert.ok(cloud > 500, `${cloud} pixels of cloud`);
+  assert.ok(hidden / cloud > 0.9, `only ${hidden} of ${cloud} hide what is behind`);
 });
 
 test('a slope is lit when it faces the stars', () => {
