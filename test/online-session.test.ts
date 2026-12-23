@@ -106,7 +106,8 @@ test('players who loaded the page before and after an update are told to reload,
 });
 
 test('players on different versions of the game are told whose copy is older and what to do', async () => {
-  const older = { type: 'hello', v: PROTOCOL_VERSION - 1, config: 'x' } as const, newer = { ...older, v: PROTOCOL_VERSION + 1 };
+  // (A host from before version 44 can't open its room again.)
+  const older = { type: 'hello', v: 43, config: 'x' } as const, newer = { ...older, v: PROTOCOL_VERSION + 1 };
   const told = async (who: 'host' | 'guest' | 'watcher', hello: Received) => {
     const r = await room();
     const watcherLink = r.watch(await browser());
@@ -120,10 +121,9 @@ test('players on different versions of the game are told whose copy is older and
     return { ...g.left!, open: false };
   };
   // Reloading helps only the older side.
-  let left = await told('guest', older);
+  let left = await told('guest', { ...older, v: 44 });
   assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page\.$/);
-  // (A host from before version 44 can't open its room again.)
-  left = await told('guest', { ...older, v: 43 });
+  left = await told('guest', older);
   assert.match(left.reason!, /^The host's copy of the game is older than yours\. Ask them to reload the page and host again\.$/);
   assert.deepEqual([left.reload, left.rejoin, left.keepInvite], [undefined, undefined, undefined]);
   left = await told('guest', newer);
