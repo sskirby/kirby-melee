@@ -18,6 +18,7 @@ import { cloak } from './cloak.ts';
 import { maneuver } from './maneuver.ts';
 import { transform } from './transform.ts';
 import { improbability } from './improbability.ts';
+import { short } from '../util.ts';
 import type { AbilityKind, CardRow, FieldInfo } from './kind.ts';
 import type { Ability, AbilityType, ShipConfig, Slot } from '../types.ts';
 
@@ -45,6 +46,13 @@ export function abilityField(type: string, field: string): FieldInfo<unknown, un
   const kind = Object.hasOwn(ABILITIES, type) ? ABILITIES[type as AbilityType] : undefined;
   const fields = kind?.fields as Record<string, FieldInfo<unknown, unknown>> | undefined;
   return fields && Object.hasOwn(fields, field) ? fields[field] : undefined;
+}
+
+/** What using an ability takes from the battery, in a few characters: "9", "8/s" while its key is held, "2+" if it can take more. Empty if it is free. */
+export function energyPrice(ab: Ability): string {
+  if (ab.type === 'channel') return ab.drainPerSecond ? `${short(ab.drainPerSecond)}/s` : '';
+  const more = (ab.type === 'projectile' && !!ab.holdCharge?.drainPerSecond && ab.holdCharge.maxTime > 0) || (ab.type === 'beam' && ab.scalesWithEnergy);
+  return ab.energyCost || more ? `${short(ab.energyCost)}${more ? '+' : ''}` : '';
 }
 
 /** A setting that is switched off, so the stat card leaves it out. */
