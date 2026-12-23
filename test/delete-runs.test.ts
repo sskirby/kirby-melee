@@ -206,6 +206,42 @@ test('nor are those that another tab deleted', async () => {
   }
 });
 
+test('the run on screen that another tab deleted is not said to be sent, and can be sent again', async () => {
+  const p = await menu(), { leaderboard } = p.game;
+  answer = () => new Error('offline');
+  await leaderboard.send(run(1), 'Ann');
+  for (const key of [KEY, 'kirbyMelee.unsentRuns']) p.page.localStorage.removeItem(key);
+  mock.timers.tick(60_000);
+  await settle();
+  assert.equal(leaderboard.sending, null);
+  answer = usual;
+  await leaderboard.send(run(1), 'Ann');
+  assert.equal(leaderboard.sending, 'taken');
+});
+
+test('what became of the others is still told when another tab deleted one, or this page sent one by itself', async () => {
+  const stuck = (...seeds: number[]) => ({ 'kirbyMelee.unsentRuns': JSON.stringify(seeds.map((seed) => ({ run: run(seed), name: 'Ann', at: Date.now(), tries: 3 }))) });
+  let reply = (_: object): void => {};
+  answer = (_, body) => (body.seed === 1 ? new Promise((r) => { reply = r; }) : usual(_, body));
+  const p = await menu(stuck(1, 2, 3)), { leaderboard } = p.game;
+  p.game.setMyName('Ann');
+  p.game.resendRuns();
+  await settle();
+  leaderboard.unsent.remove(run(2)); // (deleted before it was ever tried)
+  reply({ error: 'not-a-run' });
+  await settle();
+  assert.ok(leaderboard.unstuck);
+
+  const q = await menu(stuck(1, 2));
+  q.game.setMyName('Ann');
+  q.game.resendRuns();
+  await settle();
+  await q.game.leaderboard.send(run(2), 'Bob');
+  reply({ taken: true, deletable: true });
+  await settle();
+  assert.match(q.text('gauntlet'), /All your runs are sent/);
+});
+
 test('after deleting, the list is asked for again, past what the browser kept of it', async () => {
   const p = await menu();
   await p.game.leaderboard.load();

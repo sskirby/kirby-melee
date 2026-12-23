@@ -345,7 +345,7 @@ test('the result screen says what became of its run, and has the button for olde
   game.render();
   assert.ok(!p.shows('btn-resend') && p.shows('btn-send-run'), 'first things first');
   assert.doesNotMatch(p.text('announcer'), /reached/);
-  answer = (seed) => (seed === 901 ? new Error('offline') : { taken: true });
+  answer = (seed) => (seed === 901 ? new Error('offline') : { taken: true, deletable: true });
   game.sendRun();
   await settle();
   assert.match(p.text('send-run'), /^Sent! .*A run you sent hasn't reached the leaderboard yet\. ?Send again$/);

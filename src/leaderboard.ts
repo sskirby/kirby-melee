@@ -79,8 +79,8 @@ export class Leaderboard {
   private round: Promise<void> | null = null;
   /** Runs were stuck as that began: the button stays until it is done. */
   private wereStuck = false;
-  /** Some went without this page sending them: another tab did, or the player deleted them. */
-  private vanished = false;
+  /** The player deleted some meanwhile, here or in another tab. */
+  private someDeleted = false;
   /** How often that was done since the last run was sent. */
   private rounds = 0;
   /** The connection came back while they were. */
@@ -171,6 +171,7 @@ export class Leaderboard {
     if (this.deleting === 'deleting') return;
     this.deleting = 'deleting';
     this.unstuck = false;
+    this.someDeleted = true;
     this.unsent.write([]);
     this.changed();
     const secrets = this.sent.read().map((s) => s.secret); // (not those of runs that are sent from now on)
@@ -206,12 +207,12 @@ export class Leaderboard {
     while (this.round) await this.round;
     clearTimeout(this.timer);
     this.wereStuck = this.stuck;
-    this.vanished = false;
+    this.someDeleted = false;
     this.round = this.goThrough(name).then((tooOften) => {
       this.round = null;
       const { wereStuck } = this;
       this.wereStuck = false;
-      if (wereStuck && !this.stuck && !this.vanished) this.unstuck = true;
+      if (wereStuck && !this.stuck && !(this.someDeleted && !this.unsent.all.length)) this.unstuck = true; // (nor were deleted runs sent)
       if (name !== undefined) this.resending = false;
       this.changed();
       this.rounds++;
@@ -226,7 +227,7 @@ export class Leaderboard {
     let sent = false;
     for (const { run } of this.unsent.read()) {
       const unsent = this.unsent.find(run); // (much may have happened to it while the others were sent)
-      if (!unsent) this.vanished = true;
+      if (!unsent && !this.sent.has(run)) this.someDeleted = true; // (not if it was sent)
       if (!unsent || unsent.over) continue;
       if (this.tooOld(unsent)) { this.end(run, 'old'); continue; }
       if (unsent.badName && !name) continue;
@@ -235,8 +236,8 @@ export class Leaderboard {
       if (outcome === 'taken') sent = true;
       if (outcome === 'too-often' || outcome === 'full') return outcome === 'too-often'; // so would the others be
     }
-    // Another tab may have sent the one on screen.
-    if (!this.deleting && this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = 'sent-before'; this.changed(); }
+    // Another tab may have sent the one on screen, or deleted it: then it can be sent again.
+    if (!this.deleting && this.onScreen && goesLater(this.sending) && !this.unsent.find(this.onScreen)) { this.sending = this.sent.has(this.onScreen) ? 'sent-before' : null; this.changed(); }
     return false;
   }
 
@@ -267,9 +268,9 @@ export class Leaderboard {
     this.underWay.set(run, answer);
     let { outcome, deletable } = await answer;
     this.underWay.delete(run);
+    if (!this.sent.has(run)) this.someDeleted = true;
     await this.afterSending(secret, outcome, deletable);
     const now = this.unsent.find(run), onScreen = !!this.onScreen && sameRun(this.onScreen, run);
-    if (!now) this.vanished = true;
     if (outcome === 'name' && now && now.name !== name) outcome = 'down'; // it has another by now, which nobody refused
     if (outcome === 'taken') countEvent('leaderboard/sent');
     if (outcome === 'not-a-run') reportError(new Error('The leaderboard refused a run of this game'));

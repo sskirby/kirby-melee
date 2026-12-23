@@ -25,8 +25,8 @@ export class SentRuns extends SavedList<SecretOfRun> {
     return made;
   }
 
-  /** Is this still kept? Not if another tab deleted the runs meanwhile. */
-  has({ secret }: SecretOfRun): boolean { return this.read().some((s) => s.secret === secret); }
+  /** Is this run's secret still kept? Not if another tab deleted the runs meanwhile. */
+  has({ ship, seed }: Pick<SentRun, 'ship' | 'seed'>): boolean { return this.read().some((s) => s.ship === ship && s.seed === seed); }
 
   /** Nothing can be deleted with these, or not any more. */
   forget(secrets: readonly string[]): void {
