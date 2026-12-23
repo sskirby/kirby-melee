@@ -31,7 +31,7 @@ One ship: how it flies, fights and looks. Any field it leaves out takes its defa
 | `energy` | The battery: { max, regenPerSecond }. Abilities spend energy; it is the only thing limiting them. |
 | `mass` | Mass, for collisions and for how hard kinetic shots and pulses shove it. |
 | `radius` | Collision size. The model is scaled to it. |
-| `thrust` | Acceleration under thrust, in units per second². |
+| `thrust` | Acceleration under thrust, in units per second². It is more in the central body's slingshot zone. |
 | `maxSpeed` | Top speed under thrust. Gravity (and thrust in the central body's slingshot zone) can take it faster. |
 | `turnRate` | Turn rate, in degrees per second. |
 | `model` | How it looks: { type (the hull, previewed at /tools/ship-gallery.html), color (hull), accent (trim and glowing details), engine (flames), windows (optional), scale }. |
@@ -349,9 +349,10 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `centralBody.restitution` | How bouncy it is when a ship hits it: 0 = dead stop, 1 = no speed lost. |
 | `centralBody.damagePerSpeed` | Crew a ship loses per unit of speed it hits the central body at. |
 | `centralBody.minDamage` | The least crew a ship loses when it hits the central body hard enough to hurt. |
-| `centralBody.slingshot` | The dashed ring around the central body: inside it, thrust may push a ship past its own top speed, so a dive and a burn at the bottom flings it out. |
+| `centralBody.slingshot` | The dashed ring around the central body: inside it, a ship's engine is stronger and may push it past its own top speed, so a dive and a burn at the bottom flings it out. |
 | `centralBody.slingshot.radiusMultiplier` | The zone's size, in central-body radii (1 or less = off; the ring is drawn for anything above 0). |
 | `centralBody.slingshot.maxSpeedMultiplier` | How far past its top speed thrust may push a ship at the surface. It falls in a straight line to 1x (no boost) at the zone's edge, so the closer you dive, the faster you leave. |
+| `centralBody.slingshot.thrustMultiplier` | How much stronger a ship's engine is at the surface, falling to 1x at the zone's edge in the same way. A dive is over in a second or two, so without this few ships get near the speed that maxSpeedMultiplier allows. |
 | `centralBody.solarFlares` | What a star throws at ships. After a calm spell, a flare builds on the star's surface where everyone can see it, then erupts outward and disables any ship it catches. A shield or invulnerability keeps it out. It also burns up every drone it catches, and every missile, mine or bomb that can be shot down (shootable). |
 | `centralBody.solarFlares.interval` | Seconds of calm between one flare and the next warning: [min, max]. |
 | `centralBody.solarFlares.warning` | Seconds a flare builds, as a growing glow and a faint wedge showing where it will go, before it erupts. The wedge fills outward as the time runs out. |
@@ -389,7 +390,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `asteroids.layouts.belt.radius` | Distance of the ring's middle from the central body's centre: a [min, max] range rolled per match. |
 | `asteroids.layouts.belt.width` | How wide the ring is. |
 | `asteroids.layouts.belt.orbitalFraction` | Each rock's speed as a share of a circular orbit's there: [min, max]. Under 1 drifts inward, over 1 outward. |
-| `asteroids.layouts.shower` | Rocks streaking across the arena, all roughly the same way. Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; shot rocks come back there too, following respawn and respawnDelay. |
+| `asteroids.layouts.shower` | Rocks crossing the arena, all heading roughly the same way until the central body bends their course (the slower they are, the more). Rocks wrap round the edges like everything else; once one has, it shrinks away where no player can see it and a new one grows in at the upwind edge, out of sight where it can; shot rocks come back there too, following respawn and respawnDelay. |
 | `asteroids.layouts.shower.weight` | How often "random" picks the shower, against the other layouts' weights. |
 | `asteroids.layouts.shower.speed` | How fast the rocks fly: a [min, max] range. |
 | `asteroids.layouts.shower.spread` | How far, in degrees, each rock's course may stray from the shower's heading, either way. |
@@ -422,6 +423,7 @@ The rules of the fight and how the arena looks. Units: distance in arena units, 
 | `powerUps.lifetime` | Seconds it then stays before it is gone. |
 | `powerUps.radius` | Its size: a ship takes it by touching it. |
 | `powerUps.orbitRadii` | How far from the central body's centre it orbits, in central-body radii: [min, max]. The nearer, the more dangerous to fetch. |
+| `powerUps.orbitSpeedMultiplier` | How fast it circles, next to anything else in orbit there: 1 is as fast as gravity asks, 0.5 half as fast. The slower, the easier to catch. |
 | `powerUps.kinds` | The kinds of power-up. One is picked at random each time. |
 | `powerUps.kinds[].name` | Shown under the energy bar of a ship it is still working for. |
 | `powerUps.kinds[].weight` | How often it comes up, next to the others. 0: never. |

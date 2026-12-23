@@ -54,7 +54,7 @@ export function HowToPlay({ g }: { g: Game }) {
         <Topic title="Gravity" className="min-[900px]:order-2 min-[900px]:col-span-2">
           <p>The planet in the middle pulls in ships, asteroids and solid shots, and crashing into it costs crew: more, the faster you hit. If you are in too deep to climb straight out, an arrow by your ship shows which way to thrust.</p>
         </Topic>
-        <Topic title="Slingshot" className="min-[900px]:order-2"><p>Inside the dashed ring around the planet, thrust can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
+        <Topic title="Slingshot" className="min-[900px]:order-2"><p>Inside the dashed ring around the planet, your engine is stronger and can push you past your top speed. Dive in, thrust, and shoot out the other side.</p></Topic>
         <Topic title="Hazards" className="min-[560px]:max-[899px]:col-span-2 min-[900px]:order-1">
           <p>Stars throw flares that shut ships down. Black holes fire jets that fling them away. Both burn up missiles, mines and drones. The area is marked first.</p>
           <p><b>Hazards</b> on the menu: {HAZARDS_HELP}</p>

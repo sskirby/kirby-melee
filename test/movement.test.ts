@@ -269,9 +269,9 @@ test('a buff multiplies thrust, top speed, turning and damage while it lasts', (
   const boost = { thrustMultiplier: 3, maxSpeedMultiplier: 1.6, turnMultiplier: 2, damageMultiplier: 4, duration: 1.5 };
   const { w, s } = duel('iron_swarm', 'dominion_wedge', { aCfg: withAbility('iron_swarm', 'secondary', boost), rules: weightless });
   const { thrust, turnRate, maxSpeed } = s.cfg;
-  /** One step of thrust and one of turning, from rest: how much faster and how far round, and the damage of a shot. */
+  /** One step of thrust and one of turning, from rest and clear of the slingshot zone: how much faster and how far round, and the damage of a shot. */
   const measure = () => {
-    s.vx = s.vy = 0; s.angle = radians(0); s.cd.primary = 0; w.projectiles = [];
+    s.x = -1500; s.y = 900; s.vx = s.vy = 0; s.angle = radians(0); s.cd.primary = 0; w.projectiles = [];
     w.step([{ thrust: true }]);
     const gained = speedOf(s);
     w.step([{ left: true }]);
