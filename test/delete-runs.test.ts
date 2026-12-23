@@ -96,6 +96,22 @@ test('a run that the leaderboard can never take leaves nothing to delete', async
   assert.deepEqual(kept(p), []);
 });
 
+test('holding the button deletes them, unless it goes away meanwhile', async () => {
+  const p = await menu(), { game } = p;
+  await game.leaderboard.send(run(1), 'Ann');
+  game.holdButton('deleteRuns');
+  p.tick(30);
+  game.setMode('duel');
+  p.tick(5);
+  game.setMode('gauntlet');
+  p.tick(60);
+  assert.equal(kept(p).length, 1);
+  game.holdButton('deleteRuns');
+  p.tick(62);
+  await settle();
+  assert.deepEqual(kept(p), []);
+});
+
 test('a run on its way arrives before it is deleted, and those that wait are not sent any more', async () => {
   const p = await menu({ 'kirbyMelee.unsentRuns': JSON.stringify([1, 2].map((seed) => ({ run: run(seed), name: 'Ann', at: Date.now(), tries: 0 }))) });
   let reply = (_: object): void => {};

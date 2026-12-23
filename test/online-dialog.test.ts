@@ -496,9 +496,16 @@ for (const how of ['by button', 'by holding Esc']) test(`between two duels a hos
   play(p, 0.1);
   assert.match(p.text('between'), /Your opponent lost connection\. Waiting for them to come back\.\.\./);
   assert.match(p.text('btn-stop-waiting'), /\(hold Esc\)/);
-  assert.equal(p.text('btn-between-quit'), 'Leave online game');
-  if (how === 'by button') online.stopWaiting();
-  else {
+  assert.equal(p.text('btn-between-quit'), 'Leave online game (hold)');
+  if (how === 'by button') {
+    game.holdButton('stopWaiting');
+    play(p, 0.5);
+    game.releaseButton(); // too early
+    play(p, 1.5);
+    assert.deepEqual([game.state, game.overlay], ['between', 'between']);
+    game.holdButton('stopWaiting');
+    play(p, 1.1);
+  } else {
     p.press('Escape'); // a tap does nothing
     play(p, 0.1);
     assert.deepEqual([game.state, game.overlay], ['between', 'between']);

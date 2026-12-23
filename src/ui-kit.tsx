@@ -6,10 +6,11 @@
 // the CSS variable --pc, which classes like `text-(--pc)` read.
 
 import { useEffect, useRef } from 'react';
-import type { ComponentProps, CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
+import type { ComponentProps, CSSProperties, ReactNode, Ref, TouchEvent as ReactTouchEvent } from 'react';
 import type { Color } from './types.ts';
-import { HOLD_SECONDS } from './input.ts';
 import type { Spot } from './framing.ts';
+import type { Game } from './main.ts';
+import type { HeldAction } from './match-flow.ts';
 
 type Children = { children?: ReactNode };
 
@@ -128,40 +129,38 @@ export function endedOn(e: ReactTouchEvent): boolean {
   return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }
 
-/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). `filled` (0 to 1): how far a key held to press it has got. */
-export function Button({ big, selected, filled = 0, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean; filled?: number }) {
-  const fill = filled > 0 ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled * 100}%, transparent ${filled * 100}%)` } : undefined;
-  return <button style={fill} {...useTapBesideFinger()} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
+/** A button. `big` is the screen's main action; `selected` rings the one the keyboard has picked (the pause menu). */
+export function Button({ big, selected, className, ...props }: ComponentProps<'button'> & { big?: boolean; selected?: boolean }) {
+  return <button {...useTapBesideFinger()} {...props} className={cx(big && 'border-accent-edge bg-accent px-8 py-2.5 text-xl', selected && 'sel outline-2 outline-offset-2 outline-focus', className)} />;
 }
 
 /**
- * A button for what can't be undone: it has to be held for a second, with the mouse, a finger, Enter or Space, and fills up
- * meanwhile. Let go too early, it empties again, a moment later, so that a mere tap shows the bar too. While `aria-disabled` it can't be.
+ * A button for what can't be undone: only holding it for a second does it (`HeldAction` in match-flow.ts says what), with
+ * the mouse, a finger, Enter or Space. It fills up meanwhile. A click or a tap does nothing but show the start of that bar.
+ * `hotkey`: this key, held, does it too, wherever the focus is. The game times them all (`Game.holdOn`).
+ * While `aria-disabled` it can't be held.
  */
-export function HoldButton({ onHeld, className, ...props }: Omit<ComponentProps<'button'>, 'onClick'> & { onHeld: () => void }) {
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined), bar = useRef<Animation>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const stop = () => {
-    if (!timer.current) return;
-    clearTimeout(timer.current);
-    timer.current = undefined;
-    const old = bar.current!;
-    old.pause();
-    setTimeout(() => old.cancel(), 300); // (after a mere tap there would be nothing to see)
+export function HoldButton({ g, action, hotkey, className, children, ...props }: Omit<ComponentProps<typeof Button>, 'onClick' | 'style'> & { g: Game; action: HeldAction; hotkey?: 'Esc' }) {
+  const off = !!props['aria-disabled'], filled = g.holdProgress(action) * 100;
+  const start = () => {
+    if (off || !g.holdButton(action)) return;
+    // Let go anywhere: the button may be gone by then, when the next duel starts under it.
+    const until = new AbortController(), { signal } = until;
+    const release = () => { until.abort(); g.releaseButton(); };
+    for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, release, { signal });
+    window.addEventListener('keyup', (e) => { if (isPress(e)) release(); }, { signal });
   };
-  const start = (button: HTMLElement) => {
-    if (timer.current || props['aria-disabled']) return;
-    bar.current?.cancel();
-    bar.current = button.animate({ backgroundSize: ['0 100%', '100% 100%'] }, { duration: HOLD_SECONDS * 1000, fill: 'forwards' });
-    timer.current = setTimeout(() => { stop(); onHeld(); }, HOLD_SECONDS * 1000);
-  };
-  const byKey = (act: (button: HTMLElement) => void) => (e: ReactKeyboardEvent<HTMLElement>) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) act(e.currentTarget); };
-  const fill: CSSProperties = { backgroundImage: 'linear-gradient(var(--color-accent), var(--color-accent))', backgroundRepeat: 'no-repeat', backgroundSize: '0 100%' };
   return (
-    <button {...props} style={fill} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
-            onPointerDown={(e) => { if (!e.button) start(e.currentTarget); }} onPointerUp={stop} onPointerLeave={stop /* (a finger that scrolls too) */}
-            onKeyDown={byKey(start)} onKeyUp={byKey(stop)} onBlur={stop} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */} />);
+    <Button {...props} className={cx('select-none [-webkit-touch-callout:none] [-webkit-user-select:none]', className)}
+            style={filled ? { backgroundImage: `linear-gradient(to right, var(--color-accent) ${filled}%, transparent ${filled}%)` } : undefined}
+            onPointerDown={(e) => { if (!e.button) start(); }} onPointerLeave={() => g.releaseButton()} onBlur={() => g.releaseButton()}
+            onKeyDown={(e) => { if (isPress(e) && !e.repeat) start(); }} onContextMenu={(e) => e.preventDefault() /* (a long press asks for one) */}>
+      {children}
+      {/* On a touch screen the bar says it. */}
+      {!off && <small className={cx(g.touchUi && 'sr-only')}> (hold{hotkey && !g.touchUi && ` ${hotkey}`})</small>}
+    </Button>);
 }
+const isPress = (e: { key: string }) => e.key === 'Enter' || e.key === ' ';
 
 /** A big button in the bar at the bottom of a menu: a size smaller on a phone. */
 export const BAR_BUTTON = 'phone:px-7 phone:py-1.5 phone:text-lg';

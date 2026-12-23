@@ -223,36 +223,40 @@ for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
     await button.click();
     await button.press('Enter');
     await button.evaluate((b) => (b as HTMLButtonElement).click());
-    await page.waitForTimeout(1100);
+    await tick(page, 70);
     await button.hover();
     await page.mouse.down();
     await page.mouse.move(0, 0);
-    await page.waitForTimeout(1100);
+    await tick(page, 70);
     await page.mouse.up();
     await button.hover();
     await page.mouse.down({ button: 'right' });
-    await page.waitForTimeout(1100);
+    await tick(page, 70);
     await page.mouse.up({ button: 'right' });
     await button.focus();
     await page.keyboard.down(' ');
     await button.blur();
-    await page.waitForTimeout(1100);
+    await tick(page, 70);
     await page.keyboard.up(' ');
+    await page.waitForTimeout(100);
     expect(deleted).toBe(0);
 
     // Held on after that has failed, it is not a second press.
     await button.focus();
     await page.keyboard.down(' ');
+    await tick(page, 70);
     await expect(note).toContainText('Try again in a minute');
-    for (let i = 0; i < 4; i++) { await page.keyboard.down(' '); await page.waitForTimeout(350); }
+    await page.keyboard.down(' ');
+    await tick(page, 70);
     await page.keyboard.up(' ');
-    expect(deleted).toBe(1);
     await expect(note).toContainText('Try again in a minute');
+    expect(deleted).toBe(1);
 
     // The focus doesn't get lost as the button goes, or Enter would start a run.
     reached = true;
     await button.focus();
     await page.keyboard.down('Enter');
+    await tick(page, 70);
     await expect(page.locator('.delete-runs')).toHaveText('Your runs are deleted.');
     await page.keyboard.down('Enter'); // repeats, as it is still held
     await page.keyboard.up('Enter');
@@ -280,24 +284,13 @@ test.describe('with a finger', () => {
       await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.nextRun(); g.leaderboard.sent.secretOf({ release: '', ship: 'x', seed: 9, picks: [], keys: '', points: 0 }); g.render(); });
       const button = page.locator('#btn-delete-runs');
       expect((await button.locator('small').boundingBox())!.width, 'a finger sees the bar instead').toBeLessThanOrEqual(1);
-      const [tapped, again] = await button.evaluate(async (b) => {
-        const fire = (type: string) => b.dispatchEvent(new PointerEvent(type, { bubbles: true })), bar = () => parseFloat(getComputedStyle(b).backgroundSize);
-        fire('pointerdown');
-        while (bar() < 5) await new Promise(requestAnimationFrame);
-        fire('pointerup');
-        const seen = [bar()];
-        fire('pointerdown');
-        seen.push(bar());
-        fire('pointerup');
-        return seen;
-      });
-      expect(tapped, 'which a mere tap shows too, for a moment').toBeGreaterThanOrEqual(5);
-      expect(again, 'and the next press fills from the start').toBe(0);
-      await expect.poll(() => button.evaluate((b) => b.getAnimations().length)).toBe(0);
       await button.scrollIntoViewIfNeeded();
       const { x, y, width, height } = (await button.boundingBox())!, finger = { x: x + width / 2, y: y + height / 2, id: 2 };
       if (resting.length) await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: resting });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...resting, finger] });
+      await tick(page, 30);
+      await expect(button).toHaveAttribute('style', /accent\) (49|50|51)(\.\d+)?%/);
+      await tick(page, 40);
       await expect(page.locator('.delete-runs')).toHaveText('Your runs are deleted.');
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
@@ -446,6 +439,13 @@ test.describe('on a small phone', () => {
       expect(await state(page), 'tapped at once').toBe('between');
       await tick(page, 70);
       await page.touchscreen.tap(thumb.x, thumb.y);
+      if (sel === '#btn-between-quit') { // which has to be held
+        await tick(page, 70);
+        expect(await state(page), 'tapped').toBe('between');
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [thumb] });
+        await tick(page, 70);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      }
       expect(await state(page)).not.toBe('between');
     });
   }

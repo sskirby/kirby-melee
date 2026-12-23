@@ -32,8 +32,11 @@ import type { BrokerState, Channel, NetLink } from './net.ts';
 import { cleanName } from './player-name.ts';
 import type { Config, Input, PlayerKeys, ShipConfig, TweakFiles } from './types.ts';
 
-/** What holding Esc does: leave a team battle, between its duels, or give up on a silent opponent, as the host of a match that stands still. */
-export type HeldAction = 'leave' | 'stopWaiting';
+/**
+ * What takes holding a button (HoldButton) or its key, as it can't be undone: leave a team battle or a gauntlet run, between its
+ * duels, give up on a silent opponent, as the host of a match that stands still, or delete this browser's runs from the leaderboard.
+ */
+export type HeldAction = 'leave' | 'stopWaiting' | 'deleteRuns';
 
 /** 'stopped': an online fight that stands still for good, as the other side has gone. */
 export type GameState = 'menu' | 'playing' | 'paused' | 'between' | 'over' | 'stopped';
@@ -139,8 +142,8 @@ export abstract class MatchFlow {
   fightNames: readonly string[] = NO_NAMES;
   /** The countdown between duels is stopped (never online, where both sides' run on their own). */
   countdownPaused = false;
-  /** What Esc is being held for, and for how many seconds so far. */
-  hold: { action: HeldAction; seconds: number } | null = null;
+  /** What Esc, or a button, is being held for, and for how many seconds so far. `letGo`: a button was let go too early, so many seconds ago. */
+  hold: { action: HeldAction; by: 'Esc' | 'button'; seconds: number; letGo?: number } | null = null;
   /** Online, Esc was only tapped between duels: say that it has to be held. */
   leaveHint = false;
   /** How smoothly the match being played draws, reported when it ends (src/telemetry.ts). Null in the menu's demo. */
@@ -692,7 +695,7 @@ export abstract class MatchFlow {
   /** The countdown between two duels, unless the other side is gone. */
   countDown(dt: number): void {
     if (this.state !== 'between' || this.parted || this.gauntlet) return;
-    if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc
+    if (!this.online && (this.countdownPaused || this.hold)) return; // no duel starts by itself under a held Esc or button
     this.betweenTimer -= dt;
     if (this.betweenTimer <= 0 && !this.online?.next?.me) this.nextDuelPressed();
   }

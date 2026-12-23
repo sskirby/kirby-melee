@@ -132,8 +132,8 @@ export function DeleteRuns({ g }: GameProps) {
               </>)}
           </span>
           {/* (Never `disabled`: see SendRun.) */}
-          <HoldButton ref={ref} id="btn-delete-runs" aria-describedby="delete-note" className="flex-none px-2 py-0.5 text-xs aria-disabled:opacity-50" aria-disabled={busy} onHeld={() => g.deleteRuns()}>
-            {busy ? DELETING.deleting : <>Delete my runs <small className={cx(g.touchUi && 'sr-only' /* the bar that fills it shows that, as on the other buttons */)}>(hold)</small></>}
+          <HoldButton g={g} action="deleteRuns" ref={ref} id="btn-delete-runs" aria-describedby="delete-note" className="flex-none px-2 py-0.5 text-xs aria-disabled:opacity-50" aria-disabled={busy}>
+            {busy ? DELETING.deleting : 'Delete my runs'}
           </HoldButton>
         </>) : news}
     </div>);
@@ -250,7 +250,7 @@ function useFreshPress(g: Game): Press {
 }
 
 /** A fight is won: pick what the ship gets before the next. */
-export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: (press: Press) => ReactNode }) {
+export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: ReactNode; leave: ReactNode }) {
   const run = g.gauntlet;
   const { players } = g.config.controls;
   useKeysTakeFocus(players.flatMap((k) => [k.left, k.right, k.thrust, k.down]));
@@ -288,7 +288,7 @@ export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: Reac
       <p className="next m-0 text-center text-md">Next: <b className="cursor-help" data-tip-ship={run.fight.ship.id} style={{ color: g.colors[1] }}>{run.fight.ship.name}</b>{nextLine(run).slice(run.fight.ship.name.length)}</p>
       {/* (A phone needs the room for the upgrades, and who has some knows how this goes.) */}
       <Hint className={cx(built && 'phone:[display:none]')}>{g.touchUi ? 'Tap one, and the next fight starts.' : `${keyLabel(left)} and ${keyLabel(right)} choose, Enter confirms. The next fight starts at once.`}</Hint>
-      {leave(press)}
+      {leave}
     </Overlay>);
 }
 

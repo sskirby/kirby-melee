@@ -3,7 +3,7 @@
 // much faster in test/online-screens.test.ts, the host's tweaks in test/online-tweaks.test.ts, and the rules behind
 // it all in test/online-session.test.ts: put a test here only if it needs the page.
 // The two browsers talk through a relay in the test instead of WebRTC, so no broker is needed.
-import { test, expect, openGame, noPixels } from './fixtures.ts';
+import { test, expect, hold, openGame, noPixels } from './fixtures.ts';
 import { readFile } from 'node:fs/promises';
 import type { Browser, Page } from '@playwright/test';
 import type { NetLink } from '../src/net.ts';
@@ -445,7 +445,11 @@ test('the notice about a silent opponent stands on the pause screen where it cov
     await h.evaluate(() => { window.kirbyMelee.online!.stalled = 5; });
   }
   await silentFor(5);
-  await h.click('#btn-stop-waiting');
+  await h.click('#btn-stop-waiting'); // not enough
+  await playOne(host, 1.1);
+  expect(await h.evaluate(() => window.kirbyMelee.state)).toBe('playing');
+  await silentFor(5);
+  await hold(h, h.locator('#btn-stop-waiting'));
   await expect(h.locator('#online-status')).toHaveText(/^You stopped waiting for your opponent\. Your room is still open/);
   expect([...host.errors, ...guest.errors]).toEqual([]);
 });

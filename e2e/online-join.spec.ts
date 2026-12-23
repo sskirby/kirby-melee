@@ -1,7 +1,7 @@
 // The Play online dialog where it needs a browser: typing and focus, reloading the page, layout, and what reaches
 // Sentry and GoatCounter. What it says and does at every step is in test/online-dialog.test.ts.
 // PeerJS is replaced by a stand-in the test drives, so no matchmaking server is needed.
-import { test, expect, openGame, noPixels, TWEAKS_KEY } from './fixtures.ts';
+import { test, expect, hold, openGame, noPixels, TWEAKS_KEY } from './fixtures.ts';
 import type { Page } from '@playwright/test';
 import type { Peer as PeerType } from 'peerjs';
 import { PROTOCOL_VERSION } from '../src/protocol.ts';
@@ -163,7 +163,7 @@ test('the buttons and lines that come up when the other player is gone: who stil
     window.__link.deliver({ type: 'bye', closing: true });
     k.tick(1 / 60);
   });
-  await page.click('#between #btn-stop-waiting');
+  await hold(page, page.locator('#between #btn-stop-waiting'));
   await expect(status(page)).toHaveText(/^You stopped waiting for your opponent/);
   await page.click('#btn-online-cancel');
 
