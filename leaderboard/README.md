@@ -17,9 +17,10 @@ pressed, and came to the points it shows.
 
 1. The game sends it to the service with a name. The service stores it as `unchecked` if it could be a run, its name
    is fit to show and it wasn't sent before.
-2. If no other run was waiting, it starts the job `leaderboard-check.yml`, which takes all the unchecked runs. Every
-   five minutes it starts the job again if any still wait. Only one check runs at a time, on one machine, however many
-   runs are sent. GitHub has a timer for the job too, but that can be hours late. The job plays each with the code and
+2. If no other run was waiting, it starts the job `leaderboard-check.yml`, which takes the unchecked runs, up to 200
+   at a time. Every five minutes the service starts it again if any still wait and no check is under way, but only
+   once an hour when one has waited for an hour. Only one check runs at a time, on one machine, however many runs are
+   sent. GitHub has a timer for the job too, but that can be hours late. The job plays each run with the code and
    config of the commit it was played on, which has to be on `main` and not have been replaced more than 7 days
    before.
 3. If the replay comes to the same points, the run is `shown`. If not, it is `failed`, with the reason in `problem`,
@@ -54,14 +55,14 @@ Without them the jobs do nothing.
 A third is optional, and without it a run may wait for hours until GitHub's timer starts the check:
 
 - The secret `LEADERBOARD_GITHUB_TOKEN`: a fine-grained GitHub token for this repository alone, with read and write access to
-  Actions, and nothing else. The deploy hands it on to the service. Run the deploy again after changing it. It
-  runs out on the date it was made with.
+  Actions, and nothing else. The deploy hands it on to the service, and goes red if GitHub refuses it. Run the deploy again
+  after changing or deleting it. It runs out on the date it was made with.
 
 Then run the workflow "Deploy the leaderboard". It makes the database, and claims a `workers.dev` address if the account has none. After that, each push to `main`
 that changes the service deploys it.
 
-GitHub stops scheduled jobs in a public repository after 60 days without a commit. The Actions page has a button to
-start them again.
+After 60 days without a commit, GitHub disables the check altogether, so the service can't start it either. The Actions
+page has a button to enable it again, and the runs that were waiting are then checked.
 
 The free plan allows 100,000 requests a day, and 100,000 rows written and 5 million read. A full list is 100 rows, so
 the service gives the same answer out again for a minute. Beyond the limits it answers with errors until midnight UTC,

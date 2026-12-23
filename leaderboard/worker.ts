@@ -20,7 +20,6 @@ interface Statement {
   bind(...values: (string | number)[]): Statement;
   first<T>(): Promise<T | null>;
   all<T>(): Promise<{ results: T[] }>;
-  run(): Promise<{ meta: { changes: number } }>;
 }
 export interface Env {
   DB: Database;
@@ -79,22 +78,32 @@ async function bodyOf(request: Request): Promise<string | null> {
   return text;
 }
 
-/** The workflow that checks runs. */
-const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml/dispatches';
+const HOUR_MS = 60 * 60_000;
+/** How far apart the timer's ticks are. */
+const TICK_MS = 5 * 60_000;
 
-/** Have the waiting runs checked now. (GitHub runs one check at a time, and keeps at most one more waiting: `concurrency` in the workflow.) */
+/** The workflow that checks runs. */
+const CHECK = 'https://api.github.com/repos/sskirby/kirby-melee/actions/workflows/leaderboard-check.yml';
+
+/**
+ * Have the waiting runs checked now, unless a check is on its way or at work. (If two ask at the same moment, GitHub
+ * still runs one at a time: `concurrency` in the workflow.)
+ */
 async function startCheck({ GITHUB_TOKEN }: Env): Promise<void> {
   if (!GITHUB_TOKEN) return;
-  const res = await fetch(CHECK, {
-    method: 'POST',
-    // (GitHub answers nobody who doesn't say who they are.)
-    headers: { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' },
-    body: JSON.stringify({ ref: 'main' }),
-  });
+  // (GitHub answers nobody who doesn't say who they are.)
+  const headers = { authorization: `Bearer ${GITHUB_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'kirby-melee-leaderboard' };
+  const latest = await fetch(`${CHECK}/runs?per_page=1`, { headers });
+  if (latest.ok) {
+    const { workflow_runs: [run] } = await latest.json() as { workflow_runs: { status: string }[] };
+    if (run && run.status !== 'completed') return;
+  }
+  const res = await fetch(`${CHECK}/dispatches`, { method: 'POST', headers, body: JSON.stringify({ ref: 'main' }) });
   if (!res.ok) console.error(`GitHub did not start the check: ${res.status}`); // (in the Worker's log; the timer below asks again)
 }
 
-const countWaiting = async (env: Env): Promise<number> => (await env.DB.prepare(`SELECT COUNT(*) AS n FROM runs WHERE status = 'unchecked'`).first<{ n: number }>())!.n;
+/** The run that has waited longest, and how many wait. */
+const waiting = async (env: Env) => (await env.DB.prepare(`SELECT COUNT(*) AS n, MIN(id) AS first, MIN(sent_at) AS since FROM runs WHERE status = 'unchecked'`).first<{ n: number; first: number | null; since: number | null }>())!;
 
 async function take(request: Request, env: Env, context: Context): Promise<Response> {
   // (Cloudflare sets this header. The address is only counted, never kept.)
@@ -107,14 +116,13 @@ async function take(request: Request, env: Env, context: Context): Promise<Respo
   if (!run) return refuse(400, 'not-a-run');
   const name = nameToShow((sent as { name?: unknown }).name);
   if (!name) return refuse(400, 'name');
-  const before = await countWaiting(env);
-  if (before >= MAX_WAITING) return refuse(503, 'full');
-  const { meta } = await env.DB.prepare(
-    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
-  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).run();
-  if (!meta.changes) return refuse(409, 'sent-before');
-  // (One check takes all that wait, so a flood of runs asks GitHub for no more than the first of them does.)
-  if (!before) context.waitUntil(startCheck(env));
+  if ((await waiting(env)).n >= MAX_WAITING) return refuse(503, 'full');
+  const stored = await env.DB.prepare(
+    'INSERT INTO runs (name, release, ship, seed, picks, keys, points, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id',
+  ).bind(name, run.release, run.ship, run.seed, JSON.stringify(run.picks), run.keys, run.points, Date.now()).first<{ id: number }>();
+  if (!stored) return refuse(409, 'sent-before');
+  // (Only the first in line asks, so a flood of runs asks once. The timer below sees to any that its check doesn't take.)
+  if ((await waiting(env)).first === stored.id) context.waitUntil(startCheck(env));
   return answer(202, { taken: true });
 }
 
@@ -130,8 +138,13 @@ export default {
     if (request.method === 'POST') return take(request, env, context);
     return answer(405, { error: 'method' });
   },
-  /** Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the one under way. */
-  async scheduled(_event: unknown, env: Env): Promise<void> {
-    if (await countWaiting(env)) await startCheck(env);
+  /**
+   * Every five minutes (wrangler.json): runs still waiting had their check fail to start, or came too late for the last one.
+   * When one has waited for an hour, the check itself seems to fail, and is started only once an hour.
+   */
+  async scheduled({ scheduledTime }: { scheduledTime: number }, env: Env): Promise<void> {
+    const { since } = await waiting(env);
+    if (since === null) return;
+    if (scheduledTime - since < HOUR_MS || scheduledTime % HOUR_MS < TICK_MS) await startCheck(env);
   },
 };
