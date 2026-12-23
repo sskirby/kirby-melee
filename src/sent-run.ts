@@ -23,7 +23,14 @@ export interface SentRun {
 }
 
 /** One line of the list, as the service gives it out. */
-export interface ShownRun { id: number; name: string; ship: string; points: number; won: number; of: number; upgrades: string[]; repairs: number; at: number }
+export interface ShownRun {
+  id: number; name: string; ship: string; points: number; won: number; of: number; upgrades: string[]; repairs: number; at: number;
+  /** The balance version it was flown on (tools/balance.ts), if that is known. */
+  balance: number | null;
+}
+
+/** How many runs the list shows. */
+export const LISTED = 100;
 
 /** Why the service did not take a run. */
 export type Refusal = 'too-often' | 'not-a-run' | 'name' | 'sent-before' | 'full';
