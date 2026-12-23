@@ -1,0 +1,100 @@
+// Everything a fight can put on the screen goes through the real three.js on a real GL, so that its shaders compile,
+// and a flak cloud's shapes are freed (of the rest: gpu-memory.spec.ts). What is in the scene, and how it moves, is in test/scene.test.ts.
+import { test, expect, openGame, noPixels } from './fixtures.ts';
+
+// Tiny: nothing is looked at, and software GL pays per pixel. (The shaders are still compiled.)
+test.use({ viewport: { width: 320, height: 200 } });
+
+test('every ability, status, hazard and power-up is drawn without an error', async ({ page }) => {
+  // A shader that fails to compile is only a console error in three.js.
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await noPixels(page);
+  await openGame(page);
+  const seen = await page.evaluate(() => {
+    const k = window.kirbyMelee, { gl } = k.renderer, ids = k.config.ships.map((s) => s.id);
+    const draw = () => { k.setRendering(true); k.tick(1 / 60); k.setRendering(false); };
+    const play = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) k.tick(1 / 60); };
+    const bodies = new Set<string>(), used = new Set<string>(), NO_KEYS = { thrust: false, left: false, right: false, primary: false, secondary: false };
+    const match = (i: number, seed: number) => {
+      k.keys.player = () => NO_KEYS;
+      k.startMatch({ ships: [ids[i], ids[(i + 1) % ids.length]], humans: [true, true], seed });
+      // Close by the central body, so that the arrows point the way out of its pull.
+      const w = k.world!;
+      w.ships.forEach((s, side) => Object.assign(s, { x: side * 250 - 125, y: w.centralBody.r + 120, vx: 0, vy: 0, angle: side * Math.PI }));
+      draw(); // (the start ring too)
+      k.renderer.centralBody!.obj.traverse((o) => { o.visible = true; }); // (a planet waits for its pictures, which take seconds to paint)
+      draw();
+      bodies.add(w.theme.centralBody.kind);
+      for (const h of w.hazards) for (const phase of ['warning', 'firing'] as const) { Object.assign(h, { phase, t: 2, duration: 2, front: w.centralBody.r + 100 }); draw(); }
+    };
+    // Every ship with each of its abilities.
+    for (const slot of ['primary', 'secondary'] as const) for (let i = 0; i < ids.length; i += 2) {
+      match(i, i + 1);
+      const w = k.world!;
+      k.keys.player = () => ({ ...NO_KEYS, thrust: true, [slot]: true });
+      for (const s of w.ships) {
+        s.crew = 99;
+        s.energy = s.cfg.energy.max;
+        if (w.useAbility(s, slot)) used.add(`${s.cfg.id} ${slot}`);
+      }
+      draw();
+      play(0.15);
+      draw();
+      for (const p of w.projectiles) p.age = 1e6; // what it leaves where it ends: a gravity well, a storm, flak
+      play(0.05);
+      draw();
+    }
+    // A manoeuvre that turns the ship, which only a mod's does.
+    const turner = ids.findIndex((_, i) => k.config.ships[i].secondary?.type === 'maneuver');
+    match(turner, 1);
+    const [pilot] = k.world!.ships;
+    pilot.cfg = { ...pilot.cfg, secondary: { ...pilot.cfg.secondary, rotate: 90 } as typeof pilot.cfg.secondary };
+    k.world!.useAbility(pilot, 'secondary');
+    draw();
+    for (let seed = 100; bodies.size < 3 && seed < 600; seed++) match(0, seed);
+    const w = k.world!, [a, b] = w.ships;
+    Object.assign(a.status, { invert: 2, freeze: 2 });
+    b.status.shutdown = 2;
+    a.boost = { what: w.game.powerUps.kinds[0], t: 5, duration: 5 };
+    w.powerUpTimer = 0;
+    play(0.05);
+    draw();
+    return { bodies: [...bodies].sort(), unused: ids.length * 2 - used.size, programs: gl.info.programs!.length };
+  });
+  expect(seen.bodies).toEqual(['blackHole', 'planet', 'star']);
+  expect(seen.unused).toBe(0);
+  expect(seen.programs).toBeGreaterThan(30);
+  expect(errors).toEqual([]);
+});
+
+test('the shapes of a flak cloud are freed when it goes', async ({ page }) => {
+  await noPixels(page);
+  await openGame(page);
+  const [during, after] = await page.evaluate(() => {
+    const k = window.kirbyMelee;
+    k.startMatch({ ships: ['bastion_carrier', 'red_marlin'], humans: [true, true], seed: 2 });
+    const w = k.world!, [s, foe] = w.ships, count = () => k.renderer.gl.info.memory.geometries;
+    /** Fire a ring with the enemy well clear, and draw its clouds; then the frame that takes them away. */
+    const volley = () => {
+      foe.x = s.x + 1500; foe.y = s.y;
+      s.energy = s.cfg.energy.max;
+      w.useAbility(s, 'primary');
+      for (let i = 0; i < 40 && !w.zones.length; i++) k.tick(1 / 60);
+      k.setRendering(true);
+      k.tick(1 / 60);
+      const clouds = count();
+      k.setRendering(false);
+      while (w.zones.length) k.tick(1 / 60);
+      k.setRendering(true);
+      for (let i = 0; i < 20; i++) k.tick(1 / 60);
+      k.setRendering(false);
+      return [clouds, count()];
+    };
+    volley();
+    const [, before] = volley(); // (whatever is built once is there by now)
+    return volley().map((n) => n - before);
+  });
+  expect(during).toBeGreaterThan(0);
+  expect(after).toBe(0);
+});

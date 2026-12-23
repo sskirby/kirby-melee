@@ -1,4 +1,4 @@
-// Names of looks come from the config, so any text at all can turn up in one. (Drones need a page to be built in: e2e/ability-fx.spec.ts.)
+// Names of looks come from the config, so any text at all can turn up in one. (Drones need a page to be built in: test/scene.test.ts.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';

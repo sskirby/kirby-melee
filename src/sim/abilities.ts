@@ -1,7 +1,7 @@
 // Using abilities: what pressing, holding and releasing a key does for each
 // ability type. What the abilities are and their settings: src/abilities/.
 
-import { degrees, HALF_TURN, normAngle, radians, toRadians, turned } from '../angles.ts';
+import { degrees, HALF_TURN, normAngle, radians, toRadians, turned, type Radians } from '../angles.ts';
 import { courseOf, kick } from '../motion.ts';
 import { Ray } from '../ray.ts';
 import { abilityOfType } from '../abilities/index.ts';
@@ -437,25 +437,29 @@ function dive(world: World, s: Ship, ab: BlinkAbility, path: Ray, distance: numb
   }
 }
 
-/** Put a ship where its jump goes (`then` changes what else the jump changes), once the others have worked out theirs. */
-function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbility | ImprobabilityAbility, then?: Partial<Ship>): void {
+/** Put a ship where its jump goes, once the others have worked out theirs. */
+function land(world: World, s: Ship, to: Point, color: Color, by: TeleportAbility | ImprobabilityAbility): void {
   afterTurns(world, () => {
     const { x: fromX, y: fromY } = s;
     jumpTo(s, to);
-    Object.assign(s, then);
     world.emit({ type: 'blink', id: s.id, fromX, fromY, x: s.x, y: s.y, color, by });
   });
+}
+
+/** Where a jump to behind something at `at`, its nose at `angle`, lands; null if that is too near the central body. */
+export function foldSpot(world: World, s: Ship, at: Point, angle: Radians, back: number): Point | null {
+  const spot = world.arena.pointFrom(at, angle, -back);
+  return world.arena.distance(spot, world.centralBody) > world.centralBody.r + s.r + 30 ? spot : null;
 }
 
 /** Jump somewhere else, as `ab` says; `by` is the ability that did it. A cloaked enemy is not there to jump behind, or away from. */
 export function jump(world: World, s: Ship, ab: JumpSpec, by: TeleportAbility | ImprobabilityAbility): void {
   const enemy = enemyToSeek(world, s);
   if (ab.destination === 'behindEnemy' && enemy) {
-    // Fold space to just behind the enemy, matching its course and heading.
-    const back = ab.behindDistance ?? 220;
-    const c = world.arena.pointFrom(enemy, enemy.angle, -back);
-    if (world.arena.distance(c, world.centralBody) > world.centralBody.r + s.r + 30) {
-      land(world, s, c, ab.color, by, { vx: enemy.vx, vy: enemy.vy, angle: enemy.angle });
+    // Fold space to just behind the enemy. The ship keeps its own velocity and facing, so a jump that isn't set up drifts out of place, or points the wrong way.
+    const spot = foldSpot(world, s, enemy, enemy.angle, ab.behindDistance ?? 220);
+    if (spot) {
+      land(world, s, spot, ab.color, by);
       return;
     }
   }

@@ -1,0 +1,107 @@
+// What the game counts and reports as it is played (src/telemetry.ts): matches, how each duel ended, how a match went
+// and whether it was tweaked. Of the Play online dialog: test/online-dialog.test.ts. That it really reaches GoatCounter
+// and Sentry, and what is kept out of it: e2e/telemetry.spec.ts.
+import { clearReports, counted, logs, sent } from './fakes/reports.ts'; // (first: see there)
+import { beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { openGame } from './bare-game.ts';
+import { readJson } from './helpers.ts';
+import { loadErrorReporting, setOwnShips } from '../src/telemetry.ts';
+import type { Channel } from '../src/net.ts';
+import type { NetMessage, StartInfo } from '../src/protocol.ts';
+
+// As src/boot.ts does.
+const { ships: SHIPPED } = await readJson('config/ships/index.json') as { ships: string[] };
+setOwnShips(SHIPPED);
+await loadErrorReporting();
+beforeEach(clearReports);
+
+test('each match started is counted, and each finished duel reported: ships, crew at start and end, winner', async () => {
+  const p = await openGame(), { game } = p, [a, b] = game.config.ships.map((s) => s.id);
+  game.startMatch({ ships: [a, b], humans: [true, false], skills: ['normal', 'easy'], seed: 1 });
+  p.destroy(1);
+  assert.equal(game.state, 'over');
+  assert.deepEqual(counted, ['match/duel/vs-ai']);
+  assert.deepEqual(logs.map((l) => l.line), [`duel ${a} vs ${b}`]);
+  const { ship_1, ship_2, crew_start_1, crew_start_2, crew_end_2, winner, loser, pilot_1, pilot_2, winner_pilot, tweaked } = logs[0].attributes;
+  assert.deepEqual([ship_1, ship_2, crew_start_1, crew_start_2, crew_end_2], [a, b, 100, 100, 0]);
+  assert.deepEqual([winner, loser, pilot_1, pilot_2, winner_pilot, tweaked], [a, b, 'human', 'ai-easy', 'human', 'no']);
+});
+
+test('a fight of the gauntlet is told apart from a duel, with the upgrades of the ship', async () => {
+  const p = await openGame(), { game } = p;
+  game.setHuman(1, true); // of the duel, who has no part in this
+  game.setMode('gauntlet');
+  game.startMatch({ seed: 1 });
+  const run = game.gauntlet!;
+  game.endGauntletFight(run, { crew: [run.ship.crew, 0] } as never);
+  game.chooseOffer(0);
+  logs.length = 0;
+  p.destroy(0);
+  assert.deepEqual(logs.map(({ attributes }) => [attributes.mode, attributes.gauntlet_fight, attributes.upgrades]), [['gauntlet', '2', run.upgrades[0].id]]);
+  assert.ok(counted.includes('match/gauntlet/vs-ai'));
+});
+
+test('a fight with a ship of the player\'s own is reported as tweaked, and the ship as custom', async () => {
+  const mine = await readJson('config/ships/talon_interceptor.json') as object;
+  const p = await openGame({ tweaks: { 'config/ships/my_ship.json': { ...mine, id: 'my_ship' }, 'config/ships/index.json': { ships: [...SHIPPED, 'my_ship'] } } }), { game } = p;
+  game.startMatch({ ships: ['my_ship', 'talon_interceptor'], humans: [true, true], seed: 1 });
+  for (let i = 0; i < 40; i++) game.matchStats!.frame(16);
+  p.destroy(1);
+  game.endTracking('finished');
+  assert.deepEqual(logs.map((l) => [l.line, l.attributes.tweaked, l.attributes.winner]), [['duel custom vs talon_interceptor', 'yes', 'custom']]);
+  const fps = sent.find((m) => m.name === 'match.fps')!;
+  assert.deepEqual([Math.round(fps.value * 10) / 10, fps.attributes.tweaked, fps.attributes.ships], [62.5, 'yes', 'custom vs talon_interceptor']);
+});
+
+/** A connection with nobody at the other end. */
+const nobody = (): Channel => ({ send() {}, close() {}, onMessage() {}, onClose() {} });
+
+test('online, the config in use says whether a fight is tweaked, whatever is saved meanwhile', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (path: string) => new Response(await readFile(path)));
+  const p = await openGame(), { game } = p, own = { 'config/game.json': { combat: { repeatsPerSecond: 5 } } };
+  game.connectOnline(nobody(), 1, 'TEST');
+  assert.equal(game.fightTweaked, 'no');
+  // A save of the guest's own that lands now is for later.
+  await game.applyTweaks(own);
+  assert.equal(game.fightTweaked, 'no');
+  for (const [files, tweaked, note] of [
+    [own, 'yes', 'Playing with the host\'s config tweaks for this game.'],
+    [{ 'config/controls.json': { mute: 'KeyN' } }, 'no', 'Playing with the host\'s config (no tweaks).'],
+  ] as const) {
+    game.online!.playWith(structuredClone(game.config), 'hash', files, false);
+    assert.equal(game.fightTweaked, tweaked);
+    assert.equal(p.text('tweaks-note'), note);
+  }
+  game.leaveOnline({ quiet: true });
+  assert.equal(game.fightTweaked, 'yes');
+});
+
+test('online games that go over a limit, in what they ask of the page or in time, are counted once each', async (t) => {
+  t.mock.method(console, 'error', () => {}); // (each is also written there)
+  const p = await openGame(), { game } = p, ships = game.config.ships.slice(0, 2).map((s) => s.id) as [string, string];
+  const match = () => {
+    game.connectOnline(nobody(), 1, 'TEST');
+    game.online!.beginMatch({ seed: 1, mode: 'duel', ships, teams: null, hazards: 'normal', delayTicks: 6, hashEvery: 60, tune: { adaptiveDelay: false, minInputDelayMs: 50, maxInputDelayMs: 300, delayMarginMs: 30, delayWindowSeconds: 10 } } satisfies StartInfo);
+  };
+  // Too much in the world. Without tweaks, and then with.
+  match();
+  game.tweaksInUse = 0;
+  game.world!.theme.asteroidCount = 1e9;
+  p.tick();
+  // A world that takes too long to catch up from.
+  match();
+  game.tweaksInUse = 1;
+  p.tick();
+  const { world } = game, lock = game.online!.lock!;
+  const s = { ships: world!.ships.map(({ id, player }) => ({ id, player })), projectiles: [], drones: [], asteroids: [], wells: [], zones: [], walls: [], hazards: [], powerUps: [], asteroidRespawnTimers: [], orphans: [], winner: null };
+  world!.step = () => {}; // (its ships are empty, and it is the catching up that counts here)
+  lock.resyncLeft = -1e9;
+  lock.awaitingSnapshot = true;
+  game.online!.receive({ type: 'snap', n: 0, s, p: false } as unknown as NetMessage);
+  assert.equal(game.online, null);
+  const over = sent.filter((m) => m.name === 'match.online.over_limit').map((m) => m.attributes);
+  assert.deepEqual(over.map((a) => [a.limit, a.role, a.kind, a.mode, a.tweaked]), [['things', 'join', 'play', 'duel', 'no'], ['time', 'join', 'play', 'duel', 'yes']]);
+  assert.ok(JSON.stringify(over[0]).includes(ships[0]));
+});
