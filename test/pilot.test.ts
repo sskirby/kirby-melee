@@ -92,7 +92,6 @@ const rows: Row[] = [
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into a flak cloud', press: both(enemyAt(420), flakAt(200, 0.05)), leave: both(enemyAt(420), flakAt(200, 2)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into a light wall', press: both(enemyAt(420), wallAt(150, 0.05)), leave: both(enemyAt(420), wallAt(150, 2)) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova into a drone, but may throw one past its own shot', press: both(enemyAt(420), ourShotAt(150)), leave: both(enemyAt(420), droneAt(150, 'fighter')) },
-  { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'expects a decoy to fall into the way of its nova, but not a fighter, which flies', press: both(nearBody, enemyAt(420), droneBeside('fighter')), leave: both(nearBody, enemyAt(420), droneBeside('decoy')) },
   { ship: 'nova_ascendant', slot: 'secondary', type: 'projectile', decision: 'does not throw a nova with the central body in the way', press: both(enemyAt(420, 180), facingLeft), leave: both(besideBody, enemyAt(420, 180), facingLeft) },
   { ship: withAbility('nova_ascendant', 'secondary', { inheritVelocity: false }), slot: 'secondary', type: 'projectile', decision: 'counts how it moves itself: following its nova, it is nearer when that goes off', press: both(enemyAt(420), rockAt(400), movingAt(-60)), leave: both(enemyAt(420), rockAt(400), movingAt(100)) },
   { ship: withAbility('nova_ascendant', 'secondary', { fuse: true }), slot: 'secondary', type: 'projectile', decision: 'lets a nova on a timer fly on through a rock, not into a shot', press: both(enemyAt(420), rockAt(200)), leave: both(enemyAt(420), shotAhead(300)) },
@@ -243,12 +242,6 @@ function wallAt(distance: number, left: number): Setup {
 function facingLeft({ s, t }: Scene): void { s.angle = t.angle = fromDegrees(180); }
 /** The central body is to our left, near enough to stop a shot soon. */
 function besideBody({ w, s }: Scene): void { Object.assign(s, { x: w.centralBody.r + 230, y: 0, vx: 60 }); }
-/** Above the central body, where gravity is strong. */
-function nearBody({ s }: Scene): void { s.y = 600; }
-/** A drone of the enemy's, still, a little above the way ahead. */
-function droneBeside(type: DroneType): Setup {
-  return (at) => { droneAt(230, type)(at); Object.assign(at.w.drones[0], { x: at.s.x + 230, y: at.s.y + 22, vx: 0, vy: 0 }); };
-}
 function movingAt(speed: number): Setup { return ({ s }) => { s.vx = speed; }; }
 function startingOut({ w }: Scene): void { w.time = 1; }
 function burning({ s }: Scene): void { s.channel = ability(s.cfg, 'secondary', 'channel'); }
@@ -364,6 +357,18 @@ test('the forecast of where a nova goes off agrees with the simulation, whatever
     seen[holds ? 'holds' : 'throws']++;
   }
   assert.ok(seen.holds > 20 && seen.throws > 200, JSON.stringify(seen));
+});
+
+test('the forecast of where a nova goes off has decoys fall, but not other drones, which fly', () => {
+  // Near the central body the nova drops as it goes: a drone that hangs beside its path stays clear of it, one that falls along is hit.
+  const held = (type: DroneType) => {
+    const at = scene(byId('nova_ascendant')), { w, s, t } = at;
+    s.y = 300;
+    both(enemyAt(420), droneAt(250, type))(at);
+    Object.assign(w.drones[0], { x: s.x + 250, y: s.y - 5, vx: 0, vy: 0, r: 15 });
+    return new AIPilot(w, s).bombsUs(ability(s.cfg, 'secondary', 'projectile'), t);
+  };
+  assert.deepEqual([held('fighter'), held('decoy')], [false, true]);
 });
 
 test('the forecast of where a bomb goes off stays short, however long the bomb lasts', () => {
