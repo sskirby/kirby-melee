@@ -593,15 +593,18 @@ const PLAYERS_TO_MEND: ReadonlySet<string> = new Set([
   'peer-unavailable', 'full', 'timeout',
   // One of the two has to reload.
   'older', 'newer', 'version',
-  // The internet connection ('lost': a host's to the matchmaking server, which it had reached).
-  'load', 'download', 'lost',
+  // The internet connection, also to the matchmaking server, once that was reached.
+  'load', 'download', 'lost', 'network', 'socket-closed', 'disconnected',
   // No direct connection between the two networks, or one that dropped.
   'closed', 'negotiation-failed', 'connection-closed',
   'browser-incompatible',
 ]);
 
+/** Those that are ours to mend if they come while the matchmaking server is still to be reached. */
+const SERVER_UNREACHED: ReadonlySet<string> = new Set(['timeout', 'network', 'socket-closed', 'disconnected']);
+
 /** Whether players can mend this kind of failure (at this step, if it was one of joining) themselves, so that it is no error of the game's. */
-export const playersCanMend = (kind: string, stage?: string): boolean => PLAYERS_TO_MEND.has(kind) && !(kind === 'timeout' && stage === 'server');
+export const playersCanMend = (kind: string, stage?: string): boolean => PLAYERS_TO_MEND.has(kind) && !(stage === 'server' && SERVER_UNREACHED.has(kind));
 
 const SERVER_LOST = 'Lost touch with the matchmaking server. Check your internet connection and try again.';
 const NO_DIRECT = 'Could not open a direct connection to the other player. Some networks (strict firewalls, some office, school and mobile networks) block it: try again, or try another network such as a phone hotspot.';

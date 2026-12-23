@@ -592,10 +592,13 @@ test('anything else PeerJS throws keeps its own words', () => {
 });
 
 test('players can mend a wrong code, an old copy, their connection or browser; anything else is an error, as is a matchmaking server out of reach', () => {
-  const theirs = ['peer-unavailable', 'full', 'timeout', 'older', 'newer', 'version', 'load', 'download', 'lost', 'closed', 'negotiation-failed', 'connection-closed', 'browser-incompatible'];
-  const ours = ['server-error', 'network', 'socket-error', 'socket-closed', 'disconnected', 'codes-taken', 'config', 'tweaks', 'webrtc', 'message-too-big', 'not-open-yet', 'invalid-key', 'error'];
+  const theirs = ['peer-unavailable', 'full', 'timeout', 'older', 'newer', 'version', 'load', 'download', 'lost', 'network', 'socket-closed', 'disconnected', 'closed', 'negotiation-failed', 'connection-closed', 'browser-incompatible'];
+  const ours = ['server-error', 'socket-error', 'codes-taken', 'config', 'tweaks', 'webrtc', 'message-too-big', 'not-open-yet', 'invalid-key', 'error'];
   assert.deepEqual([...theirs, ...ours].filter((kind) => playersCanMend(kind)), theirs);
-  assert.deepEqual(['server', 'connect', 'answer'].map((stage) => playersCanMend('timeout', stage)), [false, true, true]);
+  // Until the matchmaking server is reached, it may be down. After that, it is the connection that dropped.
+  for (const kind of ['timeout', 'network', 'socket-closed', 'disconnected']) {
+    assert.deepEqual(['server', 'connect', 'answer'].map((stage) => playersCanMend(kind, stage)), [false, true, true], kind);
+  }
 });
 
 test('invite codes stay out of addresses sent in reports', () => {

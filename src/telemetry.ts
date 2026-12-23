@@ -108,7 +108,7 @@ async function loadSentry(): Promise<void> {
     });
     const device = { quality: deviceQuality(), touch: matchMedia('(pointer: coarse)').matches ? 'yes' : 'no' };
     s.setTags(device);
-    // Logs get no tags, and don't say which browser they are from, as errors do.
+    // (Logs get no tags, nor the browser that errors come with, as Sentry is told not to work it out for them.)
     s.getGlobalScope().setAttributes({ ...device, user_agent: navigator.userAgent });
     sentry = s;
   } catch (err) {
