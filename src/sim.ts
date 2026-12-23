@@ -41,6 +41,8 @@ export interface WorldOptions {
   crew?: (number | null | undefined)[];
   /** Per-player starting energy (null or missing = full). */
   energy?: (number | null | undefined)[];
+  /** Which side each player fights for (default: everyone for themselves). */
+  sides?: readonly number[];
   /** The most things there may be in it: creating more throws (default: no limit). */
   maxBodies?: number;
 }
@@ -102,7 +104,7 @@ export class World {
   /** Where the players' cameras are looking, followed here so shower rocks leave only out of sight (src/framing.ts). */
   sight: Sight;
   over = false;
-  /** Player index, or -1 for a draw. */
+  /** The side that won (its player's index, when everyone fights for themselves), or -1 for a draw. */
   winner: number | null = null;
   endTimer: number | null = null;
   centralBody: CentralBody;
@@ -148,7 +150,7 @@ export class World {
     // Every ship clears the belt by the biggest hull's size, so all start on the same side of it.
     const biggestHull = Math.max(0, ...ships.map((c) => c.radius));
     ships.forEach((cfg, i) => {
-      const s = this.makeShip(cfg, i, biggestHull);
+      const s = this.makeShip(cfg, i, biggestHull, opts.sides?.[i]);
       const crew = opts.crew?.[i], energy = opts.energy?.[i];
       if (crew != null) s.crew = Math.max(1, Math.min(s.crewMax, crew));
       if (energy != null) s.energy = Math.max(0, Math.min(cfg.energy.max, energy));
@@ -177,12 +179,12 @@ export class World {
     list.push(thing);
   }
 
-  makeShip(cfg: ShipConfig, player: number, biggestHull = cfg.radius): Ship {
+  makeShip(cfg: ShipConfig, player: number, biggestHull = cfg.radius, side = player): Ship {
     const start = this.game.match.startPositions[player % this.game.match.startPositions.length];
     // Moved just inside or outside the belt if it would start in it.
     const at = startClearOfBelt(this, start, biggestHull);
     const ship: Ship = {
-      id: this.nextId++, kind: 'ship', player, cfg,
+      id: this.nextId++, kind: 'ship', player, side, cfg,
       x: at.x, y: at.y, vx: 0, vy: 0,
       angle: toRadians(start.angle ?? degrees(0)),
       r: cfg.radius, mass: cfg.mass,
@@ -313,10 +315,10 @@ export class World {
   }
 
   /** The nearest living enemy ship of `ship`'s side, measured from `from` (the ship itself unless something it launched is asking). */
-  enemyOf(ship: { player: number } & Point, from: Point = ship): Ship | null {
+  enemyOf(ship: { side: number } & Point, from: Point = ship): Ship | null {
     let best: Ship | null = null, bestD = Infinity;
     for (const s of this.ships) {
-      if (s === ship || !s.alive || s.player === ship.player) continue;
+      if (s === ship || !s.alive || s.side === ship.side) continue;
       const d = this.arena.distance(from, s);
       if (d < bestD) { bestD = d; best = s; }
     }
@@ -326,8 +328,8 @@ export class World {
   /** Things an enemy weapon can damage: ships and drones not owned by `owner`'s side (bar a drone launched in this same turn). */
   hostileTargets(owner: Ship): Target[] {
     const out: Target[] = [];
-    for (const s of this.ships) if (s.alive && s.player !== owner.player) out.push(s);
-    for (const d of this.drones) if (d.alive && d.owner.player !== owner.player && !isNew(this, d)) out.push(d);
+    for (const s of this.ships) if (s.alive && s.side !== owner.side) out.push(s);
+    for (const d of this.drones) if (d.alive && d.owner.side !== owner.side && !isNew(this, d)) out.push(d);
     return out;
   }
 
@@ -365,16 +367,17 @@ export class World {
     this.checkEnd();
   }
 
+  /** The sides that still have a ship. */
+  sidesLeft(): number[] { return [...new Set(this.ships.filter((s) => s.alive).map((s) => s.side))]; }
+
   checkEnd(): void {
     if (this.over) return;
-    const alive = this.ships.filter((s) => s.alive);
-    if (alive.length <= 1 && this.endTimer === null) this.endTimer = this.game.match.endDelay;
+    if (this.sidesLeft().length <= 1 && this.endTimer === null) this.endTimer = this.game.match.endDelay;
     if (this.endTimer !== null) {
       this.endTimer -= this.dt;
       if (this.endTimer <= 0) {
         this.over = true;
-        const survivors = this.ships.filter((s) => s.alive);
-        this.winner = survivors.length === 1 ? survivors[0].player : -1;
+        this.winner = this.sidesLeft()[0] ?? -1;
         this.emit({ type: 'over', winner: this.winner });
       }
     }

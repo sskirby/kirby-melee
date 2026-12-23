@@ -100,8 +100,8 @@ function shipsBump(world: World, ships: Ship[]): void {
       if (sp <= 0) continue;
       world.emit({ type: 'bump', x: a.x, y: a.y, speed: sp });
       const dmg = collisionDamage(world, sp);
-      // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent.
-      const hard = sp >= world.game.collisions.minDamageSpeed;
+      // A ship with a ramming buff deals its ram damage, takes none, and the buff is spent. Allies only bump.
+      const hard = sp >= world.game.collisions.minDamageSpeed && a.side !== b.side;
       const ramA = hard && a.buff?.ab.ramDamage, ramB = hard && b.buff?.ab.ramDamage;
       if (ramA) { damageShip(world, b, ramA + dmg); a.buff = null; world.emit({ type: 'ram', id: a.id, x: b.x, y: b.y }); }
       else if (dmg && !ramB) damageShip(world, b, dmg);
@@ -147,7 +147,7 @@ function dronesLatchOn(world: World, ships: Ship[]): void {
   for (const d of world.drones) {
     if (!d.alive || !LATCHING.has(d.type) || d.attached || d.returning) continue;
     for (const s of ships) {
-      if (s.player === d.owner.player || !s.alive) continue;
+      if (s.side === d.owner.side || !s.alive) continue;
       if (world.arena.touching(d, s) && d.type === 'swarmer') {
         killDrone(world, d, true);
         damageShip(world, s, d.ab.damage, d.x, d.y);
@@ -173,7 +173,7 @@ function shotsHitShots(world: World): void {
     if (!a.alive) continue;
     for (let j = i + 1; j < shots.length; j++) {
       const b = shots[j];
-      if (!b.alive || a.owner.player === b.owner.player) continue;
+      if (!b.alive || a.owner.side === b.owner.side) continue;
       if (!(a.destroysProjectiles || b.destroysProjectiles || a.shootable || b.shootable)) continue;
       if (world.arena.touching(a, b, 2)) {
         const killB = a.destroysProjectiles || b.shootable, killA = b.destroysProjectiles || a.shootable;
@@ -199,12 +199,12 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   if (p.triggerRadius || p.fuse) return; // mines go off by proximity, fused bombs on their timer
   for (const s of ships) {
     if (!s.alive || !p.alive) continue;
-    if (s.player === p.owner.player && (p.noFriendly || !combat.friendlyFire || s !== p.owner || p.age < combat.projectileArmTime)) continue;
+    if (s.side === p.owner.side && (p.noFriendly || !combat.friendlyFire || s !== p.owner || p.age < combat.projectileArmTime)) continue;
     if (p.hits?.has(s.id) || (p.returning && p.hitId === s.id)) continue;
     if (world.arena.touching(p, s)) {
       // A holo-field can let a shot pass straight through (one roll per shot).
       if (p.missed === s.id) continue;
-      if (s.player !== p.owner.player && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
+      if (s.side !== p.owner.side && evades(world, s, p.x, p.y)) { p.missed = s.id; continue; }
       if (p.explode || p.flak) { goOff(world, p); break; }
       push(s, p);
       damageShip(world, s, p.damage, p.x, p.y, null, shotBy(p));
@@ -218,7 +218,7 @@ function shotHits(world: World, p: Projectile, ships: Ship[]): void {
   }
   if (!p.alive) return;
   for (const d of world.drones) {
-    if (!d.alive || d.owner.player === p.owner.player || p.hits?.has(d.id)) continue;
+    if (!d.alive || d.owner.side === p.owner.side || p.hits?.has(d.id)) continue;
     if (world.arena.touching(p, d)) {
       if (p.explode || p.flak) { goOff(world, p); break; }
       damage(world, d, p.damage, p.x, p.y, p.owner, shotBy(p));

@@ -830,7 +830,7 @@ export class AIPilot {
   bombsUs(ab: ProjectileAbility, enemy: Ship): boolean {
     if (!ab.explode?.hurtsOwner) return false;
     const w = this.world, s = this.ship, { arena } = w;
-    const theirs = (b: { owner: Ship }) => b.owner.player !== s.player;
+    const theirs = (b: { owner: Ship }) => b.owner.side !== s.side;
     const shots = w.projectiles.filter((p) => theirs(p) && (ab.shootable || p.destroysProjectiles));
     // A shot that steers comes for us, so it crosses the bomb's path.
     if (shots.some(steers) || (ab.shootable && this.gunsBear(enemy))) return true;
@@ -914,23 +914,23 @@ export class AIPilot {
   /** Is any enemy shot or drone within `range` of us? */
   hostileWithin(range: number): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.player !== s.player && w.arena.distance(s, p) < range)
-      || w.drones.some((d) => d.owner.player !== s.player && w.arena.distance(s, d) < range);
+    return w.projectiles.some((p) => p.owner.side !== s.side && w.arena.distance(s, p) < range)
+      || w.drones.some((d) => d.owner.side !== s.side && w.arena.distance(s, d) < range);
   }
 
   /** Is something that hunts us (a homing or orbiting shot, a mine that chases, or a drone) close enough for a decoy to help? */
   beingSought(): boolean {
     const w = this.world, s = this.ship;
-    return w.projectiles.some((p) => p.owner.player !== s.player && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
-      || w.drones.some((d) => d.owner.player !== s.player && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
+    return w.projectiles.some((p) => p.owner.side !== s.side && (p.homing || p.orbit || p.drift) && w.arena.distance(s, p) < DECOY_SHOT_DISTANCE)
+      || w.drones.some((d) => d.owner.side !== s.side && chasesDecoys(d) && w.arena.distance(s, d) < DECOY_DRONE_DISTANCE);
   }
 
   /** How much is coming at us within `radius`: one for each enemy shot, DRONE_THREAT for each drone. */
   threatsWithin(radius: number): number {
     const w = this.world, s = this.ship;
     let threats = 0;
-    for (const p of w.projectiles) if (p.owner.player !== s.player && w.arena.distance(s, p) < radius) threats++;
-    for (const d of w.drones) if (d.owner.player !== s.player && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
+    for (const p of w.projectiles) if (p.owner.side !== s.side && w.arena.distance(s, p) < radius) threats++;
+    for (const d of w.drones) if (d.owner.side !== s.side && w.arena.distance(s, d) < radius) threats += DRONE_THREAT;
     return threats;
   }
 
@@ -993,7 +993,7 @@ export class AIPilot {
   incoming(t: number): boolean {
     const w = this.world, s = this.ship;
     for (const p of w.projectiles) {
-      if (p.owner.player === s.player) continue;
+      if (p.owner.side === s.side) continue;
       const dx = w.arena.dx(s, p), dy = w.arena.dy(s, p);
       const distance = hypot(dx, dy);
       // Our velocity as the shot sees it: how fast the gap between us is closing.

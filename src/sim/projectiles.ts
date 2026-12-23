@@ -283,16 +283,16 @@ function detonate(world: World, p: Projectile): void {
     };
     for (const t of world.ships) {
       if (!t.alive || done.has(t.id) || !inBlast(t)) continue;
-      if (t.player === owner.player && !(ex.hurtsOwner && t === owner)) continue;
+      if (t.side === owner.side && !(ex.hurtsOwner && t === owner)) continue;
       done.add(t.id);
       shove(t);
       damageShip(world, t, dmg, t.x, t.y, null, BLAST);
     }
     for (const d of world.drones) {
-      if (d.alive && !done.has(d.id) && d.owner.player !== owner.player && inBlast(d)) { done.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
+      if (d.alive && !done.has(d.id) && d.owner.side !== owner.side && inBlast(d)) { done.add(d.id); damage(world, d, dmg, d.x, d.y, owner, BLAST); }
     }
     for (const q of world.projectiles) {
-      if (q.alive && q !== p && q.owner.player !== owner.player && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
+      if (q.alive && q !== p && q.owner.side !== owner.side && inBlast(q)) { q.alive = false; world.emit({ type: 'fizzle', x: q.x, y: q.y, color: q.color }); }
     }
     for (const a of [...world.solidAsteroids(), ...broken]) {
       if (done.has(a.id) || !inBlast(a)) continue;

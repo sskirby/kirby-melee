@@ -94,9 +94,9 @@ function checkSaved(world: World, state: WorldState): void {
   if (!lists.every(Array.isArray)) throw new Error('a saved world without its lists');
   const bodies = bodiesIn(state as Parameters<typeof bodiesIn>[0]) + state.orphans.length;
   if (bodies > world.maxBodies) throw new WorldFullError(`a saved world with ${bodies} things in it`);
-  const players = (ships: Fields[]) => ships.map((s) => s.player).join();
-  if (players(state.ships) !== players(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
-  if (![null, -1, ...world.ships.map((s) => s.player)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
+  const seats = (ships: Fields[]) => ships.map((s) => `${s.player}/${s.side}`).join();
+  if (seats(state.ships) !== seats(world.ships as unknown as Fields[])) throw new Error('a saved world with other ships in it');
+  if (![null, -1, ...world.ships.map((s) => s.side)].includes(state.winner)) throw new Error('a saved world with a winner who was not in it');
 }
 
 /**

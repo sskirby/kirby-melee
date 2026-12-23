@@ -39,7 +39,7 @@ export class ShipWatch {
 export type ResultCue = 'over' | 'over.draw' | 'over.loss' | 'over.duel';
 
 /**
- * What the end sounds like. `winner`: the player who won, -1 for a draw.
+ * What the end sounds like. `winner`: the player who won (World.winner, as every player is a side of their own), -1 for a draw.
  * `here`: the players flying from this screen (none for a spectator, or when
  * the computer flies both). `moreToCome`: a duel of a team battle that goes on.
  */
