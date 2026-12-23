@@ -10,10 +10,12 @@ export const counted: string[] = [];
 export const errors: { err: Error; tags: Record<string, string> }[] = [];
 /** The lines sent to Sentry's logs. */
 export const logs: { line: string; attributes: Record<string, string> }[] = [];
+/** The numbers sent to Sentry. */
+export const sent: { name: string; value: number; attributes: Record<string, string> }[] = [];
 /** Whether the game has loaded Sentry's library yet, as it does with the first error or log. */
 export const sentry = { loaded: false };
 /** Forget all that was reported. */
-export function clearReports(): void { for (const list of [counted, errors, logs]) list.length = 0; }
+export function clearReports(): void { for (const list of [counted, errors, logs, sent]) list.length = 0; }
 
 registerHooks({
   resolve: (name, context, next) => (name === '@sentry/browser' ? { url: import.meta.url, shortCircuit: true } : next(name, context)),
@@ -37,7 +39,8 @@ export const browserTracingIntegration = (): object => ({});
 export function captureException(err: Error, { tags = {} }: { tags?: Record<string, string> } = {}): void { errors.push({ err, tags }); }
 const log = (line: string, attributes: Record<string, string>): void => { logs.push({ line, attributes }); };
 export const logger = { info: log, warn: log };
-export const metrics = { count(): void {}, distribution(): void {} };
+const measured = (name: string, value: number, { attributes }: { attributes: Record<string, string> }): void => { sent.push({ name, value, attributes }); };
+export const metrics = { count: measured, distribution: measured };
 export const startInactiveSpan = () => ({ end(): void {} });
 
 await import('../../src/telemetry.ts');
