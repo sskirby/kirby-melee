@@ -42,8 +42,12 @@ const REPAIR_ICON = 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z';
 const Icon = ({ d, className }: { d: string; className?: string }) => (
   <svg className={cx('inline-block flex-none fill-current', className ?? 'size-[1.1em]')} viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d={d} /></svg>);
 
-/** Each thing once, in the order they first come, with how often it comes. */
-const counted = <T,>(things: readonly T[]): [thing: T, times: number][] => [...Map.groupBy(things, (t) => t)].map(([t, { length }]) => [t, length]);
+/** Each thing once, in the order they first come, with how often it comes. (Not Map.groupBy: an iPhone on iOS 16 has none.) */
+function counted<T>(things: readonly T[]): [thing: T, times: number][] {
+  const times = new Map<T, number>();
+  for (const t of things) times.set(t, (times.get(t) ?? 0) + 1);
+  return [...times];
+}
 /** "Tuned reactor ×2", or "Gyros" for one. */
 const nameTimes = (name: string, times: number): string => (times > 1 ? `${name} ×${times}` : name);
 
@@ -121,9 +125,9 @@ const STAT_NAMES: Record<keyof UpgradeStats, string> = {
 };
 
 /** The upgrades the ship has, each with how often it was picked, and what they come to: "energy refill +56%, turning +6%". Null without any. */
-function builtIn({ upgrades }: GauntletRun): { picked: [GauntletUpgrade, number][]; effects: string } | null {
+function builtIn({ upgrades, ship, base }: GauntletRun): { picked: [GauntletUpgrade, number][]; effects: string } | null {
   if (!upgrades.length) return null;
-  const all = combined(upgrades);
+  const all = { ...combined(upgrades), crew: ship.crew / base.crew }; // (whole crew: each upgrade rounds it)
   const effects = (Object.keys(STAT_NAMES) as (keyof UpgradeStats)[]).flatMap((stat) => {
     const percent = Math.round(((all[stat] ?? 1) - 1) * 100);
     return percent ? [`${STAT_NAMES[stat]} ${percent > 0 ? '+' : '−'}${Math.abs(percent)}%`] : [];
@@ -187,9 +191,9 @@ export function GauntletBetween({ g, roasts, leave }: GameProps & { roasts: Reac
           const { name, what, icon } = offerText(run, offer);
           return (
             <Button key={i} data-offer={i} selected={g.gauntletChoice === i} onFocus={() => choose(i)} {...press(() => g.chooseOffer(i))}
-                    className="flex w-60 flex-col items-center gap-1 px-3 py-3 phone:gap-0 max-[500px]:w-72 phone:py-2">
-              <span className="flex items-center gap-2 text-lg font-bold">{icon && <Icon d={icon} className="size-5 text-gold phone:size-4" />}{name}</span>
-              <span className="text-sm opacity-80">{what}</span>
+                    className="flex w-60 flex-col items-center gap-1 px-3 py-3 phone:gap-0 max-[500px]:w-72 phone:px-2 phone:py-1.5">
+              <span className="flex items-center gap-2 text-lg font-bold phone:leading-tight">{icon && <Icon d={icon} className="size-5 text-gold phone:size-4" />}{name}</span>
+              <span className="text-sm opacity-80 phone:text-xs">{what}</span>
             </Button>);
         })}
       </div>

@@ -37,6 +37,7 @@ const only = (...ids: string[]) => (p: BareGame) => { const { gauntlet: rules } 
 test('a run: pick a ship, win, choose with the keys, lose, and find the run on the list', async () => {
   const p = await gauntlet(), { game } = p;
   assert.match(p.text('gauntlet'), /None yet/);
+  assert.match(p.html('id="hazard-level"'), /class="[^"]*\binvisible\b/, 'each fight sets its own hazards');
   assert.equal(p.all('data-player').length, 1);
   p.press('KeyG'); // switches a duel's player to the computer: nothing here
   assert.equal(game.state, 'menu');
@@ -117,6 +118,21 @@ test('a run on the list keeps what was picked in it, up to the moment it is left
   game.startMatch();
   p.destroy(0);
   assert.equal(best(p).length, 1);
+});
+
+test('the crew shown as added is what the ship has, on a browser without Map.groupBy (iOS 16) too', async (t) => {
+  const { groupBy } = Map;
+  t.after(() => { Map.groupBy = groupBy; });
+  (Map as { groupBy?: unknown }).groupBy = undefined;
+  const p = await gauntlet();
+  only('bunks')(p);
+  p.game.startMatch();
+  for (let i = 0; i < 3; i++) {
+    win(p, 5);
+    take(p, 'Extra bunks');
+  }
+  win(p, 5);
+  assert.match(p.text('gauntlet-between'), /of 24 crew.*Extra bunks ×3crew \+100%/, 'from 12, by way of 15 and 19');
 });
 
 test('an upgrade is on the ship in the next fight, and a new run starts without it', async () => {

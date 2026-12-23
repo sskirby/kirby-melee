@@ -134,12 +134,21 @@ test.describe('on a small phone', () => {
     await openGame(page);
     await page.evaluate(() => { const k = window.kirbyMelee; k.setMode('gauntlet'); k.choose(0, 'talon_interceptor'); k.startMatch({ seed: 5 }); });
     await page.evaluate(() => {
-      const run = window.kirbyMelee.gauntlet!, { upgrades } = run.rules;
+      const run = window.kirbyMelee.gauntlet!;
       run.won = 6;
-      run.upgrades.push(...['reactor', 'focus', 'bunks', 'engine', 'stripped', 'armor'].map((id) => upgrades.find((u) => u.id === id)!));
+      for (const id of ['reactor', 'focus', 'bunks', 'engine', 'stripped', 'armor']) {
+        run.offers = [{ upgrade: run.rules.upgrades.find((u) => u.id === id)! }];
+        run.take(0);
+      }
     });
     await destroy(page, 1);
-    await expect(page.locator('#gauntlet-between .upgrades')).toContainText('crew +59%');
+    await expect(page.locator('#gauntlet-between .upgrades')).toContainText('ability costs −15%');
+    // With the longest choices there are.
+    await page.evaluate(() => {
+      const k = window.kirbyMelee, run = k.gauntlet!;
+      run.offers = [{ repair: 12 }, ...['focus', 'armor'].map((id) => ({ upgrade: run.rules.upgrades.find((u) => u.id === id)! }))];
+      k.render();
+    });
     const { scrollHeight, clientHeight } = await page.locator('#gauntlet-between').evaluate(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }));
     expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
   });
