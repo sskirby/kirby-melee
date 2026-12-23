@@ -9,6 +9,7 @@ import { angleOf, angularRadius, degrees, fromDegrees, HALF_TURN, normAngle, QUA
 import type { World, Ship, Point, PowerUp, Projectile } from './sim.ts';
 import type { Ability, AbilityType, AreaAbility, BeamAbility, BlinkAbility, BuffAbility, ChannelAbility, GameConfig, Input, PowerUpKind, ProjectileAbility, SkillLevel, Slot, TeleportAbility } from './types.ts';
 import type { Moving } from './entities.ts';
+import { SLOTS } from './abilities/index.ts';
 import { skillLevel, type Skill } from './skill.ts';
 import { beamReach } from './beam-shape.ts';
 import { aimAgainstDrift, separationAfter, speedOf, speedToward, timeOfClosestApproach } from './motion.ts';
@@ -408,9 +409,10 @@ export class AIPilot {
     if (sit.thrustOverride) steer.thrust = true;
     if (sit.ramming && enemy && !sit.fromCentralBody()) steer.heading = w.arena.bearing(s, enemy); // point the prow at them, unless we'd ram the central body
 
-    // A fold keeps our facing and drift: while it spools up, turn the way the enemy will face, and catch up with them that way.
-    if (s.spool?.ab.destination === 'behindEnemy' && enemy && !sit.danger) {
-      const facing = steer.heading = this.facingAfter(enemy, s.spool.t);
+    // A fold keeps our facing and drift: from the moment we press it, turn the way the enemy will face, and catch up with them that way.
+    const fold = s.spool?.ab ?? SLOTS.map((slot) => (out[slot] ? s.cfg[slot] : null)).find((ab) => ab?.type === 'teleport');
+    if (fold?.destination === 'behindEnemy' && enemy && !sit.danger) {
+      const facing = steer.heading = this.facingAfter(enemy, s.spool?.t ?? fold.spoolTime);
       const speedThatWay = (e: Moving) => speedToward(e.vx, e.vy, cos(facing), sin(facing), 1);
       steer.thrust = speedThatWay(s) < speedThatWay(enemy); // (any faster, and we'd fly into their back)
     }
@@ -701,8 +703,7 @@ export class AIPilot {
     const then = { x: enemy.x, y: enemy.y };
     w.arena.shift(then, enemy.vx * ab.spoolTime, enemy.vy * ab.spoolTime);
     const facing = this.facingAfter(enemy, ab.spoolTime);
-    const turnTime = Math.max(0, ab.spoolTime - this.cfg.reactionTime * this.level.reactionTimeMultiplier); // we start turning at our next thought
-    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, turnTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
+    if (!within(normAngle(facing - s.angle), toRadians(times(s.cfg.turnRate, ab.spoolTime * statMultiplier(s, 'turnMultiplier'))) + FOLD_AIM)) return false; // we'd land with our nose off the enemy
     const landing = foldSpot(w, s, then, facing, ab.behindDistance);
     if (!landing) return false; // too near the central body: the jump would go somewhere random
     const dx = w.arena.dx(landing, then), dy = w.arena.dy(landing, then), rvx = enemy.vx - s.vx, rvy = enemy.vy - s.vy;

@@ -163,7 +163,7 @@ const rows: Row[] = [
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'counts how the enemy turns while the drive spools up', press: both(enemyAt(800), enemyFacing(40), facing(40), enemyTurning('left'), drifting(290)), leave: both(enemyAt(800), enemyFacing(40), facing(40), enemyTurning('right'), drifting(290)) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold in on a course into the central body', press: both(enemyBeside(700, 90), facing(90), drifting(200)), leave: both(enemyBeside(700, 90), facing(90), drifting(-200)) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'does not fold to a spot too near the central body, which would end somewhere random', press: both(enemyBeside(300, 180), facing(180)), leave: enemyBeside(300, 0) },
-  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in only if it can turn the way the enemy faces before it lands, as the jump doesn\'t turn it', press: both(enemyAt(800), enemyFacing(65)), leave: both(enemyAt(800), enemyFacing(80)) },
+  { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'folds in only if it can turn the way the enemy faces before it lands, as the jump doesn\'t turn it', press: both(enemyAt(800), enemyFacing(80)), leave: both(enemyAt(800), enemyFacing(100)) },
   { ship: 'fold_navigator', slot: 'secondary', type: 'teleport', decision: 'counts how far the enemy gets while the drive spools up', press: both(enemyBeside(400, 0), drifting(100), enemyDrifting(200)), leave: both(enemyBeside(400, 0), drifting(100), enemyDrifting(-20)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps away from a close enemy when badly hurt', press: both(enemyAt(250), crewLeft(0.3)), leave: both(enemyAt(250), crewLeft(0.6)) },
   { ship: 'chrome_raider', slot: 'secondary', type: 'teleport', decision: 'jumps on just enough energy for it', press: both(enemyAt(250), crewLeft(0.3), energy(12)), leave: both(enemyAt(250), crewLeft(0.3), energy(11)) },
@@ -750,14 +750,23 @@ test('the pilot folds in with a jump that lands far back, or a ship that fights 
 
 test('while its fold spools up, the pilot turns the way the enemy faces and catches up with it that way', () => {
   const at = scene(byId('fold_navigator'));
-  both(enemyAt(800), enemyFacing(60))(at); // dead ahead of us, its nose turned to our left
+  both(enemyAt(800), enemyFacing(60), energy(5))(at); // dead ahead of us, its nose turned to our left, and too little energy to fold
   assert.deepEqual([think(at).left, think(at).thrust], [false, true], 'before: straight at the enemy');
   at.s.spool = { ab: ability(at.s.cfg, 'secondary', 'teleport'), t: 0.5 };
   assert.deepEqual([think(at).left, think(at).thrust], [true, false], 'the enemy is at rest: flying toward it would end in its back');
   Object.assign(at.t, { vx: 60, vy: 100 });
   assert.deepEqual([think(at).left, think(at).thrust], [true, true]);
+  Object.assign(at.s, { vx: 90, vy: 150 });
+  assert.equal(think(at).thrust, false, 'faster than the enemy already');
   enemyFacing(-60)(at);
   assert.equal(think(at).right, true);
   both(enemyFacing(0), enemyTurning('left'))(at);
   assert.equal(think(at).left, true, 'and the way it is turning');
+});
+
+test('the pilot starts to line up in the same thought as it folds', () => {
+  const at = scene(byId('fold_navigator'));
+  both(enemyAt(800, 20), enemyFacing(-50))(at); // the enemy itself is to our left
+  const { secondary, left, right } = think(at);
+  assert.deepEqual({ secondary, left, right }, { secondary: true, left: false, right: true });
 });
