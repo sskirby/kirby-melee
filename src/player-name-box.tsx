@@ -26,8 +26,8 @@ function nameKey(e: KeyboardEvent<HTMLInputElement>, next?: () => HTMLElement | 
   if (e.key === 'Enter') next?.()?.focus();
 }
 
-/** `next`: what gets the focus after Enter. */
-export function PlayerNameBox({ g, id, className, placeholder = 'Your name', next }: { g: Game; id: string; className?: string; placeholder?: string; next?: () => HTMLElement | null }) {
+/** `next`: what gets the focus after Enter. `label`: what a screen reader calls the box. */
+export function PlayerNameBox({ g, id, className, label = 'Your name', placeholder = 'Your name', next }: { g: Game; id: string; className?: string; label?: string; placeholder?: string; next?: () => HTMLElement | null }) {
   const [typed, setTyped] = useState(() => stillTyping()?.text ?? g.myName);
   const box = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => {
@@ -58,7 +58,7 @@ export function PlayerNameBox({ g, id, className, placeholder = 'Your name', nex
     g.setMyName(el.value);
   };
   return (
-    <TextInput ref={box} id={id} className={`name-box ${className ?? ''}`} aria-label="Your name" placeholder={placeholder} autoComplete="off" autoCapitalize="words" spellCheck="false" enterKeyHint="done" value={typed}
+    <TextInput ref={box} id={id} className={`name-box ${className ?? ''}`} aria-label={label} placeholder={placeholder} autoComplete="off" autoCapitalize="words" spellCheck="false" enterKeyHint="done" value={typed}
                onChange={(e) => change(e.target, (e.nativeEvent as InputEvent).isComposing)} onKeyDown={(e) => nameKey(e, next)}
                onCompositionEnd={(e) => change(e.currentTarget, false)}
                onFocus={() => { inUse ??= { text: typed, typedAt: -Infinity }; }}

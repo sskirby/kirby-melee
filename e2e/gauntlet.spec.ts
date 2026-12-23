@@ -86,6 +86,16 @@ test('the leaderboard: look at it from the menu, and send a run to it under a ty
   await page.getByRole('button', { name: 'Leaderboard' }).click();
   const runs = page.locator('.shared-runs li');
   await expect(runs).toHaveCount(30);
+  // The name to send runs under can be changed there, and cleared. The player's own runs stay marked meanwhile.
+  await page.getByRole('button', { name: 'Your best runs' }).click();
+  await page.evaluate(({ id, name, ...own }) => { const g = window.kirbyMelee; g.setMyName(name); g.bestRuns = [own]; g.render(); }, shown[0]);
+  await page.getByRole('button', { name: 'Leaderboard' }).click();
+  for (const name of ['Zoe', '']) {
+    await page.locator('#board-name').fill(name);
+    expect(await page.evaluate(() => window.kirbyMelee.myName)).toBe(name);
+    await expect(runs.first()).toHaveAttribute('aria-current', 'true');
+  }
+  await page.evaluate(() => { const g = window.kirbyMelee; g.bestRuns = []; g.render(); });
   await runs.last().getByRole('button').click();
   await expect(page.locator('.shared-runs .picks')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.shared-runs .picks')).toHaveText('Gyros, 1 repair');
@@ -214,8 +224,24 @@ for (const [width, height] of [[1280, 720], [960, 640], [960, 540]]) {
     expect(list.height).toBeGreaterThanOrEqual(60);
     expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest('#gauntlet'), [panel.x + panel.width / 2, panel.y + panel.height + 4]), 'nothing lies over what is below').toBe(false);
     await page.evaluate(() => { const { unsent } = window.kirbyMelee.leaderboard; unsent.write([]); window.kirbyMelee.render(); });
+    await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.balance = 1; g.render(); }); // (a build without git's history has none)
     expect((await page.locator('.shared-runs').boundingBox())!.height).toBeGreaterThanOrEqual(60);
+    expect(await page.locator('#gauntlet').evaluate((el) => el.scrollHeight - el.clientHeight), 'all of it is in view').toBeLessThanOrEqual(0);
     await expect(note).toContainText('3 runs sent');
+    // A name that is refused meanwhile takes no box away from whoever types in it: the next Enter would start a run.
+    await page.locator('#board-name').fill('Bob');
+    await page.evaluate((seed) => {
+      const g = window.kirbyMelee, { unsent } = g.leaderboard, run = { release: 'a'.repeat(40), ship: 'talon_interceptor', seed, picks: [0], keys: 'AAAA', points: 9 };
+      unsent.add(run, 'Rude');
+      unsent.change(run, { badName: true });
+      g.render();
+    }, 3);
+    await expect(page.locator('#gauntlet .unsent')).toContainText('refuses the name');
+    await expect(page.locator('#board-name')).toBeFocused();
+    await expect(page.locator('.name-box')).toHaveCount(1);
+    await press(page, 'Enter');
+    await expect(page.locator('#btn-resend'), 'where the next Enter sends it').toBeFocused();
+    await page.evaluate(() => { const g = window.kirbyMelee; g.leaderboard.unsent.write([]); g.setMyName(''); g.render(); });
     if (height !== 720) return;
 
     // Let go too early, by any means, it does nothing.

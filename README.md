@@ -325,8 +325,9 @@ A win is worth 100 points against an easy pilot, 200 against a normal one and 30
 opponent's balance score over your ship's (without its upgrades), and up to half as much again for the crew you
 have left. The menu lists the best ten runs played in this browser; press one to see the upgrades and repairs picked in it. Runs with tweaked rules or ships are not kept.
 
-**Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, type a name on
-the result screen and press **Send to the leaderboard**. Everyone sees the name. GitHub plays the run again from its keys, and lists it if that comes to
+**Leaderboard**, next to that list, has the best hundred runs of all players. When a run with at least one win ends, it is
+sent by itself under your name, which everyone sees. Without a name, the result screen asks for one first: type it and press **Send to the leaderboard**.
+Change or clear the name above the leaderboard (it is the one you have in online play too). GitHub plays the run again from its keys, and lists it if that comes to
 the same points, usually within a few minutes ([how it works](leaderboard/README.md)). Only runs on the live site can be sent, and one you leave halfway can't.
 Below the leaderboard it says how many runs were sent from that browser: hold **Delete my runs** for a second to erase them. Once the browser's data is cleared, or on another device, the button can't find them.
 
