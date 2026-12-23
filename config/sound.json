@@ -46,6 +46,7 @@
     "explosion.ship": "shipExplosion",
     "explosion.drone": "explosion",
     "explosion.mine": "explosion",
+    "explosion.shot": "explosion",
     "explosion.asteroid": "rockBreak",
     "over": "victory",
     "over.loss": "defeat",

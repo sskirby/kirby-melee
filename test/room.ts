@@ -20,6 +20,8 @@ globalThis.fetch = ((path: string) => readFile(new URL(`../${path}`, import.meta
 let now = 1;
 performance.now = () => now; // (not mock.method, which would remember every call)
 mock.timers.enable({ apis: ['setInterval', 'setTimeout'] }); // the sessions' pings, and hanging up after a goodbye
+const { setTimeout: mocked } = globalThis;
+globalThis.setTimeout = ((done: () => void, ms = 0) => mocked(done, ms)) as typeof setTimeout; // (Node's stand-in runs one without a time after all the others)
 // The host draws the same seed for every match: with a random one, a ship nobody steers would now and then hit
 // a rock while a test looks at its crew.
 mock.method(crypto, 'getRandomValues', (a: Uint32Array) => a.fill(1));
@@ -117,7 +119,8 @@ export class RoomLink implements Channel {
   }
 }
 
-function connection(): [RoomLink, RoomLink] {
+/** Both ends of a new connection. */
+export function connection(): [RoomLink, RoomLink] {
   const a = new RoomLink(), b = new RoomLink();
   a.other = b;
   b.other = a;
